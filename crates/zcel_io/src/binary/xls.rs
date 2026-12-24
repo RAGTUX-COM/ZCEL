@@ -13,7 +13,7 @@ use std::io::{Cursor, Read};
 use zcel_core::CellRange;
 
 use super::filters::Filter;
-use super::formula::{Formula, Refs, SheetRef, decode, error_name, number};
+use super::formula::{Formula, Refs, SheetRef, decode, error_name, external_name, number};
 use super::model::{
     Border, CellFormula, Color, DECLARATION, Fill, Font, MAIN, Rich, RowLook, Rule, SheetXml,
     StylesXml, Validation, Value, Xf, attr, flag, icon_set_name, range_text, text_value,
@@ -551,7 +551,8 @@ struct Book {
     /// Its functions are the add-ins'.
     add_in: bool,
     sheets: Vec<String>,
-    names: Vec<String>,
+    /// Its names, each with the tokens of what it stands for.
+    names: Vec<(String, Vec<u8>)>,
     /// The rows of values kept of each of its sheets, as XML.
     values: BTreeMap<u16, String>,
 }
@@ -767,7 +768,9 @@ impl Converter {
             0x0023 => {
                 r.take(6)?;
                 let name = short_text(r)?;
-                self.books.last_mut()?.names.push(name);
+                let size = usize::from(r.u16().unwrap_or(0));
+                let meaning = r.take(size).unwrap_or_default().to_vec();
+                self.books.last_mut()?.names.push((name, meaning));
             }
             0x0059 => {
                 r.u16()?;
@@ -891,7 +894,7 @@ impl Converter {
             } else {
                 ADD_INS + i
             };
-            for (n, name) in book.names.iter().enumerate() {
+            for (n, (name, _)) in book.names.iter().enumerate() {
                 self.refs.others.insert((key, n as u32 + 1), name.clone());
             }
         }
@@ -1628,7 +1631,7 @@ impl Book {
         let mut names: String = self
             .names
             .iter()
-            .map(|name| format!(r#"<definedName name="{}"/>"#, text_value(name)))
+            .map(|(name, meaning)| external_name(name, meaning, &self.sheets))
             .collect();
         if !names.is_empty() {
             names = format!("<definedNames>{names}</definedNames>");

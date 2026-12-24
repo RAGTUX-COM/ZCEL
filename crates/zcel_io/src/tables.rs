@@ -1,21 +1,19 @@
-//! Tables (`xl/tables/tableN.xml`), the table styles a file defines, and
-//! the cached cells of other workbooks
-//! (`xl/externalLinks/externalLinkN.xml`), read for structured and
-//! external references and for drawing tables. Saving writes the table
-//! parts from the book (see `package/tables.rs`); external links pass
-//! through unchanged.
+//! Tables (`xl/tables/tableN.xml`) and the table styles a file defines,
+//! read for structured references and for drawing tables. Saving writes
+//! the table parts from the book (see `package/tables.rs`).
 
 use std::collections::HashMap;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use zcel_core::{
-    CellRange, CellRef, CellValue, ExternalBook, ExternalSheet, SheetId, Table, TableColumn,
-    TableElement, TableLooks, TableStyleDef, TableStyleInfo, TableStyleKept,
+    CellRange, SheetId, Table, TableColumn, TableElement, TableLooks, TableStyleDef,
+    TableStyleInfo, TableStyleKept,
 };
 
 use crate::Error;
 use crate::archive::Archive;
+use crate::cells::unescape_excel;
 use crate::layout::{attributes, elements};
 
 /// A table as read from a sheet's table parts.
@@ -130,11 +128,13 @@ pub(crate) fn parse_table(
                     table = Some(t);
                 }
                 "tableColumn" => {
+                    let plain = |text: String| unescape_excel(&text).into_owned();
                     let mut a = attributes(&e);
                     columns.push(TableColumn {
                         id: a.get("id").and_then(|v| v.parse().ok()).unwrap_or(0),
-                        name: a.remove("name").unwrap_or_default(),
-                        totals_label: a.remove("totalsRowLabel"),
+                        // A line break in a header is `_x000a_` here.
+                        name: plain(a.remove("name").unwrap_or_default()),
+                        totals_label: a.remove("totalsRowLabel").map(plain),
                         totals_function: a.remove("totalsRowFunction"),
                         calculated_formula: None,
                         totals_formula: None,
@@ -416,113 +416,4 @@ pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Resul
         &std::collections::HashSet::new(),
         Vec::new(),
     )
-}
-
-/// The other workbooks the package links to, in the order formulas
-/// number them (`[1]`, `[2]`), with the cells it cached from them.
-pub(crate) fn read_external_books(archive: &Archive) -> Vec<ExternalBook> {
-    let Some(workbook) = archive.read_entry("xl/workbook.xml") else {
-        return Vec::new();
-    };
-    let Some(rels) = archive.read_entry("xl/_rels/workbook.xml.rels") else {
-        return Vec::new();
-    };
-    let targets: HashMap<String, String> = elements(&rels, "Relationship")
-        .into_iter()
-        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
-        .collect();
-    let mut out = Vec::new();
-    for reference in elements(&workbook, "externalReference") {
-        let Some(target) = reference
-            .iter()
-            .find(|(k, _)| k.ends_with(":id"))
-            .and_then(|(_, id)| targets.get(id))
-        else {
-            continue;
-        };
-        let entry = resolve_target("xl", target);
-        let name = external_book_name(archive, &entry).unwrap_or_default();
-        let sheets = archive
-            .read_entry(&entry)
-            .map(|xml| parse_external_sheets(&xml))
-            .unwrap_or_default();
-        out.push(ExternalBook { name, sheets });
-    }
-    out
-}
-
-/// The file name of an external link's workbook, from its relationships.
-fn external_book_name(archive: &Archive, entry: &str) -> Option<String> {
-    let (dir, file) = entry.rsplit_once('/')?;
-    let rels = archive.read_entry(&format!("{dir}/_rels/{file}.rels"))?;
-    let target = elements(&rels, "Relationship")
-        .into_iter()
-        .find(|a| {
-            a.get("Type")
-                .is_some_and(|t| t.ends_with("/externalLinkPath"))
-        })
-        .and_then(|mut a| a.remove("Target"))?;
-    let name = target.rsplit('/').next().unwrap_or(&target);
-    // Paths come percent-encoded in some files.
-    Some(name.replace("%20", " "))
-}
-
-fn parse_external_sheets(xml: &str) -> Vec<ExternalSheet> {
-    let mut reader = Reader::from_str(xml);
-    let mut sheets: Vec<ExternalSheet> = Vec::new();
-    let mut current: Option<usize> = None;
-    let mut cell: Option<(CellRef, String)> = None;
-    let mut text = String::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
-                "sheetName" => {
-                    let mut a = attributes(&e);
-                    sheets.push(ExternalSheet {
-                        name: a.remove("val").unwrap_or_default(),
-                        ..ExternalSheet::default()
-                    });
-                }
-                "sheetData" => {
-                    let a = attributes(&e);
-                    current = a.get("sheetId").and_then(|v| v.parse().ok());
-                    if let Some(sheet) = current.and_then(|i| sheets.get_mut(i)) {
-                        sheet.missing = a.get("refreshError").is_some_and(|v| v == "1");
-                    }
-                }
-                "cell" => {
-                    let a = attributes(&e);
-                    cell = a
-                        .get("r")
-                        .and_then(|r| r.parse().ok())
-                        .map(|at| (at, a.get("t").cloned().unwrap_or_default()));
-                    text.clear();
-                }
-                _ => {}
-            },
-            Ok(Event::Text(t)) => text.push_str(&t.xml10_content()),
-            Ok(Event::End(e)) if e.local_name().as_ref() == "cell" => {
-                if let (Some((at, kind)), Some(sheet)) =
-                    (cell.take(), current.and_then(|i| sheets.get_mut(i)))
-                {
-                    let value = match kind.as_str() {
-                        "str" | "s" | "inlineStr" => CellValue::Text(text.clone()),
-                        "b" => CellValue::Bool(text.trim() == "1"),
-                        "e" => CellValue::parse_input(text.trim())
-                            .filter(|v| matches!(v, CellValue::Error(_)))
-                            .unwrap_or(CellValue::Error(zcel_core::CellError::Ref)),
-                        _ => match text.trim().parse::<f64>() {
-                            Ok(n) => CellValue::Number(n),
-                            Err(_) => CellValue::Text(text.clone()),
-                        },
-                    };
-                    sheet.cells.insert(at, value);
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(_) => break,
-            _ => {}
-        }
-    }
-    sheets
 }

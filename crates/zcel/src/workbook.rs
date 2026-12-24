@@ -423,11 +423,13 @@ mod outline_bar;
 mod page_layout;
 mod panes;
 mod performance_pane;
+mod pivot_charts;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_manage;
+mod pivot_recommend;
 mod pivot_settings;
 mod pivot_sort;
 mod pivot_styles;
@@ -493,6 +495,7 @@ mod widgets;
 #[cfg(windows)]
 mod window_place;
 mod windows;
+mod workbook_links;
 mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;
@@ -923,6 +926,8 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// The Workbook Links pane and what became of reading each link.
+    links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
     /// Where the slicer last drawn is in the window.
     #[cfg(test)]
@@ -1104,6 +1109,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
             slicer_corner: std::rc::Rc::default(),
@@ -3623,6 +3629,7 @@ impl Render for Workbook {
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
         self.settle_desk(window, cx);
+        self.settle_links(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3873,6 +3880,7 @@ impl Workbook {
         let root = Self::shape_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);
@@ -4131,6 +4139,7 @@ impl Workbook {
         let root = self.access_actions(root, cx);
         let root = self.office_clipboard_actions(root, cx);
         let root = self.performance_actions(root, cx);
+        let root = self.workbook_links_actions(root, cx);
         let root = self.navigation_actions(root, cx);
         let root = self.selection_pane_actions(root, cx);
         let root = self.table_actions(root, cx);
@@ -4174,6 +4183,7 @@ impl Workbook {
             motion::DIALOG,
             || self.render_find_dialog(window, cx),
         );
+        l.bars.extend(layer(|| self.render_links_bar(cx)));
         l.bars.extend(layer(|| self.render_final_bar(cx)));
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
@@ -4536,7 +4546,11 @@ pub fn refresh_menus(cx: &mut App) {
 
 /// The application menu bar, with the recent files as they are now.
 pub fn menus() -> Vec<gpui::Menu> {
-    let recent = recent::recent_files();
+    menus_with(&recent::recent_files())
+}
+
+/// The menu bar with these files under Open Recent.
+fn menus_with(recent: &[std::path::PathBuf]) -> Vec<gpui::Menu> {
     vec![
         Menu {
             disabled: false,
@@ -4549,7 +4563,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             items: vec![
                 MenuItem::action("New", NewWindow),
                 MenuItem::action("Open…", Open),
-                recent::menu(&recent),
+                recent::menu(recent),
                 MenuItem::separator(),
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Save", Save),

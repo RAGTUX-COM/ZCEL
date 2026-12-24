@@ -29,6 +29,9 @@ pub const MAX_SLICER_COLUMNS: u32 = 20_000;
 
 /// What the item of an empty cell is called.
 const BLANK: &str = "(blank)";
+/// How much of a field's name goes in its cache's, as in Excel: a name
+/// holds 255 letters, and a prefix and a number go with it.
+const MAX_CACHE_FIELD: usize = 238;
 
 /// How a slicer is shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +141,14 @@ impl SlicerCache {
             bare: false,
         }
     }
+}
+
+/// What a copied or cut slicer was of: its cache, with what was chosen
+/// then, and the PivotTables it filtered, by sheet and name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlicerTies {
+    cache: SlicerCache,
+    pivots: Vec<(SheetId, String)>,
 }
 
 /// One button of a slicer.
@@ -275,15 +286,32 @@ impl Book {
         true
     }
 
+    /// Notes the names of slicers and timelines a file has that are kept
+    /// for it without being drawn.
+    pub fn keep_slicer_names(&mut self, names: impl IntoIterator<Item = String>) {
+        self.kept_slicer_names.extend(names);
+    }
+
+    /// Whether a slicer or timeline is called `name`, in any case, other
+    /// than drawing `but`. The two share one set of names, as in Excel.
+    pub fn is_slicer_name_taken(&self, name: &str, but: Option<(SheetId, DrawingId)>) -> bool {
+        let name = name.to_lowercase();
+        let slicers = self.slicers().map(|(sheet, id, s)| (sheet, id, &s.name));
+        let timelines = self.timelines().map(|(sheet, id, t)| (sheet, id, &t.name));
+        slicers
+            .chain(timelines)
+            .any(|(sheet, id, n)| Some((sheet, id)) != but && n.to_lowercase() == name)
+            || self
+                .kept_slicer_names
+                .iter()
+                .any(|n| n.to_lowercase() == name)
+    }
+
     /// `wanted` when no slicer or timeline is called that, or else with the first
     /// number after it that makes it free ("Region 1"), as Excel names a
     /// second slicer.
     pub fn fresh_slicer_name(&self, wanted: &str) -> String {
-        let taken = |name: &str| {
-            let mut names = (self.slicers().map(|(_, _, s)| &s.name))
-                .chain(self.timelines().map(|(_, _, t)| &t.name));
-            names.any(|n| n.to_lowercase() == name.to_lowercase())
-        };
+        let taken = |name: &str| self.is_slicer_name_taken(name, None);
         if !taken(wanted) {
             return wanted.to_owned();
         }
@@ -310,32 +338,40 @@ impl Book {
             .expect("some number is free")
     }
 
-    /// The name a new cache of `field` gets: `prefix` (`Slicer_`) and the
-    /// field, what a name cannot hold made `_`, and a number where that is
-    /// taken.
+    /// The name a new cache of `field` gets, as Excel makes it: `prefix`
+    /// (`Slicer_`) and the field, without what a name cannot hold at its
+    /// end and with `_` for it elsewhere, short enough for a name, and a
+    /// number where that is taken.
     pub(super) fn fresh_cache_name(&self, prefix: &str, field: &str) -> String {
-        let tidy: String = field
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '.' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let base = format!("{prefix}{tidy}");
-        let taken = |name: &str| {
-            let same = |n: &str| n.to_lowercase() == name.to_lowercase();
-            self.slicer_caches.iter().any(|c| same(&c.name))
-                || self.timeline_caches.iter().any(|c| same(&c.name))
-                || self.names().iter().any(|n| same(n.name()))
-                || self.tables.iter().any(|t| same(&t.name))
+        let holds = |c: char| c.is_alphanumeric() || "._?\\".contains(c);
+        let field = field.trim_end_matches(|c| !holds(c));
+        let tidy = field.chars().map(|c| if holds(c) { c } else { '_' });
+        let tidy: String = tidy.take(MAX_CACHE_FIELD).collect();
+        let base = match tidy.is_empty() {
+            true => prefix.trim_end_matches('_').to_owned(),
+            false => format!("{prefix}{tidy}"),
         };
         std::iter::once(base.clone())
             .chain((1..).map(|n| format!("{base}{n}")))
-            .find(|name| !taken(name))
+            .find(|name| !self.is_cache_name_taken(name))
             .expect("some number is free")
+    }
+
+    /// Whether a slicer's or a timeline's cache is called `name`, which no
+    /// table can then be: Excel does not open a file with both.
+    pub(super) fn is_filter_cache(&self, name: &str) -> bool {
+        let same = |n: &str| n.to_lowercase() == name.to_lowercase();
+        self.slicer_caches.iter().any(|c| same(&c.name))
+            || self.timeline_caches.iter().any(|c| same(&c.name))
+    }
+
+    /// Whether a cache, a name or a table is called `name`: Excel has them
+    /// all in one set.
+    pub(super) fn is_cache_name_taken(&self, name: &str) -> bool {
+        let same = |n: &str| n.to_lowercase() == name.to_lowercase();
+        self.is_filter_cache(name)
+            || self.names().iter().any(|n| same(n.name()))
+            || self.tables.iter().any(|t| same(&t.name))
     }
 
     /// Puts a slicer of `cache` on `sheet`, in front of its other drawings,
@@ -438,6 +474,120 @@ impl Book {
         }
         self.slicer_caches.retain(|c| c.name != cache);
         connected
+    }
+
+    /// What a copy of a slicer of cache `cache` takes along.
+    pub fn slicer_ties(&self, cache: &str) -> Option<SlicerTies> {
+        let mut held = self.slicer_cache(cache)?.clone();
+        if held.source == SlicerSource::Pivot {
+            held.kept = self.every_slicer_item(cache, &[]);
+        }
+        Some(SlicerTies {
+            cache: held,
+            pivots: self.places_of(&self.slicer_pivots(cache)),
+        })
+    }
+
+    /// The sheets and names of these PivotTables.
+    pub(super) fn places_of(&self, pivots: &[usize]) -> Vec<(SheetId, String)> {
+        let of = |i: &usize| (self.pivots[*i].sheet, self.pivots[*i].name.clone());
+        pivots.iter().map(of).collect()
+    }
+
+    /// Those of the PivotTables at `places` that are still there.
+    pub(super) fn pivots_at(&self, places: &[(SheetId, String)]) -> Vec<usize> {
+        let of = |(sheet, name): &(SheetId, String)| {
+            let mut all = self.pivots.iter();
+            let found = all.position(|p| p.sheet == *sheet && p.name == *name)?;
+            self.contains_sheet(*sheet).then_some(found)
+        };
+        places.iter().filter_map(of).collect()
+    }
+
+    /// Whether the PivotTables a cache filters `now` are of the data that
+    /// those it filtered were of: one made since can have its name.
+    pub(super) fn same_data(&self, now: &[usize], then: &[usize]) -> bool {
+        now.is_empty()
+            || then.is_empty()
+            || now.iter().any(|n| {
+                let of = |t: &usize| t == n || self.pivots[*t].can_share_cache(&self.pivots[*n]);
+                then.iter().any(of)
+            })
+    }
+
+    /// Whether the cache a copied slicer was of is still there.
+    fn has_cache_of(&self, ties: &SlicerTies) -> bool {
+        self.slicer_cache(&ties.cache.name).is_some_and(|c| {
+            let now = self.slicer_pivots(&c.name);
+            c.source == ties.cache.source
+                && c.field.eq_ignore_ascii_case(&ties.cache.field)
+                && self.same_data(&now, &self.pivots_at(&ties.pivots))
+        })
+    }
+
+    /// The PivotTables pasting a slicer of `ties` connects again: those it
+    /// had, when it was cut and no other slicer of its cache is left.
+    pub fn pivots_of_ties(&self, ties: &SlicerTies) -> Vec<usize> {
+        match self.has_cache_of(ties) {
+            true => Vec::new(),
+            false => self.pivots_at(&ties.pivots),
+        }
+    }
+
+    /// Puts a copied or cut slicer of this book on `sheet`. As in Excel a
+    /// copy is one more slicer of the same cache, and one that was cut
+    /// filters its PivotTables as before. Returns those to work out again;
+    /// `None` when the table it was of is gone.
+    pub fn paste_slicer(
+        &mut self,
+        sheet: SheetId,
+        mut drawing: Drawing,
+        ties: &SlicerTies,
+    ) -> Option<(DrawingId, Vec<usize>)> {
+        self.grid(sheet)?;
+        let of_table = matches!(ties.cache.source, SlicerSource::Table { .. });
+        if of_table && self.slicer_column(&ties.cache).is_none() {
+            return None;
+        }
+        let DrawingKind::Slicer(slicer) = &mut drawing.kind else {
+            return None;
+        };
+        let slicer = Arc::make_mut(slicer);
+        slicer.name = self.fresh_copy_name(&slicer.name);
+        slicer.file_name = None;
+        let name = slicer.name.clone();
+        let again = self.pivots_of_ties(ties);
+        if !self.has_cache_of(ties) {
+            let mut cache = ties.cache.clone();
+            // A table's column has one cache.
+            let had = self.slicer_caches.iter().find(|c| {
+                of_table && c.source == cache.source || {
+                    let shared = |i: &usize| self.pivots[*i].slicers.contains(&c.name);
+                    c.field == cache.field && !again.is_empty() && again.iter().all(shared)
+                }
+            });
+            if let Some(had) = had {
+                slicer.cache.clone_from(&had.name);
+            } else {
+                let taken = |n: &str| self.is_cache_name_taken(n);
+                if taken(&cache.name) {
+                    (cache.name, cache.part) =
+                        (self.fresh_cache_name("Slicer_", &cache.field), None);
+                }
+                cache.bare = false;
+                slicer.cache.clone_from(&cache.name);
+                let name = cache.name.clone();
+                self.slicer_caches.push(cache);
+                for index in &again {
+                    self.connect_slicer(&name, *index, true);
+                }
+            }
+        }
+        // Its element in the file names the one it is a copy of.
+        (drawing.source, drawing.carried, drawing.moved_from) = (None, None, None);
+        let id = self.paste_drawing(sheet, drawing)?;
+        self.drawing_mut(sheet, id)?.name = name;
+        Some((id, again))
     }
 
     /// The table and the sheet column a table's slicer filters.
@@ -621,6 +771,7 @@ impl Book {
     fn pivot_slicer_items(&self, cache: &SlicerCache, lists: &[Vec<String>]) -> Vec<SlicerItem> {
         let connected = self.slicer_pivots(&cache.name);
         let mut items: Vec<SlicerItem> = Vec::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
         // The items the data still has, in any of the tables.
         let mut present: HashSet<String> = HashSet::new();
         let mut order = None;
@@ -647,14 +798,17 @@ impl Book {
             let known = pivot.fields[field].items.iter().map(|i| (i, false));
             let known = known.chain(met.iter().map(|(i, passes)| (i, *passes)));
             for (item, has_data) in known {
-                match items.iter_mut().find(|i| i.item == *item) {
-                    Some(found) => found.has_data |= has_data,
-                    None => items.push(SlicerItem {
-                        item: item.clone(),
-                        label: pivot.fields[field].item_caption(item).to_owned(),
-                        selected: !hidden.contains(item),
-                        has_data,
-                    }),
+                match places.get(item) {
+                    Some(at) => items[*at].has_data |= has_data,
+                    None => {
+                        places.insert(item.clone(), items.len());
+                        items.push(SlicerItem {
+                            item: item.clone(),
+                            label: pivot.fields[field].item_caption(item).to_owned(),
+                            selected: !hidden.contains(item),
+                            has_data,
+                        });
+                    }
                 }
             }
             present.extend(met.into_iter().map(|(item, _)| item));
@@ -668,7 +822,13 @@ impl Book {
         // Groups of dates and numbers go by time and size.
         let field = &self.pivots[index].fields[field];
         let ordered = field.group.as_ref().is_some_and(|g| g.is_ordered());
-        let place = |i: &SlicerItem| field.cache_items.iter().position(|c| *c == i.item);
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        if ordered {
+            for (at, item) in field.cache_items.iter().enumerate() {
+                places.entry(item).or_insert(at);
+            }
+        }
+        let place = |i: &SlicerItem| places.get(i.item.as_str());
         sort_items(&mut items, cache, lists, &|a, b| {
             if ordered {
                 place(a).cmp(&place(b))
@@ -782,12 +942,13 @@ impl Book {
         // Items the slicer does not show stay as they are unless others
         // are chosen in their place.
         if !matches!(pick, SlicerPick::Only(_)) {
+            let seen: HashSet<&str> = shown.iter().map(|s| s.item.as_str()).collect();
             let hidden = self.every_slicer_item(cache, &[]).into_iter();
             keep.extend(
                 hidden
                     .filter(|i| i.selected || now.iter().all(|on| *on))
                     .map(|i| i.item)
-                    .filter(|i| !shown.iter().any(|s| s.item == *i)),
+                    .filter(|i| !seen.contains(i.as_str())),
             );
         }
         let chosen = shown.into_iter().zip(now).filter(|(_, on)| *on);
@@ -827,6 +988,7 @@ impl Book {
         };
         let connected = self.slicer_pivots(cache);
         if connected.is_empty() {
+            let hidden: HashSet<&String> = hidden.iter().collect();
             self.change_slicer_cache(cache, |c| {
                 for item in &mut c.kept {
                     item.selected = !hidden.contains(&item.item);
@@ -850,6 +1012,40 @@ impl Book {
             }
         }
         changed
+    }
+
+    /// Takes the slicer and timeline caches whose last slicer or timeline
+    /// went with its sheet off the PivotTables of other sheets, as deleting
+    /// them there does. Returns those, for the caller to work out again.
+    pub fn release_pivots(&mut self) -> Vec<usize> {
+        let mut out = Vec::new();
+        let used: HashSet<String> = self.slicers().map(|(_, _, s)| s.cache.clone()).collect();
+        let caches = self.slicer_caches.iter();
+        let gone: Vec<String> = caches
+            .filter(|c| !c.bare && !used.contains(&c.name))
+            .map(|c| c.name.clone())
+            .collect();
+        for cache in gone {
+            for index in self.slicer_pivots(&cache) {
+                self.connect_slicer(&cache, index, false);
+                out.push(index);
+            }
+        }
+        let used: HashSet<String> = self.timelines().map(|(_, _, t)| t.cache.clone()).collect();
+        let caches = self.timeline_caches.iter();
+        let gone: Vec<String> = caches
+            .filter(|c| !c.bare && !used.contains(&c.name))
+            .map(|c| c.name.clone())
+            .collect();
+        for cache in gone {
+            for index in self.timeline_pivots(&cache) {
+                self.connect_timeline(&cache, index, false);
+                out.push(index);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Takes away what a change to the book left without a source: the
@@ -884,7 +1080,18 @@ impl Book {
         caches.retain(|c| c.bare || used.contains(&c.name));
         let changed = !gone.is_empty() || caches != before;
         self.slicer_caches = caches;
-        self.settle_timelines() || changed
+        let changed = self.settle_timelines() || changed;
+        // A cache made later must not find tables that name an old one.
+        let (slicers, timelines) = (&self.slicer_caches, &self.timeline_caches);
+        for pivot in &mut self.pivots {
+            pivot
+                .slicers
+                .retain(|n| slicers.iter().any(|c| c.name == *n));
+            pivot
+                .timelines
+                .retain(|n| timelines.iter().any(|c| c.name == *n));
+        }
+        changed
     }
 }
 
@@ -909,6 +1116,7 @@ fn hidden_items(pivot: &PivotTable, field: usize) -> Vec<String> {
 /// item that is left when one is, and shows several items otherwise.
 fn hide_items(pivot: &mut PivotTable, field: usize, hidden: Vec<String>) {
     let left: Vec<String> = {
+        let hidden: HashSet<&String> = hidden.iter().collect();
         let items = pivot.fields[field].items.iter();
         items.filter(|i| !hidden.contains(i)).cloned().collect()
     };
@@ -1493,9 +1701,11 @@ mod tests {
         assert!(book.slicer_cache(R).is_some(), "the other slicer has it");
         assert_eq!(
             book.fresh_cache_name("Slicer_", "Unit price ($)"),
-            "Slicer_Unit_price____"
+            "Slicer_Unit_price"
         );
         assert_eq!(book.fresh_cache_name("Slicer_", "region"), "Slicer_region1");
+        // No table can take a cache's name.
+        assert!(book.plan_rename("Sales", "Slicer_Region").is_err());
     }
 
     #[test]

@@ -40,17 +40,20 @@ pub(crate) const STYLE_TYPE: &str = "application/vnd.ms-office.chartstyle+xml";
 /// `make-chart-kinds.ps1`.
 static PLAIN: &[u8] = include_bytes!("chart-styles.xlsx");
 static OTHERS: &[u8] = include_bytes!("chart-kinds.xlsx");
+/// And those in three dimensions, each in the one style Excel makes it in,
+/// from `make-chart-3d.ps1`.
+static SOLID: &[u8] = include_bytes!("chart-3d.xlsx");
 
 /// A chart Excel made in a style: its gallery, the style's number, its
 /// chart part and its style part.
 struct Template {
-    /// `None` for a surface chart, which has no gallery.
+    /// `None` for a surface chart, and one in three dimensions, which have
+    /// none here: `form` tells those apart.
     gallery: Option<Gallery>,
+    form: Option<ChartForm>,
     id: u32,
     /// The kinds of its plots, by their elements' names.
     plots: Vec<String>,
-    /// Lines only, of a surface.
-    wireframe: bool,
     chart: Doc,
     style: String,
 }
@@ -59,21 +62,30 @@ struct Template {
 /// for one, so a chart zcel reads has none: this is only its look.
 pub(super) const SURFACE: u32 = 307;
 
+/// Which of the files.
+#[derive(Clone, Copy)]
+enum File {
+    Plain,
+    Others,
+    Solid,
+}
+
 /// The charts of one of the files, read when first wanted.
-fn templates(plain: bool) -> &'static [Template] {
+fn templates(file: File) -> &'static [Template] {
     static OF_PLAIN: OnceLock<Vec<Template>> = OnceLock::new();
     static OF_OTHERS: OnceLock<Vec<Template>> = OnceLock::new();
-    let (cell, bytes) = if plain {
-        (&OF_PLAIN, PLAIN)
-    } else {
-        (&OF_OTHERS, OTHERS)
+    static OF_SOLID: OnceLock<Vec<Template>> = OnceLock::new();
+    let (cell, bytes) = match file {
+        File::Plain => (&OF_PLAIN, PLAIN),
+        File::Others => (&OF_OTHERS, OTHERS),
+        File::Solid => (&OF_SOLID, SOLID),
     };
     cell.get_or_init(|| read_templates(bytes).unwrap_or_default())
 }
 
-/// Whether the charts of `gallery` are in the file of the plain kinds.
-fn is_plain(gallery: Gallery) -> bool {
-    matches!(
+/// The file the charts of `gallery` are in.
+fn file(gallery: Gallery) -> File {
+    let plain = matches!(
         gallery,
         Gallery::Column
             | Gallery::Bar
@@ -81,7 +93,14 @@ fn is_plain(gallery: Gallery) -> bool {
             | Gallery::Pie
             | Gallery::Scatter
             | Gallery::Area
-    )
+    );
+    if plain { File::Plain } else { File::Others }
+}
+
+/// What tells charts without a gallery here apart.
+fn form(chart: &Chart) -> Option<ChartForm> {
+    let own = chart.view.is_some() || chart.chart_type() == Some(ChartType::Surface);
+    chart.form().filter(|_| own)
 }
 
 fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
@@ -100,16 +119,13 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
         let chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS)?;
         let doc = Doc::parse(&xml)?;
         let gallery = Gallery::of(&chart);
-        let wireframe = chart.form() == Some(ChartForm::WireframeContour);
-        let style = if gallery.is_some() {
+        let form = form(&chart);
+        let surface = chart.chart_type() == Some(ChartType::Surface);
+        let style = if gallery.is_some() || (form.is_some() && !surface) {
             let rels = Rels::parse(&text(&rels_part(&name))?)?;
             let rel = rels.all().into_iter().find(|r| r.kind == STYLE_REL)?;
             text(&rel.part("xl/charts"))?
-        } else if chart.chart_type() == Some(ChartType::Surface)
-            && !out
-                .iter()
-                .any(|t: &Template| t.gallery.is_none() && t.wireframe == wireframe)
-        {
+        } else if surface && !out.iter().any(|t: &Template| t.form == form) {
             // Excel gives a surface chart no style part; the first of each
             // form is in the style it makes one in.
             String::new()
@@ -124,12 +140,12 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
             .collect();
         out.push(Template {
             gallery,
-            id: match gallery {
-                Some(_) => style_id(&style)?,
-                None => SURFACE,
+            form,
+            id: match style.is_empty() {
+                false => style_id(&style)?,
+                true => SURFACE,
             },
             plots,
-            wireframe,
             chart: doc,
             style,
         });
@@ -141,10 +157,10 @@ fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
 /// the one with the most of its kinds of plot.
 fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
     let gallery = Gallery::of(chart);
-    if gallery.is_none() && chart.chart_type() != Some(ChartType::Surface) {
+    let form = form(chart);
+    if gallery.is_none() && form.is_none() {
         return None;
     }
-    let wireframe = chart.form() == Some(ChartForm::WireframeContour);
     let has = |name: &str| {
         chart.plots.iter().any(|p| match &p.kind {
             PlotKind::Area { .. } => name == "areaChart",
@@ -153,9 +169,14 @@ fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
             _ => false,
         })
     };
-    templates(gallery.is_some_and(is_plain))
+    let from = match gallery {
+        _ if chart.view.is_some() => File::Solid,
+        Some(gallery) => file(gallery),
+        None => File::Others,
+    };
+    templates(from)
         .iter()
-        .filter(|t| t.gallery == gallery && t.id == id && t.wireframe == wireframe)
+        .filter(|t| t.gallery == gallery && t.id == id && t.form == form)
         .max_by_key(|t| t.plots.iter().filter(|name| has(name)).count())
 }
 
@@ -166,10 +187,10 @@ pub(crate) fn style_id(xml: &str) -> Option<u32> {
 
 /// Excel's style part for style `id`, as it writes it.
 pub(crate) fn style_part(id: u32) -> Option<&'static str> {
-    [true, false]
+    [File::Plain, File::Others, File::Solid]
         .into_iter()
         .flat_map(templates)
-        .find(|t| t.id == id && t.gallery.is_some())
+        .find(|t| t.id == id && !t.style.is_empty())
         .map(|t| t.style.as_str())
 }
 
@@ -645,7 +666,7 @@ pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<
     let mut area = children(&kids[position(&kids, "plotArea")?].xml);
     let their_area = children(&find(&theirs, "plotArea")?.xml);
     put(&mut area, &["spPr"], &their_area, PLOT_AREA, decls);
-    if super::is_surface(chart) {
+    if super::is_surface(chart) || chart.view.is_some() {
         let walls = ["floor", "sideWall", "backWall"];
         put(&mut kids, &walls, &theirs, CHART, decls);
     }
@@ -810,7 +831,7 @@ mod tests {
             want.extend(gallery.styles().iter().map(|id| (gallery, *id)));
         }
         for (gallery, id) in &want {
-            let made = templates(is_plain(*gallery))
+            let made = templates(file(*gallery))
                 .iter()
                 .filter(|t| t.gallery == Some(*gallery) && t.id == *id)
                 .count();

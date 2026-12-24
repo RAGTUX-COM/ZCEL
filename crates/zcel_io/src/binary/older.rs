@@ -166,7 +166,8 @@ struct Link {
     /// The bytes their names come to.
     size: usize,
     sheet_places: HashMap<String, u16>,
-    names: Vec<String>,
+    /// Its names, each with what it stands for as BIFF8 has it.
+    names: Vec<(String, Vec<u8>)>,
     name_places: HashMap<String, u32>,
     values: BTreeMap<u16, BTreeMap<(u16, u8), Kept>>,
 }
@@ -194,9 +195,9 @@ impl Link {
     }
 
     /// The number of a name of its, from 1.
-    fn name(&mut self, name: String) -> u32 {
+    fn name(&mut self, name: String, meaning: Vec<u8>) -> u32 {
         *self.name_places.entry(name).or_insert_with_key(|name| {
-            self.names.push(name.clone());
+            self.names.push((name.clone(), meaning));
             self.names.len() as u32
         })
     }
@@ -593,14 +594,15 @@ impl Old {
                     places.0.push((place, Vec::new()));
                 }
                 0x0023 => {
-                    let (place, names) = places.0.last_mut()?;
                     let name = r.take(6).and_then(|_| self.short(r)).unwrap_or_default();
+                    let meaning = name_meaning(places, r).unwrap_or_default();
+                    let (place, names) = places.0.last_mut()?;
                     let link = match *place {
                         Place::AddIns => ADD_INS,
                         Place::Other(link, _) => link,
                         _ => OWN,
                     };
-                    names.push(self.links[usize::from(link)].name(name));
+                    names.push(self.links[usize::from(link)].name(name, meaning));
                 }
                 0x005A => {
                     let Place::Other(link, Some(sheet)) = places.0.last()?.0 else {
@@ -1425,6 +1427,32 @@ fn cells(out: Wide, rows: [u16; 2], cols: [u8; 2], offset: bool) -> Wide {
         .u16(u16::from(cols[1]) | moves(rows[1]))
 }
 
+/// What a name of another workbook stands for there, after its text: the
+/// cells BIFF8 says, by the place of their sheet in the link; `None` for
+/// anything else.
+fn name_meaning(places: &Places, r: &mut Bytes) -> Option<Vec<u8>> {
+    r.u16()?;
+    let kind = r.u8()?;
+    let ends = match kind {
+        0x3A => 1,
+        0x3B => 2,
+        _ => return None,
+    };
+    let index = u16::try_from(r.i16()?).ok()?;
+    r.take(12)?;
+    let Place::Other(_, Some(sheet)) = places.at(index)? else {
+        return None;
+    };
+    let mut out = Wide::default().u16(sheet).u16(sheet);
+    for _ in 0..ends {
+        out = out.u16(r.u16()? & 0x3FFF);
+    }
+    for _ in 0..ends {
+        out = out.u16(r.u8()?.into());
+    }
+    Some([&[kind][..], &out.0].concat())
+}
+
 /// BIFF8's record of another workbook, its names and its values.
 fn put_link(out: &mut Out, place: usize, link: &Link) {
     let count = link.sheets.len() as u16;
@@ -1441,8 +1469,12 @@ fn put_link(out: &mut Out, place: usize, link: &Link) {
         }
     };
     out.put(0x01AE, &head);
-    for name in &link.names {
-        out.put(0x0023, &[&[0; 6][..], &short(name)].concat());
+    for (name, meaning) in &link.names {
+        let size = (meaning.len() as u16).to_le_bytes();
+        out.put(
+            0x0023,
+            &[&[0; 6][..], &short(name), &size, meaning].concat(),
+        );
     }
     for (sheet, cells) in &link.values {
         out.put(0x0059, &Wide::default().u16(0).u16(*sheet).0);
@@ -1638,7 +1670,7 @@ mod tests {
     fn load(bytes: &[u8]) -> Result<Book, Error> {
         let package = super::super::convert(bytes)?.expect("an .xls workbook");
         assert_eq!(package.lost, [""; 0]);
-        Ok(crate::read_package(package.bytes)?.book)
+        Ok(crate::read_package(package.bytes, None)?.book)
     }
 
     #[test]

@@ -85,6 +85,12 @@ does not model and what was not understood, so the user is told once.
   (`formula_input` in `lib.rs`). Cells are written through
   `Book::apply_inputs` (constants through `Book::load_value`,
   `book/load.rs`), then the file's calculation settings are applied.
+- **Links to other workbooks** are read and written by
+  `package/links.rs`, which turns a link's targets into a path as text
+  (no file is looked for) and the numbers in formulas (`[1]Sheet1!A1`)
+  into those paths. The book keeps them with the cells it has read
+  (`book/external.rs`); only `zcel/src/workbook/workbook_links.rs` opens a
+  linked file, once the user has asked for it.
 - **xlsb** is turned into the xlsx package that says the same and read as
   one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
   through the shared pieces of `binary/model.rs`, and
@@ -99,7 +105,13 @@ does not model and what was not understood, so the user is told once.
   text in a code page and narrower references. `binary/older.rs` rewrites
   the stream as one of Excel 97's, which `xls.rs` then reads, so there is
   one reader to keep safe.
-- Both converters take their files as untrusted: every read is checked
+- **ods** goes the same way too: `binary/ods.rs` reads `content.xml` with a
+  pull reader (`ods/xml.rs`) that knows no entities but XML's own, and
+  writes the same package; `ods/formula.rs` turns OpenFormula into
+  Excel's formulas, and the other files each write one part of it (looks,
+  number formats, rules, pages, drawings, charts). Repeated rows and cells
+  stay runs, clipped to the grid, and are written out up to a limit.
+- The converters take their files as untrusted: every read is checked
   (`binary/reader.rs`), what a record repeats or points at is read once,
   and formula text, which a small file can ask for any amount of, comes
   out of a fixed room (`Refs::room_for`).
@@ -110,9 +122,7 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
-- **ods** is read through calamine (`read_other`), which is given nothing
-  else: its reader of .xls files panics on some damaged ones. All of
-  these formats are read-only.
+- .xlsb, .xls and .ods files are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 
@@ -162,6 +172,20 @@ into images with tiny-skia (`zcel_io::raster`), the grid on a background
 task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
 on what is drawn. A shape is never written from this model: a save patches
 the anchor, extent and cell link into the XML the file had.
+
+An EMF or WMF picture is a list of drawing calls, not an image.
+`crates/zcel_io/src/metafile.rs` plays it straight into pixels at the size
+it is shown: `emf.rs`, `wmf.rs` and `plus.rs` read the three kinds of
+records, `player.rs` keeps the state GDI would and makes outlines of its
+shapes, and `canvas.rs` paints them, tiny-skia covering the edges. It goes
+to pixels and not to marks because GDI's raster operations mix with what is
+already drawn. In the book such a picture is one mark, a box filled with the
+picture, so that the shapes' path above draws, caches and prints it; an
+embedded object (`DrawingKind::Embedded`) is the same mark with the picture
+its program left. No Windows API is asked, so the picture is the same on
+every system. A metafile comes from anybody: each length in it is checked
+against the bytes there, bitmaps have a largest size, and a page is given up
+after so many pixels painted, showing what was drawn by then.
 
 A form control (`crates/zcel_core/src/control.rs`) draws marks in the same
 way. What is chosen in one is what its linked cell says, so it is asked of

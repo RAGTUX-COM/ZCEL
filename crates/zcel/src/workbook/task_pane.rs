@@ -1,7 +1,7 @@
 //! Task panes docked at the right of the grid, as Excel docks them
 //! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
 //! Window, Navigation, Selection, the Accessibility Assistant, Alt Text,
-//! Workbook Performance, Clipboard and, once the chart's options move
+//! Workbook Performance, Clipboard, Workbook Links and, once the chart's options move
 //! into it, Format Chart Area.
 //! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
@@ -80,10 +80,11 @@ pub(super) enum PaneId {
     AltText,
     Performance,
     Clipboard,
+    WorkbookLinks,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 10] = [
+    pub(super) const ALL: [PaneId; 11] = [
         Self::PivotFields,
         Self::FormatChart,
         Self::Comments,
@@ -94,6 +95,7 @@ impl PaneId {
         Self::AltText,
         Self::Performance,
         Self::Clipboard,
+        Self::WorkbookLinks,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -108,6 +110,7 @@ impl PaneId {
             Self::AltText => "Alt Text",
             Self::Performance => "Workbook Performance",
             Self::Clipboard => "Clipboard",
+            Self::WorkbookLinks => "Workbook Links",
         }
     }
 
@@ -124,6 +127,7 @@ impl PaneId {
             Self::AltText => "image_alt_text",
             Self::Performance => "table",
             Self::Clipboard => "clipboard_paste",
+            Self::WorkbookLinks => "link_multiple",
         }
     }
 
@@ -139,7 +143,7 @@ impl PaneId {
             Self::WatchWindow => 460.,
             Self::Navigation => 341.,
             Self::Selection => 285.,
-            Self::Accessibility | Self::AltText | Self::Performance => 320.,
+            Self::Accessibility | Self::AltText | Self::Performance | Self::WorkbookLinks => 320.,
             Self::Clipboard => 265.,
         }
     }
@@ -159,7 +163,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 10]> = Mutex::new([None; 10]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 11]> = Mutex::new([None; 11]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -181,7 +185,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 10],
+    widths: [f32; 11],
 }
 
 impl Default for Dock {
@@ -551,7 +555,8 @@ impl Workbook {
         )
         .size(px(HEADER_BUTTON))
         .child(icon("dismiss", tokens::ICON, colors::fg2()));
-        let header = Access::new(Role::TitleBar, pane.title())
+        let title = self.pane_title(pane);
+        let header = Access::new(Role::TitleBar, title)
             .apply(div().id("task-pane-header"))
             .mt(px(HEADER_TOP))
             .h(px(HEADER_H))
@@ -562,11 +567,11 @@ impl Workbook {
             .pl(px(TITLE_X))
             .pr(px(CLOSE_RIGHT))
             .child(
-                Access::new(Role::Heading, pane.title())
+                Access::new(Role::Heading, title)
                     .apply(div().id("task-pane-title"))
                     .truncate()
                     .type_style(tokens::TYPE_PANE_TITLE)
-                    .child(pane.title()),
+                    .child(title),
             )
             .child(close);
         // The rail: a tab for each pane open, the one shown chosen.
@@ -578,7 +583,7 @@ impl Workbook {
                 .enumerate()
                 .map(|(i, other)| {
                     let chosen = other == pane;
-                    let access = Access::new(Role::Tab, other.title())
+                    let access = Access::new(Role::Tab, self.pane_title(other))
                         .selected(chosen)
                         .place(i, count);
                     let color = colors::fg2();
@@ -647,7 +652,7 @@ impl Workbook {
         let surface = dialog::surface(("task-pane", pane.index()), cx)
             .key_context(CONTEXT)
             .track_focus(focus);
-        Access::new(Role::Pane, pane.title())
+        Access::new(Role::Pane, self.pane_title(pane))
             .apply(surface)
             .relative()
             .w(px(pane_w + rail_w))
@@ -693,6 +698,7 @@ impl Workbook {
             PaneId::Accessibility => Some(self.render_access_pane(window, cx)),
             PaneId::AltText => Some(self.render_alt_text_pane(window, cx)),
             PaneId::Performance => Some(self.render_performance_pane(window, cx)),
+            PaneId::WorkbookLinks => Some(self.render_links_pane(window, cx)),
             PaneId::Clipboard => Some(self.render_office_clipboard(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();

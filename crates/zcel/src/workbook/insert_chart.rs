@@ -262,7 +262,7 @@ impl Workbook {
     }
 
     /// Opens the dialog, on `page` when one is asked for.
-    fn open_insert_chart(
+    pub(super) fn open_insert_chart(
         &mut self,
         page: Option<Page>,
         window: &mut Window,
@@ -305,7 +305,7 @@ impl Workbook {
         self.insert_chart_ui.offers = Vec::new();
         if let Some(page) = page {
             choosing.turn(page);
-        } else if self.state.selected_chart().is_none() {
+        } else if self.state.selected_chart().is_none() && self.state.active_pivot().is_none() {
             self.insert_chart_ui.offers = self.chart_offers(window);
             choosing.offer = Some(0);
         }
@@ -344,6 +344,10 @@ impl Workbook {
     fn chart_to_change(&self) -> Option<Chart> {
         if let Some((_, chart)) = self.state.selected_chart() {
             return Some((*chart).clone());
+        }
+        if let Some(index) = self.state.active_pivot() {
+            let columns = self.state.pivot_chart_of(index, ChartForm::ClusteredColumn);
+            return columns.ok();
         }
         self.state.book.chart_from_areas(
             self.state.sheet(),
@@ -392,7 +396,9 @@ impl Workbook {
             let (book, sheet) = (&self.state.book, self.state.sheet());
             let chart = zcel_io::chart_in_its_style(&choosing.applied(&chart), book, sheet);
             self.apply(cx, |s| {
-                if !s.edit_chart(id, chart) {
+                if let Some(why) = s.chart_kind_refusal(&chart) {
+                    result = Err(why);
+                } else if !s.edit_chart(id, chart) {
                     result = Err("The chart could not be changed");
                 }
             });
@@ -420,6 +426,12 @@ impl Workbook {
     ) -> Option<Rc<[Mark]>> {
         let (book, sheet) = (&self.state.book, self.state.sheet());
         let chart = match choosing.page {
+            Page::Type(_)
+                if self.state.selected_chart().is_none()
+                    && let Some(index) = self.state.active_pivot() =>
+            {
+                self.state.pivot_chart_of(index, choosing.form).ok()?
+            }
             Page::Type(_) if self.state.selected_chart().is_none() => {
                 book.chart_from_areas(sheet, &self.state.chart_areas(), choosing.form)?
             }

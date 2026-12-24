@@ -84,6 +84,20 @@ ordinary code changes meet the optimised build before a tag.
   (United States) dictionary and uses the Hunspell dictionaries the
   system has. Options > Proofing says what is passed over and holds the
   custom dictionary.
+- EMF and WMF pictures are drawn, on the sheet, in Print Preview and in
+  print, sharp at every zoom, where a dashed outline stood for them; so
+  are such pictures inside groups and as fills of shapes. An embedded
+  object (a Word document, a file shown as an icon) and an ActiveX
+  control show the picture their program left in the file. The files
+  keep all of them as they were.
+- Links to other workbooks. A formula can read a cell or a name of
+  another workbook, by its file name when it is open
+  (`=[Plan.xlsx]Sheet1!A1`) or by its path when it is not, and follows an
+  open one as it changes. Data > Workbook Links lists the workbooks the
+  formulas read, to refresh, open, find in the sheets, lead to another
+  file or break; the last two are undone like any other change. A
+  workbook with links asks on opening whether to update them, as its own
+  setting says, and nothing is read from another file before you say so.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left
@@ -101,6 +115,13 @@ ordinary code changes meet the optimised build before a tag.
   set to right-to-left. The direction is each sheet's own, read from
   and written to the file (`rightToLeft`); a new sheet runs from left
   to right.
+- 3-D charts are drawn with their depth: columns, bars, lines, pies,
+  areas and surfaces, turned, tipped and seen in perspective as their
+  file says, with walls, floor, cylinders, cones and pyramids, and slices
+  pulled out. They were drawn flat before. Insert > Charts, Insert Chart
+  and Change Chart Type offer them, and Edit Chart has a 3-D Rotation
+  section: X and Y Rotation, Perspective, Right Angle Axes, Autoscale,
+  the depth, the height, the gap depth and the shape of the columns.
 - Insert > Recommended Charts offers charts drawn from the selection, in
   the order Excel recommends them; every kind is on the All Charts page
   beside it.
@@ -148,6 +169,23 @@ ordinary code changes meet the optimised build before a tag.
   shows it again. Frozen panes are unfrozen on the way in, after
   asking, as in Excel. The view starts at 100%, keeps a zoom of its
   own and is saved in the file.
+- Recommended PivotTables, on Insert and PivotTable Analyze: up to ten
+  PivotTables that suit the data at the active cell, each drawn as it
+  would be. OK puts the one chosen on a new sheet, Blank PivotTable one
+  with no fields yet. The first is nearly always the one Excel offers
+  first.
+- PivotCharts. Insert > PivotChart and PivotChart on PivotTable Analyze
+  chart the PivotTable at the active cell, as any chart command now does
+  there; elsewhere Insert > PivotChart makes a PivotTable and its chart of
+  a list together. The chart follows its table when that is refreshed,
+  filtered, by a slicer or a timeline too, or rearranged, and colours stay with the
+  items they were given to. Its field buttons sort and filter as the
+  table's own do, + and - show and hide the fields of its axis, and Switch
+  Row/Column turns the table. The PivotChart Analyze tab has Options,
+  Insert Slicer, Insert Timeline, Refresh, Change Data Source, Clear, Move
+  Chart, Calculated Field, Field List and Field Buttons. Excel's PivotCharts are read as such
+  and stay PivotCharts when saved, and those made in zcel are PivotCharts
+  in Excel.
 - Timelines. Insert > Timeline and Insert Timeline on PivotTable Analyze
   put a line of dates on the sheet for a field of dates: a click on a
   year, quarter, month or day shows that period alone, a drag a run of
@@ -156,7 +194,9 @@ ordinary code changes meet the optimised build before a tag.
   its caption, Report Connections (one timeline for several PivotTables),
   Excel's twelve styles, its size and which of its parts are shown. A
   copy filters with the first, and one cut and pasted on another sheet
-  goes on filtering its PivotTables.
+  goes on filtering its PivotTables. Tab takes the keyboard into it as in
+  Excel: the arrows, Home, End, Page Up and Page Down go from period to
+  period, and Enter or Space chooses one.
   Timelines in Excel's files are drawn and work, and those made or changed
   in zcel are timelines in Excel.
 - Slicers. Insert > Slicer, Insert Slicer on Table Design and on
@@ -165,7 +205,9 @@ ordinary code changes meet the optimised build before a tag.
   adds or takes one, Shift+click and a drag choose a run, and the header
   has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
   filters leave no data for are dimmed and come last. A slicer is moved
-  and sized as a picture is, and Enter takes the keyboard into it. The
+  and sized as a picture is, and Tab takes the keyboard into it. A copy
+  of one filters with the first, and one cut and pasted goes on filtering
+  what it filtered. On a sheet from right to left it is mirrored. The
   Slicer tab has its caption, Slicer Settings (its name, the order of
   its items, those with no data), Report Connections (one slicer for
   several PivotTables), Excel's fourteen styles, the columns and size of
@@ -192,6 +234,13 @@ ordinary code changes meet the optimised build before a tag.
 - `.xls` files older than Excel 97 are read the same way, where only
   their cells, formulas and names were: workbooks of Excel 5.0 and 95,
   and the single sheets of Excel 2 to 4.
+- `.ods` workbooks (OpenDocument, as LibreOffice and Excel save them) are
+  read with their formats and styles, widths and heights, notes,
+  hyperlinks, conditional formats, validation, filters, protection, frozen
+  panes, print settings, document properties, pictures and charts, where
+  only their cells, formulas, names and merges were. Saving one as `.xlsx`
+  keeps them. Shapes, form controls, PivotTables, macros and links to
+  other files are still left out, which the message on opening says.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the
@@ -630,6 +679,9 @@ ordinary code changes meet the optimised build before a tag.
   billions of empty rows, thousands of sheets, notes or links to other
   workbooks that share one content, and fonts or number formats repeated
   for each use. Work and memory now go by the size of the file.
+- An `.ods` file of a kilobyte that repeats one cell over millions of
+  others took minutes to open, or was refused as of an unknown format. It
+  is now read up to a limit, which the message on opening says.
 - In every Excel format, an array formula over a whole sheet, or thousands
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
@@ -658,6 +710,11 @@ ordinary code changes meet the optimised build before a tag.
   for one column. The merged range alone is written, as Excel does.
 - A sheet with many data tables is calculated much faster: they are
   worked out in one copy of the workbook instead of one for each.
+- A table with a line break in a column's header is saved so that Excel
+  opens the file, and its header is read as it is.
+- A PivotTable of dates in January and February 1900 is saved with the
+  days Excel has there, and one of dates out of range no longer stops
+  zcel.
 - Insert Chart, Text Box, Shapes and Protect Sheet are refused while
   sheets are grouped from wherever they are given; from a shortcut or a
   second place in the ribbon they ran on the sheet shown.

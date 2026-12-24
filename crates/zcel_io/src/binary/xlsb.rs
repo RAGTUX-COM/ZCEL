@@ -9,7 +9,9 @@ use std::fmt::Write;
 use super::Converted;
 use super::extended::{Extended, guid};
 use super::filters::Filter;
-use super::formula::{Formula, Refs, SheetRef, TableNames, decode, error_name, number};
+use super::formula::{
+    Formula, Refs, SheetRef, TableNames, decode, error_name, external_name, number,
+};
 use super::model::*;
 use super::reader::Bytes;
 use crate::Error;
@@ -679,7 +681,7 @@ impl Converter {
             if let Some(data) = part.as_deref().and_then(|p| self.parts.get(p)) {
                 let (tabs, defined) = external_names(data);
                 sheets = tabs;
-                for (i, name) in defined.into_iter().enumerate() {
+                for (i, (name, _)) in defined.into_iter().enumerate() {
                     self.refs.others.insert((number, i as u32 + 1), name);
                 }
             }
@@ -1181,7 +1183,7 @@ impl Converter {
         let (mut sheet_open, mut row_open) = (false, false);
         let mut row = 0;
         let mut ordinary = false;
-        let (_, defined) = external_names(self.parts.get(name).unwrap_or_default());
+        let (tabs, defined) = external_names(self.parts.get(name).unwrap_or_default());
         for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
             let _ = (|| -> Option<()> {
                 let mut cell = |value: Value| -> Option<()> {
@@ -1263,7 +1265,7 @@ impl Converter {
         }
         let names: String = defined
             .iter()
-            .map(|n| format!(r#"<definedName name="{}"/>"#, text_value(n)))
+            .map(|(name, meaning)| external_name(name, meaning, &tabs))
             .collect();
         let names = if names.is_empty() {
             names
@@ -2152,9 +2154,9 @@ fn table_element_name(element: u32) -> Option<&'static str> {
 
 /// The names of the parts of a book another refers to: its sheets, and
 /// the names it defines.
-fn external_names(data: &[u8]) -> (Vec<String>, Vec<String>) {
+fn external_names(data: &[u8]) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
     let mut sheets = Vec::new();
-    let mut names = Vec::new();
+    let mut names: Vec<(String, Vec<u8>)> = Vec::new();
     for (kind, mut r) in known(data) {
         match kind {
             359 => {
@@ -2163,7 +2165,13 @@ fn external_names(data: &[u8]) -> (Vec<String>, Vec<String>) {
                     sheets.push(name);
                 }
             }
-            577 => names.push(r.wide().unwrap_or_default()),
+            577 => names.push((r.wide().unwrap_or_default(), Vec::new())),
+            585 => {
+                let size = r.u32().unwrap_or(0) as usize;
+                if let (Some(tokens), Some(name)) = (r.take(size), names.last_mut()) {
+                    name.1 = tokens.to_vec();
+                }
+            }
             _ => {}
         }
     }

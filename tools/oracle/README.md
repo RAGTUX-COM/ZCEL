@@ -141,12 +141,15 @@ pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with label
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
+pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Excel makes it, and some turned, shaped and walled otherwise
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
+pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
+pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
-pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, for fixtures/twins
+pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
@@ -159,6 +162,8 @@ pwsh tools/oracle/windows/make-pivot-formats.ps1        # Excel formats pivot ta
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-pivot-drill.ps1 [-Like name]  # pivot items collapsed, buttons and headers hidden, and the records of Show Details
+pwsh tools/oracle/windows/measure-recommended-pivots.ps1 [-Like h-*]  # what Insert > Recommended PivotTables offers for the lists of zcel_core's recommended-pivots.txt
+pwsh tools/oracle/windows/make-pivot-charts.ps1  # PivotCharts of nine tables, the tables then changed, pivot-charts*.xlsx
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
 pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
@@ -175,6 +180,8 @@ pwsh tools/oracle/windows/circular.ps1                    # which formulas of ci
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
+pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbook and its source, updated, changed and broken by Excel (fixtures/links)
+pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 
@@ -259,6 +266,10 @@ the fixtures: a chart with colours set by hand before and after Style 5.
 **make-chart-kinds** writes `chart-kinds.xlsx` beside the first of these
 in the same way: stacked, doughnut, lined scatter, radar, bubble, stock,
 surface and combination charts in each style of their galleries.
+**make-chart-3d** writes `chart-3d.xlsx` there too, each kind of chart in
+three dimensions but bubbles in the one style Excel makes it in, and
+`chart-3d-views.xlsx` in the fixtures: such charts turned, seen from
+nearer, with cylinders and cones, coloured walls and slices pulled out.
 **make-insert-cells** writes `insert-cells-*.xlsx`
 there: a sheet whose cells B6:C7 are read by formulas, names, conditional
 formats, validation and editable ranges, with merged cells and tables past
@@ -286,6 +297,10 @@ there, and **make-pivot-filters** `pivot-sort-*.xlsx` and
 each way its script lists, which `pivot_layouts_match_excel` refreshes
 again in zcel. `field_settings_are_written_as_excel_writes_them` takes the sorts
 and filters off, sets them again and compares what is saved.
+**make-pivot-charts** writes `pivot-charts*.xlsx` there: PivotCharts of
+several kinds, their tables then filtered, rearranged and collapsed.
+`crates/zcel_io/tests/pivot_charts.rs` makes the same changes in zcel and
+compares the charts.
 **make-pivot-subtotals** writes `pivot-subtotal-*.xlsx`,
 `pivot-newitems-*.xlsx` and `pivot-break.xlsx`, what Field Settings does,
 which the same two tests read.

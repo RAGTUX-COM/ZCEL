@@ -1,14 +1,11 @@
-//! Tables (Excel's ListObjects) as structured references see them, and
-//! the cached cells of other workbooks that external references read.
+//! Tables (Excel's ListObjects) as structured references see them.
 //! The table model is read from files and moved by row and column edits;
 //! editing tables is in `table_edit.rs`, how they look in
 //! `table_styles.rs`.
 
-use std::collections::HashMap;
-
 use super::Book;
 use crate::formula::{StructuredRef, TableItems};
-use crate::{AutoFilter, Axis, CellError, CellRange, CellRef, CellValue, LineEdit, SheetId};
+use crate::{AutoFilter, Axis, CellError, CellRange, CellRef, LineEdit, SheetId};
 
 /// A table: a range with a header row, data rows and maybe a totals row.
 #[derive(Debug, Clone, PartialEq)]
@@ -265,24 +262,6 @@ impl Table {
     }
 }
 
-/// Another workbook as a file cached it: its sheets and the values of
-/// the cells formulas here read from them.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExternalBook {
-    /// The file's name, `Budget.xlsx`.
-    pub name: String,
-    pub sheets: Vec<ExternalSheet>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExternalSheet {
-    pub name: String,
-    pub cells: HashMap<CellRef, CellValue>,
-    /// The file could not read the sheet when it last refreshed; its
-    /// cells are `#REF!`.
-    pub missing: bool,
-}
-
 impl Book {
     /// Every table in the book.
     pub fn tables(&self) -> &[Table] {
@@ -513,41 +492,6 @@ impl Book {
         }
         users
     }
-
-    /// Replaces what the book knows of other workbooks' cells.
-    pub fn set_external_books(&mut self, books: Vec<ExternalBook>) {
-        self.externals = books;
-        self.recalculate(&[]);
-    }
-
-    pub fn external_books(&self) -> &[ExternalBook] {
-        &self.externals
-    }
-
-    /// A cell of another workbook: `None` when the book or sheet is not
-    /// known, `Some(None)` for an empty cell.
-    pub(crate) fn external_cell(
-        &self,
-        book: &str,
-        sheet: &str,
-        at: CellRef,
-    ) -> Option<Option<&CellValue>> {
-        let book = match book.parse::<usize>() {
-            Ok(n) => self.externals.get(n.checked_sub(1)?)?,
-            Err(_) => self
-                .externals
-                .iter()
-                .find(|b| b.name.eq_ignore_ascii_case(book))?,
-        };
-        let sheet = book
-            .sheets
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(sheet))?;
-        if sheet.missing {
-            return None;
-        }
-        Some(sheet.cells.get(&at))
-    }
 }
 
 /// `Column{n}`, counting up from `n` past names already `taken`.
@@ -563,7 +507,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::{Axis, Book, LineEdit};
+    use crate::{Axis, Book, CellValue, ExternalBook, ExternalSheet, LineEdit};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -683,7 +627,7 @@ mod tests {
         cells.insert(at("A1"), CellValue::Text("# ?/?".into()));
         book.set_external_books(vec![
             ExternalBook {
-                name: "nf.xlsx".into(),
+                path: "nf.xlsx".into(),
                 sheets: vec![
                     ExternalSheet {
                         name: "F".into(),
@@ -696,14 +640,16 @@ mod tests {
                         missing: true,
                     },
                 ],
+                ..ExternalBook::default()
             },
             ExternalBook {
-                name: "missing.xlsx".into(),
+                path: "missing.xlsx".into(),
                 sheets: vec![ExternalSheet {
                     name: "Sheet1".into(),
                     cells: HashMap::new(),
                     missing: true,
                 }],
+                ..ExternalBook::default()
             },
         ]);
         for (cell, formula, shown) in [

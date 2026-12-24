@@ -413,7 +413,7 @@ pub(crate) fn read(
             .filter_map(|d| Some((d.id, named_by("timeslicer", &d.source.as_ref()?.0)?)))
             .collect();
         for (id, name) in shown {
-            let Some(timeline) = looks.remove(&name) else {
+            let Some(timeline) = looks.get(&name).cloned() else {
                 continue;
             };
             let cache = caches
@@ -421,9 +421,12 @@ pub(crate) fn read(
                 .find(|c| c.name == timeline.cache && !c.field.is_empty());
             if let Some(cache) = cache {
                 cache.bare = false;
+                looks.remove(&name);
                 book.set_drawing_kind(sheet, id, DrawingKind::Timeline(Arc::new(timeline)));
             }
         }
+        // Those of a data model and those in groups.
+        book.keep_slicer_names(looks.into_keys());
     }
     // The name each cache has in the workbook is nobody's to see.
     for cache in &caches {

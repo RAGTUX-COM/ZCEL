@@ -6,7 +6,7 @@ running it and their computer, and changes nothing else:
   threaded comments' people;
 - the folder a file was saved in, and every other path under a user's
   folder;
-- the printer's name in printer settings.
+- the printer's name in printer settings, and all of LibreOffice's.
 
     python tools/oracle/windows/scrub.py                # every workbook in the repository
     python tools/oracle/windows/scrub.py file.xlsx ...
@@ -86,8 +86,15 @@ def scrub_text(text, part):
         for tag in ("Company", "Manager"):
             element(tag, lambda _: "")
     if part == "meta.xml":
-        for tag in ("dc:creator", "meta:initial-creator"):
+        for tag in ("dc:creator", "meta:initial-creator", "meta:printed-by"):
             element(tag, person)
+    if part in ("content.xml", "styles.xml"):
+        # The authors of notes and of tracked changes.
+        element("dc:creator", person)
+    if part == "settings.xml":
+        text = re.sub(
+            r'(<config:config-item config:name="Printer(?:Name|Setup)"[^>/]*>)[^<]*', r"\1", text
+        )
     if "comments" in part.lower():
         element("author", person)
     if "/pivotCache/" in part:
@@ -117,6 +124,8 @@ def scrub_text(text, part):
 
 def scrub_binary(data):
     """Names and paths in ASCII and UTF-16 become as many letters x."""
+    if not data:
+        return data
     for encoding, patterns in (
         ("latin-1", [HOME.pattern]),
         # As text at both alignments, where each character is two bytes.

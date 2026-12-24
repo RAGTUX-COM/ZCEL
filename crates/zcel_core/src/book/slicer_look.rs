@@ -369,7 +369,8 @@ pub fn slicer_marks(
     size: (f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
 ) -> Vec<Mark> {
-    let layout = slicer_layout(slicer, items.len(), size, slicer.start_item as usize);
+    let first_row = slicer.start_item / slicer.columns.max(1);
+    let layout = slicer_layout(slicer, items.len(), size, first_row as usize);
     let rect = |b: &SlicerBox, fill: u32, stroke: u32| Mark::Rect {
         x: b.x,
         y: b.y,

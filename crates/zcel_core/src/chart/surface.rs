@@ -15,6 +15,11 @@ type Point = ((f32, f32), f64);
 /// The value axis of a surface: where it starts and ends and the step
 /// between its bands.
 fn scale(chart: &Chart, data: &ChartData) -> (f64, f64, f64) {
+    scale_in(chart, data, 7)
+}
+
+/// [`scale`] in `most` steps or fewer.
+pub(super) fn scale_in(chart: &Chart, data: &ChartData, most: u32) -> (f64, f64, f64) {
     let (lo, hi) = data
         .plots
         .iter()
@@ -24,12 +29,12 @@ fn scale(chart: &Chart, data: &ChartData) -> (f64, f64, f64) {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
         });
-    axis_scale(lo, hi, &chart.value_axis, 0., 7)
+    axis_scale(lo, hi, &chart.value_axis, 0., most)
 }
 
 /// The colour of band `n` of `count`: the palette's for a point of its
 /// place, as Excel writes them.
-fn band_color(chart: &Chart, n: usize, count: usize) -> u32 {
+pub(super) fn band_color(chart: &Chart, n: usize, count: usize) -> u32 {
     chart
         .automatic_point_tone(n as u32, count as u32)
         .rgb(&chart.accents)

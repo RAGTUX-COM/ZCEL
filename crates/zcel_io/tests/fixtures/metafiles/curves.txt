@@ -1,0 +1,106 @@
+1260 945 9
+fff*140
+fff*140
+fff*17 eee ccc aaa 999 888*4 999 aaa bbb eee fff*33 ddd bbb 999 888*4 999 bbb ddd fff*68
+fff*13 ddd 999 555 222 220 441 651 761 872 972 982 872*2 661 541 331 221 444 888 ccc fff*25 ccc 777 444 221 431 651 761 872 982*2 872 761 551 331 221 444 888 ddd fff*64
+fff*10 eee 999 333 331 761 b92 ec3*14 ca2 872 441 222 777 ddd fff*22 bbb 210 cb2 ec3*12 ca2 872 331 333 999 fff*62
+fff*8 eee 777 221 761 cb2 ec3*20 dc3 982 331 444 ccc fff*21 555 982 ec3*15 cb2 651 222 999 fff*60
+fff*7 aaa 221 872 ec3*26 a92 331 666 eee fff*19 ddd 221 dc3 ec3*16 db3 651 333 ccc fff*58
+fff*6 666 441 db3 ec3*29 872 322 ccc fff*19 888 761 ec3*18 b92 221 999 fff*41 ccc 444 ccc fff*13
+fff*4 eee 444 761 ec3*32 b92 221 ccc fff*19 222 ca2 ec3*18 db3 431 888 fff*38 eee 777 321 982 221 bbb fff*12
+fff*4 555 761 ec3*34 ca2 221 ddd fff*18 bbb 431 ec3*20 431 888 fff*36 ccc 322 761 ec3*2 cb2 221 ccc fff*11
+fff*3 aaa 541 ec3*36 a82 444 fff*19 555 a82 ec3*19 dc3 321 bbb fff*33 eee 777 321 ba2 ec3*4 ca2 222 eee fff*10
+fff*3 222 cb2 ec3*37 431 bbb fff*18 ddd 221 ec3*20 ca2 222 eee fff*31 ccc 322 761 ec3*7 972 666 fff*10
+fff*2 ccc 441 ec3*38 a82 666 fff*19 777 761 ec3*20 761 888 fff*29 eee 777 321 ba2 ec3*9 331 ccc fff*9
+fff*2 888 872 ec3*38 db3 333 fff*19 eee 222 ca2 ec3*19 db3 222 fff*28 ccc 322 761 ec3*11 982 666 fff*9
+fff*2 777 982 ec3*39 222 fff*20 aaa 441 ec3*20 441 ccc fff*25 eee 777 321 ba2 ec3*13 221 fff*9
+fff*2 999 872 ec3*38 db3 333 fff*21 444 a82 ec3*19 872 999 fff*24 ccc 322 761 ec3*15 431 ddd fff*8
+fff*2 ccc 431 ec3*38 982 777 fff*21 ddd 221 db3 dc3*4 ec3*14 a82 777 fff*22 eee 777 321 ba2 ec3*16 651 bbb fff*8
+fff*3 333 ca2 ec3*37 331 ccc fff*22 888 333*4 222*11 221*4 111 777 fff*21 ccc 322 761 ec3*18 651 bbb fff*8
+fff*3 bbb 431 ec3*36 972 555 fff*64 eee 777 321 ba2 ec3*19 541 bbb fff*8
+fff*4 666 651 ec3*34 b92 222 eee fff*63 ccc 322 761 ec3*21 321 eee fff*8
+fff*5 555 551 ec3*32 a82 222 ddd fff*62 eee 777 321 ba2 ec3*21 db3 333 fff*9
+fff*6 777 331 ca2 ec3*28 dc3 651 333 ddd fff*62 ccc 322 761 ec3*23 872 888 fff*9
+fff*7 bbb 332 651 db3 ec3*25 972 221 888 fff*62 eee 777 321 ba2 ec3*23 dc3 221 eee fff*9
+fff*9 999 222 541 b92 ec3*20 cb2 761 221 666 ddd fff*62 bbb 322 761 ec3*25 651 888 fff*10
+fff*11 aaa 555 221 551 982 ca2 ec3*12 db3 a92 761 331 333 888 eee fff*62 eee 777 321 ba2 ec3*25 982 444 fff*11
+fff*13 eee bbb 777 444 221 321 441 651 761*4 651 541 331 221 333 666 999 ddd fff*64 bbb 322 761 ec3*26 a82 332 eee fff*11
+fff*18 eee ccc bbb aaa 999*2 aaa*2 ccc ddd fff*67 eee 777 321 ba2 ec3*26 872 333 ddd fff*12
+fff*95 999 110 ba2 ec3*25 db3 441 555 eee fff*13
+fff*96 ccc 333 651 db3 ec3*21 dc3 761 221 aaa fff*15
+fff*98 999 222 551 b92 ec3*17 ca2 661 221 777 eee fff*16
+fff*100 aaa 555 221 651 982 ca2 ec3*9 db3 a92 761 221 333 999 eee fff*18
+fff*8 ddd aaa*28 bbb eee fff*63 eee aaa 777 444 111 220 431 441 541 441 431 321 111 333 666 aaa eee fff*21
+fff*6 999 222 431 651 761*27 541 221 666 eee fff*61 ccc 888 444 222 333 555 666 777*3 666 555 333 222 444 777 bbb fff*21
+fff*4 eee 444 551 db3 ec3*31 972 221 bbb fff*57 eee 888 333 444 888 ccc fff*11 ddd 999 555 222 777 ddd fff*18
+fff*4 444 872 ec3*34 ca2 221 ccc fff*54 eee 777 222 888 ddd fff*17 eee 999 333 555 ddd fff*16
+fff*3 888 651 ec3*36 ba2 333 fff*53 aaa 222 888 fff*23 aaa 333 777 fff*15
+fff*3 221 dc3 ec3*37 551 aaa fff*50 eee 555*2 eee fff*25 eee 777 333 ddd fff*13
+fff*2 bbb 551 ec3*38 a92 555 fff*49 eee 333 888 fff*29 bbb 222 ccc fff*12
+fff*2 888 872 ec3*38 dc3 333 fff*48 eee 333 999 fff*31 ccc 222 ddd fff*11
+fff*2 777 982 ec3*39 222 fff*48 555 888 fff*33 bbb 333 eee fff*10
+fff*2 777 982 ec3*39 222 fff*47 aaa 444 fff*35 888 777 fff*10
+fff*2 777 982 ec3*39 222 fff*47 222 ddd fff*36 333 ddd fff*9
+fff*2 777 982 ec3*39 222 fff*46 aaa 666 fff*37 999 777 fff*9
+fff*2 777 982 ec3*39 222 fff*46 555 bbb fff*37 eee 222 fff*9
+fff*2 777 982 ec3*39 222 fff*46 222 fff*39 333 ddd fff*8
+fff*2 777 982 ec3*39 222 fff*46 222 fff*39 666 bbb fff*8
+fff*2 777 982 ec3*39 222 fff*2 777 eee fff*41 eee 333 fff*39 666 bbb fff*8
+fff*2 777 982 ec3*39 222 fff*2 444 ddd fff*82 666 bbb fff*8
+fff*2 888 872 ec3*39 222 fff*2 666 bbb fff*82 333 ddd fff*8
+fff*2 aaa 651 ec3*38 ba2 555 fff*2 aaa 777 fff*38 444 eee fff*42 555 fff*9
+fff*2 eee 221 ec3*38 651 999 fff*2 eee 222 fff*37 ddd 333 fff*53
+fff*3 777 872 ec3*36 cb2 222 eee fff*3 666 999 fff*36 666 999 fff*53
+fff*3 eee 332 a92 ec3*34 db3 321 bbb fff*4 eee 222 eee fff*34 bbb 333 fff*54
+fff*4 ddd 332 872 ec3*32 b92 221 aaa fff*6 aaa 444 fff*33 eee 222 ccc fff*54
+fff*5 eee 777 221 651 972 982*27 761 331 444 ccc fff*8 777 555 fff*31 eee 333 aaa fff*55
+fff*7 eee aaa 888 777*27 999 ddd fff*11 777 444 eee fff*28 ddd 333 aaa fff*56
+fff*51 999 222 bbb fff*26 aaa 222 bbb fff*57
+fff*52 ccc 333 666 ddd fff*22 ccc 444 555 eee fff*58
+fff*54 999 222 666 ccc fff*18 bbb 444 333 bbb fff*60
+fff*56 aaa 444 222 777 bbb eee fff*10 ddd aaa 666 222 555 bbb fff*62
+fff*58 eee aaa 666 333 222 444 555 666 777*2 666 555 333 222 333 777 aaa eee fff*64
+fff*63 ddd bbb*2 aaa*2 bbb ccc ddd fff*69
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*140
+fff*93 edd fff*46
+fff*93 d88 ecb fff*45
+fff*94 d88 ecb fff*44
+fff*11 fee*2 fff*42 fdd*2 fff*38 d88 ecb fff*43
+fff*8 fee d98 d87 d98 d99 d87*2 ebb fff*36 edd d87*2 d99*2 d87*2 ebb fff*36 d88 ecb fff*42
+fff*7 ecc d77 edd fff*5 ebb d77 ecc fff*33 d99 d98 fee fff*5 eba d77 edc fff*35 d88 ecb fff*41
+fff*6 ebb d98 fff*9 d99 d98 fff*31 d88 ebb fff*9 d98 d99 fff*24 ecb fff*10 d88 ecc fff*27 edd fdd fff*11
+fff*5 ecc d98 fff*11 ecc d77 fee fff*28 d99 ecb fff*11 ecc d87 fee fff*21 edd d99 fff*10 fee d99 fff*27 da9 d99 fff*11
+fff*4 fee d77 fff*13 fed d76 fee fff*26 ecb d99 fff*13 fdd d76 fee fff*20 d98 fed fff*11 d77 fff*27 d77*2 fff*11
+fff*4 d87 fee fff*14 fee d77 edd fff*24 fee d77 fff*15 fee d77 edd fff*19 d87 fff*12 eaa ebb fff*25 ecc da9 d98 fee fff*10
+fff*3 ecc daa fff*16 ffe d77 edd fff*23 d98 edd fff*17 d77 edd fff*17 ebb*2 fff*13 d77 edd fff*23 fee d77 fff ecc eaa fff*10
+fff*3 d77 fff*19 d77 edd fff*21 edd d98 fff*19 d87 ecc fff*16 d77 fff*14 fee d77 ecc fff*21 edd d77 fee fff*2 d87 fff*10
+fff*2 ecc ebb fff*20 d77 edd fff*20 d87 fee fff*20 d88 ecb fff*14 ecc daa fff*16 d99 d98 fee fff*17 fee d98*2 fff*4 d87 fff*10
+fff*25 d77 edd fff*18 edc d99 fff*22 d98 ebb fff*13 d77 fff*18 edd d87 d88 edd fff*13 edd d98 d87 edd fff*5 ebb ecb fff*9
+fff*26 d87 edc fff*17 d77 fff*24 da9 d99 fff*11 da9 ecb fff*20 fee da9 d87*2 da9 ecb edd fee*3 edd ecc daa d87*2 da9 fee fff*7 fee d88 fff*9
+fff*27 d87 ecc fff*15 eaa ebb fff*25 ebb d87 fee fff*8 edc d88 fff*25 ecc d98 d88 d98*2 d99 da9 ebb edd fff*12 d87 fff*9
+fff*28 d88 ebb fff*13 fdd d87 fff*27 edd d76 ecc fff*6 edc d87 fff*23 fee d98 d87 d98 eaa da9 d88 d87 ebb fff*15 da9 edd fff*8
+fff*29 d99*2 fff*11 fee d76 fee fff*29 da9 d87 ebb fee fff fed d98 d88 fff*23 eba d87 fdd fff*6 eba d77 fee fff*13 fdd d99 fff*8
+fff*30 ecb d87 fee fff*8 fee d77 edd fff*32 ebb d88 d87 d99 edd fff*23 eaa da9 fff*9 fee d76 fee fff*13 d87 fff*8
+fff*31 fee d87 daa fff*6 edd d76 fdd fff*60 ecc d99 fff*11 fee d77 fff*13 d98 fee fff*7
+fff*33 ecc d87 d88 eba ebb daa d87 d99 fff*62 d77 fff*8 fed ebb d99 d87*2 d98 fee fff*12 ecc eaa fff*7
+fff*16 cde ace def fff*16 fee ecc ecb edd fff*6 eef ace dde fff*54 ecc eaa fff*3 edd eba d88 d87*2 d99 ecb fee fff*17 d87 fff*7
+fff*14 eef bce def fff cde*2 fff*24 dee bce fff cde bce fff*52 fee d88 d98 d87*3 daa ecc fee fff*22 d87 fff*7
+fff*13 bce cde fff*4 dee bce fff*22 cde*2 fff*3 eef ace fff*46 fee ebb d99 d87*2 d88 c65 edd fff*28 ebb ecb fff*6
+fff*11 cde bce fff*7 eef ace fff*20 bce def fff*6 ace eef fff*44 d99 ebb fed fff*3 d87 fff*29 fee d88 fff*6
+fff*9 eef ace def fff*10 bce def fff*16 eef ace fff*9 bce dde fff*49 d88 fff*30 d87 fff*6
+fff*8 bce cde fff*13 cde*2 fff*14 dee bce fff*11 cde bce fff*16 dee bce*7 eef fff*23 eaa ecc fff*29 da9 edd fff*5
+fff*6 cde bce fff*16 dee bce fff*12 cde*2 fff*13 eef ace fff*13 bce*2 dee fff*7 cde bce cde fff*21 fee d88 fff*29 fee edd fff*5
+fff*4 eef bce def fff*18 eef ace fff*10 bce def fff*16 ace eef fff*9 bce*2 fff*12 eef bce dde fff*20 d98 edd fff*35
+fff*3 bce cde fff*22 bce def fff*6 eef ace fff*19 bce dde fff*6 def ace eef fff*15 dde bce fff*19 ffe d76 fee fff*34
+fff*2 eff fff*25 cde*2 fff*4 dde bce fff*21 cde bce fff*4 cde*2 fff*19 ace eef fff*18 fee d76 edd fff*33
+fff*29 dee bce fff*2 cde*2 fff*23 eef ace fff*2 bce dee fff*21 bce dee fff*19 d98 d88 ecc fff*3 fee eaa d77 ffe fff*24
+fff*30 eef ace bce def fff*26 ace*2 eef fff*23 cde dde fff*19 fee eaa d88 d87*2 d98 ecc fff*26
+fff*61 eff fff*78
+fff*140
+fff*140

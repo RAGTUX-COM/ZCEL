@@ -4,7 +4,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use zcel_core::{Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker, SheetId, TimelineTies};
+use zcel_core::{
+    Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker, SheetId, SlicerTies, TimelineTies,
+};
 
 use super::GridState;
 use super::drawings::{CHART_SIZE, DrawingStep, Rect};
@@ -14,6 +16,15 @@ use super::drawings::{CHART_SIZE, DrawingStep, Rect};
 const COPY_STEP: f32 = 16.;
 const TIMELINE_ELSEWHERE: &str = "zcel can't paste a timeline in another workbook: the PivotTables \
      it filters are not there";
+const SLICER_ELSEWHERE: &str = "zcel can't paste a slicer in another workbook: what it filters is \
+     not there";
+
+/// What a copied slicer or timeline was of.
+#[derive(Debug, Clone)]
+pub enum FilterTies {
+    Slicer(SlicerTies),
+    Timeline(TimelineTies),
+}
 
 /// A drawing copied or cut. It holds all of the drawing, so it pastes
 /// whatever becomes of the original, its book and its file.
@@ -28,15 +39,15 @@ pub struct CopiedDrawing {
     /// What it is in another book, which does not have the cells it
     /// reads.
     alone: DrawingKind,
-    /// For a timeline, what it was of.
-    ties: Option<TimelineTies>,
+    /// For a slicer or a timeline, what it was of.
+    ties: Option<FilterTies>,
     /// Its width and height, in pixels at 100%.
     size: (f32, f32),
 }
 
 impl CopiedDrawing {
-    /// Whether it pastes in another book than its own as itself: a timeline
-    /// has nothing to filter there.
+    /// Whether it pastes in another book than its own as itself: a slicer
+    /// or a timeline has nothing to filter there.
     pub fn goes_anywhere(&self) -> bool {
         self.ties.is_none()
     }
@@ -62,8 +73,8 @@ impl GridState {
             && self.selected_drawing().is_some_and(|d| match &d.kind {
                 // The part of a form control with what it is linked to is
                 // the sheet's, not the drawing's (docs/limitations.md).
-                // So is what a slicer filters.
-                DrawingKind::Control(_) | DrawingKind::Slicer(_) => false,
+                // So is the object behind the picture of an embedded one.
+                DrawingKind::Control(_) | DrawingKind::Embedded(_) => false,
                 // One zcel cannot read is named by a part of its own.
                 DrawingKind::Other(_) => d
                     .source
@@ -97,7 +108,11 @@ impl GridState {
                     self.timeline_view(drawing.id)?.first;
                 let ties = self.book.timeline_ties(&timeline.cache)?;
                 copy.kind = DrawingKind::Timeline(timeline);
-                (copy, Some(ties))
+                (copy, Some(FilterTies::Timeline(ties)))
+            }
+            DrawingKind::Slicer(slicer) => {
+                let ties = self.book.slicer_ties(&slicer.cache)?;
+                (drawing.clone(), Some(FilterTies::Slicer(ties)))
             }
             _ => {
                 let copy = zcel_io::copied_drawing(&self.book, self.sheet, drawing, package)?;
@@ -146,8 +161,11 @@ impl GridState {
         if self.on_chart_sheet() || !self.commit() {
             return false;
         }
-        if copied.ties.is_some() && !here {
-            self.refuse(TIMELINE_ELSEWHERE);
+        if let (Some(ties), false) = (&copied.ties, here) {
+            self.refuse(match ties {
+                FilterTies::Slicer(_) => SLICER_ELSEWHERE,
+                FilterTies::Timeline(_) => TIMELINE_ELSEWHERE,
+            });
             return false;
         }
         let mut drawing = copied.drawing.clone();
@@ -184,7 +202,7 @@ impl GridState {
         };
         drawing.anchor = self.anchor_at(&like, rect);
         if let Some(ties) = &copied.ties {
-            return self.paste_timeline(drawing, ties);
+            return self.paste_filter(drawing, ties);
         }
         let before = DrawingStep::capture(self);
         let id = self.book.paste_drawing(self.sheet, drawing);

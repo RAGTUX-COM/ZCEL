@@ -278,9 +278,9 @@ const SUNBURST: [Layout; 6] = [
 
 impl Chart {
     /// Excel's layouts for the chart's kind; a combination has those of
-    /// columns.
+    /// columns, and those of the kinds in three dimensions are not known.
     fn layouts(&self) -> &'static [Layout] {
-        let Some(first) = self.plots.first() else {
+        let Some(first) = self.plots.first().filter(|_| self.view.is_none()) else {
             return &[];
         };
         if self.is_combo() {

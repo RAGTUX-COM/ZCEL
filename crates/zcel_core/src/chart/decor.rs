@@ -1005,7 +1005,8 @@ pub(super) fn draw_labels(
 }
 
 /// The labels of the slices of series `n` of a pie; `slices` gives each slice's index and
-/// the angle of its middle, clockwise from the top.
+/// the angle of its middle, clockwise from the top; `squash` is how high
+/// the pie is for its width, 1 unless it is seen from the side.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pie_labels(
     chart: &Chart,
@@ -1014,6 +1015,7 @@ pub(super) fn pie_labels(
     total: f64,
     (cx, cy): (f32, f32),
     (radius, inner): (f32, f32),
+    squash: f32,
     slices: &[(usize, f64)],
     room: (f32, f32, f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
@@ -1066,10 +1068,10 @@ pub(super) fn pie_labels(
         let label = PieLabel {
             dir,
             middle: match r {
-                Some(r) => (cx + r * dir.0, cy + r * dir.1),
+                Some(r) => (cx + r * dir.0, cy + r * dir.1 * squash),
                 None => (
                     cx + (radius + 3.5) * dir.0 + half.0 * (dir.0 * 3.3).clamp(-1., 1.),
-                    cy + (radius + 3.5) * dir.1 + half.1 * dir.1,
+                    cy + (radius * squash + 3.5) * dir.1 + half.1 * dir.1,
                 ),
             },
             half,

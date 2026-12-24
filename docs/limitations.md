@@ -79,11 +79,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
-  as cells, formulas, merges, defined names and sheet visibility only.
-  Formatting, column widths, charts, pictures, comments and everything
-  else in the original file are not read, so the `.xlsx` you save does not
-  contain them.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
+  read much like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: shapes, text boxes and form controls,
+  PivotTables and what-if tables (their cells stay, as plain values), links
+  to other files (the last values stay), macros, tracked changes and the
+  passwords of protected sheets, which are then protected without one. The
+  message shown on opening names those the file has. Cells past Excel's
+  last row or column are left out, and of cells that a file only repeats,
+  those past about three million. An `.ods` file with a password to open
+  is refused.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -244,10 +249,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   what it holds; saving with that sheet's notes as the file had them
   works. (Header and footer pictures, in a VML of their own, are kept
   since 0.2.)
-- **External links.** References to other workbooks read the values cached
-  in the file; zcel does not open the other workbook to update them. A
-  reference to a workbook the file has no link part for cannot be made in
-  zcel.
+- **Links to other workbooks** are typed, updated from their sources,
+  led to another file and broken (Data > Workbook Links), with these
+  differences from Excel:
+  - A source on the web (an `http` or `https` address, such as
+    OneDrive's) is not read; the values the file has stay. Nor is one
+    with a password, unless it is open in zcel.
+  - A file set to update its links without asking ("Always refresh" in
+    Excel) does so in zcel only after a press of Update Links in the bar
+    over the sheet, whatever the file is. The setting is the file's
+    author's, and reading a path can tell another computer who asks.
+  - A formula with an open workbook's file name alone
+    (`=[Plan.xlsx]Sheet1!A1`) needs that workbook to be open and saved.
+    Excel links to an unsaved one too, and asks for a file it cannot
+    find. Cells of another workbook are typed, not pointed at: clicking
+    in the other window while typing a formula writes nothing.
+  - `SUMIF`, `COUNTIF` and the other functions that take only a range
+    give `#VALUE!` for another workbook's cells, as Excel does for a
+    closed source; Excel calculates them while the source is open.
+  - When an open source is saved under another name, the formulas that
+    read it keep its old name; Excel changes them.
+  - Break Links leaves what a chart or a defined name reads of the other
+    workbook. For names Excel does the same.
+  - Links to programs (DDE and OLE) are kept and not updated.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
@@ -1096,7 +1120,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     between and beyond their sizes the order may differ from Excel's. It
     leaves out maps and the PivotCharts Excel makes of a list whose names
     repeat, and Change Chart Type has no such page. All Charts has the
-    types zcel draws, their subtypes without the 3-D ones and pies of
+    types zcel draws, their subtypes without 3-D bubbles and pies of
     pies, and one preview, where Excel shows the data charted by rows and
     by columns; there is no Recent or Templates.
     The menus of Insert > Charts name the subtypes and do not picture
@@ -1320,9 +1344,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   label or trendline label, a legend or a plot moved by hand in Excel is
   drawn where it would be by itself. A bubble chart's value axis can
   start or step otherwise than Excel's. Error bars on percent-stacked
-  plots are not drawn. 3-D depth is not
-  drawn: a 3-D surface is drawn as its contour, seen from above.
+  plots are not drawn. 3-D bubbles are drawn flat.
   Text uses the window font.
+- **Charts in three dimensions** (columns, bars, lines, pies, areas and
+  surfaces) are drawn close to Excel's but not to the pixel: the corners
+  of the walls are up to two and a half pixels off in charts without
+  axes, and other edges can be a few pixels off. What shines on cones, pyramids and surfaces, bevels and a material set by
+  hand are not drawn, nor is a wall's thickness; a series with a shape of
+  column of its own is drawn in its plot's. A category axis run backwards
+  has its labels on the side they would have otherwise. X and Y
+  Rotation, Perspective, Right Angle Axes, Autoscale, the depth, the
+  height, the gap in depth and the shape of the columns are set in Edit
+  Chart, not by dragging the chart or in a Format pane; the colours of
+  the walls, how far slices of a pie are pulled out and the axis of the
+  series are kept from a file and cannot be set. These kinds have no
+  Chart Styles gallery and no Quick Layouts in zcel, and a data table is
+  neither drawn nor added; a new one is in the style Excel makes it in.
+  A chart in three dimensions cannot be combined with another kind, as in
+  Excel.
 - **Waterfalls, funnels, histograms, Paretos, box and whisker charts,
   treemaps and sunbursts** are drawn and made, and their title, legend,
   labels, ranges and colours edited. Their own options (which points are
@@ -1388,7 +1427,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG, EMF or WMF is left empty.
+  picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
@@ -1396,8 +1435,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Protection, or a label's and a button's font and alignment; its Alt Text
   is the pane of that name. A
   button's macro does not run, as no macro does. The wheel over a list
-  scrolls the sheet. ActiveX controls are kept in the file and show as a
-  dashed outline.
+  scrolls the sheet. ActiveX controls are kept in the file and show the
+  picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Pictures are not turned or flipped. Align has no
@@ -1406,13 +1445,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   formatted, grouped and deleted together, but only the last one selected
   is copied.
 - **Pictures.** No cropping, rotation or effects.
-  EMF and WMF pictures show as a dashed outline. Linked (not
+  Linked (not
   embedded) pictures are reported but not shown. A picture pasted from
   another application comes in at its natural size.
+- **EMF and WMF pictures** are played by zcel itself, not by Windows, and
+  come out within a few pixels of Excel's drawing. Of a file with records
+  of both kinds, GDI's and GDI+'s, the GDI+ ones are played as Excel does,
+  unless they ask for a hatch, texture or path gradient brush, a curve
+  through points, a line cap of their own, a picture effect or text drawn
+  as a string; then the GDI ones are. A file with GDI+ records only draws
+  a hatch or path gradient as one colour and such curves as straight
+  lines, and leaves out line caps and effects. Printed ones are images of
+  300 dots to the inch, so their text cannot be searched. Text in a font
+  the computer does not have is set in another. Flood fills and colour
+  profiles are not played. What cannot be read shows as a dashed frame.
+- **Embedded objects** (Insert > Object) show the picture their program
+  left and are kept in the file, but cannot be opened, made or copied.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
-  between workbooks open in the same zcel, and timelines within their
-  workbook; form controls and slicers are not copied. Another application is given an image, not a
-  drawing it can edit, and what Excel puts on the clipboard comes into
+  between workbooks open in the same zcel, and slicers and timelines
+  within their workbook; form controls are not copied. Another
+  application is given an image, not a drawing it can edit, and what Excel puts on the clipboard comes into
   zcel as an image too. A chart pasted in another workbook holds the
   values it showed, where Excel links it to the first workbook, and is
   written afresh (dropping formatting zcel does not model); a shape linked
@@ -1471,31 +1523,57 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values keep their field's order, where Excel leaves them in one that
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
-  wrote (AutoShow) is kept and not followed. There are no
-  pivot charts, and a table is refreshed by command or when its file opens, not
+  wrote (AutoShow) is kept and not followed. A table is refreshed by
+  command or when its file opens, not
   as its data changes. Typing into a
   pivot table is refused.
 - Timelines: those of PivotTables are drawn, filter and are saved; those
   of a data model are kept as such slicers are. The items a slicer dims
-  follow a timeline at once, where Excel waits for the next refresh. In a
-  timeline Enter, the arrows (with Shift for a run), Tab and Alt+C work;
-  Excel's own keys there are not known. A timeline style of the
+  follow a timeline at once, where Excel waits for the next refresh. The
+  keys in a timeline are Excel's but for Shift with an arrow, which
+  chooses a run, and Enter on the time level, which opens its menu. Dates
+  after the year 9997 among a timeline's, where Excel refuses to refresh
+  the PivotTable, take the timeline away. A timeline style of the
   workbook's own is kept, and drawn as Timeline Style Light 1. Where a
   timeline is scrolled to is each window's and is not saved. Timelines are
   not copied with their sheet, whose PivotTables are not either. Pasted in
   another workbook a timeline is a picture, where Excel puts one there
-  that filters nothing. Size and Properties has no pane.
+  that filters nothing. Size and Properties has no pane. With the cursor
+  in no table or PivotTable, Insert Timeline and Insert Slicer ask for one,
+  where Excel lists the connections and the data model.
 - Slicers: those of tables and PivotTables are drawn, filter and are
   saved. Those of a data model (an OLAP source) are kept in the file and
   shown as a frame with their name, and opening the file says so. A slicer style of
   the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
-  are not copied, by themselves or with their sheet, where Excel copies
-  both. A slicer whose table has no filter buttons turns them on when it
+  are not copied with their sheet, where Excel copies them. One is not
+  pasted in another workbook, which does not have what it filters. A
+  slicer or timeline on a sheet
+  that runs from right to left is mirrored on screen, and not on paper or
+  in the image another application is given. A slicer whose table has no filter buttons turns them on when it
   is clicked; Excel filters without them. Position and layout, and the
   lock against moving, have no dialog: a locked slicer read from a file
   stays put. A slicer that filters no PivotTable any more keeps its items
   while the workbook is open, and is saved only if the file already had
   it. The lengths on the Slicer tab are in inches on every system.
+- Recommended PivotTables offers what Excel does first for 348 of 360
+  lists asked of both, mostly made-up ones; the whole list of tables is
+  Excel's, in its order, for 213. zcel never puts a second field on the
+  rows, as Excel does for some lists (a "(+)" in the table's name there).
+  Lists of more than 1,000 rows were not compared. In a PivotTable it
+  goes by the table's own data, which was not checked against Excel.
+- PivotCharts draw the whole of their PivotTable without its totals, as
+  Excel's do. Scatter, bubble, stock and the 2016 charts are refused, as
+  in Excel. A colour given to a series stays with its item when the table
+  is filtered or rearranged; one given to a single point does so only
+  until the workbook is closed. How a combination chart takes a filter
+  that hides some of its series was not compared with Excel. A chart whose
+  file says nothing of its field buttons shows none. A sheet copied with a
+  PivotTable and its chart has the chart as an ordinary one of the same
+  values, since zcel copies the cells and not the table. The PivotChart
+  Analyze tab has no active field: Expand Field and Collapse Field work on
+  the chart's axis. The tab after it is called Chart Design, where Excel
+  calls it Design. "PivotChart & PivotTable", on the Data Model, is
+  disabled.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken

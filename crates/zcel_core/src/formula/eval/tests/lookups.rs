@@ -62,8 +62,11 @@ impl CellSource for Uncached<'_> {
     fn calc_automatic(&self) -> bool {
         CellSource::calc_automatic(self.0)
     }
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        CellSource::external_value(self.0, book, sheet, at)
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&crate::ExternalSheet> {
+        CellSource::external_sheet(self.0, book, sheet)
+    }
+    fn external_name(&self, book: &str, name: &str) -> Option<crate::ExternalTarget> {
+        CellSource::external_name(self.0, book, name)
     }
     fn table_range(
         &self,

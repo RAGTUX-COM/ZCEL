@@ -127,6 +127,47 @@ fn differences(name: &str) -> Vec<String> {
         as_newer_ones(&mut ours);
         as_newer_ones(&mut theirs);
     }
+    if name.ends_with(".ods") {
+        for (_, xml) in ours.iter_mut().chain(&mut theirs) {
+            as_ods(xml);
+        }
+        for parts in [&mut ours, &mut theirs] {
+            with_looks(parts);
+            // Excel gives a file that has none the theme it has for new
+            // workbooks now, and zcel the one it has.
+            parts.retain(|(name, _)| name != "xl/theme/theme1.xml");
+        }
+    }
+    if name == "rules.ods" {
+        // Excel writes both and does not read them again: a list with
+        // quotes in it and a row's break.
+        for (_, xml) in &mut theirs {
+            cut(
+                xml,
+                r#"<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" promptTitle="#,
+                "</dataValidation>",
+            );
+            *xml = xml.replace(
+                r#"<dataValidations count="5">"#,
+                r#"<dataValidations count="4">"#,
+            );
+            cut(xml, "<rowBreaks ", "</rowBreaks>");
+        }
+        // Excel numbers the named styles in an order of its own.
+        for parts in [&mut ours, &mut theirs] {
+            let styles = parts.iter_mut().find(|p| p.0 == "xl/styles.xml");
+            with_named_styles(&mut styles.unwrap().1);
+        }
+        // The runs of its notes, of which some look the same.
+        for (part, xml) in ours.iter_mut().chain(&mut theirs) {
+            if part.starts_with("xl/comments") {
+                cut(xml, "<rPr>", "</rPr>");
+                for piece in ["<r>", "</r>", "<t>", "</t>", r#"<t xml:space="preserve">"#] {
+                    *xml = xml.replace(piece, "");
+                }
+            }
+        }
+    }
     if let Some(dir) = std::env::var_os("ZCEL_TWINS_OUT") {
         for (side, parts) in [("a", &ours), ("b", &theirs)] {
             let dir = Path::new(&dir).join(name).join(side);
@@ -184,15 +225,137 @@ fn as_newer_ones(parts: &mut Vec<(String, String)>) {
     }
 }
 
+/// Without what Excel makes of an .ods file by the screen it was opened
+/// on, or adds to every file: widths and heights, which are lengths in the
+/// file and pixels in Excel, and the places in a drawing's boxes.
+fn as_ods(xml: &mut String) {
+    for name in [
+        "defaultColWidth",
+        "defaultRowHeight",
+        "width",
+        "ht",
+        "customHeight",
+        "customWidth",
+        // Which it says of its own styles when they are not as it has them.
+        "customBuiltin",
+        "filterPrivacy",
+    ] {
+        without(xml, name);
+    }
+    for name in ["margin-left:", "margin-top:", "width:", "height:"] {
+        while let Some(start) = xml.find(name) {
+            let end = start + xml[start..].find(';').unwrap() + 1;
+            xml.replace_range(start..end, "");
+        }
+    }
+    // Which LibreOffice's and Excel's own .ods files do not say.
+    *xml = xml
+        .replace(r#" builtinId="8""#, "")
+        .replace(r#" filterVal="8""#, "");
+    // Where to fit the pages when they are not to be fitted.
+    *xml = xml.replace(r#" fitToWidth="0" fitToHeight="0""#, "");
+    // Columns of which only the width was said.
+    if let Some((before, rest)) = xml.split_once("<cols>")
+        && let Some((columns, after)) = rest.split_once("</cols>")
+    {
+        let columns: String = columns
+            .split_inclusive("/>")
+            .filter(|c| {
+                [" hidden=", " style=", " outlineLevel=", " collapsed="]
+                    .iter()
+                    .any(|name| c.contains(name))
+            })
+            .collect();
+        *xml = format!("{before}{columns}{after}");
+    }
+}
+
+/// Takes the attribute `name` out, wherever it stands.
+fn without(xml: &mut String, name: &str) {
+    let before = format!(" {name}=\"");
+    while let Some(start) = xml.find(&before) {
+        let value = start + before.len();
+        let end = value + xml[value..].find('"').unwrap() + 1;
+        xml.replace_range(start..end, "");
+    }
+}
+
+/// Puts each conditional format's looks into it, and all of them in one
+/// order: Excel numbers them as it comes upon them.
+fn with_looks(parts: &mut [(String, String)]) {
+    let styles = parts
+        .iter_mut()
+        .find(|p| p.0 == "xl/styles.xml")
+        .map(|p| &mut p.1)
+        .unwrap();
+    // Excel says the kind of font of looks that name no font.
+    let looks: Vec<String> = pieces(styles, "<dxf>", "</dxf>")
+        .iter()
+        .map(|look| look.replace(r#"<family val="2"/>"#, ""))
+        .collect();
+    if let Some((before, rest)) = styles.split_once("<dxfs")
+        && let Some((_, after)) = rest.split_once("</dxfs>")
+    {
+        *styles = format!("{before}{after}");
+    }
+    for (name, xml) in parts {
+        if !name.starts_with("xl/worksheets/sheet") {
+            continue;
+        }
+        let formats = pieces(xml, "<conditionalFormatting ", "</conditionalFormatting>");
+        let mut rules: Vec<String> = Vec::new();
+        for format in formats {
+            *xml = xml.replace(&format, "");
+            let mut format = format;
+            without(&mut format, "priority");
+            for (i, look) in looks.iter().enumerate() {
+                format = format.replace(&format!(r#" dxfId="{i}""#), look);
+            }
+            rules.push(format);
+        }
+        rules.sort();
+        xml.push_str(&rules.concat());
+    }
+}
+
+/// The pieces of `xml` from a `from` to the `to` after it.
+fn pieces(xml: &str, from: &str, to: &str) -> Vec<String> {
+    xml.match_indices(from)
+        .map(|(at, _)| {
+            let end = at + xml[at..].find(to).unwrap() + to.len();
+            xml[at..end].to_owned()
+        })
+        .collect()
+}
+
+/// Puts the named styles in the order of their names, each with its look,
+/// and says the fonts where they are used.
+fn with_named_styles(styles: &mut String) {
+    let fonts = pieces(styles, "<font>", "</font>");
+    cut(styles, "<fonts ", "</fonts>");
+    for (i, font) in fonts.iter().enumerate() {
+        *styles = styles.replace(&format!(r#" fontId="{i}""#), font);
+    }
+    let looks = pieces(styles, "<cellStyleXfs ", "</cellStyleXfs>").concat();
+    let looks = pieces(&looks, "<xf ", "/>");
+    cut(styles, "<cellStyleXfs ", "</cellStyleXfs>");
+    let mut names = pieces(styles, "<cellStyle ", "/>");
+    cut(styles, "<cellStyles ", "</cellStyles>");
+    assert_eq!(names.len(), looks.len());
+    for (i, look) in looks.iter().enumerate() {
+        let number = format!(r#" xfId="{i}""#);
+        let name = names.iter_mut().find(|n| n.contains(&number)).unwrap();
+        *name = name.replace(&number, "");
+        *styles = styles.replace(&number, name);
+        name.push_str(look);
+    }
+    names.sort();
+    styles.push_str(&names.concat());
+}
+
 /// Without tables, charts and pictures, which zcel says it does not read
 /// from an .xls file, and the parts that name them.
 fn without_objects(parts: &mut Vec<(String, String)>) {
-    let cut = |xml: &mut String, from: &str, to: &str| {
-        while let Some(start) = xml.find(from) {
-            let end = xml[start..].find(to).unwrap() + to.len();
-            xml.replace_range(start..start + end, "");
-        }
-    };
     parts.retain(|(name, _)| {
         !["xl/tables/", "xl/charts/", "xl/drawings/", "xl/media/"]
             .iter()
@@ -206,6 +369,13 @@ fn without_objects(parts: &mut Vec<(String, String)>) {
             cut(xml, &format!(r#"<Override PartName="/xl/{folder}/"#), "/>");
         }
         cut(xml, r#"<Default Extension="png""#, "/>");
+    }
+}
+
+fn cut(xml: &mut String, from: &str, to: &str) {
+    while let Some(start) = xml.find(from) {
+        let end = xml[start..].find(to).unwrap() + to.len();
+        xml.replace_range(start..start + end, "");
     }
 }
 
@@ -243,6 +413,30 @@ fn an_xlsb_workbooks_formulas_are_its_xlsx_twins() {
 #[test]
 fn an_xlsb_workbooks_chart_and_picture_are_its_xlsx_twins() {
     assert_twin("objects.xlsb");
+}
+
+#[test]
+fn an_ods_workbooks_looks_are_what_excel_reads_of_it() {
+    assert_twin("looks.ods");
+}
+
+#[test]
+fn an_ods_workbooks_rules_and_page_are_what_excel_reads_of_it() {
+    assert_twin("rules.ods");
+    // Which Excel writes, and leaves out when it reads the file.
+    let book = load("rules.ods");
+    let page = book.page_setup(book.first_sheet());
+    assert_eq!(page.row_breaks.iter().copied().collect::<Vec<_>>(), [6]);
+}
+
+#[test]
+fn an_ods_workbooks_formulas_are_what_excel_reads_of_it() {
+    assert_twin("formulas.ods");
+}
+
+#[test]
+fn an_ods_workbooks_chart_and_picture_are_what_excel_reads_of_it() {
+    assert_twin("objects.ods");
 }
 
 #[test]

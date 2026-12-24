@@ -6,11 +6,12 @@ use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px};
-use zcel_core::{CellRef, FieldKind, PivotTable, TextBuffer};
+use zcel_core::{FieldKind, PivotTable, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::dialog_field::column;
 use super::document::Notice;
+use super::pivot_charts::Under;
 use super::pivot_dialogs::FieldDialogs;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, controls, dialog, flyout, sheet_look, widgets};
@@ -26,8 +27,8 @@ pub(super) struct FilterDialog {
     pub(super) index: usize,
     pub(super) name: String,
     field: usize,
-    /// The cell whose button opened it.
-    cell: CellRef,
+    /// The button that opened it.
+    under: Under,
     pub(super) search: TextBuffer,
     /// Each item, as the table knows it and as it is shown, and whether
     /// it is ticked.
@@ -136,7 +137,7 @@ impl Workbook {
                     .cursor_pointer()
                     .child(sheet_look::dropdown_button(side, look));
                 let open: Press = Rc::new(move |this, window, cx| {
-                    this.open_pivot_filter(index, field, cell, window, cx);
+                    this.open_pivot_filter(index, field, Under::Cell(cell), window, cx);
                 });
                 let button = on_expand(button, false, cx, open.clone()).on_mouse_down(
                     MouseButton::Left,
@@ -171,16 +172,16 @@ impl Workbook {
             .flat_map(|(i, p)| p.filter_cells().into_iter().map(move |(c, f)| (i, c, f)))
             .find(|(_, cell, _)| *cell == active);
         if let Some((index, cell, field)) = found {
-            self.open_pivot_filter(index, field, cell, window, cx);
+            self.open_pivot_filter(index, field, Under::Cell(cell), window, cx);
         }
         found.is_some()
     }
 
-    fn open_pivot_filter(
+    pub(super) fn open_pivot_filter(
         &mut self,
         index: usize,
         field: usize,
-        cell: CellRef,
+        under: Under,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -219,7 +220,7 @@ impl Workbook {
                 index,
                 name: pivot.name.clone(),
                 field,
-                cell,
+                under,
                 search: TextBuffer::default(),
                 items,
                 multiple: f.multiple || !f.hidden.is_empty(),
@@ -227,7 +228,9 @@ impl Workbook {
             }),
             ..FieldDialogs::default()
         };
-        self.state.select(cell, false);
+        if let Under::Cell(cell) = under {
+            self.state.select(cell, false);
+        }
         window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
@@ -260,12 +263,7 @@ impl Workbook {
         let d = self.pivots.fields.filter.as_ref()?;
         let pivot = self.state.book.pivot_tables().get(d.index)?;
         let title = format!("Filter {}", pivot.fields.get(d.field)?.shown_name());
-        let viewport = window.viewport_size();
-        let most = |size: gpui::Pixels, taken: f32| (f32::from(size) - taken).max(0.);
-        let left = (self.grid_left() + self.state.header_width() + self.col_x(d.cell.col))
-            .clamp(0., most(viewport.width, MENU_W));
-        let top = (self.grid_top() + self.state.header_height() + self.row_y(d.cell.row + 1))
-            .clamp(0., most(viewport.height, LIST_H + 130.));
+        let (left, top) = self.panel_under(d.under, (MENU_W, LIST_H + 130.), window);
         let search = self.pivot_text("Search", &d.search, 0, window, cx);
         let found = d.found();
         let searching = !d.search.text().trim().is_empty();

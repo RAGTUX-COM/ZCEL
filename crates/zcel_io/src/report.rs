@@ -50,7 +50,7 @@ impl Unsupported {
             Self::Objects => noun("drawing object", "drawing objects"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
-            Self::ExternalLinks => noun("link to another workbook", "links to other workbooks"),
+            Self::ExternalLinks => noun("link to another program", "links to other programs"),
             Self::EmbeddedObjects => noun("embedded object", "embedded objects"),
             Self::FormControls => noun("form control", "form controls"),
             Self::PrintSettings => sheets("pictures in headers and footers"),
@@ -110,8 +110,7 @@ pub enum Warning {
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
-    /// A format zcel reads but does not write, by extension. Of an .ods
-    /// file only the cells and formulas are read.
+    /// A format zcel reads but does not write, by extension.
     ReadOnly(String),
 }
 
@@ -168,12 +167,7 @@ impl fmt::Display for Warning {
             ),
             Self::ReadOnly(ext) => write!(
                 f,
-                "the .{ext} format is read only in zcel{}; save as .xlsx to keep changes",
-                if ext == "ods" {
-                    ": cells and formulas were read"
-                } else {
-                    ""
-                }
+                "the .{ext} format is read only in zcel; save as .xlsx to keep changes"
             ),
         }
     }

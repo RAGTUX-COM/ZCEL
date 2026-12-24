@@ -66,6 +66,7 @@ mod drawings;
 mod duplicates;
 mod excess;
 mod extend;
+mod external;
 mod filter;
 mod forecast_sheet;
 mod goal_seek;
@@ -82,6 +83,7 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_charts;
 mod pivot_details;
 mod pivot_filters;
 mod pivot_formats;
@@ -90,6 +92,7 @@ mod pivot_hand;
 mod pivot_items;
 mod pivot_manage;
 mod pivot_place;
+mod pivot_recommend;
 mod pivot_shared;
 mod pivot_styles;
 mod pivots;
@@ -144,6 +147,10 @@ pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
 pub use evaluate::{FormulaSteps, StepPlace};
 pub use excess::{Excess, ExcessCells, SheetLooks};
+pub use external::{
+    ExternalBook, ExternalBookName, ExternalSheet, ExternalTarget, LinkEdits, LinkUpdate, LinkUse,
+    Links,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
@@ -172,6 +179,7 @@ pub use pivot_formats::{
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_manage::PivotPart;
+pub use pivot_recommend::RecommendedPivot;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
@@ -188,7 +196,7 @@ pub use slicer_look::{
 };
 pub use slicers::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
-    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource,
+    SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
@@ -208,7 +216,7 @@ pub use table_styles::{
     TableStyleDef, TableStyleKept, builtin_pivot_styles, builtin_table_styles, table_cell_look,
     under_table_look,
 };
-pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
+pub use tables::{Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
@@ -782,7 +790,7 @@ pub struct Book {
     /// Tables, in the order they were added (see `tables.rs`).
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
-    externals: Vec<tables::ExternalBook>,
+    links: Arc<Links>,
     /// The theme and table styles tables are drawn with, and the styles
     /// resolved from them (see `table_styles.rs`).
     table_looks: derived::Derived<table_styles::TableLooks, table_styles::ResolvedStyles>,
@@ -800,6 +808,9 @@ pub struct Book {
     slicer_caches: Vec<slicers::SlicerCache>,
     /// What its timelines filter (see `timelines.rs`).
     timeline_caches: Vec<timelines::TimelineCache>,
+    /// The names of the slicers and timelines the file has that zcel does
+    /// not draw (of a data model, or in a group), which no other may take.
+    kept_slicer_names: Vec<String>,
     /// Who threaded comments are by (see `notes.rs`).
     persons: Vec<notes::Person>,
     /// Every sheet's notes as the file had them (see `notes.rs`).
@@ -849,7 +860,7 @@ impl Book {
             next_id: 1,
             date_system: DateSystem::From1900,
             tables: Vec::new(),
-            externals: Vec::new(),
+            links: Arc::default(),
             table_looks: derived::Derived::default(),
             workbook_protection: None,
             dependents: deps::Readers::default(),
@@ -868,6 +879,7 @@ impl Book {
             pivots: Vec::new(),
             slicer_caches: Vec::new(),
             timeline_caches: Vec::new(),
+            kept_slicer_names: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
@@ -1156,7 +1168,10 @@ impl Book {
                 .into_iter()
                 .map(|(addr, kept)| (addr, CellInput::Kept(kept))),
         );
-        let charts = self.delete_sheet_in_charts(&old);
+        // Charts of its pivot tables keep what they draw.
+        let mut charts = self.unlink_pivot_charts(&|p| p.sheet == sheet);
+        let changed = self.delete_sheet_in_charts(&old);
+        charts.splice(0..0, changed);
 
         for addr in &reader_addrs {
             let input = self
@@ -1257,6 +1272,7 @@ impl Book {
         data.visibility = SheetVisibility::Visible;
         // Excel's copy of a sheet is not watched.
         data.grid.watches.clear();
+        drawings::leave_pivots(&mut data.grid, sheet);
         drawings::retarget(&mut data.grid, &base, &data.name);
         sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
@@ -1278,6 +1294,7 @@ impl Book {
             touched.push(addr);
         }
         self.recalculate(&touched);
+        self.renumber_pivot_charts(id);
         Ok(id)
     }
 
@@ -2414,6 +2431,7 @@ impl Book {
             self.edit_lines_in_names(sheet, edit);
             self.edit_lines_in_validations(sheet, edit);
             headers.extend(self.edit_lines_in_tables(sheet, edit));
+            self.unlink_pivot_charts(&|p| p.sheet == sheet && edit.map_range(p.range).is_none());
             self.edit_lines_in_charts(sheet, edit);
             self.edit_lines_in_sparklines(sheet, edit);
             self.edit_lines_in_pivots(sheet, edit);
@@ -3070,8 +3088,12 @@ impl CellSource for Book {
         self.settings.automatic
     }
 
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        self.external_cell(book, sheet, at)
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
+        Book::external_sheet(self, book, sheet)
+    }
+
+    fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
+        Book::external_name(self, book, name)
     }
 
     fn table_range(
