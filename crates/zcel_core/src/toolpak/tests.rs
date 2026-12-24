@@ -387,7 +387,7 @@ fn ran(case: &Case) -> Result<Report, ToolError> {
         true => CellRef::new(0, 0),
         false => range(cell).start,
     };
-    tool.run(&book, named.unwrap_or("Sheet1"), place)
+    tool.run(&book, Place::Sheet(named.unwrap_or("Sheet1"), place))
 }
 
 /// The report's sheet as the script writes it, its values and formulas by
@@ -786,7 +786,7 @@ fn random_numbers_without_a_seed_differ_from_run_to_run() {
             seed,
             chance,
         })
-        .run(&book, "Sheet1", CellRef::new(0, 0))
+        .run(&book, Place::Sheet("Sheet1", CellRef::new(0, 0)))
         .unwrap()
         .cells
     };
@@ -812,10 +812,15 @@ fn whole_columns_and_the_sheets_edge() {
         by: GroupedBy::Columns,
         labels: false,
     };
-    let report = tool.run(&book, "Sheet1", CellRef::new(0, 3)).unwrap();
+    let report = tool
+        .run(&book, Place::Sheet("Sheet1", CellRef::new(0, 3)))
+        .unwrap();
     assert_eq!(report.block, range("D1:G5"));
     let edge = CellRef::new(crate::MAX_ROWS - 2, 3);
-    assert_eq!(tool.run(&book, "Sheet1", edge), refuse(OFF_THE_SHEET));
+    assert_eq!(
+        tool.run(&book, Place::Sheet("Sheet1", edge)),
+        refuse(OFF_THE_SHEET)
+    );
 }
 
 /// The transform of a transform, turned back, is what went in.
@@ -836,7 +841,7 @@ fn fourier_undoes_itself() {
             labels: false,
             inverse,
         };
-        let report = tool.run(&book, "Sheet1", at(to)).unwrap();
+        let report = tool.run(&book, Place::Sheet("Sheet1", at(to))).unwrap();
         for (at, what) in &report.cells {
             let Written::Text(text) = what else {
                 panic!("{what:?}")
@@ -857,5 +862,86 @@ fn fourier_undoes_itself() {
             (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12,
             "{text} for {value}"
         );
+    }
+}
+
+/// What Excel left in the block of a report goes, looks and all, and what
+/// is written comes out as it was given.
+#[test]
+fn a_report_takes_the_place_of_what_was_there() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let input = |cell: &str, text: &str| (sheet, at(cell), text.to_owned());
+    book.apply(&[
+        input("A1", "'007"),
+        input("A2", "3"),
+        input("A3", "5"),
+        input("E2", "old"),
+        input("G1", "beside"),
+    ]);
+    let format = |code: &str| NumberFormat::new(code);
+    book.apply_batch(
+        sheet,
+        vec![SheetEdit::Format(range("D1:E9"), format("0.000"))],
+    )
+    .unwrap();
+    let tool = Tool::Describe(Describe {
+        input: Input {
+            sheet,
+            range: range("A1:A3"),
+        },
+        by: GroupedBy::Columns,
+        labels: true,
+        summary: false,
+        largest: Some(1.),
+        smallest: None,
+        confidence: None,
+    });
+    let report = tool.run(&book, Place::Sheet("Sheet1", at("D1"))).unwrap();
+    assert!(report.overwrites(&book, sheet));
+    let undo = book.apply_batch(sheet, report.edits(&book, sheet)).unwrap();
+    // A label that reads as a number stays text.
+    assert_eq!(
+        book.get(sheet, at("D1")),
+        Some(&CellValue::Text("007".into()))
+    );
+    assert_eq!(book.get(sheet, at("E2")), None);
+    assert_eq!(book.get(sheet, at("E3")), Some(&CellValue::Number(5.)));
+    let code =
+        |book: &Book, cell: &str| book.format_at(sheet, at(cell)).map(|f| f.code().to_owned());
+    assert!(code(&book, "E3").is_none_or(|c| c == "General"));
+    assert_eq!(code(&book, "E4").as_deref(), Some("0.000"));
+    book.undo_batch(undo);
+    assert_eq!(
+        book.get(sheet, at("E2")),
+        Some(&CellValue::Text("old".into()))
+    );
+    assert_eq!(code(&book, "E3").as_deref(), Some("0.000"));
+    let beside = tool.run(&book, Place::Sheet("Sheet1", at("D5"))).unwrap();
+    assert!(!beside.overwrites(&book, sheet));
+}
+
+/// Results for another workbook refer to nothing in this one.
+#[test]
+fn results_for_a_new_workbook_stand_alone() {
+    for name in ["covariance", "regression everything"] {
+        let cases = cases();
+        let case = cases.iter().find(|case| case.name == name).unwrap();
+        let book = book_of(case);
+        let tool = asked(case, book.first_sheet()).0;
+        let report = tool.run(&book, Place::Book("Results")).unwrap();
+        let formula = |what: &Written| matches!(what, Written::Formula(_));
+        assert!(
+            !report.cells.iter().any(|(_, what)| formula(what)),
+            "{name}"
+        );
+        for series in report.charts.iter().flat_map(|c| &c.chart.plots[0].series) {
+            for source in [&series.categories, &series.values].into_iter().flatten() {
+                match &source.formula {
+                    Some(formula) => assert!(formula.starts_with("Results!"), "{formula}"),
+                    None => assert_eq!(source.cached.len(), 8),
+                }
+            }
+        }
     }
 }

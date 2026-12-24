@@ -7932,13 +7932,23 @@ under "Not planned" with its reason.
   workbook with one of each feature. Held by the tests of those modules
   and `what_the_inspector_removes_is_not_saved`. What differs is in
   `docs/limitations.md`.
-- **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
+- **L** ~~The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,
   Random Number Generation and Fourier Analysis, each writing Excel's
   table. An add-in shipped with Excel and off by default; offered the
   same way. Done when each tool's output matches Excel's for the same
-  input (random numbers excepted).
+  input (random numbers excepted).~~ Done 2026-12-24: Data > Analyze >
+  Data Analysis lists the 19 tools, and each has a dialog that writes to
+  a range (asking before it writes over something), a new sheet or a new
+  workbook, as one undo step. The tools are `zcel_core/src/toolpak.rs`
+  and the files under it, the writing `zcel/src/state/toolpak.rs`, the
+  dialogs `zcel/src/workbook/toolpak.rs`. What Excel's own tools wrote
+  for 236 inputs (`tools/oracle/windows/toolpak.ps1`) is replayed by
+  `tools_write_what_excels_write`, random numbers with a seed among them;
+  the tests of the other two files hold the rest. The button is always
+  there, not off at first, for zcel has no add-ins to turn on. Left: the
+  dialogs' labels and access keys compared with Excel's on the screen.
 - **XL** Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's

@@ -31,8 +31,9 @@ pub(super) fn matrix(
             page.put(row, 1 + j as u32, both(name, &a, &b));
         }
         match covariance {
+            true if page.apart => page.put(row, row, of("VAR.P", &variable.numbers())),
             true => {
-                let cells = page.source(input, variable.range);
+                let cells = page.absolute(input, variable.range);
                 page.put(row, row, Written::Formula(format!("=VARP({cells})")));
             }
             false => page.put(row, row, 1.),

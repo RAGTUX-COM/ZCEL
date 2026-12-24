@@ -25,10 +25,13 @@ pub use regression::Regression;
 pub use series::SamplingMethod;
 pub use summary::{Describe, Histogram};
 
-use crate::chart::{AxisOptions, Chart, ChartForm, LegendPos, Plot, Series, Source};
+use crate::book::text_input;
+use crate::chart::{AxisOptions, Chart, ChartForm, Datum, LegendPos, Plot, Series, Source};
 use crate::formula::{Given, call_function, quote_sheet_name};
 use crate::style::{Border, BorderStyle, HAlign};
-use crate::{Book, CellError, CellRange, CellRef, CellValue, SheetId, StylePatch};
+use crate::{
+    Book, CellError, CellRange, CellRef, CellValue, NumberFormat, SheetEdit, SheetId, StylePatch,
+};
 
 /// Cells a tool reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +216,86 @@ pub struct Report {
     pub block: CellRange,
 }
 
+impl Report {
+    /// Whether anything is written in the block the results take on
+    /// `sheet`: what Excel asks about first. Formats alone are not.
+    pub fn overwrites(&self, book: &Book, sheet: SheetId) -> bool {
+        self.occupied(book, sheet).next().is_some()
+    }
+
+    fn occupied<'a>(
+        &self,
+        book: &'a Book,
+        sheet: SheetId,
+    ) -> impl Iterator<Item = CellRef> + use<'a> {
+        let part = book
+            .used_range(sheet)
+            .and_then(|used| used.intersection(&self.block));
+        let rows = part.map(|p| p.start.row..=p.end.row).into_iter().flatten();
+        let cols = part.map(|p| p.start.col..=p.end.col);
+        rows.flat_map(move |row| {
+            let cols = cols.clone().into_iter().flatten();
+            cols.map(move |col| CellRef::new(row, col))
+        })
+        .filter(move |at| book.get(sheet, *at).is_some())
+    }
+
+    /// The edits that write the results on `sheet` of `book`: the block is
+    /// cleared, of its looks too, and the results put in it.
+    pub fn edits(&self, book: &Book, sheet: SheetId) -> Vec<SheetEdit> {
+        let mut edits = Vec::new();
+        if book
+            .merges(sheet)
+            .iter()
+            .any(|m| m.intersection(&self.block).is_some())
+        {
+            edits.push(SheetEdit::Unmerge(self.block));
+        }
+        let gone: Vec<_> = (self.occupied(book, sheet))
+            .map(|at| (at, String::new()))
+            .collect();
+        if !gone.is_empty() {
+            edits.push(SheetEdit::Inputs(gone));
+        }
+        edits.push(SheetEdit::Style(self.block, StylePatch::clear()));
+        edits.push(SheetEdit::Format(self.block, NumberFormat::general()));
+        for (range, patch) in &self.looks {
+            edits.push(SheetEdit::Style(*range, *patch));
+        }
+        for range in &self.percents {
+            edits.push(SheetEdit::Format(*range, NumberFormat::new("0.00%")));
+        }
+        let (mut inputs, mut numbers) = (Vec::new(), Vec::new());
+        for (at, what) in &self.cells {
+            match what {
+                Written::Number(n) => numbers.push((*at, *n)),
+                Written::Text(text) => inputs.push((*at, text_input(text))),
+                Written::Error(e) => inputs.push((*at, e.to_string())),
+                Written::Formula(formula) => inputs.push((*at, formula.clone())),
+            }
+        }
+        if !numbers.is_empty() {
+            edits.push(SheetEdit::Numbers(numbers));
+        }
+        if !inputs.is_empty() {
+            edits.push(SheetEdit::Inputs(inputs));
+        }
+        edits
+    }
+}
+
+/// Where results are to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// From this cell of the sheet of this name on. The sheet is named,
+    /// not given, for it may be one that is made once the tool is known to
+    /// run.
+    Sheet(&'a str, CellRef),
+    /// At the top of a new workbook, whose first sheet has this name. What
+    /// would read the input's cells holds their values instead.
+    Book(&'a str),
+}
+
 /// Why a tool cannot run, in Excel's words where it has some.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolError(pub String);
@@ -262,11 +345,9 @@ impl Tool {
         }
     }
 
-    /// Runs the tool on `book`, for its results to be written from `at` of
-    /// the sheet `to` on. The sheet is named, not given, for it may be one
-    /// that is made once the tool is known to run.
-    pub fn run(&self, book: &Book, to: &str, at: CellRef) -> Result<Report, ToolError> {
-        let mut page = Page::new(book, to, at);
+    /// Runs the tool on `book`, for its results to be written at `place`.
+    pub fn run(&self, book: &Book, place: Place) -> Result<Report, ToolError> {
+        let mut page = Page::new(book, place);
         match self {
             Self::AnovaSingle {
                 input,
@@ -400,6 +481,8 @@ struct Page<'a> {
     book: &'a Book,
     to: &'a str,
     at: CellRef,
+    /// The results go to another workbook than the input's.
+    apart: bool,
     cells: Vec<(u32, u32, Written)>,
     looks: Vec<(u32, u32, u32, StylePatch)>,
     percents: Vec<(u32, u32)>,
@@ -409,11 +492,16 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    fn new(book: &'a Book, to: &'a str, at: CellRef) -> Self {
+    fn new(book: &'a Book, place: Place<'a>) -> Self {
+        let (to, at, apart) = match place {
+            Place::Sheet(to, at) => (to, at, false),
+            Place::Book(to) => (to, CellRef::new(0, 0), true),
+        };
         Self {
             book,
             to,
             at,
+            apart,
             cells: Vec::new(),
             looks: Vec::new(),
             percents: Vec::new(),
@@ -492,14 +580,28 @@ impl<'a> Page<'a> {
         CellRef::new(self.at.row + row, self.at.col + col)
     }
 
-    /// A column of the report's cells, as a chart names it.
-    fn column(&self, col: u32, first: u32, last: u32) -> String {
+    /// A column of the report's cells, for a chart to read.
+    fn column(&self, col: u32, first: u32, last: u32) -> Source {
         let range = CellRange::new(self.cell(first, col), self.cell(last, col));
-        absolute(self.to, range)
+        Source::reading(absolute(self.to, range))
     }
 
-    /// Cells of the input as a chart or an absolute formula names them.
-    fn source(&self, input: Input, range: CellRange) -> String {
+    /// A variable of the input, for a chart to read, or its values where
+    /// the chart cannot read them.
+    fn source(&self, input: Input, variable: &Variable) -> Source {
+        match self.apart {
+            false => Source::reading(self.absolute(input, variable.range)),
+            true => Source {
+                cached: (variable.values.iter())
+                    .map(|v| v.map(Datum::Number))
+                    .collect(),
+                ..Source::default()
+            },
+        }
+    }
+
+    /// Cells of the input as an absolute formula names them.
+    fn absolute(&self, input: Input, range: CellRange) -> String {
         absolute(self.book.sheet_name(input.sheet), range)
     }
 
@@ -653,7 +755,7 @@ fn span(from: CellRef, to: CellRef) -> String {
 }
 
 /// `Sheet1!$A$1:$A$8`.
-fn absolute(sheet: &str, range: CellRange) -> String {
+pub fn absolute(sheet: &str, range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", crate::column_name(at.col), at.row + 1);
     let sheet = quote_sheet_name(sheet);
     match range.start == range.end {
@@ -675,14 +777,14 @@ fn shown(label: Option<&Written>) -> String {
 fn chart_series(
     index: u32,
     name: Option<&str>,
-    categories: Option<String>,
-    values: String,
+    categories: Option<Source>,
+    values: Source,
 ) -> Series {
     Series {
         index,
         name: name.map(Source::text),
-        categories: categories.map(Source::reading),
-        values: Some(Source::reading(values)),
+        categories,
+        values: Some(values),
         ..Series::default()
     }
 }

@@ -75,6 +75,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
+  three Anovas, Correlation, Covariance, Descriptive Statistics,
+  Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
+  Average, Random Number Generation, Rank and Percentile, Regression,
+  Sampling, the three t-Tests and the z-Test. Each writes the table
+  Excel writes, with its charts, to a range, a new sheet or a new
+  workbook. It asks before it writes over anything, and one undo takes it
+  back.
 - Spelling (Review > Spelling, F7) checks the text of cells, notes, text
   boxes and shapes, the titles of charts and their axes, and the header
   and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore

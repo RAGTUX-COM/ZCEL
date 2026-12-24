@@ -19,6 +19,7 @@ const TOO_FEW: &str = "Input range must contain at least 4 data points.";
 /// forecasts, with their standard errors next to them when asked.
 struct Forecasts {
     input: Input,
+    variable: Variable,
     by: GroupedBy,
     range: CellRange,
     count: u32,
@@ -32,6 +33,7 @@ impl Forecasts {
             by: lies(input.range).unwrap_or_default(),
             range: variable.range,
             count: variable.values.len() as u32,
+            variable,
         })
     }
 
@@ -75,10 +77,15 @@ impl Forecasts {
     /// The chart of the values and their forecasts.
     fn chart(&self, page: &mut Page, title: &str) {
         let made = CellRange::new(self.forecast(page, 0), self.forecast(page, self.count - 1));
-        let actual = page.source(self.input, self.range);
+        let actual = page.source(self.input, &self.variable);
         let series = vec![
             chart_series(0, Some("Actual"), None, actual),
-            chart_series(1, Some("Forecast"), None, absolute(page.to, made)),
+            chart_series(
+                1,
+                Some("Forecast"),
+                None,
+                Source::reading(absolute(page.to, made)),
+            ),
         ];
         let plots = vec![plot(ChartForm::LineMarkers, false, series)];
         let chart = chart(page.book, title, ("Data Point", "Value"), true, plots);

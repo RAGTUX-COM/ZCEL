@@ -396,5 +396,24 @@ pub const DATA: Tab = Tab {
                 ]),
             ],
         },
+        // Excel's group is there once its add-in is on; zcel has the tools
+        // built in and shows it always.
+        Group {
+            id: "data.analyze",
+            label: "Analyze",
+            keytip: "ZA",
+            icon: fluent("data_histogram"),
+            controls: &[button(
+                "data.analyze.data_analysis",
+                "Data Analysis",
+                "I",
+                fluent("data_histogram"),
+                act!(ra::DataAnalysis),
+            )
+            .with(st::idle)
+            .says("Describe, compare and model data with the tools of statistics.")],
+            launcher: None,
+            templates: &[Template(&[Large("data_analysis")])],
+        },
     ],
 };

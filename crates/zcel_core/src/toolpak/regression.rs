@@ -239,7 +239,7 @@ fn charts(
     if asked.residual_plots {
         for (x, name) in xs.iter().zip(names) {
             let name = shown(name.as_ref());
-            let cells = page.source(asked.x, x.range);
+            let cells = page.source(asked.x, x);
             let series = chart_series(0, None, Some(cells), page.column(2, first, last));
             made.push(chart(
                 page.book,
@@ -253,10 +253,10 @@ fn charts(
     if asked.line_plots {
         for (x, name) in xs.iter().zip(names) {
             let name = shown(name.as_ref());
-            let cells = || Some(page.source(asked.x, x.range));
+            let cells = || Some(page.source(asked.x, x));
             let predicted = format!("Predicted {y_name}");
             let series = vec![
-                chart_series(0, Some(&y_name), cells(), page.source(asked.y, y.range)),
+                chart_series(0, Some(&y_name), cells(), page.source(asked.y, y)),
                 chart_series(1, Some(&predicted), cells(), page.column(1, first, last)),
             ];
             made.push(chart(
