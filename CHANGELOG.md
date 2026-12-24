@@ -600,6 +600,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- With calculation set to Manual, formulas entered together (a paste, or
+  an undo of deleted cells) are each computed after those of them they
+  read; some showed 0.
 - With sheets grouped, page setup (margins, paper, headers and the rest),
   page breaks, and showing gridlines, headings or formulas go to every
   sheet of the group, as in Excel. Each sheet keeps its print area and
