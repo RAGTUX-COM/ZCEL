@@ -24,9 +24,8 @@ use std::rc::Rc;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
-    Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS,
-    NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
-    TextBuffer,
+    Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
+    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
 };
 
 mod find;
@@ -371,8 +370,7 @@ pub(crate) enum SizeStep {
     /// last first.
     Steps(Vec<SizeStep>),
     Hidden(Axis, Vec<(u32, bool)>),
-    /// The panes frozen before.
-    Frozen(Frozen),
+    Frozen(panes::FrozenStep),
 }
 
 impl SizeStep {
@@ -1740,11 +1738,7 @@ impl GridState {
                 SizeStep::Steps(again)
             }
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
-            SizeStep::Frozen(before) => {
-                let now = self.book.frozen(sheet);
-                self.book.set_frozen(sheet, before);
-                SizeStep::Frozen(now)
-            }
+            SizeStep::Frozen(step) => SizeStep::Frozen(self.revert_frozen(sheet, step)),
         }
     }
 
