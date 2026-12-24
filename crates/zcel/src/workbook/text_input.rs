@@ -74,7 +74,8 @@ pub(super) enum TextTarget {
     /// The current field of the Grouping or Insert Calculated Field
     /// dialog.
     Pivot,
-    /// The file name of the backstage's Save As page.
+    /// The file name of the backstage's Save As page, or a property of
+    /// its Info page.
     Backstage,
     /// The Options dialog's current field.
     Options,
@@ -82,6 +83,7 @@ pub(super) enum TextTarget {
     MoreColors,
     /// The name in the Style dialog.
     CellStyle,
+    TableStyle,
     /// The reply box of a card of the Comments pane.
     CommentReply,
     /// The search box of the PivotTable Fields pane.
@@ -203,6 +205,7 @@ impl Workbook {
             TextTarget::Options,
             TextTarget::MoreColors,
             TextTarget::CellStyle,
+            TextTarget::TableStyle,
             TextTarget::CommentReply,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
@@ -244,6 +247,7 @@ impl Workbook {
             TextTarget::Options => &self.options.focus,
             TextTarget::MoreColors => &self.more_colors.focus,
             TextTarget::CellStyle => &self.cell_styles.focus,
+            TextTarget::TableStyle => &self.table_styles.focus,
             TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
@@ -291,6 +295,7 @@ impl Workbook {
             TextTarget::Backstage => self.backstage.buffer_ref(),
             TextTarget::MoreColors => self.more_colors.buffer_ref(),
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
+            TextTarget::TableStyle => self.table_styles.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
@@ -335,6 +340,11 @@ impl Workbook {
             }
             TextTarget::CellStyle => {
                 if let Some(b) = self.cell_styles.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::TableStyle => {
+                if let Some(b) = self.table_styles.buffer() {
                     f(b);
                 }
             }

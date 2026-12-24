@@ -27,9 +27,8 @@ use std::rc::Rc;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
-    Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS,
-    NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
-    TextBuffer,
+    Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
+    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
 };
 
 mod find;
@@ -90,16 +89,19 @@ mod pivot_drill;
 pub mod pivot_fields;
 mod pivot_sort;
 mod pivots;
+mod properties;
 mod protection;
 mod rich;
 mod shift;
 mod sparklines;
+mod table_styles;
 mod tables;
 mod theme;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
+pub(crate) use notes::account_name;
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
@@ -218,6 +220,8 @@ struct Change {
     parts: Vec<Change>,
     /// The custom views, or what showing one changed, to put back.
     custom_views: Option<custom_views::ViewsStep>,
+    /// The document properties, to put back.
+    properties: Option<Box<zcel_core::DocProperties>>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -249,6 +253,7 @@ impl Change {
             sheet: None,
             parts: Vec::new(),
             custom_views: None,
+            properties: None,
             view,
         }
     }
@@ -273,6 +278,8 @@ enum FormatStep {
     Names(zcel_core::StylesSnapshot),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
+    /// The book's own table styles, and the styles its tables were in.
+    TableStyles(Box<zcel_core::TableStylesSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -295,7 +302,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -325,6 +332,7 @@ impl FormatStep {
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
+            Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();
@@ -379,8 +387,7 @@ pub(crate) enum SizeStep {
     /// last first.
     Steps(Vec<SizeStep>),
     Hidden(Axis, Vec<(u32, bool)>),
-    /// The panes frozen before.
-    Frozen(Frozen),
+    Frozen(panes::FrozenStep),
 }
 
 impl SizeStep {
@@ -683,7 +690,6 @@ impl GridState {
     /// front, with each sheet's selection and scroll position as the file
     /// remembered them.
     pub fn new(book: Book) -> Self {
-        let a1 = CellRef::new(0, 0);
         let sheet = book
             .active_sheet()
             .filter(|s| book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible)
@@ -692,40 +698,13 @@ impl GridState {
             .sheet_ids()
             .into_iter()
             .filter_map(|s| {
-                let v = book.sheet_view(s)?;
-                // The other areas the file has selected, and where the
-                // view's own stands among them.
-                let mut others = book.selection_areas(s).to_vec();
-                let slot = others.iter().position(|a| *a == v.selection);
-                let areas = slot.map(|slot| {
-                    others.remove(slot);
-                    Rc::new((others, slot))
-                });
-                Some((
-                    s,
-                    View {
-                        sheet: s,
-                        active: v.active,
-                        anchor: v.selection.start,
-                        extent: v.selection.end,
-                        areas,
-                        origin: v.top_left,
-                        split: None,
-                        pane: zcel_core::PaneId::BottomRight,
-                    },
-                ))
+                book.sheet_view(s)?;
+                Some((s, View::stored(&book, s)))
             })
             .collect();
-        let start = views.remove(&sheet).unwrap_or(View {
-            sheet,
-            active: a1,
-            anchor: a1,
-            extent: a1,
-            areas: None,
-            origin: a1,
-            split: None,
-            pane: zcel_core::PaneId::BottomRight,
-        });
+        let start = views
+            .remove(&sheet)
+            .unwrap_or_else(|| View::stored(&book, sheet));
         let mut state = Self {
             sheet,
             book,
@@ -1793,11 +1772,7 @@ impl GridState {
                 SizeStep::Steps(again)
             }
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
-            SizeStep::Frozen(before) => {
-                let now = self.book.frozen(sheet);
-                self.book.set_frozen(sheet, before);
-                SizeStep::Frozen(now)
-            }
+            SizeStep::Frozen(step) => SizeStep::Frozen(self.revert_frozen(sheet, step)),
         }
     }
 
@@ -3333,6 +3308,7 @@ impl GridState {
             .custom_views
             .map(|step| self.revert_views(step))
             .unzip();
+        let properties = change.properties.map(|was| self.revert_properties(was));
         self.revision += 1;
         // Show the change where it happened (or stay, if that sheet went).
         let went = went == Some(true);
@@ -3376,6 +3352,7 @@ impl GridState {
             sheet: sheet_step,
             parts: Vec::new(),
             custom_views,
+            properties,
             view,
         }
     }

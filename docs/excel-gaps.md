@@ -227,11 +227,11 @@ on Microsoft's list is in zcel.
 | Treemap and sunburst | hierarchical charts from label columns | kept; a frame | the layouts Excel uses | M | the `chartex` reader | Insert > Hierarchy | 0.4-H |
 | 3-D charts | 3-D column, bar, line, pie, area and surface with rotation and depth | drawn flat | a projection of the plot | L | none | Insert > Charts | 0.4-H |
 | ~~Chart sheets~~ Done 2026-12-23 but for the rest of this row | a zoom of its own; pictures and shapes on one | shown to fit, edited, made with F11 (`zcel_core/src/book/chart_sheets.rs`) | the zoom and the drawings | M | none | Chart Design > Move Chart | 0.4-H |
-| Chart elements and layout | Quick Layout, the Chart Elements box, the Format pane; minor gridlines, overlaid titles and series lines | Add Chart Element, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`); labels, trendlines and error bars in Edit Chart | the rest of the elements, the layouts, the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
-| Style fills, fonts and label placement | gradients, patterns, shadows, dark backgrounds, fonts; labels kept apart and leader lines | the colours, lines and markers (`zcel_core/src/chart/styles.rs`) | the fills and text in the chart's drawing | M | none | none (`docs/limitations.md`) | 0.4-H |
+| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane; data callouts | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
+| Style fills, fonts and label placement | gradients, patterns, pictures, shadows, dark backgrounds, fonts; labels kept apart and leader lines | all but picture fills, fills mixing where they overlap and turned text (`zcel_core/src/chart/look.rs`, `zcel_io/src/chart_look.rs`) | pictures as fills; marks that are seen through; turned text | S | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
 | PivotCharts | a chart of a PivotTable with field buttons, following it | charts and PivotTables apart | the pivot source, the buttons | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
-| Ranges on other sheets and whole lines | a series' range picked on any sheet, or as whole columns | picked on the chart's sheet only | the picker across sheets | S | none | none (`docs/limitations.md`) | 0.4-H |
+| ~~Ranges on other sheets and whole lines~~ Done 2026-12-23 | a series' range picked on any sheet, or as whole rows or columns | picked from Edit Chart (`zcel/src/workbook/charts.rs`) | none | S | none | none | 0.4-H |
 
 ## PivotTables and slicers
 
@@ -265,10 +265,10 @@ on Microsoft's list is in zcel.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
 | AutoCorrect and AutoFormat as you type | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
-| Workbook Statistics | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
+| ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | Check Accessibility | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | alt text read | the rules, a pane, alt text editing | M | task panes (F2) | Review > Accessibility | 0.4-K |
 | Check Performance | finds formatting past the used range and removes it | the model | the scan and the pane | M | task panes (F2) | Review > Performance | 0.4-K |
-| Notes shown and moved | Show/Hide Note, Show All Notes, Convert to Comments, note boxes moved and resized | notes edited in the bar, boxes where the file put them (`zcel/src/workbook/notes.rs`) | the box on the sheet, the commands | M | none | Review > Notes | 0.4-K |
+| ~~Notes shown and moved~~ Done 2026-12-23 | Show/Hide Note, Show All Notes, Convert to Comments, note boxes moved and resized | notes edited in the bar, boxes where the file put them (`zcel/src/workbook/notes.rs`) | the box on the sheet, the commands | M | none | Review > Notes | 0.4-K |
 
 ## Files and options
 
@@ -276,8 +276,8 @@ on Microsoft's list is in zcel.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Password to open | opens and saves encrypted workbooks (Agile encryption: AES and SHA-512 in an OLE compound file) | refuses them with a message | the compound file and the cipher (RustCrypto crates, MIT or Apache) | L | none | File > Info > Protect Workbook | 0.4-B |
 | Workbook links | Edit Links: update from the source file, change source, break, the prompt on opening; references typed to other open books | cached values, `zcel_io/src/names.rs`; references kept as written | reading the other file, the pane, the startup prompt | L | none | Data > Workbook Links | 0.4-K |
-| Templates | saving `.xltx` and `.xltm`, and a new book from a template file | none | the content types and New from a file | S | none | File > Save As, New | 0.4-K |
-| Document properties | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
+| ~~Templates~~ Done 2026-12-23 | saving `.xltx` and `.xltm`, and a new book from a template file | none | the content types and New from a file | S | none | File > Save As, New | 0.4-K |
+| ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
 | Saving as `.xlsb` | the binary workbook | read through calamine | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | Saving as `.ods` | OpenDocument | read through calamine | an ODF writer | L | none | File > Save As | 0.4-K |
 | Saving as `.xls` | Excel 97-2003 | read through calamine | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |

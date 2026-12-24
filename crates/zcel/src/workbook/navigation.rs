@@ -6,13 +6,13 @@
 //! top narrows the list. Rows and measures are Excel's; which rows there
 //! are is in `state/navigation.rs`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::accesskit::{Action as A11yAction, Role};
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, FocusHandle, KeyDownEvent, SharedString, Stateful,
-    Window, actions, div, prelude::*, px,
+    Task, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{SheetId, SheetItemKind, SheetItemPlace, TextBuffer};
 
@@ -45,6 +45,13 @@ const PICTURE_W: f32 = 25.;
 /// The line under the name of the sheet shown.
 const UNDERLINE: f32 = 4.;
 
+/// A sheet with more cells than this is read off the UI thread, and the
+/// list shows what it had until then.
+const MOST_AT_ONCE: u64 = 20_000;
+
+/// The document a list was read from.
+type Stamp = (u64, usize, usize, bool);
+
 /// A row, by what it stands for: the sheet, and the thing on it.
 type Lit = (SheetId, Option<SheetItemPlace>);
 
@@ -58,9 +65,13 @@ pub(super) struct NavUi {
     shown: Option<SheetId>,
     /// The row the keyboard is on.
     lit: Option<Lit>,
-    /// What is on the sheets, and the document it was read from.
+    /// What is on the sheets, as last read.
     lists: SheetLists,
-    read_from: Option<(u64, usize, usize, bool)>,
+    /// The document as it is now, and the sheets whose lists are of it.
+    read_from: Option<Stamp>,
+    fresh: HashSet<SheetId>,
+    /// Large sheets being read.
+    reading: Option<Task<()>>,
 }
 
 impl NavUi {
@@ -73,6 +84,8 @@ impl NavUi {
             lit: None,
             lists: SheetLists::new(),
             read_from: None,
+            fresh: HashSet::new(),
+            reading: None,
         }
     }
 
@@ -86,6 +99,8 @@ impl NavUi {
             lit: None,
             lists: SheetLists::new(),
             read_from: None,
+            fresh: HashSet::new(),
+            reading: None,
         };
     }
 }
@@ -126,6 +141,38 @@ fn lit_of(row: &NavRow) -> Option<Lit> {
     }
 }
 
+/// Each row's place among those it is told apart from, and how many they
+/// are: a sheet among the sheets, a thing among those on its sheet.
+fn tree_places(rows: &[NavRow]) -> Vec<(usize, usize)> {
+    let sheets = rows
+        .iter()
+        .filter(|r| matches!(r, NavRow::Sheet { .. }))
+        .count();
+    let mut on: HashMap<SheetId, usize> = HashMap::new();
+    for row in rows {
+        match row {
+            NavRow::Item { sheet, .. } => *on.entry(*sheet).or_default() += 1,
+            // The sheet has these too, though they are not shown.
+            NavRow::More { sheet, count } => *on.entry(*sheet).or_default() += count,
+            NavRow::Sheet { .. } => {}
+        }
+    }
+    let (mut sheet_at, mut item_at) = (0, 0);
+    rows.iter()
+        .map(|row| match row {
+            NavRow::Sheet { .. } => {
+                sheet_at += 1;
+                item_at = 0;
+                (sheet_at - 1, sheets)
+            }
+            NavRow::Item { sheet, .. } | NavRow::More { sheet, .. } => {
+                item_at += 1;
+                (item_at - 1, on[sheet])
+            }
+        })
+        .collect()
+}
+
 impl Workbook {
     pub(super) fn navigation_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &ToggleNavigation, window, cx| {
@@ -134,8 +181,8 @@ impl Workbook {
     }
 
     /// Reads again what is on the sheets the list needs, if the document
-    /// changed.
-    fn read_nav_lists(&mut self) {
+    /// changed. Large sheets are read behind it, one reading at a time.
+    fn read_nav_lists(&mut self, cx: &mut Context<Self>) {
         let nav = &mut self.task_panes.nav;
         let shown = self.state.sheet();
         if nav.shown != Some(shown) {
@@ -145,16 +192,45 @@ impl Workbook {
         let stamp = self.state.doc_stamp();
         if nav.read_from != Some(stamp) {
             nav.read_from = Some(stamp);
-            nav.lists.clear();
+            nav.fresh.clear();
         }
         let all = !nav.search.text().trim().is_empty();
+        let mut large = Vec::new();
         for sheet in self.state.nav_sheets() {
-            if all || nav.open.contains(&sheet) {
-                nav.lists
-                    .entry(sheet)
-                    .or_insert_with(|| Rc::new(self.state.book.sheet_contents(sheet)));
+            if !(all || nav.open.contains(&sheet)) || nav.fresh.contains(&sheet) {
+                continue;
+            }
+            if self.state.book.contents_size(sheet) > MOST_AT_ONCE {
+                large.push(sheet);
+            } else {
+                let list = Rc::new(self.state.book.sheet_contents(sheet));
+                nav.lists.insert(sheet, list);
+                nav.fresh.insert(sheet);
             }
         }
+        if large.is_empty() || nav.reading.is_some() {
+            return;
+        }
+        let book = self.state.book.clone();
+        let read = cx.background_executor().spawn(async move {
+            let lists = large.into_iter().map(|s| (s, book.sheet_contents(s)));
+            lists.collect::<Vec<_>>()
+        });
+        nav.reading = Some(cx.spawn(async move |this, cx| {
+            let lists = read.await;
+            let _ = this.update(cx, |wb, cx| {
+                let nav = &mut wb.task_panes.nav;
+                nav.reading = None;
+                for (sheet, list) in lists {
+                    nav.lists.insert(sheet, Rc::new(list));
+                    // Changed meanwhile, it is read again by the next frame.
+                    if nav.read_from == Some(stamp) {
+                        nav.fresh.insert(sheet);
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// Goes to a row: the grid shows it, and the pane keeps the keyboard.
@@ -252,7 +328,7 @@ impl Workbook {
     fn nav_row(
         &self,
         index: usize,
-        count: usize,
+        (place, count): (usize, usize),
         row: &NavRow,
         lit: Option<Lit>,
         cx: &mut Context<Self>,
@@ -291,6 +367,7 @@ impl Workbook {
                 open,
                 ..
             } => Access::new(Role::TreeItem, name.clone())
+                .level(1)
                 .selected(*active)
                 .expanded(*open)
                 .description(if *hidden { "Hidden sheet" } else { "Sheet" }),
@@ -301,11 +378,13 @@ impl Workbook {
                 } else {
                     kind.to_owned()
                 };
-                Access::new(Role::TreeItem, item.name.clone()).description(description)
+                Access::new(Role::TreeItem, item.name.clone())
+                    .level(2)
+                    .description(description)
             }
             NavRow::More { .. } => Access::new(Role::Label, ""),
         };
-        let el = access.place(index, count).current(focused);
+        let el = access.place(place, count).current(focused);
         let el = on_press(
             dialog::focusable(el.apply(div().id(id)), &stop, cx),
             cx,
@@ -421,7 +500,7 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.read_nav_lists();
+        self.read_nav_lists(cx);
         let nav = &self.task_panes.nav;
         let rows = self
             .state
@@ -448,12 +527,12 @@ impl Workbook {
         let focus = self.task_panes.nav.focus.clone();
         let scroll = self.task_panes.scroll.clone();
         let search = self.nav_search(window, cx);
-        let count = rows.len();
+        let places = tree_places(&rows);
         let listed: Vec<Stateful<Div>> = dialog::scrolled(&scroll, || {
             dialog::new_set();
             rows.iter()
                 .enumerate()
-                .map(|(i, row)| self.nav_row(i, count, row, lit, cx))
+                .map(|(i, row)| self.nav_row(i, places[i], row, lit, cx))
                 .collect()
         });
         let empty = listed.is_empty().then(|| {
@@ -572,6 +651,17 @@ mod tests {
         let sheets: Vec<_> = rows().iter().map(|a| (a.selected, a.expanded)).collect();
         assert_eq!(sheets[0], (Some(true), Some(true)));
         assert_eq!(sheets[3], (Some(false), Some(false)));
+        // A reader hears each thing's place on its sheet.
+        let tree: Vec<_> = rows().iter().map(|a| (a.level, a.place)).collect();
+        assert_eq!(
+            tree,
+            [
+                (Some(1), Some((1, 2))),
+                (Some(2), Some((1, 2))),
+                (Some(2), Some((2, 2))),
+                (Some(1), Some((2, 2))),
+            ]
+        );
         // The box has the keyboard, and what is typed narrows the list.
         vcx.simulate_input("c3");
         vcx.run_until_parked();
@@ -619,5 +709,44 @@ mod tests {
         vcx.dispatch_action(ToggleNavigation);
         vcx.run_until_parked();
         assert!(rows().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_large_sheet_is_read_behind_the_pane(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, _| {
+            let sheet = wb.state.sheet();
+            for i in 0..MOST_AT_ONCE as u32 + 1 {
+                let cell = CellRef::new(10 + i, 0);
+                let one = zcel_core::CellValue::Number(1.);
+                wb.state.book.load_value(sheet, cell, "1", one);
+            }
+        });
+        vcx.dispatch_action(ToggleNavigation);
+        vcx.run_until_parked();
+        let block = format!("Sheet1!A11:A{}", 11 + MOST_AT_ONCE);
+        assert_eq!(names(), ["Sheet1", "Sheet1!B2", "Rate", &block, "Other"]);
+        // Until an edit is read the pane has what it had.
+        let type_in = |vcx: &mut VisualTestContext, cell: &str| {
+            wb.update(vcx, |wb, cx| {
+                wb.apply(cx, |s| {
+                    s.select(at(cell), false);
+                    s.type_text("7");
+                    s.confirm(true);
+                });
+                wb.read_nav_lists(cx);
+                assert!(wb.task_panes.nav.reading.is_some());
+                assert_eq!(wb.task_panes.nav.lists.len(), 1);
+            });
+        };
+        type_in(vcx, "D2");
+        // Another edit meanwhile is not lost.
+        type_in(vcx, "F2");
+        vcx.run_until_parked();
+        let listed = names();
+        for cell in ["Sheet1!D2", "Sheet1!F2"] {
+            assert!(listed.iter().any(|n| n == cell), "{listed:?}");
+        }
+        assert!(wb.read_with(vcx, |wb, _| wb.task_panes.nav.reading.is_none()));
     }
 }

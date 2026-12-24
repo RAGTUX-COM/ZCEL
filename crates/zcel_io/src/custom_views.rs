@@ -149,6 +149,7 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
         let Some(doc) = Doc::parse(&xml) else {
             continue;
         };
+        let chart = package::local(&doc.root.name) == "chartsheet";
         for child in doc
             .children_named("customSheetViews")
             .flat_map(|c| children(&c.xml))
@@ -168,7 +169,11 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
             let mut shown = layout::custom_view(&doc);
             shown.other = others(&doc.root, &SHEET_ATTRIBUTES);
             if view.print {
-                let mut setup = print::read_sheet(&doc);
+                let mut setup = if chart {
+                    print::read_chart_view(&doc)
+                } else {
+                    print::read_sheet(&doc)
+                };
                 setup.fit_to_page = on(&doc.root, "fitToPage", false);
                 setup.print_area = ranges("PrintArea").unwrap_or_default();
                 for r in ranges("PrintTitles").unwrap_or_default() {
@@ -223,6 +228,18 @@ fn runs(lines: &BTreeSet<u32>) -> Vec<(u32, u32)> {
 fn pane_xml(shown: &SheetCustomView) -> String {
     let view = &shown.view;
     let frozen = shown.frozen;
+    // Several areas are all there, with which of them the active cell is
+    // in unless it is the first.
+    let selected = if shown.areas.is_empty() {
+        format!(r#"activeCell="{}" sqref="{}""#, view.active, view.selection)
+    } else {
+        let at = shown.areas.iter().position(|a| *a == view.selection);
+        let id = at.filter(|at| *at > 0);
+        let id = id.map_or_else(String::new, |at| format!(r#" activeCellId="{at}""#));
+        let all: Vec<String> = shown.areas.iter().map(CellRange::to_string).collect();
+        let all = all.join(" ");
+        format!(r#"activeCell="{}"{id} sqref="{all}""#, view.active)
+    };
     let bar = |key: &str, n: u32| match n {
         0 => String::new(),
         n => format!(r#" {key}="{n}""#),
@@ -234,11 +251,9 @@ fn pane_xml(shown: &SheetCustomView) -> String {
             view.top_left.col.max(frozen.cols),
         );
         return format!(
-            r#"<pane{}{} topLeftCell="{top_left}" activePane="{pane}" state="frozen"/><selection pane="{pane}" activeCell="{}" sqref="{}"/>"#,
+            r#"<pane{}{} topLeftCell="{top_left}" activePane="{pane}" state="frozen"/><selection pane="{pane}" {selected}/>"#,
             bar("xSplit", frozen.cols - shown.frozen_from.col),
             bar("ySplit", frozen.rows - shown.frozen_from.row),
-            view.active,
-            view.selection
         );
     }
     if let Some(split) = &shown.split {
@@ -251,21 +266,16 @@ fn pane_xml(shown: &SheetCustomView) -> String {
             pane => format!(r#" pane="{}""#, pane.file_name()),
         };
         return format!(
-            r#"<pane{}{} topLeftCell="{}"{}/><selection{named} activeCell="{}" sqref="{}"/>"#,
+            r#"<pane{}{} topLeftCell="{}"{}/><selection{named} {selected}/>"#,
             bar("xSplit", split.cols),
             bar("ySplit", split.rows),
             view.top_left,
             named.replace("pane=", "activePane="),
-            view.active,
-            view.selection
         );
     }
     // Excel leaves out a selection of A1, and showing the view then leaves
     // what is selected.
-    format!(
-        r#"<selection activeCell="{}" sqref="{}"/>"#,
-        view.active, view.selection
-    )
+    format!("<selection {selected}/>")
 }
 
 /// The `<customSheetView>` for `shown`; colour filters add their formats

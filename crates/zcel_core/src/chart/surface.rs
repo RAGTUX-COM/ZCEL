@@ -3,10 +3,7 @@
 //! value axis' steps (a contour), or only the lines between the bands and
 //! those of the grid (a wireframe).
 
-use super::{
-    Align, Chart, ChartData, GRID, LABEL_SIZE, LINE, Mark, PlotKind, TEXT, axis_label, axis_scale,
-    steps,
-};
+use super::{Align, Chart, ChartData, Mark, PlotKind, axis_label, axis_scale, look, steps};
 
 /// The most cells drawn across: a chart is not wider than so many it can
 /// show apart.
@@ -27,7 +24,7 @@ fn scale(chart: &Chart, data: &ChartData) -> (f64, f64, f64) {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
         });
-    axis_scale(lo, hi, &chart.value_axis, 0.)
+    axis_scale(lo, hi, &chart.value_axis, 0., 7)
 }
 
 /// The colour of band `n` of `count`: the palette's for a point of its
@@ -102,10 +99,12 @@ pub(super) fn draw(
     if series.len() < 2 || count < 2 {
         return;
     }
-    let line = LABEL_SIZE * LINE;
+    let looks = &chart.look().axes;
+    let text = looks[0].text;
+    let line = text.line();
     let names = series
         .iter()
-        .map(|s| measure(&s.name, LABEL_SIZE, false))
+        .map(|s| text.width(&s.name, measure))
         .fold(0., f32::max)
         .min((r - l) * 0.3);
     let labelled = !chart.category_axis.deleted;
@@ -114,6 +113,11 @@ pub(super) fn draw(
     if r - l < 8. || b - t < 8. {
         return;
     }
+    // Categories and series are as far apart as each other, as Excel's
+    // floor of the chart has them.
+    let wide = ((b - t) * count as f32 / series.len() as f32).min(r - l);
+    let middle = (l + r) / 2.;
+    let (l, r) = (middle - wide / 2., middle + wide / 2.);
     let x_at = |i: usize| l + (r - l) * i as f32 / (count - 1) as f32;
     let y_at = |n: usize| b - (b - t) * n as f32 / (series.len() - 1) as f32;
     let scale = scale(chart, data);
@@ -227,27 +231,21 @@ pub(super) fn draw(
         marks.append(&mut contours);
     }
 
-    marks.push(Mark::Line {
-        points: vec![(l, t), (l, b), (r, b), (r, t), (l, t)],
-        color: GRID,
-        width: 1.,
-    });
+    let frame = [(l, t), (l, b), (r, b), (r, t), (l, t)];
+    look::stroke(&frame, &looks[1].gridlines, chart.ground(), marks);
     if labelled {
-        let widest = categories
-            .iter()
-            .map(|c| measure(c, LABEL_SIZE, false))
-            .fold(0., f32::max);
+        let widest = text.widest(categories, measure);
         let every = every_fitting(widest + 6., (r - l) / (count - 1) as f32);
-        for (i, text) in categories.iter().enumerate().take(count).step_by(every) {
-            if text.is_empty() {
+        for (i, name) in categories.iter().enumerate().take(count).step_by(every) {
+            if name.is_empty() {
                 continue;
             }
-            marks.push(label(x_at(i), b + 6., text, Align::Center));
+            marks.push(text.mark(x_at(i), b + 6., name, Align::Center));
         }
     }
     let every = every_fitting(line, (b - t) / (series.len() - 1) as f32);
     for (n, s) in series.iter().enumerate().step_by(every) {
-        marks.push(label(r + 6., y_at(n) - line / 2., &s.name, Align::Start));
+        marks.push(text.mark(r + 6., y_at(n) - line / 2., &s.name, Align::Start));
     }
 }
 
@@ -255,16 +253,4 @@ pub(super) fn draw(
 /// one, every second...
 fn every_fitting(room: f32, apart: f32) -> usize {
     ((room / apart).ceil() as usize).max(1)
-}
-
-fn label(x: f32, y: f32, text: &str, align: Align) -> Mark {
-    Mark::Text {
-        x,
-        y,
-        text: text.to_owned(),
-        size: LABEL_SIZE,
-        bold: false,
-        color: TEXT,
-        align,
-    }
 }

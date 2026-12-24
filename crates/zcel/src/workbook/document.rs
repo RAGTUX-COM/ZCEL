@@ -16,7 +16,7 @@ use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
 use super::arrange::bring_forward;
-use super::{Workbook, recent};
+use super::{Workbook, recent, templates};
 use crate::state::GridState;
 
 /// How often a window looks at its file for changes made elsewhere.
@@ -170,7 +170,14 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
 
 /// Opens `path` in a new window: the window appears at once and the file
 /// loads behind it.
+///
+/// A template starts a workbook made from it, as Excel's "New" verb for
+/// the file does; so do those [`open_handed_off`] is given.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
+    if templates::is_template(&path) {
+        templates::new_from(cx, path, None);
+        return;
+    }
     open_file(cx, path, None);
 }
 
@@ -236,13 +243,27 @@ fn open_file(
         });
         return Some(handle);
     }
+    open_as(cx, path, reuse, false)
+}
+
+/// Loads `path` into `reuse`, an untouched window, or a new one: the
+/// file itself, or with `from_template` a new workbook made from it.
+pub(super) fn open_as(
+    cx: &mut App,
+    path: PathBuf,
+    reuse: Option<WindowHandle<Workbook>>,
+    from_template: bool,
+) -> Option<WindowHandle<Workbook>> {
     let reusable = reuse.filter(|h| h.read(cx).is_ok_and(|wb| wb.is_pristine()));
     match reusable {
         Some(handle) => handle
-            .update(cx, |wb, window, cx| wb.load_in_place(path, window, cx))
+            .update(cx, |wb, window, cx| {
+                wb.from_template = from_template;
+                wb.load_in_place(path, window, cx);
+            })
             .ok()
             .map(|()| handle),
-        None => open_path_window(cx, path),
+        None => open_path_window(cx, path, from_template),
     }
 }
 
@@ -268,8 +289,13 @@ pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
     }
     let mut last = None;
     for path in paths {
-        let reuse = pristine.filter(|_| window_with_file(cx, &path).is_none());
-        let handle = open_file(cx, path, reuse);
+        let template = templates::is_template(&path);
+        let reuse = pristine.filter(|_| template || window_with_file(cx, &path).is_none());
+        let handle = if template {
+            templates::new_from(cx, path, reuse)
+        } else {
+            open_file(cx, path, reuse)
+        };
         if handle.is_some() && handle == reuse {
             pristine = None;
         }
@@ -280,7 +306,11 @@ pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
     }
 }
 
-fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook>> {
+fn open_path_window(
+    cx: &mut App,
+    path: PathBuf,
+    from_template: bool,
+) -> Option<WindowHandle<Workbook>> {
     let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
@@ -296,6 +326,7 @@ fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook
             .unwrap_or(true)
         });
         view.update(cx, |wb, cx| {
+            wb.from_template = from_template;
             wb.load_in_place(path, window, cx);
             wb.start_autosave(window, cx);
         });
@@ -377,6 +408,7 @@ impl Workbook {
     /// A fresh untitled window nobody has typed into, which Open may reuse.
     fn is_pristine(&self) -> bool {
         self.path.is_none()
+            && self.template.is_none()
             && self.state.revision() == 0
             && self.state.book.is_empty()
             && self.loading.is_none()
@@ -391,7 +423,7 @@ impl Workbook {
         self.path
             .as_deref()
             .or(self.loading.as_deref())
-            .map_or_else(|| "Untitled".to_owned(), file_name)
+            .map_or_else(|| self.unsaved_name(), file_name)
     }
 
     pub(super) fn window_title(&self) -> String {
@@ -555,10 +587,15 @@ impl Workbook {
         )));
         cx.notify();
         let options = text.as_ref().map(|(o, _)| o.clone());
+        let from_template = std::mem::take(&mut self.from_template);
+        // A workbook recovered that has no file saves into its copy, for
+        // what that holds of a template it was made from.
+        let keep_bytes =
+            from_template || matches!(&self.restoring, Some((original, _)) if original.is_none());
         let load = cx.background_executor().spawn({
             let path = path.clone();
             async move {
-                match text {
+                let loaded = match text {
                     None => zcel_io::load(&path).map(|l| (l, false)),
                     Some((options, bytes)) => {
                         let bytes = match bytes {
@@ -568,7 +605,11 @@ impl Workbook {
                         let bom = delimited::has_utf8_bom(&bytes);
                         zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
                     }
-                }
+                };
+                loaded.and_then(|(l, bom)| {
+                    let package = keep_bytes.then(|| std::fs::read(&path)).transpose()?;
+                    Ok((l, bom, package.map(Arc::new)))
+                })
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -579,13 +620,17 @@ impl Workbook {
                 }
                 wb.loading = None;
                 match loaded {
-                    Ok((Loaded { book, report }, bom)) => {
+                    Ok((Loaded { book, report }, bom, package)) => {
                         wb.text_files.bom = bom;
                         wb.text_files.read_with = options.map(|o| (path.clone(), o));
                         // The loaded book keeps the formula language
                         // the window had.
                         let locale = wb.state.formula_locale();
+                        let revision = wb.state.revision();
                         wb.state = GridState::new(book);
+                        if wb.siblings.is_some() {
+                            wb.state.count_on_from(revision);
+                        }
                         wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
@@ -593,20 +638,35 @@ impl Workbook {
                             // file and are unsaved until saved there.
                             wb.notice = Some(Self::recovered_notice(original.as_deref()));
                             wb.path = original.clone();
+                            wb.template = package.map(|package| templates::Template {
+                                name: "Untitled".to_owned(),
+                                macros: false,
+                                package,
+                            });
                             wb.file_modified = original.as_deref().and_then(modified);
                             wb.saved_revision = u64::MAX;
                             // The notes read are the copy's, not the
                             // original's the next save carries parts from.
                             wb.state.book.forget_loaded_notes();
                             Self::remove_recovered(&copy);
+                        } else if let Some(package) = package {
+                            // A new workbook, which has no file yet and
+                            // nothing to save.
+                            wb.notice = load_notice(&path, &report);
+                            wb.template = Some(Self::made_from(&path, package));
+                            wb.path = None;
+                            wb.file_modified = None;
+                            wb.saved_revision = wb.state.revision();
                         } else {
                             wb.notice = load_notice(&path, &report);
                             wb.file_modified = modified(&path);
                             wb.path = Some(path.clone());
+                            wb.template = None;
                             wb.saved_revision = wb.state.revision();
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);
+                        wb.sync_siblings(cx);
                     }
                     Err(e) => {
                         wb.restoring = None;
@@ -731,7 +791,8 @@ impl Workbook {
                 )
             }
             Some(path) => file_name(path),
-            None => "Untitled.xlsx".to_owned(),
+            None if self.has_macros() => format!("{}.xlsm", self.unsaved_name()),
+            None => format!("{}.xlsx", self.unsaved_name()),
         };
         let chosen = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
@@ -785,9 +846,13 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let name = file_name(&path);
-        let book = self.book_to_save(cx);
+        let mut book = self.book_to_save(cx);
+        // The file says who saved it; the time is put in as it is written.
+        let mut properties = self.doc_properties();
+        properties.last_modified_by = crate::state::account_name().unwrap_or_default();
+        book.set_properties(properties.clone());
         let sheet = self.state.sheet();
-        let source = self.path.clone();
+        let source = self.save_source();
         let revision = self.state.revision();
         let options = zcel_io::SaveOptions {
             utf8_bom: self.text_files.bom,
@@ -799,7 +864,7 @@ impl Workbook {
             let path = path.clone();
             async move {
                 // Macros in the open file are carried over to the saved one.
-                let result = zcel_io::save_with(&book, sheet, &path, source.as_deref(), options);
+                let result = templates::write(&book, sheet, &path, source.as_ref(), options);
                 // The file just written is what the next save carries the
                 // comment parts over from, so its notes are these.
                 let saved_notes = result.is_ok().then(|| book.note_snapshot());
@@ -830,9 +895,11 @@ impl Workbook {
                         wb.file_modified = modified(&path);
                         let new_path = wb.path.as_deref() != Some(path.as_path());
                         wb.path = Some(path.clone());
+                        wb.template = None;
                         wb.saved_revision = revision;
+                        wb.properties_saved(properties);
                         if let Some(notes) = saved_notes {
-                            wb.state.book.remember_saved_notes(notes);
+                            wb.remember_saved_notes(&notes, cx);
                         }
                         wb.clear_recovery();
                         recent::remember(&path, cx);

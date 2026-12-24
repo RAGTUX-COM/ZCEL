@@ -150,6 +150,70 @@ mod tests {
         assert!(s.book.tab_color(s.sheet()).is_some());
     }
 
+    /// The series Excel 365 gives a chart of these areas, by F11 and by
+    /// Insert, combinations with it.
+    #[test]
+    fn several_areas_make_a_chart_sheet_and_a_combination() {
+        for (areas, names, categories, values) in [
+            (
+                "A1:B5,D1:D5",
+                ["$B$1", "$D$1"],
+                "$A$2:$A$5",
+                ["$B$2:$B$5", "$D$2:$D$5"],
+            ),
+            (
+                "A1:A5,C1:D5",
+                ["$C$1", "$D$1"],
+                "$A$2:$A$5",
+                ["$C$2:$C$5", "$D$2:$D$5"],
+            ),
+            (
+                "A1:D2,A4:D4",
+                ["$A$2", "$A$4"],
+                "$B$1:$D$1",
+                ["$B$2:$D$2", "$B$4:$D$4"],
+            ),
+        ] {
+            let mut s = GridState::new(Book::new());
+            s.set_viewport(400., 600.);
+            let rows = [
+                "M A B C",
+                "Jan 1 2 3",
+                "Feb 4 5 6",
+                "Mar 7 8 9",
+                "Apr 3 2 1",
+            ];
+            for (row, line) in rows.iter().enumerate() {
+                for (col, text) in line.split(' ').enumerate() {
+                    s.set_cell(CellRef::new(row as u32, col as u32), text)
+                        .unwrap();
+                }
+            }
+            crate::state::areas::tests::selecting(&mut s, areas);
+            let expected: Vec<[Option<String>; 3]> = (0..2)
+                .map(|n| [names[n], categories, values[n]].map(|r| Some(format!("Sheet1!{r}"))))
+                .collect();
+            let read = |chart: &zcel_core::chart::Chart| -> Vec<[Option<String>; 3]> {
+                chart
+                    .all_series()
+                    .map(|s| {
+                        [&s.name, &s.categories, &s.values].map(|f| f.as_ref()?.formula.clone())
+                    })
+                    .collect()
+            };
+            s.insert_chart(zcel_core::chart::Combo::ColumnLine).unwrap();
+            let (_, chart) = s.selected_chart().unwrap();
+            assert_eq!(read(&chart), expected, "{areas}");
+            assert_eq!(chart.plots.len(), 2, "{areas}");
+            s.undo();
+            crate::state::areas::tests::selecting(&mut s, areas);
+            s.insert_chart_sheet().unwrap();
+            let (_, chart) = s.selected_chart().unwrap();
+            assert_eq!(read(&chart), expected, "{areas}");
+            assert_eq!(chart.plots.len(), 1, "{areas}");
+        }
+    }
+
     #[test]
     fn a_chart_sheets_chart_is_edited_and_stays_where_it_is() {
         let mut s = charted();

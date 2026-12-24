@@ -71,6 +71,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
+  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
+  folder Excel keeps them in. New lists the templates there and takes
+  one from any other folder; the workbook it starts has the template's
+  content and a name of its own, and asks where to be saved. A template
+  opened from the file manager starts a new workbook too.
+- Document properties in File > Info: title, tags, categories and
+  author, and with Show All Properties comments, status, subject,
+  hyperlink base, company and manager, saved as Excel saves them. A save
+  records its date and who made it, and brings the file's list of sheets
+  and names up to date.
+- Review > Workbook Statistics counts the cells, tables, formulas,
+  charts and other things on the sheet and in the workbook, as Excel
+  counts them.
+- Notes can be shown all the time: Show/Hide Note for one, Show All
+  Notes for the workbook. The box of a shown note is moved by dragging
+  it and sized by its handles. Convert to Comments turns a sheet's notes
+  into comment threads.
+- Table styles of your own. The Table Style gallery has New Table
+  Style, and a right-click on a style (Shift+F10 from the keyboard)
+  gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
+  names the style, gives each element of a table (whole table, stripes
+  and their size, header and total rows, first and last columns and
+  their corner cells) a font, border and fill through Format Cells,
+  shows a preview, and can make the style the default for new tables.
+  A deleted style's tables take the default style. Each is one undo
+  step, and the styles, PivotTable styles included, and the workbook's
+  default table and PivotTable style are saved as Excel saves them.
 - FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
   FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
   Excel's numbers. Where zcel is not sure of the season Excel would find
@@ -128,11 +156,22 @@ ordinary code changes meet the optimised build before a tag.
   open it, and so do New Rule and Edit Rule of the Rules Manager, whose
   Duplicate Rule now works. Its colour lists end in More Colors.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
-  chart title, a data table, gridlines, the legend, drop lines, high-low
-  lines and up/down bars are shown, hidden and drawn from it, and written
-  as Excel writes them. Switch Row/Column turns the selected chart's rows
+  chart title (above the plot or over it), data labels, a data table,
+  error bars, major and minor gridlines, the legend, drop, high-low and
+  series lines, trendlines and up/down bars are shown, hidden and drawn
+  from it, those of the secondary axes too, and written as Excel writes
+  them. Quick Layout arranges a chart in one of the layouts Excel has for
+  its kind, and the + button beside the selected chart shows and hides
+  its elements. Switch Row/Column turns the selected chart's rows
   into its series and back, and Move Chart puts it on a chart sheet of its
   own or on another worksheet.
+- Charts are drawn in the fills of their style or file: gradients,
+  patterns, shadows, glows and dark backgrounds, with the colour, size
+  and weight of its text. Margins, legends and the steps of the axes are
+  Excel's; an area chart runs from edge to edge. The labels of a pie's
+  small slices stand clear of one another, with leader lines.
+- Edit Chart's ranges are picked on any sheet, by its tab, and as whole
+  rows or columns, by their headers.
 - Radar, bubble, stock (high-low-close, with opening prices, with
   volume) and contour charts, drawn where a file has them and made from
   Insert > Charts and Insert Chart in the style Excel gives them. Edit
@@ -207,8 +246,8 @@ ordinary code changes meet the optimised build before a tag.
   a box to search them. A click or Enter goes to one.
 - On Windows, View > Arrange All tiles, stacks or cascades the open
   windows, Hide and Unhide take one off the screen and bring it back, and
-  View Side by Side puts two one above the other, scrolling together
-  while Synchronous Scrolling is on; Reset Window Position gives them the
+  View Side by Side puts two one above the other, scrolling together,
+  as far apart as they were, while Synchronous Scrolling is on; Reset Window Position gives them the
   same room again. Switch Windows lists the open windows.
 - Text to Columns: the Advanced settings (decimal and thousands
   separators, trailing minus), and the destination picked on the grid.
@@ -301,6 +340,13 @@ ordinary code changes meet the optimised build before a tag.
 - Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
   and the database functions, refuse an array or a number typed there, as
   Excel does. Files that have such a formula still open.
+- A colour or a font that only equals the theme's is no longer taken
+  for the theme's. A cell filled by value in a colour the theme also
+  has, or set by hand to the font the theme uses, keeps it when another
+  theme is chosen and is saved as the file had it; two theme colours
+  that show the same (black, and black made darker) are saved as the two
+  they are. Before, a save named all of them by the theme, and a new
+  theme moved the fonts by their names.
 - The database functions (DSUM, DCOUNT, DGET and the others) read their
   criteria as Excel does: computed criteria are evaluated for each
   record, `5` kept as text no longer finds `50`, an error finds the cells

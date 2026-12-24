@@ -1,0 +1,280 @@
+//! A chart's legend: a key and a name for each series (or slice, or band
+//! of a surface) and each trendline, placed as Excel 365 places them.
+
+use super::look::{self, Marker, Stroke, Surface};
+use super::{
+    Align, Chart, ChartData, Grouping, LABEL_SIZE, LegendPos, MARGIN, Mark, Plot, PlotKind, decor,
+    surface,
+};
+
+/// What stands before a name.
+enum Key {
+    /// Nothing, for a series that draws nothing of its own.
+    None,
+    Box(Surface),
+    Line(Surface, Option<Marker>),
+}
+
+impl Key {
+    /// How wide it is, with the gap to the name.
+    fn width(&self) -> f32 {
+        match self {
+            Self::Line(Surface { line: Some(_), .. }, _) => LINE_KEY + 1.7,
+            _ => KEY + 3.4,
+        }
+    }
+}
+
+struct Entry {
+    name: String,
+    key: Key,
+}
+
+/// The side of a square key.
+pub(super) const KEY: f32 = 6.4;
+/// How long one that is a line is.
+const LINE_KEY: f32 = 28.6;
+
+fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
+    let first = &chart.plots[0];
+    let is_pie = matches!(first.kind, PlotKind::Pie { .. });
+    if matches!(first.kind, PlotKind::Surface { .. }) {
+        return surface::bands(chart, data)
+            .into_iter()
+            .map(|(name, color)| Entry {
+                name,
+                key: Key::Box(Surface::solid(color)),
+            })
+            .collect();
+    }
+    let count: usize = data.plots.iter().map(Vec::len).sum();
+    let mut out: Vec<Entry> = if is_pie || (first.vary_colors && count == 1) {
+        // A key for each point.
+        let (Some(spec), Some(series)) = (first.series.first(), data.plots[0].first()) else {
+            return Vec::new();
+        };
+        (0..series.values.len())
+            .map(|i| Entry {
+                name: series
+                    .categories
+                    .get(i)
+                    .filter(|c| !c.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| (i + 1).to_string()),
+                key: Key::Box(chart.point_body(first, spec, i, series.values.len(), true)),
+            })
+            .collect()
+    } else {
+        let plots = chart.plots.iter().zip(&data.plots);
+        plots
+            .flat_map(|(plot, series)| {
+                plot.series.iter().zip(series).map(|(s, d)| Entry {
+                    name: d.name.clone(),
+                    key: key(chart, plot, s),
+                })
+            })
+            .collect()
+    };
+    // Trendlines follow, as Excel lists them.
+    if !is_pie && !matches!(first.kind, PlotKind::Radar { .. }) {
+        for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
+            for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
+                let shown = s.extras.trendlines as usize;
+                for trend in s.detail.trendlines.iter().take(shown) {
+                    let line = Stroke::new(decor::trend_color(chart, p, n, trend), 2.);
+                    out.push(Entry {
+                        name: decor::trend_name(trend, &d.name),
+                        key: Key::Line(
+                            Surface {
+                                line: Some(line),
+                                ..Surface::NONE
+                            },
+                            None,
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
+    let mut body = chart.body(plot, series);
+    if matches!(plot.kind, PlotKind::Scatter { lines: false, .. }) {
+        body.line = None;
+    }
+    if !plot.kind.is_lined() {
+        return Key::Box(body);
+    }
+    let marker = chart.marker(plot, series, plot.kind.marked());
+    if body.line.is_none() && marker.is_none() {
+        return Key::None;
+    }
+    Key::Line(body, marker)
+}
+
+/// Draws the legend in a chart `w` by `h` and takes its room from the
+/// plot's `area` (left, top, right, bottom).
+pub(super) fn draw(
+    chart: &Chart,
+    data: &ChartData,
+    (w, h): (f32, f32),
+    area: &mut (f32, f32, f32, f32),
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+    marks: &mut Vec<Mark>,
+) {
+    let Some(pos) = chart.legend else { return };
+    let mut entries = entries(chart, data);
+    if entries.is_empty() {
+        return;
+    }
+    let look = chart.look();
+    let text = look.legend;
+    let ground = look.area.fill.color(0xFFFFFF).unwrap_or(0xFFFFFF);
+    let under = look.legend_box.fill.color(ground).unwrap_or(ground);
+    let scale = text.size / LABEL_SIZE;
+    let pitch = 22.4 * scale;
+    // Beside keys that are lines the others are as long.
+    let long = entries
+        .iter()
+        .any(|e| matches!(e.key, Key::Line(Surface { line: Some(_), .. }, _)))
+        && entries.iter().any(|e| matches!(e.key, Key::Box(_)));
+    let key_width = |key: &Key| match key {
+        Key::Box(_) if long => LINE_KEY + 3.4,
+        key => key.width(),
+    };
+    let widths: Vec<f32> = entries
+        .iter()
+        .map(|e| key_width(&e.key) + text.width(&e.name, measure))
+        .collect();
+    let widest = widths.iter().copied().fold(0., f32::max);
+    let side = matches!(pos, LegendPos::Left | LegendPos::Right);
+    // In the order the series lie: from the top of a pile beside it, and
+    // the last of bars side by side first.
+    if let [
+        Plot {
+            kind:
+                PlotKind::Bar {
+                    horizontal,
+                    grouping,
+                    ..
+                },
+            series,
+            ..
+        },
+    ] = chart.plots.as_slice()
+        && series.len() == entries.len()
+        && series.len() > 1
+        && match grouping {
+            Grouping::Standard => *horizontal,
+            _ => side && !horizontal,
+        }
+    {
+        entries.reverse();
+    }
+    // Where each entry starts and the middle of its line.
+    let mut places: Vec<(f32, f32)> = Vec::new();
+    let frame;
+    if side {
+        let widest = widest.min(w * 0.4);
+        let shown = (((area.3 - area.1) / pitch) as usize).clamp(1, entries.len());
+        let block = shown as f32 * pitch;
+        let middle = (area.1 - MARGIN + h) / 2.;
+        let x = if pos == LegendPos::Right {
+            area.2 -= widest + 21.;
+            area.2 + 21.
+        } else {
+            area.0 += widest + 21.;
+            MARGIN
+        };
+        let top = middle - block / 2.;
+        places.extend((0..shown).map(|i| (x, top + pitch * (i as f32 + 0.5))));
+        frame = (x - 7., top, widest + 14., block);
+    } else {
+        let gap = 10.3;
+        let room = w - MARGIN * 2.;
+        let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
+        let columns = if total <= room {
+            entries.len()
+        } else {
+            // In columns alike, on as many lines as it takes.
+            (((room + gap) / (widest + gap)) as usize).clamp(1, entries.len())
+        };
+        let most = ((h * 0.4 / pitch) as usize).max(1);
+        let lines = entries.len().div_ceil(columns).min(most);
+        let block = (lines - 1) as f32 * pitch;
+        let reserved = MARGIN + 15.4 * scale + block;
+        let first = if pos == LegendPos::Top {
+            area.1 += reserved;
+            area.1 - reserved + 7.5 * scale
+        } else {
+            area.3 -= reserved;
+            h - 20. * scale - block
+        };
+        if lines == 1 {
+            let widths = &widths[..entries.len().min(columns)];
+            let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
+            let start = (w - total) / 2.;
+            let mut x = start;
+            // The widths as the entries were before any was turned round.
+            for entry in entries.iter().take(columns) {
+                places.push((x, first));
+                x += key_width(&entry.key) + text.width(&entry.name, measure) + gap;
+            }
+            frame = (start - 7., first - pitch / 2., total + 14., pitch);
+        } else {
+            let total = columns as f32 * (widest + gap) - gap;
+            let start = (w - total) / 2.;
+            places.extend((0..entries.len().min(columns * lines)).map(|i| {
+                (
+                    start + (i % columns) as f32 * (widest + gap),
+                    first + (i / columns) as f32 * pitch,
+                )
+            }));
+            frame = (start - 7., first - pitch / 2., total + 14., block + pitch);
+        }
+    }
+    look::paint_rect(frame, &look.legend_box, ground, marks);
+    for (entry, (x, middle)) in entries.iter().zip(places) {
+        match &entry.key {
+            Key::None => {}
+            Key::Box(surface) => {
+                let surface = Surface {
+                    shadow: None,
+                    // A line that only parts slices is not seen.
+                    line: surface
+                        .line
+                        .filter(|l| l.shade.over(under) != under)
+                        .map(|l| Stroke {
+                            width: l.width.min(1.),
+                            ..l
+                        }),
+                    ..surface.clone()
+                };
+                let wide = key_width(&entry.key) - 3.4;
+                let place = (x, middle - KEY / 2., wide, KEY);
+                look::paint_rect(place, &surface, under, marks);
+            }
+            Key::Line(body, marker) => {
+                let end = x + entry.key.width() - 1.7;
+                look::paint_line(&[(x, middle), (end, middle)], body, under, marks);
+                if let Some((symbol, size, surface)) = marker {
+                    // No larger than its line of text.
+                    let marker = &(*symbol, size.min(KEY * 1.2), surface.clone());
+                    let at = match body.line {
+                        Some(_) => (x + end) / 2.,
+                        None => x + KEY / 2.,
+                    };
+                    look::paint_marker((at, middle), marker, under, marks);
+                }
+            }
+        }
+        marks.push(text.mark(
+            x + key_width(&entry.key),
+            middle - text.line() / 2.,
+            &entry.name,
+            Align::Start,
+        ));
+    }
+}

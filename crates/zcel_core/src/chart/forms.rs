@@ -208,10 +208,15 @@ impl ChartForm {
             kind @ (ChartType::Column | ChartType::Bar) => PlotKind::Bar {
                 horizontal: kind == ChartType::Bar,
                 grouping,
-                gap: if grouping == Grouping::Standard {
-                    2.19
-                } else {
-                    1.5
+                gap: match (grouping, kind) {
+                    (Grouping::Standard, ChartType::Column) => 2.19,
+                    (Grouping::Standard, _) => 1.82,
+                    _ => 1.5,
+                },
+                overlap: match (grouping, kind) {
+                    (Grouping::Standard, ChartType::Column) => -0.27,
+                    (Grouping::Standard, _) => 0.,
+                    _ => 1.,
                 },
             },
             ChartType::Line => PlotKind::Line {
@@ -259,6 +264,7 @@ impl ChartForm {
         PlotLines {
             drop: false,
             high_low: self.chart_type() == ChartType::Stock,
+            series: false,
             up_down: matches!(self, Self::OpenHighLowClose | Self::VolumeOpenHighLowClose).then(
                 || UpDownBars {
                     gap: 2.19,
@@ -687,16 +693,22 @@ impl Chart {
                         *markers = of_kind.clone().any(|(f, _)| f.form.markers());
                     }
                     // Columns drawn so before keep the space between them.
-                    PlotKind::Bar { grouping, gap, .. } => {
+                    PlotKind::Bar {
+                        grouping,
+                        gap,
+                        overlap,
+                        ..
+                    } => {
                         let was = old.iter().find_map(|p| match p.kind {
                             PlotKind::Bar {
                                 horizontal: false,
                                 grouping: g,
                                 gap,
-                            } if g == *grouping => Some(gap),
+                                overlap,
+                            } if g == *grouping => Some((gap, overlap)),
                             _ => None,
                         });
-                        *gap = was.unwrap_or(*gap);
+                        (*gap, *overlap) = was.unwrap_or((*gap, *overlap));
                     }
                     _ => {}
                 }

@@ -11,11 +11,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Files and formats
 
-- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.csv`,
-  `.tsv` and `.txt`. Saving an xlsx or xlsm file writes into the package it
-  was loaded from, so parts zcel does not model (VBA project, charts,
-  pictures, threaded comments, pivot caches, printer settings, document
-  properties and so on) are copied through unchanged.
+- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.xltx`,
+  `.xltm`, `.csv`, `.tsv` and `.txt`. Saving one of the Excel formats
+  writes into the package it was loaded from, so parts zcel does not
+  model (VBA project, charts, pictures, threaded comments, pivot caches,
+  printer settings and so on) are copied through unchanged.
+- **Templates.** A template opened from Explorer or the command line
+  starts a new workbook, and one opened with File > Open is the template
+  itself, as in Excel. New lists the templates of the folder Custom
+  Office Templates in Documents; a folder chosen in Excel's options is
+  not read, and there are no online templates. A workbook made from a
+  macro-enabled template and brought back by recovery has lost the
+  macros, since recovery copies are `.xlsx`.
+- **Document properties.** Info edits Excel's properties, not custom
+  ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
+  an undo step, and authors are one text, split by semicolons, rather
+  than a list of people. Comments of several lines are shown on one, and
+  become one line when they are edited.
+- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
+  Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
@@ -30,8 +44,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
-  refused.
+  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
+  or `.xltm` is refused.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be
@@ -134,9 +148,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or filling shows `#N/A` (or the original's value when every reference
   is absolute) until Excel recalculates it on opening the file. Sorting
   moves a kept formula without shifting its references as Excel would.
-- **Notes and comments.** Note boxes stay where the file placed them but
-  cannot be moved or resized in zcel; a new note's box goes where Excel
-  puts one, beside its cell. Other people's comments cannot be edited,
+- **Notes and comments.** A note's box is moved and sized with the
+  pointer while the note is shown, not with the arrow keys, and has no
+  Format Comment. Show All Notes shows every note unless all are shown
+  already, where Excel remembers what it did last. Convert to Comments
+  asks nothing first (it can be undone), gives each comment the note's
+  author and the time of the change, and was not compared with Excel's.
+  Other people's comments cannot be edited,
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
@@ -154,8 +172,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in
   zcel.
-- **Other kept content.** `app.xml`'s sheet list and the modified date in
-  `core.xml` are not updated on save. `calcChain.xml` is dropped for Excel
+- **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
@@ -569,7 +586,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   changes that cell alone; Excel gives the whole column the new formula.
   Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
-  unmerges it. Custom table styles cannot be edited.
+  unmerges it. A table style's element takes a font style and colour, borders and a
+  solid fill. What else a file's element has (a pattern or gradient
+  fill, a border set to none over another element's) is saved as the
+  file had it, to the letter, until that element's format is changed
+  in zcel, which then writes only what it models; it is not drawn. The
+  lines between an element's cells can be read and kept, not set in
+  the dialog. The New
+  Table Style dialog's words and the messages for a name refused are
+  from memory, not read from Excel. PivotTable styles of the workbook
+  are kept, written and can be the default, but there is no New
+  PivotTable Style dialog, and a new PivotTable does not yet take the
+  workbook's default PivotTable style.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells take the format of the cell above them or to their left without
@@ -586,13 +614,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   hides), and a name whose range a formula works out, as with `OFFSET`,
   is not listed. A sheet lists its first 300 things and says how many
   more there are; the search finds those too. A hidden sheet is listed
-  but has to be unhidden before it can be gone to.
+  but has to be unhidden before it can be gone to. A sheet of more than
+  20,000 cells is read behind the pane, which shows what the sheet had
+  until that is done.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
-  after an outside change replaces the book in both. Rows inserted or
-  deleted in one window do not move the frozen rows of the other, and
-  undoing them in the other gives it the panes the first had frozen.
-  Excel saves the view of every window and which are hidden; zcel saves
+  after an outside change replaces the book in both. Excel saves the view of every window and which are hidden; zcel saves
   the first window's, and opens one window for a file with several.
 - **Window commands.** Arrange All, Hide, Unhide and View Side by Side
   work on Windows only: GPUI, the toolkit zcel is drawn with, has no way
@@ -657,14 +684,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs are not stops. Split panes are not stops either.
 - **The backstage view.** File has Home, New, Open, Info, Save, Save
   As, Print, Export, Close and Options; Share and Account are not
-  there. New offers the blank workbook only, with no templates. The
+  there. The
   recent list cannot be searched, pinned or filtered, and there are no
   Favorites or shared files. Save As lists folders (the workbook's
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  three properties, not Excel's Check for Issues, Version History or
-  the editable properties. The arrows move over the navigation and
+  the properties, not Excel's Check for Issues or Version History. The
+  arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll
@@ -897,17 +924,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lists of names, not Excel's galleries of pictures, and list what is
   installed with Excel: the themes it fetches online (Banded to Wood
   Type) are not there. Effects, Customize Colors, Customize Fonts and
-  `.thmx` files are missing. A theme's fonts go to the cells whose font
-  has the name of the old theme's heading or body font, so a cell set by
-  hand to that same font follows too, where Excel leaves it; rows keep
+  `.thmx` files are missing. The font lists have no Theme Fonts
+  section: a font chosen by name is the cell's own, as one from Excel's
+  All Fonts is, and only a file or a cell style puts a cell in the
+  theme's heading font. Rows keep
   their height, where Excel fits the default height to the new font.
   Charts already there, shapes, and characters of a cell with a font of
   their own are not restyled.
   Saved, the theme part has the theme's name, colours and two fonts as
   Excel writes them, and for the rest (the effects, the fonts of other
-  scripts, `panose` numbers) what the file had. Two colours that come
-  out the same (black, and black made darker) are saved as one theme
-  colour.
+  scripts, `panose` numbers) what the file had. The characters of a cell with a font of their own
+  keep the theme font a file named, and are not moved by a new theme.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and
@@ -972,10 +999,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read from a cell, bounds, a unit, a number format and gridlines, and
   given a style of Excel's Chart Styles gallery for its kind, which is
   written as Excel writes it (with the style's part, so Excel reports
-  it). zcel draws what a style shows (legend, data labels, axes,
-  gridlines) and its series' lines and markers, but not its fills,
-  gradients, patterns, shadows, dark backgrounds or fonts. A
-  combination is of columns, lines and areas; Excel also lets one hold
+  it). A style's fills, gradients, patterns, shadows, glows, dark
+  backgrounds and the colour, size and weight of its text are drawn, but
+  for these: where fills that are seen through overlap, the upper one
+  hides the lower instead of mixing with it; a gradient along a line is
+  one colour; an inner shadow, a bevel and the light on a contour are not
+  drawn, nor is a picture used as a fill, which leaves the series' own
+  colour; patterns of dots and shapes are one colour between their two;
+  letters are not spaced out, and text turned on its side (axis titles,
+  and the data labels of one column style) is level. The theme's dark 2
+  and light 2 are Office's whatever the workbook's. An element shown on
+  a chart that did not have it has the chart's plain text until the chart
+  is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
   bars, pies, doughnuts and scatter series, which zcel keeps from a file
   and does not make. A combination of one series cannot be made. A
   combination in a style is formatted after Excel's own of columns with
@@ -983,14 +1018,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   whichever shares more with it. A series' width
   or markers, or a colour set by hand, on a chart in a style may leave
   Excel reporting the style as 2. Not editable: the colours of single
-  points of lines, areas and scatter series, and the secondary axis'
-  gridlines. An axis title keeps its own look rather than the style's;
-  a new one takes the look of Excel's default style. A range can be picked only on the
-  chart's own sheet, and not as whole rows or columns. A copied sheet's
+  points of lines, areas and scatter series. An axis title keeps its own look rather than the style's;
+  a new one takes the look of Excel's default style. A whole row or
+  column in a series is drawn as far as the sheet has cells; Excel draws
+  every one of its cells, down to the last row. A copied sheet's
   chart given another palette before the copy is first saved keeps its
-  series' old colours in the file. Luminance changes (`lumMod`,
-  `lumOff`) are drawn by scaling red, green and blue, which comes close
-  to Excel's for the palettes' variations. A chart of Excel 2007's (no
+  series' old colours in the file. A chart of Excel 2007's (no
   style) stays without one when its kind changes, so Excel reports its
   palette and style as 2. Removing a series whose error bars read cells leaves the chart's other
   formulas outside series not following moved cells until the file is
@@ -1002,26 +1035,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   its default, as in Excel. The rewrite still loses the primary axes'
   formatting and the colours of single points; an axis title read from
   a cell stays one. Data labels, trendlines, error bars and a secondary
-  value axis are drawn, but labels do not move apart where they
-  overlap, a pie's best-fit labels stay inside their slices, and leader
-  lines, label fonts and fills, and a label or trendline label moved by
-  hand in Excel are not drawn as set; error bars on percent-stacked
-  plots and a secondary category axis are not drawn. 3-D depth is not
+  value axis are drawn. A pie's best-fit labels that fit no slice stand
+  clear of one another outside it, with leader lines, though not always
+  in the places Excel finds, and a long one is not broken over lines; a
+  label or trendline label, a legend or a plot moved by hand in Excel is
+  drawn where it would be by itself. A bubble chart's value axis can
+  start or step otherwise than Excel's. Error bars on percent-stacked
+  plots are not drawn, and tick marks are drawn on category axes only.
+  3-D depth is not
   drawn: a 3-D surface is drawn as its contour, seen from above. The
   newer kinds (waterfall, treemap and so on) show a frame saying so.
   Text uses the window font.
-- **Chart elements.** Add Chart Element lists Data Labels, Error Bars
-  and Trendline disabled (they are in Edit Chart), and so the minor
-  gridlines and the title laid over the plot; it leaves out the secondary
-  axes. Data tables are drawn in the default look, leave out text wider
-  than a cell and are not drawn under bars. Up/down bars are drawn behind
-  the lines, where Excel draws them in front, and drop lines darker than
-  Excel's. An element added to a chart
-  in a dark style is written in the default style's look. Switching rows
-  and columns drops the formatting of the series, as Excel does; that of
-  a combination makes every series the kind of its first plot, which was
-  not compared with Excel, and bubble charts are refused. There is no
-  Quick Layout.
+- **Chart elements.** There are no data callouts and no Format pane; the
+  sizes and looks Excel sets there are kept from a file and cannot be
+  changed. Data tables are drawn in the default look and leave out text
+  wider than a cell. An element added to a chart in a dark style is
+  written in the default style's look. Quick Layout lists the layouts by
+  number and by what they show, where Excel has a picture of each; the
+  sixth layout of columns, bars, lines, scatter and stock charts leaves
+  out the label Excel puts on each series' last point, the layouts that
+  hide only an axis' line (some of lines, stocks and radars) keep it, and
+  a contour's layouts leave its depth axis as it was. The titles, labels
+  and gridlines of a secondary axis are listed only while a series is on
+  one. Switching rows and columns drops the formatting of the series, as
+  Excel does, and bubble charts are refused.
 - **Bubble, stock and surface charts.** Given an odd number of columns
   of numbers, Excel takes the headings of a new bubble chart into its
   values or reads it by rows; zcel always takes the first column as the

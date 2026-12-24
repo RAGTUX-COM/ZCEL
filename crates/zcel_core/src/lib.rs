@@ -20,6 +20,7 @@ mod lines;
 pub mod paint;
 mod panes;
 pub mod print;
+mod properties;
 mod range;
 pub mod rich;
 mod search;
@@ -45,9 +46,14 @@ pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use book::{
+    DEFAULT_PIVOT_STYLE, DEFAULT_TABLE_STYLE, TableStyleError, TableStylesSnapshot,
+    builtin_pivot_styles,
+};
+pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TotalsCell, TotalsFunction,
-    Unlist, builtin_table_styles, table_cell_look, under_table_look, valid_table_name,
+    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
+    TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
+    valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
@@ -78,6 +84,7 @@ pub use book::{
     sparkline_layout, theme_palette_tints,
 };
 pub use book::{BatchError, BatchUndo, SheetEdit};
+pub use book::{BookStatistics, SheetStatistics, StatisticLine};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError};
 pub use book::{ConsolidateError, Consolidation};
@@ -106,6 +113,7 @@ pub use formula::{FormulaError, RefStyle, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub(crate) use lines::{LineRuns, LinesMap};
 pub use panes::{Frozen, PaneId, PaneSplit};
+pub use properties::{DocProperties, DocProperty};
 pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
@@ -113,7 +121,7 @@ pub use sheet_id::SheetId;
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,
-    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, Underline, VAlign,
+    ReadingOrder, Rotation, Script, Side, StyleName, StylePatch, ThemeFont, Underline, VAlign,
 };
 pub use theme::{Theme, ThemeColors, ThemeFonts};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
