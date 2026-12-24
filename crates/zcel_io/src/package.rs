@@ -933,6 +933,7 @@ struct SheetEntry {
 }
 
 fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
+    let by_id = rels.by_ids();
     workbook
         .child("sheets")
         .map(|s| children(&s.xml))
@@ -947,13 +948,13 @@ fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
                 .iter()
                 .find(|(k, _)| k == "r:id" || k.ends_with(":id"))
                 .map(|(_, v)| unescape(v))?;
-            let rel = rels.by_id(&rid)?;
+            let rel = by_id.get(&rid)?;
             Some(SheetEntry {
                 name,
                 sheet_id,
                 rid,
                 part: rel.part("xl"),
-                kind: rel.kind,
+                kind: rel.kind.clone(),
                 tag,
             })
         })
@@ -1397,6 +1398,16 @@ impl Rels {
                 })
             })
             .collect()
+    }
+
+    /// All of them by id, for one who looks up many: [`Self::by_id`] goes
+    /// through the whole list.
+    fn by_ids(&self) -> HashMap<String, Rel> {
+        let mut out = HashMap::new();
+        for rel in self.all() {
+            out.entry(rel.id.clone()).or_insert(rel);
+        }
+        out
     }
 
     fn by_id(&self, id: &str) -> Option<Rel> {
@@ -2819,7 +2830,9 @@ pub(crate) fn read_hyperlinks(
         };
         let sheet_rels = archive
             .read_entry(&rels_part(&sheet.part))
-            .and_then(|xml| Rels::parse(&xml));
+            .and_then(|xml| Rels::parse(&xml))
+            .map(|rels| rels.by_ids())
+            .unwrap_or_default();
         let links: Vec<(CellRange, Hyperlink)> = doc
             .children_named("hyperlinks")
             .flat_map(|h| children(&h.xml))
@@ -2834,10 +2847,10 @@ pub(crate) fn read_hyperlinks(
                     .map(|(_, v)| unescape(v));
                 let target = match rid {
                     Some(rid) => {
-                        let rel = sheet_rels.as_ref()?.by_id(&rid)?;
+                        let rel = sheet_rels.get(&rid)?;
                         match location {
                             Some(location) => LinkTarget::Url(format!("{}#{location}", rel.target)),
-                            None => LinkTarget::Url(rel.target),
+                            None => LinkTarget::Url(rel.target.clone()),
                         }
                     }
                     None => LinkTarget::Location(location?),

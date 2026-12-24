@@ -881,9 +881,13 @@ impl Book {
 
     /// Finds a sheet by name, ignoring case.
     pub fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let folded = name.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(name)
+                    || !(s.name.is_ascii() && name.is_ascii()) && s.name.to_lowercase() == folded
+            })
             .map(|s| s.id)
     }
 

@@ -139,6 +139,33 @@ mod tests {
         assert_eq!(controls(&parts), 1);
     }
 
+    /// Without its relationships the usual part is the workbook, and
+    /// without that there is none: calamine, which reads other files, is
+    /// not asked, and would panic on this one.
+    #[test]
+    fn a_workbook_whose_relationships_are_lost_is_still_read_here() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/twins/looks.xlsb"
+        );
+        let mut parts = parts(&std::fs::read(path).unwrap());
+        parts.retain(|(name, _)| name != "_rels/.rels");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lost.xlsb");
+        let load = |parts: &[(String, Vec<u8>)]| {
+            std::fs::write(&path, zip_parts(parts.iter().cloned()).unwrap()).unwrap();
+            crate::load(&path)
+        };
+        assert!(load(&parts).is_ok());
+        for (name, data) in &mut parts {
+            if name == "xl/sharedStrings.bin" {
+                *data = vec![0x9F, 0x01, 0];
+            }
+        }
+        parts.retain(|(name, _)| name != "xl/workbook.bin");
+        assert!(matches!(load(&parts), Err(Error::Corrupt(_))));
+    }
+
     /// The same for the one stream of an .xls workbook.
     #[test]
     fn damaged_xls_records_are_read_as_far_as_they_go() {

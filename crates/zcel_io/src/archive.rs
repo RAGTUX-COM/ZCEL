@@ -40,6 +40,11 @@ pub const MAX_RATIO: u64 = 400;
 /// and cannot exhaust memory however well it compresses.
 pub const RATIO_FLOOR: u64 = 32 << 20;
 
+/// Most bytes read again from worksheets that several of the workbook's
+/// sheets name. Excel opens such a file and gives each sheet the cells,
+/// but a small one could ask for any number of them.
+pub const MAX_REPEATED: u64 = 32 << 20;
+
 /// Which limit a package went past (see [`Error::PackageTooLarge`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageLimit {
@@ -51,6 +56,9 @@ pub enum PackageLimit {
     Ratio(String),
     /// This entry inflates to more bytes than the archive says it holds.
     Undeclared(String),
+    /// This worksheet and others before it are read again for more sheets
+    /// than [`MAX_REPEATED`] bytes make.
+    Repeated(String),
 }
 
 impl fmt::Display for PackageLimit {
@@ -75,6 +83,11 @@ impl fmt::Display for PackageLimit {
                 "{name} unpacks to more than the file says it holds, \
                  which is how a zip bomb looks"
             ),
+            Self::Repeated(name) => write!(
+                f,
+                "{name} is the content of so many sheets that they hold \
+                 more than zcel opens"
+            ),
         }
     }
 }
@@ -93,6 +106,8 @@ pub(crate) struct Archive {
     skeletons: RefCell<HashMap<String, Rc<str>>>,
     /// Bytes inflated so far.
     inflated: Cell<u64>,
+    /// Those of worksheets that had been read already.
+    repeated: Cell<u64>,
     /// The first limit an entry went past while inflating.
     exceeded: RefCell<Option<PackageLimit>>,
     sheets: OnceCell<Option<Vec<(String, String)>>>,
@@ -119,6 +134,7 @@ impl Archive {
             texts: RefCell::default(),
             skeletons: RefCell::default(),
             inflated: Cell::new(0),
+            repeated: Cell::new(0),
             exceeded: RefCell::new(None),
             sheets: OnceCell::new(),
         })
@@ -156,6 +172,7 @@ impl Archive {
             name: file.name().map(|n| n.into_owned()).unwrap_or_default(),
             inner: file,
             read: 0,
+            again: self.skeletons.borrow().contains_key(name),
             archive: self,
         };
         let mut reader = BufReader::with_capacity(64 << 10, entry);
@@ -283,6 +300,8 @@ struct Limited<'a, R> {
     declared: u64,
     compressed: u64,
     read: u64,
+    /// A worksheet whose cells were read already.
+    again: bool,
     archive: &'a Archive,
 }
 
@@ -312,6 +331,15 @@ impl<R: Read> Read for Limited<'_, R> {
         if total > MAX_UNCOMPRESSED {
             return Err(self.archive.exceed(PackageLimit::Uncompressed));
         }
+        if self.again {
+            let repeated = self.archive.repeated.get() + added;
+            self.archive.repeated.set(repeated);
+            if repeated > MAX_REPEATED {
+                return Err(self
+                    .archive
+                    .exceed(PackageLimit::Repeated(self.name.clone())));
+            }
+        }
         if over_ratio(self.read, self.compressed) {
             return Err(self.archive.exceed(PackageLimit::Ratio(self.name.clone())));
         }
@@ -333,6 +361,24 @@ mod tests {
             out.write_all(bytes).unwrap();
         }
         out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_worksheet_is_not_read_again_without_end() {
+        let sheet = vec![b' '; 5 << 20];
+        let archive = Archive::from_bytes(zip_of(&[("sheet.xml", &sheet)])).unwrap();
+        let read = || {
+            archive.stream("sheet.xml", |r| r.read_to_end(&mut Vec::new()).is_ok());
+            archive.set_skeleton("sheet.xml", String::new());
+            archive.check()
+        };
+        for _ in 0..7 {
+            read().unwrap();
+        }
+        assert!(matches!(
+            read(),
+            Err(Error::PackageTooLarge(PackageLimit::Repeated(name))) if name == "sheet.xml"
+        ));
     }
 
     #[test]

@@ -830,6 +830,11 @@ fn formula_source(text: &str, book_name: &dyn Fn(&str) -> Option<String>) -> Str
     }
 }
 
+/// Most cells the array formulas of a file may fill, all together, as many
+/// as one formula can work out: a few bytes can ask for every cell of a
+/// sheet. Those past it are kept as the file has them.
+const MAX_ARRAY_CELLS: u64 = 1 << 22;
+
 /// What a file's formula `src` at `at` becomes, and whether it is kept as
 /// the file had it: a formula zcel cannot evaluate is, showing `value`
 /// (the value the file stored for it). `array` is the array formula
@@ -839,9 +844,15 @@ fn formula_input(
     sheet: SheetId,
     src: String,
     array: Option<arrays::ArrayFormula>,
+    room: &mut u64,
     value: impl FnOnce() -> CellValue,
 ) -> (CellInput, bool) {
-    if book.reads_formula(&src) {
+    let cells = array
+        .filter(|a| !a.dynamic)
+        .map_or(0, |a| u64::from(a.range.rows()) * u64::from(a.range.cols()));
+    let fits = cells <= *room;
+    if fits && book.reads_formula(&src) {
+        *room -= cells;
         let input = match array {
             // Entered with Ctrl+Shift+Enter: it fills its block.
             Some(a) if !a.dynamic => CellInput::Array {
@@ -984,12 +995,11 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     // The file's sheet names, which may differ from the book's where one
     // was renamed, paired with the book's ids.
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
-    let sheet_named = |name: &str| {
-        named
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, sheet)| *sheet)
-    };
+    let mut by_name: HashMap<&str, SheetId> = HashMap::with_capacity(named.len());
+    for (name, sheet) in &named {
+        by_name.entry(name).or_insert(*sheet);
+    }
+    let sheet_named = |name: &str| by_name.get(name).copied();
     // The ids the file gave its sheets, by which a save finds their parts.
     for (name, id) in package::sheet_file_ids(&archive) {
         if let Some(sheet) = sheet_named(&name) {
@@ -1039,6 +1049,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
     // The file's values for formulas zcel may decline to work out.
     let mut results: Vec<zcel_core::FileResult> = Vec::new();
     let names_may_decline = names_may_decline(&book);
+    let mut array_room = MAX_ARRAY_CELLS;
     let mut found: HashMap<String, cells::SheetRead> = HashMap::new();
     for (file, &sheet) in file_sheets.iter().zip(&sheets) {
         let mut arrays = Arrays::default();
@@ -1085,7 +1096,8 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                             spilled: Vec::new(),
                         });
                     }
-                    let (input, kept) = formula_input(&book, sheet, src, array, cached);
+                    let (input, kept) =
+                        formula_input(&book, sheet, src, array, &mut array_room, cached);
                     if kept {
                         arrays.kept.insert(at);
                         kept_count += 1;
@@ -1360,9 +1372,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 book.set_sheet_view(sheet, layout.view);
                 book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);
-                // CELL reads formats, styles and widths, applied just now.
-                book.calculate_now();
             }
+            // CELL reads formats, styles and widths, applied just now.
+            book.calculate_now();
         }
         None => report.unreadable(
             "column widths, number formats, styles, hidden rows and columns, and filters",
@@ -1500,8 +1512,26 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
     let file = OtherFile::new(bytes.into());
     // .xlsb and .ods files are zip packages too; one past the limits is
     // refused before calamine inflates it.
-    if let Ok(zip) = zip::ZipArchive::new(file.clone()) {
+    let none = || Error::Corrupt("it holds no workbook".into());
+    if file.get_ref().starts_with(&encryption::COMPOUND_FILE) {
+        // One from before Excel 97, whose workbook had another name from
+        // Excel 5 on. What is wrong with another file was found by zcel's
+        // own readers, and calamine's panic on some such files.
+        let old = cfb::CompoundFile::open(file.clone())
+            .is_ok_and(|f| f.is_stream("/Book") || f.is_stream("/Workbook"));
+        if !old {
+            return Err(none());
+        }
+    } else if let Ok(mut zip) = zip::ZipArchive::new(file.clone()) {
         archive::check_declared(&zip)?;
+        // An .xlsx file with another extension.
+        if zip.by_name(package::WORKBOOK).is_ok() {
+            return read_package(file.get_ref().to_vec());
+        }
+        // Only an .ods file is left for calamine.
+        if zip.by_name("content.xml").is_err() {
+            return Err(none());
+        }
     }
     let mut report = LoadReport::new();
     let mut workbook = calamine::open_workbook_auto_from_rs(file)?;
@@ -1594,7 +1624,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
                     });
                 }
             }
-            let (input, kept) = formula_input(&book, sheet, src, None, cached);
+            let (input, kept) = formula_input(&book, sheet, src, None, &mut 0, cached);
             kept_count += usize::from(kept);
             formulas.push((sheet, at, input));
         }
@@ -3816,6 +3846,31 @@ mod tests {
         assert_eq!(book.len(s), 2);
         let far = CellRef::new(MAX_ROWS - 1, MAX_COLS - 1);
         assert_eq!(book.get(s, far), Some(&CellValue::Number(2.)));
+    }
+
+    /// A few bytes can ask for every cell of a sheet, or of many.
+    #[test]
+    fn array_formulas_out_of_all_proportion_are_kept_as_filed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arrays.xlsx");
+        let array = |at: &str, range: &str| {
+            format!(r#"<c r="{at}"><f t="array" ref="{range}">1+1</f><v>2</v></c>"#)
+        };
+        let sheet = format!(
+            r#"<worksheet><sheetData><row r="1">{}{}{}</row></sheetData></worksheet>"#,
+            array("A1", "A1:A3"),
+            array("C1", "C1:XFD1048576"),
+            array("B1", "B1:B3"),
+        );
+        std::fs::write(&path, package_of(&sheet, &[])).unwrap();
+        let loaded = load(&path).unwrap();
+        let first = loaded.book.first_sheet();
+        let get = |at: &str| loaded.book.get(first, at.parse().unwrap()).cloned();
+        assert_eq!(get("A3"), Some(CellValue::Number(2.)));
+        assert_eq!(get("B3"), Some(CellValue::Number(2.)));
+        assert_eq!(get("C1"), Some(CellValue::Number(2.)));
+        assert_eq!(get("D9"), None);
+        assert!(loaded.report.summary().is_some());
     }
 
     #[test]
