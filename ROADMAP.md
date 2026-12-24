@@ -6231,13 +6231,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   edits inside one are refused in `state/data_tables.rs`. Excel opens
   tables of one row, one column and both as its own, with the same
   values, also after a full calculation.
-- **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
+- **L** ~~Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
   filling the column and offering to undo. The engine lives in
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
-  same, and where zcel cannot it fills nothing rather than guessing.
+  same, and where zcel cannot it fills nothing rather than guessing.~~
+  Done 2026-12-23 but for filling as a column is typed: the engine is
+  `zcel_core/src/flash_fill.rs`, the command `state/flash_fill.rs`. Of 327
+  columns filled by `Range.FlashFill` (`flash_fill/excel.txt`, made by
+  `tools/oracle/windows/flash-fill.ps1`) 294 come out the same and 24 are
+  left alone. Nine are filled as the example meant where Excel's own fill
+  goes wrong; the tests name them. 69 of the columns were written after
+  the engine's costs were settled: 65 the same, two left, two of the nine.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6269,11 +6276,16 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   read from Excel. The rows and column put in for links take the look of
   those before them, and an error is a label of its own each time it is
   met. Left: sources in other workbooks (Browse is disabled).
-- **M** Forecast Sheet: the dialog (end, confidence interval,
+- **M** ~~Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
   chart with bounds. Needs FORECAST.ETS. Done when the sheet zcel makes
-  for a series has Excel's formulas.
+  for a series has Excel's formulas.~~ Done 2026-12-23:
+  `Book::add_forecast_sheet` makes the sheet, and its cells, formats and
+  tables are those of 20 sheets `Workbook.CreateForecastSheet` made
+  (`book/forecast_sheet/excel.txt`); the values are Excel's where the
+  season is known. Left: error bars on the column chart, which the chart
+  writer cannot add yet, and the dialog's preview.
 
 ### 0.4-E. Views and windows
 

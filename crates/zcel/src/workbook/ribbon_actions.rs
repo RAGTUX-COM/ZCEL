@@ -36,6 +36,7 @@ pub use super::edit_ranges::AllowEditRanges;
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
+pub use super::forecast_sheet::ForecastSheetDialog;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
@@ -64,7 +65,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
-pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
+pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;

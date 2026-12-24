@@ -59,6 +59,7 @@ mod derived;
 mod drawings;
 mod duplicates;
 mod filter;
+mod forecast_sheet;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
@@ -126,6 +127,7 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
 };
+pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use kept::FileResult;
@@ -558,9 +560,9 @@ pub struct RemovedSheet {
     /// Where it was in tab order.
     index: usize,
     data: SheetData,
+    tables: Vec<Table>,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
-    tables: Vec<Table>,
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
     charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
@@ -1078,9 +1080,9 @@ impl Book {
         Ok(RemovedSheet {
             index,
             data,
+            tables,
             readers,
             charts,
-            tables,
         })
     }
 
@@ -1094,9 +1096,9 @@ impl Book {
         let RemovedSheet {
             index,
             mut data,
+            tables,
             readers,
             charts,
-            tables,
         } = removed;
         let sheet = data.id;
         if self.sheet_index(sheet).is_some() {
@@ -1111,8 +1113,6 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
-        let mut touched = Vec::with_capacity(cells.len() + readers.len());
-        for (at, cell) in cells {
         for mut table in tables {
             // Another may have taken the name meanwhile.
             if self.table_named(&table.name).is_some() {
@@ -1120,6 +1120,8 @@ impl Book {
             }
             self.tables.push(table);
         }
+        let mut touched = Vec::with_capacity(cells.len() + readers.len());
+        for (at, cell) in cells {
             let addr = Addr { sheet, at };
             self.put(addr, cell);
             touched.push(addr);
@@ -1478,11 +1480,11 @@ impl Book {
             Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
             None => self.content_of(input)?,
         };
-        self.write(addr, input, content);
-        let mut changed = vec![addr];
         if let Some((Content::Formula(f), _)) = &content {
             formula::check_references(&f.expr)?;
         }
+        self.write(addr, input, content);
+        let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
         self.recalculate_written(&changed);
         Ok(())
@@ -1797,14 +1799,14 @@ impl Book {
         }
     }
 
-    /// The format applied to a cell or stored for it from a file, General
-    /// included, leaving out the format its input implies.
     /// The format what is in a cell implies: `0%` for `12%`, or that of
     /// the cells a formula reads.
     pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
+    /// The format applied to a cell or stored for it from a file, General
+    /// included, leaving out the format its input implies.
     pub fn applied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
         grid.formats

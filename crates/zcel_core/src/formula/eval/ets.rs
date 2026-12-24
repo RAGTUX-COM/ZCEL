@@ -414,6 +414,16 @@ fn majority(diffs: &[f64]) -> Option<f64> {
     })
 }
 
+/// The date `months` after another; a day the month does not have runs on
+/// into the next.
+fn month_after(from: &crate::format::DateTime, months: i64) -> f64 {
+    date_serial(
+        from.year,
+        i64::from(from.month) + months,
+        i64::from(from.day),
+    )
+}
+
 impl Axis {
     /// The timeline of dates in order, none twice, as 1900 serials.
     /// `#N/A` when they do not lie on a constant step.
@@ -512,18 +522,23 @@ impl Axis {
         };
         let from = serial_to_datetime(self.last).ok_or(CellError::Num)?;
         let to = serial_to_datetime(date).ok_or(CellError::Num)?;
-        // The date `k` steps from the last one; a day the month does not
-        // have runs on into the next.
-        let at = |k: i64| {
-            let month = i64::from(from.month) + k * months;
-            date_serial(from.year, month, i64::from(from.day))
-        };
+        let at = |k: i64| month_after(&from, k * months);
         let apart = (to.year - from.year) * 12 + i64::from(to.month) - i64::from(from.month);
         let mut k = apart.div_euclid(months);
         while at(k) > date {
             k -= 1;
         }
         Ok(k as f64 + (date - at(k)) / (at(k + 1) - at(k)))
+    }
+
+    /// The date `k` steps after the last one.
+    fn date(&self, k: i64) -> Result<f64> {
+        match self.step {
+            Step::Even(d) => Ok(self.last + k as f64 * d),
+            Step::Months(m) => serial_to_datetime(self.last)
+                .map(|from| month_after(&from, k * m))
+                .ok_or(CellError::Num),
+        }
     }
 
     /// The values of every place, those of missing ones on the line
@@ -914,6 +929,81 @@ fn detect(v: &[f64]) -> Option<usize> {
     (!bumpy(0)).then_some(0)
 }
 
+/// The dates of points in order, each once, and the values, those of a
+/// repeated date made one.
+fn in_order(points: &mut [(f64, f64)], aggregation: usize) -> (Vec<f64>, Vec<f64>) {
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|same| {
+            let mut of: Vec<f64> = same.iter().map(|p| p.1).collect();
+            (same[0].0, aggregated(aggregation, &mut of))
+        })
+        .unzip()
+}
+
+/// Points laid out on their timeline: a date and value for every step,
+/// the missing ones filled in as the functions do.
+pub(crate) struct Laid {
+    pub points: Vec<(f64, f64)>,
+    axis: Axis,
+}
+
+impl Laid {
+    /// Of points by date (1900 serials); see [`Axis::new`] for the errors.
+    pub(crate) fn new(
+        mut points: Vec<(f64, f64)>,
+        aggregation: usize,
+        complete: bool,
+    ) -> Result<Self> {
+        let (dates, values) = in_order(&mut points, aggregation);
+        if dates.len() < 2 {
+            return Err(CellError::Num);
+        }
+        let axis = Axis::new(&dates)?;
+        let filled = axis.fill(&values, complete);
+        let last = axis.places[axis.places.len() - 1];
+        let mut points = Vec::with_capacity(filled.len());
+        for (place, value) in filled.into_iter().enumerate() {
+            let date = match axis.places.binary_search(&place) {
+                Ok(given) => dates[given],
+                Err(_) => axis.date(place as i64 - last as i64)?,
+            };
+            points.push((date, value));
+        }
+        Ok(Self { points, axis })
+    }
+
+    /// The dates of the steps after the last point as far as `end`, which
+    /// is one itself whether or not a step falls on it.
+    pub(crate) fn after(&self, end: f64, most: usize) -> Result<Vec<f64>> {
+        let mut out = Vec::new();
+        if end <= self.axis.last {
+            return Ok(out);
+        }
+        loop {
+            let date = self.axis.date(out.len() as i64 + 1)?;
+            if date >= end || out.len() >= most {
+                out.push(end);
+                return Ok(out);
+            }
+            out.push(date);
+        }
+    }
+
+    /// The date `steps` after the last point.
+    pub(crate) fn ahead(&self, steps: usize) -> Option<f64> {
+        self.axis.date(steps as i64).ok()
+    }
+
+    /// The season found, 0 for none; `None` when it is not known what
+    /// Excel finds.
+    pub(crate) fn season(&self) -> Option<usize> {
+        let values: Vec<f64> = self.points.iter().map(|p| p.1).collect();
+        detect(&values)
+    }
+}
+
 /// The series a call is given, ready to fit.
 struct Series {
     axis: Axis,
@@ -954,13 +1044,7 @@ impl Eval<'_> {
             .map(|d| self.to_1900(d))
             .zip(values)
             .collect();
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (mut dates, mut values) = (Vec::new(), Vec::new());
-        for same in points.chunk_by(|a, b| a.0 == b.0) {
-            let mut of: Vec<f64> = same.iter().map(|p| p.1).collect();
-            dates.push(same[0].0);
-            values.push(aggregated(aggregation as usize, &mut of));
-        }
+        let (dates, values) = in_order(&mut points, aggregation as usize);
         if dates.len() < 2 {
             return Err(CellError::Num);
         }

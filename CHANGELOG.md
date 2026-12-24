@@ -79,6 +79,15 @@ ordinary code changes meet the optimised build before a tag.
   In a file Excel saved such a cell keeps the forecast Excel worked out,
   shown and saved again, and `A1#` reads the cells of a spilled one. The
   four functions have their names in the other formula languages.
+- Data > Forecast Sheet makes a new sheet with a table of a series and its
+  forecast, the bounds of a confidence interval and a line or column
+  chart, by Excel's formulas. Its dialog asks for the end and start, the
+  confidence level, the seasonality, the ranges, how missing and repeated
+  dates count, and whether to add the statistics.
+- Flash Fill (Ctrl+E, Data > Flash Fill and Home > Fill) fills a column
+  from an example or two typed in it: parts of the cells beside it,
+  joined, reordered or in another case. Where the examples could mean
+  more than one thing it fills nothing and says so.
 - Clicking a PivotTable's value while typing a formula writes
   GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
   than a reference. Generate GetPivotData, under PivotTable Options in
@@ -284,6 +293,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Typing over a number that came with a format (`12%`, `$5`, a date)
+  keeps the format, as in Excel, also after the cell was cleared, unless
+  the new entry brings one of another kind. It used to go back to General.
+- Undoing the deletion of a sheet, or redoing one that was added, brings
+  its tables back too; only their cells came back before.
+- Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
+  and the database functions, refuse an array or a number typed there, as
+  Excel does. Files that have such a formula still open.
 - The database functions (DSUM, DCOUNT, DGET and the others) read their
   criteria as Excel does: computed criteria are evaluated for each
   record, `5` kept as text no longer finds `50`, an error finds the cells
@@ -293,14 +310,6 @@ ordinary code changes meet the optimised build before a tag.
   reads the sheet the criteria are on, as in Excel, and no longer the
   list's.
 - A union of cells of two sheets, `SUM((Sheet1!A1,Sheet2!A1))`, is
-- Typing over a number that came with a format (`12%`, `$5`, a date)
-  keeps the format, as in Excel, also after the cell was cleared, unless
-  the new entry brings one of another kind. It used to go back to General.
-- Undoing the deletion of a sheet, or redoing one that was added, brings
-  its tables back too; only their cells came back before.
-- Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
-  and the database functions, refuse an array or a number typed there, as
-  Excel does. Files that have such a formula still open.
   `#VALUE!` as in Excel.
 - Consolidate with links: the rows and the column put in take the
   formats of those before them, and errors among the labels are listed

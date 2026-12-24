@@ -5,9 +5,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use calamine::{Data, Reader, Xlsx, open_workbook};
-use zcel_core::{Book, CellError, CellRef, CellValue};
+use zcel_core::{
+    Anchor, Book, CellError, CellRange, CellRef, CellValue, DrawingKind, Follows, ForecastSheet,
+    Marker, NumberFormat,
+};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/forecast-ets.xlsx")
@@ -150,4 +154,68 @@ fn the_four_functions_are_written_with_their_prefix_and_read_back() {
         assert_eq!(again.input(s2, cell).as_deref(), Some(&*format!("={call}")));
         assert_eq!(again.get(s2, cell), book.get(s, cell), "{call}");
     }
+}
+
+/// The Forecast Sheet command's sheet, tables, formulas and chart are
+/// those read back from the file it is saved in.
+#[test]
+fn a_forecast_sheet_survives_a_file() {
+    let mut book = Book::new();
+    let source = book.first_sheet();
+    for i in 0..24u32 {
+        let value = f64::from([5, 8, 12, 7, 4, 6][i as usize % 6] * 10 + i);
+        book.set_number(source, CellRef::new(i, 0), f64::from(45_300 + i));
+        book.set_number(source, CellRef::new(i, 1), value);
+    }
+    let days = CellRange::new(at("A1"), at("A24"));
+    book.set_format(source, days, NumberFormat::new("m/d/yyyy"));
+    let ask = ForecastSheet {
+        timeline: (source, days),
+        values: (source, CellRange::new(at("B1"), at("B24"))),
+        start: None,
+        end: 45_330.,
+        confidence: Some(0.9),
+        season: 6,
+        zeros: false,
+        aggregation: 1,
+        columns: false,
+        statistics: true,
+    };
+    let (sheet, chart, _) = book.add_forecast_sheet(&ask).unwrap();
+    let anchor = Anchor::TwoCell {
+        from: Marker::default(),
+        to: Marker {
+            col: 5,
+            row: 9,
+            ..Marker::default()
+        },
+        follows: Follows::MoveAndSize,
+        size: None,
+    };
+    let chart = zcel_io::chart_in_its_style(&chart.unwrap(), &book, sheet);
+    book.add_drawing(sheet, anchor, DrawingKind::Chart(Arc::new(chart)), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forecast.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
+    let made = again.sheet_ids()[0];
+    let used = book.used_range(sheet).unwrap();
+    assert_eq!(again.used_range(made), Some(used));
+    let cells = |book: &Book, sheet| -> Vec<(CellRef, String, Option<CellValue>, Option<String>)> {
+        book.inputs_in(sheet, used)
+            .into_iter()
+            .map(|(at, input)| {
+                let format = book.format_at(sheet, at).map(|f| f.code().to_owned());
+                (at, input.into_owned(), book.get(sheet, at).cloned(), format)
+            })
+            .collect()
+    };
+    assert_eq!(cells(&again, made), cells(&book, sheet));
+    let forecast = again.input(made, at("C26")).unwrap();
+    assert_eq!(forecast, "=FORECAST.ETS(A26,$B$2:$B$25,$A$2:$A$25,6,1)");
+    let tables =
+        |book: &Book, sheet| -> Vec<CellRange> { book.tables_on(sheet).map(|t| t.range).collect() };
+    assert_eq!(tables(&again, made), tables(&book, sheet));
+    assert_eq!(again.drawings(made).count(), 1);
 }

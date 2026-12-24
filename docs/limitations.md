@@ -315,6 +315,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   file Excel saved is kept with the value Excel stored, as one zcel cannot
   read is: it is shown and saved, and is not worked out again when its
   data change, until it is entered again or Excel opens the file.
+- **Forecast Sheet.** The dialog shows no preview of the chart, and the
+  column chart has no error bars for the confidence interval, whose column
+  is in the table. Where zcel does not know the season Excel would find
+  (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
+  is set; the dialog says so. The end it offers, a season or a quarter of
+  the series ahead, is zcel's own choice. Dates that are neither evenly
+  spaced nor months apart are refused.
+- **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
+  a column is typed. It takes the text cells show and learns words,
+  numbers, what stands between punctuation, first letters, fixed places
+  and changes of case; it does not calculate, reformat dates or numbers,
+  or cut a word's last letters. Of 327 columns filled by Excel it fills
+  294 the same, leaves 24 alone, and fills nine as the example meant where
+  Excel's fill goes wrong further down (`one; two;three` for a list that
+  should read `one; two; three`).
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives

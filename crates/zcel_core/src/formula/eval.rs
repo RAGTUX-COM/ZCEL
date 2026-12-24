@@ -45,6 +45,7 @@ mod xml;
 mod xpath;
 
 pub(crate) use criteria::wildcard_span;
+pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
 pub use pivot::{

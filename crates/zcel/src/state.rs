@@ -116,6 +116,8 @@ mod split;
 pub use split::{SPLIT_BAR, Split};
 mod entry_width;
 mod error_checks;
+mod flash_fill;
+mod forecast_sheet;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -127,6 +129,7 @@ pub use formula_aids::Completion;
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
+pub use forecast_sheet::ForecastRanges;
 pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
@@ -3031,9 +3034,6 @@ impl GridState {
         });
     }
 
-    /// Applies a number format to the selection, as one undoable step.
-    pub fn set_number_format(&mut self, format: NumberFormat) {
-        if !self.commit() {
     /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
     /// cells keep the number formats they show, where Excel's would, and
     /// take those of the entries otherwise.
@@ -3087,6 +3087,9 @@ impl GridState {
         }
     }
 
+    /// Applies a number format to the selection, as one undoable step.
+    pub fn set_number_format(&mut self, format: NumberFormat) {
+        if !self.commit() {
             return;
         }
         if self.over_areas(|s| s.set_number_format(format.clone())) {

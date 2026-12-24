@@ -13,7 +13,7 @@ use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
 use crate::state::SeriesRequest;
 
-actions!(zcel, [FillUp, FillLeft, FillSeries, FillJustify]);
+actions!(zcel, [FillUp, FillLeft, FillSeries, FillJustify, FlashFill]);
 
 /// Excel's is 282 wide; the shared frame's wider margins need 300 for
 /// the same three groups.
@@ -114,6 +114,9 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &FillLeft, _, cx| {
             this.refusable(cx, |s| s.try_fill_left());
+        }))
+        .on_action(cx.listener(|this, _: &FlashFill, _, cx| {
+            this.refusable(cx, |s| s.try_flash_fill());
         }))
         .on_action(cx.listener(|this, _: &FillJustify, window, cx| {
             this.justify(window, cx);
