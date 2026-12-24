@@ -77,10 +77,8 @@ impl Tone {
 }
 
 /// `base` (`0xRRGGBB`) with a colour's changes, each in thousandths of a
-/// percent: luminance scaled and lifted, then shaded (toward black) and
-/// tinted (toward white). Shades and tints mix in linear light, as Excel
-/// draws them (asked with `Chart.Export` and `ForeColor.RGB`: a 65% shade
-/// of `#156082` is `#0F4E6A`, a 65% tint `#A1AFBB`).
+/// percent: luminance scaled and lifted, then shaded and tinted. See
+/// [`changed_by`].
 pub fn changed(
     base: u32,
     lum_mod: Option<u32>,
@@ -88,9 +86,40 @@ pub fn changed(
     shade: Option<u32>,
     tint: Option<u32>,
 ) -> u32 {
-    let share = |v: Option<u32>| v.map(|v| v as f32 / 100_000.);
-    let (scale, lift) = (share(lum_mod).unwrap_or(1.), share(lum_off).unwrap_or(0.));
-    let (shade, tint) = (share(shade), share(tint));
+    let share = |v: u32| v as f32 / 100_000.;
+    let changes: Vec<Change> = [
+        lum_mod.map(|v| Change::LumMod(share(v))),
+        lum_off.map(|v| Change::LumOff(share(v))),
+        shade.map(|v| Change::Shade(share(v))),
+        tint.map(|v| Change::Tint(share(v))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    changed_by(base, &changes)
+}
+
+/// A change a file asks of a colour, as a share (1 is 100%).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    /// Its lightness, of hue, saturation and lightness, times this.
+    LumMod(f32),
+    /// Its lightness and this.
+    LumOff(f32),
+    /// Its saturation times this.
+    SatMod(f32),
+    /// Towards black.
+    Shade(f32),
+    /// Towards white.
+    Tint(f32),
+}
+
+/// `base` with `changes` made to it in order. Shades and tints mix in
+/// linear light, as Excel draws them (asked with `Chart.Export` and
+/// `ForeColor.RGB`: a 65% shade of `#156082` is `#0F4E6A`, a 65% tint
+/// `#A1AFBB`); lightness is that of hue, saturation and lightness (60% of
+/// `#4472C4` is `#264478`).
+pub fn changed_by(base: u32, changes: &[Change]) -> u32 {
     let linear = |c: f32| {
         if c <= 0.040_45 {
             c / 12.92
@@ -105,22 +134,40 @@ pub fn changed(
             1.055 * c.powf(1. / 2.4) - 0.055
         }
     };
-    let channel = |shift: u32| {
-        let mut c = ((base >> shift) & 0xff) as f32 / 255.;
-        c = c * scale + lift;
-        if shade.is_some() || tint.is_some() {
-            let mut l = linear(c.clamp(0., 1.));
-            if let Some(shade) = shade {
-                l *= shade;
-            }
-            if let Some(tint) = tint {
-                l = l * tint + (1. - tint);
-            }
-            c = gamma(l.clamp(0., 1.));
-        }
-        ((c * 255.).round().clamp(0., 255.) as u32) << shift
+    let mut c = [16, 8, 0].map(|shift| ((base >> shift) & 0xff) as f32 / 255.);
+    for change in changes {
+        c = match *change {
+            Change::Shade(by) => c.map(|v| gamma((linear(v) * by).clamp(0., 1.))),
+            Change::Tint(by) => c.map(|v| gamma((linear(v) * by + 1. - by).clamp(0., 1.))),
+            Change::LumMod(by) => with_hsl(c, |s, l| (s, l * by)),
+            Change::LumOff(by) => with_hsl(c, |s, l| (s, l + by)),
+            Change::SatMod(by) => with_hsl(c, |s, l| (s * by, l)),
+        };
+    }
+    c.iter().fold(0, |out, v| {
+        (out << 8) | (v * 255.).round().clamp(0., 255.) as u32
+    })
+}
+
+/// The colour `rgb` with its saturation and lightness as `change` makes
+/// them.
+fn with_hsl(rgb: [f32; 3], change: impl Fn(f32, f32) -> (f32, f32)) -> [f32; 3] {
+    let high = rgb.into_iter().fold(0., f32::max);
+    let low = rgb.into_iter().fold(1., f32::min);
+    let (span, l) = (high - low, (high + low) / 2.);
+    let s = if span > 0. {
+        span / (1. - (2. * l - 1.).abs()).max(1e-6)
+    } else {
+        0.
     };
-    channel(16) | channel(8) | channel(0)
+    let (s, to) = change(s, l);
+    let (s, to) = (s.clamp(0., 1.), to.clamp(0., 1.));
+    // How far each channel is above the lowest keeps its proportion.
+    let wide = s * (1. - (2. * to - 1.).abs());
+    rgb.map(|v| {
+        let share = if span > 0. { (v - low) / span } else { 0. };
+        to - wide / 2. + wide * share
+    })
 }
 
 /// The palette a chart has unless told otherwise: Colorful Palette 1, the
