@@ -106,6 +106,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Paste | <kbd>Ctrl</kbd>+<kbd>V</kbd> |
 | Fill Down | <kbd>Ctrl</kbd>+<kbd>D</kbd> |
 | Fill Right | <kbd>Ctrl</kbd>+<kbd>R</kbd> |
+| Flash Fill | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
 | Find | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
 | Find Next | <kbd>Ctrl</kbd>+<kbd>G</kbd> |
 | Find Previous | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |

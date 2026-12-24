@@ -108,11 +108,13 @@ PowerShell 7. It was first used to check pull request #6 against Excel 365
 ```
 pwsh tools/oracle/windows/resave-check.ps1             # the whole open check, as CI runs it
 pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
-pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG or TIMEOUT
+pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG, PRINTER or TIMEOUT
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
+pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
 python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
@@ -120,6 +122,7 @@ pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with label
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
+pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
@@ -178,6 +181,15 @@ the tests of `eval/tests/oracle.rs` compare zcel with them: numbers as
 the doubles Excel holds, not as cells show them, and spilled results
 cell by cell. A formula Excel refuses is recorded as refused, and zcel
 must refuse it too.
+**make-format-cases** has Excel show each value of
+`format-cases/<family>.txt` under each of its number format codes and
+writes the code Excel kept, the cell's text and `TEXT()`'s answer into
+`crates/zcel_core/src/format/oracle/`, where `format/oracle_tests.rs`
+compares zcel with them: East Asian numerals (`[DBNum1]` to `[DBNum3]`),
+the digits of other scripts, eras and calendars, and the month and day
+names of every language Windows knows. `make-format-corpus.py` writes
+the case files from grids, and `tools/locale_names/generate.py` writes
+`format/locale_names.rs` from the names Excel showed.
 **make-entry-cases** types each entry of `entry-cases/<family>.txt` into
 Excel and writes what it became into `crates/zcel_core/src/entry/oracle/`:
 the value, the number format, the formula bar's text, what VALUE,
@@ -292,6 +304,9 @@ line for line.
 **open-check** exits 1 unless every file opened cleanly, and with
 `-Failed dir` copies each file that did not there. `-Timeout` (seconds,
 default 60) bounds each open; a file that takes longer is a `TIMEOUT`.
+Excel's "Please wait for printer connection", which comes up now and then
+whatever the file, is left to end and noted under the file; it is the
+verdict `PRINTER` if it lasts until the timeout.
 
 **resave-check** is the open check end to end, and what
 `.forgejo/workflows/excel-oracle.yml` runs on the w11 runner: nightly, by

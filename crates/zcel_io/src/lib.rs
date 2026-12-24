@@ -9,6 +9,7 @@
 mod archive;
 mod arrays;
 mod cells;
+mod chart_ex;
 mod chart_look;
 mod charts;
 mod color_marks;
@@ -53,6 +54,8 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
+pub use package::properties::{package_parts, package_parts_in};
+pub use package::{file_has_macros, has_macros};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
@@ -70,9 +73,6 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// An .xlsm or .xltm file was asked for, but there is no VBA project to put in
-    /// it; Excel does not open a macro-enabled file without one.
-    NoMacros,
     /// A format zcel reads but does not write (.xls, .xlsb, .ods).
     ReadOnlyFormat(String),
     /// The file is a zip archive larger than any workbook zcel can hold,
@@ -99,10 +99,6 @@ impl fmt::Display for Error {
                 "the data does not fit in {MAX_ROWS} rows by {MAX_COLS} columns"
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
-            Self::NoMacros => f.write_str(
-                "there are no macros to keep in a macro-enabled file; save it as .xlsx or .xltx \
-                 instead",
-            ),
             Self::ReadOnlyFormat(ext) => {
                 write!(
                     f,
@@ -309,8 +305,8 @@ pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
 /// the file gave them, so a renamed sheet keeps its drawings. Without a
 /// source the content comes from `path` itself, which is what saving a file
 /// in place needs. A book that was not loaded from an xlsx file is written
-/// from scratch. Saving as .xlsm with no macros to carry fails with
-/// [`Error::NoMacros`], since Excel would not open the result.
+/// from scratch. A macro-enabled file needs no macros in it: what makes it
+/// one is the content type of its workbook part, and Excel opens it.
 pub fn save_as(
     book: &Book,
     sheet: SheetId,
@@ -409,14 +405,10 @@ fn save_over(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(original)?;
-                    if format.keeps_macros() && !package::has_macros(original) {
-                        return Err(Error::NoMacros);
-                    }
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format.keeps_macros() => return Err(Error::NoMacros),
-                None if format.is_template() => package::of_format(&generated, format)?,
-                None => generated,
+                None if format == Format::Xlsx => generated,
+                None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
@@ -787,7 +779,7 @@ fn formula_input(
     array: Option<arrays::ArrayFormula>,
     value: impl FnOnce() -> CellValue,
 ) -> (CellInput, bool) {
-    if book.check_formula(&src).is_ok() {
+    if book.reads_formula(&src) {
         let input = match array {
             // Entered with Ctrl+Shift+Enter: it fills its block.
             Some(a) if !a.dynamic => CellInput::Array {
@@ -805,13 +797,32 @@ fn formula_input(
         };
         return (input, false);
     }
-    let kept = KeptFormula {
+    (CellInput::Kept(kept_as_filed(src, value(), array)), true)
+}
+
+/// A file's formula `src` kept as the file had it, showing `value`.
+fn kept_as_filed(
+    src: String,
+    value: CellValue,
+    array: Option<arrays::ArrayFormula>,
+) -> KeptFormula {
+    KeptFormula {
         formula: src,
-        value: value(),
+        value,
         array: array.map(|a| a.range),
         dynamic: array.is_some_and(|a| a.dynamic),
-    };
-    (CellInput::Kept(kept), true)
+    }
+}
+
+/// Whether zcel may decline to work out the formula `src`, whose file
+/// value is then kept: whether it calls FORECAST.ETS or a companion.
+fn may_decline(src: &str) -> bool {
+    src.contains("FORECAST.ETS")
+}
+
+/// Whether working out any formula with a name in it may.
+fn names_may_decline(book: &Book) -> bool {
+    book.names().iter().any(|name| may_decline(name.formula()))
 }
 
 /// Blocks taller than this are checked for every cell rather than indexed
@@ -856,18 +867,19 @@ impl Arrays {
         self.by_start.get(&at).copied()
     }
 
-    /// Whether `at` is a cell an array formula spilled into, other than
-    /// its anchor, with a formula zcel evaluates.
-    fn spilled_into(&self, at: CellRef) -> bool {
+    /// The anchor of the array formula that spilled into `at`, a cell
+    /// other than the anchor, if it is a formula zcel evaluates.
+    fn spilled_into(&self, at: CellRef) -> Option<CellRef> {
         self.by_row
             .get(&at.row)
             .into_iter()
             .flatten()
             .chain(&self.tall)
-            .any(|&i| {
-                let block = self.blocks[i];
+            .map(|&i| self.blocks[i])
+            .find(|block| {
                 block.contains(at) && block.start != at && !self.kept.contains(&block.start)
             })
+            .map(|block| block.start)
     }
 }
 
@@ -961,9 +973,14 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut kept_count = 0;
+    // The file's values for formulas zcel may decline to work out.
+    let mut results: Vec<zcel_core::FileResult> = Vec::new();
+    let names_may_decline = names_may_decline(&book);
     let mut found: HashMap<String, cells::SheetRead> = HashMap::new();
     for (file, &sheet) in file_sheets.iter().zip(&sheets) {
         let mut arrays = Arrays::default();
+        // Where in `results` the array formulas of this sheet are.
+        let mut result_at: HashMap<CellRef, usize> = HashMap::new();
         let mut visit = |cell: &cells::CellRecord<'_>| -> Result<(), Error> {
             let at = cell.at().ok_or(Error::TooLarge)?;
             if let Some(range) = cell.array {
@@ -994,6 +1011,17 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
+                    if stored.is_some() && (names_may_decline || may_decline(&src)) {
+                        if array.is_some() {
+                            result_at.insert(at, results.len());
+                        }
+                        results.push(zcel_core::FileResult {
+                            sheet,
+                            at,
+                            kept: kept_as_filed(src.clone(), cached(), array),
+                            spilled: Vec::new(),
+                        });
+                    }
                     let (input, kept) = formula_input(&book, sheet, src, array, cached);
                     if kept {
                         arrays.kept.insert(at);
@@ -1009,8 +1037,12 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 Some(cells::Value::Text(_)) => cell.rich.as_ref(),
                 _ => None,
             };
+            let anchor = arrays.spilled_into(at);
+            if let (Some(i), Some(stored)) = (anchor.and_then(|a| result_at.get(&a)), &stored) {
+                results[*i].spilled.push((at, stored.input().to_owned()));
+            }
             match stored {
-                _ if arrays.spilled_into(at) => {}
+                _ if anchor.is_some() => {}
                 Some(_) if rich.is_some() => {
                     book.load_rich(sheet, at, rich.expect("checked"));
                 }
@@ -1036,6 +1068,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     }
     later.extend(formulas);
     book.apply_inputs(&later);
+    kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     // After the cells, so a manual-calculation file still computes once.
     if let Some(settings) = names::read_calc_settings(&archive) {
@@ -1413,6 +1446,8 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
     let mut values = Vec::new();
     let mut formulas = Vec::new();
     let mut kept_count = 0;
+    let mut results: Vec<zcel_core::FileResult> = Vec::new();
+    let names_may_decline = names_may_decline(&book);
     for (name, &sheet) in names.iter().zip(&sheets) {
         let inputs = calamine_values(&mut workbook, name)?;
         // Formulas the reader cannot decode leave their cells as values,
@@ -1432,7 +1467,7 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
                 report.unreadable("some formulas");
                 continue;
             }
-            let cached = || {
+            let mut cached = || {
                 let index = by_cell.get_or_insert_with(|| {
                     inputs
                         .iter()
@@ -1446,6 +1481,18 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
                     .and_then(|&i| CellValue::parse_input(&inputs[i].1))
                     .unwrap_or_else(|| CellValue::Text(String::new()))
             };
+            if names_may_decline || may_decline(&src) {
+                let value = cached();
+                // Empty text stands for no value stored.
+                if value != CellValue::Text(String::new()) {
+                    results.push(zcel_core::FileResult {
+                        sheet,
+                        at,
+                        kept: kept_as_filed(src.clone(), value, None),
+                        spilled: Vec::new(),
+                    });
+                }
+            }
             let (input, kept) = formula_input(&book, sheet, src, None, cached);
             kept_count += usize::from(kept);
             formulas.push((sheet, at, input));
@@ -1458,6 +1505,7 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
     }
     values.extend(formulas);
     book.apply_inputs(&values);
+    kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     report.finish();
     Ok(Loaded { book, report })

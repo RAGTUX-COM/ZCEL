@@ -19,6 +19,12 @@ use std::sync::Mutex;
 use crate::entry::general_shown;
 use crate::style::Color;
 
+mod calendar;
+mod locale_names;
+mod numerals;
+#[cfg(test)]
+mod oracle_tests;
+
 /// A parsed number format. A clone shares the parsed form, so giving
 /// every cell of a column its format costs a pointer apiece.
 #[derive(Clone)]
@@ -76,6 +82,17 @@ enum DatePart {
     ElapsedSeconds(usize),
     AmPm,
     AP,
+    /// `e`: the year of the era, or of the calendar where it has none.
+    EraYear,
+    /// `ee`: the same in two digits at least.
+    EraYear2,
+    /// `g`, `gg`, `ggg`: the era's name in one letter, one character and
+    /// in full.
+    Era(u8),
+    /// `bb`: the year of the Buddhist era in two digits.
+    Buddhist2,
+    /// `bbbb`: the year of the Buddhist era.
+    Buddhist4,
 }
 
 impl DatePart {
@@ -95,6 +112,11 @@ impl DatePart {
                 | Day2
                 | DayShort
                 | DayLong
+                | EraYear
+                | EraYear2
+                | Era(_)
+                | Buddhist2
+                | Buddhist4
         )
     }
 }
@@ -199,6 +221,30 @@ struct Section {
     color: Option<Color>,
     /// `[$-407]`: the language of month and day names.
     locale: Option<u32>,
+    /// The calendar its dates are in: the tag's third byte, `[$-30411]`,
+    /// or `B2` before the code.
+    calendar: calendar::Calendar,
+    /// The Gregorian calendar with English names whatever the language:
+    /// the tag's third byte when it is 2.
+    english_names: bool,
+    /// Whether the section has a language tag, even an empty one.
+    tagged: bool,
+    /// The whole of its language tag, `[$-NNCCLLLL]`, when it has one
+    /// with an id.
+    tag: Option<u32>,
+    /// `B1` or `B2` before the code: `Some(true)` for `B2`.
+    prefix: Option<bool>,
+    /// Whether a `[DBNum]` tag spells General numbers in full, however
+    /// large, where the tag's own kind of digits leaves the largest in
+    /// scientific notation.
+    spells_all: bool,
+    /// Whether the digits are the tag's own kind, `[$-2000000]`, and not
+    /// those of a `[DBNum]` tag and a language.
+    own_numerals: bool,
+    /// The digits its numbers are written in when not Western ones (the
+    /// tag's highest byte, `[$-2000000]`, or `[DBNum1]` with an East
+    /// Asian language), and whether they are spelled out with units.
+    numerals: Option<(&'static numerals::Numerals, bool)>,
 }
 
 impl Section {
@@ -209,24 +255,9 @@ impl Section {
     /// Whether the section shows a day, a month or a year, rather than
     /// only a time of day or a span of time.
     fn has_calendar_date(&self) -> bool {
-        self.tokens.iter().any(|t| {
-            matches!(
-                t,
-                Token::Date(
-                    DatePart::Year2
-                        | DatePart::Year4
-                        | DatePart::Month
-                        | DatePart::Month2
-                        | DatePart::MonthShort
-                        | DatePart::MonthLong
-                        | DatePart::MonthLetter
-                        | DatePart::Day
-                        | DatePart::Day2
-                        | DatePart::DayShort
-                        | DatePart::DayLong
-                )
-            )
-        })
+        self.tokens
+            .iter()
+            .any(|t| matches!(t, Token::Date(part) if part.is_of_date()))
     }
 
     fn is_general(&self) -> bool {
@@ -296,8 +327,12 @@ fn tag_color(tag: &str) -> Option<Color> {
 pub struct Names {
     pub(crate) months: [&'static str; 12],
     pub(crate) months_short: [&'static str; 12],
+    /// What `mmmmm` shows: the first character of the month's name.
+    pub(crate) month_letters: [&'static str; 12],
     pub(crate) days: [&'static str; 7],
     pub(crate) days_short: [&'static str; 7],
+    /// What `AM/PM` shows before noon and after.
+    pub(crate) am_pm: [&'static str; 2],
 }
 
 pub(crate) const ENGLISH: Names = Names {
@@ -328,497 +363,33 @@ pub(crate) const ENGLISH: Names = Names {
         "Saturday",
     ],
     days_short: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    month_letters: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
+    am_pm: ["AM", "PM"],
 };
 
-const GERMAN: Names = Names {
-    months: [
-        "Januar",
-        "Februar",
-        "März",
-        "April",
-        "Mai",
-        "Juni",
-        "Juli",
-        "August",
-        "September",
-        "Oktober",
-        "November",
-        "Dezember",
-    ],
-    months_short: [
-        "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
-    ],
-    days: [
-        "Sonntag",
-        "Montag",
-        "Dienstag",
-        "Mittwoch",
-        "Donnerstag",
-        "Freitag",
-        "Samstag",
-    ],
-    days_short: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
-};
-
-const FRENCH: Names = Names {
-    months: [
-        "janvier",
-        "février",
-        "mars",
-        "avril",
-        "mai",
-        "juin",
-        "juillet",
-        "août",
-        "septembre",
-        "octobre",
-        "novembre",
-        "décembre",
-    ],
-    months_short: [
-        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-        "déc.",
-    ],
-    days: [
-        "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
-    ],
-    days_short: ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."],
-};
-
-const ITALIAN: Names = Names {
-    months: [
-        "gennaio",
-        "febbraio",
-        "marzo",
-        "aprile",
-        "maggio",
-        "giugno",
-        "luglio",
-        "agosto",
-        "settembre",
-        "ottobre",
-        "novembre",
-        "dicembre",
-    ],
-    months_short: [
-        "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
-    ],
-    days: [
-        "domenica",
-        "lunedì",
-        "martedì",
-        "mercoledì",
-        "giovedì",
-        "venerdì",
-        "sabato",
-    ],
-    days_short: ["dom", "lun", "mar", "mer", "gio", "ven", "sab"],
-};
-
-const SPANISH: Names = Names {
-    months: [
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ],
-    months_short: [
-        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
-    ],
-    days: [
-        "domingo",
-        "lunes",
-        "martes",
-        "miércoles",
-        "jueves",
-        "viernes",
-        "sábado",
-    ],
-    days_short: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
-};
-
-const DUTCH: Names = Names {
-    months: [
-        "januari",
-        "februari",
-        "maart",
-        "april",
-        "mei",
-        "juni",
-        "juli",
-        "augustus",
-        "september",
-        "oktober",
-        "november",
-        "december",
-    ],
-    months_short: [
-        "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
-    ],
-    days: [
-        "zondag",
-        "maandag",
-        "dinsdag",
-        "woensdag",
-        "donderdag",
-        "vrijdag",
-        "zaterdag",
-    ],
-    days_short: ["zo", "ma", "di", "wo", "do", "vr", "za"],
-};
-
-const PORTUGUESE: Names = Names {
-    months: [
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ],
-    months_short: [
-        "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez",
-    ],
-    days: [
-        "domingo",
-        "segunda-feira",
-        "terça-feira",
-        "quarta-feira",
-        "quinta-feira",
-        "sexta-feira",
-        "sábado",
-    ],
-    days_short: ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"],
-};
-
-const SWEDISH: Names = Names {
-    months: [
-        "januari",
-        "februari",
-        "mars",
-        "april",
-        "maj",
-        "juni",
-        "juli",
-        "augusti",
-        "september",
-        "oktober",
-        "november",
-        "december",
-    ],
-    months_short: [
-        "jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
-    ],
-    days: [
-        "söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag",
-    ],
-    days_short: ["sön", "mån", "tis", "ons", "tor", "fre", "lör"],
-};
-
-const DANISH: Names = Names {
-    months: [
-        "januar",
-        "februar",
-        "marts",
-        "april",
-        "maj",
-        "juni",
-        "juli",
-        "august",
-        "september",
-        "oktober",
-        "november",
-        "december",
-    ],
-    months_short: [
-        "jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
-    ],
-    days: [
-        "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag",
-    ],
-    days_short: ["søn", "man", "tir", "ons", "tor", "fre", "lør"],
-};
-
-const NORWEGIAN: Names = Names {
-    months: [
-        "januar",
-        "februar",
-        "mars",
-        "april",
-        "mai",
-        "juni",
-        "juli",
-        "august",
-        "september",
-        "oktober",
-        "november",
-        "desember",
-    ],
-    months_short: [
-        "jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des",
-    ],
-    days: [
-        "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag",
-    ],
-    days_short: ["søn", "man", "tir", "ons", "tor", "fre", "lør"],
-};
-
-const FINNISH: Names = Names {
-    months: [
-        "tammikuu",
-        "helmikuu",
-        "maaliskuu",
-        "huhtikuu",
-        "toukokuu",
-        "kesäkuu",
-        "heinäkuu",
-        "elokuu",
-        "syyskuu",
-        "lokakuu",
-        "marraskuu",
-        "joulukuu",
-    ],
-    months_short: [
-        "tammi", "helmi", "maalis", "huhti", "touko", "kesä", "heinä", "elo", "syys", "loka",
-        "marras", "joulu",
-    ],
-    days: [
-        "sunnuntai",
-        "maanantai",
-        "tiistai",
-        "keskiviikko",
-        "torstai",
-        "perjantai",
-        "lauantai",
-    ],
-    days_short: ["su", "ma", "ti", "ke", "to", "pe", "la"],
-};
-
-const POLISH: Names = Names {
-    months: [
-        "styczeń",
-        "luty",
-        "marzec",
-        "kwiecień",
-        "maj",
-        "czerwiec",
-        "lipiec",
-        "sierpień",
-        "wrzesień",
-        "październik",
-        "listopad",
-        "grudzień",
-    ],
-    months_short: [
-        "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
-    ],
-    days: [
-        "niedziela",
-        "poniedziałek",
-        "wtorek",
-        "środa",
-        "czwartek",
-        "piątek",
-        "sobota",
-    ],
-    days_short: ["N", "Pn", "Wt", "Śr", "Cz", "Pt", "So"],
-};
-
-const RUSSIAN: Names = Names {
-    months: [
-        "январь",
-        "февраль",
-        "март",
-        "апрель",
-        "май",
-        "июнь",
-        "июль",
-        "август",
-        "сентябрь",
-        "октябрь",
-        "ноябрь",
-        "декабрь",
-    ],
-    months_short: [
-        "янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
-    ],
-    days: [
-        "воскресенье",
-        "понедельник",
-        "вторник",
-        "среда",
-        "четверг",
-        "пятница",
-        "суббота",
-    ],
-    days_short: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
-};
-
-const CZECH: Names = Names {
-    months: [
-        "leden",
-        "únor",
-        "březen",
-        "duben",
-        "květen",
-        "červen",
-        "červenec",
-        "srpen",
-        "září",
-        "říjen",
-        "listopad",
-        "prosinec",
-    ],
-    months_short: [
-        "led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro",
-    ],
-    days: [
-        "neděle",
-        "pondělí",
-        "úterý",
-        "středa",
-        "čtvrtek",
-        "pátek",
-        "sobota",
-    ],
-    days_short: ["ne", "po", "út", "st", "čt", "pá", "so"],
-};
-
-const HUNGARIAN: Names = Names {
-    months: [
-        "január",
-        "február",
-        "március",
-        "április",
-        "május",
-        "június",
-        "július",
-        "augusztus",
-        "szeptember",
-        "október",
-        "november",
-        "december",
-    ],
-    months_short: [
-        "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.",
-        "dec.",
-    ],
-    days: [
-        "vasárnap",
-        "hétfő",
-        "kedd",
-        "szerda",
-        "csütörtök",
-        "péntek",
-        "szombat",
-    ],
-    days_short: ["V", "H", "K", "Sze", "Cs", "P", "Szo"],
-};
-
-const JAPANESE: Names = Names {
-    months: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    months_short: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    days: [
-        "日曜日",
-        "月曜日",
-        "火曜日",
-        "水曜日",
-        "木曜日",
-        "金曜日",
-        "土曜日",
-    ],
-    days_short: ["日", "月", "火", "水", "木", "金", "土"],
-};
-
-const CHINESE: Names = Names {
-    months: [
-        "一月",
-        "二月",
-        "三月",
-        "四月",
-        "五月",
-        "六月",
-        "七月",
-        "八月",
-        "九月",
-        "十月",
-        "十一月",
-        "十二月",
-    ],
-    months_short: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    days: [
-        "星期日",
-        "星期一",
-        "星期二",
-        "星期三",
-        "星期四",
-        "星期五",
-        "星期六",
-    ],
-    days_short: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
-};
-
-const KOREAN: Names = Names {
-    months: [
-        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
-    ],
-    months_short: [
-        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
-    ],
-    days: [
-        "일요일",
-        "월요일",
-        "화요일",
-        "수요일",
-        "목요일",
-        "금요일",
-        "토요일",
-    ],
-    days_short: ["일", "월", "화", "수", "목", "금", "토"],
-};
-
-/// The names for a `[$-LCID]` tag, by the language in its low ten bits;
-/// English for languages not listed.
-fn names_for(locale: Option<u32>) -> &'static Names {
-    match locale.map_or(0x09, |l| l & 0x3FF) {
-        0x07 => &GERMAN,
-        0x0C => &FRENCH,
-        0x10 => &ITALIAN,
-        0x0A => &SPANISH,
-        0x13 => &DUTCH,
-        0x16 => &PORTUGUESE,
-        0x1D => &SWEDISH,
-        0x06 => &DANISH,
-        0x14 => &NORWEGIAN,
-        0x0B => &FINNISH,
-        0x15 => &POLISH,
-        0x19 => &RUSSIAN,
-        0x05 => &CZECH,
-        0x0E => &HUNGARIAN,
-        0x11 => &JAPANESE,
-        0x04 => &CHINESE,
-        0x12 => &KOREAN,
-        _ => &ENGLISH,
+/// The names a section shows months and days by: those of its calendar
+/// where the calendar has its own, else those of its language, English
+/// for a language Excel does not know.
+fn names_for(section: &Section) -> &'static Names {
+    use calendar::Calendar;
+    let language = section.locale.unwrap_or(0);
+    let of = |lcid: u32| locale_names::of_language(lcid).unwrap_or(&ENGLISH);
+    let primary = language & 0x3FF;
+    match section.calendar {
+        // The calendars Excel shows in English whatever the language,
+        // but for the language whose calendar it is.
+        Calendar::Japanese if primary != 0x11 => &ENGLISH,
+        Calendar::Korean if primary != 0x12 => &ENGLISH,
+        // The Taiwan calendar is in Chinese, but for four tags.
+        Calendar::Taiwan if matches!(language, 0 | 1 | 2 | 0x14) => &ENGLISH,
+        Calendar::Taiwan => of(0x404),
+        Calendar::Thai => of(0x41E),
+        // The Hijri calendars have names in many languages, and Latin
+        // letters in the rest.
+        Calendar::Hijri => locale_names::hijri(language),
+        Calendar::UmAlQura => locale_names::um_al_qura(language),
+        _ if section.english_names => &ENGLISH,
+        _ => of(language),
     }
 }
 
@@ -840,10 +411,13 @@ impl NumberFormat {
         if let Some(format) = known.get(&code) {
             return format.clone();
         }
-        let sections = split_sections(&code)
-            .iter()
-            .map(|s| parse_section(s))
-            .collect();
+        let mut sections: Vec<Section> = Vec::new();
+        let mut language = None;
+        for part in split_sections(&code) {
+            let section = parse_section(&part, language);
+            language = language.or(section.tag.filter(|tag| !is_system_tag(*tag)));
+            sections.push(section);
+        }
         let format = Self(std::sync::Arc::new(Parsed {
             code: code.clone(),
             sections,
@@ -875,6 +449,67 @@ impl NumberFormat {
     /// the file even where they draw as General.
     pub fn is_plain_general(&self) -> bool {
         self.0.sections.is_empty() || self.0.code.trim().eq_ignore_ascii_case("General")
+    }
+
+    /// Whether an entry that implies the format `typed` leaves a cell in
+    /// this one, as Excel does: a number, text or a formula does, and so
+    /// does an entry of the same kind, `$5` over `$5.25`; a date typed
+    /// over a percentage shows as a date. `chosen` says the format was
+    /// applied to the cell, where only those that entries themselves
+    /// imply give way.
+    pub fn outlasts(&self, typed: Option<&NumberFormat>, chosen: bool) -> bool {
+        #[derive(PartialEq)]
+        enum Kind {
+            Number,
+            Percent,
+            Scientific,
+            Fraction,
+            Date,
+            Time,
+            Currency,
+        }
+        let kind = |f: &Self| {
+            let code = f.code();
+            match f.shows_date_and_time() {
+                (true, _) => Kind::Date,
+                (false, true) => Kind::Time,
+                _ if f.is_percent() => Kind::Percent,
+                _ if code.contains("E+") => Kind::Scientific,
+                _ if code.contains("?/") => Kind::Fraction,
+                _ if code.contains(['$', '\u{20ac}', '\u{a3}', '\u{a5}']) => Kind::Currency,
+                _ => Kind::Number,
+            }
+        };
+        const TYPED: [&str; 20] = [
+            "0%",
+            "0.00%",
+            "0.00E+00",
+            "# ?/?",
+            "# ??/??",
+            "m/d/yyyy",
+            "d-mmm-yy",
+            "d-mmm",
+            "mmm-yy",
+            "h:mm AM/PM",
+            "h:mm:ss AM/PM",
+            "h:mm",
+            "h:mm:ss",
+            "m/d/yyyy h:mm",
+            "mm:ss",
+            "mm:ss.0",
+            "[h]:mm:ss",
+            "$#,##0_);[Red]($#,##0)",
+            "$#,##0.00_);[Red]($#,##0.00)",
+            "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+        ];
+        let Some(typed) = typed else {
+            return true;
+        };
+        if self.is_plain_general() {
+            return false;
+        }
+        let new = kind(typed);
+        new == Kind::Number || new == kind(self) || (chosen && !TYPED.contains(&self.code()))
     }
 
     pub fn is_date(&self) -> bool {
@@ -957,19 +592,58 @@ impl NumberFormat {
                 color: None,
             }
         } else if section.is_general() || section.is_text() {
-            let text = general_shown(if signed { value } else { value.abs() });
-            with_literals(section, &text)
+            let shown = if signed { value } else { value.abs() };
+            // A General section puts the sign before all it shows, its
+            // quoted text too (`"n. "General` of -1 is `-n. 1`); text
+            // sections show the number as typed.
+            let general = section.is_general();
+            let size = if general { shown.abs() } else { shown };
+            let (numerals, spelled) = match section.numerals {
+                Some((numerals, spelled)) if general => (Some(numerals), spelled),
+                _ => (None, false),
+            };
+            let text = match numerals.is_some() || (general && section.spells_all) {
+                true => general_in(section, numerals, spelled, size),
+                false => general_shown(size),
+            };
+            let mut out = with_literals(section, &text);
+            if general && shown < 0. {
+                out.text.insert(0, '-');
+                if let Some((at, _)) = &mut out.fill {
+                    *at += 1;
+                }
+            }
+            out
         } else if section.is_date() {
             format_date(section, value, system)
         } else {
             let mut out = format_number(section, value.abs());
             let negative =
                 signed && value < 0. && out.text.chars().any(|c| c.is_ascii_digit() && c != '0');
+            if let Some((numerals, _)) = section.numerals {
+                // The fill's place is counted in bytes, which the other
+                // digits change.
+                let at = out.fill.map_or(out.text.len(), |(at, _)| at);
+                let before = numerals.write(&out.text[..at]);
+                let after = numerals.write(&out.text[at..]);
+                if let Some((at, _)) = &mut out.fill {
+                    *at = before.len();
+                }
+                out.text = before + &after;
+            }
             if negative {
                 out.text.insert(0, '-');
                 if let Some((at, _)) = &mut out.fill {
                     *at += 1;
                 }
+            }
+            // Excel shows no number of more than 255 characters.
+            if out.text.len() > MAX_NUMBER_CHARS && out.text.chars().count() > MAX_NUMBER_CHARS {
+                out = Rendered {
+                    text: "#####".to_owned(),
+                    fill: None,
+                    color: None,
+                };
             }
             out
         };
@@ -1177,13 +851,19 @@ fn split_sections(code: &str) -> Vec<String> {
     sections
 }
 
-fn parse_section(code: &str) -> Section {
+/// A section of a code. A format has one language: `language` is the tag
+/// of an earlier section, which this one's tag then stands for too, as
+/// Excel rewrites it.
+fn parse_section(code: &str, language: Option<u32>) -> Section {
     let chars: Vec<char> = code.chars().collect();
     let mut section = Section::default();
     let tokens = &mut section.tokens;
     let mut i = 0;
     let lower = |c: char| c.to_ascii_lowercase();
     let run = |i: usize, c: char| chars[i..].iter().take_while(|ch| lower(**ch) == c).count();
+    // The tag's third and highest bytes (its calendar and its kind of
+    // digits), the number of a `[DBNum]` tag, and `B2` before the code.
+    let (mut tag_calendar, mut tag_numerals, mut dbnum, mut hijri) = (0u8, 0u8, 0u8, false);
     while i < chars.len() {
         let c = chars[i];
         let rest: String = chars[i..].iter().collect();
@@ -1243,9 +923,25 @@ fn parse_section(code: &str) -> Section {
                         if !symbol.is_empty() {
                             tokens.push(Token::Literal(symbol.to_owned()));
                         }
+                        section.tagged |= symbol.is_empty() || inner.contains('-');
                         if let Some(lcid) = locale_id(locale) {
+                            // The system's date and time are patterns,
+                            // not languages, and stay each section's.
+                            let lcid = match (language, lcid) {
+                                (_, SYSTEM_LONG_DATE | SYSTEM_LONG_TIME) => lcid,
+                                (Some(first), _) => first,
+                                (None, _) => lcid,
+                            };
+                            section.tag = Some(lcid);
                             section.locale = Some(lcid & 0xFFFF);
+                            tag_calendar = (lcid >> 16) as u8;
+                            tag_numerals = (lcid >> 24) as u8;
                         }
+                    }
+                    // `[DBNum1]` to `[DBNum3]`: East Asian numerals, with
+                    // a language that has them. Excel drops `[DBNum4]`.
+                    t if t.starts_with("dbnum") => {
+                        dbnum = t[5..].parse().unwrap_or(0);
                     }
                     t if t.starts_with(['<', '>', '=']) => {
                         section.condition = Condition::parse(t);
@@ -1284,7 +980,11 @@ fn parse_section(code: &str) -> Section {
                 tokens.push(Token::Slash);
                 i += 1;
             }
-            'E' | 'e' if matches!(chars.get(i + 1), Some('+' | '-')) => {
+            // An exponent has a digit after its sign; `e-m-d` is a year.
+            'E' | 'e'
+                if matches!(chars.get(i + 1), Some('+' | '-'))
+                    && matches!(chars.get(i + 2), Some('0' | '#' | '?')) =>
+            {
                 let always_sign = chars[i + 1] == '+';
                 let digits = chars[i + 2..]
                     .iter()
@@ -1306,6 +1006,40 @@ fn parse_section(code: &str) -> Section {
                     tokens.push(Token::Fill(*fill));
                 }
                 i += 2;
+            }
+            // `B1` and `B2` before the code: the Gregorian and the Hijri
+            // calendar. After a language tag Excel reads them and
+            // changes nothing.
+            'B' | 'b' if tokens.is_empty() && matches!(chars.get(i + 1), Some('1' | '2')) => {
+                hijri = chars[i + 1] == '2' && !section.tagged;
+                if !section.tagged {
+                    section.prefix = Some(hijri);
+                }
+                i += 2;
+            }
+            // `aaa` and `aaaa` are the day of the week, as `ddd` and
+            // `dddd`.
+            'a' | 'A' if run(i, 'a') >= 3 => {
+                let n = run(i, 'a');
+                tokens.push(Token::Date(match n {
+                    3 => DatePart::DayShort,
+                    _ => DatePart::DayLong,
+                }));
+                i += n;
+            }
+            c if matches!(lower(c), 'e' | 'g' | 'b') => {
+                let n = run(i, lower(c));
+                // Excel reads `gggg` as `ggg`, `eee` as `ee`, `b` as
+                // `bb` and `bbb` as `bbbb`.
+                let part = match (lower(c), n) {
+                    ('e', 1) => DatePart::EraYear,
+                    ('e', _) => DatePart::EraYear2,
+                    ('g', _) => DatePart::Era(n.min(3) as u8),
+                    ('b', 1..=2) => DatePart::Buddhist2,
+                    _ => DatePart::Buddhist4,
+                };
+                tokens.push(Token::Date(part));
+                i += n;
             }
             c if matches!(lower(c), 'y' | 'm' | 'd' | 'h' | 's') => {
                 let n = run(i, lower(c));
@@ -1357,6 +1091,34 @@ fn parse_section(code: &str) -> Section {
         tokens.splice(slash + 1..k, std::iter::once(Token::Literal(digits)));
     }
     resolve_minutes(tokens);
+    let language = section.locale.unwrap_or(0);
+    section.calendar = match hijri {
+        true => calendar::Calendar::Hijri,
+        false => calendar::Calendar::of_tag(tag_calendar, language),
+    };
+    section.english_names = matches!(tag_calendar, 2 | 0xD | 0x15);
+    section.numerals = numerals::of_section(tag_numerals, dbnum, language);
+    // Excel drops `[DBNum4]` beside a language tag and keeps it alone.
+    section.spells_all = (1..=3).contains(&dbnum) || (dbnum == 4 && !section.tagged);
+    section.own_numerals = tag_numerals != 0;
+    if section.numerals.is_some()
+        && !section.is_date()
+        && !section.is_general()
+        && !section.is_text()
+    {
+        // The digits of the number are replaced after it is laid out,
+        // those of quoted text are not: they are set aside. A fraction's
+        // fixed denominator, `# ?/16`, is a part of the number.
+        let mut after_slash = false;
+        for token in &mut section.tokens {
+            if let Token::Literal(text) = token
+                && !after_slash
+            {
+                *text = numerals::keep(text);
+            }
+            after_slash = *token == Token::Slash;
+        }
+    }
     // The system's long date and time, `[$-F800]` and `[$-F400]`, show in
     // the system's own pattern whatever the code's: Excel's
     // `[$-F800]mmm` is a whole long date. zcel's system is English
@@ -1367,7 +1129,7 @@ fn parse_section(code: &str) -> Section {
         _ => None,
     };
     if let Some(pattern) = system {
-        section.tokens = parse_section(pattern).tokens;
+        section.tokens = parse_section(pattern, None).tokens;
         section.locale = None;
     }
     section
@@ -1428,6 +1190,11 @@ pub fn canonical(code: &str) -> String {
     out
 }
 
+/// Whether a tag is the system's long date or time, and no language.
+fn is_system_tag(tag: u32) -> bool {
+    matches!(tag, SYSTEM_LONG_DATE | SYSTEM_LONG_TIME)
+}
+
 /// The language tags of the system's long date and time.
 const SYSTEM_LONG_DATE: u32 = 0xF800;
 const SYSTEM_LONG_TIME: u32 = 0xF400;
@@ -1436,38 +1203,25 @@ const SYSTEM_LONG_TIME: u32 = 0xF400;
 /// the name its Format Cells shows (`de-DE`, `x-sysdate`), for those zcel
 /// knows.
 fn locale_id(tag: &str) -> Option<u32> {
-    if let Ok(lcid) = u32::from_str_radix(tag, 16) {
-        return Some(lcid);
-    }
+    // A name first: `de` and `fa` are languages, not the numbers 0xDE
+    // and 0xFA.
     LOCALE_NAMES
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(tag))
         .map(|(_, lcid)| *lcid)
+        // Excel keeps 1 and 2 for `ar` and `bg`, which as numbers are
+        // the euro's tags and no languages: the languages' own ids
+        // stand for the names here.
+        .or_else(|| locale_names::id_of_name(tag).map(|id| if id <= 2 { id | 0x400 } else { id }))
+        .or_else(|| u32::from_str_radix(tag, 16).ok())
 }
 
-/// Language names and their ids, as Excel turns one into the other.
-const LOCALE_NAMES: [(&str, u32); 21] = [
+/// The names Excel has beside those of languages, and their ids.
+const LOCALE_NAMES: [(&str, u32); 4] = [
     ("x-euro1", 0x1),
     ("x-euro2", 0x2),
     ("x-sysdate", SYSTEM_LONG_DATE),
     ("x-systime", SYSTEM_LONG_TIME),
-    ("en-US", 0x409),
-    ("en-GB", 0x809),
-    ("de-DE", 0x407),
-    ("de-AT", 0xC07),
-    ("de-CH", 0x807),
-    ("fr-FR", 0x40C),
-    ("it-IT", 0x410),
-    ("es-ES", 0xC0A),
-    ("nl-NL", 0x413),
-    ("pt-BR", 0x416),
-    ("pt-PT", 0x816),
-    ("ru-RU", 0x419),
-    ("ja-JP", 0x411),
-    ("zh-CN", 0x804),
-    ("sv-SE", 0x41D),
-    ("pl-PL", 0x415),
-    ("ko-KR", 0x412),
 ];
 
 /// `m`/`mm` mean minutes right after hours or right before seconds.
@@ -1503,6 +1257,94 @@ fn resolve_minutes(tokens: &mut [Token]) {
         }
     }
 }
+
+/// A number as a General section shows it under a `[DBNum]` tag or in
+/// other digits. In `numerals` it is written digit for digit, or, where
+/// they have units (`spelled`), the whole part with units and the rest
+/// digit for digit. Under a `[DBNum]` tag (`all`) a number is never in
+/// scientific notation: its fifteen digits are written in full, which
+/// Excel does with Western digits too.
+fn general_in(
+    section: &Section,
+    numerals: Option<&numerals::Numerals>,
+    spelled: bool,
+    n: f64,
+) -> String {
+    let all = section.spells_all;
+    let write = |text: &str| numerals.map_or_else(|| text.to_owned(), |n| n.write(text));
+    let plain = || write(&general_shown(n));
+    // A number too long to write out is in Western digits, unless the
+    // digits are the tag's own kind.
+    let too_long = || match section.own_numerals {
+        true => plain(),
+        false => general_shown(n),
+    };
+    if !n.is_finite() || !(all || spelled) {
+        return plain();
+    }
+    let size = n.abs();
+    let (whole, fraction) = if all {
+        if size == 0. {
+            ("0".to_owned(), String::new())
+        } else {
+            let Some((digits, exponent)) = decimal_digits(size) else {
+                return plain();
+            };
+            if exponent.unsigned_abs() as usize > MAX_SPELLED_DIGITS {
+                return too_long();
+            }
+            let digits: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+            if exponent < 0 {
+                let zeros = "0".repeat((-exponent - 1) as usize);
+                ("0".to_owned(), zeros + &digits)
+            } else {
+                let whole_len = exponent as usize + 1;
+                match digits.len() > whole_len {
+                    true => (
+                        digits[..whole_len].to_owned(),
+                        digits[whole_len..].to_owned(),
+                    ),
+                    false => (
+                        digits.clone() + &"0".repeat(whole_len - digits.len()),
+                        String::new(),
+                    ),
+                }
+            }
+        }
+    } else {
+        // Without the tag the number is as General shows it, and one it
+        // shows with an exponent is not spelled.
+        let shown = general_shown(size);
+        if shown.contains('E') {
+            return plain();
+        }
+        match shown.split_once('.') {
+            Some((whole, fraction)) => (whole.to_owned(), fraction.to_owned()),
+            None => (shown, String::new()),
+        }
+    };
+    let fraction = fraction.trim_end_matches('0');
+    if whole.len() + fraction.len() > MAX_SPELLED_DIGITS {
+        return too_long();
+    }
+    let mut out = String::from(if n < 0. { "-" } else { "" });
+    match numerals {
+        Some(numerals) if spelled => out.push_str(&numerals.spell(&whole)),
+        _ => out.push_str(&write(&whole)),
+    }
+    if !fraction.is_empty() {
+        out.push('.');
+        out.push_str(&write(fraction));
+    }
+    out
+}
+
+/// The longest text a number section shows.
+const MAX_NUMBER_CHARS: usize = 255;
+
+/// The most digits of a number `[DBNum1]General` still writes out: 1E+254
+/// is written in full and 1E+255 is not.
+const MAX_SPELLED_DIGITS: usize = 255;
 
 /// Literal tokens of a General or text section wrapped around `text`.
 fn with_literals(section: &Section, text: &str) -> Rendered {
@@ -1667,6 +1509,11 @@ fn format_fraction(section: &Section, value: f64) -> Rendered {
     }
     let show_fraction = whole.is_none() || numerator > 0;
     let whole_text = match whole {
+        // Excel writes this zero in Western digits whatever the
+        // section's are.
+        Some(w) if w == 0. && numerator == 0 && section.numerals.is_some() => {
+            numerals::kept('0').to_string()
+        }
         Some(w) if w == 0. && numerator == 0 => "0".to_owned(),
         Some(w) => lay_integer(&format!("{w:.0}"), &int_places, false),
         None => String::new(),
@@ -1840,7 +1687,16 @@ fn format_number(section: &Section, value: f64) -> Rendered {
     };
 
     let decimals = frac_digits.len();
-    let fixed = format!("{:.*}", decimals, round_to(mantissa, decimals));
+    let fixed = match mantissa.abs() >= 1e15 {
+        // A number has fifteen digits; the rest are zeros.
+        true => {
+            let (digits, power) = decimal_digits(mantissa.abs()).unwrap_or_default();
+            let digits: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+            let zeros = (power.max(0) as usize + 1).saturating_sub(digits.len());
+            format!("{digits}{}.{}", "0".repeat(zeros), "0".repeat(decimals))
+        }
+        false => format!("{:.*}", decimals, round_to(mantissa, decimals)),
+    };
     let (int_part, frac_part) = fixed.split_once('.').unwrap_or((&fixed, ""));
     // Zero in engineering notation fills every integer placeholder.
     let int_part = if exponent.is_some() && value == 0. && int_digits.len() > 1 {
@@ -2270,7 +2126,64 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         rendered.text = "#####".to_owned();
         return rendered;
     };
-    let names = names_for(section.locale);
+    use calendar::Calendar;
+    let names = names_for(section);
+    let language = section.locale.unwrap_or(0);
+    // The marks of morning and afternoon are the language's whatever the
+    // calendar, and with a language `A/P` shows them too.
+    let marks = match language {
+        0 => ENGLISH.am_pm,
+        _ => locale_names::of_language(language).map_or(ENGLISH.am_pm, |n| n.am_pm),
+    };
+    // The date in the section's calendar. The day that never was, the
+    // 29th of February 1900, has no date in another calendar.
+    let (year, month, day_of_month) = match section.calendar {
+        Calendar::Hijri | Calendar::UmAlQura => {
+            let whole = ((day * 86_400.).round() as i64).div_euclid(86_400);
+            if whole == 60 {
+                rendered.text = "#####".to_owned();
+                return rendered;
+            }
+            // Day 0 is given the date of day 1.
+            let real = if whole < 60 { whole.max(1) + 1 } else { whole } + SERIAL_EPOCH;
+            match section.calendar {
+                Calendar::UmAlQura => calendar::um_al_qura(real),
+                _ => calendar::hijri(real),
+            }
+        }
+        Calendar::Korean => (dt.year + 2333, dt.month, dt.day),
+        Calendar::Thai => (dt.year + 543, dt.month, dt.day),
+        _ => (dt.year, dt.month, dt.day),
+    };
+    let era = section
+        .calendar
+        .has_eras()
+        .then(|| calendar::japanese_era(dt.year, dt.month, dt.day));
+    // The year `e` shows where there is no era: the calendar's own for
+    // the Hijri calendar, else the Gregorian one.
+    let plain_year = match section.calendar.is_hijri() {
+        true => year,
+        false => dt.year,
+    };
+    // The year `bbbb` shows: the calendar's, 543 years on (the Buddhist
+    // era) in a section without a language tag.
+    let buddhist = match section.calendar {
+        Calendar::Hijri | Calendar::UmAlQura | Calendar::Thai => year,
+        _ => dt.year,
+    } + if section.tagged { 0 } else { 543 };
+    // A part of the date in the section's digits; a span of time is
+    // spelled out whole where the digits are.
+    let part = |text: String| match section.numerals {
+        Some((numerals, true)) => numerals.date_part(&text),
+        Some((numerals, false)) => numerals.write(&text),
+        None => text,
+    };
+    let span = |text: String| match section.numerals {
+        Some((numerals, true)) if !text.starts_with('0') => numerals.spell(&text),
+        Some((numerals, true)) => numerals.write(&text),
+        Some((numerals, false)) => numerals.write(&text),
+        None => text,
+    };
     // `ss.0`: fractions of a second after the seconds, which are then
     // rounded to that many places rather than to whole seconds.
     let tokens = &section.tokens;
@@ -2298,7 +2211,10 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         dt.minute = (whole as u32 / 60) % 60;
         dt.second = whole as u32 % 60;
         let tenths = ((seconds - whole) * scale).round() as u64;
-        fraction = format!(".{tenths:0frac_digits$}");
+        fraction = match section.numerals {
+            Some((numerals, _)) => numerals.write(&format!(".{tenths:0frac_digits$}")),
+            None => format!(".{tenths:0frac_digits$}"),
+        };
     }
     let twelve_hour = section
         .tokens
@@ -2324,41 +2240,84 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
             Token::Fill(c) => {
                 rendered.fill.get_or_insert((out.len(), *c));
             }
-            Token::Date(part) => {
-                let month = dt.month as usize - 1;
-                let text = match part {
-                    DatePart::Year2 => format!("{:02}", dt.year.rem_euclid(100)),
-                    DatePart::Year4 => format!("{:04}", dt.year),
-                    DatePart::Month => dt.month.to_string(),
-                    DatePart::Month2 => format!("{:02}", dt.month),
-                    DatePart::MonthShort => names.months_short[month].to_owned(),
-                    DatePart::MonthLong => names.months[month].to_owned(),
-                    DatePart::MonthLetter => names.months[month]
-                        .chars()
-                        .take(1)
-                        .collect::<String>()
-                        .to_uppercase(),
-                    DatePart::Day => dt.day.to_string(),
-                    DatePart::Day2 => format!("{:02}", dt.day),
+            Token::Date(date_part) => {
+                let at = month as usize - 1;
+                let half = usize::from(dt.hour >= 12);
+                let text = match date_part {
+                    DatePart::Year2 => part(match (section.calendar, era) {
+                        (Calendar::Japanese, Some((y, _))) => format!("{y:02}"),
+                        (Calendar::Taiwan, _) => format!("{year:04}"),
+                        _ => format!("{:02}", year.rem_euclid(100)),
+                    }),
+                    DatePart::Year4 => part(match (section.calendar, era) {
+                        (Calendar::Japanese, Some((y, _))) => format!("{y:02}"),
+                        _ => format!("{year:04}"),
+                    }),
+                    DatePart::EraYear => part(match era {
+                        Some((y, _)) => y.to_string(),
+                        None => format!("{plain_year:04}"),
+                    }),
+                    DatePart::EraYear2 => part(match era {
+                        Some((y, _)) => format!("{y:02}"),
+                        None => format!("{plain_year:04}"),
+                    }),
+                    DatePart::Era(width) => match era {
+                        Some((_, names)) => names[usize::from(*width).clamp(1, 3) - 1].to_owned(),
+                        None => String::new(),
+                    },
+                    // Of a year of five digits Excel shows the third
+                    // and fourth.
+                    DatePart::Buddhist2 if buddhist >= 10_000 => {
+                        part(format!("{:02}", (buddhist / 10).rem_euclid(100)))
+                    }
+                    DatePart::Buddhist2 => part(format!("{:02}", buddhist.rem_euclid(100))),
+                    DatePart::Buddhist4 => part(format!("{buddhist:04}")),
+                    DatePart::Month => part(month.to_string()),
+                    DatePart::Month2 => part(format!("{month:02}")),
+                    // After `B2` only the month in full is in the
+                    // tag's language.
+                    DatePart::MonthShort if section.prefix == Some(true) => {
+                        locale_names::hijri(0).months_short[at].to_owned()
+                    }
+                    DatePart::MonthLetter if section.prefix == Some(true) => {
+                        locale_names::hijri(0).month_letters[at].to_owned()
+                    }
+                    DatePart::MonthShort => names.months_short[at].to_owned(),
+                    DatePart::MonthLong => names.months[at].to_owned(),
+                    // After `B1` Excel shows the month's name in full.
+                    DatePart::MonthLetter if section.prefix == Some(false) => {
+                        names.months[at].to_owned()
+                    }
+                    DatePart::MonthLetter => names.month_letters[at].to_owned(),
+                    DatePart::Day => part(day_of_month.to_string()),
+                    DatePart::Day2 => part(format!("{day_of_month:02}")),
+                    // After `B2` Excel takes the day's name by the number
+                    // of the month: Sunday in the first, Saturday from
+                    // the seventh on.
+                    DatePart::DayShort | DatePart::DayLong if section.prefix == Some(true) => {
+                        locale_names::hijri(0).days[at.min(6)].to_owned()
+                    }
                     DatePart::DayShort => names.days_short[weekday(day)].to_owned(),
                     DatePart::DayLong => names.days[weekday(day)].to_owned(),
-                    DatePart::Hour => hour.to_string(),
-                    DatePart::Hour2 => format!("{hour:02}"),
-                    DatePart::Minute => dt.minute.to_string(),
-                    DatePart::Minute2 => format!("{:02}", dt.minute),
-                    DatePart::Second => format!("{}{fraction}", dt.second),
-                    DatePart::Second2 => format!("{:02}{fraction}", dt.second),
+                    DatePart::Hour => part(hour.to_string()),
+                    DatePart::Hour2 => part(format!("{hour:02}")),
+                    DatePart::Minute => part(dt.minute.to_string()),
+                    DatePart::Minute2 => part(format!("{:02}", dt.minute)),
+                    DatePart::Second => part(dt.second.to_string()) + &fraction,
+                    DatePart::Second2 => part(format!("{:02}", dt.second)) + &fraction,
                     DatePart::ElapsedHours(w) => {
-                        format!("{:0w$}", (serial * 24.).floor() as i64, w = *w)
+                        span(format!("{:0w$}", (serial * 24.).floor() as i64, w = *w))
                     }
                     DatePart::ElapsedMinutes(w) => {
-                        format!("{:0w$}", (serial * 1440.).floor() as i64, w = *w)
+                        span(format!("{:0w$}", (serial * 1440.).floor() as i64, w = *w))
                     }
                     DatePart::ElapsedSeconds(w) => {
-                        format!("{:0w$}", (serial * 86_400.).round() as i64, w = *w)
+                        span(format!("{:0w$}", (serial * 86_400.).round() as i64, w = *w))
                     }
-                    DatePart::AmPm => if dt.hour < 12 { "AM" } else { "PM" }.to_owned(),
-                    DatePart::AP => if dt.hour < 12 { "A" } else { "P" }.to_owned(),
+                    DatePart::AmPm => marks[half].to_owned(),
+                    // `[$-1]` and `[$-2]` are no languages (the euro's tags).
+                    DatePart::AP if language > 2 => marks[half].to_owned(),
+                    DatePart::AP => if half == 0 { "A" } else { "P" }.to_owned(),
                 };
                 out.push_str(&text);
             }
@@ -2691,7 +2650,7 @@ mod tests {
         for (code, n, want) in [
             ("[$-409]mmmm d, yyyy", 45000., "March 15, 2023"),
             ("[$-407]dddd", 45000., "Mittwoch"),
-            ("[$-407]mmm", 45000., "Mär"),
+            ("[$-407]mmm", 45000., "Mrz"),
             ("[$-407]ddd", 45000., "Mi"),
             ("[$-40C]mmmm", 45000., "mars"),
             ("[$-40C]ddd", 45000., "mer."),
@@ -2702,7 +2661,7 @@ mod tests {
             ("[$-413]dddd", 45000., "woensdag"),
             ("[$-416]mmmm", 45000., "março"),
             ("[$-416]dddd", 45000., "quarta-feira"),
-            ("[$-419]mmmm", 45000., "март"),
+            ("[$-419]mmmm", 45000., "Март"),
             ("[$-411]mmmm", 45000., "3月"),
             ("[$-41D]dddd", 45000., "onsdag"),
             ("[$-415]mmmm", 45000., "marzec"),

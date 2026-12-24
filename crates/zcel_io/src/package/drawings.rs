@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use zip::ZipArchive;
 
-use zcel_core::chart::Chart;
+use zcel_core::chart::{Chart, ChartType};
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
@@ -24,6 +24,7 @@ use super::{
 };
 use crate::Error;
 use crate::archive::Archive;
+use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
@@ -31,6 +32,9 @@ const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/r
 const CHART_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+/// The part of a chart of one of the kinds Excel 2016 brought.
+const CHART_EX_REL: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
+const CHART_EX_TYPE: &str = "application/vnd.ms-office.chartex+xml";
 /// A chart's colours part (`cs:colorStyle`): its Change Colors palette.
 const COLORS_REL: &str = "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle";
 const COLORS_TYPE: &str = "application/vnd.ms-office.chartcolorstyle+xml";
@@ -45,6 +49,7 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
+    let names = crate::chart_ex::names(&workbook);
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
@@ -82,12 +87,16 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
         };
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
-            if rel.external || !rel.kind.ends_with("/chart") {
+            if rel.external || !is_chart(&rel.kind) {
                 return None;
             }
             let name = rel.part(dir_of(&part));
             let xml = archive.read_entry(&name)?;
-            let mut chart = crate::charts::read(&xml, accents)?;
+            let mut chart = if is_chart_ex(&rel.kind) {
+                crate::chart_ex::read(&xml, accents, &names)?
+            } else {
+                crate::charts::read(&xml, accents)?
+            };
             // Its palette is in the colours part beside it.
             if let Some(palette) = archive
                 .read_entry(&rels_part(&name))
@@ -138,6 +147,16 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
     Some(out)
 }
 
+/// Whether a relationship is to a chart, of either sort.
+fn is_chart(kind: &str) -> bool {
+    kind.ends_with("/chart") || is_chart_ex(kind)
+}
+
+/// Whether it is to one of the kinds Excel 2016 brought.
+fn is_chart_ex(kind: &str) -> bool {
+    kind.ends_with("/chartEx")
+}
+
 /// The directory a part is in.
 fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
@@ -179,6 +198,19 @@ fn read_anchor(
     let object = parts
         .iter()
         .find(|c| !matches!(local(&c.name), "from" | "to" | "ext" | "pos" | "clientData"));
+    // So has a chart of a newer kind, within its anchor.
+    let choice = object
+        .filter(|o| local(&o.name) == "AlternateContent")
+        .and_then(|o| {
+            let choice = children(&o.xml)
+                .into_iter()
+                .find(|c| local(&c.name) == "Choice")?;
+            children(&choice.xml)
+                .into_iter()
+                .next()
+                .filter(|c| local(&c.name) == "graphicFrame")
+        });
+    let object = choice.as_ref().or(object);
     let pair = |c: &Child, a: &str, b: &str| -> Option<(i64, i64)> {
         let tag = Tag::parse(&c.xml)?;
         Some((tag.get(a)?.parse().ok()?, tag.get(b)?.parse().ok()?))
@@ -308,6 +340,7 @@ pub(crate) fn apply(
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
     let rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let names = crate::chart_ex::names(&workbook);
     let mut types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
         .ok_or_else(|| malformed(CONTENT_TYPES))?;
     let mut taken: HashSet<String> = (0..zip.len())
@@ -406,7 +439,13 @@ pub(crate) fn apply(
                 let Some(chart_part) = relationship_ids(xml)
                     .first()
                     .and_then(|rid| part_rels.by_id(rid))
-                    .filter(|rel| !rel.external && rel.kind.ends_with("/chart"))
+                    .filter(|rel| {
+                        // One made a chart of the other sort gets a new
+                        // part below.
+                        !rel.external
+                            && is_chart(&rel.kind)
+                            && is_chart_ex(&rel.kind) == is_extended(chart)
+                    })
                     .map(|rel| rel.part(dir_of(&part)))
                 else {
                     continue;
@@ -414,7 +453,11 @@ pub(crate) fn apply(
                 let palette = file_palette(&mut zip, &chart_part);
                 let style = file_style(&mut zip, &chart_part);
                 if let Some(new) = text(&mut zip, &chart_part).and_then(|xml| {
-                    super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                    if is_extended(chart) {
+                        crate::chart_ex::patched(&xml, chart, book, sheet, &names)
+                    } else {
+                        super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                    }
                 }) {
                     replaced.insert(chart_part.clone(), new.into_bytes());
                 }
@@ -456,16 +499,16 @@ pub(crate) fn apply(
                         &mut added,
                     )?;
                     if let DrawingKind::Chart(chart) = &drawing.kind
-                        && rel.kind.ends_with("/chart")
+                        && is_chart(&rel.kind)
+                        && is_chart_ex(&rel.kind) == is_extended(chart)
                         && let Some((_, bytes)) = added.iter_mut().find(|(n, _)| *n == name)
-                        && let Some(new) = super::chart_parts::patched(
-                            &String::from_utf8_lossy(bytes),
-                            chart,
-                            book,
-                            sheet,
-                            chart.palette,
-                            chart.style,
-                        )
+                        && let xml = String::from_utf8_lossy(bytes)
+                        && let Some(new) = if is_extended(chart) {
+                            crate::chart_ex::patched(&xml, chart, book, sheet, &names)
+                        } else {
+                            let (palette, style) = (chart.palette, chart.style);
+                            super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                        }
                     {
                         *bytes = new.into_bytes();
                     }
@@ -476,9 +519,24 @@ pub(crate) fn apply(
         // An element the book read can go back if the part still has
         // every relationship it names.
         let bound: HashSet<String> = part_rels.all().into_iter().map(|r| r.id).collect();
+        let (charts, newer): (Vec<super::Rel>, Vec<super::Rel>) = part_rels
+            .all()
+            .into_iter()
+            .filter(|r| is_chart(&r.kind))
+            .partition(|r| !is_chart_ex(&r.kind));
+        // Whether a chart is still of the sort its part holds.
+        let of_its_sort = |drawing: &Drawing, xml: &str| {
+            let DrawingKind::Chart(chart) = &drawing.kind else {
+                return true;
+            };
+            let other = if is_extended(chart) { &charts } else { &newer };
+            let ids = relationship_ids(xml);
+            !other.iter().any(|r| ids.contains(&r.id))
+        };
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && of_its_sort(drawing, xml)
                     && (original.is_some() || copies(drawing))
                     && relationship_ids(xml).iter().all(|id| bound.contains(id))
             })
@@ -506,13 +564,23 @@ pub(crate) fn apply(
                 continue;
             }
             if let DrawingKind::Chart(chart) = &drawing.kind {
-                let Some(xml) = super::chart_parts::part(chart, book, sheet) else {
+                let newer = is_extended(chart);
+                let (stem, chart_rel, chart_type) = match newer {
+                    true => ("chartEx", CHART_EX_REL, CHART_EX_TYPE),
+                    false => ("chart", CHART_REL, CHART_TYPE),
+                };
+                let made = if newer {
+                    crate::chart_ex::part(chart, book, sheet)
+                } else {
+                    super::chart_parts::part(chart, book, sheet)
+                };
+                let Some(xml) = made else {
                     continue;
                 };
                 // An earlier save of this very chart may have left its part,
                 // the data in its caches perhaps since changed.
                 let held = part_rels.all().into_iter().find(|r| {
-                    r.kind == CHART_REL
+                    r.kind == chart_rel
                         && !r.external
                         && !claimed.contains(&r.id)
                         && text(&mut zip, &r.part(dir_of(&part)))
@@ -535,11 +603,11 @@ pub(crate) fn apply(
                     }
                     None => {
                         let name = (1..)
-                            .map(|n| format!("xl/charts/chart{n}.xml"))
+                            .map(|n| format!("xl/charts/{stem}{n}.xml"))
                             .find(|name| !taken.contains(name))
                             .expect("some number is free");
                         taken.insert(name.clone());
-                        types.add_override(&name, CHART_TYPE);
+                        types.add_override(&name, chart_type);
                         let target =
                             format!("../charts/{}", name.rsplit('/').next().unwrap_or(&name));
                         added.push((name.clone(), xml.into_bytes()));
@@ -551,14 +619,17 @@ pub(crate) fn apply(
                         };
                         write_styles(&mut zip, &name, chart, &mut out);
                         let rid = part_rels.fresh_id();
-                        part_rels.add(&rid, CHART_REL, &target);
+                        part_rels.add(&rid, chart_rel, &target);
                         rid
                     }
                 };
                 claimed.insert(rid.clone());
                 anchors.push(Child {
                     name: "xdr:twoCellAnchor".to_owned(),
-                    xml: frame_xml(drawing, &rid, next_shape_id),
+                    xml: match newer {
+                        true => frame_ex_xml(drawing, &rid, next_shape_id),
+                        false => frame_xml(drawing, &rid, next_shape_id),
+                    },
                 });
                 next_shape_id += 1;
                 continue;
@@ -659,7 +730,9 @@ pub(crate) fn apply(
             .iter()
             .flat_map(|c| relationship_ids(&c.xml))
             .collect();
-        let unused = |r: &super::Rel| r.kind == CHART_REL && !r.external && !used.contains(&r.id);
+        let unused = |r: &super::Rel| {
+            (r.kind == CHART_REL || r.kind == CHART_EX_REL) && !r.external && !used.contains(&r.id)
+        };
         for rel in part_rels.all().into_iter().filter(|r| unused(r)) {
             removed.insert(rel.part(dir_of(&part)));
         }
@@ -1010,7 +1083,9 @@ fn write_styles(zip: &mut Zip<'_>, chart_part: &str, chart: &Chart, out: &mut Ou
     let style = chart
         .style
         .filter(|id| styles::has_style(chart, *id))
-        .and_then(|id| Some((id, styles::style_part(id)?)));
+        .and_then(|id| Some((id, styles::style_part(id)?)))
+        // Excel opens no chart of the newer kinds without one.
+        .or_else(|| styles::extended_style(chart));
     write_palette(zip, chart_part, chart.palette, style.is_some(), out);
     let Some((id, part)) = style else {
         return;
@@ -1352,6 +1427,27 @@ fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
     format!(
         r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/>{locks}</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
         names = names(drawing),
+    )
+}
+
+/// The anchor element of a chart of the newer kinds: for readers that do
+/// not know them, a box that says so.
+fn frame_ex_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
+    let (open, corners, close, size) = anchor_parts(drawing);
+    let funnel = matches!(
+        &drawing.kind,
+        DrawingKind::Chart(c) if c.chart_type() == Some(ChartType::Funnel)
+    );
+    // Funnels came after the others.
+    let (prefix, needs) = match funnel {
+        true => ("cx2", "2015/10/21"),
+        false => ("cx1", "2015/9/8"),
+    };
+    format!(
+        r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
+        names = names(drawing),
+        cx = size.0,
+        cy = size.1,
     )
 }
 

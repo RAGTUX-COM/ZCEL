@@ -334,12 +334,17 @@ impl Book {
         let Some(f) = self.cell(anchor).and_then(|c| c.formula()) else {
             return false;
         };
+        let inside = |(sheet, r): &(SheetId, CellRange)| {
+            *sheet == anchor.sheet
+                && intersection(*r, area).is_some_and(|hit| hit != CellRange::single(anchor.at))
+        };
+        // The cheap look at every reference first; one that is only asked
+        // for its place does not count.
         f.deps(anchor.sheet)
             .iter()
             .chain(self.calc.reads_of(anchor))
-            .filter(|(sheet, _)| *sheet == anchor.sheet)
-            .filter_map(|(_, r)| intersection(*r, area))
-            .any(|hit| hit != CellRange::single(anchor.at))
+            .any(inside)
+            && self.values_read(anchor).iter().any(inside)
     }
 
     /// The cells of the array spilling over `at`, from its formula's cell,

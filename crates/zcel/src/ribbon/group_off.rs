@@ -59,10 +59,12 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "data.sort_filter.filter",                    // Filter
     "data.sort_filter.advanced",                  // AdvancedFilterDialog
     "data.data_tools.text_to_columns",            // ConvertTextToTable
+    "data.data_tools.flash_fill",                 // no answer; as those beside it
     "data.data_tools.remove_duplicates",          // RemoveDuplicates
     "data.data_tools.data_validation",            // DataValidationMenu
     "data.data_tools.consolidate",                // Consolidate
     "data.forecast.what_if_analysis",             // WhatIfAnalysisMenu
+    "data.forecast.forecast_sheet",               // no answer; as the one beside it
     "data.outline.group",                         // OutlineGroupMenu
     "data.outline.ungroup",                       // OutlineUngroupMenu
     "data.outline.subtotal",                      // OutlineSubtotals
@@ -144,16 +146,20 @@ pub fn refused_in_group(extra: Vec<Box<dyn Action>>) -> Vec<Box<dyn Action>> {
         can_reapply_filter: true,
         ..Facts::default()
     };
+    // What a menu greys in a group it does not leave on.
+    let grouped = Facts {
+        grouped: true,
+        ..facts.clone()
+    };
     let (mut off, mut on) = (extra, Vec::new());
     for tab in TABS {
         for group in tab.groups {
             for control in group.controls.iter().chain(&group.launcher) {
-                let into = if off_in_group(control.id) {
-                    &mut off
+                if off_in_group(control.id) {
+                    actions_of(control, &facts, &mut off);
                 } else {
-                    &mut on
-                };
-                actions_of(control, &facts, into);
+                    actions_of(control, &grouped, &mut on);
+                }
             }
         }
     }
@@ -212,6 +218,7 @@ mod tests {
             "zcel::ToggleFilter",
             "zcel::InsertTable",
             "zcel::GoalSeek",
+            "zcel::FlashFill",
         ] {
             assert!(names.contains(&name), "{name} is not among {names:?}");
         }

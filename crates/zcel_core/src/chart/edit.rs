@@ -11,8 +11,8 @@
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
 use super::{
-    AxisOptions, Chart, ChartChoice, ChartForm, Grouping, LegendPos, Plot, PlotKind, Series,
-    Source, palette,
+    AxisOptions, Chart, ChartChoice, ChartForm, Extended, Grouping, LegendPos, Plot, PlotKind,
+    Series, Source, palette,
 };
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
@@ -34,10 +34,17 @@ pub enum ChartType {
     /// Contours, as seen from above.
     Surface,
     Radar,
+    Treemap,
+    Sunburst,
+    /// Histograms and Pareto charts.
+    Histogram,
+    BoxWhisker,
+    Waterfall,
+    Funnel,
 }
 
 impl ChartType {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 16] = [
         Self::Column,
         Self::Bar,
         Self::Line,
@@ -48,6 +55,12 @@ impl ChartType {
         Self::Stock,
         Self::Surface,
         Self::Radar,
+        Self::Treemap,
+        Self::Sunburst,
+        Self::Histogram,
+        Self::BoxWhisker,
+        Self::Waterfall,
+        Self::Funnel,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -62,6 +75,12 @@ impl ChartType {
             Self::Stock => "Stock",
             Self::Surface => "Surface",
             Self::Radar => "Radar",
+            Self::Treemap => "Treemap",
+            Self::Sunburst => "Sunburst",
+            Self::Histogram => "Histogram",
+            Self::BoxWhisker => "Box & Whisker",
+            Self::Waterfall => "Waterfall",
+            Self::Funnel => "Funnel",
         }
     }
 
@@ -87,6 +106,14 @@ impl ChartType {
             PlotKind::Stock => Self::Stock,
             PlotKind::Surface { .. } => Self::Surface,
             PlotKind::Radar { .. } => Self::Radar,
+            PlotKind::Extended(kind) => match kind {
+                Extended::Waterfall { .. } => Self::Waterfall,
+                Extended::Funnel => Self::Funnel,
+                Extended::Histogram { .. } => Self::Histogram,
+                Extended::BoxWhisker(_) => Self::BoxWhisker,
+                Extended::Treemap { .. } => Self::Treemap,
+                Extended::Sunburst => Self::Sunburst,
+            },
             PlotKind::Other(_) => return None,
         })
     }
@@ -419,12 +446,14 @@ impl Chart {
 }
 
 impl Chart {
-    /// Whether the chart has axes to edit: all but pies (and kinds zcel
-    /// does not draw).
+    /// Whether the chart has axes to edit: all but pies, treemaps and
+    /// sunbursts (and kinds zcel does not draw).
     pub fn has_axes(&self) -> bool {
-        self.plots
-            .iter()
-            .any(|p| !matches!(p.kind, PlotKind::Pie { .. } | PlotKind::Other(_)))
+        self.plots.iter().any(|p| match &p.kind {
+            PlotKind::Pie { .. } | PlotKind::Other(_) => false,
+            PlotKind::Extended(kind) => kind.has_category_axis(),
+            _ => true,
+        })
     }
 
     /// Whether the chart has plots on the secondary axes, whose value
@@ -685,8 +714,12 @@ impl Chart {
     /// Whether the points of the `n`th series can each have a colour of
     /// their own: a bar's, a column's or a slice's.
     pub fn series_has_point_colors(&self, n: usize) -> bool {
-        self.plot_of(n)
-            .is_some_and(|p| matches!(p.kind, PlotKind::Bar { .. } | PlotKind::Pie { .. }))
+        self.plot_of(n).is_some_and(|p| match &p.kind {
+            PlotKind::Bar { .. } | PlotKind::Pie { .. } => true,
+            // A box is its series'.
+            PlotKind::Extended(kind) => !matches!(kind, Extended::BoxWhisker(_)),
+            _ => false,
+        })
     }
 
     /// Whether the `n`th series' points take a colour each, as a pie's
@@ -837,6 +870,12 @@ impl Book {
             .is_some_and(|ranges| !ranges.is_empty())
     }
 
+    /// Whether a chart formula reads cells along one row.
+    pub fn chart_formula_is_row(&self, sheet: SheetId, formula: &str) -> bool {
+        let ranges = self.chart_ranges(sheet, formula).unwrap_or_default();
+        matches!(ranges.as_slice(), [(_, r)] if r.rows() == 1 && r.cols() > 1)
+    }
+
     /// How many cells the ranges of a chart formula hold; 0 for one that
     /// reads no cells.
     pub fn chart_formula_cell_count(&self, sheet: SheetId, formula: &str) -> u64 {
@@ -845,6 +884,24 @@ impl Book {
             .iter()
             .map(|(_, r)| u64::from(r.rows()) * u64::from(r.cols()))
             .sum()
+    }
+
+    /// How many of the first columns of `area` hold words, or nothing,
+    /// under their headings: the levels of a hierarchy.
+    fn leading_words(&self, sheet: SheetId, area: CellRange) -> u32 {
+        let Some(used) = self.used_range(sheet) else {
+            return 0;
+        };
+        let last = area.end.row.min(used.end.row);
+        let first = area.start.row + u32::from(area.start.row < last);
+        (area.start.col..=area.end.col.min(used.end.col))
+            .take_while(|&col| {
+                (first..=last).all(|row| {
+                    let value = self.get(sheet, CellRef::new(row, col));
+                    matches!(value, None | Some(CellValue::Text(_)))
+                })
+            })
+            .count() as u32
     }
 
     /// A chart of `choice` drawing the cells of `range` on `sheet`, with its
@@ -889,6 +946,23 @@ impl Book {
             ChartChoice::Combo(_) => ChartForm::ClusteredColumn,
         };
         let kind = form.chart_type();
+        // The columns of words before the last one are the outer levels
+        // of a treemap or a sunburst; the other kinds of 2016 take them
+        // too.
+        let mut outer = None;
+        let inner: Vec<CellRange>;
+        let mut areas = areas;
+        if let &[area] = areas
+            && form.is_extended()
+        {
+            let levels = self.leading_words(sheet, area);
+            if levels > 1 {
+                outer = Some(area.start.col);
+                let start = CellRef::new(area.start.row, area.start.col + levels - 1);
+                inner = vec![CellRange::new(start, area.end)];
+                areas = &inner;
+            }
+        }
         // A whole row or column stops where the sheet's cells do.
         let used = self.used_range(sheet)?;
         let areas: Vec<CellRange> = areas
@@ -1080,6 +1154,27 @@ impl Book {
                 return None;
             }
             chart.set_choice(choice);
+        }
+        if form.is_extended() {
+            chart.legend = None;
+            chart.settle_extended(form);
+        }
+        if let Some(from) = outer
+            && let Some(cats) = chart.plots[0].series.first_mut()
+            && let Some(cats) = cats.categories.as_mut()
+            && let Some([(of, range)]) = cats
+                .formula
+                .as_deref()
+                .and_then(|f| self.chart_ranges(sheet, f))
+                .as_deref()
+        {
+            let start = CellRef::new(range.start.row, from);
+            let whole = CellRange::new(start, range.end);
+            cats.formula = Some(format!(
+                "{}!{}",
+                quote_sheet_name(self.sheet_name(*of)),
+                absolute_range(whole)
+            ));
         }
         // The style Excel's new chart of the kind has.
         chart.style = chart.first_style();

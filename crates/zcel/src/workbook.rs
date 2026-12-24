@@ -305,6 +305,7 @@ mod a11y;
 mod a11y_shell;
 mod advanced_filter;
 mod arrange;
+mod autocorrect;
 mod autosum;
 mod backstage;
 mod book_themes;
@@ -320,6 +321,7 @@ mod clipboard;
 mod command_search;
 mod commands;
 mod comments_pane;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod controls;
@@ -337,9 +339,11 @@ mod edit_ranges;
 mod error_checking;
 mod evaluate;
 mod filter;
+mod final_mark;
 mod find;
 mod flyout;
 mod focus_cell;
+mod forecast_sheet;
 mod format_cells;
 mod format_painter;
 mod forms;
@@ -350,6 +354,7 @@ mod function_dialogs;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
+mod inspect;
 mod keyboard;
 mod links;
 mod menu;
@@ -833,6 +838,10 @@ pub struct Workbook {
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
     statistics_ui: statistics::StatisticsUi,
+    inspect_ui: inspect::InspectUi,
+    compatibility_ui: compatibility::CompatibilityUi,
+    /// The bar of a workbook marked as final was closed.
+    final_bar_closed: bool,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
@@ -907,6 +916,7 @@ impl Workbook {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
+                state.set_autocorrect(settings::autocorrect());
                 state.set_error_options(settings::error_checks());
                 state.set_pivot_formulas(settings::pivot_formulas());
                 state
@@ -991,6 +1001,9 @@ impl Workbook {
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
             statistics_ui: statistics::StatisticsUi::new(cx),
+            inspect_ui: inspect::InspectUi::new(cx),
+            compatibility_ui: compatibility::CompatibilityUi::new(cx),
+            final_bar_closed: false,
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
@@ -1044,6 +1057,8 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.statistics_ui.dialog.is_some()
+            || self.inspect_ui.dialog.is_some()
+            || self.compatibility_ui.dialog.is_some()
             || self.data_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
             || self.forms.dialog.is_some()
@@ -3728,6 +3743,7 @@ impl Workbook {
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
@@ -3753,6 +3769,9 @@ impl Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.statistics_actions(root, cx);
+        let root = self.final_actions(root, cx);
+        let root = self.inspect_actions(root, cx);
+        let root = self.compatibility_actions(root, cx);
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
@@ -3784,6 +3803,7 @@ impl Workbook {
             motion::DIALOG,
             || self.render_find_dialog(window, cx),
         );
+        l.bars.extend(layer(|| self.render_final_bar(cx)));
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
         l.rules_panel = layer(|| {
@@ -3886,6 +3906,12 @@ impl Workbook {
         });
         entering(over, "motion: statistics", DIALOG, || {
             dialog::scope(|| self.render_statistics(window, cx))
+        });
+        entering(over, "motion: inspect", DIALOG, || {
+            dialog::scope(|| self.render_inspect(window, cx))
+        });
+        entering(over, "motion: compatibility", DIALOG, || {
+            dialog::scope(|| self.render_compatibility(window, cx))
         });
         entering(over, "motion: data_dialog", DIALOG, || {
             dialog::scope(|| self.render_data_dialog(window, cx))
@@ -4020,6 +4046,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-v")), Paste, ctx),
         KeyBinding::new(leak(format!("{m}-d")), FillDown, ctx),
         KeyBinding::new(leak(format!("{m}-r")), FillRight, ctx),
+        KeyBinding::new(leak(format!("{m}-e")), series_dialog::FlashFill, ctx),
         KeyBinding::new(leak(format!("{m}-n")), NewWindow, ctx),
         KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
         KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
@@ -4176,6 +4203,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Fill Up", series_dialog::FillUp),
                 MenuItem::action("Fill Left", series_dialog::FillLeft),
                 MenuItem::action("Fill Series…", series_dialog::FillSeries),
+                MenuItem::action("Flash Fill", series_dialog::FlashFill),
                 MenuItem::submenu(Menu {
                     disabled: false,
                     name: "AutoSum".into(),

@@ -23,6 +23,39 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not read, and there are no online templates. A workbook made from a
   macro-enabled template and brought back by recovery has lost the
   macros, since recovery copies are `.xlsx`.
+- **AutoCorrect.** The words replaced are a short list of zcel's own, not
+  Excel's, and so are the abbreviations after which no sentence starts;
+  the abbreviations cannot be edited. A word typed with Caps Lock on by
+  accident is not corrected. The dialog has one page where Excel's has
+  tabs. An address followed by other text (`a@example.com x`) does not
+  become a link, where Excel links an e-mail address there.
+- **Extended lists.** Only formulas that read single cells of their own
+  sheet are carried on to the next row; what Excel does with others was
+  measured only for a range from a fixed first cell, which it does not
+  carry on either.
+- **Entries while sheets are grouped** are not given a list's format or
+  formulas, and addresses in them do not become links; what Excel does
+  there was not measured.
+- **Percentages.** A number typed into a cell already formatted as a
+  percentage is taken as it is: `9` is 900%. Excel's automatic percent
+  entry makes it 9%.
+- **Circular references.** Typed in A1, `=IF(FALSE,A1,5)`,
+  `=INDEX(A1:A5,3)` and `=LET(r,A1:A3,ROWS(r))` are circular in zcel. In
+  Excel they are not, since they do not come to read A1's value.
+- **Mark as Final.** A workbook marked as final can be recalculated (F9)
+  and saved, where Excel disables both. The bar that says so is under the
+  formula bar and not under the ribbon.
+- **Inspect Document.** Excel Surveys are not looked for. People stay on
+  threaded comments after personal information is removed; removing the
+  comments takes them out. More than 2,000 separate groups of hidden rows
+  or columns are not removed at once. Excel offers to save the workbook
+  before it inspects; zcel does not, and most of its removals can be
+  undone.
+- **Check Compatibility.** The checker lists what a sheet uses of the
+  features Excel's checker was seen to list, in zcel's own words. It does
+  not run on saving, since zcel does not save the older format, and it
+  does not see cell formats, newer PivotTable settings or fonts that the
+  older format lacks.
 - **Document properties.** Info edits Excel's properties, not custom
   ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
   an undo step, and authors are one text, split by semicolons, rather
@@ -44,8 +77,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
-  or `.xltm` is refused.
+  dropped, as in Excel.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be
@@ -283,9 +315,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  The database functions are checked against 638 more. Excel refuses to
-  enter one whose first argument is not a reference; zcel takes the
-  formula and gives `#VALUE!`.
+  The database functions are checked against 638 more.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
@@ -318,8 +348,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (0 for none, or a length). Excel does not document how it finds a
   season itself (seasonality 1 or left out, and always
   FORECAST.ETS.SEASONALITY); zcel knows its answer only for series with a
-  clear one and gives `#N/A` for the others, half to four fifths of the
-  made series tried, rather than a forecast that may differ from Excel's.
+  clear one and gives `#N/A` for the others rather than a forecast that
+  may differ from Excel's. Of 12,000 made series shaped like sales and
+  counts it answered 58%; fewest where the season is a short one of four
+  or five. The rule was worked out from Excel's answers, not from a
+  description, and in that trial 5 of some 7,000 answers were not Excel's.
   Give the length to get the forecast. `#N/A` too for a timeline whose
   dates do not follow one constant step (a step missing here and there is
   fine), for steps of four months and of two years or more, for steps in
@@ -327,7 +360,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   182 to 184 days over fewer than six dates, and more than 345 days), and
   for more than 10,000 points with the season to be found. For a series
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
-  differ from Excel's by rounding.
+  differ from Excel's by rounding. A formula zcel gives `#N/A` for in a
+  file Excel saved is kept with the value Excel stored, as one zcel cannot
+  read is: it is shown and saved, and is not worked out again when its
+  data change, until it is entered again or Excel opens the file.
+- **Forecast Sheet.** The dialog shows no preview of the chart, and the
+  column chart has no error bars for the confidence interval, whose column
+  is in the table. Where zcel does not know the season Excel would find
+  (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
+  is set; the dialog says so. The end it offers, a season or a quarter of
+  the series ahead, is zcel's own choice. Dates that are neither evenly
+  spaced nor months apart are refused.
+- **Formats an entry keeps.** A number typed over `12%` keeps the
+  percentage, and so does the cell once cleared; Replace, Paste and the
+  other commands that write cells do not keep a format that came with
+  an entry in this way.
+- **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
+  a column is typed. It takes the text cells show and learns words,
+  numbers, what stands between punctuation, first letters, fixed places
+  and changes of case; it does not calculate, reformat dates or numbers,
+  or cut a word's last letters. Of 327 columns filled by Excel it fills
+  294 the same, leaves 24 alone, and fills nine as the example meant where
+  Excel's fill goes wrong further down (`one; two;three` for a list that
+  should read `one; two; three`).
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it
@@ -372,8 +427,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   machine with a localised Excel.
 - **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
   `=SUM(E4:(E6))` are refused when typed; Excel takes both.
-- **Locale.** Number separators in formats stay en-US. Localised month and day names
-  cover 18 languages; other locale ids fall back to English.
+- **Number formats of other languages.** A language tag changes names,
+  digits and the calendar, and no separator: the decimal point and the
+  thousands separator of a format are the system's in Excel whatever the
+  tag, and zcel's are en-US. The calendars zcel does not have, which are
+  Hebrew (`[$-8040D]`), the Gregorian calendar with French, Arabic or
+  transliterated names (9 to 12), the lunar calendars, Saka and Persian
+  (14 to 20 and 22), show Gregorian dates with the names of the tag's
+  language, as every tag did before. `[DBNum4]` beside a language tag
+  does nothing, as in Excel, which drops it. Three things Excel shows are
+  not followed: `bbbb bb` under a `[DBNum]` tag, where Excel loses and
+  doubles characters; the short names of days in the Taiwan calendar for
+  en-SG and es-CU, which Excel alone has in English; and a text value
+  under a format's text section in TEXT, which zcel returns unchanged.
+  The names are those Excel 365 showed on Windows 11 with English (United
+  States) settings; a language id Windows does not know shows English.
+  The Locale and Calendar type lists of Format Cells are not built.
 - **Shared formulas.** A formula shares its parsed form with the copies
   beside it only when its text is exactly what copying a neighbour there
   writes. Copies that use defined names, LET or LAMBDA, table references
@@ -463,8 +532,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu, Allow Edit Ranges and Flash Fill were not read from
-  Excel and stay on. Hiding a group's sheets is one step to undo,
+  Notes menu and Allow Edit Ranges were not read from Excel and stay
+  on; nor were Flash Fill and Forecast Sheet, which are greyed. The
+  number format an entry keeps (`5` typed over `12%`) is kept on the
+  sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
   act on the sheet shown. A column fitted by a
   double-click on its edge takes the same width on every sheet; Excel
@@ -711,9 +782,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  the properties, not Excel's Check for Issues or Version History. The
-  arrows move over the navigation and
-  Enter shows a page, where Excel shows it as the ring arrives. The
+  the properties, and Check for Issues as two buttons, not Excel's
+  Version History. The arrows move over the navigation and Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be
@@ -1029,8 +1099,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   one colour; an inner shadow, a bevel and the light on a contour are not
   drawn, nor is a picture used as a fill, which leaves the series' own
   colour; patterns of dots and shapes are one colour between their two;
-  letters are not spaced out, and text turned on its side (axis titles,
-  and the data labels of one column style) is level. The theme's dark 2
+  letters are not spaced out, and the labels of an axis are level however
+  Excel has them turned (axis titles and data labels are turned). The theme's dark 2
   and light 2 are Office's whatever the workbook's. An element shown on
   a chart that did not have it has the chart's plain text until the chart
   is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
@@ -1066,9 +1136,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   start or step otherwise than Excel's. Error bars on percent-stacked
   plots are not drawn, and tick marks are drawn on category axes only.
   3-D depth is not
-  drawn: a 3-D surface is drawn as its contour, seen from above. The
-  newer kinds (waterfall, treemap and so on) show a frame saying so.
+  drawn: a 3-D surface is drawn as its contour, seen from above.
   Text uses the window font.
+- **Waterfalls, funnels, histograms, Paretos, box and whisker charts,
+  treemaps and sunbursts** are drawn and made, and their title, legend,
+  labels, ranges and colours edited. Their own options (which points are
+  totals, the bins, how quartiles are counted, how a treemap names its
+  groups) are drawn and kept from a file and cannot be set in zcel. They
+  have no Chart Styles gallery, Quick Layout or Switch Row/Column, and
+  Change Chart Type makes them of the first column of numbers (a box and
+  whisker chart of all). A map chart shows a frame saying what it is.
+  Only a series' plain colour, its text and its lines are drawn of a look
+  set by hand. A chart written by zcel names its cells where Excel's
+  reads them through hidden names; Excel opens both. Programs that do not
+  know these kinds show a box that says so.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text

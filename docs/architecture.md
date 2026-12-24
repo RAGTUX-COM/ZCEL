@@ -258,7 +258,9 @@ cells, and every recalculation seeds them.
 ### Circular references and iteration
 
 When Kahn's algorithm stalls, what still waits is on a cycle or
-downstream of one. `source_cycles` finds the strongly connected groups
+downstream of one. Links by which a formula only asks where a reference is
+(`ROW(1:3)`, `ISFORMULA(A1)`) are first taken off
+(`book/value_reads.rs`), since no value goes round through them. `source_cycles` finds the strongly connected groups
 not fed by other waiting cells (Tarjan's algorithm). Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle
