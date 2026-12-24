@@ -32,7 +32,7 @@ impl Global for SharedDrawing {}
 
 /// What is said of a shape that is made of parts of its file, when the file
 /// cannot be read any more.
-const NOT_COPIED: &str = "zcel can't copy this object: the workbook's file, which has the rest \
+pub(super) const NOT_COPIED: &str = "zcel can't copy this object: the workbook's file, which has the rest \
      of it, can't be read";
 
 /// What stands on the clipboard for copy `id` until its image is drawn,
@@ -66,7 +66,7 @@ fn is_shared(item: &ClipboardItem, shared: &SharedDrawing) -> bool {
 impl Workbook {
     /// The bytes of the file this book was read from, which have what
     /// drawings zcel did not make are made of.
-    fn package(&self) -> Option<Arc<Vec<u8>>> {
+    pub(super) fn package(&self) -> Option<Arc<Vec<u8>>> {
         // Only a drawing read from the file has something there.
         self.state.selected_drawing()?.source.as_ref()?;
         match self.save_source()? {

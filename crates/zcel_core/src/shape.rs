@@ -4,6 +4,7 @@
 //! ([`Object::draw`]) that the window and the PDF paint alike.
 
 pub mod color;
+pub mod gallery;
 pub mod geometry;
 pub mod line;
 pub mod mark;
@@ -65,6 +66,9 @@ pub enum GradientWay {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PictureFill {
     pub picture: Arc<Picture>,
+    /// What the shape's element names the image by, in the file or among
+    /// what the shape carries.
+    pub rel: Arc<str>,
     /// The part of the image used: what is cut off at the left, top, right
     /// and bottom, as shares of it.
     pub crop: [f64; 4],
@@ -895,6 +899,7 @@ mod tests {
         });
         let mut filled = shape("rect");
         filled.fill = Some(Fill::Picture(PictureFill {
+            rel: "rId1".into(),
             picture,
             crop: [0.25, 0., 0.25, 0.5],
             lay: PictureLay::Stretch([0.; 4]),

@@ -114,6 +114,7 @@ use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
 };
+pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
@@ -132,6 +133,7 @@ mod entry_width;
 mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
+mod shapes;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -596,6 +598,12 @@ pub struct GridState {
     active: CellRef,
     /// The drawing that is selected, on the sheet on screen.
     drawing: Option<zcel_core::DrawingId>,
+    /// The drawings selected besides one, and which one: they count only
+    /// while that is the drawing selected.
+    also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The shape last typed in, with how many steps there were to undo
+    /// and the revision that made: typing on goes into the same step.
+    typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -734,6 +742,8 @@ impl GridState {
             active: start.active,
             anchor: start.anchor,
             drawing: None,
+            also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            typing_step: None,
             extent: start.extent,
             editor: None,
             tab_origin: None,

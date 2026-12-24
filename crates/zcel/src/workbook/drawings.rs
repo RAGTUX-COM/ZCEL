@@ -41,7 +41,7 @@ actions!(
 );
 
 /// Side of a resize handle, in pixels.
-const HANDLE: f32 = 7.;
+pub(super) const HANDLE: f32 = 7.;
 /// The smallest a drawing can be dragged to, in pixels.
 const MIN_SIDE: f32 = 8.;
 
@@ -280,23 +280,41 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
+        self.sync_shape_text(window, cx);
         self.drop_other_shapes(window, cx);
         if self.state.drawings().next().is_none() {
             self.drawings.charts.clear();
             return Vec::new();
         }
         let (fw, fh) = (self.state.frozen_width(), self.state.frozen_height());
-        let selected = self.state.selected_drawing().map(|d| d.id);
+        let selected = self.state.selected_drawings();
         let dragged = match self.drag {
-            Drag::Drawing { id, now, .. } => Some((id, now)),
+            Drag::Drawing {
+                id,
+                handle,
+                from,
+                now,
+                ..
+            } => Some((id, handle, from, now)),
             _ => None,
         };
         let drawings: Vec<Drawing> = self.state.drawings().cloned().collect();
         let mut out = Vec::new();
         for drawing in drawings {
             let rect = match dragged {
-                Some((id, now)) if id == drawing.id => self.on_screen(&drawing, now),
-                _ => self.state.drawing_rect(&drawing.anchor),
+                Some((id, _, _, now)) if id == drawing.id => self.on_screen(&drawing, now),
+                // The others selected go along with one that is moved.
+                Some((_, None, from, now)) if selected.contains(&drawing.id) => {
+                    let rect = self.state.drawing_rect(&drawing.anchor);
+                    Rect {
+                        x: rect.x + now.x - from.x,
+                        y: rect.y + now.y - from.y,
+                        ..rect
+                    }
+                }
+                _ => self
+                    .turning_rect(&drawing)
+                    .unwrap_or_else(|| self.state.drawing_rect(&drawing.anchor)),
             };
             let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
             let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
@@ -306,7 +324,7 @@ impl Workbook {
                 DrawingKind::Control(_) => true,
                 _ => false,
             };
-            if drawing.is_hidden() {
+            if drawing.hidden {
                 continue;
             }
             if drawn {
@@ -350,7 +368,9 @@ impl Workbook {
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             let frame = div().id(("drawing", u64::from(id.0)));
-            let mut frame = drawing_access(&drawing, selected == Some(id))
+            let is_selected = selected.contains(&id);
+            let alone = is_selected && selected.len() == 1;
+            let mut frame = drawing_access(&drawing, is_selected)
                 .apply(frame)
                 .absolute()
                 .left(px(rect.x - left))
@@ -383,11 +403,11 @@ impl Workbook {
                     }),
                 )
                 .child(content);
-            if selected == Some(id) {
+            if is_selected {
                 frame = frame.children(handles(id, rect, cx));
             }
             // Beside the chart, or inside it where the window ends.
-            let elements = (selected == Some(id)
+            let elements = (alone
                 && dragged.is_none()
                 && matches!(drawing.kind, DrawingKind::Chart(_)))
             .then(|| {
@@ -416,7 +436,7 @@ impl Workbook {
         drawing: &Drawing,
         rect: Rect,
         clip: (f32, f32, f32, f32),
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let zoom = self.state.zoom();
@@ -429,7 +449,8 @@ impl Workbook {
             return None;
         }
         let content = self.shape_element(id, zoom, window, cx);
-        let selected = self.state.selected_drawing().is_some_and(|d| d.id == id);
+        let all = self.state.selected_drawings();
+        let (selected, alone) = (all.contains(&id), all.len() == 1);
         let frame = div().id(("shape", u64::from(id.0)));
         let frame = if self.state.is_control(id) {
             self.control_access(drawing, frame, cx)
@@ -443,7 +464,13 @@ impl Workbook {
             .w(px(rect.w))
             .h(px(rect.h))
             .children(content)
-            .when(selected, |d| d.children(handles(id, rect, cx)));
+            .children(self.shape_text_layer(drawing, rect, window, cx));
+        let handles = match drawing.kind {
+            _ if !selected => Vec::new(),
+            DrawingKind::Shape(_) => self.shape_handles(drawing, rect, alone, cx),
+            _ => handles(id, rect, cx),
+        };
+        let frame = frame.children(handles);
         Some(clipped(clip).child(frame))
     }
 
@@ -455,7 +482,24 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        self.update(cx, |s| s.select_drawing(Some(id)));
+        if !self.state.selected_drawings().contains(&id) {
+            self.update(cx, |s| s.select_drawing(Some(id)));
+        }
+        let several = self.state.selected_drawings().len() > 1;
+        let text = (!several && self.state.takes_text(id)).then(|| {
+            [
+                MenuItem::action("Edit Text", super::shape_tools::EditShapeText),
+                MenuItem::separator(),
+            ]
+        });
+        let group = match (self.state.can_group(), self.state.can_ungroup()) {
+            (true, _) => vec![MenuItem::action("Group", super::shape_tools::GroupDrawings)],
+            (_, true) => vec![MenuItem::action(
+                "Ungroup",
+                super::shape_tools::UngroupDrawings,
+            )],
+            _ => Vec::new(),
+        };
         let edit = self.state.selected_chart().map(|_| {
             [
                 MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
@@ -484,9 +528,15 @@ impl Workbook {
                 .chain(format)
                 .flatten()
                 .chain(copies.into_iter().flatten())
+                .chain(text.into_iter().flatten())
+                .chain(group)
                 .chain([
                     MenuItem::action("Bring to Front", BringToFront),
+                    MenuItem::action("Bring Forward", super::shape_tools::BringForward),
                     MenuItem::action("Send to Back", SendToBack),
+                    MenuItem::action("Send Backward", super::shape_tools::SendBackward),
+                    MenuItem::separator(),
+                    MenuItem::action("Edit Alt Text\u{2026}", super::shape_tools::EditAltText),
                     MenuItem::separator(),
                     MenuItem::action("Delete", DeleteDrawing),
                 ])
@@ -543,6 +593,9 @@ impl Workbook {
         }
         window.focus(&self.focus, cx);
         self.close_menu(cx);
+        if handle.is_none() && self.begin_shape(event, cx) {
+            return;
+        }
         // A shape in front of a picture is pressed where it is drawn.
         let id = match handle {
             None => self.drawing_at(event.position).unwrap_or(id),
@@ -551,7 +604,8 @@ impl Workbook {
         if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
             return;
         }
-        self.update(cx, |s| s.select_drawing(Some(id)));
+        let keys = event.modifiers;
+        self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
         if handle.is_none() && event.click_count == 2 {
@@ -562,7 +616,12 @@ impl Workbook {
             self.open_chart_dialog(window, cx);
             return;
         }
-        let Some(drawing) = self.state.selected_drawing() else {
+        // On a shape that has or takes text, it goes in the text.
+        if handle.is_none() && event.click_count == 2 && self.type_in_shape(id, None, window, cx) {
+            self.point_shape_text(event.position, 1, false, cx);
+            return;
+        }
+        let Some(drawing) = self.state.book.drawing(self.state.sheet(), id) else {
             return;
         };
         let from = self.state.anchor_rect(&drawing.anchor);
@@ -607,18 +666,21 @@ impl Workbook {
             // A picture keeps its proportions from a corner unless Shift
             // is held; anything else keeps them only while it is.
             Some(handle) => {
-                let kind = self
-                    .state
-                    .book
-                    .drawing(self.state.sheet(), id)
-                    .map(|d| &d.kind);
+                let drawing = self.state.book.drawing(self.state.sheet(), id);
+                let kind = drawing.map(|d| &d.kind);
                 let picture = matches!(kind, Some(DrawingKind::Picture(_)));
                 // A line across or down has no height or no width.
                 let least = match kind {
                     Some(DrawingKind::Shape(_)) => 0.,
                     _ => MIN_SIDE,
                 };
-                handle.pull(from, delta, picture != shift, least)
+                match kind {
+                    Some(DrawingKind::Shape(object)) => {
+                        let place = &object.place;
+                        super::shape_tools::pull_turned(handle, from, place, delta, shift, least)
+                    }
+                    _ => handle.pull(from, delta, picture != shift, least),
+                }
             }
             None => Rect {
                 x: (from.x + delta.0).max(0.),

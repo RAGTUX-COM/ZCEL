@@ -14,7 +14,10 @@ use zip::ZipArchive;
 
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
-use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
+use zcel_core::{
+    Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
+    LoadedDrawing, Marker, Picture,
+};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
 use super::chart_sheets::CHART_SHEET_ORDER;
@@ -28,6 +31,9 @@ use crate::archive::Archive;
 use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
 pub(crate) mod copies;
+pub mod edits;
+mod retype;
+mod tree;
 
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
@@ -613,6 +619,7 @@ pub(crate) fn apply(
                     }
                     new = super::controls::with_print(&new, control.prints);
                 }
+                new = with_props(&new, drawing);
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
                     xml: new,
@@ -633,7 +640,7 @@ pub(crate) fn apply(
                         new = copies::without_links(&new);
                     }
                 }
-                let new = copies::named(&new, &drawing.name);
+                let new = with_props(&new, drawing);
                 let new = copies::renumbered(&new, &mut next_shape_id);
                 let mut carrier = copies::Carrier {
                     zip: &mut zip,
@@ -1655,7 +1662,50 @@ fn names(drawing: &Drawing) -> String {
         .as_deref()
         .map(|d| format!(r#" descr="{}""#, escape(d)))
         .unwrap_or_default();
-    format!(r#"name="{}"{description}"#, escape(&drawing.name))
+    let hidden = if drawing.hidden { r#" hidden="1""# } else { "" };
+    format!(r#"name="{}"{description}{hidden}"#, escape(&drawing.name))
+}
+
+/// `xml` with its object's name, alternative text and visibility as
+/// `drawing` has them: the outermost object, in the choice and in the
+/// fallback of a wrapped anchor.
+fn with_props(xml: &str, drawing: &Drawing) -> String {
+    let mut own: Option<Tag> = None;
+    copies::each_tag(xml, "cNvPr", |tag| {
+        own.get_or_insert_with(|| tag.clone());
+        Some(tag)
+    });
+    let Some(own) = own else {
+        return xml.to_owned();
+    };
+    let hides = |tag: &Tag| matches!(tag.get("hidden").as_deref(), Some("1" | "true"));
+    let described = |tag: &Tag| tag.get("descr").filter(|d| !d.is_empty());
+    // The stand-in for a form control is hidden while the control shows.
+    let stand_in = xml.contains("compatExt");
+    if own.get("name").unwrap_or_default() == drawing.name
+        && described(&own) == drawing.description
+        && (stand_in || hides(&own) == drawing.hidden)
+    {
+        return xml.to_owned();
+    }
+    let id = own.get("id").unwrap_or_default();
+    copies::each_tag(xml, "cNvPr", |mut tag| {
+        if tag.get("id").unwrap_or_default() != id {
+            return Some(tag);
+        }
+        tag.set("name", escape(&drawing.name));
+        match &drawing.description {
+            Some(d) => tag.set("descr", escape(d)),
+            None => tag.remove("descr"),
+        }
+        if !stand_in {
+            match drawing.hidden {
+                true => tag.set("hidden", "1"),
+                false => tag.remove("hidden"),
+            }
+        }
+        Some(tag)
+    })
 }
 
 /// The anchor element of a chart made in zcel: a frame showing the

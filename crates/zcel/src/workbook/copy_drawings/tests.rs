@@ -12,7 +12,7 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn open<'a>(cx: &'a mut TestAppContext) -> (Entity<Workbook>, &'a mut VisualTestContext) {
+fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
     let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
     vcx.update(|window, cx| {

@@ -1,6 +1,6 @@
 //! The Picture Format tab, shown while a picture is selected. Left out:
-//! every group but Arrange (zcel shows pictures and does not change
-//! them yet).
+//! Adjust, Picture Styles and Crop (zcel shows pictures as their files
+//! crop and colour them, and does not change that yet).
 
 use super::*;
 
@@ -10,5 +10,9 @@ pub const PICTURE_FORMAT: Tab = Tab {
     keytip: "JP",
     context: Some(Context::Picture),
     steps: steps::PICTURE_FORMAT,
-    groups: &[arrange!("picture_format")],
+    groups: &[
+        alt_text!("picture_format"),
+        arrange!("picture_format"),
+        size!("picture_format"),
+    ],
 };

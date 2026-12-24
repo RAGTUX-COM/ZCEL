@@ -45,9 +45,11 @@ fn full_facts() -> Facts {
             Context::PivotTable,
             Context::Chart,
             Context::Picture,
+            Context::Shape,
             Context::Sparkline,
         ],
         drawing: true,
+        can_group: true,
         pivot_value: true,
         pivot_collapses: true,
         table: Some(Default::default()),
@@ -198,7 +200,21 @@ fn keytips_within_a_tab_do_not_clash() {
 }
 
 /// The items that are on or off by whether sheets are grouped.
-const GROUP_ITEMS: [&str; 2] = ["Across Worksheets\u{2026}", "Justify"];
+/// Then those that need several objects selected.
+const OFF_ITEMS: [&str; 12] = [
+    "Across Worksheets\u{2026}",
+    "Justify",
+    "Align Left",
+    "Align Center",
+    "Align Right",
+    "Align Top",
+    "Align Middle",
+    "Align Bottom",
+    "Distribute Horizontally",
+    "Distribute Vertically",
+    "Group",
+    "Ungroup",
+];
 
 /// Checks that `items` are zcel's commands, submenus included.
 fn check_items(items: &[MenuItem], of: &str) {
@@ -214,7 +230,7 @@ fn check_items(items: &[MenuItem], of: &str) {
                 // An item zcel lacks runs nothing; one that is off for
                 // now (Across Worksheets without a group, Justify in
                 // one) keeps its command.
-                if *disabled && !GROUP_ITEMS.contains(&name.as_ref()) {
+                if *disabled && !OFF_ITEMS.contains(&name.as_ref()) {
                     assert_eq!(action.name(), gpui::NoAction.name(), "{of}: {name}");
                 } else {
                     assert!(action.name().starts_with("zcel::"), "{of}: {name}");
@@ -470,6 +486,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Chart Design (contextual)", "chart_design"),
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),
+        ("Shape Format (contextual)", "shape_format"),
         ("Sparkline (contextual)", "sparkline"),
     ];
     let mut rows: BTreeMap<&str, Vec<Row>> = BTreeMap::new();

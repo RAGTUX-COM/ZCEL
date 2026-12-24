@@ -73,6 +73,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Shapes and text boxes are made: Insert > Shapes is a gallery of Excel's
+  157 shapes, drawn by a drag (Shift for a square or a level line), by a
+  click, or with Enter at the active cell. Text is typed in a shape as it
+  will stay; the handles size it, turn it and change its form, turned with
+  it; the Shape Format tab has the theme's styles, fill, outline with
+  weights, dashes and arrows, Change Shape and the size in inches. The
+  Font and Alignment groups work on a selected shape.
+- Several objects are selected with Shift or Ctrl and a click, and moved,
+  sized, lined up, spaced, grouped and ungrouped, turned, flipped and put
+  a step forward or backward together. The Selection pane lists the
+  objects of the sheet, front to back, to select, name, order, hide and
+  show them.
+- Alt Text describes a picture, a chart or a shape for screen readers,
+  and is saved with it.
 - Charts, shapes and pictures are copied, cut and pasted, on their sheet,
   on another and in another workbook, with all that their file says of
   them; Ctrl+D and dragging with Ctrl held duplicate one. Each is one step

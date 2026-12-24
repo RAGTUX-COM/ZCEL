@@ -92,6 +92,12 @@ pub(super) enum TextTarget {
     PivotSearch,
     /// The search box of the Navigation pane.
     Navigation,
+    /// The text of the shape typed in (`shape_text.rs`).
+    Shape,
+    /// The Alt Text dialog's description.
+    AltText,
+    /// The name typed in a row of the Selection pane.
+    ObjectName,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -212,6 +218,9 @@ impl Workbook {
             TextTarget::CommentReply,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
+            TextTarget::Shape,
+            TextTarget::AltText,
+            TextTarget::ObjectName,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -255,6 +264,9 @@ impl Workbook {
             TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
+            TextTarget::Shape => &self.shape_tools.text_focus,
+            TextTarget::AltText => &self.shape_tools.focus,
+            TextTarget::ObjectName => &self.task_panes.focus,
         }
     }
 
@@ -305,6 +317,9 @@ impl Workbook {
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
+            TextTarget::Shape => self.shape_tools.typing.as_ref().map(|t| &t.text),
+            TextTarget::AltText => self.shape_tools.buffer_ref(),
+            TextTarget::ObjectName => self.task_panes.objects.naming.as_ref().map(|(_, n)| n),
         }
     }
 
@@ -462,6 +477,17 @@ impl Workbook {
                 }
             }
             TextTarget::Navigation => f(&mut self.task_panes.nav.search),
+            TextTarget::Shape => self.edit_shape_text(cx, f),
+            TextTarget::AltText => {
+                if let Some(b) = self.shape_tools.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::ObjectName => {
+                if let Some((_, b)) = &mut self.task_panes.objects.naming {
+                    f(b);
+                }
+            }
             TextTarget::PivotSearch => {
                 if let Some(b) = self.pivots.pane.buffer() {
                     f(b);
@@ -482,6 +508,13 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if target == TextTarget::Cell && self.state.editor().is_none() {
+            // Typed with a shape selected, it is the shape's.
+            if let Some(id) = self.state.selected_drawing().map(|d| d.id)
+                && self.state.takes_text(id)
+            {
+                self.type_in_shape(id, Some(text), window, cx);
+                return;
+            }
             if text == " " && self.state.checkbox(self.state.active()).is_some() {
                 self.update(cx, |s| {
                     s.toggle_checkboxes();
@@ -923,7 +956,9 @@ impl Workbook {
             };
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
-                TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                TextTarget::Note | TextTarget::Shape => {
+                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                }
                 TextTarget::Form if this.forms.lines_active() => {
                     text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
                 }

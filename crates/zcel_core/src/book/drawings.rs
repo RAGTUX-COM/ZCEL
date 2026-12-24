@@ -313,6 +313,8 @@ pub struct Drawing {
     pub name: String,
     /// Alternative text.
     pub description: Option<String>,
+    /// Hidden in the Selection Pane: neither shown nor printed.
+    pub hidden: bool,
     pub anchor: Anchor,
     pub kind: DrawingKind,
     /// The anchor element this was read from, as the file wrote it, and
@@ -371,6 +373,22 @@ pub struct LoadedDrawing {
     pub kind: DrawingKind,
     /// The anchor element as written.
     pub xml: Arc<str>,
+}
+
+/// Whether the element `xml` hides its object (Selection Pane, or
+/// `Visible` in VBA). The shape a form control keeps for newer versions is
+/// hidden too, while the control shows; it does not count.
+fn hides(xml: &str) -> bool {
+    let own = xml
+        .split('<')
+        .find(|tag| {
+            let name = tag.split([' ', '>', '/']).next().unwrap_or_default();
+            name.rsplit(':').next() == Some("cNvPr")
+        })
+        .and_then(|tag| tag.split('>').next())
+        .unwrap_or_default();
+    (own.contains(" hidden=\"1\"") || own.contains(" hidden=\"true\""))
+        && !xml.contains("compatExt")
 }
 
 /// A sheet's drawings, back to front.
@@ -437,6 +455,7 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
+                    hidden: hides(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
@@ -471,6 +490,7 @@ impl Book {
                 id: DrawingId(0),
                 name: format!("{word} 0"),
                 description,
+                hidden: false,
                 anchor,
                 kind,
                 source: None,
@@ -668,6 +688,73 @@ impl Book {
             items.insert(0, drawing);
         }
         true
+    }
+
+    /// Puts a drawing in front of the next one, or behind the one before
+    /// it. Says whether it moved.
+    pub fn step_drawing(&mut self, sheet: SheetId, id: DrawingId, forward: bool) -> bool {
+        let Some(items) = self.grid_mut(sheet).map(|g| &mut g.drawings.items) else {
+            return false;
+        };
+        let Some(at) = items.iter().position(|d| d.id == id) else {
+            return false;
+        };
+        let to = if forward { at + 1 } else { at.wrapping_sub(1) };
+        let moves = to < items.len();
+        if moves {
+            items.swap(at, to);
+        }
+        moves
+    }
+
+    /// Puts `drawing` in the place of the one with its id. Says whether
+    /// there was one.
+    pub fn set_drawing(&mut self, sheet: SheetId, drawing: Drawing) -> bool {
+        self.drawing_mut(sheet, drawing.id)
+            .map(|d| *d = drawing)
+            .is_some()
+    }
+
+    /// Takes the drawings `gone` off a sheet and puts `new` where the front
+    /// one of them was, with ids of their own and the names they have.
+    pub fn replace_drawings(
+        &mut self,
+        sheet: SheetId,
+        gone: &[DrawingId],
+        new: Vec<Drawing>,
+    ) -> Vec<DrawingId> {
+        let mut next = self.next_drawing;
+        let Some(items) = self.grid_mut(sheet).map(|g| &mut g.drawings.items) else {
+            return Vec::new();
+        };
+        let front = items.iter().rposition(|d| gone.contains(&d.id));
+        let behind = |d: &&Drawing| !gone.contains(&d.id);
+        let at = front.map_or(items.len(), |front| {
+            items[..front].iter().filter(behind).count()
+        });
+        items.retain(|d| !gone.contains(&d.id));
+        let ids: Vec<DrawingId> = new
+            .iter()
+            .map(|_| {
+                next += 1;
+                DrawingId(next)
+            })
+            .collect();
+        let new = new
+            .into_iter()
+            .zip(&ids)
+            .map(|(d, id)| Drawing { id: *id, ..d });
+        items.splice(at..at, new);
+        self.next_drawing = next;
+        ids
+    }
+
+    /// The first name of `word` and a number no drawing of a sheet has.
+    pub fn free_drawing_name(&self, sheet: SheetId, word: &str) -> String {
+        (1..)
+            .map(|n| format!("{word} {n}"))
+            .find(|name| !self.drawings(sheet).any(|d| d.name == *name))
+            .expect("some number is free")
     }
 
     pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {

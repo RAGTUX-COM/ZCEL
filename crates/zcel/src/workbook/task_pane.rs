@@ -1,6 +1,6 @@
 //! Task panes docked at the right of the grid, as Excel docks them
 //! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
-//! Window, Navigation and, once the chart's options move into it, Format Chart Area.
+//! Window, Navigation, Selection and, once the chart's options move into it, Format Chart Area.
 //! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
 //! nothing. A pane has a title row with a Close button, and its edge
@@ -71,15 +71,17 @@ pub(super) enum PaneId {
     Comments,
     WatchWindow,
     Navigation,
+    Selection,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 5] = [
+    pub(super) const ALL: [PaneId; 6] = [
         Self::PivotFields,
         Self::FormatChart,
         Self::Comments,
         Self::WatchWindow,
         Self::Navigation,
+        Self::Selection,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -89,6 +91,7 @@ impl PaneId {
             Self::Comments => "Comments",
             Self::WatchWindow => "Watch Window",
             Self::Navigation => "Navigation",
+            Self::Selection => "Selection",
         }
     }
 
@@ -100,6 +103,7 @@ impl PaneId {
             Self::Comments => "comment_multiple",
             Self::WatchWindow => "glasses",
             Self::Navigation => "panel_left",
+            Self::Selection => "panel_right",
         }
     }
 
@@ -112,6 +116,7 @@ impl PaneId {
             Self::Comments => 320.,
             Self::WatchWindow => 460.,
             Self::Navigation => 341.,
+            Self::Selection => 285.,
         }
     }
 
@@ -130,7 +135,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 5]> = Mutex::new([None; 5]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 6]> = Mutex::new([None; 6]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -152,7 +157,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 5],
+    widths: [f32; 6],
 }
 
 impl Default for Dock {
@@ -274,6 +279,7 @@ pub(super) struct DockUi {
     /// The Watch Window: the row chosen.
     pub(super) watch: Option<(SheetId, CellRef)>,
     pub(super) nav: NavUi,
+    pub(super) objects: super::selection_pane::ObjectsUi,
 }
 
 impl DockUi {
@@ -288,6 +294,7 @@ impl DockUi {
             reply_at: None,
             watch: None,
             nav: NavUi::new(cx),
+            objects: Default::default(),
         }
     }
 }
@@ -651,6 +658,7 @@ impl Workbook {
             PaneId::Comments => Some(self.render_comments_pane(window, cx)),
             PaneId::WatchWindow => Some(self.render_watch_window(window, cx)),
             PaneId::Navigation => Some(self.render_navigation(window, cx)),
+            PaneId::Selection => Some(self.render_selection_pane(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();
                 let pane = self

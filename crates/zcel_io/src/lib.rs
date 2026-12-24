@@ -366,6 +366,11 @@ pub fn copied_drawing(
     package::drawings::copies::copied(book, sheet, drawing, package)
 }
 
+/// Making shapes and changing them, whatever the file says of them.
+pub mod shapes {
+    pub use crate::package::drawings::edits::*;
+}
+
 /// Writes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn save_over(

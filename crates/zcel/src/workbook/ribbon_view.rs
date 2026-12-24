@@ -121,6 +121,14 @@ const FORMAT_BOX: &str = "home.number.number_format";
 /// Scale to Fit's Scale, typed in as a percentage.
 const SCALE_BOX: &str = "page_layout.scale_to_fit.scale";
 const TYPED: [&str; 4] = [FONT_BOX, SIZE_BOX, FORMAT_BOX, SCALE_BOX];
+/// The boxes of the Size group, on the tab of each kind of object.
+const HEIGHT_BOX: &str = ".size.shape_height";
+const WIDTH_BOX: &str = ".size.shape_width";
+
+/// Whether the box of the control `id` is one to type in.
+fn is_typed(id: &str) -> bool {
+    TYPED.contains(&id) || id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX)
+}
 const FIELD_CONTEXT: &str = "RibbonField";
 /// The split buttons whose main half repeats what was last chosen from
 /// their menu: the two colours, then Borders.
@@ -231,6 +239,7 @@ impl RibbonUi {
                         "pivot" => Some(C::PivotTable),
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
+                        "shape" => Some(C::Shape),
                         "sparkline" => Some(C::Sparkline),
                         _ => None,
                     })
@@ -468,6 +477,8 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
+                "shape_format.shape_styles.shape_fill" => wb.last_shape_color(false),
+                "shape_format.shape_styles.shape_outline" => wb.last_shape_color(true),
                 _ => zcel_core::Color::rgb(0xFF0000),
             });
         let accent = if state.enabled {
@@ -950,6 +961,42 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Puts the keyboard in a box of the Size group, on its tab.
+    pub(super) fn type_shape_size(
+        &mut self,
+        height: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((w, h)) = self.state.object_size() else {
+            return;
+        };
+        use zcel_core::DrawingKind::{Chart, Picture, Shape};
+        let kind = self.state.selected_drawing().map(|d| &d.kind);
+        let (tab, high, wide) = match kind {
+            _ if self.is_modal() => return,
+            Some(Shape(_)) => (
+                "shape_format",
+                "shape_format.size.shape_height",
+                "shape_format.size.shape_width",
+            ),
+            Some(Picture(_)) => (
+                "picture_format",
+                "picture_format.size.shape_height",
+                "picture_format.size.shape_width",
+            ),
+            Some(Chart(_)) => (
+                "chart_format",
+                "chart_format.size.shape_height",
+                "chart_format.size.shape_width",
+            ),
+            _ => return,
+        };
+        self.select_tab(tab);
+        let (id, side) = if height { (high, h) } else { (wide, w) };
+        self.ribbon_type(id, &super::shape_tools::inches(side), window, cx);
+    }
+
     /// Whether the box of the control `id` is being typed in.
     fn typing_in(&self, id: &str) -> bool {
         self.ribbon.typing.as_ref().is_some_and(|(at, _)| *at == id)
@@ -989,6 +1036,19 @@ impl Workbook {
                 // A size Excel refuses changes nothing.
                 if let Some(points) = typing::font_size(typed) {
                     self.update(cx, |s| s.set_font_size(Some(FontSize::from_points(points))));
+                }
+            }
+            _ if id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX) => {
+                // What is no length changes nothing.
+                if let Some(length) = super::shape_tools::typed_length(typed) {
+                    let (w, h) = if id.ends_with(WIDTH_BOX) {
+                        (Some(length), None)
+                    } else {
+                        (None, Some(length))
+                    };
+                    self.update(cx, |s| {
+                        s.size_drawings(w, h);
+                    });
                 }
             }
             SCALE_BOX => {
@@ -1058,6 +1118,8 @@ impl Workbook {
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
@@ -1150,6 +1212,8 @@ impl Workbook {
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         facts
     }
@@ -1814,6 +1878,7 @@ impl Workbook {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
+            Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
             _ => return,
         };
         self.ribbon.tabs.activate(context);
@@ -1902,7 +1967,7 @@ impl Workbook {
                 // The text of a box is typed in; its arrow opens the list.
                 if matches!(control.kind, Kind::Combo { .. } | Kind::Spin { .. })
                     && half == Half::Main
-                    && TYPED.contains(&control.id)
+                    && is_typed(control.id)
                 {
                     if state.enabled && !frame.facts.modal {
                         let value = state.value.clone().unwrap_or_default();
@@ -1924,6 +1989,18 @@ impl Workbook {
                     if state.enabled && !frame.facts.modal {
                         self.close_menu(cx);
                         self.open_theme_gallery(gallery, window, cx);
+                    }
+                    return;
+                }
+                // So is the Shapes gallery, and the palette of Shape Fill.
+                if menu.is_some()
+                    && let Some(gallery) = super::shape_tools::gallery_of(control.id)
+                {
+                    if state.enabled && !frame.facts.modal {
+                        self.close_menu(cx);
+                        self.ribbon_ran(cx);
+                        window.focus(&self.focus, cx);
+                        window.dispatch_action(gallery, cx);
                     }
                     return;
                 }
@@ -2326,7 +2403,7 @@ impl Workbook {
         }
         // The arrow of a box that is typed in opens its list.
         let item = c.item;
-        let arrow = (TYPED.contains(&control.id) && c.state.enabled).then(|| {
+        let arrow = (is_typed(control.id) && c.state.enabled).then(|| {
             div()
                 .absolute()
                 .top_0()
@@ -2476,7 +2553,7 @@ impl Workbook {
             (None, false) => "".into(),
         };
         let disabled = !c.state.enabled;
-        let typed = TYPED.contains(&control.id);
+        let typed = is_typed(control.id);
         let typing = self.typing_in(control.id);
         // While it is typed in, the box reads what is typed.
         let role = match self.ribbon_text().filter(|_| typing) {

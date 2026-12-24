@@ -5,8 +5,6 @@
 
 use std::sync::Arc;
 
-use zcel_core::{Carried, CarriedPart, CarriedRel, CarriedTarget};
-
 use super::*;
 
 /// The copy of `drawing`, on `sheet` of `book`, that can be pasted
@@ -232,19 +230,6 @@ fn tag_end(xml: &str) -> Option<usize> {
     None
 }
 
-/// `xml` with its object called `name`: the outermost one, in the choice
-/// and in the fallback of a wrapped anchor.
-pub(super) fn named(xml: &str, name: &str) -> String {
-    let mut old: Option<String> = None;
-    each_tag(xml, "cNvPr", |mut tag| {
-        let id = tag.get("id").unwrap_or_default();
-        if *old.get_or_insert_with(|| id.clone()) == id && id != "0" {
-            tag.set("name", escape(name));
-        }
-        Some(tag)
-    })
-}
-
 /// Where the parts copies carry are written.
 pub(super) struct Carrier<'a, 'z, 'b> {
     pub zip: &'z mut Zip<'b>,
@@ -467,7 +452,7 @@ fn restyle(
 }
 
 /// `xml` with the relationship ids it names changed as `ids` says.
-fn with_ids(xml: &str, ids: &HashMap<&str, String>) -> String {
+pub(super) fn with_ids(xml: &str, ids: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(xml.len());
     let mut rest = xml;
     while let Some(at) = rest.find("=\"") {
@@ -500,8 +485,6 @@ mod tests {
             r#"<g><xdr:cNvPr id="20" name="a>b"/><xdr:cNvPr id="0" name=""/><xdr:cNvPr id="21" name="c"><x/></xdr:cNvPr><a:stCxn id="20" idx="1"/></g>"#
         );
         assert_eq!(next, 22);
-        assert!(named(xml, "n&w").contains(r#"id="4" name="n&amp;w"/>"#));
-        assert!(named(xml, "n&w").contains(r#"id="9" name="c">"#));
     }
 
     #[test]

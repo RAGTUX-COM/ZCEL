@@ -1150,7 +1150,14 @@ fn draw_everything(cx: &mut TestAppContext) {
         content::TABS.iter().map(|t| (t.id, t.label)).collect();
     wb.update(vcx, |wb, cx| {
         use crate::ribbon::model::Context as C;
-        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        wb.ribbon.forced = vec![
+            C::Table,
+            C::PivotTable,
+            C::Chart,
+            C::Picture,
+            C::Shape,
+            C::Sparkline,
+        ];
         cx.notify();
     });
     vcx.run_until_parked();
@@ -1516,7 +1523,14 @@ fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
         let _ = s.insert_sparklines(SparklineKind::Line);
         s.select(CellRef::new(1, 1), false);
         use crate::ribbon::model::Context as C;
-        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        wb.ribbon.forced = vec![
+            C::Table,
+            C::PivotTable,
+            C::Chart,
+            C::Picture,
+            C::Shape,
+            C::Sparkline,
+        ];
         cx.notify();
     });
     vcx.run_until_parked();

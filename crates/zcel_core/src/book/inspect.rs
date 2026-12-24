@@ -5,7 +5,7 @@
 //! counted by whoever read it, as [`PackageParts`]. The taking out is the
 //! application's, since each is an undo step where it can be one.
 
-use super::{Book, Drawing};
+use super::Book;
 use crate::formula::Expr;
 use crate::{Axis, SheetId, SheetVisibility};
 
@@ -169,27 +169,6 @@ fn reads(expr: &Expr, found: &impl Fn(&Expr) -> bool) -> bool {
             }
             _ => false,
         }
-}
-
-impl Drawing {
-    /// Whether the file hides the object (Selection Pane, or `Visible` in
-    /// VBA). The shape a form control keeps for newer versions is hidden
-    /// too, while the control shows; it does not count.
-    pub fn is_hidden(&self) -> bool {
-        let Some((xml, _)) = &self.source else {
-            return false;
-        };
-        let own = xml
-            .split('<')
-            .find(|tag| {
-                let name = tag.split([' ', '>', '/']).next().unwrap_or_default();
-                name.rsplit(':').next() == Some("cNvPr")
-            })
-            .and_then(|tag| tag.split('>').next())
-            .unwrap_or_default();
-        (own.contains(" hidden=\"1\"") || own.contains(" hidden=\"true\""))
-            && !xml.contains("compatExt")
-    }
 }
 
 impl Book {
@@ -395,7 +374,7 @@ impl Book {
             ],
             InspectItem::HiddenSheets => vec![count(self.hidden_sheets().len(), "hidden sheet")],
             InspectItem::Invisible => vec![count(
-                total(&|s| self.drawings(s).filter(|d| d.is_hidden()).count()),
+                total(&|s| self.drawings(s).filter(|d| d.hidden).count()),
                 "invisible object",
             )],
         };

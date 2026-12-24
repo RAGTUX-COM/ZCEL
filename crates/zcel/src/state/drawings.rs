@@ -117,6 +117,7 @@ impl GridState {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        self.also_drawings.1.clear();
     }
 
     /// Selects the drawing in front of the selected one (or behind it), as
@@ -130,20 +131,21 @@ impl GridState {
         };
         let ids: Vec<DrawingId> = self
             .drawings()
-            .filter(|d| d.id == now || !d.is_hidden())
+            .filter(|d| d.id == now || !d.hidden)
             .map(|d| d.id)
             .collect();
         let at = ids.iter().position(|id| *id == now).unwrap_or(0);
         let step = if forward { 1 } else { ids.len() - 1 };
         self.drawing = Some(ids[(at + step) % ids.len()]);
+        self.also_drawings.1.clear();
         true
     }
 
-    fn emu_to_pixels(&self, emu: i64) -> f32 {
+    pub(super) fn emu_to_pixels(&self, emu: i64) -> f32 {
         emu as f32 / EMU_PER_PIXEL as f32 * self.zoom()
     }
 
-    fn pixels_to_emu(&self, pixels: f32) -> i64 {
+    pub(super) fn pixels_to_emu(&self, pixels: f32) -> i64 {
         (f64::from(pixels / self.zoom()) * EMU_PER_PIXEL as f64).round() as i64
     }
 
@@ -304,46 +306,42 @@ impl GridState {
         self.record_drawings(before);
     }
 
-    /// Moves the selected drawing by a pixel step (arrow keys).
+    /// Moves the selected drawings by a pixel step (arrow keys).
     pub fn nudge_drawing(&mut self, dx: f32, dy: f32) {
-        if let Some(drawing) = self.selected_drawing() {
-            let (id, rect) = (drawing.id, self.anchor_rect(&drawing.anchor));
-            self.place_drawing(
-                id,
-                Rect {
-                    x: rect.x + dx,
-                    y: rect.y + dy,
-                    ..rect
-                },
-            );
-        }
+        self.move_drawings(dx, dy);
     }
 
-    /// Takes the selected drawing off the sheet, as one undoable step.
+    /// Takes the selected drawings off the sheet, as one undoable step.
     /// Says whether there was one.
     pub fn delete_drawing(&mut self) -> bool {
         // A chart sheet's chart goes with its sheet.
         if self.on_chart_sheet() {
             return false;
         }
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+        let ids = self.selected_drawings();
+        if ids.is_empty() {
             return false;
-        };
+        }
         let before = DrawingStep::capture(self);
-        self.book.remove_drawing(self.sheet, id);
+        for id in ids {
+            self.book.remove_drawing(self.sheet, id);
+        }
         self.drawing = None;
         self.record_drawings(before);
         true
     }
 
-    /// Brings the selected drawing in front of the others, or sends it
-    /// behind them, as one undoable step.
+    /// Brings the selected drawings in front of the others, or sends them
+    /// behind, as one undoable step.
     pub fn reorder_drawing(&mut self, to_front: bool) {
-        let Some(id) = self.selected_drawing().map(|d| d.id) else {
-            return;
-        };
+        let mut ids = self.selected_drawings();
+        if !to_front {
+            ids.reverse();
+        }
         let before = DrawingStep::capture(self);
-        self.book.reorder_drawing(self.sheet, id, to_front);
+        for id in ids {
+            self.book.reorder_drawing(self.sheet, id, to_front);
+        }
         self.record_drawings(before);
     }
 
