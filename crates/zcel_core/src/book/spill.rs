@@ -4,6 +4,7 @@
 //! the anchor instead, and spills once the way is clear.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::{Addr, Book, area, cells_of};
 use crate::formula::Spilled;
@@ -21,10 +22,11 @@ struct Spill {
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Spills {
+    // Shared between clones of the book until one of them changes them.
     /// Anchor → its array result, blocked or not.
-    by_anchor: HashMap<Addr, Spill>,
+    by_anchor: Arc<HashMap<Addr, Spill>>,
     /// Covered cell (not an anchor) → its anchor and its value's index.
-    covered: HashMap<Addr, (Addr, usize)>,
+    covered: Arc<HashMap<Addr, (Addr, usize)>>,
     /// Cells that started or stopped showing a spilled value, whose readers
     /// and blocked neighbours have yet to be recalculated.
     moved: Vec<Addr>,
@@ -87,7 +89,7 @@ impl Spills {
     /// rather than in every covered cell of the book.
     pub fn covered_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, &CellValue)> {
         let mut out = Vec::new();
-        for (anchor, spill) in &self.by_anchor {
+        for (anchor, spill) in self.by_anchor.iter() {
             if anchor.sheet != sheet || spill.blocked {
                 continue;
             }
@@ -125,7 +127,12 @@ impl Spills {
     /// Replaces an anchor's array result, noting the cells that start or
     /// stop showing spilled values.
     fn set(&mut self, anchor: Addr, spill: Option<Spill>) {
-        let old = self.by_anchor.remove(&anchor);
+        if spill.is_none() && !self.by_anchor.contains_key(&anchor) {
+            return;
+        }
+        let by_anchor = Arc::make_mut(&mut self.by_anchor);
+        let covered = Arc::make_mut(&mut self.covered);
+        let old = by_anchor.remove(&anchor);
         let old_area = old.as_ref().filter(|s| !s.blocked).map(|s| s.area);
         let new_area = spill.as_ref().filter(|s| !s.blocked).map(|s| s.area);
         let same = old_area == new_area
@@ -140,7 +147,7 @@ impl Spills {
                     sheet: anchor.sheet,
                     at,
                 };
-                self.covered.remove(&cell);
+                covered.remove(&cell);
                 if new_area.is_none_or(|a| !a.contains(at)) {
                     self.moved.push(cell);
                 }
@@ -155,14 +162,14 @@ impl Spills {
                     sheet: anchor.sheet,
                     at,
                 };
-                self.covered.insert(cell, (anchor, i));
+                covered.insert(cell, (anchor, i));
                 if old_area.is_none_or(|a| !a.contains(at)) {
                     self.moved.push(cell);
                 }
             }
         }
         if let Some(spill) = spill {
-            self.by_anchor.insert(anchor, spill);
+            by_anchor.insert(anchor, spill);
         }
     }
 
@@ -195,8 +202,8 @@ impl Spills {
     }
 
     pub fn forget_sheet(&mut self, sheet: SheetId) {
-        self.by_anchor.retain(|anchor, _| anchor.sheet != sheet);
-        self.covered.retain(|cell, _| cell.sheet != sheet);
+        Arc::make_mut(&mut self.by_anchor).retain(|anchor, _| anchor.sheet != sheet);
+        Arc::make_mut(&mut self.covered).retain(|cell, _| cell.sheet != sheet);
         self.moved.retain(|cell| cell.sheet != sheet);
     }
 }

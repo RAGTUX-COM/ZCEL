@@ -760,6 +760,9 @@ pub struct Book {
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// The copy data tables are worked out in, while a calculation runs
+    /// (see `data_table_calc.rs`).
+    tables_copy: Option<Box<Book>>,
     /// When and how formulas are recalculated.
     settings: calc::CalcSettings,
     /// How formulas are shown and typed: `B2` or `R2C2`.
@@ -853,6 +856,7 @@ impl Book {
             runs: Arc::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),
+            tables_copy: None,
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,

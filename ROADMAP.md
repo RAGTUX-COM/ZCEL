@@ -5299,6 +5299,9 @@ need has its API in `zcel_core`, tested without a window.
   after it, where Excel computes tables in an order of its own and can
   show the earlier table's previous values until the next
   recalculation; zcel shows what Excel shows after F9.
+  Since 2026-12-24 the tables of one calculation share one scratch
+  copy, where each made its own
+  (`many_tables_are_worked_out_in_reasonable_time`).
 - **S** ~~Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
