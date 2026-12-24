@@ -451,6 +451,67 @@ impl NumberFormat {
         self.0.sections.is_empty() || self.0.code.trim().eq_ignore_ascii_case("General")
     }
 
+    /// Whether an entry that implies the format `typed` leaves a cell in
+    /// this one, as Excel does: a number, text or a formula does, and so
+    /// does an entry of the same kind, `$5` over `$5.25`; a date typed
+    /// over a percentage shows as a date. `chosen` says the format was
+    /// applied to the cell, where only those that entries themselves
+    /// imply give way.
+    pub fn outlasts(&self, typed: Option<&NumberFormat>, chosen: bool) -> bool {
+        #[derive(PartialEq)]
+        enum Kind {
+            Number,
+            Percent,
+            Scientific,
+            Fraction,
+            Date,
+            Time,
+            Currency,
+        }
+        let kind = |f: &Self| {
+            let code = f.code();
+            match f.shows_date_and_time() {
+                (true, _) => Kind::Date,
+                (false, true) => Kind::Time,
+                _ if f.is_percent() => Kind::Percent,
+                _ if code.contains("E+") => Kind::Scientific,
+                _ if code.contains("?/") => Kind::Fraction,
+                _ if code.contains(['$', '\u{20ac}', '\u{a3}', '\u{a5}']) => Kind::Currency,
+                _ => Kind::Number,
+            }
+        };
+        const TYPED: [&str; 20] = [
+            "0%",
+            "0.00%",
+            "0.00E+00",
+            "# ?/?",
+            "# ??/??",
+            "m/d/yyyy",
+            "d-mmm-yy",
+            "d-mmm",
+            "mmm-yy",
+            "h:mm AM/PM",
+            "h:mm:ss AM/PM",
+            "h:mm",
+            "h:mm:ss",
+            "m/d/yyyy h:mm",
+            "mm:ss",
+            "mm:ss.0",
+            "[h]:mm:ss",
+            "$#,##0_);[Red]($#,##0)",
+            "$#,##0.00_);[Red]($#,##0.00)",
+            "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+        ];
+        let Some(typed) = typed else {
+            return true;
+        };
+        if self.is_plain_general() {
+            return false;
+        }
+        let new = kind(typed);
+        new == Kind::Number || new == kind(self) || (chosen && !TYPED.contains(&self.code()))
+    }
+
     pub fn is_date(&self) -> bool {
         self.0.sections.first().is_some_and(Section::is_date)
     }
