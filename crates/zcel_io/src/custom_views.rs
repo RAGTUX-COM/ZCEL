@@ -223,6 +223,18 @@ fn runs(lines: &BTreeSet<u32>) -> Vec<(u32, u32)> {
 fn pane_xml(shown: &SheetCustomView) -> String {
     let view = &shown.view;
     let frozen = shown.frozen;
+    // Several areas are all there, with which of them the active cell is
+    // in unless it is the first.
+    let selected = if shown.areas.is_empty() {
+        format!(r#"activeCell="{}" sqref="{}""#, view.active, view.selection)
+    } else {
+        let at = shown.areas.iter().position(|a| *a == view.selection);
+        let id = at.filter(|at| *at > 0);
+        let id = id.map_or_else(String::new, |at| format!(r#" activeCellId="{at}""#));
+        let all: Vec<String> = shown.areas.iter().map(CellRange::to_string).collect();
+        let all = all.join(" ");
+        format!(r#"activeCell="{}"{id} sqref="{all}""#, view.active)
+    };
     let bar = |key: &str, n: u32| match n {
         0 => String::new(),
         n => format!(r#" {key}="{n}""#),
@@ -234,11 +246,9 @@ fn pane_xml(shown: &SheetCustomView) -> String {
             view.top_left.col.max(frozen.cols),
         );
         return format!(
-            r#"<pane{}{} topLeftCell="{top_left}" activePane="{pane}" state="frozen"/><selection pane="{pane}" activeCell="{}" sqref="{}"/>"#,
+            r#"<pane{}{} topLeftCell="{top_left}" activePane="{pane}" state="frozen"/><selection pane="{pane}" {selected}/>"#,
             bar("xSplit", frozen.cols - shown.frozen_from.col),
             bar("ySplit", frozen.rows - shown.frozen_from.row),
-            view.active,
-            view.selection
         );
     }
     if let Some(split) = &shown.split {
@@ -251,21 +261,16 @@ fn pane_xml(shown: &SheetCustomView) -> String {
             pane => format!(r#" pane="{}""#, pane.file_name()),
         };
         return format!(
-            r#"<pane{}{} topLeftCell="{}"{}/><selection{named} activeCell="{}" sqref="{}"/>"#,
+            r#"<pane{}{} topLeftCell="{}"{}/><selection{named} {selected}/>"#,
             bar("xSplit", split.cols),
             bar("ySplit", split.rows),
             view.top_left,
             named.replace("pane=", "activePane="),
-            view.active,
-            view.selection
         );
     }
     // Excel leaves out a selection of A1, and showing the view then leaves
     // what is selected.
-    format!(
-        r#"<selection activeCell="{}" sqref="{}"/>"#,
-        view.active, view.selection
-    )
+    format!("<selection {selected}/>")
 }
 
 /// The `<customSheetView>` for `shown`; colour filters add their formats

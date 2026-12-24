@@ -661,7 +661,6 @@ impl GridState {
     /// front, with each sheet's selection and scroll position as the file
     /// remembered them.
     pub fn new(book: Book) -> Self {
-        let a1 = CellRef::new(0, 0);
         let sheet = book
             .active_sheet()
             .filter(|s| book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible)
@@ -670,40 +669,13 @@ impl GridState {
             .sheet_ids()
             .into_iter()
             .filter_map(|s| {
-                let v = book.sheet_view(s)?;
-                // The other areas the file has selected, and where the
-                // view's own stands among them.
-                let mut others = book.selection_areas(s).to_vec();
-                let slot = others.iter().position(|a| *a == v.selection);
-                let areas = slot.map(|slot| {
-                    others.remove(slot);
-                    Rc::new((others, slot))
-                });
-                Some((
-                    s,
-                    View {
-                        sheet: s,
-                        active: v.active,
-                        anchor: v.selection.start,
-                        extent: v.selection.end,
-                        areas,
-                        origin: v.top_left,
-                        split: None,
-                        pane: zcel_core::PaneId::BottomRight,
-                    },
-                ))
+                book.sheet_view(s)?;
+                Some((s, View::stored(&book, s)))
             })
             .collect();
-        let start = views.remove(&sheet).unwrap_or(View {
-            sheet,
-            active: a1,
-            anchor: a1,
-            extent: a1,
-            areas: None,
-            origin: a1,
-            split: None,
-            pane: zcel_core::PaneId::BottomRight,
-        });
+        let start = views
+            .remove(&sheet)
+            .unwrap_or_else(|| View::stored(&book, sheet));
         let mut state = Self {
             sheet,
             book,
