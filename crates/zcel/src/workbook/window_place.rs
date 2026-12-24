@@ -20,9 +20,10 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, GetWindowRect, HWND_TOP, IsIconic, IsWindow, IsZoomed, SW_HIDE, SW_SHOW,
-    SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE,
-    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
+    GetWindowPlacement, GetWindowRect, HWND_TOP, IsIconic, IsWindow, IsZoomed, SW_HIDE, SW_RESTORE,
+    SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow,
+    WINDOWPLACEMENT,
 };
 
 use super::arrange::Place;
@@ -134,6 +135,22 @@ impl Native {
         // whose `length` says how large it is, as the call asks.
         let found = unsafe { GetWindowPlacement(self.hwnd(), &mut lay) };
         (found != 0).then_some(Lay(lay))
+    }
+
+    /// Makes the window the one with the keyboard, restored if it was
+    /// minimized. Returns whether Windows let zcel, which it does while
+    /// another window of zcel's has it.
+    pub(super) fn activate(self) -> bool {
+        // SAFETY: each call takes the handle by value and sends messages
+        // that the window's procedure answers on this thread, the
+        // application not being updated meanwhile, as in `put`.
+        self.exists()
+            && unsafe {
+                if IsIconic(self.hwnd()) != 0 {
+                    ShowWindow(self.hwnd(), SW_RESTORE);
+                }
+                SetForegroundWindow(self.hwnd()) != 0
+            }
     }
 
     /// Puts the window back as it lay. The keyboard stays where it is,

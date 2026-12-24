@@ -333,7 +333,7 @@ fn show_native(cx: &mut App, handle: WindowHandle<Workbook>, shown: bool) {
     if let Ok(Some(window)) = handle.update(cx, |_, window, _| native(window)) {
         cx.spawn(async move |cx| {
             window.show(shown);
-            if shown {
+            if shown && !window.activate() {
                 let _ = handle.update(cx, |_, window, _| window.activate_window());
             }
         })
@@ -341,6 +341,23 @@ fn show_native(cx: &mut App, handle: WindowHandle<Workbook>, shown: bool) {
     }
     #[cfg(not(windows))]
     let _ = (cx, handle, shown);
+}
+
+/// Gives the keyboard to `handle`. GPUI's own way presses Alt for Windows
+/// to allow it, which shows the ribbon's KeyTips, so it is only the
+/// second choice.
+fn activate(cx: &mut App, handle: WindowHandle<Workbook>) {
+    #[cfg(windows)]
+    if let Ok(Some(window)) = handle.update(cx, |_, window, _| native(window)) {
+        cx.spawn(async move |cx| {
+            if !window.activate() {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+        })
+        .detach();
+        return;
+    }
+    let _ = handle.update(cx, |_, window, _| window.activate_window());
 }
 
 /// Brings a window forward, showing it if it was hidden.
@@ -352,7 +369,7 @@ pub(super) fn bring_forward(handle: WindowHandle<Workbook>, cx: &mut App) {
         show_native(cx, handle, true);
         redraw_all(cx);
     } else {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        activate(cx, handle);
     }
 }
 
