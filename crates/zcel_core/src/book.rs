@@ -44,6 +44,7 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod chart_sheets;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
@@ -61,11 +62,13 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod duplicates;
+mod extend;
 mod filter;
 mod forecast_sheet;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
+mod inspect;
 mod kept;
 mod links;
 mod load;
@@ -98,6 +101,7 @@ mod special_cells;
 mod spill;
 mod split_lines;
 mod validation;
+mod value_reads;
 mod views;
 mod watches;
 
@@ -112,6 +116,7 @@ pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
 pub use chart_sheets::CHART_SHEET_SIZE;
+pub use compatibility::{CompatFeature, CompatIssue, ExcelVersion};
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
@@ -134,6 +139,7 @@ pub use filter::{
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use inspect::{InspectItem, NO_ONE, PackageParts};
 pub use kept::FileResult;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
@@ -188,7 +194,7 @@ pub use text_to_columns::{
 };
 pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
-pub use views::SheetView;
+pub use views::{SheetView, SheetViewMode};
 
 use copies::{Copied, FormulaOf};
 use spatial::Indexed;
@@ -505,6 +511,13 @@ struct Grid {
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
+    /// Which of Excel's three views the sheet is in (`view`).
+    view_mode: SheetViewMode,
+    /// The zoom of Page Break Preview and of Page Layout view, each view
+    /// keeping its own (`zoomScaleSheetLayoutView`,
+    /// `zoomScalePageLayoutView`).
+    zoom_preview: Option<u16>,
+    zoom_layout: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.

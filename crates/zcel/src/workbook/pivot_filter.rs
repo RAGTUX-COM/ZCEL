@@ -10,6 +10,7 @@ use zcel_core::{CellRef, FieldKind, PivotTable, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::dialog_field::column;
+use super::document::Notice;
 use super::pivot_dialogs::FieldDialogs;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, controls, dialog, flyout, sheet_look, widgets};
@@ -189,6 +190,11 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.state.is_grouped() {
+            self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+            cx.notify();
+            return;
+        }
         if self.is_modal() || !self.state.commit() {
             cx.notify();
             return;

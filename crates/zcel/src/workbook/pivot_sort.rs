@@ -19,6 +19,7 @@ use zcel_core::{
 use super::a11y_shell::{Access, Press, on_expand};
 use super::dialog_field::{column, heading, row};
 use super::dialog_keys::Kind;
+use super::document::Notice;
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::pivot_filter::item_shown;
 use super::text_input::TextTarget;
@@ -449,6 +450,11 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.state.is_grouped() {
+            self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+            cx.notify();
+            return;
+        }
         if self.is_modal() || !self.state.commit() {
             cx.notify();
             return;

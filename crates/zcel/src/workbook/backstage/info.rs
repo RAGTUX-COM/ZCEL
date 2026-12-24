@@ -81,7 +81,11 @@ impl Workbook {
     /// them: a new workbook is by the person at the computer.
     pub(in crate::workbook) fn doc_properties(&self) -> DocProperties {
         let mut properties = self.state.book.properties().clone();
-        if self.path.is_none() && properties.created.is_empty() && properties.author.is_empty() {
+        if self.path.is_none()
+            && properties.created.is_empty()
+            && properties.author.is_empty()
+            && !properties.remove_personal
+        {
             properties.author = crate::state::account_name().unwrap_or_default();
         }
         properties

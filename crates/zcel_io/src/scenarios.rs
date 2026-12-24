@@ -55,9 +55,12 @@ pub(crate) fn cell(attrs: &HashMap<String, String>) -> Option<(zcel_core::CellRe
     Some((at, read(attrs, "val")))
 }
 
-/// `<scenarios>` for a sheet, `None` when it has none.
+/// `<scenarios>` for a sheet, `None` when it has none. Those all of whose
+/// cells were deleted are left out, as Excel leaves them.
 pub(crate) fn element(scenarios: &Scenarios) -> Option<String> {
-    if scenarios.list.is_empty() {
+    let kept = |s: &&Scenario| !s.cells.is_empty();
+    let list: String = scenarios.list.iter().filter(kept).map(one).collect();
+    if list.is_empty() {
         return None;
     }
     let mut tag = Tag {
@@ -65,15 +68,17 @@ pub(crate) fn element(scenarios: &Scenarios) -> Option<String> {
         attrs: Vec::new(),
     };
     for (key, place) in [("current", scenarios.current), ("show", scenarios.shown)] {
-        if let Some(place) = place.filter(|p| *p < scenarios.list.len()) {
-            tag.set(key, place.to_string());
+        let named = place.and_then(|p| scenarios.list.get(p)).filter(kept);
+        if let (Some(place), Some(_)) = (place, named) {
+            let before = scenarios.list[..place].iter().filter(kept).count();
+            tag.set(key, before.to_string());
         }
     }
     if !scenarios.results.is_empty() {
         let ranges: Vec<String> = scenarios.results.iter().map(CellRange::to_string).collect();
         tag.set("sqref", ranges.join(" "));
     }
-    Some(tag.to_xml(&scenarios.list.iter().map(one).collect::<String>()))
+    Some(tag.to_xml(&list))
 }
 
 /// `s` as an attribute's value, its new lines as Excel writes them.

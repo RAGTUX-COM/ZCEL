@@ -6416,13 +6416,48 @@ Exit: the View tab's Workbook Views, Show, Zoom and Window groups run
 in full, and a sheet's view (normal, page layout, page break preview,
 right to left, zeros and headings) shows as the file has it.
 
-- **L** Page Break Preview: the sheet drawn as its pages with page
+- **L** ~~Page Break Preview: the sheet drawn as its pages with page
   numbers behind and the rest greyed, automatic breaks dashed and
   manual ones solid, breaks and the print area's edges dragged, zoom
   of its own, the view read and written. Built on
   `zcel_core/src/print/paginate.rs` and `workbook/breaks.rs`. Done when
   the pages and breaks shown for the corpus are Excel's
-  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.
+  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.~~
+  Done 2026-12-24: `zcel_core/src/print/preview.rs` has what the view
+  shows (the print areas, each page's cells and number, each break and
+  whether someone put it in) and what a drag does to the page setup;
+  `state/break_preview.rs` has where the lines and numbers lie on
+  screen, with frozen panes, and `workbook/break_preview.rs` draws and
+  drags them. The colours, the lines and the size of the numbers were
+  measured in Excel 365 at 175%. A sheet's view (`Book::view_mode`) is
+  the window's, with the zoom each view keeps (60% the first time in
+  the preview), and is read from and written to `sheetView` as Excel
+  writes it (`crates/zcel_io/tests/views.rs`, over a book Excel made
+  with `tools/oracle/windows/make-page-views.ps1`; Excel 365 opened
+  the two books `write_page_views_for_excel` writes without repair and
+  showed the views and zooms zcel had set). Sheets grouped change view
+  and zoom together, as in Excel. A drag does what Excel
+  365 did when its breaks were moved through `HPageBreak.Location` and
+  `DragOff`: a break let go further back is a manual break there; let
+  go further on than the paper holds, the scale comes down to the
+  largest whole percent at which the page fits, and the breaks before
+  it stay as manual ones; dragged past the end, the rest is one page; a
+  manual break dragged off the start is removed. Decided: the view is
+  on the View tab, the status bar and the View menu, and the cell menu
+  has Excel's five page commands while in it; changing the view marks
+  the workbook changed, as the other settings of a view do here. Left:
+  the automatic breaks are those of zcel's pagination, which are
+  Excel's where the printer's column widths are the screen's (on the
+  machine measured Excel fitted nine default columns to a Letter page
+  and zcel fits ten); what dragging a side of the print area and
+  dragging in a sheet fitted to pages do was not watched in Excel (zcel
+  sets the print area, and turns a fit into the percentage it came to
+  before moving the break); the view a custom view keeps
+  (`customSheetView view`); a line dragged to the edge of the cells
+  scrolls the sheet a line at each move of the pointer, as dragging a
+  selection does here, and not on while the pointer rests there; with
+  frozen panes a page's number stands in the middle of what is not
+  scrolled under them, which was not compared with Excel.
 - **L** Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -7252,10 +7287,17 @@ under "Not planned" with its reason.
   sheet's, both measured over COM. Held by the tests of those modules and
   `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
   was not compared with Excel.
-- **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
+- **M** ~~AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
-  cells.
+  cells.~~ Done 2026-12-24: the rules are in `zcel_core/src/autocorrect.rs`
+  and `book/extend.rs`, measured by typing into Excel, and are applied in
+  `zcel/src/state/autocorrect.rs`. Options > Proofing opens the dialog
+  (`workbook/autocorrect.rs`), where the user adds words of their own.
+  The tests of those modules type Excel's cases. Excel's list of
+  replacements is Microsoft's and is not in the repository; zcel has a
+  short one of its own. Left: the correction of a word typed with Caps
+  Lock on, and the exceptions a user can edit.
 - **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
   template file. Done when Excel opens them as templates.~~ Done
   2026-12-23: Save As has both types and goes to Custom Office Templates,
@@ -7282,8 +7324,16 @@ under "Not planned" with its reason.
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found
   and cleared, as Excel's pane does.
-- **M** Mark as Final, Inspect Document and Check Compatibility, in the
-  backstage. After F2.
+- **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
+  backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
+  and taken off in `zcel/src/state/final_mark.rs`, with a bar above the
+  sheet (`workbook/final_mark.rs`). `zcel_core/src/book/inspect.rs` finds
+  what a reader does not see and `state/inspect.rs` removes what Excel
+  removes; `zcel_core/src/book/compatibility.rs` lists what earlier
+  versions lose, with the versions and counts Excel's checker gave of a
+  workbook with one of each feature. Held by the tests of those modules
+  and `what_the_inspector_removes_is_not_saved`. What differs is in
+  `docs/limitations.md`.
 - **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,

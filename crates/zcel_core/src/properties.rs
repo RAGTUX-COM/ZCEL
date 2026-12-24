@@ -28,6 +28,12 @@ pub struct DocProperties {
     /// The workbook is marked as final (Info > Protect Workbook): it
     /// opens to be read, until someone chooses to edit it anyway.
     pub is_final: bool,
+    /// A save takes out the names of people (`filterPrivacy` in the file):
+    /// Inspect Document's Remove All sets it, and the file keeps it.
+    pub remove_personal: bool,
+    /// A save leaves out the custom XML data the file has. No file says
+    /// so: once saved, there is none.
+    pub drop_custom_xml: bool,
 }
 
 /// A property a person can edit.

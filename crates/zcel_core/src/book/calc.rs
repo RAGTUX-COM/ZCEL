@@ -400,6 +400,12 @@ impl Book {
             // Settle the cycles nothing else feeds, then carry on from them.
             let cycles = source_cycles(&waiting, &edges);
             for mut cycle in cycles {
+                // Links by which a formula only asks where a cell is do
+                // not make a circle: what is left is looked at again.
+                if let Some(freed) = self.take_off_positions(&cycle, &mut waiting, &mut edges) {
+                    ready.extend(freed);
+                    continue;
+                }
                 // A data table whose formulas read its own results is not
                 // a circular reference: as in Excel it is worked out from
                 // the results as they stand, and the formulas then read

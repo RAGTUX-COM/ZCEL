@@ -25,7 +25,9 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
-    `custom-lists` (the lists of the Custom Lists dialog) and
+    `custom-lists` (the lists of the Custom Lists dialog),
+    `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
+    AutoCorrect dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -84,6 +86,17 @@ ordinary code changes meet the optimised build before a tag.
 - Characters of a cell with a font of their own follow a new theme when
   they are in a theme font or a theme colour, and a workbook saved as a
   new file keeps which of them are.
+- Page Break Preview (View > Page Break Preview, and the button in the
+  status bar). The sheet is drawn as the pages it prints on: what does
+  not print is grey, each page has its number behind its cells, the
+  print area has a solid blue line round it, a page break someone put
+  in is a solid line and one the paper makes is dashed. Every line is
+  dragged: a break to where the page should end, the scale coming down
+  when the page would not fit otherwise, and a side of the print area
+  to set the print area. The view has a zoom of its own, starting at
+  60%, belongs to the window, is taken by every sheet of a group, and
+  is saved in the file as Excel saves it; the zoom Excel kept for each
+  view is read and kept too.
 - Number formats of other languages show what Excel shows. `[DBNum1]`,
   `[DBNum2]` and `[DBNum3]` with a Japanese, Chinese or Korean language
   tag write numbers in East Asian numerals: General spells them out with
@@ -114,17 +127,35 @@ ordinary code changes meet the optimised build before a tag.
   PivotTable Options chooses both, the expand buttons, the field captions,
   several filters on one field, and refreshing when the file opens, which
   zcel now does for the tables of a file that ask for it.
-- Templates. Save As has Excel Template (`.xltx`) and, for a workbook
-  with macros, Excel Macro-Enabled Template (`.xltm`), and suggests the
-  folder Excel keeps them in. New lists the templates there and takes
-  one from any other folder; the workbook it starts has the template's
-  content and a name of its own, and asks where to be saved. A template
-  opened from the file manager starts a new workbook too.
+- Templates. Save As has Excel Template (`.xltx`) and Excel
+  Macro-Enabled Template (`.xltm`), and suggests the folder Excel keeps
+  them in. New lists the templates there and takes one from any other
+  folder; the workbook it starts has the template's content and a name
+  of its own, and asks where to be saved. A template opened from the
+  file manager starts a new workbook too.
 - Document properties in File > Info: title, tags, categories and
   author, and with Show All Properties comments, status, subject,
   hyperlink base, company and manager, saved as Excel saves them. A save
   records its date and who made it, and brings the file's list of sheets
   and names up to date.
+- AutoCorrect: common misspellings, two capitals at the start of a word,
+  the first letter of a sentence and the names of days are put right as
+  they are typed, and (c) becomes the copyright sign. File > Options >
+  Proofing > AutoCorrect Options switches each off and holds the words
+  replaced, to which you can add.
+- A web address, network path or e-mail address typed into a cell becomes
+  a link. Undo takes the link off and leaves the text.
+- A value typed at the end of a list takes the list's format, and the
+  formulas beside it are carried on in its row. Options > Advanced >
+  Extend data range formats and formulas switches this off.
+- Mark as Final in File > Info. A final workbook opens to be read, says so
+  in a bar above the sheet, and can be changed after Edit Anyway. Files
+  Excel marked as final now open this way too.
+- Inspect Document in File > Info finds what a reader would not see
+  (comments, names of people, hidden rows, columns and sheets, custom XML
+  data and more) and removes what can be removed.
+- Check Compatibility in File > Info lists what Excel 97 to 2019 would
+  lose of the workbook, and goes to the first cell of each.
 - Review > Workbook Statistics counts the cells, tables, formulas,
   charts and other things on the sheet and in the workbook, as Excel
   counts them.
@@ -425,11 +456,48 @@ ordinary code changes meet the optimised build before a tag.
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone
   comes back as the number, without what the section adds.
+- A PivotTable in the tabular form shows its style as Excel does: the
+  labels of outer fields are set apart down their column, and a subtotal
+  is filled from its own label.
+- While sheets are grouped, no PivotTable command runs and the PivotTable
+  tabs go away, as in Excel.
+- On a protected sheet that lets PivotTables be used, one is arranged and
+  styled but not refreshed or cleared, as in Excel; Refresh All leaves
+  those of protected sheets as they are. A change that protection refuses
+  no longer resizes columns.
+- Redoing a PivotTable made on or moved to a new worksheet brings its
+  cells back; the sheet came back empty.
+- A workbook with a PivotTable opens in Excel again after its data gains
+  a number, a blank or text in a column of another kind, or loses a value
+  of a column of numbers, and one made in zcel with whole numbers or
+  dates on its rows or columns opens: Excel refused such files or closed.
+- A PivotTable field whose heading has a line break keeps its name in the
+  file, and one Excel saved is matched with its column.
+- Numbers grouped in ranges end as Excel's do where the end falls on a
+  range's start: 2 to 12 by 5 is 2-6 and 7-12, not a third range.
+- A PivotTable whose data had a heading renamed or gained a column is
+  refreshed as in Excel: the field whose heading went comes off the
+  table and the new column is a new field, where zcel refused. Headings
+  used twice are numbered ("Amount2"), and the totals row of a table is
+  no longer read as a record.
+- A PivotTable's "Difference From" and the like go on comparing with the
+  item chosen after the field is sorted or its items are moved, and
+  become plain values when that item goes with other data, as in Excel.
+- A PivotTable no longer grows or moves over the blank cells of a table.
+- Any workbook can be saved as an Excel Macro-Enabled Workbook or
+  Template (`.xlsm`, `.xltm`), as in Excel. One without macros was
+  refused.
+- A formula may ask for the row, column, size or formula of a reference
+  that includes its own cell: `=ROW(1:3)` entered in C1:C3 gives 1, 2
+  and 3, where it was called a circular reference and gave 0.
 - Format on an element of a table style, closed with OK, no longer
   loses the lines on the element's edges, and with nothing changed
   leaves the element as the file had it, so a pattern or gradient fill
   that zcel keeps for the file is still saved. Format in New Formatting
   Rule and Edit Formatting Rule keeps a format's borders the same way.
+- A `~` in a criterion, in what a lookup or SEARCH looks for and in Find is
+  read as Excel reads it: a criterion without `*` or `?` takes it as it is
+  (`a~b` finds "a~b"), and one at the end of a pattern is left out.
 - Typing over a number that came with a format (`12%`, `$5`, a date)
   keeps the format, as in Excel, also after the cell was cleared, unless
   the new entry brings one of another kind. It used to go back to General.

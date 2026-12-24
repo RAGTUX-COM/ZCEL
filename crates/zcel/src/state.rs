@@ -8,7 +8,9 @@ mod autosum;
 mod chart_design;
 mod chart_sheets;
 pub use chart_design::ChartPlace;
+mod autocorrect;
 mod fill;
+mod final_mark;
 mod format_painter;
 mod functions;
 mod group;
@@ -76,6 +78,7 @@ pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;
+mod inspect;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
 mod sizes;
@@ -120,6 +123,7 @@ mod print;
 mod shared;
 mod split;
 pub use split::{SPLIT_BAR, Split};
+mod break_preview;
 mod entry_width;
 mod error_checks;
 mod flash_fill;
@@ -132,6 +136,8 @@ mod what_if;
 mod zoom;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
+
+pub use break_preview::{BreakGrip, BreakSegment, PageLabel};
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
@@ -630,6 +636,8 @@ pub struct GridState {
     entered: Vec<entry_width::Entered>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
+    /// What is corrected and done as entries are typed.
+    autocorrect: zcel_core::autocorrect::AutoCorrect,
     /// How much larger than their natural size the cells of the sheet on
     /// screen are drawn.
     zoom: f32,
@@ -741,6 +749,7 @@ impl GridState {
             drills: pivot_drill::DrillCache::default(),
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
+            autocorrect: zcel_core::autocorrect::AutoCorrect::default(),
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
@@ -835,7 +844,8 @@ impl GridState {
         self.take_zoom();
         for (&sheet, zoom) in &self.zooms {
             let percent = (zoom * 100.).round() as u16;
-            self.book.set_sheet_zoom(sheet, Some(percent));
+            let mode = self.view_mode_of(sheet);
+            self.book.set_view_zoom(sheet, mode, Some(percent));
         }
         self.book.set_active_sheet(Some(self.sheet));
     }
@@ -1244,7 +1254,8 @@ impl GridState {
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         let refusal = self
-            .protection_refusal(&change)
+            .final_refusal(&change)
+            .or_else(|| self.protection_refusal(&change))
             .or_else(|| self.chart_sheet_refusal(&change));
         if let Some(reason) = refusal {
             // A locked cell an editable range's password would open: the
@@ -1383,6 +1394,7 @@ impl GridState {
     /// formulas; its result fills the block whatever its size. Without an
     /// entry in progress it is just Enter.
     pub fn confirm_array(&mut self) {
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             self.confirm(true);
             return;
@@ -1637,11 +1649,12 @@ impl GridState {
         self.zoom = self.zoom_of(self.sheet);
     }
 
-    /// The zoom this window shows `sheet` at.
+    /// The zoom this window shows `sheet` at, in the view it is in.
     fn zoom_of(&self, sheet: SheetId) -> f32 {
         let zoom = self.zooms.get(&sheet).copied().unwrap_or_else(|| {
-            let percent = self.book.sheet_zoom(sheet).unwrap_or(100);
-            f32::from(percent) / 100.
+            let mode = self.view_mode_of(sheet);
+            let kept = self.book.view_zoom(sheet, mode);
+            f32::from(kept.unwrap_or(mode.first_zoom())) / 100.
         });
         zoom.clamp(MIN_ZOOM, MAX_ZOOM)
     }
@@ -1651,6 +1664,10 @@ impl GridState {
     pub fn set_zoom(&mut self, zoom: f32) {
         let zoom = (zoom.clamp(MIN_ZOOM, MAX_ZOOM) * 100.).round() / 100.;
         self.zooms.insert(self.sheet, zoom);
+        // Every sheet of a group takes the zoom, as in Excel.
+        for sheet in self.grouped_sheets() {
+            self.zooms.insert(sheet, zoom);
+        }
         if zoom != self.zoom {
             self.zoom = zoom;
             self.fitted.clear();
@@ -2804,6 +2821,9 @@ impl GridState {
 
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
+        if let Some(next) = text.chars().next() {
+            self.correct_word(Some(next));
+        }
         match &mut self.editor {
             Some(e) => {
                 e.buffer.insert(text);
@@ -2867,6 +2887,7 @@ impl GridState {
     /// editor open in Edit mode, when the formula has a syntax error.
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             return true;
         };
@@ -2967,14 +2988,28 @@ impl GridState {
         self.clip = None;
         if changes {
             let refusals = self.refusal_count();
+            // A list hands its format on before the entry is read in it.
+            let mut typed = text.clone();
+            let formats = (!text.is_empty())
+                .then(|| self.extend_format(sheet, at, &mut typed))
+                .flatten();
+            let input = if typed == text {
+                input
+            } else {
+                CellInput::Typed(typed)
+            };
             // The sheets grouped with this one take the entry too.
             let inputs = self.for_group(at, &input);
-            self.apply_entry(inputs);
+            match formats {
+                Some(_) => self.apply_inputs_with(inputs, formats),
+                None => self.apply_entry(inputs),
+            }
             if self.refusal_count() != refusals {
                 return true;
             }
             // A table beside the cell grows over it.
             self.after_table_edit(sheet, at);
+            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -2992,6 +3027,9 @@ impl GridState {
                     ..Change::at(self.view())
                 });
             }
+        }
+        if changes {
+            self.link_typed_address(sheet, at, &text);
         }
         true
     }
@@ -3299,6 +3337,12 @@ impl GridState {
             return;
         }
         self.entered.clear();
+        // What was done before the mark waits for the mark to come off.
+        let refusal = self.undo.last().and_then(|c| self.final_refusal(c));
+        if let Some(reason) = refusal {
+            self.refuse(reason);
+            return;
+        }
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
             self.settle_arrows(&change);
@@ -3339,6 +3383,12 @@ impl GridState {
             };
         }
         let sheet = change.view.sheet;
+        // A sheet that went comes back before what the step put on it.
+        let sheet_back = match change.sheet {
+            Some(SheetStep::Removed(_)) => change.sheet.take(),
+            _ => None,
+        };
+        let sheet_back = sheet_back.and_then(|step| self.revert_sheet(step));
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
                 let (sheet, edit) = self.book.undo_lines(*undo);
@@ -3397,6 +3447,7 @@ impl GridState {
         });
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
+        let sheet_step = sheet_step.or(sheet_back);
         let (custom_views, went) = change
             .custom_views
             .map(|step| self.revert_views(step))

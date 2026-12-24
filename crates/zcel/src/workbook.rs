@@ -89,6 +89,13 @@ enum Drag {
     Split {
         down: bool,
     },
+    /// Dragging a page break or a side of the print area in Page Break
+    /// Preview; `to` is the line it would be let go before, and
+    /// `u32::MAX` until the pointer has moved.
+    PageBreak {
+        grip: crate::state::BreakGrip,
+        to: u32,
+    },
     /// Dragging the grip between the sheet tabs and the horizontal
     /// scroll bar.
     TabSplit,
@@ -305,10 +312,12 @@ mod a11y;
 mod a11y_shell;
 mod advanced_filter;
 mod arrange;
+mod autocorrect;
 mod autosum;
 mod backstage;
 mod book_themes;
 mod border_lines;
+mod break_preview;
 mod breaks;
 mod calc;
 mod cell_styles;
@@ -320,6 +329,7 @@ mod clipboard;
 mod command_search;
 mod commands;
 mod comments_pane;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod controls;
@@ -337,6 +347,7 @@ mod edit_ranges;
 mod error_checking;
 mod evaluate;
 mod filter;
+mod final_mark;
 mod find;
 mod flyout;
 mod focus_cell;
@@ -351,6 +362,7 @@ mod function_dialogs;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
+mod inspect;
 mod keyboard;
 mod links;
 mod menu;
@@ -794,6 +806,7 @@ pub struct Workbook {
     keyboard: keyboard::Keeper,
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
+    break_preview: break_preview::Preview,
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
     siblings: Option<windows::Siblings>,
@@ -835,6 +848,10 @@ pub struct Workbook {
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
     statistics_ui: statistics::StatisticsUi,
+    inspect_ui: inspect::InspectUi,
+    compatibility_ui: compatibility::CompatibilityUi,
+    /// The bar of a workbook marked as final was closed.
+    final_bar_closed: bool,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
     /// The cell active before the last press on the cells, which a
@@ -909,6 +926,7 @@ impl Workbook {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
+                state.set_autocorrect(settings::autocorrect());
                 state.set_error_options(settings::error_checks());
                 state.set_pivot_formulas(settings::pivot_formulas());
                 state
@@ -970,6 +988,7 @@ impl Workbook {
             task_panes: task_pane::DockUi::new(cx),
             keyboard: Default::default(),
             page_breaks: Default::default(),
+            break_preview: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
             synced_saved: None,
@@ -994,6 +1013,9 @@ impl Workbook {
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
             statistics_ui: statistics::StatisticsUi::new(cx),
+            inspect_ui: inspect::InspectUi::new(cx),
+            compatibility_ui: compatibility::CompatibilityUi::new(cx),
+            final_bar_closed: false,
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
             traced_from: None,
@@ -1048,6 +1070,8 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.statistics_ui.dialog.is_some()
+            || self.inspect_ui.dialog.is_some()
+            || self.compatibility_ui.dialog.is_some()
             || self.data_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
             || self.forms.dialog.is_some()
@@ -1303,6 +1327,10 @@ impl Workbook {
             }
             return;
         }
+        if let Drag::PageBreak { grip, .. } = self.drag {
+            self.drag_break_to(grip, cell, event.position, cx);
+            return;
+        }
         if let Drag::Move { grab, copy, .. } = self.drag {
             let s = self.state.selection();
             let start = CellRef::new(
@@ -1439,6 +1467,7 @@ impl Workbook {
             Drag::TableResize { table, target } => {
                 self.table_command(cx, |s| s.drop_table_handle(table, target));
             }
+            Drag::PageBreak { grip, to } => self.drop_break(grip, to, cx),
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
             Drag::Note {
@@ -1558,7 +1587,10 @@ impl Workbook {
         if event.pressed_button != Some(MouseButton::Left) {
             if matches!(
                 self.drag,
-                Drag::Fill { .. } | Drag::Move { .. } | Drag::TableResize { .. }
+                Drag::Fill { .. }
+                    | Drag::Move { .. }
+                    | Drag::TableResize { .. }
+                    | Drag::PageBreak { .. }
             ) {
                 cx.notify();
             }
@@ -2274,6 +2306,7 @@ impl Workbook {
                 })
             },
         );
+        self.refresh_break_preview();
         let grid = match self.state.split() {
             None => self
                 .render_grid_area(None, window, cx)
@@ -2322,6 +2355,8 @@ impl Workbook {
         ];
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
+        let page_numbers = self.page_numbers(&rows, &cols);
+        let preview_layer = self.break_preview_layer((grid_w, grid_h), cx);
         let cell_nodes = self.grid_nodes(&rows, &cols, window);
         let focus_layer = self.focus_layer(&rows, &cols);
         // The cells' node ids, known once the tree is built, for the
@@ -2594,7 +2629,13 @@ impl Workbook {
                 None => this.on_scroll(event, window, cx),
             }))
             .child(a11y_actions)
-            .child(plain::plain_layer(painted, (header_w, header_h)))
+            .child(plain::plain_layer(
+                painted,
+                (header_w, header_h),
+                move |origin, window, cx| {
+                    break_preview::paint_numbers(&page_numbers, origin, window, cx);
+                },
+            ))
             .children(column_headers)
             // Under the row headers, whose heights are rounded to the
             // screen's pixels and may leave one between them.
@@ -2651,6 +2692,7 @@ impl Workbook {
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(break_lines)
+                    .children(preview_layer)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
@@ -3171,6 +3213,7 @@ impl Workbook {
         ));
         items.extend(tables::context_items(&self.state));
         items.extend(pivots::context_items(&self.state));
+        items.extend(break_preview::context_items(&self.state));
         self.open_cell_menu(items, event.position, cx);
     }
 
@@ -3425,6 +3468,18 @@ impl Workbook {
             .when(matches!(self.drag, Drag::TableResize { .. }), |d| {
                 d.cursor(CursorStyle::ResizeUpLeftDownRight)
             })
+            .when_some(
+                match self.drag {
+                    Drag::PageBreak { grip, .. } => Some(grip.axis()),
+                    _ => None,
+                },
+                |d, axis| {
+                    d.cursor(match axis {
+                        Axis::Rows => CursorStyle::ResizeUpDown,
+                        Axis::Cols => CursorStyle::ResizeLeftRight,
+                    })
+                },
+            )
             .when(matches!(self.drag, Drag::Move { copy: true, .. }), |d| {
                 d.cursor(CursorStyle::DragCopy)
             })
@@ -3723,6 +3778,7 @@ impl Workbook {
         let root = Self::on_split_actions(root, cx);
         let root = Self::on_window_actions(root, cx);
         let root = Self::on_break_actions(root, cx);
+        let root = Self::on_view_mode_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
@@ -3758,6 +3814,9 @@ impl Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.statistics_actions(root, cx);
+        let root = self.final_actions(root, cx);
+        let root = self.inspect_actions(root, cx);
+        let root = self.compatibility_actions(root, cx);
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
@@ -3789,6 +3848,7 @@ impl Workbook {
             motion::DIALOG,
             || self.render_find_dialog(window, cx),
         );
+        l.bars.extend(layer(|| self.render_final_bar(cx)));
         l.bars.extend(layer(|| self.render_note_bar(window, cx)));
         l.bars.extend(layer(|| self.render_rule_bar(window, cx)));
         l.rules_panel = layer(|| {
@@ -3894,6 +3954,12 @@ impl Workbook {
         });
         entering(over, "motion: statistics", DIALOG, || {
             dialog::scope(|| self.render_statistics(window, cx))
+        });
+        entering(over, "motion: inspect", DIALOG, || {
+            dialog::scope(|| self.render_inspect(window, cx))
+        });
+        entering(over, "motion: compatibility", DIALOG, || {
+            dialog::scope(|| self.render_compatibility(window, cx))
         });
         entering(over, "motion: data_dialog", DIALOG, || {
             dialog::scope(|| self.render_data_dialog(window, cx))

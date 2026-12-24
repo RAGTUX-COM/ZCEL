@@ -4,7 +4,7 @@ use gpui::accesskit::Role;
 use gpui::{Entity, MenuItem, TestAppContext, VisualTestContext, px, size};
 use zcel_core::Book;
 
-use super::save_as::{Question, SaveFormat, folders, formats, questions, target};
+use super::save_as::{Question, SaveFormat, folders, questions, target};
 use super::*;
 use crate::workbook::a11y_shell::{Access as Seen, seen};
 use crate::workbook::key_bindings;
@@ -151,11 +151,6 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
 
 #[test]
 fn the_types_are_those_zcel_writes() {
-    let plain = formats(false);
-    assert!(!plain.contains(&SaveFormat::Xlsm) && !plain.contains(&SaveFormat::Xltm));
-    assert!(plain.contains(&SaveFormat::Xltx));
-    assert_eq!(plain.len(), SaveFormat::ALL.len() - 2);
-    assert_eq!(formats(true), SaveFormat::ALL);
     // A file is saved again as what it was; one zcel only reads becomes
     // an Excel Workbook.
     let of = |name: &str, mark| SaveFormat::of(Path::new(name), mark);

@@ -491,6 +491,9 @@ impl Workbook {
         {
             d.error = None;
         }
+        if target == TextTarget::Cell && range.is_none() {
+            self.state.correct_word(text.chars().next());
+        }
         self.edit_text_of(target, cx, |b| match range {
             Some(range) => b.replace(range, text),
             None => b.insert(text),

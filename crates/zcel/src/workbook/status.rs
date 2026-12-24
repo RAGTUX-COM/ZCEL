@@ -289,12 +289,13 @@ impl Workbook {
                     this.open_stats_picker(event.position, cx);
                 }),
             );
+        let preview = self.state.in_break_preview();
         div()
             .flex()
             .flex_none()
             .items_center()
             .child(stats_el)
-            .child(self.view_button(Control::Normal, "Normal", "grid", true, cx))
+            .child(self.view_button(Control::Normal, "Normal", "grid", !preview, cx))
             .child(self.view_button(
                 Control::PageLayout,
                 "Page Layout",
@@ -306,7 +307,7 @@ impl Workbook {
                 Control::PageBreakPreview,
                 "Page Break Preview",
                 "document_page_break",
-                false,
+                preview,
                 cx,
             ))
             .child(div().w(px(VIEW_GAP)).flex_none())
@@ -317,8 +318,9 @@ impl Workbook {
             .child(div().w(px(GRIP_W)).flex_none())
     }
 
-    /// One of the three view buttons. zcel has the normal view, so the
-    /// other two are there, disabled.
+    /// One of the three view buttons, pressed in while the sheet is in
+    /// its view. zcel has no Page Layout view, so that one is there,
+    /// disabled.
     fn view_button(
         &self,
         control: Control,
@@ -328,8 +330,14 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let enabled = self.control_enabled(control);
-        // The normal view is the one shown: pressing its button keeps it.
-        let press: Press = Rc::new(|this, window, cx| window.focus(&this.focus, cx));
+        let press: Press = Rc::new(move |this, window, cx| {
+            window.focus(&this.focus, cx);
+            let mode = match control {
+                Control::PageBreakPreview => zcel_core::SheetViewMode::PageBreakPreview,
+                _ => zcel_core::SheetViewMode::Normal,
+            };
+            this.update(cx, |s| s.set_view_mode(mode));
+        });
         let button = BarButton::new(
             Access::new(Role::Button, name).toggled(current),
             (VIEW_W, CONTROL_H),
@@ -486,6 +494,7 @@ impl Workbook {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(self.state.mode_label())
+                    .children(self.state.is_final().then_some("Marked as Final"))
                     .children(self.calculate_hint())
                     .children(self.circular_hint().map(|h| {
                         div()
@@ -578,18 +587,18 @@ mod tests {
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
         vcx.run_until_parked();
 
-        // Normal is the view shown; zcel has not the other two.
-        let normal = find("Normal");
-        assert_eq!(normal.role, Role::Button);
-        assert!(normal.toggled.is_some() && !normal.disabled);
-        for name in ["Page Layout", "Page Break Preview"] {
+        // Normal is the view shown; zcel has no Page Layout view.
+        let view = |name: &str| {
             // (The ribbon has a Page Layout tab.)
-            let view = seen::last_frame()
+            seen::last_frame()
                 .into_iter()
                 .find(|a| a.label == name && a.role == Role::Button)
-                .unwrap_or_else(|| panic!("no button named {name:?}"));
-            assert!(view.disabled, "{name}");
-        }
+                .unwrap_or_else(|| panic!("no button named {name:?}"))
+        };
+        let pressed = |name: &str| view(name).toggled == Some(gpui::Toggled::True);
+        assert!(pressed("Normal") && !view("Normal").disabled);
+        assert!(view("Page Layout").disabled);
+        assert!(!pressed("Page Break Preview") && !view("Page Break Preview").disabled);
         for name in ["Zoom Out", "Zoom In", "Zoom Level"] {
             let button = find(name);
             assert_eq!(button.role, Role::Button, "{name}");

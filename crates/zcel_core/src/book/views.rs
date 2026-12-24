@@ -29,6 +29,44 @@ impl Default for SheetView {
     }
 }
 
+/// The view a sheet is in: Excel's Normal, Page Break Preview and Page
+/// Layout, as `sheetView` names them in `view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SheetViewMode {
+    #[default]
+    Normal,
+    PageBreakPreview,
+    PageLayout,
+}
+
+impl SheetViewMode {
+    /// The `view` attribute of `<sheetView>`.
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::PageBreakPreview => "pageBreakPreview",
+            Self::PageLayout => "pageLayout",
+        }
+    }
+
+    pub fn from_file(name: &str) -> Self {
+        match name {
+            "pageBreakPreview" => Self::PageBreakPreview,
+            "pageLayout" => Self::PageLayout,
+            _ => Self::Normal,
+        }
+    }
+
+    /// The zoom, in percent, Excel gives a sheet the first time it is
+    /// in this view: Page Break Preview starts at 60%.
+    pub const fn first_zoom(self) -> u16 {
+        match self {
+            Self::PageBreakPreview => 60,
+            Self::Normal | Self::PageLayout => 100,
+        }
+    }
+}
+
 /// The settings of a sheet that belong to the window looking at it: two
 /// windows on one book each have their own, and a file has them by
 /// window (`sheetView`).
@@ -40,6 +78,9 @@ struct Look {
     show_formulas: bool,
     frozen: Frozen,
     zoom: Option<u16>,
+    view_mode: SheetViewMode,
+    zoom_preview: Option<u16>,
+    zoom_layout: Option<u16>,
     split: Option<crate::PaneSplit>,
 }
 
@@ -122,6 +163,9 @@ impl Book {
             show_formulas: g.show_formulas,
             frozen: g.frozen,
             zoom: g.zoom,
+            view_mode: g.view_mode,
+            zoom_preview: g.zoom_preview,
+            zoom_layout: g.zoom_layout,
             split: g.split,
         })
     }
@@ -139,6 +183,9 @@ impl Book {
             g.show_formulas = look.show_formulas;
             g.frozen = look.frozen;
             g.zoom = look.zoom;
+            g.view_mode = look.view_mode;
+            g.zoom_preview = look.zoom_preview;
+            g.zoom_layout = look.zoom_layout;
             g.split = look.split;
         }
     }
@@ -174,6 +221,39 @@ impl Book {
             self.set_look(sheet, Look::default());
         }
         self.line_moves.frozen.clear();
+    }
+
+    /// The view `sheet` is in.
+    pub fn view_mode(&self, sheet: SheetId) -> SheetViewMode {
+        self.grid(sheet).map(|g| g.view_mode).unwrap_or_default()
+    }
+
+    pub fn set_view_mode(&mut self, sheet: SheetId, mode: SheetViewMode) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.view_mode = mode;
+        }
+    }
+
+    /// How large the sheet's cells were last drawn in the view `mode`, in
+    /// percent, when known: each view keeps a zoom of its own, the normal
+    /// view's being [`Book::sheet_zoom`].
+    pub fn view_zoom(&self, sheet: SheetId, mode: SheetViewMode) -> Option<u16> {
+        let grid = self.grid(sheet)?;
+        match mode {
+            SheetViewMode::Normal => grid.zoom,
+            SheetViewMode::PageBreakPreview => grid.zoom_preview,
+            SheetViewMode::PageLayout => grid.zoom_layout,
+        }
+    }
+
+    pub fn set_view_zoom(&mut self, sheet: SheetId, mode: SheetViewMode, percent: Option<u16>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            match mode {
+                SheetViewMode::Normal => grid.zoom = percent,
+                SheetViewMode::PageBreakPreview => grid.zoom_preview = percent,
+                SheetViewMode::PageLayout => grid.zoom_layout = percent,
+            }
+        }
     }
 
     /// The colour of the sheet's tab, if it has one.
@@ -248,6 +328,10 @@ mod tests {
         assert!(two.show_gridlines(first));
         assert_eq!(two.frozen(first), Frozen::NONE);
         assert_eq!(two.sheet_zoom(first), None);
+        // Each window has its own view of a sheet, with that view's zoom.
+        two.set_view_mode(first, SheetViewMode::PageBreakPreview);
+        two.set_view_zoom(first, SheetViewMode::PageBreakPreview, Some(60));
+        assert_eq!(one.view_mode(first), SheetViewMode::Normal);
         two.set_show_headings(first, false);
         // The first window adds a sheet, and hands its book over.
         let added = one.add_sheet(None, None).unwrap();
@@ -259,6 +343,14 @@ mod tests {
         assert_eq!(handed.frozen(first), Frozen::NONE);
         assert!(!handed.show_zeros(added));
         assert!(!one.show_gridlines(first));
+        assert_eq!(handed.view_mode(first), SheetViewMode::PageBreakPreview);
+        let preview = handed.view_zoom(first, SheetViewMode::PageBreakPreview);
+        assert_eq!(preview, Some(60));
+        assert_eq!(
+            SheetViewMode::from_file("pageLayout").file_name(),
+            "pageLayout"
+        );
+        assert_eq!(SheetViewMode::from_file("other"), SheetViewMode::Normal);
     }
 
     #[test]

@@ -23,6 +23,39 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not read, and there are no online templates. A workbook made from a
   macro-enabled template and brought back by recovery has lost the
   macros, since recovery copies are `.xlsx`.
+- **AutoCorrect.** The words replaced are a short list of zcel's own, not
+  Excel's, and so are the abbreviations after which no sentence starts;
+  the abbreviations cannot be edited. A word typed with Caps Lock on by
+  accident is not corrected. The dialog has one page where Excel's has
+  tabs. An address followed by other text (`a@example.com x`) does not
+  become a link, where Excel links an e-mail address there.
+- **Extended lists.** Only formulas that read single cells of their own
+  sheet are carried on to the next row; what Excel does with others was
+  measured only for a range from a fixed first cell, which it does not
+  carry on either.
+- **Entries while sheets are grouped** are not given a list's format or
+  formulas, and addresses in them do not become links; what Excel does
+  there was not measured.
+- **Percentages.** A number typed into a cell already formatted as a
+  percentage is taken as it is: `9` is 900%. Excel's automatic percent
+  entry makes it 9%.
+- **Circular references.** Typed in A1, `=IF(FALSE,A1,5)`,
+  `=INDEX(A1:A5,3)` and `=LET(r,A1:A3,ROWS(r))` are circular in zcel. In
+  Excel they are not, since they do not come to read A1's value.
+- **Mark as Final.** A workbook marked as final can be recalculated (F9)
+  and saved, where Excel disables both. The bar that says so is under the
+  formula bar and not under the ribbon.
+- **Inspect Document.** Excel Surveys are not looked for. People stay on
+  threaded comments after personal information is removed; removing the
+  comments takes them out. More than 2,000 separate groups of hidden rows
+  or columns are not removed at once. Excel offers to save the workbook
+  before it inspects; zcel does not, and most of its removals can be
+  undone.
+- **Check Compatibility.** The checker lists what a sheet uses of the
+  features Excel's checker was seen to list, in zcel's own words. It does
+  not run on saving, since zcel does not save the older format, and it
+  does not see cell formats, newer PivotTable settings or fonts that the
+  older format lacks.
 - **Document properties.** Info edits Excel's properties, not custom
   ones (Advanced Properties), which are kept. Unlike in Excel, an edit is
   an undo step, and authors are one text, split by semicolons, rather
@@ -44,8 +77,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with no format of its own is written with all its fifteen digits, where
   Excel writes the eleven characters its cell shows.
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
-  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm`
-  or `.xltm` is refused.
+  dropped, as in Excel.
 - **Named cell styles.** Home > Cell Styles gives, makes, changes,
   duplicates, deletes and merges styles as Excel does, with these
   differences. The Normal style (the book's default font) cannot be
@@ -711,9 +743,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   recent files, and it has no suggestions before something is typed.
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
-- **Views.** Page Layout and Page Break Preview are not built; their
-  status bar buttons are shown disabled, and Ruler, which belongs to
-  Page Layout, is greyed. A book has one record of each sheet's zoom,
+- **Views.** Page Layout view is not built; its buttons are shown
+  disabled, and Ruler, which belongs to it, is greyed. A sheet a file
+  has in Page Layout view is shown in the normal view and saved in
+  Page Layout view again. In Page Break Preview the automatic breaks
+  are where zcel's pagination puts them, which can be a column or a
+  row from where Excel puts them for a given printer; a break dragged
+  to the edge of the window scrolls the sheet only as the pointer
+  moves, not while it rests there; and
+  a custom view does not keep which view a sheet was in. A book has one record of each sheet's zoom,
   headings, gridlines and zeros: of two windows on it, the headings,
   gridlines and zeros follow each other, where Excel keeps them apart,
   and a save writes the zoom of the window saved from. Focus Cell offers the ten theme and ten
@@ -751,9 +789,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   own, Documents, Desktop and those of the recent files) rather than
   the files of the folder, and anywhere else is reached through
   Browse. Info shows the protection of the sheet and the workbook and
-  the properties, not Excel's Check for Issues or Version History. The
-  arrows move over the navigation and
-  Enter shows a page, where Excel shows it as the ring arrives. The
+  the properties, and Check for Issues as two buttons, not Excel's
+  Version History. The arrows move over the navigation and Enter shows a page, where Excel shows it as the ring arrives. The
   view starts under the title bar, which keeps its search box. In a
   small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be
@@ -1186,8 +1223,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and calculated items, in the classic layout too (without dragging
   fields in the grid); the tables of 322 files Excel for Windows made
   are compared cell for cell. A table of an external source is shown and
-  kept but refused a refresh. A heading used twice in the data is
-  kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  kept but refused a refresh. Two tables reading one cache whose
+  data's headings change have a cache each when next refreshed, where
+  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,
@@ -1238,14 +1276,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
 - PivotTable styles: the 84 built-in ones look as in Excel on the table's
-  labels, values and totals (148 looks of one table were compared; tables
-  in the outline and tabular forms, with several row fields' own
-  subtotals or blank rows were not). What a style says of the filters
+  labels, values and totals (148 looks of one table were compared, and
+  12 styles in the compact, outline and tabular forms with two and three
+  row fields; tables with blank rows were not). A tabular table without
+  subtotals, as read from a file, lacks some styles' line between two
+  groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
   PivotTable Options has no merged
   labels, indent, places of the filters, texts for errors and empty
   cells, printing, retained items or alt text; a file's own settings of
   these are kept.
+- A PivotTable takes a number and text that looks the same (12 and "12")
+  for one item, where Excel has two, and in a column that mixes dates
+  with other values its date labels show as numbers.
 
 ## Printing and PDF
 

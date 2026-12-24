@@ -52,18 +52,25 @@ pub(super) enum Category {
     #[default]
     General,
     Formulas,
+    Proofing,
     Save,
     Advanced,
 }
 
 impl Category {
-    pub(super) const ALL: [Category; 4] =
-        [Self::General, Self::Formulas, Self::Save, Self::Advanced];
+    pub(super) const ALL: [Category; 5] = [
+        Self::General,
+        Self::Formulas,
+        Self::Proofing,
+        Self::Save,
+        Self::Advanced,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Formulas => "Formulas",
+            Self::Proofing => "Proofing",
             Self::Save => "Save",
             Self::Advanced => "Advanced",
         }
@@ -74,6 +81,7 @@ impl Category {
         match self {
             Self::General => "General options for working with zcel.",
             Self::Formulas => "Change options related to formula calculation and language.",
+            Self::Proofing => "Change how zcel corrects and formats your text.",
             Self::Save => "Customize how workbooks are saved.",
             Self::Advanced => "Advanced options for working with zcel.",
         }
@@ -117,6 +125,8 @@ pub(super) struct OptionsDialog {
     pub(super) headings: bool,
     pub(super) zeros: bool,
     pub(super) formula_bar: bool,
+    /// "Extend data range formats and formulas".
+    pub(super) extend: bool,
     /// The field with the caret.
     field: Option<Field>,
     error: Option<String>,
@@ -314,6 +324,7 @@ impl Workbook {
             headings: self.state.show_headings(),
             zeros: self.state.show_zeros(),
             formula_bar: self.formula_bar.shown,
+            extend: self.state.autocorrect().extend,
             field: None,
             error: None,
             opening: true,
@@ -338,7 +349,7 @@ impl Workbook {
         }
     }
 
-    fn close_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.options.dialog = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -401,6 +412,11 @@ impl Workbook {
         if d.errors != self.state.error_options() {
             self.state.set_error_options(d.errors);
             settings::set_error_checks(d.errors, cx);
+        }
+        if d.extend != self.state.autocorrect().extend {
+            let mut options = self.state.autocorrect().clone();
+            options.extend = d.extend;
+            self.put_autocorrect(options, cx);
         }
         self.page_breaks.shown = d.page_breaks;
         self.show_formula_bar(d.formula_bar, window, cx);
@@ -713,6 +729,22 @@ impl Workbook {
         Self::options_section(rules)
     }
 
+    fn options_proofing(cx: &mut Context<Self>) -> Div {
+        let button = dialog::button("&AutoCorrect Options...", cx, Self::open_autocorrect);
+        div()
+            .flex()
+            .flex_col()
+            .child(dialog::section("AutoCorrect options"))
+            .child(Self::options_section([Self::options_line(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(tokens::SPACE_8))
+                    .child("Change how zcel corrects and formats text as you type:")
+                    .child(button),
+            )]))
+    }
+
     fn options_save(&self, d: &OptionsDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let on = dialog::checkbox(
             "Save &AutoRecover information every",
@@ -789,10 +821,18 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_options(cx, |d| d.zeros ^= true),
         );
+        let extend = dialog::checkbox(
+            "Extend data range formats and formu&las",
+            d.extend,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.extend ^= true),
+        );
         let lists = dialog::button("Edit Cust&om Lists...", cx, Self::open_custom_lists);
         div()
             .flex()
             .flex_col()
+            .child(dialog::section("Editing options"))
+            .child(Self::options_section([Self::options_line(extend)]))
             .child(dialog::section("Display"))
             .child(Self::options_section([Self::options_line(formula_bar)]))
             .child(
@@ -871,6 +911,7 @@ impl Workbook {
         let body = match d.category {
             Category::General => self.options_general(d, cx),
             Category::Formulas => self.options_formulas(d, window, cx),
+            Category::Proofing => Self::options_proofing(cx),
             Category::Save => self.options_save(d, window, cx),
             Category::Advanced => self.options_advanced(d, cx),
         };
@@ -966,6 +1007,7 @@ mod tests {
             headings: true,
             zeros: true,
             formula_bar: true,
+            extend: true,
             field: None,
             error: None,
             opening: false,
@@ -1041,7 +1083,10 @@ mod tests {
     #[test]
     fn the_categories_are_excels_in_excels_order() {
         let labels: Vec<_> = Category::ALL.iter().map(|c| c.label()).collect();
-        assert_eq!(labels, ["General", "Formulas", "Save", "Advanced"]);
+        assert_eq!(
+            labels,
+            ["General", "Formulas", "Proofing", "Save", "Advanced"]
+        );
     }
 
     #[test]

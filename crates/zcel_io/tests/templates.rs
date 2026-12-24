@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use zcel_core::Book;
-use zcel_io::{Error, Format, SaveOptions};
+use zcel_io::{Format, SaveOptions};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures")).join(name)
@@ -87,11 +87,11 @@ fn a_macro_enabled_template_keeps_the_macros() {
     assert_eq!(entry(&dropped, "xl/vbaProject.bin"), None);
     keep(&kept);
     keep(&dropped);
-    // With no macros there is nothing to enable, as for .xlsm.
-    assert!(matches!(
-        zcel_io::save(&Book::new(), sheet, &dir.path().join("none.xltm")),
-        Err(Error::NoMacros)
-    ));
+    // It may have none, as Excel's may.
+    let none = dir.path().join("none.xltm");
+    zcel_io::save(&Book::new(), Book::new().first_sheet(), &none).unwrap();
+    assert!(types(&none).contains(MACRO_TEMPLATE));
+    keep(&none);
 }
 
 #[test]

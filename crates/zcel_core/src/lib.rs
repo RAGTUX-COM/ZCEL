@@ -4,6 +4,7 @@
 //! and benchmarked in isolation.
 
 mod address;
+pub mod autocorrect;
 pub mod autosum;
 mod book;
 pub mod chart;
@@ -38,9 +39,9 @@ pub use book::{
     FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSplit,
     LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note,
     NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError,
-    SheetFormats, SheetView, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit,
-    Table, TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot,
-    ViewsSnapshot, compare_values,
+    SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
+    SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
+    ValidationSnapshot, ViewsSnapshot, compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -87,6 +88,7 @@ pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{BookStatistics, SheetStatistics, StatisticLine};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError};
+pub use book::{CompatFeature, CompatIssue, ExcelVersion};
 pub use book::{ConsolidateError, Consolidation};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
@@ -94,6 +96,7 @@ pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
+pub use book::{InspectItem, NO_ONE, PackageParts};
 pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
