@@ -1156,6 +1156,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         if let Some(read) = read {
             let mut read = read?;
             archive.set_skeleton(&file.entry, std::mem::take(&mut read.skeleton));
+            if read.lost_tables {
+                report.unreadable("some data tables, whose results are plain values now,");
+            }
             found.insert(file.name.clone(), read);
         }
         archive.check()?;
@@ -3888,6 +3891,49 @@ mod tests {
         assert_eq!(book.len(s), 2);
         let far = CellRef::new(MAX_ROWS - 1, MAX_COLS - 1);
         assert_eq!(book.get(s, far), Some(&CellValue::Number(2.)));
+    }
+
+    /// A few bytes can ask for a table over every cell of a sheet, and for
+    /// one whose formulas would be outside it.
+    #[test]
+    fn data_tables_excel_could_not_have_written_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tables.xlsx");
+        let table = |at: &str, range: &str| {
+            format!(r#"<c r="{at}"><f t="dataTable" ref="{range}" r1="A9"/><v>2</v></c>"#)
+        };
+        let load = |cells: &[String]| {
+            let row = format!(r#"<row r="2">{}</row>"#, cells.concat());
+            let sheet = format!("<worksheet><sheetData>{row}</sheetData></worksheet>");
+            std::fs::write(&path, package_of(&sheet, &[])).unwrap();
+            let loaded = load(&path).unwrap();
+            let first = loaded.book.first_sheet();
+            let value = loaded.book.get(first, "B2".parse().unwrap()).cloned();
+            let tables = loaded.book.data_tables(first).len();
+            (tables, value, loaded.report.summary().is_some())
+        };
+        let value = Some(CellValue::Number(2.));
+        let huge = load(&[table("B2", "B2:XFD1048576")]);
+        assert_eq!(huge, (0, value.clone(), true));
+        for range in ["A2:B3", "B1:B2"] {
+            assert_eq!(load(&[table("B2", range)]), (0, value.clone(), true));
+        }
+        // Results left to be worked out, but not again and again.
+        assert_eq!(load(&[table("B2", "B2:B9")]).0, 1);
+        let many = vec![table("B2", "B2:B9000"); 5];
+        assert_eq!(load(&many).0, 1);
+    }
+
+    /// Thousands of sheets of one name are each given another, also where
+    /// the names it would try are taken.
+    #[test]
+    fn many_sheets_of_one_name_are_renamed_at_once() {
+        let mut names: Vec<String> = (0..1000).map(|i| format!("SHEET{}", 1001 + i)).collect();
+        names.extend(vec!["Sheet1".to_owned(); 1000]);
+        let started = std::time::Instant::now();
+        let (book, sheets) = add_sheets(&names, &mut LoadReport::new()).unwrap();
+        assert_eq!(book.sheet_name(sheets[1001]), "Sheet2001");
+        assert!(started.elapsed().as_secs() < 60);
     }
 
     /// A few bytes can ask for every cell of a sheet, or of many.

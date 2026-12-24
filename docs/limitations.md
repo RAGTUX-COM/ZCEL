@@ -285,6 +285,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a block (Ctrl+Shift+Enter) of a file are worked out while the blocks
   have 4,194,304 cells or fewer, all together; one that goes past that
   keeps the value the file has.
+- **Data tables in files** that have more results than their sheet has
+  cells, by more than 16,384, or no row above or column beside their
+  results, are left out: the results stay as plain values, and the
+  message shown on opening says so. Excel writes no such table.
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, sheets that share one content and repeat more
   than 32 MiB of it, or an entry with an extreme compression ratio.

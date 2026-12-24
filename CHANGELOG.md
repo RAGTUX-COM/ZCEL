@@ -609,6 +609,11 @@ ordinary code changes meet the optimised build before a tag.
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
   of hundreds of sheets also open faster.
+- A data table of a file whose results are out of all proportion to its
+  sheet, or that has no place for its formulas, made zcel hang or crash
+  when the file was opened. Its results are plain values now, and the
+  message on opening says so. Files with thousands of sheets of one name
+  open without a long wait.
 - Setting a password replaces an autosaved copy from before it at once,
   which stayed readable until the next autosave. After a password is
   removed the copies stay encrypted until the file is saved without it.
