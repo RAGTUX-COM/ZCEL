@@ -931,6 +931,9 @@ ordinary code changes meet the optimised build before a tag.
   the document in it out of the file, and one brought back by undo after a
   save is written whole again, as are those of a copied sheet. ActiveX
   controls on a sheet that has form controls as well are no longer lost.
+- The Check Performance pane no longer holds the window up after each
+  change to a large workbook: it reads the workbook in the background and
+  shows its last list until the next is ready.
 
 ## [0.2.0] - 2026-12-15
 
