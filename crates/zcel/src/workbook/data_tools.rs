@@ -13,8 +13,8 @@ use zcel_core::{CellRange, CellRef, SheetId, TextBuffer};
 use super::a11y_shell::Access;
 use super::text_input::TextTarget;
 use super::{
-    Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, subtotal,
-    text_to_columns,
+    Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, scenarios,
+    subtotal, text_to_columns,
 };
 
 /// The key context of every dialog here.
@@ -29,6 +29,7 @@ pub(super) enum DataDialog {
     TextToColumns(Box<text_to_columns::Wizard>),
     AdvancedFilter(Box<advanced_filter::AdvancedForm>),
     Consolidate(Box<consolidate::ConsolidateForm>),
+    Scenarios(Box<scenarios::ScenarioForm>),
 }
 
 pub(super) struct DataUi {
@@ -58,6 +59,7 @@ impl DataUi {
     fn takes_cells(&self) -> bool {
         match &self.dialog {
             Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
+            Some(DataDialog::Scenarios(d)) => d.takes_cells(),
             Some(DataDialog::AdvancedFilter(_) | DataDialog::Consolidate(_)) => true,
             _ => false,
         }
@@ -73,6 +75,7 @@ impl DataUi {
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
+            DataDialog::Scenarios(d) => d.buffer_mut(),
         }
     }
 
@@ -85,6 +88,7 @@ impl DataUi {
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
+            DataDialog::Scenarios(d) => d.buffer(),
         }
     }
 }
@@ -96,6 +100,7 @@ impl Workbook {
         let root = Self::on_duplicates_actions(root, cx);
         let root = Self::on_advanced_filter_actions(root, cx);
         let root = Self::on_consolidate_actions(root, cx);
+        let root = Self::on_scenario_actions(root, cx);
         Self::on_text_to_columns_actions(root, cx)
     }
 
@@ -222,6 +227,7 @@ impl Workbook {
             DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
             DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
+            DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::AdvancedFilter(d) => Some(self.render_advanced_filter(d, window, cx)),
             DataDialog::TextToColumns(d) => Some(self.render_text_to_columns(d, window, cx)),
         }

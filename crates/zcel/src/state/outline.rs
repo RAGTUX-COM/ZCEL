@@ -283,6 +283,9 @@ impl GridState {
     /// selection: its rows' groups and its columns', as Excel's commands
     /// take both. Refused when neither axis has anything to hide or show.
     pub fn set_detail_shown(&mut self, show: bool) -> Result<(), OutlineError> {
+        if self.refuse_several_areas() {
+            return Ok(());
+        }
         let (rows, cols) = (
             self.selected_span(Axis::Rows),
             self.selected_span(Axis::Cols),
@@ -334,6 +337,21 @@ impl GridState {
     /// Data > Ungroup > Clear Outline: the selection's rows and columns
     /// leave every group, or with one cell selected the whole sheet's do.
     pub fn clear_outline(&mut self) -> Result<(), OutlineError> {
+        // Of several areas each one's lines, those in no group passed over.
+        if self.spreads() {
+            let mut result = Err(OutlineError::NotGrouped);
+            let areas = self.areas();
+            self.over_these(areas, |s| {
+                let range = s.selection();
+                let cleared =
+                    s.outline_step(None, |book, sheet| book.clear_outline(sheet, Some(range)));
+                if cleared.is_ok() {
+                    result = Ok(());
+                }
+                true
+            });
+            return result;
+        }
         let selection = self.selection();
         let range = (!selection.is_single()).then_some(selection);
         self.outline_step(None, |book, sheet| book.clear_outline(sheet, range))
@@ -343,6 +361,9 @@ impl GridState {
     /// selection summarise, or with one cell selected those of the whole
     /// sheet.
     pub fn auto_outline(&mut self) -> Result<(), OutlineError> {
+        if self.refuse_several_areas() {
+            return Ok(());
+        }
         let selection = self.selection();
         let range = (!selection.is_single()).then_some(selection);
         self.outline_step(None, |book, sheet| book.auto_outline(sheet, range))

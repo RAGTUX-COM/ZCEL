@@ -9,7 +9,9 @@
 
 use super::{Arg, Eval, Result, Value};
 use crate::entry::{EntryLocale, Kind, Place, read_number};
-use crate::{CellError, CellRange, CellRef, PivotDim, PivotLine, PivotTable};
+use crate::{
+    CellError, CellRange, CellRef, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotLine, PivotTable,
+};
 
 /// A table's body as laid out: what each line and column is and sums.
 pub struct PivotBody<'a> {
@@ -60,7 +62,30 @@ fn data_field(pivot: &PivotTable, name: &str) -> Option<usize> {
 /// (an item found under a single outer item). Where the value fields
 /// are a level and no field is asked for, the grand totals are one for
 /// each value field, in their order.
+///
+/// Items with subtotals by several functions have no one value: none.
 fn line_of(
+    dims: &[PivotDim],
+    wanted: &[Option<String>],
+    kinds: &[PivotLine],
+    keys: &[Vec<String>],
+) -> Option<usize> {
+    let found = the_line_of(dims, wanted, kinds, keys)?;
+    (!has_several_functions(kinds, keys, found)).then_some(found)
+}
+
+/// Whether line `at` is one of the subtotals an item has by several
+/// functions.
+fn has_several_functions(kinds: &[PivotLine], keys: &[Vec<String>], at: usize) -> bool {
+    let mut functions = kinds.iter().zip(keys).filter_map(|(kind, key)| match kind {
+        PivotLine::Subtotal { function, .. } if *key == keys[at] => *function,
+        _ => None,
+    });
+    let first = functions.next();
+    functions.any(|f| Some(f) != first)
+}
+
+fn the_line_of(
     dims: &[PivotDim],
     wanted: &[Option<String>],
     kinds: &[PivotLine],
@@ -96,6 +121,7 @@ fn line_of(
         .filter(|&i| {
             !matches!(kinds[i], PivotLine::Blank { .. })
                 && keys[i].len() == depth
+                && !keys[i].iter().any(|k| k == PIVOT_ANY)
                 && pattern
                     .iter()
                     .zip(&keys[i])
@@ -331,10 +357,23 @@ pub fn pivot_data_formula(
     {
         return None;
     }
+    // A subtotal by one of several functions, or of the innermost items
+    // over all of those around them, pairs do not name.
+    for (kinds, keys, at) in [
+        (body.lines, body.line_keys, line),
+        (body.columns, body.column_keys, column),
+    ] {
+        if keys[at].iter().any(|k| k == PIVOT_ANY) || has_several_functions(kinds, keys, at) {
+            return None;
+        }
+    }
     let mut pairs = String::new();
     for (dims, key) in [(&rows, line_key), (&cols, column_key)] {
         for (dim, item) in dims.iter().zip(key) {
-            if let PivotDim::Field(f) = dim {
+            // A field inside a collapsed item is not one of the pairs.
+            if let PivotDim::Field(f) = dim
+                && item != PIVOT_FOLDED
+            {
                 let field = pivot.fields.get(*f)?;
                 // A number is written bare, as Excel writes it.
                 let item = match item.parse::<f64>() {

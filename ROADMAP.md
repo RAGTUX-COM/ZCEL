@@ -5386,35 +5386,33 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
-  Not done 2026-12-14; studied, and nothing shipped, because a forecast
-  that differs from Excel's is worse than `#NAME?`. What Excel was found
-  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
-  the seasonality argument 1 means detect and 0 none. Without
-  seasonality the level starts at the first value and the trend at the
-  least-squares slope of the values over their positions (for seven
-  points or more; a shorter series starts from another slope, which for
-  six points is that of the series with a seventh point put on the line
-  from the first value, and for four and five was not worked out). From
-  the second point, with e = y - (level + trend): level becomes level +
-  trend + alpha e, trend becomes trend + beta e. The forecast h steps
-  on is level + h trend; a target inside the history lies on that same
-  line run backwards, one between two steps is interpolated, one before
-  the first date is `#NUM!`. RMSE is the root of the squared errors over
-  the count of points (the first, with no error, counted), MAE the same
-  of the absolute errors, MASE that over the mean absolute step of the
-  values. With these, forecasts and both errors agree to all digits for
-  the short series tried once Excel's alpha and beta are given. Left:
-  how Excel chooses alpha, beta and gamma. They are not a minimum over a
-  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
-  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
-  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
-  seasonality), which looks like a few halvings between bounds from
-  fixed starts, and the search has to be reproduced step for step for
-  any digit to agree. Also left: the seasonal recursion and its start,
-  the detection of the season, the interval, SMAPE, the errors Excel
-  reported for a twenty-point series under detection (they did not
-  agree with the above though the trend did), and the handling of
-  dates, repeats and gaps.
+  Done 2026-12-23 but for two things, so the item stays open. The four
+  functions are in `formula/eval/ets.rs`, whose comments say how Excel
+  was found to work: a fixed list of 25 parameter pairs (39 triples with
+  a season) judged on one-step errors and on a forecast of the points
+  held back, the start of the level, trend and season, the trend given
+  up when it wanders, the interval, the eight statistics, missing points,
+  repeated dates and steps counted by the calendar. With a season given
+  or none they agree with Excel to nine digits on
+  `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
+  formulas). Left, and `#N/A` until then because a forecast that differs
+  from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
+  answers and the test that zcel never gives another:
+  - **The season Excel finds**, where it is not clear. It works like
+    the published AUTOPERIOD: the residual of the least-squares line,
+    its ends faded over a tenth of the length by a cosine, gives a
+    periodogram; frequencies above its mean are hints; a hint of period
+    p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
+    from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
+    fitted there rise and fall against the trend of the lags around and
+    the peak is above 0.45. When none is kept, the strongest frequency
+    counts if it is more than 2-3/n times the second. Not known: which of
+    several hints is kept, which lags the trend is taken over, and a
+    second way back for periods of six or more. A rule with these guesses
+    agreed on nine series in ten.
+  - **Timelines without a constant step.** Excel takes the commonest
+    step, or the shortest when none is that of more than half, and puts
+    dates on it; how was not worked out.
 - **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
@@ -6039,9 +6037,8 @@ Names groups runs; none is shown disabled.
   apart, are not charted (Excel writes a reference of several areas into
   the series); a block of as many rows as columns is charted by
   columns where Excel charts it by rows, for one area too (the charts'
-  owner's rule in `chart_from_areas`, found here, not changed); notes,
-  the sparkline commands, Clear Outline and Auto Outline take the active
-  cell's area, unchecked against Excel; the refusals of ribbon commands
+  owner's rule in `chart_from_areas`, found here, not changed); notes
+  take the active cell's area, unchecked against Excel; the refusals of ribbon commands
   were read from `Range` methods, whose words differ from the ribbon's
   ("This can't be done on a multiple range selection"), so each says the
   sentence the item names; Ctrl+click while a formula is typed does not
@@ -6113,8 +6110,8 @@ Names groups runs; none is shown disabled.
   `a_drop_on_cells_that_hold_something_asks_first`); its wording is from
   Excel's box, which COM cannot raise, so it was not checked against a
   running Excel. Left: a range cut into from two sides, references of
-  several areas, references in conditional formats, validation and charts
-  to cells pasted over, the Insert Options button, and the question's
+  several areas, references in charts to cells pasted over, moving a cut
+  cell's conditional formats with it, the Insert Options button, and the question's
   "don't show again".
 - **M** Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when
@@ -6186,7 +6183,7 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
-  plans the edits, held by 77 cases run in Excel
+  plans the edits, held by 91 cases run in Excel
   (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
   as one step. The dialog is `workbook/advanced_filter.rs`, with its
   ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
@@ -6194,8 +6191,14 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `Criteria` and `Extract` are the sheet's names in zcel and
   `_xlnm.Criteria` and `_xlnm.Extract` in files
   (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. The database functions (DSUM and the others) still
-  ignore computed criteria.
+  read from Excel. The database functions (DSUM and the others) read
+  their criteria with the same code since 2026-12-23
+  (`formula/eval/list_criteria.rs`), held by 638 formulas run in Excel
+  (`function-cases/database.txt`): computed criteria are evaluated for
+  each record, bare text that reads as a number is that number, an error
+  picks out the cells with that error, and a field must be a heading as it
+  is written. In a computed criterion a reference whose row moves with the
+  record sees the list's records only, and is `#REF!` past them.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
@@ -6217,27 +6220,37 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
   same, and where zcel cannot it fills nothing rather than guessing.
-- **M** Scenario Manager: scenarios read and written (`scenarios` is
+- **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
-  values, and the summary sheet has Excel's cells.
+  values, and the summary sheet has Excel's cells.~~ Done 2026-12-23
+  but for the PivotTable report: `zcel_core/src/book/scenarios.rs`
+  keeps them with the sheet and plans showing one; the shown cells and
+  the summary sheet (values, number formats, fills and lines) are held
+  to Excel's in `tests/fixtures/scenarios.txt`
+  (`tools/oracle/windows/make-scenarios.ps1`). `zcel_io/src/scenarios.rs`
+  reads and writes them, the dialogs are `workbook/scenarios.rs`, and
+  Protect Sheet's "Edit scenarios" is live. The dialogs' texts
+  are from memory, not read from Excel. Left: the Scenario
+  PivotTable report (its choice is greyed), which needs a pivot cache of
+  the type `scenario`; merging from another open workbook; and following
+  a changing cell that is cut or shifted by Insert Cells, as Excel does.
 - **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
   `Range.Consolidate` with each option gives the same cells.~~ Done
   2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
-  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  by 125 cases run in Excel (`tests/fixtures/consolidate.txt`), and
   `book/batch.rs` makes them as one step. The dialog is
   `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
   pointed at on the grid. The choices are kept per sheet and written as
   `dataConsolidate` (`zcel_io/src/consolidate.rs`,
   `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. Left: sources in other workbooks (Browse is
-  disabled), and the rows and column put in for links taking the look of
-  those before them, as Excel's do: the cases leave that out, and Excel's
-  giving nothing when an error is a label in two sources.
+  read from Excel. The rows and column put in for links take the look of
+  those before them, and an error is a label of its own each time it is
+  met. Left: sources in other workbooks (Browse is disabled).
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
@@ -6572,14 +6585,36 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   with no data, styles, the Slicer tab, Report Connections, read from
   and written to the slicer parts kept now. Done when Excel's slicers
   show and filter the same rows, and slicers made in zcel work in Excel.
-- **M** Drill-down, expand and collapse: double-click a value for a new
+- **M** ~~Drill-down, expand and collapse: double-click a value for a new
   sheet of its records (as a table), +/- buttons, Expand and Collapse
   Field, Field Headers. Done when Excel's `ShowDetail` sheets are
-  zcel's.
-- **M** Sorting and filtering in the table: the buttons on the table's
+  zcel's.~~ Done 2026-12-23 (`book/pivot_details.rs`,
+  `state/pivot_drill.rs`, `workbook/pivot_drill.rs`): the records and
+  their order are Excel's for the 19 cells of `pivot-details.txt`, and 30
+  tables Excel collapsed or took the buttons or headers off
+  (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
+  and are saved with Excel's lines and fields. Decision: Show Details
+  reads the source as it is now, not the records of the last refresh,
+  since zcel keeps no records of its own. Left: Excel's Show Detail
+  dialog, which adds a field under an innermost item double-clicked;
+  Collapse to and Expand to a named field in the cell menu; the
+  PivotTable option that forbids Show Details.
+- **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted
-  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.
+  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.~~ Done 2026-12-23
+  (`book/pivot_filters.rs`, `package/pivot_filters.rs`,
+  `state/pivot_sort.rs`, `workbook/pivot_sort.rs`): 77 tables Excel
+  sorted and filtered (`tools/oracle/windows/make-pivot-filters.ps1`)
+  refresh to Excel's cells, and their sorts and filters taken off and set
+  again in zcel are saved as Excel wrote them. Data > Sort in a table
+  orders the field at the cell once, as Excel's does. Decisions: items
+  with equal values keep their field's order (Excel's sort leaves them in
+  no order that follows a rule); More Sort Options has Excel's More
+  Options in the one dialog. Left: sorting by custom lists, filtering
+  grouped dates by date, Excel's Filter and Sort submenus in the cell
+  menu, dragging items by hand, and the PivotTable option that allows
+  several filters on a field (followed and kept, not settable).
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
@@ -6607,13 +6642,32 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   beside its cell, as in Excel, not in the pane; Create PivotTable makes
   an empty table. Left: the date field under its groups and collapsed
   groups, and Expand All, Collapse All and Group Related Tables.
-- **S** Field and value settings in full: subtotal functions, layout and
-  print, number formats, the PivotField Name box, Group Field. Layout, a
-  field's caption, a value field's name and its number format were done
-  2026-12-14. Left: subtotal functions, page breaks, new items in a
-  manual filter, the PivotField Name box, Group Field.
-- **S** GETPIVOTDATA written by clicking a value while typing a formula,
-  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
+- **S** ~~Field and value settings in full: subtotal functions, layout and
+  print, number formats, the PivotField Name box, Group Field.~~ Done
+  2026-12-23. Layout, a field's caption, a value field's name and its
+  number format were done 2026-12-14; now Custom subtotals by any of the
+  eleven functions, Include new items in manual filter, a page break
+  after each item, and Group Field. Checked against 49 tables of Excel
+  365 (`tools/oracle/windows/make-pivot-subtotals.ps1`), refreshed cell
+  for cell and written as Excel writes them. Page breaks go where Excel's
+  went in 18 tables: under each item's group but the last, none for the
+  innermost field, for one across the top, or from the first collapsed
+  item on (that last rule is read from four tables). Decisions: the PivotTable
+  Name and Active Field boxes show the names and open the dialog a name is
+  changed in, as Table Name does; Group Field is enabled on every field
+  and says so where the field has no dates or numbers (Excel disables
+  it), since telling them apart reads the whole source.
+- **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
+  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
+  writes the formula, on another sheet with the sheet's name; a drag, a
+  Shift+click, the arrow keys and a label write a reference. Generate
+  GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
+  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
+  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  after a refresh or an undo has put the table's lines in place; it read
+  the old ones until the next change. What Excel writes for each kind
+  of click was not compared, a click having no automation.
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for

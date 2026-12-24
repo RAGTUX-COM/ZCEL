@@ -21,56 +21,71 @@ use super::{Change, GridState};
 
 /// The undo or redo steps of a document, shared between its windows: a
 /// step is copied only when a window changes one that another still has.
+/// The oldest go when there are too many; a step's place counts them, so
+/// that a place noted before a command stands for the same step after it.
 #[derive(Debug, Clone, Default)]
-pub(super) struct History(Vec<Rc<Change>>);
+pub(super) struct History {
+    steps: Vec<Rc<Change>>,
+    /// How many of the oldest have gone.
+    gone: usize,
+}
 
 impl History {
     pub(super) fn push(&mut self, change: Change) {
-        self.0.push(Rc::new(change));
+        self.steps.push(Rc::new(change));
     }
 
     pub(super) fn pop(&mut self) -> Option<Change> {
-        self.0
+        self.steps
             .pop()
             .map(|c| Rc::try_unwrap(c).unwrap_or_else(|c| (*c).clone()))
     }
 
+    /// The place the next step takes, those gone counted.
     pub(super) fn len(&self) -> usize {
-        self.0.len()
+        self.gone + self.steps.len()
     }
 
-    #[allow(dead_code)]
+    /// How many steps there are to undo.
+    pub(super) fn kept(&self) -> usize {
+        self.steps.len()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.steps.is_empty()
     }
 
     pub(super) fn last_mut(&mut self) -> Option<&mut Change> {
-        self.0.last_mut().map(Rc::make_mut)
+        self.steps.last_mut().map(Rc::make_mut)
     }
 
     /// The step at `at`, or the last when those after it were folded
-    /// into one.
+    /// into one; none when it has gone.
     pub(super) fn get_mut(&mut self, at: usize) -> Option<&mut Change> {
-        let last = self.0.len().checked_sub(1)?;
-        self.0.get_mut(at.min(last)).map(Rc::make_mut)
+        let last = self.steps.len().checked_sub(1)?;
+        let at = at.checked_sub(self.gone)?;
+        self.steps.get_mut(at.min(last)).map(Rc::make_mut)
     }
 
     pub(super) fn retain(&mut self, keep: impl Fn(&Change) -> bool) {
-        self.0.retain(|c| keep(c));
+        self.steps.retain(|c| keep(c));
     }
 
-    pub(super) fn drain(&mut self, range: std::ops::RangeTo<usize>) {
-        self.0.drain(range);
+    /// Lets the oldest steps go until `most` are left.
+    pub(super) fn trim(&mut self, most: usize) {
+        let excess = self.steps.len().saturating_sub(most);
+        self.steps.drain(..excess);
+        self.gone += excess;
     }
 
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        self.steps.clear();
     }
 
     /// The steps from `at` on, taken off.
     pub(super) fn split_off(&mut self, at: usize) -> Vec<Change> {
-        self.0
-            .split_off(at)
+        self.steps
+            .split_off(at.saturating_sub(self.gone).min(self.steps.len()))
             .into_iter()
             .map(|c| Rc::try_unwrap(c).unwrap_or_else(|c| (*c).clone()))
             .collect()
@@ -257,6 +272,6 @@ mod tests {
         one.type_text("x");
         one.confirm(true);
         let two = one.new_view();
-        assert!(Rc::ptr_eq(&one.undo.0[0], &two.undo.0[0]));
+        assert!(Rc::ptr_eq(&one.undo.steps[0], &two.undo.steps[0]));
     }
 }

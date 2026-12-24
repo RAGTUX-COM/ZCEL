@@ -736,6 +736,7 @@ fn looks(sheet: &Sheet, palette: &Palette, xfs: &[Xf], cells: bool) -> Vec<CellS
                 borders,
                 named_style,
                 checkbox: cells && xf.checkbox,
+                lead: 0,
             }
         })
         .collect()

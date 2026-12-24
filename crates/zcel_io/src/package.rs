@@ -40,6 +40,7 @@ pub(crate) use tables::{header_text, with_tables};
 pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
+mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod sparklines;
@@ -84,6 +85,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "hyperlinks",
     "customSheetViews",
     "cellWatches",
+    "scenarios",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14

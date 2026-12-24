@@ -537,7 +537,7 @@ fn tables_without_rows_values_or_any_field_are_written_as_excel_writes_them() {
         r#"ref="H3:L5" firstHeaderRow="1" firstDataRow="2" firstDataCol="1""#
     );
     assert!(table.contains(r#"<rowItems count="1"><i/></rowItems>"#));
-    assert_eq!(shown(&read, 0)[10..], ["Sum of Qty", "16", "5", "7", "28"]);
+    assert_eq!(shown(&read, 0)[10..], ["Sum of Qty", "7", "16", "5", "28"]);
 
     let (table, _) = bare(|p| {
         p.cols = vec![0];
@@ -561,7 +561,7 @@ fn tables_without_rows_values_or_any_field_are_written_as_excel_writes_them() {
     assert!(table.contains(r#"<colItems count="1"><i/></colItems>"#));
     assert_eq!(
         shown(&read, 0),
-        ["Row Labels", "North", "South", "East", "Grand Total"]
+        ["Row Labels", "East", "North", "South", "Grand Total"]
     );
 
     let (table, _) = bare(|p| {

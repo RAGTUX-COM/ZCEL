@@ -108,8 +108,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   memory where Excel does not tell its wording to a program.
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
-  listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do.
+  listed.
+- **Scenarios** are merged from sheets of the same workbook only, and
+  the Scenario PivotTable report is disabled. A scenario's cells follow
+  inserted and deleted rows and columns, but not a cell that is cut to
+  another place or shifted by Insert Cells. In the summary, text that a
+  cell keeps as text through the Text format stays text, where Excel
+  types it anew and may make a number of it.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -261,8 +266,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  Database criteria under a heading the table lacks (computed criteria)
-  are ignored.
+  The database functions are checked against 638 more. Excel refuses to
+  enter one whose first argument is not a reference; zcel takes the
+  formula and gives `#VALUE!`.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
@@ -291,13 +297,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is what Excel 365 in English gives; an Excel that computes them, if
   there is one, was not available to compare with. BAHTTEXT is computed.
 - **FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
-  FORECAST.ETS.STAT** are not there (`#NAME?`). Excel does not document
-  how it chooses the smoothing parameters, and zcel does not ship a
-  forecast that differs from Excel's; the roadmap records what is known.
+  FORECAST.ETS.STAT** give Excel's numbers when the seasonality is given
+  (0 for none, or a length). Excel does not document how it finds a
+  season itself (seasonality 1 or left out, and always
+  FORECAST.ETS.SEASONALITY); zcel knows its answer only for series with a
+  clear one and gives `#N/A` for the others, half to four fifths of the
+  made series tried, rather than a forecast that may differ from Excel's.
+  Give the length to get the forecast. `#N/A` too for a timeline whose
+  dates do not follow one constant step (a step missing here and there is
+  fine), for steps of four months and of two years or more, for steps in
+  days that Excel at times counts by the calendar (30, 31, 90 to 92 and
+  182 to 184 days over fewer than six dates, and more than 345 days), and
+  for more than 10,000 points with the season to be found. For a series
+  that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
+  differ from Excel's by rounding.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
-  `#REF!`. Grouped fields, calculated items and values shown as a share
+  `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
+  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
+  plain reference, and so do a click on a value cell that is empty and
+  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
   were not compared with Excel. It is recalculated with every change, as
   NOW is, rather than only when its table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which
@@ -371,9 +391,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refuses the rest: areas that make no block, which Excel charts in
   ways of its own, and a block whose series would read cells that are
   apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
-  areas into each series. Notes, error checking's menu, the sparkline
-  commands, Clear Outline and Auto Outline work on the area with the
-  active cell alone. While a formula is typed, Ctrl+click points at a
+  areas into each series. Notes, Add Watch, error checking's menu and
+  Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
   cell as a plain click does and does not add a comma and a second
   reference. Go To and the Name Box select one area: a name or reference
   of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
@@ -415,9 +434,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   wholly pasted over, a range cut into from its end made shorter, a range
   whose end rows or columns were cut following them); a range cut into
   from two sides at once, and references of several areas joined by a
-  space or a comma, were not asked of Excel. References in conditional
-  formats, data validation and charts to cells pasted over are left as
-  they are. The question before dragged cells replace others is zcel's own
+  space or a comma, were not asked of Excel. References in charts to
+  cells pasted over are left as they are, and the conditional formats of
+  the cells cut stay where they were, where Excel moves them along. The
+  question before dragged cells replace others is zcel's own
   box with Excel's words, OK and Cancel; Excel's "don't show again" has no
   counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,
@@ -738,8 +758,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     set ("Icon 1 of 3", the lowest values' first) where Excel shows the
     picture alone. Sorting left to right moves each column as a copy and
     paste would, so it is refused on a protected sheet, in a table and
-    over merged cells, and column widths stay; hidden columns stay where
-    they are, which was not asked of Excel. Columns are listed as
+    over merged cells, where Excel takes merged cells of one size.
+    Column widths, hidden columns, validation and sparklines stay, as in
+    Excel; sorting rows moves their validation, which Excel leaves.
+    Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
   - *Data Validation.* The messages are typed on one line in a tall
@@ -771,8 +793,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     and both limits are disabled until iterative calculation is on.
   - *Protect Sheet, Protect Workbook, Allow Edit Ranges.* The password
     is typed again in the same dialog, where Excel asks in Confirm
-    Password. Protect worksheet and contents of locked cells, Edit
-    scenarios, Structure and Windows are fixed. Permissions, Paste
+    Password. Protect worksheet and contents of locked cells,
+    Structure and Windows are fixed. Permissions, Paste
     permissions and Apply are disabled; each change to the ranges is
     made at once, and Cancel does not take it back (Undo does).
   - *Create Table.* The table's name is not asked. Renaming a table and
@@ -817,8 +839,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     not dragged.
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
-    Model (PivotTable from table or range); Custom subtotals, new items
-    in a manual filter and page breaks (Field Settings); and in
+    Model (PivotTable from table or range); and in
     PivotTable Options everything but the name, the two grand totals
     and Autofit column widths on update. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
@@ -826,8 +847,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the
     name's, and Insert Calculated Item lists the items of its own field
-    only. The ribbon's PivotTable Name box is disabled; the name is in
-    Options.
+    only. The ribbon's PivotTable Name and Active Field boxes show the
+    names and open the dialog they are changed in; nothing is typed in
+    the ribbon. Group Field can be pressed on any field and says when it
+    has no dates or numbers, where Excel disables it.
   - *Conditional formatting.* The Rules Manager lists the rules of the
     sheet shown; it cannot show another sheet's or the selection's.
     Apply is disabled: every change is made at once, and Close does not
@@ -1035,7 +1058,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; the tables of 102 files Excel for Windows made
+  and calculated items; the tables of 258 files Excel for Windows made
   are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
@@ -1060,12 +1083,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Field Settings turns the
-  automatic subtotal on or off, without Excel's choice of functions for
-  it. There is no item
-  sorting or filtering from the table, drill-down, slicers or pivot charts,
-  and refreshing does not happen automatically. Typing into a pivot table
-  is refused.
+  nothing until Excel refreshes the table. Subtotals by functions chosen
+  in Field Settings leave a calculated field's value as it is, whatever
+  the function, which was not compared with Excel. The row "Values" Excel
+  writes over several value fields when nothing else is across the top
+  (its option "Show the Values row") goes on a refresh. Show Details lists the
+  records as the source has them now, where Excel lists those of the last
+  refresh, and always in the table style new tables get (Excel uses the
+  book's default table style); it does not follow the option of a file's
+  table that forbids it. Double-clicking an innermost label edits it
+  (Excel offers to put a field under it). Fields sort and
+  filter from the buttons on the table's headings: items with equal
+  values keep their field's order, where Excel leaves them in one that
+  follows no rule; labels do not sort by custom lists; and a field of
+  grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
+  wrote (AutoShow) is kept and not followed. There are no slicers or pivot
+  charts, and refreshing does not happen automatically. Typing into a
+  pivot table is refused.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken
@@ -1076,10 +1110,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A table's own captions for its grand totals and the compact form's
   "Row Labels" and "Column Labels" are shown; with several value fields
   zcel still heads each grand total "Total Sum of ...", which was not
-  checked against Excel. A field's items are listed in the order of the
-  data in a table made in zcel; Excel sorts them when it first puts a
-  field on an axis (zcel does so only for a column of numbers of a
-  file's table that no table had used).
+  checked against Excel.
 
 ## Printing and PDF
 
