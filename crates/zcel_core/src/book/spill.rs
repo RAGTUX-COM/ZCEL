@@ -191,6 +191,11 @@ impl Spills {
         std::mem::take(&mut self.moved)
     }
 
+    /// What [`Spills::take_moved`] would take.
+    pub fn moving(&self) -> &[Addr] {
+        &self.moved
+    }
+
     /// The areas whose spilled values changed since this was last asked.
     pub fn take_changed(&mut self) -> Vec<(SheetId, CellRange)> {
         std::mem::take(&mut self.changed)

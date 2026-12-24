@@ -199,6 +199,14 @@ fn write_copy(
     }
 }
 
+/// Whether no window has the unsaved changes `id` is of any more.
+fn given_up(id: u64) -> bool {
+    let kept = AT_RISK.lock().unwrap_or_else(|e| e.into_inner());
+    !kept
+        .as_ref()
+        .is_some_and(|windows| windows.contains_key(&id))
+}
+
 /// Writes `windows`' unsaved changes to their recovery copies, at once.
 fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
     for w in windows {
@@ -252,6 +260,7 @@ impl Workbook {
         let Some(dir) = copy.parent().map(Path::to_path_buf) else {
             return;
         };
+        self.keep_for_crash();
         self.state.store_views();
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
@@ -271,8 +280,9 @@ impl Workbook {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
                 write_copy(&book, sheet, &copy, source.as_ref(), options);
-                // The changes were saved or given up meanwhile.
-                if ordered(id).is_none() {
+                // Saved or given up while it was written: nothing would
+                // remove it any more, and the next launch would open it.
+                if given_up(id) || ordered(id).is_none() {
                     remove(&copy);
                 }
             })
@@ -304,7 +314,8 @@ impl Workbook {
         if let Some(copy) = self.recovery_path() {
             remove(&copy);
         }
-        self.autosaved_revision = self.state.revision();
+        // What was changed while the file was written is in no copy yet.
+        self.autosaved_revision = self.saved_revision;
         if let Ok(mut kept) = AT_RISK.lock()
             && let Some(windows) = kept.as_mut()
         {
@@ -363,8 +374,23 @@ impl Workbook {
         }
     }
 
-    /// Removes a recovery copy left by an earlier launch, once restored.
-    pub(super) fn remove_recovered(copy: &Path) {
+    /// Takes over a recovery copy left by an earlier launch, once
+    /// restored: it is this window's from now on and stays until the
+    /// changes are saved or given up, or a second crash before the first
+    /// new copy would lose them.
+    pub(super) fn keep_recovered(&mut self, copy: &Path) {
+        let id = copy.file_stem().and_then(|name| name.to_str());
+        let before = self.recovery_id;
+        if let Some(id) = id.and_then(|name| u64::from_str_radix(name, 16).ok()) {
+            self.recovery_id = id;
+            if self.recovery_path().as_deref() == Some(copy) {
+                self.autosaved_revision = self.state.revision();
+                return;
+            }
+        }
+        // Not a name zcel gives: the next copy is written afresh.
+        self.recovery_id = before;
+        self.autosaved_revision = u64::MAX;
         remove(copy);
     }
 }
@@ -407,6 +433,102 @@ mod tests {
         );
         let meta = std::fs::read_to_string(meta_path(&copy)).unwrap();
         assert_eq!(PathBuf::from(meta), source);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A window with an unsaved change.
+    fn changed(cx: &mut gpui::TestAppContext) -> gpui::WindowHandle<Workbook> {
+        let window = cx.add_window(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        window
+            .update(cx, |wb, _, cx| {
+                wb.apply(cx, |s| {
+                    s.type_text("kept");
+                    s.commit();
+                });
+            })
+            .unwrap();
+        window
+    }
+
+    #[gpui::test]
+    fn a_copy_still_being_written_when_the_changes_go_goes_too(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.autosave_now(cx);
+                wb.saved_revision = wb.state.revision();
+                wb.clear_recovery();
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(!copy.exists() && !meta_path(&copy).exists());
+    }
+
+    /// What is typed while a save is under way is in no copy, so the next
+    /// one is due.
+    #[gpui::test]
+    fn a_change_made_during_a_save_is_written_to_the_next_copy(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.saved_revision = wb.state.revision() - 1;
+                wb.clear_recovery();
+                wb.autosave_now(cx);
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(copy.exists());
+        remove(&copy);
+    }
+
+    /// The copy is all there is of the changes until they are saved.
+    #[gpui::test]
+    fn a_recovered_copy_stays_until_its_changes_are_saved(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.autosave_now(cx);
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((None, copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(copy.exists());
+        wb.update(vcx, |wb, _| {
+            assert!(wb.is_dirty());
+            assert_eq!(wb.recovery_path().as_ref(), Some(&copy));
+            wb.saved_revision = wb.state.revision();
+            wb.clear_recovery();
+        });
+        assert!(!copy.exists());
+    }
+
+    /// Custom XML data taken out before a crash is in the original still,
+    /// and saving the recovered workbook there must not keep it.
+    #[gpui::test]
+    fn a_recovered_copy_without_custom_xml_drops_the_originals(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("zcel-recover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (original, copy) = (dir.join("book.xlsx"), dir.join("copy.xlsx"));
+        let book = Book::new();
+        zcel_io::save(&book, book.first_visible_sheet(), &copy).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((Some(original.clone()), copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.path.as_ref(), Some(&original));
+            assert!(wb.state.book.properties().drop_custom_xml);
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

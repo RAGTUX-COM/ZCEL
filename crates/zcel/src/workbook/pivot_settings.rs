@@ -91,7 +91,11 @@ impl Workbook {
     /// any data Table/Range is empty and the table goes to the active
     /// cell, as Excel proposes.
     pub(super) fn open_create_pivot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
+        let mut refused = false;
+        if !self.is_modal() {
+            self.apply(cx, |s| refused = s.refuse_new_pivot());
+        }
+        if refused || self.is_modal() || !self.state.commit() {
             cx.notify();
             return;
         }

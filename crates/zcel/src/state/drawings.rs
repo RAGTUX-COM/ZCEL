@@ -111,9 +111,10 @@ impl GridState {
     }
 
     /// Selects a drawing of the current sheet (ending any entry first), or
-    /// none.
+    /// none. While sheets are grouped Excel lets no drawing be selected,
+    /// so a move or a Delete cannot be for one sheet of several.
     pub fn select_drawing(&mut self, id: Option<DrawingId>) {
-        if id.is_some() && !self.commit() {
+        if id.is_some() && (self.is_grouped() || !self.commit()) {
             return;
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());

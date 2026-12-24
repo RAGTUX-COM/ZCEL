@@ -1462,8 +1462,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 424 controls: 322 run a zcel command, 77 are missing
-(19 shown disabled, 58 left out with their groups), and 25 are out of
+Counts over the 424 controls: 323 run a zcel command, 76 are missing
+(19 shown disabled, 57 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1696,7 +1696,7 @@ KeyTip R.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Proofing | Spelling... | button | large | R, S | missing | left out | `text_grammar_checkmark` 24→32/20→16 |
+| 1 | Proofing | Spelling... | button | large | R, S | `spelling::CheckSpelling` | yes | `text_grammar_checkmark` 24→32/20→16 |
 | 2 |  | Thesaurus... | button | large | R, E | missing | left out | `book_open` 32/16 |
 | 3 |  | Workbook Statistics | button | large | R, B | `statistics::WorkbookStatistics` | yes | `data_bar_vertical` 32/16 |
 | 4 | Performance | Check Performance | toggle | large | R, K | `performance_pane::CheckPerformance` | yes | compose: table + top_speed |

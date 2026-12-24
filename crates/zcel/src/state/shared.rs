@@ -84,7 +84,7 @@ impl History {
     }
 
     pub(super) fn clear(&mut self) {
-        self.steps.clear();
+        self.trim(0);
     }
 
     /// The steps from `at` on, taken off.
