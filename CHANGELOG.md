@@ -586,6 +586,32 @@ ordinary code changes meet the optimised build before a tag.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.
+- Charts of numbers near the ends of what a cell holds, or with a unit
+  far too small for their axis, are drawn instead of closing zcel, and
+  numbers smaller than a trillionth have an axis. Lines and
+  columns of a hundred thousand points are drawn with the marks their
+  size can show, and treemaps, sunbursts, Paretos and box and whisker
+  charts of many thousands of names no longer hold the window up.
+- Charts draw words, `""` and errors among their values at zero and
+  `TRUE` at one, as Excel does; only blank cells and `#N/A` are gaps.
+- A formula, a name or a validation rule that refers to a chart sheet is
+  refused, as in Excel. zcel took it for a sheet of blank cells and saved
+  a workbook Excel could not open.
+- A chart title typed over keeps the size, colour and font it had.
+- Waterfalls, treemaps and the other kinds of 2016 keep the chart style
+  Excel gave them when the workbook is saved, and an edit in zcel leaves
+  what it did not touch as it was in the file.
+- A chart moved with Move Chart keeps its name between worksheets, its
+  alternative text and everything the file says of it that zcel does not
+  show, and so does a copied chart sheet. A copied chart given other
+  colours before the first save has them in the file.
+- With a chart sheet among the grouped sheets, what is typed or
+  formatted goes to the worksheets of the group, as in Excel; it was
+  refused.
+- Screen readers are told of the charts, pictures and shapes on a sheet:
+  their names, what they are, and which one is selected.
+- Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
+  and the other kinds of 2016. The first listed layouts that did nothing.
 
 ## [0.2.0] - 2026-12-15
 

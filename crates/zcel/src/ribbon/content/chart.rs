@@ -41,7 +41,7 @@ pub const CHART_DESIGN: Tab = Tab {
                     fluent("layout_row_two"),
                     |f| ra::layout_menu(f.chart.as_ref()),
                 )
-                .with(st::chart)
+                .with(st::chart_of_before_2016)
                 .says("Arrange the chart's titles, legend, labels and axes at once."),
             ],
             launcher: None,
@@ -103,7 +103,7 @@ pub const CHART_DESIGN: Tab = Tab {
                     fluent("arrow_swap"),
                     act!(ra::SwitchRowColumn),
                 )
-                .with(st::chart)
+                .with(st::chart_of_before_2016)
                 .says("Make the chart's categories its series, and the other way round."),
                 button(
                     "chart_design.data.select_data",

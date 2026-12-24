@@ -85,6 +85,11 @@ pub trait CellSource {
         None
     }
 
+    /// The same, or the chart sheet of that name, for SHEET.
+    fn tab_by_name(&self, name: &str) -> Option<SheetId> {
+        self.sheet_by_name(name)
+    }
+
     /// Whether the cell holds a formula, for ISFORMULA.
     fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         let _ = (sheet, at);
@@ -1195,7 +1200,7 @@ impl Eval<'_> {
                         Arg::Union(areas) => areas.first().map(|a| a.0).ok_or(CellError::NA)?,
                         Arg::Value(Value::Error(e)) => return Err(e),
                         Arg::Value(Value::Text(name)) => {
-                            self.cells.sheet_by_name(&name).ok_or(CellError::NA)?
+                            self.cells.tab_by_name(&name).ok_or(CellError::NA)?
                         }
                         Arg::Value(_) => return Err(CellError::NA),
                     },

@@ -116,7 +116,7 @@ impl Book {
     /// The cells a control's formula names, a reference or a name.
     pub fn control_target(&self, sheet: SheetId, formula: &str) -> Option<(SheetId, CellRange)> {
         let formula = formula.strip_prefix('=').unwrap_or(formula);
-        let target = match formula::parse_with(formula, &|n| self.sheet_by_name(n)).ok()? {
+        let target = match formula::parse_with(formula, &|n| self.worksheet_by_name(n)).ok()? {
             Expr::Ref(at) => (sheet, CellRange::single(at)),
             Expr::Range(range) => (sheet, range),
             Expr::SheetRef(s, range) => (s, range),

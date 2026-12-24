@@ -155,7 +155,7 @@ impl Book {
         }
         let src = formula.strip_prefix('=').unwrap_or(formula);
         let expr =
-            formula::parse_with(src, &|n| self.sheet_by_name(n)).map_err(NameError::Formula)?;
+            formula::parse_with(src, &|n| self.worksheet_by_name(n)).map_err(NameError::Formula)?;
         let defined = DefinedName {
             name: name.to_owned(),
             scope,
@@ -304,7 +304,7 @@ impl Book {
                     i64::from(at.row),
                     i64::from(at.col),
                 );
-                formula::parse_with(&text, &|n| self.sheet_by_name(n))
+                formula::parse_with(&text, &|n| self.worksheet_by_name(n))
                     .ok()
                     .map(Cow::Owned)
             }
@@ -401,7 +401,7 @@ impl Book {
             return;
         }
         let src = &self.names[i].formula;
-        let expr = formula::parse_with(src, &|n| self.sheet_by_name(n))
+        let expr = formula::parse_with(src, &|n| self.worksheet_by_name(n))
             .unwrap_or(Expr::Error(CellError::Ref));
         self.names[i].expr = expr;
     }
