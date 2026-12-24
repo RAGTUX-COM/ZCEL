@@ -211,7 +211,7 @@ on Microsoft's list is in zcel.
 | Copying charts and shapes | copied and pasted like pictures | pictures only (`docs/limitations.md`) | parts copied with the drawing | M | none | none | 0.4-G |
 | SmartArt shown | the diagram drawn from its saved drawing | kept | drawing its cached shapes | S | shapes drawn | none | 0.4-G |
 | SmartArt made and edited | the layout gallery and text pane | none | the layouts and their layout rules | XL | SmartArt shown | Insert > SmartArt | 0.4-K |
-| Symbol | a dialog of characters by font and subset | none | the dialog | S | none | Insert > Symbols | 0.4-G |
+| ~~Symbol~~ Done 2026-12-24 | a dialog of characters by font and subset | the dialog, with recently used symbols and special characters (`workbook/symbol.rs`, `zcel_io/src/characters.rs`) | a font for the symbol in a text box | S | none | Insert > Symbols | 0.4-G |
 | Equations | equations in text boxes, typed in linear form or built | kept in their shapes | math layout of OMML | L | shapes drawn | Insert > Symbols > Equation | 0.4-K |
 | Screenshot | a picture of another window or a clipping | inserting pictures | capture on each platform | M | none | Insert > Screenshot | 0.4-K |
 | Signature line | a signature line shape, signed with a certificate | none | the shape; signing with the platform's certificates | M | shapes drawn | Insert > Signature Line | 0.4-K |

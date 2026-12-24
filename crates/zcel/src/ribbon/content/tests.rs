@@ -711,6 +711,7 @@ fn during_an_entry_the_commands_excel_keeps_are_enabled() {
         "home.editing.clear",
         "home.editing.find_select",
         "home.cells.format",
+        "insert.symbols.symbol",
         "view.window.switch_windows",
     ] {
         assert!(enabled(id), "{id} is enabled during an entry");

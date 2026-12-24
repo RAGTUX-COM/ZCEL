@@ -7010,9 +7010,21 @@ dashed outline.
   shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
-- **S** Symbol: the dialog of a font's characters by subset, with
+- **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
-  inserts is the character Excel inserts.
+  inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
+  Symbol lists the characters of a font sixteen to a row, by Unicode
+  block, with name and code, the symbols used last and Excel's 27
+  special characters (`workbook/symbol.rs`, `symbol/chart.rs`; the fonts'
+  characters and the names in `zcel_io/src/characters.rs`, from the
+  Unicode Character Database 17.0). Measured in Excel 365: the dialog's
+  lists, boxes and first recent symbols, and that Insert starts editing
+  the cell with the symbol after what it holds and leaves the dialog
+  open. Compared by inserting it in Excel: the euro sign alone. Left: a
+  comparison of the special characters and of a font of symbols
+  (Wingdings), which zcel inserts as the character of the font's own
+  code in that font; a font for a symbol in a text box; Equation, beside
+  it on the ribbon, is 0.4-K.
 
 ### 0.4-H. Charts
 

@@ -1255,6 +1255,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   choices for French, Spanish and other languages are not there.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
+- Insert > Symbol. A symbol put in a text box or shape is in the text's
+  own font, as such a text has one font in zcel, so a character of
+  Wingdings is a letter there; in a formula too, as in Excel, whose
+  formulas have one font. A character past U+FFFF is listed, and its code
+  has five digits or six. The names are those of Unicode 17.0, so a
+  character Excel's own list is older or newer than may be called
+  otherwise. Which character Excel inserts for each of the special
+  characters and for those of a font of symbols was not compared: zcel
+  inserts Unicode's for the first, and the font's own code for the second.
 
 ## Charts, drawings and pivot tables
 

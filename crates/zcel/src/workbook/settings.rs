@@ -731,6 +731,26 @@ pub fn set_recent_functions(names: &[String]) {
     }
 }
 
+const RECENT_SYMBOLS: &str = "recent-symbols";
+
+/// The symbols inserted last, as the Symbol dialog writes them. Tests have
+/// none.
+pub fn recent_symbols() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    let settings = read_settings(settings_file()).into_iter().rev();
+    let mut kept = settings.filter(|(k, _)| k == RECENT_SYMBOLS);
+    kept.next().map(|(_, v)| v)
+}
+
+/// Keeps the symbols inserted last.
+pub fn set_recent_symbols(symbols: &str) {
+    if cfg!(not(test)) {
+        write_setting(settings_file(), RECENT_SYMBOLS, symbols);
+    }
+}
+
 const AUTOCORRECT_OFF: &str = "autocorrect-off";
 const AUTOCORRECT_ADDED: &str = "autocorrect-added";
 const AUTOCORRECT_REMOVED: &str = "autocorrect-removed";

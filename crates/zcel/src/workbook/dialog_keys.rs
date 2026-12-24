@@ -56,6 +56,10 @@ pub(super) enum Kind {
         chosen: bool,
         rows: &'static [usize],
     },
+    /// A chart of more cells than are made, one of them lit: the Symbol
+    /// dialog's characters. It is one control, whose arrows are the
+    /// dialog's own to follow; Space presses it.
+    Chart,
 }
 
 impl Kind {
@@ -266,7 +270,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             _ => Outcome::Nothing,
         },
         Key::Up | Key::Down | Key::Left | Key::Right => match (current, kind) {
-            (None, _) | (_, Some(Kind::Field | Kind::Lines)) => Outcome::Pass,
+            (None, _) | (_, Some(Kind::Field | Kind::Lines | Kind::Chart)) => Outcome::Pass,
             // A spin box steps with Up and Down; Left and Right move its
             // caret.
             (Some(c), Some(Kind::Spin)) => match key {
@@ -321,6 +325,16 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chart_has_its_arrows_to_itself() {
+        let kinds = [Kind::Combo, Kind::Chart, Kind::Default];
+        assert_eq!(press(&kinds, Some(0), Key::Tab), Outcome::Focus(1));
+        assert_eq!(press(&kinds, Some(1), Key::Down), Outcome::Pass);
+        assert_eq!(press(&kinds, Some(1), Key::Space), Outcome::Press(1));
+        assert_eq!(press(&kinds, Some(1), Key::Enter), Outcome::Press(2));
+        assert!(!Kind::Chart.is_field());
+    }
 
     #[test]
     fn the_arrows_go_to_the_nearest_colour_of_a_honeycomb() {

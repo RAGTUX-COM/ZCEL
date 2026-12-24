@@ -29,8 +29,9 @@ and their files can rely on.
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
     AutoCorrect dialog),
-    `spelling-off` and `spelling-language` (Options > Proofing) and
-    `recent-functions` (Recently Used's functions) among them;
+    `spelling-off` and `spelling-language` (Options > Proofing),
+    `recent-functions` (Recently Used's functions) and `recent-symbols`
+    (the symbols inserted last) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
     `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
@@ -75,6 +76,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert > Symbol: the characters of a font by subset, with each one's
+  Unicode name and its code in Unicode or ASCII, the symbols used last,
+  and the special characters (dashes, spaces, quotes, marks of
+  direction). Insert puts the character at the caret of the cell or text
+  box being edited, or starts editing the active cell, as in Excel, and
+  the dialog stays open for more. The names are the Unicode Character
+  Database's.
 - Page Layout > Effects gives the workbook one of Excel's sets of effects:
   the fills and lines of shapes in a theme style. A theme chosen from the
   Themes gallery now brings its effects too, with its fonts for other

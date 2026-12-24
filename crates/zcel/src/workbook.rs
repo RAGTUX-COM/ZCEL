@@ -468,6 +468,7 @@ mod statistics;
 mod status;
 mod styling;
 mod subtotal;
+mod symbol;
 mod system;
 #[cfg(target_os = "windows")]
 mod system_menu;
@@ -908,6 +909,7 @@ pub struct Workbook {
     tables: tables::TablesUi,
     table_styles: table_styles::TableStylesUi,
     themes: book_themes::ThemesUi,
+    symbols: symbol::SymbolUi,
     shape_tools: shape_tools::ShapeTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
@@ -1094,6 +1096,7 @@ impl Workbook {
             tables: tables::TablesUi::new(cx),
             table_styles: table_styles::TableStylesUi::new(cx),
             themes: book_themes::ThemesUi::new(cx),
+            symbols: symbol::SymbolUi::new(cx),
             shape_tools: shape_tools::ShapeTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
@@ -1154,6 +1157,7 @@ impl Workbook {
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()
+            || self.symbols.is_open()
             || self.shape_tools.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
@@ -4116,6 +4120,7 @@ impl Workbook {
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.theme_actions(root, cx);
+        let root = self.symbol_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);
@@ -4233,6 +4238,9 @@ impl Workbook {
         });
         entering(over, "motion: themes", DIALOG, || {
             dialog::scope(|| self.render_themes(window, cx))
+        });
+        entering(over, "motion: symbols", DIALOG, || {
+            dialog::scope(|| self.render_symbols(window, cx))
         });
         entering(over, "motion: shape_tools", DIALOG, || {
             dialog::scope(|| self.render_shape_tools(window, cx))

@@ -120,6 +120,7 @@ pub use super::styling::{
     ToggleWrap,
 };
 pub use super::subtotal::SubtotalDialog;
+pub use super::symbol::InsertSymbol;
 pub use super::tables::{
     ConvertToRange, InsertTable, RenameTable, ResizeTable, TableStyles, ToggleBandedColumns,
     ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,
