@@ -99,7 +99,9 @@ pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
-pub use pivots::{FilterChoice, PivotChoices, PivotDesign, ValueSettings, value_field_name};
+pub use pivots::{
+    FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
+};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;

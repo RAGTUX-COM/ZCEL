@@ -16,6 +16,7 @@ use super::pivot_filter::FilterDialog;
 use super::pivot_manage::ManageDialog;
 use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
 use super::pivot_sort::HeadingDialog;
+use super::pivot_styles::StylesGallery;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
 use crate::state::{ValueSettings, value_field_name};
@@ -65,7 +66,7 @@ pub(super) struct PivotPanel {
     pub(super) error: Option<String>,
     pub(super) ok: Press,
 }
-const DIALOG_CONTEXT: &str = "PivotFields";
+pub(super) const DIALOG_CONTEXT: &str = "PivotFields";
 
 /// Value Field Settings: one value field's name, function, calculation
 /// and number format.
@@ -195,6 +196,7 @@ pub(super) struct FieldDialogs {
     pub(super) filter: Option<FilterDialog>,
     pub(super) heading: Option<HeadingDialog>,
     pub(super) manage: Option<ManageDialog>,
+    pub(super) styles: Option<StylesGallery>,
 }
 
 impl FieldDialogs {
@@ -214,6 +216,7 @@ impl FieldDialogs {
             .or_else(|| self.filter.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.heading.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.manage.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.styles.as_ref().map(|d| (d.index, &d.name)))
             .map(|(index, name)| (index, name.as_str()))
     }
 
@@ -967,6 +970,8 @@ impl Workbook {
             self.heading_panel(window, cx)
         } else if d.manage.is_some() {
             self.manage_panel(window, cx)
+        } else if d.styles.is_some() {
+            self.pivot_styles_panel(window, cx)
         } else if d.value.is_some() {
             self.value_panel(window, cx)
         } else if d.group.is_some() {

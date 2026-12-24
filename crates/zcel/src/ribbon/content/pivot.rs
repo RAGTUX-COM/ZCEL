@@ -1,7 +1,6 @@
 //! The PivotTable Analyze and Design tabs, shown while the active cell
 //! is in a PivotTable. Left out of Analyze: Filter
-//! and Tools (zcel has none of their commands) and OLAP Tools; of
-//! Design: PivotTable Style Options and PivotTable Styles.
+//! and Tools (zcel has none of their commands) and OLAP Tools.
 
 use super::*;
 use crate::state::PivotDesign;
@@ -371,64 +370,143 @@ pub const PIVOT_DESIGN: Tab = Tab {
     keytip: "JY",
     context: Some(Context::PivotTable),
     steps: steps::PIVOT_DESIGN,
-    groups: &[Group {
-        id: "pivot_design.layout",
-        label: "Layout",
-        keytip: "ZA",
-        icon: fluent("table_simple"),
-        controls: &[
-            dropdown(
-                "pivot_design.layout.subtotals",
-                "Subtotals",
-                "T",
-                zcel("pivot_subtotals"),
-                |f| ra::pivot_design_menu("Subtotals", &f.pivot_design, |_| true),
-            )
-            .with(st::pivot)
-            .says("Show a subtotal for each group, above it or below, or none."),
-            dropdown(
-                "pivot_design.layout.grand_totals",
-                "Grand Totals",
-                "G",
-                zcel("pivot_grand_totals"),
-                |f| ra::pivot_design_menu("Grand Totals", &f.pivot_design, |_| true),
-            )
-            .with(st::pivot)
-            .says("Show totals of the rows, of the columns, of both or of neither."),
-            dropdown(
-                "pivot_design.layout.report_layout",
-                "Report Layout",
-                "P",
-                zcel("pivot_report_layout"),
-                |f| {
-                    ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
-                        !matches!(d, PivotDesign::BlankRows(_))
-                    })
+    groups: &[
+        Group {
+            id: "pivot_design.layout",
+            label: "Layout",
+            keytip: "ZA",
+            icon: fluent("table_simple"),
+            controls: &[
+                dropdown(
+                    "pivot_design.layout.subtotals",
+                    "Subtotals",
+                    "T",
+                    zcel("pivot_subtotals"),
+                    |f| ra::pivot_design_menu("Subtotals", &f.pivot_design, |_| true),
+                )
+                .with(st::pivot)
+                .says("Show a subtotal for each group, above it or below, or none."),
+                dropdown(
+                    "pivot_design.layout.grand_totals",
+                    "Grand Totals",
+                    "G",
+                    zcel("pivot_grand_totals"),
+                    |f| ra::pivot_design_menu("Grand Totals", &f.pivot_design, |_| true),
+                )
+                .with(st::pivot)
+                .says("Show totals of the rows, of the columns, of both or of neither."),
+                dropdown(
+                    "pivot_design.layout.report_layout",
+                    "Report Layout",
+                    "P",
+                    zcel("pivot_report_layout"),
+                    |f| {
+                        ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
+                            !matches!(d, PivotDesign::BlankRows(_))
+                        })
+                    },
+                )
+                .with(st::pivot)
+                .says("Lay the row fields out in one column or in a column each."),
+                dropdown(
+                    "pivot_design.layout.blank_rows",
+                    "Blank Rows",
+                    "B",
+                    zcel("pivot_blank_rows"),
+                    |f| {
+                        ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
+                            matches!(d, PivotDesign::BlankRows(_))
+                        })
+                    },
+                )
+                .with(st::pivot)
+                .says("Leave a blank line after each group, or none."),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("subtotals"),
+                Large("grand_totals"),
+                Separator,
+                Large("report_layout"),
+                Large("blank_rows"),
+            ])],
+        },
+        Group {
+            id: "pivot_design.pivottable_style_options",
+            label: "PivotTable Style Options",
+            keytip: "ZO",
+            icon: fluent("checkbox_checked"),
+            controls: &[
+                check(
+                    "pivot_design.pivottable_style_options.row_headers",
+                    "Row Headers",
+                    "W",
+                    act!(ra::TogglePivotRowHeaders),
+                )
+                .with(st::pivot_row_headers)
+                .says("Set the labels down the side apart."),
+                check(
+                    "pivot_design.pivottable_style_options.column_headers",
+                    "Column Headers",
+                    "H",
+                    act!(ra::TogglePivotColumnHeaders),
+                )
+                .with(st::pivot_column_headers)
+                .says("Set the labels across the top apart."),
+                check(
+                    "pivot_design.pivottable_style_options.banded_rows",
+                    "Banded Rows",
+                    "R",
+                    act!(ra::TogglePivotBandedRows),
+                )
+                .with(st::pivot_banded_rows)
+                .says("Shade every other row, or rule between them."),
+                check(
+                    "pivot_design.pivottable_style_options.banded_columns",
+                    "Banded Columns",
+                    "U",
+                    act!(ra::TogglePivotBandedColumns),
+                )
+                .with(st::pivot_banded_columns)
+                .says("Shade every other column, or rule between them."),
+            ],
+            launcher: None,
+            templates: &[Template(&[Stack(
+                2,
+                &[
+                    Lab("row_headers"),
+                    Lab("column_headers"),
+                    Lab("banded_rows"),
+                    Lab("banded_columns"),
+                ],
+            )])],
+        },
+        Group {
+            id: "pivot_design.pivottable_styles",
+            label: "PivotTable Styles",
+            keytip: "ZS",
+            icon: fluent("paint_brush"),
+            controls: &[new(
+                "pivot_design.pivottable_styles.quick_styles",
+                "Quick Styles",
+                "S",
+                Kind::Gallery {
+                    columns: &[7, 6, 5, 4],
+                    item: 480. / 7.,
                 },
+                fluent("table"),
+                act!(ra::PivotStyles),
             )
             .with(st::pivot)
-            .says("Lay the row fields out in one column or in a column each."),
-            dropdown(
-                "pivot_design.layout.blank_rows",
-                "Blank Rows",
-                "B",
-                zcel("pivot_blank_rows"),
-                |f| {
-                    ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
-                        matches!(d, PivotDesign::BlankRows(_))
-                    })
-                },
-            )
-            .with(st::pivot)
-            .says("Leave a blank line after each group, or none."),
-        ],
-        launcher: None,
-        templates: &[Template(&[
-            Large("subtotals"),
-            Large("grand_totals"),
-            Separator,
-            Large("report_layout"),
-            Large("blank_rows"),
-        ])],
-    }],
+            .says("Choose the PivotTable's colours and lines.")],
+            launcher: None,
+            templates: &[
+                Template(&[Gallery("quick_styles", 0)]),
+                Template(&[Gallery("quick_styles", 1)]),
+                Template(&[Gallery("quick_styles", 2)]),
+                Template(&[Gallery("quick_styles", 3)]),
+                Template(&[Large("quick_styles")]),
+            ],
+        },
+    ],
 };

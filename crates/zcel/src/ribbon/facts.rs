@@ -8,7 +8,9 @@ use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAl
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
+use crate::state::{
+    GridState, PivotDesign, PivotStyleOption, SparklinePoint, TableOption, ThemeChoice,
+};
 use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
@@ -61,6 +63,8 @@ pub struct Facts {
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
     pub pivot_headers: bool,
+    /// Its Row Headers, Column Headers, Banded Rows and Banded Columns.
+    pub pivot_style: [bool; 4],
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -203,6 +207,13 @@ fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
     let all = themes.chain(colors).chain(fonts);
     all.filter(|c| state.theme_is(*c)).collect()
 }
+
+const PIVOT_STYLE_OPTIONS: [PivotStyleOption; 4] = [
+    PivotStyleOption::RowHeaders,
+    PivotStyleOption::ColumnHeaders,
+    PivotStyleOption::BandedRows,
+    PivotStyleOption::BandedColumns,
+];
 
 /// Every layout choice of the PivotTable Design tab's menus.
 const PIVOT_DESIGNS: [PivotDesign; 14] = {
@@ -383,6 +394,7 @@ impl Facts {
             pivot_headers: state
                 .active_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
+            pivot_style: PIVOT_STYLE_OPTIONS.map(|o| state.pivot_style_option(o) == Some(true)),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
                 let start = table.range.start;
@@ -672,6 +684,22 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn pivot_row_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[0])
+}
+
+pub fn pivot_column_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[1])
+}
+
+pub fn pivot_banded_rows(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[2])
+}
+
+pub fn pivot_banded_columns(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[3])
 }
 
 pub fn pivot_name(f: &Facts) -> ControlState {

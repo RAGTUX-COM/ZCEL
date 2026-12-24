@@ -164,6 +164,11 @@ pub fn builtin_table_styles() -> impl Iterator<Item = &'static str> {
     PRESETS.iter().map(|p| p.name)
 }
 
+/// The names of the built-in PivotTable styles, Light 1 to Dark 28.
+pub fn builtin_pivot_styles() -> impl Iterator<Item = &'static str> {
+    PIVOT_PRESETS.iter().map(|p| p.name)
+}
+
 fn resolve_preset(preset: &Preset, theme: &[u32]) -> TableStyleDef {
     let color = |(index, tint): Themed| {
         let rgb = theme

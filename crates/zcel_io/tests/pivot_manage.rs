@@ -5,7 +5,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use zcel_core::{Book, CellRange, CellRef, FieldGroup, GroupBy, PivotSource};
+use zcel_core::{Book, CellRange, CellRef, FieldGroup, GroupBy, PivotSource, PivotStyleInfo};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -311,6 +311,43 @@ fn a_new_value_of_a_grouped_field_is_in_a_group() {
             assert!(of.iter().all(|g| *g < field.cache_items.len()));
             assert!(field.cache_items.iter().any(|i| i == "West"));
             assert!(field.items.iter().all(|i| field.cache_items.contains(i)));
+        }
+    }
+}
+
+/// A style and its options are written into the file's own definition,
+/// of a table refreshed, rearranged or neither, None as Excel writes it.
+#[test]
+fn a_style_is_saved_as_excel_writes_it() {
+    let source = fixture("corpus/pivot.xlsx");
+    let dark = r#"<pivotTableStyleInfo name="PivotStyleDark7" showRowHeaders="0" showColHeaders="0" showRowStripes="1" showColStripes="1" showLastColumn="1"/>"#;
+    let none = r#"<pivotTableStyleInfo showRowHeaders="1" showColHeaders="1" showRowStripes="1" showColStripes="1" showLastColumn="1"/>"#;
+    for (name, headers, xml) in [(Some("PivotStyleDark7"), false, dark), (None, true, none)] {
+        for how in ["styled", "refreshed", "rearranged"] {
+            let mut book = zcel_io::load(&source).unwrap().book;
+            match how {
+                "refreshed" => book.refresh_pivot(0).unwrap(),
+                "rearranged" => {
+                    book.arrange_pivot(0, |p| p.cols.clear());
+                    book.refresh_pivot(0).unwrap()
+                }
+                _ => Default::default(),
+            };
+            let style = PivotStyleInfo {
+                name: name.map(str::to_owned),
+                row_headers: headers,
+                col_headers: headers,
+                row_stripes: true,
+                col_stripes: true,
+                last_column: true,
+            };
+            assert!(book.set_pivot_style(0, style.clone()));
+            assert!(!book.set_pivot_style(0, style.clone()));
+            let file = format!("{how}-{headers}.xlsx");
+            let (_dir, out, again) = saved(&book, &source, &file);
+            assert_eq!(again.pivot_tables()[0].style, style, "{file}");
+            let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+            assert!(table.contains(xml), "{file}: {table}");
         }
     }
 }

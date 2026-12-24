@@ -1038,7 +1038,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
   and calculated items, in the classic layout too (without dragging
-  fields in the grid); the tables of 303 files Excel for Windows made
+  fields in the grid); the tables of 322 files Excel for Windows made
   are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. A heading used twice in the data is
   kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
@@ -1066,9 +1066,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not average (nor take deviations or variances) with calculated items;
   "Show Values As" over calculated items was not checked against Excel. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
-  nothing until Excel refreshes the table. Subtotals by functions chosen
-  in Field Settings leave a calculated field's value as it is, whatever
-  the function, which was not compared with Excel. Show Details lists the
+  nothing until Excel refreshes the table. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
   book's default table style); it does not follow the option of a file's
@@ -1093,6 +1091,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Row Labels" and "Column Labels" are shown; with several value fields
   zcel still heads each grand total "Total Sum of ...", which was not
   checked against Excel.
+- PivotTable styles: the 84 built-in ones look as in Excel on the table's
+  labels, values and totals (148 looks of one table were compared; tables
+  in the outline and tabular forms, with several row fields' own
+  subtotals or blank rows were not). What a style says of the filters
+  above the table (lines around them in some styles) is not drawn.
+  PivotTable Options has no merged
+  labels, indent, places of the filters, texts for errors and empty
+  cells, printing, retained items or alt text; a file's own settings of
+  these are kept.
 
 ## Printing and PDF
 

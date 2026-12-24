@@ -110,6 +110,7 @@ const MISSING: &str = "Not available in zcel yet";
 /// An arrow that scrolls the groups, at an end of the band.
 const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
+const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
 const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
@@ -2038,6 +2039,31 @@ impl Workbook {
                                 this.update(cx, |s| {
                                     let _ = s.set_table_style(&style);
                                 });
+                            }),
+                            style: None,
+                        }
+                    })
+                    .collect()
+            }
+            PIVOT_STYLES => {
+                let Some(current) = self.pivot_style() else {
+                    return Vec::new();
+                };
+                let names: Vec<&str> = zcel_core::builtin_pivot_styles().collect();
+                let at = current
+                    .as_ref()
+                    .and_then(|c| names.iter().position(|n| n.eq_ignore_ascii_case(c)));
+                row(at, names.len())
+                    .map(|i| {
+                        let name = names[i];
+                        GalleryPreview {
+                            name: name.into(),
+                            selected: at == Some(i),
+                            picture: self.pivot_style_swatch(name),
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.refusable(cx, |s| s.set_pivot_style(Some(name)));
                             }),
                             style: None,
                         }

@@ -361,6 +361,7 @@ mod pivot_filter;
 mod pivot_manage;
 mod pivot_settings;
 mod pivot_sort;
+mod pivot_styles;
 mod pivots;
 mod plain;
 mod preview;

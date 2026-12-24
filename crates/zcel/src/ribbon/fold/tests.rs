@@ -348,6 +348,8 @@ const WHOLE: &[&str] = &[
     "pivot_analyze.data",
     "pivot_analyze.show",
     "pivot_design.layout",
+    "pivot_design.pivottable_style_options",
+    "pivot_design.pivottable_styles",
     "chart_design.chart_layouts",
     "chart_design.chart_styles",
     "chart_design.data",

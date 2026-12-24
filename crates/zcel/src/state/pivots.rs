@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use zcel_core::{
     Aggregate, BaseItem, CellRange, CellRef, CellStyle, ColWidth, FieldLayout, Grouping, PivotDim,
     PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotPart, PivotSnapshot, PivotSource,
-    PivotSubtotals, PivotTable, SheetId, ShowAs,
+    PivotStyleInfo, PivotSubtotals, PivotTable, SheetId, ShowAs,
 };
 
 use super::{Change, GridState};
@@ -87,6 +87,26 @@ impl PivotDesign {
             }
             Self::RepeatLabels(on) => pivot.repeats_labels() == on,
             Self::BlankRows(on) => pivot.blank_rows() == on,
+        }
+    }
+}
+
+/// The PivotTable Style Options of Excel's Design tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotStyleOption {
+    RowHeaders,
+    ColumnHeaders,
+    BandedRows,
+    BandedColumns,
+}
+
+impl PivotStyleOption {
+    fn of(self, style: &mut PivotStyleInfo) -> &mut bool {
+        match self {
+            Self::RowHeaders => &mut style.row_headers,
+            Self::ColumnHeaders => &mut style.col_headers,
+            Self::BandedRows => &mut style.row_stripes,
+            Self::BandedColumns => &mut style.col_stripes,
         }
     }
 }
@@ -1115,6 +1135,47 @@ impl GridState {
         })
     }
 
+    /// Whether the pivot table at the active cell has `option` of its
+    /// style on; `None` away from one.
+    pub fn pivot_style_option(&self, option: PivotStyleOption) -> Option<bool> {
+        let index = self.active_pivot()?;
+        let mut style = self.book.pivot_tables()[index].style.clone();
+        Some(*option.of(&mut style))
+    }
+
+    /// Turns an option of the style of the pivot table at the active cell
+    /// on or off, as one undoable step.
+    pub fn toggle_pivot_style_option(&mut self, option: PivotStyleOption) -> Result<(), String> {
+        self.restyle_pivot(|style| *option.of(style) ^= true)
+    }
+
+    /// Gives the pivot table at the active cell the style `name`, or none,
+    /// as one undoable step.
+    pub fn set_pivot_style(&mut self, name: Option<&str>) -> Result<(), String> {
+        self.restyle_pivot(|style| style.name = name.map(str::to_owned))
+    }
+
+    /// Changes how the pivot table at the active cell is styled. Its cells
+    /// are not worked out again, as in Excel.
+    fn restyle_pivot(&mut self, change: impl FnOnce(&mut PivotStyleInfo)) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        if self.book.active_protection(self.sheet).is_some() {
+            return Err("The sheet is protected.".to_owned());
+        }
+        let mut style = self.book.pivot_tables()[index].style.clone();
+        change(&mut style);
+        let snapshot = self.book.pivot_snapshot();
+        if self.book.set_pivot_style(index, style) {
+            self.record_pivots(snapshot, Vec::new(), self.undo.len(), Vec::new());
+        }
+        Ok(())
+    }
+
     /// Whether the pivot table at the active cell is laid out as `design`
     /// says; `None` away from one.
     pub fn pivot_design_is(&self, design: PivotDesign) -> Option<bool> {
@@ -1393,6 +1454,38 @@ mod tests {
             state.undo();
         }
         assert_eq!(state.book.sheet_count(), 1);
+    }
+
+    #[test]
+    fn a_table_is_styled_a_step_at_a_time() {
+        use PivotStyleOption::{BandedRows, RowHeaders};
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        state.select(at("Z99"), false);
+        assert_eq!(state.pivot_style_option(BandedRows), None);
+        assert!(state.set_pivot_style(None).is_err());
+        let i = state.book.pivot_tables()[0].clone();
+        state.switch_sheet(i.sheet);
+        state.select(i.range.start, false);
+        let steps = state.undo.len();
+        state.toggle_pivot_style_option(BandedRows).unwrap();
+        state.toggle_pivot_style_option(RowHeaders).unwrap();
+        state.set_pivot_style(Some("PivotStyleDark3")).unwrap();
+        state.set_pivot_style(Some("PivotStyleDark3")).unwrap();
+        assert_eq!(state.undo.len(), steps + 3, "the same style is no step");
+        let style = |s: &GridState| s.book.pivot_tables()[0].style.clone();
+        assert_eq!(style(&state).name.as_deref(), Some("PivotStyleDark3"));
+        assert_eq!(state.pivot_style_option(BandedRows), Some(true));
+        assert_eq!(state.pivot_style_option(RowHeaders), Some(false));
+        for _ in 0..3 {
+            state.undo();
+        }
+        assert_eq!(style(&state), i.style);
+        state.redo();
+        assert_eq!(state.pivot_style_option(BandedRows), Some(true));
+        state.set_pivot_style(None).unwrap();
+        assert_eq!(style(&state).name, None);
     }
 
     #[test]

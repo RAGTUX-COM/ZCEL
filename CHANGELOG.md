@@ -76,6 +76,9 @@ ordinary code changes meet the optimised build before a tag.
   new sheet, and Change Data Source, which finds the fields again by
   their names and gives the table a cache of its own, leaving others of
   the same data as they were.
+- PivotTable Design has PivotTable Styles, a gallery of Excel's 84
+  built-in styles, and Row Headers, Column Headers, Banded Rows and
+  Banded Columns.
 - PivotTables in Excel's classic layout are refreshed and rearranged, and
   the row "Values" over several value fields stays through a refresh.
   PivotTable Options chooses both, the expand buttons, the field captions,
@@ -281,6 +284,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable's style is drawn as Excel draws it on the grand total row,
+  which takes the stripes too, and on the headings of groups.
+- A calculated field shows nothing on subtotals by a function chosen for
+  them, as in Excel.
 - GETPIVOTDATA takes months, quarters, days and hours of grouped dates by
   number, ranges by their start, and items and fields by the names the
   table shows them under, and is 0 for a value the table shows empty.

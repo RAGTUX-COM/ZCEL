@@ -767,6 +767,8 @@ pub struct PivotTable {
     pub rearranged: bool,
     /// Its cells are elsewhere than the file has them, as it had them.
     pub moved: bool,
+    /// Its style or the style's options are not the file's.
+    pub restyled: bool,
     /// The value fields' summaries were last shown in number formats of
     /// their own, which a refresh puts back to General when none has one.
     pub value_formats_shown: bool,
@@ -834,6 +836,7 @@ impl PivotTable {
             refreshed: false,
             rearranged: false,
             moved: false,
+            restyled: false,
             value_formats_shown: false,
             unsupported: None,
             grand_total_caption: None,
@@ -2085,6 +2088,11 @@ impl Book {
         // rows `rows`.
         let of_rows = |rows: &[u32], data: usize, by: Option<Aggregate>| -> Option<CellValue> {
             let Some(col) = data_cols[data] else {
+                // Excel leaves a calculated field out of the subtotals
+                // worked out by a function chosen for them.
+                if by.is_some() {
+                    return None;
+                }
                 // A calculated field: its formula over the sums of the
                 // fields it names, 0 where no records are behind the cell
                 // (so `Amount/Units` is `#DIV/0!` there, as in Excel).

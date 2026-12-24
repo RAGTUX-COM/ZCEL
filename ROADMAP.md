@@ -6604,12 +6604,22 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
 - **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.
-- **M** PivotTable styles and options: the style gallery with Excel's
+- **M** PivotTable styles and options: ~~the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
-  table's name, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it. The Options dialog is there
-  (2026-12-14) with the name and the grand totals. Left: its other
-  settings, and the styles.
+  table's name~~, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it. The styles were done 2026-12-23
+  (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
+  styles in the Design tab's gallery and a dialog, and the four options,
+  each one undo step that does not refresh the table. 8,880 cells of 148
+  looks have Excel's fill, font colour, weight and rules
+  (`tools/oracle/windows/make-pivot-styles.ps1`): stripes run through the
+  grand total, and a group's heading is set apart only with Row Headers
+  on. The Options dialog is there (2026-12-14) with the name and the
+  grand totals, and since 2026-12-23 with several filters on a field, the
+  expand buttons, the captions, the classic layout, the row "Values" and
+  refreshing on open. Left: its other settings (merged labels, the
+  indent, the filters' places, texts for errors and empty cells, items
+  with no data, printing, retained items, alt text).
 - **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
   each gives Excel's result.~~ Done 2026-12-23

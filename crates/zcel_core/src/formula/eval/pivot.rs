@@ -325,7 +325,7 @@ fn only_heads(
     let (Some(PivotLine::Item { .. }), Some(key)) = (kinds.get(at), keys.get(at)) else {
         return false;
     };
-    let Some((dim, item)) = dims.iter().zip(key).last() else {
+    let Some((dim, item)) = dims.iter().zip(key).next_back() else {
         return false;
     };
     key.len() < dims.len()

@@ -202,6 +202,7 @@ pub(super) fn menu() -> Menu {
         MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::action("Value Field Settings…", PivotValueSettings),
         MenuItem::action("PivotTable Options…", PivotOptions),
+        MenuItem::action("PivotTable Styles…", super::pivot_styles::PivotStyles),
         MenuItem::separator(),
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
@@ -240,6 +241,7 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<KeyBinding> {
 impl Workbook {
     pub(super) fn on_pivot_actions(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_pivot_manage_actions(root, cx);
+        let root = Self::on_pivot_style_actions(root, cx);
         root.on_action(cx.listener(|this, _: &InsertPivotTable, window, cx| {
             this.open_create_pivot(window, cx);
         }))

@@ -252,7 +252,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 319);
+    assert_eq!(paths.len(), 322);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -6144,4 +6144,92 @@ fn pivot_cells_picked_in_a_formula_match_excel() {
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert!(cases > 100, "{cases}");
+}
+
+/// Every built-in PivotTable style, with its options on and off, fills,
+/// colours and rules the cells of a table as Excel shows them.
+#[test]
+fn pivot_styles_look_as_in_excel() {
+    let text = std::fs::read_to_string(fixtures().join("pivot-styles.txt")).unwrap();
+    let mut book = zcel_io::load(&corpus("pivot.xlsx")).unwrap().book;
+    let pivot = book.sheet_by_name("Pivot").unwrap();
+    let mut failed = Vec::new();
+    let mut cases = 0;
+    let bgr = |c: zcel_core::Color| {
+        let (r, g, b) = (
+            c.to_rgb() >> 16 & 255,
+            c.to_rgb() >> 8 & 255,
+            c.to_rgb() & 255,
+        );
+        format!("{b:02X}{g:02X}{r:02X}")
+    };
+    // A tint is a unit off Excel's in some channels: it is worked out in
+    // steps of 1/240 there.
+    let near = |ours: &str, excel: &str| {
+        let parts = |c: &str| {
+            u32::from_str_radix(c, 16)
+                .ok()
+                .map(|n| [n >> 16, n >> 8 & 255, n & 255])
+        };
+        match (parts(ours), parts(excel)) {
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2),
+            (a, b) => a == b,
+        }
+    };
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let (head, cells) = line.split_once('\t').unwrap();
+        let (name, options) = head.split_once(' ').unwrap();
+        let on: Vec<bool> = options.chars().map(|c| c == '1').collect();
+        book.set_pivot_style(
+            0,
+            zcel_core::PivotStyleInfo {
+                name: Some(name.to_owned()),
+                row_headers: on[0],
+                col_headers: on[1],
+                row_stripes: on[2],
+                col_stripes: on[3],
+                last_column: true,
+            },
+        );
+        let look = |row: u32, col: u32| book.pivot_look(pivot, CellRef::new(row, col));
+        for (i, cell) in cells.split(';').enumerate() {
+            let (row, col) = (2 + i as u32 / 4, i as u32 % 4);
+            let excel: Vec<&str> = cell.split(',').collect();
+            let at = look(row, col).unwrap();
+            let fill = at.fill.flatten().map_or_else(|| "-".to_owned(), bgr);
+            let font = at
+                .font_color
+                .flatten()
+                .map_or_else(|| "000000".to_owned(), bgr);
+            let bold = if at.bold == Some(true) { "B" } else { "n" };
+            // An edge is the cell's or its neighbour's, as Excel tells it.
+            let up = row.checked_sub(1).and_then(|r| look(r, col));
+            let left = col.checked_sub(1).and_then(|c| look(row, c));
+            let (down, right) = (look(row + 1, col), look(row, col + 1));
+            let edges = [
+                at.top.flatten().or(up.and_then(|l| l.bottom.flatten())),
+                at.bottom.flatten().or(down.and_then(|l| l.top.flatten())),
+                at.left.flatten().or(left.and_then(|l| l.right.flatten())),
+                at.right.flatten().or(right.and_then(|l| l.left.flatten())),
+            ];
+            let same_edges = edges
+                .iter()
+                .zip(&excel[3..])
+                .all(|(ours, theirs)| ours.is_some() == (*theirs != "-"));
+            cases += 1;
+            if !near(&fill, excel[0]) || !near(&font, excel[1]) || bold != excel[2] || !same_edges {
+                failed.push(format!(
+                    "{head} {}: {fill} {font} {bold} {:?} Excel {cell}",
+                    CellRef::new(row, col),
+                    edges.map(|e| e.is_some())
+                ));
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {cases}\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
 }

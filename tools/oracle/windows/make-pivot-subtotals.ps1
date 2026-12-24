@@ -8,6 +8,8 @@
 #                          several, in each form, down and across, of an
 #                          outer and of the innermost field, and with the
 #                          value fields across, down and between
+#   pivot-calc-subtotals-*.xlsx  a calculated field under a field whose
+#                          subtotals are automatic or by functions chosen
 #   pivot-newitems-*.xlsx  an item hidden by hand, then a new one in the
 #                          data, with IncludeNewItemsInFilter on and off
 #   pivot-break.xlsx       a page break after each item (LayoutPageBreak)
@@ -57,6 +59,11 @@ function Place($pt, [string[]] $rows, [string[]] $cols) {
     foreach ($f in $rows) { Busy { $pt.PivotFields($f).Orientation = 1; $pt.PivotFields($f).Position = $n }; $n++ }
     $n = 1
     foreach ($f in $cols) { Busy { $pt.PivotFields($f).Orientation = 2; $pt.PivotFields($f).Position = $n }; $n++ }
+}
+# A calculated field `Rate`, summed in the values.
+function Rate($pt, [string] $formula) {
+    Busy { $pt.CalculatedFields().Add('Rate', $formula) } | Out-Null
+    Busy { $pt.AddDataField($pt.PivotFields('Rate'), 'Total Rate', -4157) } | Out-Null
 }
 # The functions of a field's subtotals by their places in Subtotals: 2 Sum,
 # 3 Count, 4 Average, 5 Max, 6 Min, 7 Product, 8 Count Numbers, 9 StdDev,
@@ -120,6 +127,9 @@ $cases = [ordered] @{
     'subtotal-inner-blank'  = { Place $pt 'Region', 'Product' 'Quarter'; Total $pt 'Product' 2, 4; Busy { $pt.PivotFields('Region').LayoutBlankLine = $true } }
     'subtotal-inner-share'  = { Place $pt 'Region', 'Product' 'Quarter'; Busy { $pt.DataFields(1).Calculation = 8 }; Total $pt 'Region' 4; Total $pt 'Product' 2 }
     'subtotal-top-one'      = { Place $pt 'Region', 'Product' 'Quarter'; Total $pt 'Region' 4, 6; Busy { $pt.PivotFields('Region').PivotFilters.Add2(1, $pt.DataFields(1), 2) } | Out-Null }
+    'calc-subtotals-average'   = { Place $pt 'Region', 'Product'; Rate $pt '=Amount/Units'; Busy { $pt.DataFields('Sum of Amount').Orientation = 0 }; Total $pt 'Region' 4 }
+    'calc-subtotals-all'       = { Place $pt 'Region', 'Product'; Rate $pt '=Amount/Units+1'; Total $pt 'Region' (2..12) }
+    'calc-subtotals-automatic' = { Place $pt 'Region', 'Product'; Rate $pt '=Amount*2'; Busy { $pt.DataFields('Sum of Amount').Orientation = 0 }; Total $pt 'Region' 1 }
     'newitems-off'          = { Place $pt 'Region' 'Quarter'; Busy { $pt.PivotFields('Region').PivotItems('North').Visible = $false }; Add-Record $pt }
     'newitems-on'           = { Place $pt 'Region' 'Quarter'; Busy { $pt.PivotFields('Region').IncludeNewItemsInFilter = $true }; Busy { $pt.PivotFields('Region').PivotItems('North').Visible = $false }; Add-Record $pt }
     'newitems-all'          = { Place $pt 'Region' 'Quarter'; Add-Record $pt }

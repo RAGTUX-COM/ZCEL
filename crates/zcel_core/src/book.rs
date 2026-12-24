@@ -169,8 +169,8 @@ pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
 pub use table_styles::{
-    OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_table_styles,
-    table_cell_look, under_table_look,
+    OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_pivot_styles,
+    builtin_table_styles, table_cell_look, under_table_look,
 };
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use text_to_columns::{

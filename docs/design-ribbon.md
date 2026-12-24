@@ -1702,11 +1702,11 @@ KeyTip J Y. Shown while the selection is a cell of a PivotTable.
 | 2 |  | Grand Totals | dropdown | large | J Y, G | menu: the four `DesignPivot { GrandTotals {..} }` items | yes | draw our own |
 | 3 |  | Report Layout | dropdown | large | J Y, P | menu: the seven `DesignPivot { Layout / RepeatLabels }` items | yes | draw our own |
 | 4 |  | Blank Rows | dropdown | large | J Y, B | menu: the two `DesignPivot { BlankRows(..) }` items | yes | draw our own |
-| 5 | PivotTable Style Options | Row Headers | checkbox (on) | small | J Y, W | missing | left out | none (check box) |
-| 6 |  | Column Headers | checkbox (on) | small | J Y, H | missing | left out | none (check box) |
-| 7 |  | Banded Rows | checkbox | small | J Y, R | missing | left out | none (check box) |
-| 8 |  | Banded Columns | checkbox | small | J Y, U | missing | left out | none (check box) |
-| 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | missing | left out | none (gallery of previews) |
+| 5 | PivotTable Style Options | Row Headers | checkbox (on) | small | J Y, W | `pivot_styles::TogglePivotRowHeaders` | yes | none (check box) |
+| 6 |  | Column Headers | checkbox (on) | small | J Y, H | `pivot_styles::TogglePivotColumnHeaders` | yes | none (check box) |
+| 7 |  | Banded Rows | checkbox | small | J Y, R | `pivot_styles::TogglePivotBandedRows` | yes | none (check box) |
+| 8 |  | Banded Columns | checkbox | small | J Y, U | `pivot_styles::TogglePivotBandedColumns` | yes | none (check box) |
+| 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | `pivot_styles::PivotStyles` (the gallery in the ribbon and in a dialog) | yes | none (gallery of previews) |
 
 ### Chart Design (contextual)
 

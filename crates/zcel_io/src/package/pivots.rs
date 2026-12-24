@@ -920,18 +920,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             }
         })
         .collect();
-    let style = pivot.style.name.as_deref().map_or_else(String::new, |name| {
-        let b = |v: bool| u8::from(v);
-        format!(
-            r#"<pivotTableStyleInfo name="{}" showRowHeaders="{}" showColHeaders="{}" showRowStripes="{}" showColStripes="{}" showLastColumn="{}"/>"#,
-            escape(name),
-            b(pivot.style.row_headers),
-            b(pivot.style.col_headers),
-            b(pivot.style.row_stripes),
-            b(pivot.style.col_stripes),
-            b(pivot.style.last_column)
-        )
-    });
+    let style = style_xml(&pivot.style);
     let grand = |key: &str, on: bool| {
         if on {
             String::new()
@@ -2649,6 +2638,44 @@ fn with_data_formats(xml: &str, pivot: &PivotTable) -> Option<String> {
     changed.then(|| doc.to_xml())
 }
 
+/// A table's style and its options, as Excel writes them: with no name
+/// for None. Nothing for a table that says nothing of either.
+fn style_xml(style: &PivotStyleInfo) -> String {
+    if *style == PivotStyleInfo::default() {
+        return String::new();
+    }
+    let name = style
+        .name
+        .as_deref()
+        .map_or_else(String::new, |name| format!(r#" name="{}""#, escape(name)));
+    let b = |v: bool| u8::from(v);
+    format!(
+        r#"<pivotTableStyleInfo{name} showRowHeaders="{}" showColHeaders="{}" showRowStripes="{}" showColStripes="{}" showLastColumn="{}"/>"#,
+        b(style.row_headers),
+        b(style.col_headers),
+        b(style.row_stripes),
+        b(style.col_stripes),
+        b(style.last_column)
+    )
+}
+
+/// A table definition with `pivot`'s style in place of its own.
+fn restyled_table(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let mut doc = Doc::parse(xml)?;
+    let place = |name: &str| TABLE_ORDER.iter().position(|n| *n == local(name));
+    let at = place("pivotTableStyleInfo");
+    doc.children.retain(|c| place(&c.name) != at);
+    let style = style_xml(&pivot.style);
+    let before = doc
+        .children
+        .iter()
+        .position(|c| place(&c.name) > at)
+        .unwrap_or(doc.children.len());
+    doc.children
+        .splice(before..before, children(&format!("<s>{style}</s>")));
+    Some(doc.to_xml())
+}
+
 /// A table definition whose cells are elsewhere, as they were: its
 /// location alone is another.
 fn moved_table(xml: &str, pivot: &PivotTable) -> Option<String> {
@@ -2910,6 +2937,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     let untouched = pivots.iter().all(|p| {
         !p.refreshed
             && !p.moved
+            && !p.restyled
             && !formats_moved(p)
             && !rules_moved(p)
             && p.part
@@ -3052,6 +3080,10 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     if pivot.moved {
                         new = moved_table(&old, pivot);
                     }
+                    if pivot.restyled {
+                        let xml = new.as_deref().unwrap_or(&old);
+                        new = restyled_table(xml, pivot).or(new);
+                    }
                     if formats_moved(pivot) {
                         let xml = new.as_deref().unwrap_or(&old);
                         new = with_data_formats(xml, pivot).or(new);
@@ -3149,6 +3181,11 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         let ours = table_kept(&ours, &old, None).unwrap_or(ours);
                         Some(with_format_lists(&ours, &old, &pivot, written, false).unwrap_or(ours))
                     } else {
+                        let old = if pivot.restyled {
+                            restyled_table(&old, &pivot).unwrap_or(old)
+                        } else {
+                            old
+                        };
                         patched_table(&old, &pivot)
                             .map(|new| with_data_formats(&new, &pivot).unwrap_or(new))
                             .map(|new| pivot_formats::with_priorities(&new, written).unwrap_or(new))
