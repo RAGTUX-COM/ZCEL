@@ -245,6 +245,19 @@ pub static SLICER: &[Step] = &[
     Step(&[("slicer.size", FOLDED)]),
 ];
 
+/// Read off Excel's Timeline tab narrowed by hand, not by the sweep.
+pub static TIMELINE: &[Step] = &[
+    Step(&[("timeline.arrange", 1)]),
+    Step(&[("timeline.timeline_styles", 1)]),
+    Step(&[("timeline.timeline_styles", 2)]),
+    Step(&[("timeline.timeline_styles", 3)]),
+    Step(&[("timeline.timeline_styles", 4)]),
+    Step(&[("timeline.arrange", FOLDED)]),
+    Step(&[("timeline.timeline", FOLDED)]),
+    Step(&[("timeline.size", FOLDED)]),
+    Step(&[("timeline.show", FOLDED)]),
+];
+
 pub static SPARKLINE: &[Step] = &[
     Step(&[("sparkline.style", 1)]),
     Step(&[("sparkline.style", 2)]),

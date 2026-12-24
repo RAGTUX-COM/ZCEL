@@ -52,13 +52,17 @@ type LaidOutFor = (u64, u32, u32);
 /// A sparkline's cell with the cell's width and height in pixels at 100%.
 type SparklineKey = (CellRef, u32, u32);
 
+/// A chart as last laid out: what for, its marks, and the buttons of a
+/// PivotChart.
+type LaidOut = (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>);
+
 /// The images of the pictures drawn, decoded once each.
 #[derive(Default)]
 pub(super) struct DrawingUi {
     images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
-    charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>)>,
+    charts: HashMap<DrawingId, LaidOut>,
     /// The sparklines on screen laid out, by cell and cell size (in
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
@@ -66,6 +70,8 @@ pub(super) struct DrawingUi {
     /// Where the Chart Elements button's menu opens: beside it, as last
     /// drawn.
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
+    /// Where the selected timeline is in the window, as last drawn.
+    pub(super) timeline_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
 }
 
 impl DrawingUi {
@@ -95,6 +101,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::action("Slicer…", super::slicers::InsertSlicer),
+        MenuItem::action("Timeline…", super::timelines::InsertTimeline),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -366,6 +373,7 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
+                DrawingKind::Timeline(_) => self.timeline_element(id, rect, cx),
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
@@ -524,6 +532,11 @@ impl Workbook {
         };
         if let Some((_, slicer)) = self.state.selected_slicer().filter(|_| !several) {
             let items = self.slicer_menu(&slicer);
+            self.open_menu(items, position, cx);
+            return;
+        }
+        if let Some((_, timeline)) = self.state.selected_timeline().filter(|_| !several) {
+            let items = self.timeline_menu(&timeline);
             self.open_menu(items, position, cx);
             return;
         }
@@ -851,10 +864,12 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         },
         (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
         (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
+        (_, DrawingKind::Timeline(_)) => "Timeline".to_owned(),
         _ => "Shape".to_owned(),
     };
     let name = match &drawing.kind {
         DrawingKind::Slicer(slicer) => slicer.caption.clone(),
+        DrawingKind::Timeline(timeline) => timeline.caption.clone(),
         _ => drawing.name.clone(),
     };
     Access::new(role, name)
@@ -1161,6 +1176,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
+        DrawingKind::Timeline(_) => "Timeline",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",

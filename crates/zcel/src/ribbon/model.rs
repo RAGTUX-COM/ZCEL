@@ -37,6 +37,7 @@ pub enum Context {
     Picture,
     Shape,
     Slicer,
+    Timeline,
     Sparkline,
     /// A header or footer is being typed in Page Layout view.
     HeaderFooter,

@@ -57,6 +57,7 @@ fn beyond_the_grid(book: &Book) -> Vec<String> {
                 DrawingKind::Chart(c) => format!("chart {:?}", c),
                 DrawingKind::Shape(shape) => format!("shape {shape:?}"),
                 DrawingKind::Slicer(slicer) => format!("slicer {slicer:?}"),
+                DrawingKind::Timeline(timeline) => format!("timeline {timeline:?}"),
                 DrawingKind::Control(control) => format!("control {control:?}"),
                 DrawingKind::Other(what) => format!("other {what}"),
             };

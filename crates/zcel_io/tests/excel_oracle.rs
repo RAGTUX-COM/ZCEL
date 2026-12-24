@@ -1606,6 +1606,7 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                     DrawingKind::Chart(_) => "chart".to_owned(),
                     DrawingKind::Shape(_) => "shape".to_owned(),
                     DrawingKind::Slicer(_) => "slicer".to_owned(),
+                    DrawingKind::Timeline(_) => "timeline".to_owned(),
                     DrawingKind::Control(control) => control.kind.name().to_owned(),
                     DrawingKind::Other(name) => name.to_string(),
                 })

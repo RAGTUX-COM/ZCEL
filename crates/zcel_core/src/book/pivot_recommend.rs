@@ -216,8 +216,14 @@ fn used<T: PartialEq + Copy>(turns: &mut Vec<Turn<T>>, what: T, then: impl FnOnc
     turns.insert(at.unwrap_or(turns.len()), turn);
 }
 
-/// Two fields whichever is the row.
-fn pair(a: usize, b: Option<usize>) -> (Option<usize>, Option<usize>) {
+/// The fields of a table, whichever is the row.
+type Fields = (Option<usize>, Option<usize>);
+
+/// A table made: its score, whether it is worth showing, its row field,
+/// its column field and its values.
+type Made = (i32, bool, usize, Option<usize>, Vec<Value>);
+
+fn pair(a: usize, b: Option<usize>) -> Fields {
     (Some(a).min(b), Some(a).max(b))
 }
 
@@ -278,8 +284,8 @@ fn recommend(mut columns: Vec<Column>) -> Vec<RecommendedPivot> {
         some().filter_map(move |i| columns[i].values[f].map(|score| ((i, f), score)))
     }));
 
-    let mut made: Vec<(i32, bool, usize, Option<usize>, Vec<Value>)> = Vec::new();
-    let mut seen: HashSet<((Option<usize>, Option<usize>), Value)> = HashSet::new();
+    let mut made: Vec<Made> = Vec::new();
+    let mut seen: HashSet<(Fields, Value)> = HashSet::new();
     let mut field_uses: HashMap<usize, u32> = HashMap::new();
     // While on, a value that has had its turns waits for the others.
     let mut waiting = true;

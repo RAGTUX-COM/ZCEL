@@ -523,10 +523,9 @@ impl Chart {
         let mut chart = self.clone();
         chart.pivot = None;
         for s in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
-            for source in [&mut s.name, &mut s.categories, &mut s.values] {
-                if let Some(source) = source {
-                    source.formula = None;
-                }
+            let sources = [&mut s.name, &mut s.categories, &mut s.values];
+            for source in sources.into_iter().flatten() {
+                source.formula = None;
             }
         }
         chart

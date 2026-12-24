@@ -21,6 +21,9 @@ struct Head {
 #[derive(Default)]
 pub(super) struct Extended {
     rules: String,
+    /// The cells of the rules being read, while there is an element for
+    /// them that is not ended.
+    begun: bool,
     validations: Vec<String>,
     sparklines: String,
     ranges: Vec<Range>,
@@ -66,6 +69,18 @@ impl Extended {
         Some(head)
     }
 
+    /// Ends the element of the rules being read, if there is one.
+    fn end_rules(&mut self) {
+        let ranges = std::mem::take(&mut self.ranges);
+        if std::mem::take(&mut self.begun) {
+            let _ = write!(
+                self.rules,
+                "<xm:sqref>{}</xm:sqref></x14:conditionalFormatting>",
+                ranges_of(&ranges)
+            );
+        }
+    }
+
     /// Reads a record; `None` when it is cut short or says what zcel does
     /// not know.
     pub(super) fn record(
@@ -76,17 +91,13 @@ impl Extended {
     ) -> Option<()> {
         match kind {
             1046 => {
+                self.end_rules();
                 let head = self.head(converter, &mut r)?;
                 self.ranges = head.ranges;
                 self.rules += "<x14:conditionalFormatting>";
+                self.begun = true;
             }
-            1047 => {
-                let _ = write!(
-                    self.rules,
-                    "<xm:sqref>{}</xm:sqref></x14:conditionalFormatting>",
-                    ranges_of(&std::mem::take(&mut self.ranges))
-                );
-            }
+            1047 => self.end_rules(),
             1048 => {
                 self.rule = Rule::default();
                 self.look.clear();
@@ -126,7 +137,9 @@ impl Extended {
                 self.tag.clear();
                 self.places.clear();
                 self.after.clear();
-                self.rules += &rule.extended_xml(&self.id, &self.look)?;
+                if self.begun {
+                    self.rules += &rule.extended_xml(&self.id, &self.look)?;
+                }
             }
             1051 => {
                 r.u32()?;
@@ -254,6 +267,7 @@ impl Extended {
                 );
             }
             1041 => {
+                self.group.clear();
                 let head = self.head(converter, &mut r)?;
                 let flags = r.u16()?;
                 let bit = |n: u16| flags >> n & 1 != 0;
@@ -325,7 +339,8 @@ impl Extended {
                 }
                 self.group = out + "<x14:sparklines>";
             }
-            1043 => {
+            // Those of a group left out are left out with it.
+            1043 if !self.group.is_empty() => {
                 let head = self.head(converter, &mut r)?;
                 self.group += "<x14:sparkline>";
                 if let Some(source) = head.formulas.first() {
@@ -350,7 +365,8 @@ impl Extended {
     }
 
     /// The `<ext>` elements.
-    pub(super) fn xml(&self) -> String {
+    pub(super) fn xml(mut self) -> String {
+        self.end_rules();
         let mut out = String::new();
         if !self.rules.is_empty() {
             let _ = write!(

@@ -30,7 +30,7 @@ pub(super) struct InsertSlicersForm {
     scroll: ScrollHandle,
 }
 
-/// Report Connections of a slicer.
+/// Report Connections of a slicer or a timeline.
 #[derive(Debug, Clone)]
 pub(super) struct ConnectionsForm {
     id: DrawingId,
@@ -158,17 +158,20 @@ impl Workbook {
     // ---- Report Connections ---------------------------------------------
 
     pub(super) fn open_report_connections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((id, slicer)) = self.state.selected_slicer() else {
+        let of_pivot = |c: &zcel_core::SlicerCache| c.source == SlicerSource::Pivot;
+        let (id, caption) = if let Some((id, timeline)) = self.state.selected_timeline() {
+            (id, timeline.caption.clone())
+        } else if let Some((id, slicer)) = self.state.selected_slicer()
+            && self.state.slicer_cache_of(id).is_some_and(of_pivot)
+        {
+            (id, slicer.caption.clone())
+        } else {
             return;
         };
-        let of_pivot = |c: &zcel_core::SlicerCache| c.source == SlicerSource::Pivot;
-        if !self.state.slicer_cache_of(id).is_some_and(of_pivot) {
-            return;
-        }
         let offered = self.state.slicer_connections(id);
         let form = ConnectionsForm {
             id,
-            caption: slicer.caption.clone(),
+            caption,
             ticked: offered.iter().map(|c| c.connected).collect(),
             offered,
             error: None,

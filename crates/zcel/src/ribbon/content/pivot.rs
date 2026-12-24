@@ -212,9 +212,10 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "Insert Timeline...",
                     "ST",
                     fluent("calendar_clock"),
-                    Run::Missing,
+                    act!(ra::InsertTimeline),
                 )
-                .missing(),
+                .with(st::pivot)
+                .says("Put a line of dates on the sheet that filters the PivotTable by them."),
             ],
             launcher: None,
             templates: &[

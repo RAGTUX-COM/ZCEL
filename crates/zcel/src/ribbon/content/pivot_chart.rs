@@ -94,9 +94,10 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                     "Insert Timeline...",
                     "ST",
                     fluent("calendar_clock"),
-                    Run::Missing,
+                    act!(ra::InsertTimeline),
                 )
-                .missing(),
+                .with(st::pivot_chart)
+                .says("Filter the PivotChart's PivotTable by dates."),
             ],
             launcher: None,
             templates: &[

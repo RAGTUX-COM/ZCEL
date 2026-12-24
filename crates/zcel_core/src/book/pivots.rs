@@ -798,6 +798,8 @@ pub struct PivotTable {
     pub formats: Vec<PivotFormat>,
     /// The caches of the slicers connected to it, by name.
     pub slicers: Vec<String>,
+    /// The caches of the timelines connected to it, by name.
+    pub timelines: Vec<String>,
 }
 
 impl PivotTable {
@@ -857,6 +859,7 @@ impl PivotTable {
             col_header_caption: None,
             formats: Vec::new(),
             slicers: Vec::new(),
+            timelines: Vec::new(),
         }
     }
 
@@ -1930,13 +1933,23 @@ impl Book {
             .iter()
             .map(|(f, item)| Ok((column(*f)?, item, *f)))
             .collect::<Result<_, PivotError>>()?;
+        let timed = pivot.timed_fields(&self.timeline_caches).into_iter();
         let sliced: Vec<(usize, u32)> = pivot
             .sliced_fields(&self.slicer_caches)
             .into_iter()
+            .chain(timed)
             .filter(|f| {
                 let placed = pivot.rows.contains(f) || pivot.cols.contains(f);
                 !placed && !pivot.filters.iter().any(|(at, _)| at == f)
             })
+            .map(|f| Ok((f, column(f)?)))
+            .collect::<Result<_, PivotError>>()?;
+
+        // The date filters that go by the records' own dates, with the
+        // columns those are in.
+        let today = self.today_for_pivots(pivot);
+        let dated: Vec<(usize, u32)> = (0..pivot.fields.len())
+            .filter(|f| self.filters_records(pivot, *f))
             .map(|f| Ok((f, column(f)?)))
             .collect::<Result<_, PivotError>>()?;
 
@@ -2000,6 +2013,10 @@ impl Book {
                 note(*field, &value);
                 passes &= !hides(*field, &value);
             }
+            passes &= dated.iter().all(|(field, col)| {
+                let value = self.get(source_sheet, CellRef::new(row, *col));
+                pivot.fields[*field].date_passes(value, today, self.date_system())
+            });
             let hidden = |fields: &[usize], keys: &[String]| {
                 fields.iter().zip(keys).any(|(f, k)| hides(*f, k))
             };
@@ -2030,15 +2047,15 @@ impl Book {
         }
         // The items filters by label leave out: of the fields on the rows
         // and columns, whose filters they are.
-        let today = self.today_for_pivots(pivot);
         let left_out: Vec<Vec<String>> = items
             .iter()
             .zip(&pivot.fields)
             .enumerate()
             .map(|(at, (list, field))| {
                 let on_axis = pivot.rows.contains(&at) || pivot.cols.contains(&at);
+                let by_items = on_axis && !dated.iter().any(|(f, _)| *f == at);
                 list.iter()
-                    .filter(|i| on_axis && !field.label_passes(i, today, self.date_system()))
+                    .filter(|i| by_items && !field.label_passes(i, today, self.date_system()))
                     .cloned()
                     .collect()
             })

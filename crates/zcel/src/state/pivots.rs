@@ -3,7 +3,7 @@
 //! fields, grouping them, adding calculated fields, setting how values
 //! are shown, and taking it away, each as one undoable step.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use zcel_core::{
     Aggregate, BaseItem, CellRange, CellRef, CellStyle, ColWidth, FieldLayout, Grouping, PivotDim,
@@ -228,16 +228,24 @@ impl GridState {
             return Ok(0);
         }
         let snapshot = self.book.pivot_snapshot();
+        let drawings = DrawingStep::capture(self);
         let mut undo = Vec::new();
-        for &index in &which {
+        // The tables of a timeline whose field holds no more dates alone
+        // lose it, and are worked out once more.
+        let mut waiting: VecDeque<usize> = which.iter().copied().collect();
+        while let Some(index) = waiting.pop_front() {
             match self.book.refresh_pivot(index) {
-                Ok(before) => undo.push(before),
+                Ok(before) => {
+                    undo.push(before);
+                    waiting.extend(self.book.drop_timelines_without_dates(index));
+                }
                 Err(e) => {
                     // Back to where it started: later ones first.
                     for before in undo.iter().rev() {
                         self.book.apply_inputs(before);
                     }
                     self.book.restore_pivots(snapshot);
+                    drawings.restore(&mut self.book);
                     return Err(e.to_string());
                 }
             }
@@ -247,8 +255,14 @@ impl GridState {
         for before in undo.into_iter().rev() {
             edits.extend(before);
         }
-        let count = which.len();
-        self.record_pivots(snapshot, edits, self.undo.len(), which);
+        let (count, steps) = (which.len(), self.undo.len());
+        let refusals = self.refusal_count();
+        self.record_pivots(snapshot, edits, steps, which);
+        if self.refusal_count() == refusals {
+            self.record_drawings_since(drawings, steps);
+        } else {
+            drawings.restore(&mut self.book);
+        }
         Ok(count)
     }
 
@@ -304,6 +318,10 @@ impl GridState {
             let name = pivot.name.clone();
             let result = self.pivot_cache_open(index).and_then(|()| {
                 let refreshed = self.book.refresh_pivot(index);
+                for other in self.book.drop_timelines_without_dates(index) {
+                    // It stays as the file shows it where it cannot be.
+                    let _ = self.book.refresh_pivot(other);
+                }
                 refreshed.map_err(|e| e.to_string())
             });
             match result {
@@ -495,16 +513,56 @@ impl GridState {
         }
         let snapshot = self.book.pivot_snapshot();
         self.book.arrange_pivot(index, change);
-        match self.book.refresh_pivot(index) {
-            Ok(edits) => {
-                self.record_pivots(snapshot, edits, self.undo.len(), vec![index]);
-                Ok(())
-            }
-            Err(e) => {
-                self.book.restore_pivots(snapshot);
-                Err(e.to_string())
+        self.work_out_with_timelines(snapshot, vec![index])
+    }
+
+    /// Works out the pivot tables `which` again after a change to the first,
+    /// with those that share its timelines, whose dates follow it, as one
+    /// undoable step since `snapshot`. Refused, everything is as it was.
+    fn work_out_with_timelines(
+        &mut self,
+        snapshot: PivotSnapshot,
+        mut which: Vec<usize>,
+    ) -> Result<(), String> {
+        let index = which[0];
+        if let Some(before) = snapshot.tables().get(index).cloned() {
+            for other in self.book.follow_timelines(index, &before) {
+                if !which.contains(&other) {
+                    which.push(other);
+                }
             }
         }
+        if which.len() > 1 && !self.pivots_open(&which[1..]) {
+            self.book.restore_pivots(snapshot);
+            return Ok(());
+        }
+        let mut undo = Vec::new();
+        for &at in &which {
+            match self.book.refresh_pivot(at) {
+                Ok(before) => undo.push(before),
+                Err(e) => {
+                    for before in undo.iter().rev() {
+                        self.book.apply_inputs(before);
+                    }
+                    self.book.restore_pivots(snapshot);
+                    if at == index {
+                        return Err(e.to_string());
+                    }
+                    let name = &self.book.pivot_tables()[at].name;
+                    return Err(format!(
+                        "The PivotTable \u{201c}{name}\u{201d} reads the same data and cannot \
+                         take the change: {e}"
+                    ));
+                }
+            }
+        }
+        // The cells as they were before the first refresh touched them.
+        let mut edits = Vec::new();
+        for before in undo.into_iter().rev() {
+            edits.extend(before);
+        }
+        self.record_pivots(snapshot, edits, self.undo.len(), which);
+        Ok(())
     }
 
     /// Changes pivot table `index` through the book with `change` (a
@@ -539,34 +597,8 @@ impl GridState {
             self.book.restore_pivots(snapshot);
             return Err(e);
         }
-        let which: Vec<usize> = std::iter::once(index).chain(others).collect();
-        let mut undo = Vec::new();
-        for &at in &which {
-            match self.book.refresh_pivot(at) {
-                Ok(before) => undo.push(before),
-                Err(e) => {
-                    for before in undo.iter().rev() {
-                        self.book.apply_inputs(before);
-                    }
-                    self.book.restore_pivots(snapshot);
-                    if at == index {
-                        return Err(e.to_string());
-                    }
-                    let name = &self.book.pivot_tables()[at].name;
-                    return Err(format!(
-                        "The PivotTable \u{201c}{name}\u{201d} reads the same data and cannot \
-                         take the change: {e}"
-                    ));
-                }
-            }
-        }
-        // The cells as they were before the first refresh touched them.
-        let mut edits = Vec::new();
-        for before in undo.into_iter().rev() {
-            edits.extend(before);
-        }
-        self.record_pivots(snapshot, edits, self.undo.len(), which);
-        Ok(())
+        let which = std::iter::once(index).chain(others).collect();
+        self.work_out_with_timelines(snapshot, which)
     }
 
     /// Groups field `field` of pivot table `index` as `grouping` says

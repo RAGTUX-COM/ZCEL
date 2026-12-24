@@ -5,7 +5,7 @@
 //! of the theme, are in records of their own beside the old ones, which
 //! hold the nearest the format had.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::io::{Cursor, Read};
 
@@ -159,6 +159,8 @@ impl Wide {
 struct Pieces<'a> {
     now: Bytes<'a>,
     more: std::vec::IntoIter<&'a [u8]>,
+    /// A text had a phonetic guide, which is not read.
+    phonetic: bool,
 }
 
 impl<'a> Pieces<'a> {
@@ -166,6 +168,7 @@ impl<'a> Pieces<'a> {
         Self {
             now: Bytes(record.data),
             more: record.more.into_iter(),
+            phonetic: false,
         }
     }
 
@@ -210,6 +213,22 @@ impl<'a> Pieces<'a> {
         Some(String::from_utf16_lossy(&units))
     }
 
+    /// Passes over what follows a string, `size` bytes that hold its
+    /// phonetic guide and how it looks, noting whether there is a guide.
+    fn phonetic(&mut self, size: usize) -> Option<()> {
+        // The guide's length in characters is after what says how it looks
+        // and its number of runs.
+        const LENGTH: usize = 10;
+        if size < LENGTH + 2 {
+            return self.skip(size);
+        }
+        self.skip(LENGTH)?;
+        for _ in 0..2 {
+            self.phonetic |= self.here()?.u8()? != 0;
+        }
+        self.skip(size - LENGTH - 2)
+    }
+
     /// A string with its fonts, as the shared strings are.
     fn rich(&mut self) -> Option<Rich> {
         let here = self.here()?;
@@ -227,7 +246,7 @@ impl<'a> Pieces<'a> {
             out.runs
                 .push((usize::from(here.u16()?), Some(here.u16()?.into())));
         }
-        self.skip(extra as usize)?;
+        self.phonetic(extra as usize)?;
         out.runs = font_runs(
             out.runs
                 .into_iter()
@@ -246,13 +265,22 @@ fn font_runs(runs: impl Iterator<Item = (usize, usize)>) -> Vec<(usize, Option<u
 
 /// Where a font is in the list, at the end if it was not in it.
 fn font_place(fonts: &mut Vec<Font>, font: Font) -> Option<u16> {
-    let place = fonts.iter().position(|f| *f == font);
-    let place = place.unwrap_or_else(|| {
-        fonts.push(font);
-        fonts.len() - 1
-    });
-    u16::try_from(place).ok()
+    if let Some(place) = fonts.iter().position(|f| *f == font) {
+        return u16::try_from(place).ok();
+    }
+    let place = u16::try_from(fonts.len()).ok()?;
+    fonts.push(font);
+    Some(place)
 }
+
+/// The most formats a file can have: a cell's record says its format in
+/// twelve bits.
+const MAX_FORMATS: usize = 1 << 12;
+/// The most fonts, which formats number in sixteen bits.
+const MAX_FONTS: usize = 1 << 16;
+/// The most bytes in a number format's code, a little more than Excel's
+/// 255 characters. Each rule that has the format has the code again.
+const MAX_CODE: usize = 1 << 10;
 
 fn font_index(font: usize) -> usize {
     if font > 4 { font - 1 } else { font }
@@ -391,13 +419,19 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     if start.u16() != Some(BEGIN) || start.u16().is_none() || start.u16() != Some(0x0600) {
         return Ok(None);
     }
-    let mut converter = Converter::default();
+    let mut converter = Converter {
+        refs: Refs {
+            room: Refs::room_for(bytes.len()),
+            ..Refs::default()
+        },
+        ..Converter::default()
+    };
     if file.is_storage("/_VBA_PROJECT_CUR") {
         converter.lose("macros");
     }
     converter.workbook(&stream);
     if converter.tabs.iter().all(|t| t.kept.is_none()) {
-        return Ok(None);
+        return Err(Error::NoWorksheet);
     }
     let [summary, more] = [
         "/\u{5}SummaryInformation",
@@ -477,25 +511,34 @@ struct Book {
 struct Converter {
     refs: Refs,
     tabs: Vec<Tab>,
+    /// How many of them are read.
+    kept: usize,
     fonts: Vec<Font>,
     /// What the first font was before a format said more of it.
     old_font: Option<Font>,
     /// How formulas name the sheet being read, with its `!`.
     here: String,
     formats: Vec<Format>,
+    /// The formats a newer record has said more of; each has one.
+    extended: HashSet<usize>,
     /// Each format's place among the cells' formats written.
     places: Vec<u32>,
     styles: Vec<Style>,
     strings: Vec<Rich>,
     names: Vec<DefinedName>,
+    /// The names of the cells each tab's filter is over, by the tab.
+    filters: HashMap<usize, usize>,
     books: Vec<Book>,
     out: StylesXml,
     codes: HashMap<u16, String>,
+    /// The first number each of the codes has.
+    code_ids: HashMap<String, u16>,
     properties: String,
     protection: u16,
     password: u16,
     view: Option<[u16; 9]>,
     calculation: BTreeMap<u16, Vec<u8>>,
+    /// The package the theme is in.
     theme: Option<Vec<u8>>,
     lost: Vec<&'static str>,
 }
@@ -508,6 +551,13 @@ impl Converter {
     fn lose(&mut self, what: &'static str) {
         if !self.lost.contains(&what) {
             self.lost.push(what);
+        }
+    }
+
+    /// Adds an attribute of the workbook's, which the file may say again.
+    fn property(&mut self, name: &str, value: &str) {
+        if !self.properties.contains(&format!(" {name}=")) {
+            let _ = write!(self.properties, r#" {name}="{value}""#);
         }
     }
 
@@ -536,12 +586,11 @@ impl Converter {
         let mut r = Bytes(record.data);
         let r = &mut r;
         match record.kind {
-            0x0022 => self.properties += &flag("date1904", r.u16()? != 0),
+            0x0022 if r.u16()? != 0 => self.property("date1904", "1"),
             0x01BA => {
                 let name = text(r)?;
                 if !name.is_empty() {
-                    let name = text_value(&name);
-                    let _ = write!(self.properties, r#" codeName="{name}""#);
+                    self.property("codeName", &text_value(&name));
                 }
             }
             0x0012 => self.protection |= u16::from(r.u16()? != 0),
@@ -557,12 +606,17 @@ impl Converter {
             0x000E => {
                 self.calculation.insert(record.kind, record.data.to_vec());
             }
-            0x0031 => self.fonts.push(read_font(r).unwrap_or_default()),
+            0x0031 if self.fonts.len() < MAX_FONTS => {
+                self.fonts.push(read_font(r).unwrap_or_default());
+            }
             0x041E => {
                 let id = r.u16()?;
-                self.codes.insert(id, text(r)?);
+                let code = text(r).filter(|c| c.len() <= MAX_CODE)?;
+                let first = self.code_ids.entry(code.clone()).or_insert(id);
+                *first = id.min(*first);
+                self.codes.insert(id, code);
             }
-            0x00E0 => {
+            0x00E0 if self.formats.len() < MAX_FORMATS => {
                 let format = read_format(r)?;
                 self.formats.push(format);
             }
@@ -571,7 +625,9 @@ impl Converter {
                 let index = usize::from(r.u16()?);
                 r.u16()?;
                 let extra = Extra::read(r)?;
-                self.extend(index, extra)?;
+                if self.extended.insert(index) {
+                    self.extend(index, extra)?;
+                }
             }
             0x0293 => {
                 let bits = r.u16()?;
@@ -627,8 +683,8 @@ impl Converter {
                 let kind = r.u8()?;
                 let name = short_text(r)?;
                 // Dialogs and old macros are in cells too.
-                let kept = matches!(kind, 0 | 1)
-                    .then(|| self.tabs.iter().filter(|t| t.kept.is_some()).count());
+                let kept = matches!(kind, 0 | 1).then_some(self.kept);
+                self.kept += usize::from(kept.is_some());
                 if kind == 2 {
                     self.lose("charts");
                 }
@@ -688,8 +744,11 @@ impl Converter {
                 let mut pieces = Pieces::new(record);
                 pieces.skip(8)?;
                 for _ in 0..count {
-                    let text = pieces.rich()?;
+                    let Some(text) = pieces.rich() else { break };
                     self.strings.push(text);
+                }
+                if pieces.phonetic {
+                    self.lose("phonetic guides");
                 }
             }
             0x0896 => {
@@ -698,12 +757,14 @@ impl Converter {
                 r.u32()?;
                 let mut package = r.0.to_vec();
                 package.extend(record.more.concat());
-                self.theme = theme_in(&package);
+                self.theme = Some(package);
             }
             0x0863 => {
                 r.take(16)?;
                 // Personal information is left out of each save.
-                self.properties += &flag("filterPrivacy", r.u32()? & 4 != 0);
+                if r.u32()? & 4 != 0 {
+                    self.property("filterPrivacy", "1");
+                }
             }
             0x088E => {
                 r.take(16)?;
@@ -770,8 +831,10 @@ impl Converter {
     fn resolve(&mut self, externs: &[(u16, i16, i16)]) {
         let own: Vec<String> = self.tabs.iter().map(|t| t.name.clone()).collect();
         let mut numbers = Vec::new();
+        let mut count = 0;
         for (i, book) in self.books.iter().enumerate() {
-            let number = 1 + numbers.iter().flatten().count();
+            let number = count + 1;
+            count += usize::from(book.target.is_some());
             numbers.push(book.target.is_some().then_some(number));
             // The names of add-ins are found by a number no book has.
             let key = if book.target.is_some() {
@@ -799,6 +862,14 @@ impl Converter {
                 }
             })
             .collect();
+        for (i, name) in self.names.iter().enumerate() {
+            if let Some(tab) = name.sheet
+                && name.builtin
+                && name.text == "_FilterDatabase"
+            {
+                self.filters.entry(tab).or_insert(i);
+            }
+        }
         self.refs.names = self
             .names
             .iter()
@@ -810,6 +881,30 @@ impl Converter {
                 (n.text.clone(), scope.unwrap_or_default())
             })
             .collect();
+    }
+
+    /// The records of each tab that is read: from where the workbook says
+    /// they start to where the next tab's do. One that says it starts
+    /// where another does has none, so that no record is read for two:
+    /// thousands of tabs could name the same ones.
+    fn streams<'a>(&self, stream: &'a [u8]) -> Vec<&'a [u8]> {
+        let mut starts: Vec<(usize, usize)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(i, tab)| (tab.at, i))
+            .collect();
+        starts.sort_unstable();
+        let mut out: Vec<&[u8]> = vec![&[]; self.tabs.len()];
+        let mut end = stream.len();
+        for (n, &(at, tab)) in starts.iter().enumerate().rev() {
+            if n > 0 && starts[n - 1].0 == at {
+                continue;
+            }
+            out[tab] = stream.get(at..end).unwrap_or_default();
+            end = at.min(end);
+        }
+        out
     }
 
     // Styles.
@@ -839,9 +934,13 @@ impl Converter {
         self.places = vec![0; formats.len()];
         let mut of_styles = vec![0_u16; formats.len()];
         let usual = formats.iter().position(|f| !f.of_style);
-        let used: Vec<bool> = (0..formats.len())
-            .map(|i| i == 0 || formats.iter().any(|f| !f.of_style && f.parent == i))
-            .collect();
+        let mut used = vec![false; formats.len()];
+        let parents = formats.iter().filter(|f| !f.of_style).map(|f| f.parent);
+        for parent in parents.chain([0]) {
+            if let Some(used) = used.get_mut(parent) {
+                *used = true;
+            }
+        }
         let named: Vec<&Style> = self
             .styles
             .iter()
@@ -849,7 +948,8 @@ impl Converter {
                 s.custom || s.builtin.is_none() || used.get(s.format).copied().unwrap_or(false)
             })
             .collect();
-        let kept = |i: usize| used[i] || named.iter().any(|s| s.format == i);
+        let of_names: HashSet<usize> = named.iter().map(|s| s.format).collect();
+        let kept = |i: usize| used[i] || of_names.contains(&i);
 
         let mut order: Vec<usize> = (0..formats.len())
             .filter(|&i| formats[i].of_style && kept(i))
@@ -972,8 +1072,8 @@ impl Converter {
             let (id, code) = if more & 1 != 0 {
                 r.u16()?;
                 let code = text(r)?;
-                let id = self.codes.iter().find(|(_, c)| **c == code);
-                (id.map_or(164, |(id, _)| *id), code)
+                let id = self.code_ids.get(&code).copied();
+                (id.unwrap_or(164), code)
             } else {
                 r.u8()?;
                 let id = u16::from(r.u8()?);
@@ -1096,7 +1196,7 @@ impl Converter {
         }
         let mut out = new().u16(0).u16(0).u16(list.len() as u16);
         for (kind, data) in list {
-            out = out.u16(kind).u16(data.len() as u16 + 4);
+            out = out.u16(kind).u16(u16::try_from(data.len() + 4).ok()?);
             out.0.extend(data);
         }
         dxf_xml(out.bytes())
@@ -1115,7 +1215,8 @@ impl Converter {
         };
         let mut notes = 0;
         let mut more: Vec<(String, Vec<u8>)> = Vec::new();
-        for i in 0..self.tabs.len() {
+        let streams = self.streams(stream);
+        for (i, data) in streams.into_iter().enumerate() {
             let tab = &self.tabs[i];
             let Some(place) = tab.kept else { continue };
             let n = place + 1;
@@ -1133,7 +1234,6 @@ impl Converter {
                 related,
                 r#"<Relationship Id="rId{n}" Type="{OFFICE}worksheet" Target="worksheets/sheet{n}.xml"/>"#
             );
-            let data = stream.get(tab.at..).unwrap_or_default();
             let own = [tab.name.clone()];
             let here = SheetRef::new(None, &own, 0, 0).prefix;
             self.here = here.unwrap_or_default();
@@ -1223,7 +1323,7 @@ impl Converter {
                 r#"<Relationship Id="{kind}" Type="{OFFICE}{kind}" Target="{kind}.xml"/>"#
             );
         }
-        let theme = match self.theme.take() {
+        let theme = match self.theme.take().and_then(|package| theme_in(&package)) {
             Some(theme) => String::from_utf8_lossy(&theme).into_owned(),
             None => crate::theme::office_2007(),
         };
@@ -1412,14 +1512,17 @@ fn relationships(list: &str) -> String {
     )
 }
 
+/// The most bytes a theme may have. Excel's are of some thousands.
+const MAX_THEME: u64 = 32 << 20;
+
 /// The theme's part in the package a workbook keeps it in.
 fn theme_in(package: &[u8]) -> Option<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(package)).ok()?;
     crate::archive::check_declared(&zip).ok()?;
-    let mut entry = zip.by_name("theme/theme/theme1.xml").ok()?;
+    let entry = zip.by_name("theme/theme/theme1.xml").ok()?;
     let mut out = Vec::new();
-    entry.read_to_end(&mut out).ok()?;
-    Some(out)
+    entry.take(MAX_THEME + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= MAX_THEME).then_some(out)
 }
 
 /// The number format of an id every workbook has.
@@ -1663,7 +1766,6 @@ type Tokens = (Vec<u8>, Vec<u8>);
 
 /// The cells one conditional format's rules are for.
 struct Rules {
-    id: u16,
     ranges: Vec<Range>,
     rules: Vec<Rule>,
 }
@@ -1706,6 +1808,8 @@ struct Sheet {
     password: u16,
     allowed: Option<u32>,
     rules: Vec<Rules>,
+    /// The last of the rules with each id.
+    rule_ids: HashMap<u16, usize>,
     /// A newer rule follows, for the cells of the rules with this id.
     next_for: Option<u16>,
     /// Data bars read, and what newer versions say of them.
@@ -2048,7 +2152,10 @@ impl Sheet {
                 r.take(10)?;
                 let tip = r.utf16(r.0.len() / 2)?;
                 let tip = text_value(tip.trim_end_matches('\0')).replace('\n', "&#10;");
-                let _ = write!(self.links.last_mut()?.1, r#" tooltip="{tip}""#);
+                let link = &mut self.links.last_mut()?.1;
+                if !link.contains(" tooltip=") {
+                    let _ = write!(link, r#" tooltip="{tip}""#);
+                }
             }
             0x01B0 | 0x0879 => {
                 if kind == 0x0879 {
@@ -2058,10 +2165,10 @@ impl Sheet {
                 let id = r.u16()? >> 1;
                 read_range(r)?;
                 self.rules.push(Rules {
-                    id,
                     ranges: read_ranges(r)?,
                     rules: Vec::new(),
                 });
+                self.rule_ids.insert(id, self.rules.len() - 1);
                 self.next_for = Some(id);
             }
             0x01B1 => self.rule(book, r)?,
@@ -2108,6 +2215,7 @@ impl Sheet {
                 let mut pieces = Pieces {
                     now: Bytes(&[]),
                     more: record.more.clone().into_iter(),
+                    phonetic: false,
                 };
                 let mut rich = Rich {
                     // The first record of text starts with its width.
@@ -2150,13 +2258,11 @@ impl Sheet {
             0x0868 => self.feature(r)?,
             // Tables.
             0x0872 | 0x0878 => book.lose("tables, whose cells are plain ones now,"),
+            0x01AD | 0x0876 => book.lose("connections to outside data"),
+            0x0090 | 0x0895 => book.lose(super::xlsb::SORTING),
             0x00B0 => book.lose("PivotTables, whose cells are plain values now,"),
-            0x009D => {
-                let tab = Some(tab);
-                let name = book
-                    .names
-                    .iter()
-                    .find(|n| n.builtin && n.text == "_FilterDatabase" && n.sheet == tab)?;
+            0x009D if self.filter.is_none() => {
+                let name = &book.names[*book.filters.get(&tab)?];
                 let text = match decode(&book.refs, &name.tokens, &name.extra, (0, 0))? {
                     Formula::Text(text) => text,
                     _ => return None,
@@ -2248,7 +2354,8 @@ impl Sheet {
                 let url = Bytes(bytes).utf16(size / 2)?;
                 target = url.split('\0').next().map(str::to_owned);
             } else if kind == FILE {
-                let up = r.u16()?;
+                // More folders up than a path can have go nowhere.
+                let up = r.u16().filter(|up| *up <= 255)?;
                 let size = r.u32()? as usize;
                 let short = r.take(size)?;
                 r.take(24)?;
@@ -2296,7 +2403,7 @@ impl Sheet {
     /// The rules `id` names; the last of them without one.
     fn rules_of(&mut self, id: Option<u16>) -> Option<&mut Rules> {
         match id {
-            Some(id) => self.rules.iter_mut().rev().find(|r| r.id == id),
+            Some(id) => self.rules.get_mut(*self.rule_ids.get(&id)?),
             None => self.rules.last_mut(),
         }
     }
@@ -2410,7 +2517,9 @@ impl Sheet {
                 );
                 // The lengths, and that a bar starts at the cell's edge
                 // whatever its sign, are said where newer bars say it.
+                // Each bar says again which cells it is for.
                 let ranges = ranges_of(&self.rules_of(owner)?.ranges);
+                book.refs.use_room(ranges.len())?;
                 self.bars += 1;
                 let id = format!("{{00000000-0000-0000-0000-{:012}}}", self.bars);
                 let _ = write!(
@@ -2584,7 +2693,7 @@ impl Sheet {
         let index = r.u16()?;
         let hidden = r.u32()? != 0;
         let (by, dynamic) = (r.u32()?, r.u32()?);
-        let count = r.u32()? + r.u32()?;
+        let count = r.u32()?.saturating_add(r.u32()?);
         r.take(6)?;
         // A table's, which are not read.
         if r.u32()? != u32::MAX {
@@ -2679,18 +2788,23 @@ impl Sheet {
         let mut notes: Vec<&Note> = self.notes.iter().collect();
         notes.sort_by_key(|n| (n.row, n.col));
         let mut authors: Vec<&str> = Vec::new();
+        let mut places: HashMap<&str, usize> = HashMap::new();
         let mut list = String::new();
         let mut shapes = String::new();
         let mut objects: Vec<u16> = self.object_texts.keys().copied().collect();
         objects.sort_unstable();
+        // A text is one note's: many could name the same.
+        let mut read = HashSet::new();
         for (i, note) in notes.into_iter().enumerate() {
-            let author = authors.iter().position(|a| *a == note.author);
-            let author = author.unwrap_or_else(|| {
+            let author = *places.entry(&note.author).or_insert_with(|| {
                 authors.push(&note.author);
                 authors.len() - 1
             });
             let (row, col) = (u32::from(note.row), u32::from(note.col));
-            let text = self.object_texts.get(&note.object);
+            let text = self
+                .object_texts
+                .get(&note.object)
+                .filter(|_| read.insert(note.object));
             let _ = write!(
                 list,
                 r#"<comment ref="{}" authorId="{author}"><text>{}</text></comment>"#,
@@ -2698,7 +2812,7 @@ impl Sheet {
                 text.map(|t| t.xml(fonts)).unwrap_or_default()
             );
             // The boxes come in the order of the objects.
-            let place = objects.iter().position(|o| *o == note.object);
+            let place = objects.binary_search(&note.object).ok();
             let anchor = place
                 .filter(|_| self.boxes.len() == objects.len())
                 .map(|p| self.anchor(self.boxes[p]));
@@ -3137,4 +3251,261 @@ fn anchors(mut data: &[u8]) -> impl Iterator<Item = [u16; 8]> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(kind: u16, data: &[u8]) -> Vec<u8> {
+        let mut out = Wide::default().u16(kind).u16(data.len() as u16).0;
+        out.extend(data);
+        out
+    }
+
+    /// Characters of one byte after what says so.
+    fn narrow(s: &str) -> Vec<u8> {
+        [&[0], s.as_bytes()].concat()
+    }
+
+    /// A stream with the records `globals`, a tab for each of `starts`,
+    /// and `sheet` after it; a start counts from the sheet's.
+    fn stream(globals: &[u8], starts: &[u32], sheet: &[u8]) -> Vec<u8> {
+        let begin = record(BEGIN, &[0, 6, 5, 0]);
+        let end = record(END, &[]);
+        let tab = |at: u32| {
+            let head = Wide::default().u32(at).u8(0).u8(0).u8(1).0;
+            record(0x0085, &[head, narrow("S")].concat())
+        };
+        let size = begin.len() + globals.len() + tab(0).len() * starts.len() + end.len();
+        let tabs: Vec<u8> = starts
+            .iter()
+            .flat_map(|at| tab(at.saturating_add(size as u32)))
+            .collect();
+        [&begin[..], globals, &tabs, &end, sheet].concat()
+    }
+
+    fn parts(stream: &[u8]) -> HashMap<String, String> {
+        let mut converter = Converter::default();
+        converter.workbook(stream);
+        let package = converter.finish(stream, [None, None]).unwrap().bytes;
+        let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+        (0..zip.len())
+            .map(|i| {
+                let mut entry = zip.by_index(i).unwrap();
+                let mut xml = String::new();
+                entry.read_to_string(&mut xml).unwrap();
+                (entry.name().unwrap().into_owned(), xml)
+            })
+            .collect()
+    }
+
+    /// A sheet with a number in A1.
+    fn sheet(number: f64) -> Vec<u8> {
+        let cell = Wide::default().u16(0).u16(0).u16(0).f64(number).0;
+        [
+            record(BEGIN, &[0, 6, 16, 0]),
+            record(0x0203, &cell),
+            record(END, &[]),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn what_a_sheet_loses_is_said() {
+        for (kind, what) in [
+            (0x01AD, "connections to outside data"),
+            (0x0090, "the sorting a table or a sheet remembers"),
+        ] {
+            let sheet = [
+                record(BEGIN, &[0, 6, 16, 0]),
+                record(kind, &[0; 8]),
+                record(END, &[]),
+            ];
+            let stream = stream(&[], &[0], &sheet.concat());
+            let mut converter = Converter::default();
+            converter.workbook(&stream);
+            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            assert_eq!(lost, [what]);
+        }
+    }
+
+    /// Thousands of tabs could name one sheet's records, and the book be
+    /// thousands of times the file.
+    #[test]
+    fn no_record_is_read_for_two_tabs() {
+        let sheets = [sheet(7.), sheet(8.)].concat();
+        let second = sheet(7.).len() as u32;
+        // In the file's order or not, twice the same, and past its end.
+        let starts = [second, 0, 0, u32::MAX, second, 9];
+        let parts = parts(&stream(&[], &starts, &sheets));
+        let sheet = |n: usize| &parts[&format!("xl/worksheets/sheet{n}.xml")];
+        assert!(sheet(1).contains(">8</v>"));
+        // The sixth starts inside the second, which then ends there.
+        for (n, cells) in [(2, 0), (3, 0), (4, 0), (5, 0)] {
+            assert_eq!(sheet(n).matches("<c ").count(), cells, "{n}");
+        }
+        assert_eq!(
+            parts
+                .values()
+                .map(|x| x.matches(">8</v>").count())
+                .sum::<usize>(),
+            1
+        );
+        let apart = super::tests::parts(&stream(&[], &[0, second], &sheets));
+        assert!(apart["xl/worksheets/sheet1.xml"].contains(">7</v>"));
+        assert!(apart["xl/worksheets/sheet2.xml"].contains(">8</v>"));
+    }
+
+    #[test]
+    fn the_counts_of_a_newer_filter_may_be_any_numbers() {
+        let data = Wide::default()
+            .range([0; 4])
+            .0
+            .into_iter()
+            .take(12)
+            .chain(
+                Wide::default()
+                    .u16(3)
+                    .u32(0)
+                    .u32(0)
+                    .u32(0)
+                    .u32(u32::MAX)
+                    .u32(u32::MAX)
+                    .u32(0)
+                    .u16(0)
+                    .u32(u32::MAX)
+                    .0,
+            )
+            .chain([0; 16])
+            .collect::<Vec<u8>>();
+        let mut sheet = Sheet::default();
+        sheet
+            .newer_filter(&mut Converter::default(), &mut Bytes(&data))
+            .unwrap();
+        assert!(sheet.filter_columns[&3].listed);
+    }
+
+    /// What the file may say again is written once.
+    #[test]
+    fn a_setting_said_again_is_one_attribute() {
+        let name = [&[1, 0][..], &narrow("A")].concat();
+        let globals = [
+            record(0x0022, &[1, 0]),
+            record(0x01BA, &name),
+            record(0x0022, &[1, 0]),
+            record(0x01BA, &name),
+        ]
+        .concat();
+        let parts = parts(&stream(&globals, &[0], &sheet(1.)));
+        let workbook = &parts["xl/workbook.xml"];
+        assert_eq!(workbook.matches("date1904=").count(), 1);
+        assert_eq!(workbook.matches("codeName=").count(), 1);
+    }
+
+    #[test]
+    fn a_format_is_extended_once_and_a_code_out_of_all_proportion_is_left_out() {
+        let font = [
+            &[200, 0, 0, 0, 0xFF, 0x7F, 0x90, 1][..],
+            &[0; 6],
+            &[1],
+            &narrow("F"),
+        ]
+        .concat();
+        let mut format = vec![0; 20];
+        // The second font, by the number it has.
+        format[0] = 1;
+        let extended = |red: u8| {
+            let color = Wide::default().u16(2).u16(0).u8(red).u8(0).u8(0).u8(255).0;
+            let property = [Wide::default().u16(13).u16(20).0, color, vec![0; 8]].concat();
+            let head = [vec![0; 14], vec![0, 0, 0, 0, 1, 0]].concat();
+            record(0x087D, &[head, property].concat())
+        };
+        let code = |id: u16, code: &str| {
+            let head = Wide::default().u16(id).u16(code.len() as u16).0;
+            record(0x041E, &[head, narrow(code)].concat())
+        };
+        let globals = [
+            record(0x0031, &font),
+            record(0x0031, &font),
+            record(0x00E0, &format),
+            extended(1),
+            extended(2),
+            extended(3),
+            code(170, "0.0"),
+            code(166, "0.0"),
+            code(180, &"0".repeat(5000)),
+        ]
+        .concat();
+        let stream = stream(&globals, &[0], &sheet(1.));
+        let mut converter = Converter::default();
+        converter.workbook(&stream);
+        // The two in the file and one for the format.
+        assert_eq!(converter.fonts.len(), 3);
+        assert_eq!(converter.fonts[2].color, Color::Rgb([1, 0, 0]));
+        assert_eq!(converter.code_ids["0.0"], 166);
+        assert!(!converter.codes.contains_key(&180));
+    }
+
+    #[test]
+    fn a_text_is_one_notes_and_a_tip_is_one() {
+        let mut sheet = Sheet::default();
+        let text = Rich {
+            text: "said once".into(),
+            runs: Vec::new(),
+        };
+        sheet.object_texts.insert(4, text);
+        for row in 0..50 {
+            sheet.notes.push(Note {
+                row,
+                col: 0,
+                shown: false,
+                object: 4,
+                author: format!("A{}", row % 2),
+            });
+        }
+        let (comments, _) = sheet.comments(&[]).unwrap();
+        assert_eq!(comments.matches("said once").count(), 1);
+        assert_eq!(comments.matches("<comment ").count(), 50);
+        assert_eq!(comments.matches("<author>").count(), 2);
+
+        sheet.links.push(([0; 4], String::new()));
+        let tip = [vec![0; 10], vec![b'a', 0, 0, 0]].concat();
+        for _ in 0..2 {
+            let data = record(0x0800, &tip);
+            let record = Records(&data).next().unwrap();
+            sheet.record(&mut Converter::default(), 0, record).unwrap();
+        }
+        assert_eq!(sheet.links[0].1, r#" tooltip="a""#);
+    }
+
+    /// What Excel writes after every string that had a guide once is not
+    /// one; characters in it are.
+    #[test]
+    fn a_string_with_a_phonetic_guide_is_noticed() {
+        let string = |length: u16, guide: &[u8]| {
+            let extra = [
+                Wide::default().u16(1).u16(10).u32(0).u16(0).u16(length).0,
+                guide.to_vec(),
+            ]
+            .concat();
+            [
+                Wide::default().u16(1).u8(4).u32(extra.len() as u32).0,
+                b"a".to_vec(),
+                extra,
+            ]
+            .concat()
+        };
+        for (length, guide, noticed) in [(0, &[][..], false), (2, &[1, 2, 3, 4], true)] {
+            let data = string(length, guide);
+            let mut pieces = Pieces::new(Record {
+                kind: 0x00FC,
+                data: &data[..13],
+                more: vec![&data[13..]],
+            });
+            assert_eq!(pieces.rich().unwrap().text, "a");
+            assert_eq!(pieces.phonetic, noticed);
+            assert!(pieces.here().is_none(), "all of it was passed over");
+        }
+    }
 }
