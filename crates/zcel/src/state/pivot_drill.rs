@@ -210,6 +210,16 @@ impl GridState {
         })
     }
 
+    /// Whether a PivotTable's value clicked while typing a formula is
+    /// written as GETPIVOTDATA.
+    pub fn pivot_formulas(&self) -> bool {
+        self.pivot_formulas
+    }
+
+    pub fn set_pivot_formulas(&mut self, on: bool) {
+        self.pivot_formulas = on;
+    }
+
     /// What Active Field shows: the value field the active cell is a value
     /// of, or else the field at it.
     pub fn active_pivot_field_name(&self) -> Option<String> {
@@ -311,6 +321,46 @@ mod tests {
         assert!(!state.active_pivot_field_can_collapse());
         assert!(state.expand_pivot_field(false).is_err());
         assert!(state.toggle_pivot_item().is_err());
+    }
+
+    #[test]
+    fn a_value_clicked_in_a_formula_is_written_as_getpivotdata() {
+        let mut state = state();
+        let entry = |state: &GridState| state.editor().unwrap().buffer.text().to_owned();
+        state.select(at("H1"), false);
+        state.type_text("=1+");
+        state.click(at("B5"), false);
+        let bergen = "GETPIVOTDATA(\"Amount\",$A$3,\"Region\",\"North\",\"City\",\"Bergen\")";
+        assert_eq!(entry(&state), format!("=1+{bergen}"));
+        // Another cell clicked takes its place; a label is a reference, and
+        // so is a range dragged over.
+        state.click(at("B9"), false);
+        assert_eq!(entry(&state), "=1+GETPIVOTDATA(\"Amount\",$A$3)");
+        state.click(at("A5"), false);
+        assert_eq!(entry(&state), "=1+A5");
+        state.click(at("B5"), false);
+        state.drag_to(at("B6"));
+        assert_eq!(entry(&state), "=1+B5:B6");
+        state.click(at("B5"), false);
+        assert!(state.commit());
+        assert_eq!(
+            state.book.display(state.sheet(), at("H1")).as_deref(),
+            Some("6")
+        );
+        // It follows the value to where a refresh puts it, and back.
+        let read = |state: &GridState| state.book.display(state.sheet(), at("H1"));
+        state.arrange_pivot(0, |p| p.rows = vec![1, 0]).unwrap();
+        assert_eq!(read(&state).as_deref(), Some("6"));
+        state.arrange_pivot(0, |p| p.rows = vec![1]).unwrap();
+        assert_eq!(read(&state).as_deref(), Some("#REF!"));
+        state.undo();
+        assert_eq!(read(&state).as_deref(), Some("6"));
+        // Turned off, the reference is written.
+        state.set_pivot_formulas(false);
+        state.select(at("H2"), false);
+        state.type_text("=");
+        state.click(at("B5"), false);
+        assert_eq!(entry(&state), "=B5");
     }
 
     #[test]

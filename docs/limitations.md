@@ -299,7 +299,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
   `#REF!`. A subtotal by one of several functions is `#REF!` too, and the
-  older form that names it (`"Region[North;Sum]"`) is not read. Grouped fields, calculated items and values shown as a share
+  older form that names it (`"Region[North;Sum]"`) is not read; a click on such a subtotal while typing a formula writes a
+  plain reference, and so do a click on a value cell that is empty and
+  one with a file's table that no longer matches its source. Grouped fields, calculated items and values shown as a share
   were not compared with Excel. It is recalculated with every change, as
   NOW is, rather than only when its table changes.
 - **FILTERXML.** A query is stopped with `#VALUE!` after fifty million node visits, which

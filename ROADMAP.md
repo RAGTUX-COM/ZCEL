@@ -6378,8 +6378,17 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   changed in, as Table Name does; Group Field is enabled on every field
   and says so where the field has no dates or numbers (Excel disables
   it), since telling them apart reads the whole source.
-- **S** GETPIVOTDATA written by clicking a value while typing a formula,
-  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
+- **S** ~~GETPIVOTDATA written by clicking a value while typing a formula,
+  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.~~ Done
+  2026-12-23 (`Book::pivot_formula_at`, `GridState::click`): a click
+  writes the formula, on another sheet with the sheet's name; a drag, a
+  Shift+click, the arrow keys and a label write a reference. Generate
+  GetPivotData (PivotTable > Options) and Options > Formulas turn it off,
+  for every window, kept as `getpivotdata` in `settings.txt`. Decision:
+  an empty value cell gives a reference. GETPIVOTDATA is now worked out
+  after a refresh or an undo has put the table's lines in place; it read
+  the old ones until the next change. What Excel writes for each kind
+  of click was not compared, a click having no automation.
 - **M** Timelines: drawn, filtering by years, quarters, months or days.
   After slicers. Done as for slicers.
 - **M** Recommended PivotTables. Done when the first recommendation for

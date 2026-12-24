@@ -7,6 +7,7 @@ use super::pivot_hand::label_in;
 use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
 use super::rich::text_input;
 use super::{Book, CellInput, TableError};
+use crate::formula::{PivotBody, pivot_data_formula, quote_sheet_name};
 use crate::{CellRange, CellRef, CellValue, NumberFormat, SheetId};
 
 /// The room a button takes, measured in Excel at 175 %: 26 device pixels.
@@ -103,6 +104,31 @@ impl PivotTable {
 }
 
 impl Book {
+    /// The formula, without its `=`, Excel writes for the value at `at` of
+    /// `sheet` clicked while a formula of sheet `home` is typed:
+    /// `GETPIVOTDATA("Amount",$A$3,"Region","North")`. `None` where the
+    /// cell is no pivot table's value, or one no such formula finds, whose
+    /// plain reference is written.
+    pub fn pivot_formula_at(&self, sheet: SheetId, at: CellRef, home: SheetId) -> Option<String> {
+        let index = self.pivot_at(sheet, at)?;
+        let pivot = &self.pivots[index];
+        // A cell left empty has nothing to find.
+        if !pivot.is_value_cell(at) || self.get(sheet, at).is_none() {
+            return None;
+        }
+        let (line_keys, column_keys) = self.pivot_keys(index)?;
+        let body = PivotBody {
+            lines: &pivot.lines,
+            columns: &pivot.columns,
+            line_keys: &line_keys,
+            column_keys: &column_keys,
+        };
+        let line = (at.row - pivot.range.start.row - pivot.header_rows) as usize;
+        let column = (at.col - pivot.range.start.col - pivot.label_cols) as usize;
+        let name = (sheet != home).then(|| quote_sheet_name(self.sheet_name(sheet)));
+        pivot_data_formula(pivot, &body, line, column, name.as_deref())
+    }
+
     /// The records behind the value at `at` of pivot table `index`, as
     /// its source holds them now. `None` for a cell that is no value, one
     /// a calculated item is in, or a table that cannot be worked out.

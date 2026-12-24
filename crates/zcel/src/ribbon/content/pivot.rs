@@ -35,11 +35,15 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                     "T",
                     fluent("settings"),
                     act!(ra::PivotOptions),
-                    |_| {
+                    |f| {
+                        let mark = if f.pivot_formulas { "✓ " } else { "" };
                         vec![
                             MenuItem::action("Options", ra::PivotOptions),
                             ra::missing_item("Show Report Filter Pages..."),
-                            ra::missing_item("Generate GetPivotData"),
+                            MenuItem::action(
+                                format!("{mark}Generate GetPivotData"),
+                                ra::PivotGetPivotData,
+                            ),
                         ]
                     },
                 )

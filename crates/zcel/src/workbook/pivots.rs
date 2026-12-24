@@ -26,6 +26,7 @@ actions!(
         RefreshAllPivots,
         PivotFields,
         PivotFieldSettings,
+        PivotGetPivotData,
         PivotOptions,
         RemovePivot
     ]
@@ -250,6 +251,12 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &PivotFields, window, cx| {
             this.toggle_field_list(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PivotGetPivotData, _, cx| {
+            let on = !this.state.pivot_formulas();
+            this.state.set_pivot_formulas(on);
+            super::settings::set_pivot_formulas(on, cx);
+            cx.notify();
         }))
         .on_action(cx.listener(|this, _: &PivotFieldSettings, window, cx| {
             this.open_field_settings(window, cx);

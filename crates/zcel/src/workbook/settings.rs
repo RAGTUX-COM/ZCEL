@@ -1,6 +1,6 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
 //! directory: one `key = value` per line. The Options dialog
-//! (`options.rs`) shows most of them. There are six:
+//! (`options.rs`) shows most of them. There are seven:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -20,6 +20,8 @@
 //! - error checking (Options > Formulas), `error-checking = on` or `off`,
 //!   and the rules switched off, `error-checks-off = emptyCellReference,
 //!   misleadingFormat`;
+//! - whether a PivotTable's value clicked in a formula is written as
+//!   GETPIVOTDATA (Options > Formulas), `getpivotdata = on` or `off`;
 //! - the user's custom lists (Custom Lists dialog), `custom-lists =
 //!   North, South; Low, Medium, High`: fills and sorts follow them.
 
@@ -523,6 +525,40 @@ pub fn set_error_checks(options: ErrorCheckOptions, cx: &mut App) {
     }
 }
 
+/// "Use GetPivotData functions for PivotTable references".
+const PIVOT_FORMULAS: &str = "getpivotdata";
+
+fn pivot_formulas_in(settings: Vec<(String, String)>) -> bool {
+    let chosen = settings
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == PIVOT_FORMULAS);
+    chosen.is_none_or(|(_, v)| !v.eq_ignore_ascii_case("off"))
+}
+
+/// Whether a PivotTable's value clicked in a formula is written as
+/// GETPIVOTDATA, as the settings have it; tests have the default.
+pub fn pivot_formulas() -> bool {
+    cfg!(test) || pivot_formulas_in(read_settings(settings_file()))
+}
+
+/// Keeps that choice, and puts it in force in the other windows; the one
+/// it is made in has it already.
+pub fn set_pivot_formulas(on: bool, cx: &mut App) {
+    if cfg!(not(test)) {
+        let word = if on { "on" } else { "off" };
+        write_setting(settings_file(), PIVOT_FORMULAS, word);
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.state.set_pivot_formulas(on);
+                cx.notify();
+            });
+        }
+    }
+}
+
 const CUSTOM_LISTS: &str = "custom-lists";
 const RECENT_FUNCTIONS: &str = "recent-functions";
 
@@ -634,6 +670,8 @@ mod tests {
     #[test]
     fn error_checking_reads_back_as_it_was_kept() {
         assert_eq!(error_checks_in(Vec::new()), ErrorCheckOptions::default());
+        assert!(pivot_formulas_in(Vec::new()));
+        assert!(!pivot_formulas_in(parse_settings("getpivotdata = off")));
         let mut options = ErrorCheckOptions::default();
         options.background = false;
         options.set(ErrorCheck::EmptyCellReference, true);

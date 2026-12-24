@@ -464,22 +464,29 @@ impl Editor {
     /// replaces the reference being pointed at, or inserts a new one at
     /// the caret. On another sheet the reference carries its name.
     fn point_at(&mut self, anchor: CellRef, extent: CellRef, sheet: Option<(SheetId, &str)>) {
-        let at = match &self.point {
-            Some(p) => p.start..p.end,
-            None => self.buffer.cursor()..self.buffer.cursor(),
-        };
         let mut text = CellRange::new(anchor, extent).to_string();
         if let Some((_, name)) = sheet {
             text = format!("{}!{text}", zcel_core::formula::quote_sheet_name(name));
         }
+        let on = sheet.map_or(self.home.0, |(id, _)| id);
+        self.point_with(anchor, extent, on, &text);
+    }
+
+    /// Points at the cells between `anchor` and `extent` of sheet `on` with
+    /// `text`, a reference to them or a formula that reads them.
+    fn point_with(&mut self, anchor: CellRef, extent: CellRef, on: SheetId, text: &str) {
+        let at = match &self.point {
+            Some(p) => p.start..p.end,
+            None => self.buffer.cursor()..self.buffer.cursor(),
+        };
         let end = at.start + text.len();
-        self.buffer.replace(at.clone(), &text);
+        self.buffer.replace(at.clone(), text);
         self.point = Some(Point {
             start: at.start,
             end,
             anchor,
             extent,
-            sheet: sheet.map(|(id, _)| id).unwrap_or(self.home.0),
+            sheet: on,
         });
     }
 }
@@ -600,6 +607,9 @@ pub struct GridState {
     traces: tracing::Traces,
     /// The rules of error checking switched on, and the cells they mark.
     error_options: zcel_core::ErrorCheckOptions,
+    /// A PivotTable's value clicked while typing a formula is written as
+    /// GETPIVOTDATA rather than a reference (Generate GetPivotData).
+    pivot_formulas: bool,
     error_marks: std::cell::RefCell<error_checks::MarkCache>,
     /// An editable range whose password the window should ask for, and
     /// what to do once it is given (see `protection.rs`).
@@ -692,6 +702,7 @@ impl GridState {
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
+            pivot_formulas: true,
             error_marks: Default::default(),
             unlock_asked: None,
             unlock_then: None,
@@ -2104,6 +2115,16 @@ impl GridState {
         if let Some(editor) = &mut self.editor
             && (editor.point.is_some() || editor.wants_reference())
         {
+            // A PivotTable's value is read by what it is, wherever a
+            // refresh puts it.
+            if self.pivot_formulas
+                && !extend
+                && let Some(formula) = self.book.pivot_formula_at(self.sheet, cell, editor.home.0)
+            {
+                let formula = self.formula_locale.localize(&formula);
+                editor.point_with(cell, cell, self.sheet, &formula);
+                return;
+            }
             let anchor = match editor.point {
                 Some(p) if extend && p.sheet == self.sheet => p.anchor,
                 _ => cell,

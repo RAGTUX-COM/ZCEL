@@ -3005,6 +3005,9 @@ impl Book {
         pivot.refreshed = true;
         self.lay_pivot_formats(index, old);
         self.frame_empty_pivot(index);
+        // The cells were written before the table had its new lines, which
+        // GETPIVOTDATA goes by.
+        self.recalculate(&[]);
         Ok(before)
     }
 
@@ -3179,11 +3182,9 @@ impl Book {
             self.set_format_layers(sheet, layers);
         }
         self.restore_pivot_format_state(snapshot.2);
-        PivotSnapshot(
-            std::mem::replace(&mut self.pivots, snapshot.0),
-            formats,
-            state,
-        )
+        let tables = std::mem::replace(&mut self.pivots, snapshot.0);
+        self.recalculate(&[]);
+        PivotSnapshot(tables, formats, state)
     }
 }
 

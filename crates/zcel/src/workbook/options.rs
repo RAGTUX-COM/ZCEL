@@ -106,6 +106,8 @@ pub(super) struct OptionsDialog {
     pub(super) change: TextBuffer,
     pub(super) autorecover: bool,
     pub(super) minutes: TextBuffer,
+    /// "Use GetPivotData functions for PivotTable references".
+    pub(super) pivot_formulas: bool,
     pub(super) errors: ErrorCheckOptions,
     /// Reset Ignored Errors was pressed.
     pub(super) reset_ignored: bool,
@@ -300,6 +302,7 @@ impl Workbook {
             change: TextBuffer::new(zcel_core::format_general(calc.max_change)),
             autorecover: recover.on,
             minutes: TextBuffer::new(recover.minutes.to_string()),
+            pivot_formulas: self.state.pivot_formulas(),
             errors: self.state.error_options(),
             reset_ignored: false,
             show_formulas: self.state.show_formulas(),
@@ -384,6 +387,10 @@ impl Workbook {
         };
         if recover != settings::autorecover() {
             settings::set_autorecover(recover);
+        }
+        if d.pivot_formulas != self.state.pivot_formulas() {
+            self.state.set_pivot_formulas(d.pivot_formulas);
+            settings::set_pivot_formulas(d.pivot_formulas, cx);
         }
         if d.errors != self.state.error_options() {
             self.state.set_error_options(d.errors);
@@ -610,6 +617,12 @@ impl Workbook {
                 }
             },
         );
+        let pivot_formulas = dialog::checkbox(
+            "Use GetPivotData functions for &PivotTable references",
+            d.pivot_formulas,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.pivot_formulas ^= true),
+        );
         div()
             .flex()
             .flex_col()
@@ -628,6 +641,7 @@ impl Workbook {
                         .text_color(colors::fg3())
                         .child("The language function names and separators are typed and shown in. Files keep formulas in one form whatever it is."),
                 ),
+                Self::options_line(pivot_formulas),
             ]))
             .child(dialog::section("Error Checking"))
             .child(self.options_error_checking(d, cx))
@@ -910,6 +924,7 @@ mod tests {
             change: TextBuffer::new("0.001"),
             autorecover: true,
             minutes: TextBuffer::new("10"),
+            pivot_formulas: true,
             errors: ErrorCheckOptions::default(),
             reset_ignored: false,
             show_formulas: false,

@@ -50,6 +50,8 @@ pub struct Facts {
     pub pivot_collapses: bool,
     /// What the PivotTable and the field at the active cell are called.
     pub pivot_name: String,
+    /// A value clicked in a formula is written as GETPIVOTDATA.
+    pub pivot_formulas: bool,
     pub pivot_field_name: String,
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
@@ -274,6 +276,7 @@ impl Facts {
                 .active_pivot()
                 .map(|i| state.book.pivot_tables()[i].name.clone())
                 .unwrap_or_default(),
+            pivot_formulas: state.pivot_formulas(),
             pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
             pivot_buttons: state
                 .active_pivot()
