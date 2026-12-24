@@ -73,6 +73,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert > Recommended Charts offers charts drawn from the selection, in
+  the order Excel recommends them; every kind is on the All Charts page
+  beside it.
+- Charts draw logarithmic axes, axes that cross where the file says,
+  axis labels along either side of the plot, tick marks on value axes,
+  and blank cells as gaps, as zeros or passed over by the line. Edit
+  Chart sets the log base, the crossing and the empty cells.
+- Quick Layout for waterfall, funnel, histogram, Pareto, box and whisker,
+  treemap and sunburst charts, with Excel's layouts for each.
 - Shapes and text boxes are made: Insert > Shapes is a gallery of Excel's
   157 shapes, drawn by a drag (Shift for a square or a level line), by a
   click, or with Enter at the active cell. Text is typed in a shape as it
@@ -496,6 +505,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A new chart has a title, as Excel gives it: the name of its only
+  series, or Chart Title.
+- Charts of very many points with markers, and pies, doughnuts,
+  waterfalls, funnels and sunbursts of very many values, draw much
+  faster.
 - The ribbon folds by measurements of Excel taken again on
   2026-12-24, wider and narrower than before. In a wide window Home's
   Cell Styles gallery shows five and four columns and Data > Outline
@@ -569,6 +583,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Text among the values of a waterfall, treemap, sunburst, histogram,
+  Pareto, box and whisker or funnel chart counts as zero, as in Excel,
+  rather than as a gap.
+- The box that older programs show in place of such a chart is resized
+  with the chart.
+- A formula naming a chart sheet is refused with the reason, that a chart
+  sheet has no cells to refer to.
 <<<<<<< HEAD
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".

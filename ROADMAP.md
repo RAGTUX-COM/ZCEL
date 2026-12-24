@@ -7063,8 +7063,34 @@ and every chart element Excel can add can be added.
   into charts (`Mark::Turned`), which the grid paints as a picture of the
   text, GPUI setting text level only; the print preview turns its turned
   text the same way now.
-- **M** Recommended Charts and Insert Chart's All Charts page. Done when
-  the first recommendation for a set of selections is Excel's.
+- **M** ~~Recommended Charts and Insert Chart's All Charts page. Done when
+  the first recommendation for a set of selections is Excel's.~~ Done
+  2026-12-24: Insert > Recommended Charts opens the dialog on a page of
+  charts drawn from the selection, in the order Excel's lists them, each
+  small in a list and the chosen one large; All Charts is the page beside
+  it. `Book::recommended_charts` (`chart/recommend.rs`) follows what
+  Excel 365's dialog answered for some 160 blocks: names, months, days,
+  years or numbers down the side, one series to seven, two rows to a
+  hundred, long names, shares of a whole, amounts below zero, amounts
+  beside percentages, two levels of names.
+  `what_excel_recommends_in_its_order` holds thirteen of them whole, and
+  Excel opens `charts-recommended` (`write_files_for_excel`) without
+  repair. Left: maps, the PivotCharts Excel makes of a list whose names
+  repeat, and the page over a chart (Change Chart Type).
+- **M** ~~What the charts still drew otherwise than Excel: the title of a
+  new chart, text among the values of the kinds of 2016, their Quick
+  Layouts, logarithmic axes, where axes cross and their labels stand,
+  blank cells as zero or joined, and speed at 100,000 points.~~ Done
+  2026-12-24, each after a probe of Excel 365. A new chart has its only
+  series' name as its title, or Chart Title. `chart/axes_tests.rs` holds
+  how axes run and blanks are drawn, compared by eye with 52 pictures
+  Excel exported; Edit Chart sets a log base, a crossing and Empty cells,
+  and `how_axes_run_and_blanks_are_drawn_is_kept` holds the file.
+  `chart/thin.rs` leaves out what lies under other marks: 100,000 points
+  are laid out in a quarter of a second or less (bubbles 0.7) in a
+  release build, as at most 14,000 marks where there were up to 300,000;
+  a box and whisker chart of as many names has 80,000. Left: charts
+  already there take a new theme only when the file is opened again.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with
   rotation, perspective and depth. Done when they draw within a few
   pixels of Excel's pictures.
