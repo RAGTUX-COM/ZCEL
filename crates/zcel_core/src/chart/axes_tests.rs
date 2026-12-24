@@ -182,3 +182,26 @@ fn a_blank_cell_is_a_gap_a_zero_or_passed_over() {
         assert_eq!(lines(kind(), Blanks::Joined), [4]);
     }
 }
+
+/// The names of an axis that crosses among the bars are read over them.
+#[test]
+fn what_an_axis_says_is_over_the_bars() {
+    let marks = drawn(columns(), &["-10", "-20"], |_| {});
+    let last_bar = marks
+        .iter()
+        .rposition(|m| {
+            matches!(
+                m,
+                Mark::Rect {
+                    fill: Some(FILL),
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    let first_name = marks
+        .iter()
+        .position(|m| matches!(m, Mark::Text { text, .. } if text == "n1"))
+        .unwrap();
+    assert!(last_bar < first_name);
+}

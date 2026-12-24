@@ -2070,6 +2070,7 @@ fn cartesian(
         look::stroke(&points, line, ground, marks);
     };
     let groups = if two_axes { 2 } else { 1 };
+    let axes_from = marks.len();
     // Minor gridlines lie under everything, five to a step as Excel has it.
     for group in (0..groups).filter(|g| axes[*g].minor_gridlines) {
         for v in minor_steps_of(scales[group], logs[group]) {
@@ -2312,6 +2313,14 @@ fn cartesian(
             }
         }
     }
+
+    // What the axes say is over the series, as where an axis crosses among
+    // the bars; their lines are under them.
+    let (said, lines): (Vec<_>, Vec<_>) = marks
+        .split_off(axes_from)
+        .into_iter()
+        .partition(|m| matches!(m, Mark::Text { .. }));
+    marks.extend(lines);
 
     // The series, areas first so that lines and bars lie over them.
     let order = |kind: &PlotKind| match kind {
@@ -2557,6 +2566,7 @@ fn cartesian(
             marks,
         );
     }
+    marks.extend(said);
     decor::draw_error_bars(&frame, chart, &errors, &placed, &group_of, marks);
     decor::draw_trendlines(&frame, chart, &fits, &group_of, measure, marks);
     decor::draw_labels(frame.horizontal, chart, data, &placed, measure, marks);

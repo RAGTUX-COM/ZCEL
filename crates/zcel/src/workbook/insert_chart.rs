@@ -86,7 +86,7 @@ const SERIES_FORM_W: f32 = 200.;
 /// A chart in the list of those recommended, 196 wide in Excel.
 const OFFER_W: f32 = 180.;
 const OFFERS_W: f32 = 204.;
-const OFFER_PREVIEW: (f32, f32) = (388., 238.);
+const OFFER_PREVIEW: (f32, f32) = (370., 227.);
 const DIALOG_CONTEXT: &str = "InsertChart";
 const NONE_RECOMMENDED: &str = "There is no chart to recommend for these cells. Select numbers, \
      with their headings if they have them, or choose a kind under All Charts.";
