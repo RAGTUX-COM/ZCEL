@@ -615,13 +615,16 @@ impl ConditionalFormat for FileFormat {
     }
 }
 
-/// Writes the sheet's conditional formats, highest priority first.
-pub fn write_conditional_formats(
+/// Writes the sheet's conditional formats, highest priority first, their
+/// colours as `colors` gives them to the writer.
+pub(crate) fn write_conditional_formats(
     book: &Book,
     sheet: SheetId,
     worksheet: &mut Worksheet,
+    colors: &mut crate::color_marks::ColorMarks,
 ) -> Result<(), XlsxError> {
     for rule in book.conditional_rules(sheet) {
+        let rule = &colors.rule(rule);
         // A pivot table's rule over no cells goes at A1 for now; the
         // package takes its range away (`package::pivot_formats`).
         let first = match rule.ranges.first() {

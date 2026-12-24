@@ -18,7 +18,7 @@ use super::styles::CellStyles;
 use super::{Book, Grid};
 use crate::{
     Border, BorderStyle, CellRange, CellRef, CellStyle, FontFamily, FontSize, NumberFormat,
-    SheetId, Side, StyleName, StylePatch,
+    SheetId, Side, StyleName, StylePatch, ThemeFont,
 };
 
 /// The most characters Excel takes in a style's name.
@@ -319,7 +319,8 @@ impl Book {
             look.font_size = font.size.map(FontSize::from_points);
             look.font_color = font.color.map(color);
             if font.heading {
-                look.font_family = heading_font(self.default_font().family.name());
+                let heading = &self.theme().fonts.major;
+                look.font_family = Some(FontFamily::themed(ThemeFont::Major, heading));
             }
         }
         look.fill = preset.fill.map(color);
@@ -453,17 +454,6 @@ pub(super) fn looks_of(sheet: SheetId, grid: &Grid) -> SheetLooks {
         col_styles: grid.col_styles.clone(),
         row_styles: grid.row_styles.clone(),
     }
-}
-
-/// The font an Office theme with this body font has for headings, which
-/// the Title style is in.
-fn heading_font(body: &str) -> Option<FontFamily> {
-    let name = match body {
-        "Aptos Narrow" => "Aptos Display",
-        "Calibri" => "Calibri Light",
-        _ => return None,
-    };
-    Some(FontFamily::named(name))
 }
 
 /// What a range of cells is given: a look and a number format.

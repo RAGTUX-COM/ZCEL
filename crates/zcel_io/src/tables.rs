@@ -14,6 +14,7 @@ use zcel_core::{
     TableElement, TableLooks, TableStyleDef, TableStyleInfo,
 };
 
+use crate::Error;
 use crate::archive::Archive;
 use crate::layout::{attributes, elements};
 
@@ -194,29 +195,37 @@ pub(crate) fn parse_table(
     Some(table)
 }
 
-/// The theme's colours and the table styles `styles.xml` defines, which
-/// tables are drawn with.
+/// The theme's colours and the table and PivotTable styles `styles.xml`
+/// defines, which tables are drawn with, and the styles it names for new
+/// tables and PivotTables.
 pub(crate) fn read_table_looks(archive: &Archive) -> TableLooks {
     let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
     let theme = archive.read_entry("xl/theme/theme1.xml");
     let palette = crate::styles::Palette::new(&styles, theme.as_deref());
     let formats = crate::styles::dxf_formats(&styles, &palette);
     let mut custom: Vec<TableStyleDef> = Vec::new();
+    let mut defaults: (Option<String>, Option<String>) = (None, None);
     let mut reader = Reader::from_str(&styles);
     loop {
         match reader.read_event() {
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
+                "tableStyles" => {
+                    let a = attributes(&e);
+                    defaults = (
+                        a.get("defaultTableStyle").cloned(),
+                        a.get("defaultPivotStyle").cloned(),
+                    );
+                }
                 "tableStyle" => {
                     let a = attributes(&e);
-                    // `table="0"` styles are for pivot tables only.
-                    let for_tables = a.get("table").is_none_or(|v| v != "0");
+                    // Offered for both unless the file says not.
+                    let offered = |key: &str| a.get(key).is_none_or(|v| v != "0");
                     custom.push(TableStyleDef {
                         name: a.get("name").cloned().unwrap_or_default(),
                         elements: Vec::new(),
+                        for_tables: offered("table"),
+                        for_pivots: offered("pivot"),
                     });
-                    if !for_tables {
-                        custom.pop();
-                    }
                 }
                 "tableStyleElement" => {
                     let a = attributes(&e);
@@ -239,13 +248,105 @@ pub(crate) fn read_table_looks(archive: &Archive) -> TableLooks {
         }
     }
     custom.retain(|s| !s.name.is_empty());
+    // Excel's own default is no name of the file's, unless the file has
+    // a style of its own called so.
+    let named = |name: Option<String>, excels: &str| {
+        name.filter(|n| !n.eq_ignore_ascii_case(excels) || custom.iter().any(|s| s.name == *n))
+    };
     TableLooks {
         theme: theme
             .as_deref()
             .map(crate::styles::theme_colors)
             .unwrap_or_default(),
+        default_table: named(defaults.0, zcel_core::DEFAULT_TABLE_STYLE),
+        default_pivot: named(defaults.1, zcel_core::DEFAULT_PIVOT_STYLE),
         custom,
     }
+}
+
+/// The finished `package` with the book's own table and PivotTable
+/// styles and its default styles in the stylesheet, as Excel writes
+/// them: the styles in the order of their names, each one's elements in
+/// Excel's order with their formats among the differential formats, the
+/// last element's first.
+pub(crate) fn with_table_styles(package: &[u8], book: &zcel_core::Book) -> Result<Vec<u8>, Error> {
+    use crate::package::{
+        Doc, STYLES, STYLES_ORDER, children, escape, merge_children, rewrite_zip,
+    };
+    let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(package)).map_err(zip_error)?;
+    let mut styles = String::new();
+    match zip.by_name(STYLES) {
+        Ok(mut part) => std::io::Read::read_to_string(&mut part, &mut styles)?,
+        Err(_) => return Ok(package.to_vec()),
+    };
+    let Some(doc) = Doc::parse(&styles) else {
+        return Ok(package.to_vec());
+    };
+    let looks = book.table_looks();
+    let mut dxfs: Vec<String> = doc
+        .child("dxfs")
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    let mut own: Vec<&TableStyleDef> = looks.custom.iter().collect();
+    own.sort_by_key(|s| s.name.to_lowercase());
+    let mut out = format!(
+        r#"<tableStyles count="{}" defaultTableStyle="{}" defaultPivotStyle="{}""#,
+        own.len(),
+        escape(book.default_table_style()),
+        escape(book.default_pivot_style()),
+    );
+    out.push_str(if own.is_empty() { "/>" } else { ">" });
+    for style in &own {
+        let elements = style.in_order();
+        // The formats go in from the last element to the first.
+        let first = dxfs.len();
+        dxfs.extend(elements.iter().rev().map(|e| crate::styles::dxf_xml(&e.2)));
+        out.push_str(&format!(r#"<tableStyle name="{}""#, escape(&style.name)));
+        for (key, offered) in [("pivot", style.for_pivots), ("table", style.for_tables)] {
+            if !offered {
+                out.push_str(&format!(r#" {key}="0""#));
+            }
+        }
+        out.push_str(&format!(r#" count="{}""#, elements.len()));
+        out.push_str(if elements.is_empty() { "/>" } else { ">" });
+        for (i, (kind, size, _)) in elements.iter().enumerate() {
+            out.push_str(&format!(r#"<tableStyleElement type="{}""#, kind.name()));
+            if *size > 1 {
+                out.push_str(&format!(r#" size="{size}""#));
+            }
+            let id = first + elements.len() - 1 - i;
+            out.push_str(&format!(r#" dxfId="{id}"/>"#));
+        }
+        if !elements.is_empty() {
+            out.push_str("</tableStyle>");
+        }
+    }
+    if !own.is_empty() {
+        out.push_str("</tableStyles>");
+    }
+    let dxfs = if dxfs.is_empty() {
+        r#"<dxfs count="0"/>"#.to_owned()
+    } else {
+        format!(r#"<dxfs count="{}">{}</dxfs>"#, dxfs.len(), dxfs.concat())
+    };
+    let mut replace: std::collections::BTreeMap<&str, Vec<String>> =
+        std::collections::BTreeMap::new();
+    replace.insert("dxfs", vec![dxfs]);
+    replace.insert("tableStyles", vec![out]);
+    let body = merge_children(&doc.children, &replace, STYLES_ORDER);
+    let finished = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+    if finished == styles {
+        return Ok(package.to_vec());
+    }
+    let mut replaced = HashMap::new();
+    replaced.insert(STYLES.to_owned(), finished.into_bytes());
+    rewrite_zip(
+        &mut zip,
+        replaced,
+        &std::collections::HashSet::new(),
+        Vec::new(),
+    )
 }
 
 /// The other workbooks the package links to, in the order formulas

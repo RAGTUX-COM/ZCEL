@@ -6,34 +6,60 @@
 
 use std::sync::{OnceLock, RwLock};
 
-/// A font family by name, such as `Arial`. Names are interned so a style
-/// stays small and copyable; a book sees a handful of families at most.
+/// Which of a theme's two fonts a font follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeFont {
+    /// The heading font (`scheme="major"`).
+    Major,
+    /// The body font (`scheme="minor"`), which the Normal style is in.
+    Minor,
+}
+
+/// A font family by name, such as `Arial`, which remembers the theme
+/// font a file named it by, as a [`Color`] remembers its theme colour:
+/// the body font and a font of the same name set by hand are two
+/// families, and only the first changes with the theme. Names are
+/// interned so a style stays small and copyable; a book sees a handful
+/// of families at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FontFamily(u16);
 
-fn families() -> &'static RwLock<Vec<&'static str>> {
-    static FAMILIES: OnceLock<RwLock<Vec<&'static str>>> = OnceLock::new();
+type FamilyTable = RwLock<Vec<(&'static str, Option<ThemeFont>)>>;
+
+fn families() -> &'static FamilyTable {
+    static FAMILIES: OnceLock<FamilyTable> = OnceLock::new();
     FAMILIES.get_or_init(|| RwLock::new(Vec::new()))
 }
 
 impl FontFamily {
-    /// The family called `name`, as a file or a menu names it.
+    /// The family called `name`, as a menu names it or a file that does
+    /// not name it by the theme.
     pub fn named(name: &str) -> Self {
+        Self::of(name, None)
+    }
+
+    /// The family called `name` that is the theme's font `which`.
+    pub fn themed(which: ThemeFont, name: &str) -> Self {
+        Self::of(name, Some(which))
+    }
+
+    fn of(name: &str, theme: Option<ThemeFont>) -> Self {
         let name = name.trim();
+        let is = |known: &(&'static str, Option<ThemeFont>)| known.0 == name && known.1 == theme;
         let found = families()
             .read()
             .expect("the font table is not poisoned")
             .iter()
-            .position(|n| *n == name);
+            .position(is);
         if let Some(index) = found {
             return Self(index as u16);
         }
         let mut table = families().write().expect("the font table is not poisoned");
         // Another thread may have added it since the read.
-        let index = match table.iter().position(|n| *n == name) {
+        let index = match table.iter().position(is) {
             Some(index) => index,
             None => {
-                table.push(Box::leak(name.to_owned().into_boxed_str()));
+                table.push((Box::leak(name.to_owned().into_boxed_str()), theme));
                 table.len() - 1
             }
         };
@@ -41,7 +67,18 @@ impl FontFamily {
     }
 
     pub fn name(self) -> &'static str {
-        families().read().expect("the font table is not poisoned")[usize::from(self.0)]
+        families().read().expect("the font table is not poisoned")[usize::from(self.0)].0
+    }
+
+    /// The theme font the family was named by, if any.
+    pub fn theme(self) -> Option<ThemeFont> {
+        families().read().expect("the font table is not poisoned")[usize::from(self.0)].1
+    }
+
+    /// Whether this is the family `other` in name: the same letters,
+    /// whether or not either follows the theme.
+    pub fn same_name(self, other: Self) -> bool {
+        self == other || self.name() == other.name()
     }
 }
 
@@ -394,10 +431,11 @@ pub struct DefaultColWidth {
 }
 
 impl DefaultFont {
-    /// New books' font, Calibri 11, whose rows are 15 points.
+    /// New books' font, Calibri 11 as the theme's body font, whose rows
+    /// are 15 points.
     pub fn calibri() -> Self {
         Self {
-            family: FontFamily::named("Calibri"),
+            family: FontFamily::themed(ThemeFont::Minor, "Calibri"),
             size: FontSize::from_points(11.),
             row_points: crate::DEFAULT_ROW_POINTS,
         }
@@ -929,6 +967,29 @@ pub struct CellStyle {
 }
 
 impl CellStyle {
+    /// Changes every colour of the style but its gradient's to what
+    /// `change` makes of it: the text's, the fill's two and the lines'.
+    pub fn map_colors(&mut self, change: &mut dyn FnMut(Color) -> Color) {
+        let colors = [
+            &mut self.font_color,
+            &mut self.fill,
+            &mut self.fill_background,
+        ];
+        for color in colors {
+            *color = color.map(&mut *change);
+        }
+        let b = &mut self.borders;
+        for border in [&mut b.left, &mut b.right, &mut b.top, &mut b.bottom]
+            .into_iter()
+            .flatten()
+        {
+            border.color = border.color.map(&mut *change);
+        }
+        if let Some(diagonal) = &mut b.diagonal {
+            diagonal.border.color = diagonal.border.color.map(&mut *change);
+        }
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -992,6 +1053,31 @@ pub struct StylePatch {
 }
 
 impl StylePatch {
+    /// Changes every colour the patch sets, but a gradient's, to what
+    /// `change` makes of it.
+    pub fn map_colors(&mut self, change: &mut dyn FnMut(Color) -> Color) {
+        let colors = [
+            &mut self.font_color,
+            &mut self.fill,
+            &mut self.fill_background,
+        ];
+        for color in colors.into_iter().flatten() {
+            *color = color.map(&mut *change);
+        }
+        let sides = [
+            &mut self.left,
+            &mut self.right,
+            &mut self.top,
+            &mut self.bottom,
+        ];
+        for border in sides.into_iter().flatten().flatten() {
+            border.color = border.color.map(&mut *change);
+        }
+        if let Some(Some(diagonal)) = &mut self.diagonal {
+            diagonal.border.color = diagonal.border.color.map(&mut *change);
+        }
+    }
+
     /// A patch that sets every attribute to `style`'s.
     pub fn from_style(style: CellStyle) -> Self {
         Self {

@@ -70,6 +70,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Table styles of your own. The Table Style gallery has New Table
+  Style, and a right-click on a style (Shift+F10 from the keyboard)
+  gives Apply, Modify, Duplicate, Delete and Set As Default. The dialog
+  names the style, gives each element of a table (whole table, stripes
+  and their size, header and total rows, first and last columns and
+  their corner cells) a font, border and fill through Format Cells,
+  shows a preview, and can make the style the default for new tables.
+  A deleted style's tables take the default style. Each is one undo
+  step, and the styles, PivotTable styles included, and the workbook's
+  default table and PivotTable style are saved as Excel saves them.
 - Themes. Page Layout has Themes, Colors and Fonts, each a list of
   Excel's built-in ones by name: the 11 themes installed with Excel, its
   24 colour sets and its 26 font pairs. Choosing one recolours
@@ -239,6 +249,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A colour or a font that only equals the theme's is no longer taken
+  for the theme's. A cell filled by value in a colour the theme also
+  has, or set by hand to the font the theme uses, keeps it when another
+  theme is chosen and is saved as the file had it; two theme colours
+  that show the same (black, and black made darker) are saved as the two
+  they are. Before, a save named all of them by the theme, and a new
+  theme moved the fonts by their names.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - Precedents and dependents follow Excel where a formula reads a spill
