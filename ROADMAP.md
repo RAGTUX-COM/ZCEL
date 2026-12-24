@@ -5408,11 +5408,26 @@ need has its API in `zcel_core`, tested without a window.
     p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
     from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
     fitted there rise and fall against the trend of the lags around and
-    the peak is above 0.45. When none is kept, the strongest frequency
-    counts if it is more than 2-3/n times the second. Not known: which of
-    several hints is kept, which lags the trend is taken over, and a
-    second way back for periods of six or more. A rule with these guesses
-    agreed on nine series in ten.
+    the peak is above 0.45. Worked out later on 2026-12-23, only from
+    what Excel answers: the lags around are the three before the window
+    and the last of it with the two next to it, from lag 2 on; the lines
+    may rise and fall over twice the window instead; hints are taken
+    strongest first and only some five different periods are looked at; a
+    hint of two or three is never kept this way. When none is kept, the
+    strongest frequency counts if it is more than 2-3/n times the second,
+    or if its period is six or more and it is above the mean of all by
+    more than 2.5 standard deviations. Of 12,000 new series (sales by
+    month and quarter, counts by day, working day and hour, noise, random
+    walks and mixtures) this answers 58%, where the first rule answered
+    20%; five answers (0.07%) were not Excel's, four of them in mixtures
+    and very short series, and the margins were drawn in again after.
+    `ets-seasons.txt` holds a sample. Not known: why a hint of two or
+    three before one of four or more at times leaves no season; which of
+    a season and its multiple is kept when both are hills; what is done
+    with hints of four and five whose first window is too narrow for two
+    lines. Quarterly data suffer most: a third answered. Tried and not
+    better: the highest likeness among the hills, the longest or the
+    shortest season, the strongest hint alone, three times the window.
   - **Timelines without a constant step.** Excel takes the commonest
     step, or the shortest when none is that of more than half, and puts
     dates on it; how was not worked out.

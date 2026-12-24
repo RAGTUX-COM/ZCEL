@@ -301,8 +301,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (0 for none, or a length). Excel does not document how it finds a
   season itself (seasonality 1 or left out, and always
   FORECAST.ETS.SEASONALITY); zcel knows its answer only for series with a
-  clear one and gives `#N/A` for the others, half to four fifths of the
-  made series tried, rather than a forecast that may differ from Excel's.
+  clear one and gives `#N/A` for the others rather than a forecast that
+  may differ from Excel's. Of 12,000 made series shaped like sales and
+  counts it answered 58%; fewest where the season is a short one of four
+  or five. The rule was worked out from Excel's answers, not from a
+  description, and in that trial 5 of some 7,000 answers were not Excel's.
   Give the length to get the forecast. `#N/A` too for a timeline whose
   dates do not follow one constant step (a step missing here and there is
   fine), for steps of four months and of two years or more, for steps in

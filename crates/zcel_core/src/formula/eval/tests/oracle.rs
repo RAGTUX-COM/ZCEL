@@ -361,8 +361,36 @@ fn exponential_smoothing_never_differs_where_it_answers() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(answered >= 500, "{answered} answered, {open} not");
+    assert!(answered >= 1600, "{answered} answered, {open} not");
     println!("{answered} answered, {open} not");
+}
+
+/// The season Excel finds in series shaped like sales and counts, where
+/// zcel answers.
+#[test]
+fn seasons_are_excels_where_it_answers() {
+    let (mut answered, mut open, mut wrong) = (0, 0, Vec::new());
+    let cases = include_str!("oracle/ets-seasons.txt").lines();
+    for (line, case) in cases.enumerate().filter(|(_, l)| !l.starts_with('#')) {
+        let (season, values) = case.split_once('\t').unwrap();
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let mut count = 0;
+        for (row, value) in values.split(' ').enumerate() {
+            book.set_input(sheet, at(&format!("A{}", row + 1)), value)
+                .unwrap();
+            count = row + 1;
+        }
+        let formula = format!("=FORECAST.ETS.SEASONALITY(A1:A{count},SEQUENCE({count}))");
+        book.set_input(sheet, at("Z1"), &formula).unwrap();
+        match shown(&book, sheet)[0].as_str() {
+            "e:#N/A" => open += 1,
+            got if agree(Close::USUAL, got, &format!("n:{season}")) => answered += 1,
+            got => wrong.push(format!("{}: zcel {got}, Excel {season}", line + 1)),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(answered >= 95, "{answered} answered, {open} not");
 }
 
 #[test]
