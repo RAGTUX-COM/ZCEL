@@ -175,7 +175,7 @@ mod tests {
                 let bytes = zip_parts(parts.into_iter()).unwrap();
                 if let Ok(Some(package)) = convert(&bytes) {
                     // What is made of it is always a workbook.
-                    crate::read_package(package.bytes).unwrap();
+                    crate::read_package(package.bytes, None).unwrap();
                     read += 1;
                 }
             }
