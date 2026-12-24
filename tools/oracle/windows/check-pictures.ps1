@@ -28,5 +28,16 @@ try {
             if ($c.HasRichDataType) { '{0}!{1}: a picture in the cell, "{2}"' -f $s.Name, $c.Address($false, $false), $c.Formula }
         }
     }
+    # Excel's object model does not say what a sheet's background is, so
+    # it is read from the copy Excel saves.
+    $copy = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($File))) 'saved-by-excel.xlsx'
+    $wb.SaveCopyAs($copy)
+    $zip = [IO.Compression.ZipFile]::OpenRead($copy)
+    foreach ($e in $zip.Entries | Where-Object FullName -Like 'xl/worksheets/*.xml') {
+        $reader = [IO.StreamReader]::new($e.Open())
+        if ($reader.ReadToEnd() -match '<picture ') { "$($e.FullName): a background" }
+        $reader.Dispose()
+    }
+    $zip.Dispose()
     $wb.Close($false)
 } finally { Stop-OwnExcel $x }

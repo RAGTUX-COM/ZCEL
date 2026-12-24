@@ -82,6 +82,14 @@ impl DrawingUi {
         Some(image)
     }
 
+    /// [`Self::image`] of a picture that was asked for before.
+    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
+        let mut images = self.images.iter();
+        images
+            .find(|(p, _)| Arc::ptr_eq(p, picture))
+            .map(|(_, image)| image.clone())
+    }
+
     /// What the sparklines on screen are drawn with.
     #[cfg(test)]
     pub(super) fn sparkline_marks(&self) -> Vec<Rc<[Mark]>> {
@@ -1195,9 +1203,50 @@ pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
         .is_some()
 }
 
+/// The box Excel shows for a picture whose image is not to be had: the
+/// file it links to is not there, or is not one that can be shown.
+fn no_picture(drawing: &Drawing) -> Div {
+    let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
+    let why = match xml.contains("r:link=") {
+        true => {
+            "The linked image cannot be displayed. The file may have been moved, renamed, or \
+             deleted. Verify that the link points to the correct file and location."
+        }
+        false => "The picture can\u{2019}t be displayed.",
+    };
+    div()
+        .size_full()
+        .overflow_hidden()
+        .border_1()
+        .border_color(colors::fg3())
+        .bg(colors::cell_bg())
+        .p_2()
+        .flex()
+        .items_start()
+        .gap_2()
+        .type_body()
+        .text_color(colors::cell_text())
+        .child(
+            div()
+                .flex_none()
+                .size(px(16.))
+                .border_1()
+                .border_color(colors::fg3())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors::danger_fg())
+                .child("\u{2715}"),
+        )
+        .child(div().flex_1().min_w_0().child(why))
+}
+
 /// What stands in for an object zcel keeps but cannot draw: an outline
 /// with its name.
 pub(super) fn placeholder(drawing: &Drawing) -> Div {
+    if matches!(&drawing.kind, DrawingKind::Other(kind) if &**kind == "pic") {
+        return no_picture(drawing);
+    }
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
@@ -1205,7 +1254,6 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
-            "pic" => "Linked picture",
             "control" => "Form control",
             _ => "Shape",
         },

@@ -2474,7 +2474,7 @@ impl Workbook {
     fn large_label(&self, c: &Drawn, window: &Window, cx: &App) -> Div {
         let control = c.control;
         let lines = fold::label_lines(
-            control.caption(),
+            c.state.label.unwrap_or(control.caption()),
             control.has_arrow(),
             &c.frame.metrics,
             &Shaped::new(window, cx, tokens::TYPE_BODY),
@@ -2489,12 +2489,11 @@ impl Workbook {
                 .when(with_arrow, |d| d.child(chevron(c.icon_color)))
         };
         let label = div().flex().flex_col().items_center();
-        match (c.state.label, lines) {
-            (Some(label_text), _) => label.child(c.text(label_text.into())),
-            (None, (one, None)) => label
+        match lines {
+            (one, None) => label
                 .child(line(one, false))
                 .when(arrow, |d| d.child(chevron(c.icon_color))),
-            (None, (a, Some(b))) => label.child(line(a, false)).child(line(b, arrow)),
+            (a, Some(b)) => label.child(line(a, false)).child(line(b, arrow)),
         }
     }
 

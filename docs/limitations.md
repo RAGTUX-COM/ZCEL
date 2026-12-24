@@ -1351,6 +1351,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
+- **Linked pictures and backgrounds.** A picture linked to a file is read
+  from this computer's drives (mapped ones among them) when the workbook is
+  opened, and not again until it is opened anew. One on a server
+  (`\\server\share`) or on the web is not asked for and shows Excel's box
+  for a picture that is not there, as does one larger than 64 MB. A picture
+  cannot be put in as a link. Background takes a file only, not a picture
+  found online.
 - **Pictures in cells.** The IMAGE function is not computed: zcel fetches
   nothing, a formula with it is kept, and its cell shows what the file says
   it last gave. The picture is told by its alternative text, or "Picture",

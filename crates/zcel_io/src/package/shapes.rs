@@ -500,8 +500,12 @@ fn gradient(node: &Node) -> Option<Gradient> {
 
 fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
     let blip = node.child("blip")?;
-    let rel = blip.attr("embed")?;
-    let picture = images(rel)?;
+    // One both kept and linked shows what is kept.
+    let named = [blip.attr("embed"), blip.attr("link")];
+    let (rel, picture) = named
+        .into_iter()
+        .flatten()
+        .find_map(|rel| Some((rel, images(rel)?)))?;
     let sides = |of: Option<&Node>| {
         ["l", "t", "r", "b"].map(|k| of.and_then(|r| share_of(r, k)).unwrap_or(0.))
     };

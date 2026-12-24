@@ -23,6 +23,7 @@ pub mod delimited;
 mod encryption;
 mod ignored_errors;
 mod layout;
+mod linked;
 mod merges;
 mod metadata;
 mod names;
@@ -261,13 +262,14 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
     }
+    let folder = path.parent();
     // An encrypted workbook is a compound file whatever its extension.
     let opened = encryption::open(bytes, password)?;
     let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
                 Some(package) => {
-                    let mut loaded = read_package(package.bytes)?;
+                    let mut loaded = read_package(package.bytes, folder)?;
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
@@ -282,7 +284,7 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
             loaded.report.read_only(&extension_of(path));
             loaded
         }
-        _ => read_package(opened.bytes)?,
+        _ => read_package(opened.bytes, folder)?,
     };
     loaded.encrypted = opened.encrypted;
     Ok(loaded)
@@ -462,6 +464,7 @@ fn save_over(
             let (package, shapes) = package::controls::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::cell_pictures::apply(package, book)?;
+            let package = package::background::apply(package, book)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
@@ -965,7 +968,8 @@ impl Arrays {
 /// pass each, then layout, styles, names, validation, conditional formats,
 /// links, notes and the rest from the other parts. The file is read once
 /// and each part inflated at most once.
-fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
+/// `folder` is where the workbook is, for the pictures it links to.
+fn read_package(bytes: Vec<u8>, folder: Option<&Path>) -> Result<Loaded, Error> {
     let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
     let archive = match Archive::from_bytes(bytes) {
         Ok(archive) => archive,
@@ -1239,9 +1243,10 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         None => report.unreadable("pivot tables"),
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
-    match package::drawings::read(&archive) {
+    match package::drawings::read(&archive, folder) {
         Some(drawings) => {
-            // A picture linked to a file elsewhere has no image to show.
+            // A picture linked to a file that is not there, as Excel says
+            // in its place, or one zcel cannot read.
             let unseen = drawings
                 .values()
                 .flatten()
@@ -1393,6 +1398,13 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                     book.set_row_style(sheet, *row, Some(*style));
                 }
                 book.set_tab_color(sheet, layout.tab_color);
+                if let Some(id) = &layout.background {
+                    let picture = package::background::read(&archive, name, id);
+                    if picture.is_none() {
+                        report.unsupported(Unsupported::Pictures, 1);
+                    }
+                    book.set_background(sheet, picture);
+                }
                 book.set_sheet_view(sheet, layout.view);
                 book.set_selection_areas(sheet, layout.view_areas.clone());
                 book.set_sheet_split(sheet, layout.split);

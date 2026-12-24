@@ -349,6 +349,7 @@ mod advanced_filter;
 mod arrange;
 mod autocorrect;
 mod autosum;
+mod background;
 mod backstage;
 mod book_themes;
 mod border_lines;
@@ -2775,6 +2776,7 @@ impl Workbook {
 
         let checkbox_layer = self.checkbox_layer(&rows, &cols);
         let picture_layer = self.cell_picture_layer(&rows, &cols);
+        let background_layer = self.background_layer(&rows, &cols, (header_w, header_h));
         let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -2891,6 +2893,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .children(paper_layer)
+            .children(background_layer)
             .child(plain::plain_layer(
                 painted,
                 (header_w, header_h),
@@ -4121,6 +4124,7 @@ impl Workbook {
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_cell_picture_actions(root, cx);
+        let root = Self::on_background_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);

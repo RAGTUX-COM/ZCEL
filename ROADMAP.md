@@ -7002,9 +7002,15 @@ dashed outline.
   the commands. Tests: `zcel_io/tests/pictures.rs`, `state::pictures` and
   `workbook::cell_pictures`. Left: the IMAGE function (it needs the
   network), Create Reference, and the preview Excel shows over a cell.
-- **S** Linked pictures shown, and the sheet background: drawn tiled
+- ~~**S** Linked pictures shown, and the sheet background: drawn tiled
   behind the cells (not printed, as in Excel), set and deleted from Page
-  Layout. Done when Excel's background round-trips and shows.
+  Layout. Done when Excel's background round-trips and shows.~~ Done
+  2026-12-24: the background is `Book::background`, written by
+  `package/background.rs` and drawn by `workbook/background.rs` a dot of the
+  image for a dot of the screen at any zoom, as measured. Linked files are
+  read by `zcel_io/src/linked.rs`, which refuses servers and the web. Tests:
+  `zcel_io/tests/pictures.rs`, `linked` and `workbook::background`. Left:
+  Insert > Pictures' Link to File, and the link in Excel's Edit Links.
 - **S** SmartArt shown from the drawing Excel saves with it. Needs
   shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
 - **S** Pictures in headers and footers and SVG pictures printed. Done

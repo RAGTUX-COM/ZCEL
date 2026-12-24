@@ -418,6 +418,18 @@ pub(super) fn objects(
                     let marks = crate::slicer_marks(slicer, &shown, &look, size, &text);
                     marks_to_items(&marks, (rect.x, rect.y), k, region.clip, measure, items);
                 }
+                // A linked picture whose file is not there prints as the
+                // box Excel shows for it.
+                DrawingKind::Other(kind) if &**kind == "pic" => {
+                    let (r, b) = (rect.x + rect.w, rect.y + rect.h);
+                    items.push(Item::Shape {
+                        points: vec![(rect.x, rect.y), (r, rect.y), (r, b), (rect.x, b)],
+                        closed: true,
+                        fill: Some(0x00FF_FFFF),
+                        stroke: Some((0x0080_8080, k)),
+                        clip: region.clip,
+                    });
+                }
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }

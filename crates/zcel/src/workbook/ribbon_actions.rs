@@ -19,6 +19,7 @@ pub use super::arrange::{
     ViewSideBySide, WindowFacts, switch_menu,
 };
 pub use super::autosum::AutoSum;
+pub use super::background::SheetBackground;
 pub use super::book_themes::{colors_menu, fonts_menu, themes_menu};
 pub use super::break_preview::{ViewNormal, ViewPageBreakPreview};
 pub use super::calc::{CalculateNow, CalculateSheet};

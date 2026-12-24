@@ -492,6 +492,118 @@ fn pictures_in_cells_are_saved_as_excel_saves_them() {
     assert!(!types.contains("richvalue"), "{types}");
 }
 
+#[test]
+fn a_sheets_background_is_kept_changed_and_taken_away() {
+    let (mut book, bytes) = load("pictures.xlsx");
+    let sheet = book.sheet_by_name("Background").unwrap();
+    let shown = book.background(sheet).unwrap().clone();
+    assert_eq!(shown.pixel_size(), Some((32, 24)));
+    let on = "xl/worksheets/sheet4.xml";
+    let told = |bytes: &[u8]| {
+        let xml = part(bytes, on).unwrap();
+        let at = xml.find("<picture")?;
+        Some(xml[at..].split_inclusive('>').next().unwrap().to_owned())
+    };
+
+    // Untouched it stays, whatever else is saved.
+    book.apply(&[(sheet, "A1".parse().unwrap(), "x".into())]);
+    let (kept, saved) = again(&book, Some(&bytes));
+    let sheet_again = kept.sheet_by_name("Background").unwrap();
+    assert_eq!(kept.background(sheet_again), Some(&shown));
+    assert_eq!(told(&saved), told(&bytes));
+    assert_eq!(images(&saved), images(&bytes));
+
+    // Another takes its place, on another sheet too.
+    let other = Arc::new(Picture::from_bytes(tiny_png(), None).unwrap());
+    let first = book.first_sheet();
+    book.set_background(sheet, Some(other.clone()));
+    book.set_background(first, Some(other.clone()));
+    let (changed, saved) = again(&book, Some(&bytes));
+    for name in ["Background", "Pictures"] {
+        let sheet = changed.sheet_by_name(name).unwrap();
+        assert_eq!(changed.background(sheet), Some(&other), "{name}");
+    }
+    assert_eq!(images(&saved), images(&bytes), "one came, one went");
+    let xml = part(&saved, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(xml.find("<drawing").unwrap() < xml.find("<picture").unwrap());
+
+    // And none leaves nothing behind.
+    book.set_background(sheet, None);
+    book.set_background(first, None);
+    let (bare, saved) = again(&book, Some(&bytes));
+    assert!(
+        bare.sheet_ids()
+            .iter()
+            .all(|&s| bare.background(s).is_none())
+    );
+    assert_eq!(told(&saved), None);
+    assert_eq!(images(&saved), images(&bytes) - 1);
+
+    // A new workbook has one as well.
+    let mut new = Book::new();
+    let sheet = new.first_sheet();
+    new.set_background(sheet, Some(shown.clone()));
+    let (new, _) = again(&new, None);
+    assert_eq!(new.background(new.first_sheet()), Some(&shown));
+}
+
+/// `bytes`, a package, with the text `from` in its part `name` as `to`.
+fn with_text(bytes: &[u8], name: &str, from: &str, to: &str) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for entry in names(bytes) {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut content = Vec::new();
+        zip.by_name(&entry)
+            .unwrap()
+            .read_to_end(&mut content)
+            .unwrap();
+        if entry == name {
+            let text = String::from_utf8(content).unwrap();
+            assert!(text.contains(from), "{text}");
+            content = text.replace(from, to).into_bytes();
+        }
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file(entry, options).unwrap();
+        out.write_all(&content).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_linked_picture_shows_the_file_beside_the_workbook() {
+    let (book, bytes) = load("pictures.xlsx");
+    let sheet = book.sheet_by_name("Linked").unwrap();
+    let missing = named(&book, sheet, "linked");
+    assert_eq!(missing.kind, DrawingKind::Other("pic".into()));
+    let both = named(&book, sheet, "linked and kept");
+    assert!(both.kind.image().is_some(), "what is kept is shown");
+
+    let rels = "xl/drawings/_rels/drawing3.xml.rels";
+    let there = r"file:///C:\ProgramData\zcel-pictures\photo.png";
+    let bytes = with_text(&bytes, rels, there, "media%20here/a.png");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("media here")).unwrap();
+    std::fs::write(dir.path().join("media here/a.png"), tiny_png()).unwrap();
+    let path = dir.path().join("in.xlsx");
+    std::fs::write(&path, &bytes).unwrap();
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.sheet_by_name("Linked").unwrap();
+    let shown = named(&book, sheet, "linked");
+    assert_eq!(shown.kind.image().unwrap().bytes[..], tiny_png()[..]);
+
+    // Saved it is a link still, and the file does not come into the book.
+    book.apply(&[(sheet, "A1".parse().unwrap(), "x".into())]);
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&path)).unwrap();
+    let saved = std::fs::read(&out).unwrap();
+    assert_eq!(images(&saved), images(&bytes));
+    assert_eq!(part(&saved, rels), part(&bytes, rels));
+    let book = zcel_io::load(&out).unwrap().book;
+    let sheet = book.sheet_by_name("Linked").unwrap();
+    assert_eq!(named(&book, sheet, "linked").kind, shown.kind);
+}
+
 /// An image of one pixel.
 fn tiny_png() -> Vec<u8> {
     zcel_io::raster::Raster {
@@ -552,6 +664,7 @@ fn write_files_for_excel() {
     }
     let cells = book.add_sheet(Some("In cells"), None).unwrap();
     let image = plain.kind.image().unwrap().clone();
+    book.set_background(cells, Some(image.clone()));
     let picture = CellInput::Picture(Arc::new(CellPicture {
         image,
         alt: "Made & put".into(),

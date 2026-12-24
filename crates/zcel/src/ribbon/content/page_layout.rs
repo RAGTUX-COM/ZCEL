@@ -111,9 +111,10 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Background...",
                     "G",
                     fluent("image"),
-                    Run::Missing,
+                    act!(ra::SheetBackground),
                 )
-                .missing(),
+                .with(st::background)
+                .says("Repeat a picture behind the cells of the sheet. It is not printed."),
                 button(
                     "page_layout.page_setup.print_titles",
                     "Print Titles",

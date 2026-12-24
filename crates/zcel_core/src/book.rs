@@ -589,6 +589,8 @@ struct SheetData {
     drawings_from: Option<u32>,
     /// The colour of its tab, when it has one.
     tab_color: Option<crate::Color>,
+    /// The picture its cells lie on, repeated.
+    background: Option<std::sync::Arc<crate::Picture>>,
     /// Where it was left, when known (see `views.rs`).
     view: Option<SheetView>,
     /// Every area selected where it was left, in the order selected,
@@ -833,6 +835,7 @@ impl Book {
                 file_id: None,
                 drawings_from: None,
                 tab_color: None,
+                background: None,
                 view: None,
                 view_areas: Vec::new(),
             }],
@@ -960,6 +963,7 @@ impl Book {
                 file_id: None,
                 drawings_from: None,
                 tab_color: None,
+                background: None,
                 view: None,
                 view_areas: Vec::new(),
             },

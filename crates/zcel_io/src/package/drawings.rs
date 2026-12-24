@@ -58,8 +58,12 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 
 /// The drawings of every worksheet in the package that has any, by sheet
 /// name, in the order of the sheet's drawing part. `None` if the package
-/// cannot be read.
-pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
+/// cannot be read. `folder` is where the workbook is, for the pictures it
+/// links to.
+pub(crate) fn read(
+    archive: &Archive,
+    folder: Option<&std::path::Path>,
+) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
@@ -92,7 +96,10 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
             let rel = part_rels.as_ref()?.by_id(rid)?;
             if rel.external {
-                return None;
+                return images
+                    .entry(format!("link {}", rel.target))
+                    .or_insert_with(|| crate::linked::picture(&rel.target, folder).map(Arc::new))
+                    .clone();
             }
             let name = rel.part(dir_of(&part));
             images

@@ -73,6 +73,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A sheet's background is shown, repeated behind the cells and not printed,
+  and Page Layout > Background sets or deletes it. Pictures that are linked
+  to a file rather than kept in the workbook are shown when the file is on
+  this computer, with Excel's box in their place when it is not. Nothing is
+  fetched from a server or the web.
 - Pictures in cells. Place in Cell on the Picture Format tab puts a picture
   in the cell under its corner, Insert > Pictures puts one from a file
   there, and Place Picture over Cells in the cell's menu takes it out

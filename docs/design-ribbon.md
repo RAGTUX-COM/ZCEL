@@ -98,6 +98,7 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
 | `charts.rs` | EditChart, InsertChartSheet |
 | `insert_chart.rs` | InsertChartDialog, InsertChartOn, InsertChart |
+| `background.rs` | SheetBackground |
 | `cell_pictures.rs` | InsertPictureInCell, PlaceInCell, PlaceOverCells |
 | `drawings.rs` | InsertPicture, BringToFront, SendToBack, DeleteDrawing, LineSparklines, ColumnSparklines, WinLossSparklines, ClearSparklines |
 | `sparkline_edit.rs`, `sparkline_dialog.rs` | GroupSparklines, UngroupSparklines, ClearSparklineGroups, EditSparklineData, EditSingleSparklineData, SparklineStyles, SparklineOptions |
@@ -1463,8 +1464,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 408 controls: 316 run a zcel command, 67 are missing
-(24 shown disabled, 43 left out with their groups), and 25 are out of
+Counts over the 408 controls: 317 run a zcel command, 66 are missing
+(23 shown disabled, 43 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1595,7 +1596,7 @@ KeyTip P.
 | 7 |  | Size | dropdown | large | P, S Z | menu `commands::paper_menu()`: twelve common papers (`commands::SetPaper`), More Paper Sizes (`PageSetupOn { page: Page }`); Excel lists the printer's papers | yes | `document_one_page` 32/16 |
 | 8 |  | Print Area | dropdown | large | P, R | menu: Set Print Area (`print::SetPrintArea`), Clear Print Area (`print::ClearPrintArea`), Add to Print Area (`print::AddToPrintArea`) | yes | compose: print + select_object |
 | 9 |  | Breaks | dropdown | large | P, B | menu: Insert Page Break (`print::InsertPageBreak`), Remove Page Break (`print::RemovePageBreak`), Reset All Page Breaks (`print::ResetPageBreaks`) | yes | `document_page_break` 24→32/20→16 |
-| 10 |  | Background... | button | large | P, G | missing | disabled | `image` 32/16 |
+| 10 |  | Background... | button | large | P, G | `background::SheetBackground` | yes | `image` 32/16 |
 | 11 |  | Print Titles | button | large | P, I | `PageSetupOn { page: Sheet }` | yes | compose: print + table_freeze_row |
 | 12 |  | Page Setup | launcher | small | P, S P | `print::OpenPageSetup` | yes | `launcher` (ours, 16) |
 | 13 | Scale to Fit | Width | combo | small | P, W | menu `commands::fit_menu()`: Automatic, 1 page to 9 pages (`commands::FitPages`), More Pages (`PageSetupOn { page: Page }`); value: the pages | yes | none (field) |

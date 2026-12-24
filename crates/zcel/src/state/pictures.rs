@@ -521,6 +521,11 @@ impl GridState {
                 let Some(fill) = object.picture() else {
                     continue;
                 };
+                // One the file only links to takes no room in it.
+                let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
+                if xml.contains("r:link=") && !xml.contains("r:embed=") {
+                    continue;
+                }
                 // The other sheets' columns are not laid out: what their
                 // drawings say of their size is taken.
                 let shown = match sheet == self.sheet {

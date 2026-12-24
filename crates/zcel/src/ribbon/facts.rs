@@ -136,6 +136,8 @@ pub struct Facts {
     pub alt_text_open: bool,
     /// A picture is being cropped by hand.
     pub cropping: bool,
+    /// The sheet has a picture behind its cells.
+    pub has_background: bool,
     pub performance_open: bool,
     /// So is the Clipboard pane.
     pub clipboard_open: bool,
@@ -618,6 +620,7 @@ impl Facts {
             accessibility_open: false,
             alt_text_open: false,
             cropping: false,
+            has_background: state.book.background(state.sheet()).is_some(),
             performance_open: false,
             clipboard_open: false,
             navigation_open: false,
@@ -935,6 +938,16 @@ pub fn protect_sheet(f: &Facts) -> ControlState {
     let state = idle(f);
     if f.sheet_protected {
         state.label("Unprotect Sheet")
+    } else {
+        state
+    }
+}
+
+/// Background, which reads Delete Background on a sheet with one.
+pub fn background(f: &Facts) -> ControlState {
+    let state = ControlState::enabled(f.idle() && !f.sheet_protected);
+    if f.has_background {
+        state.label("Delete Background")
     } else {
         state
     }
@@ -1446,8 +1459,8 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let background = shown("page_layout.page_setup.background", &facts);
-        assert!(!background.enabled);
+        let smartart = shown("insert.illustrations.smartart", &facts);
+        assert!(!smartart.enabled);
     }
 
     #[test]
