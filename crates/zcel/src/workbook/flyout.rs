@@ -104,6 +104,7 @@ const ICONS: &[(&str, &str)] = &[
     ("FreezePanes", "table_freeze_column_and_row"),
     ("IncreaseDecimal", "decimal_arrow_right"),
     ("IncreaseFontSize", "font_increase"),
+    ("InsertCheckbox", "checkbox_checked"),
     ("InsertHyperlink", "link"),
     ("InsertLines", "table_cell_add"),
     ("InsertPicture", "image"),

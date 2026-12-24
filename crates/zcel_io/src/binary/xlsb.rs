@@ -470,6 +470,8 @@ impl Converter {
                         let flags = r.u32()?;
                         let theme = r.u32()?;
                         properties = flag("date1904", flags & 1 != 0);
+                        // Personal information is left out of each save.
+                        properties += &flag("filterPrivacy", flags & 8 != 0);
                         if let Some(name) = r.wide().filter(|n| !n.is_empty()) {
                             properties += &attr("codeName", name);
                         }

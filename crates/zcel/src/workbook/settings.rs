@@ -24,6 +24,9 @@
 //!   GETPIVOTDATA (Options > Formulas), `getpivotdata = on` or `off`;
 //! - the user's custom lists (Custom Lists dialog), `custom-lists =
 //!   North, South; Low, Medium, High`: fills and sorts follow them;
+//! - AutoCorrect (Options > Proofing), `autocorrect-off = days, links`:
+//!   what is switched off, and the user's changes to the words replaced,
+//!   `autocorrect-added = zc, zcel` and `autocorrect-removed = teh`;
 //! - whether the formula bar shows (View > Formula Bar), `formula-bar =
 //!   on` or `off`.
 
@@ -31,6 +34,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{Action, App, Menu, MenuItem};
+use zcel_core::autocorrect::AutoCorrect;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{ErrorCheck, ErrorCheckOptions};
 
@@ -696,6 +700,88 @@ pub fn set_recent_functions(names: &[String]) {
     }
 }
 
+const AUTOCORRECT_OFF: &str = "autocorrect-off";
+const AUTOCORRECT_ADDED: &str = "autocorrect-added";
+const AUTOCORRECT_REMOVED: &str = "autocorrect-removed";
+
+/// What AutoCorrect does, each by the name the settings know it by.
+fn autocorrect_flags(o: &mut AutoCorrect) -> [(&'static str, &mut bool); 8] {
+    [
+        ("two-capitals", &mut o.two_capitals),
+        ("sentences", &mut o.sentences),
+        ("days", &mut o.days),
+        ("replace", &mut o.replace),
+        ("links", &mut o.links),
+        ("grow-tables", &mut o.grow_tables),
+        ("fill-columns", &mut o.fill_columns),
+        ("extend-lists", &mut o.extend),
+    ]
+}
+
+fn autocorrect_in(settings: Vec<(String, String)>) -> AutoCorrect {
+    let lists = |key: &str| {
+        let set = settings.iter().rev().find(|(k, _)| k == key);
+        set.map(|(_, v)| parse_custom_lists(v)).unwrap_or_default()
+    };
+    let mut options = AutoCorrect::default();
+    let off = lists(AUTOCORRECT_OFF).concat();
+    for (name, flag) in autocorrect_flags(&mut options) {
+        *flag = !off.iter().any(|o| o == name);
+    }
+    let removed = lists(AUTOCORRECT_REMOVED).concat();
+    options.entries.retain(|(from, _)| !removed.contains(from));
+    for entry in lists(AUTOCORRECT_ADDED) {
+        if let [from, to] = entry.as_slice() {
+            options.entries.retain(|(f, _)| f != from);
+            options.entries.push((from.clone(), to.clone()));
+        }
+    }
+    options
+}
+
+/// The settings that say what differs from zcel's own list and choices.
+fn autocorrect_settings(options: &AutoCorrect) -> [(&'static str, String); 3] {
+    let own = AutoCorrect::own_entries();
+    let off: Vec<String> = autocorrect_flags(&mut options.clone())
+        .into_iter()
+        .filter(|(_, on)| !**on)
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    let added: Vec<Vec<String>> = options
+        .entries
+        .iter()
+        .filter(|e| !own.contains(e))
+        .map(|(from, to)| vec![from.clone(), to.clone()])
+        .collect();
+    let removed: Vec<String> = own
+        .into_iter()
+        .map(|(from, _)| from)
+        .filter(|from| !options.entries.iter().any(|(f, _)| f == from))
+        .collect();
+    [
+        (AUTOCORRECT_OFF, off.join(", ")),
+        (AUTOCORRECT_ADDED, format_custom_lists(&added)),
+        (AUTOCORRECT_REMOVED, format_custom_lists(&[removed])),
+    ]
+}
+
+/// What is corrected while typing. Tests have what zcel starts with,
+/// whatever the settings of the machine say.
+pub fn autocorrect() -> AutoCorrect {
+    if cfg!(test) {
+        return AutoCorrect::default();
+    }
+    autocorrect_in(read_settings(settings_file()))
+}
+
+pub fn set_autocorrect(options: &AutoCorrect) {
+    if cfg!(not(test)) {
+        for (key, value) in autocorrect_settings(options) {
+            write_setting(settings_file(), key, &value);
+        }
+    }
+}
+
 /// Keeps the user's custom lists.
 pub fn set_custom_lists(lists: &[Vec<String>]) {
     if cfg!(not(test)) {
@@ -731,6 +817,25 @@ mod tests {
             error_checks_off(&error_checks_in(parse_settings(&text))),
             ""
         );
+    }
+
+    #[test]
+    fn autocorrect_reads_back_as_it_was_kept() {
+        assert_eq!(autocorrect_in(Vec::new()), AutoCorrect::default());
+        let mut options = AutoCorrect {
+            days: false,
+            extend: false,
+            ..AutoCorrect::default()
+        };
+        // One word taken out, one replaced by something else, one added.
+        options.entries.retain(|(f, _)| f != "teh" && f != "(r)");
+        options.entries.push(("(r)".into(), "a, b; c".into()));
+        options.entries.push(("zc".into(), "zcel".into()));
+        let text: String = autocorrect_settings(&options)
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}\n"))
+            .collect();
+        assert_eq!(autocorrect_in(parse_settings(&text)), options, "{text}");
     }
 
     #[test]

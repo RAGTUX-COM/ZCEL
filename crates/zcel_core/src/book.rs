@@ -44,9 +44,11 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod chart_sheets;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
+mod controls;
 mod copies;
 mod create_names;
 mod custom_views;
@@ -61,11 +63,13 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod duplicates;
+mod extend;
 mod filter;
 mod forecast_sheet;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
+mod inspect;
 mod kept;
 mod links;
 mod load;
@@ -98,6 +102,7 @@ mod special_cells;
 mod spill;
 mod split_lines;
 mod validation;
+mod value_reads;
 mod views;
 mod watches;
 
@@ -112,10 +117,12 @@ pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
 pub use chart_sheets::CHART_SHEET_SIZE;
+pub use compatibility::{CompatFeature, CompatIssue, ExcelVersion};
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -134,6 +141,7 @@ pub use filter::{
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use inspect::{InspectItem, NO_ONE, PackageParts};
 pub use kept::FileResult;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
@@ -188,7 +196,7 @@ pub use text_to_columns::{
 };
 pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
-pub use views::SheetView;
+pub use views::{SheetView, SheetViewMode};
 
 use copies::{Copied, FormulaOf};
 use spatial::Indexed;
@@ -505,6 +513,13 @@ struct Grid {
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
+    /// Which of Excel's three views the sheet is in (`view`).
+    view_mode: SheetViewMode,
+    /// The zoom of Page Break Preview and of Page Layout view, each view
+    /// keeping its own (`zoomScaleSheetLayoutView`,
+    /// `zoomScalePageLayoutView`).
+    zoom_preview: Option<u16>,
+    zoom_layout: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
@@ -572,7 +587,7 @@ pub struct RemovedSheet {
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
-    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
+    charts: Vec<(SheetId, DrawingId, DrawingKind)>,
 }
 
 impl RemovedSheet {
@@ -751,6 +766,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The fonts, lines and fills of the file's theme that shapes take.
+    shape_theme: Arc<crate::shape::ShapeTheme>,
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
@@ -810,6 +827,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
             has_kept: false,

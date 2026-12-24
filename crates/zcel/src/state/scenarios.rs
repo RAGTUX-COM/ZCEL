@@ -130,6 +130,7 @@ impl GridState {
     /// Types the values of the scenario at `index` into its cells.
     pub fn show_scenario(&mut self, index: usize) -> Result<(), String> {
         let edits = self.book.show_scenario_edits(self.sheet, index);
+        let edits = edits.map_err(|e| e.to_string())?;
         self.scenario_batch(edits)
     }
 
@@ -259,6 +260,25 @@ impl GridState {
             ..Change::at(view)
         });
         Ok(())
+    }
+}
+
+impl GridState {
+    /// Takes the names and comments out of the sheet's scenarios.
+    pub(super) fn unsign_scenarios(&mut self) -> Result<(), String> {
+        let mut scenarios = self.scenarios();
+        if scenarios
+            .list
+            .iter()
+            .all(|s| s.user.is_empty() && s.comment.is_empty())
+        {
+            return Ok(());
+        }
+        for scenario in &mut scenarios.list {
+            scenario.user.clear();
+            scenario.comment.clear();
+        }
+        self.scenario_batch(all_of(scenarios))
     }
 }
 

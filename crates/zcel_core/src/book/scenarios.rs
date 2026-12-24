@@ -12,7 +12,7 @@
 use std::fmt;
 
 use super::data_table_calc::value_as_input;
-use super::{Book, Grid, SheetEdit};
+use super::{Book, DataTableError, Grid, SheetEdit, Table};
 
 use crate::{
     Axis, Border, BorderStyle, CellRange, CellRef, CellValue, ColWidth, Color, FontSize, HAlign,
@@ -21,6 +21,9 @@ use crate::{
 
 /// The most changing cells a scenario has, and result cells a report.
 pub const MAX_SCENARIO_CELLS: usize = 32;
+
+/// The most scenarios a report shows: the first ones.
+const MAX_REPORTED: usize = 251;
 
 const HEADING_FILL: Color = Color::rgb(0x80_0080);
 const CHANGED_FILL: Color = Color::rgb(0xc0_c0c0);
@@ -74,6 +77,8 @@ pub enum ScenarioError {
     Formula,
     /// There are no scenarios to report on.
     NoScenarios,
+    /// None of its cells can be typed into, the first for this reason.
+    NotShown(&'static str),
 }
 
 impl fmt::Display for ScenarioError {
@@ -86,6 +91,7 @@ impl fmt::Display for ScenarioError {
             Self::TooManyResults => "A report can have at most 32 result cells.",
             Self::Formula => "A scenario keeps values, not formulas.",
             Self::NoScenarios => "There are no scenarios on this sheet.",
+            Self::NotShown(why) => why,
         })
     }
 }
@@ -131,7 +137,7 @@ impl Scenarios {
         if name.trim().is_empty() {
             return Err(ScenarioError::NoName);
         }
-        match self.named(name) {
+        match self.named(name.trim()) {
             Some(at) if Some(at) != editing => Err(ScenarioError::NameTaken),
             _ => Ok(()),
         }
@@ -242,21 +248,63 @@ impl Book {
         trial
     }
 
+    /// Why showing `scenario` leaves its cell `at` as it is, if it does,
+    /// on a sheet without protection.
+    fn not_shown(&self, sheet: SheetId, scenario: &Scenario, at: CellRef) -> Option<&'static str> {
+        if self.merge_at(sheet, at).is_some() {
+            return Some("We can't do that to a merged cell.");
+        }
+        // An array's first cell takes a value when no other of its cells
+        // is to change too.
+        if let Some(array) = self.spill_range(sheet, at) {
+            let other = |cell: CellRef| cell != array.start && array.contains(cell);
+            if scenario.cells.iter().any(|(cell, _)| other(*cell)) {
+                return Some("You can't change part of an array.");
+            }
+        }
+        let of_table = |t: &Table| {
+            let (first, last) = (t.range.start.row, t.range.end.row);
+            t.sheet == sheet
+                && t.range.contains(at)
+                && ((t.header_rows > 0 && at.row == first) || (t.totals_rows > 0 && at.row == last))
+        };
+        if self.tables().iter().any(of_table) {
+            return Some("A scenario can't change the header or total row of a table.");
+        }
+        let mut data_tables = self.data_tables(sheet).iter();
+        data_tables
+            .any(|t| t.range.contains(at))
+            .then(|| DataTableError::PartOfDataTable.message())
+    }
+
     /// The edits that show a scenario of `sheet`: its values typed into
-    /// its cells, but for those protection locks.
-    pub fn show_scenario_edits(&self, sheet: SheetId, index: usize) -> Vec<SheetEdit> {
+    /// its cells, but for those protection locks and those that cannot be
+    /// typed into, as Excel leaves them. An error when that is all.
+    pub fn show_scenario_edits(
+        &self,
+        sheet: SheetId,
+        index: usize,
+    ) -> Result<Vec<SheetEdit>, ScenarioError> {
         let Some(mut scenarios) = self.scenarios(sheet).cloned() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let Some(scenario) = scenarios.list.get(index) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let cells: Vec<(CellRef, String)> = scenario
-            .cells
-            .iter()
-            .filter(|(at, _)| !self.cell_locked(sheet, *at))
-            .cloned()
-            .collect();
+        let mut refused = None;
+        let mut cells: Vec<(CellRef, String)> = Vec::new();
+        for (at, value) in &scenario.cells {
+            if self.cell_locked(sheet, *at) {
+                continue;
+            }
+            match self.not_shown(sheet, scenario, *at) {
+                Some(why) => refused = refused.or(Some(why)),
+                None => cells.push((*at, value.clone())),
+            }
+        }
+        if let (true, Some(why)) = (cells.is_empty(), refused) {
+            return Err(ScenarioError::NotShown(why));
+        }
         // The format a cell shows its value in stays, one that came with
         // what was typed there too.
         let mut edits: Vec<SheetEdit> = cells
@@ -271,7 +319,7 @@ impl Book {
         scenarios.shown = Some(index);
         edits.push(SheetEdit::Inputs(cells));
         edits.push(SheetEdit::Scenarios(Some(Box::new(scenarios))));
-        edits
+        Ok(edits)
     }
 
     /// Whether the cell was given its number format, and did not take it
@@ -283,7 +331,7 @@ impl Book {
 
     /// Makes the Scenario Summary of `sheet` on a new sheet before it: the
     /// values its scenarios give their changing cells, and what `results`
-    /// come to with each.
+    /// come to with each. More than 251 scenarios are left out.
     pub fn scenario_summary(
         &mut self,
         sheet: SheetId,
@@ -295,6 +343,7 @@ impl Book {
             .into_iter()
             .flat_map(|s| &s.list)
             .filter(|s| !(protected && s.hidden))
+            .take(MAX_REPORTED)
             .collect();
         if listed.is_empty() {
             return Err(ScenarioError::NoScenarios);
@@ -365,18 +414,22 @@ impl Book {
         };
         let mut trial = self.trial();
         read(&trial, FIRST - 1);
-        let mut changed = Vec::new();
+        let (mut changed, mut unchanged) = (Vec::new(), Vec::new());
         for (i, scenario) in listed.iter().enumerate() {
             let col = FIRST + i as u32;
-            let typed: Vec<_> = scenario
+            let (kept, typed): (Vec<_>, Vec<_>) = scenario
                 .cells
                 .iter()
                 .map(|(at, value)| (sheet, *at, value.clone()))
-                .collect();
+                .partition(|(_, at, _)| self.not_shown(sheet, scenario, *at).is_some());
             let undo = trial.apply(&typed);
             read(&trial, col);
             trial.apply_inputs(&undo);
             for (row, at) in &changing_rows {
+                // A cell the scenario cannot change is given its value too.
+                if let Some((.., value)) = kept.iter().find(|(_, cell, _)| cell == at) {
+                    unchanged.push((CellRef::new(*row, col), value.clone()));
+                }
                 if scenario.cells.iter().any(|(cell, _)| cell == at) {
                     changed.push(CellRef::new(*row, col));
                 }
@@ -403,6 +456,7 @@ impl Book {
         }
         let inputs: Vec<_> = inputs
             .into_iter()
+            .chain(unchanged)
             .map(|(at, input)| (report, at, input))
             .collect();
         self.apply(&inputs);

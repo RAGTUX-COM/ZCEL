@@ -10,9 +10,11 @@ use gpui::{Context, Div, SharedString, Stateful, Window, div, prelude::*, px};
 
 use super::super::a11y_shell::{Access, Press};
 use super::super::chrome::icon;
+use super::super::compatibility::CheckCompatibility;
 use super::super::dialog::{self, Extra};
 use super::super::dialog_keys::Kind;
 use super::super::encryption::EncryptWithPassword;
+use super::super::inspect::InspectDocument;
 use super::super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
 use super::super::tokens::{self, TokenStyle};
 use super::super::{Workbook, colors};
@@ -431,8 +433,9 @@ impl Workbook {
     }
 
     /// Info: where the workbook is, and how it is protected, with the
-    /// protection commands, and its properties (`info.rs`). Excel's page
-    /// has more (inspection, versions); zcel shows what it has.
+    /// protection commands, what it holds that a reader does not see, and
+    /// its properties (`info.rs`). Excel's page has more (versions, browser
+    /// view); zcel shows what it has.
     pub(super) fn info_page(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let run = |action: fn() -> Box<dyn gpui::Action>| {
             move |this: &mut Workbook, window: &mut Window, cx: &mut Context<Workbook>| {
@@ -487,6 +490,26 @@ impl Workbook {
                 )],
             )
         };
+        let is_final = self.state.is_final();
+        let final_block = Self::info_block(
+            "Mark as Final",
+            if is_final {
+                "This workbook is marked as final: it can\u{2019}t be changed until someone \
+                 chooses Edit Anyway."
+            } else {
+                "This workbook is not marked as final."
+            }
+            .to_owned(),
+            vec![dialog::button(
+                if is_final {
+                    "Edit Anyway"
+                } else {
+                    "Mark as Final\u{2026}"
+                },
+                cx,
+                |this, window, cx| this.mark_as_final(window, cx),
+            )],
+        );
         let password_block = Self::info_block(
             "Encrypt with Password",
             if self.is_encrypted() {
@@ -500,6 +523,22 @@ impl Workbook {
                 cx,
                 run(|| Box::new(EncryptWithPassword)),
             )],
+        );
+        let inspect_block = Self::info_block(
+            "Inspect Workbook",
+            self.inspection_text(),
+            vec![
+                dialog::button(
+                    "Inspect Document\u{2026}",
+                    cx,
+                    run(|| Box::new(InspectDocument)),
+                ),
+                dialog::button(
+                    "Check Compatibility\u{2026}",
+                    cx,
+                    run(|| Box::new(CheckCompatibility)),
+                ),
+            ],
         );
         let place = match &self.path {
             Some(path) => super::shown_folder(&path.display().to_string()),
@@ -526,7 +565,9 @@ impl Workbook {
                             .flex_col()
                             .child(sheet_block)
                             .child(book_block)
-                            .child(password_block),
+                            .child(final_block)
+                            .child(password_block)
+                            .child(inspect_block),
                     )
                     .child(properties),
             )

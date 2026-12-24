@@ -97,6 +97,7 @@ fn an_edited_file_keeps_its_properties_and_its_creation_date() {
         let was = book.properties().clone();
         book.set_properties(DocProperties {
             created: was.created.clone(),
+            remove_personal: was.remove_personal,
             ..sample()
         });
         zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
@@ -108,7 +109,9 @@ fn an_edited_file_keeps_its_properties_and_its_creation_date() {
             .unwrap()
             .contains("filterPrivacy=\"1\"");
         let mut expected = sample();
+        assert_eq!(was.remove_personal, private, "{source:?}");
         if private {
+            expected.remove_personal = true;
             expected.author.clear();
             expected.last_modified_by.clear();
             expected.manager.clear();
@@ -190,4 +193,99 @@ fn strip_lists(source: &Path, to: &Path) -> PathBuf {
     }
     out.finish().unwrap();
     to.to_owned()
+}
+
+/// `source` with the entries `more` in it as well, and `workbook` done to
+/// its workbook part and that part's relationships.
+fn with_parts(source: &Path, to: &Path, more: &[(&str, &str)], relationship: &str) {
+    use std::io::Write;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(source).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name == "xl/_rels/workbook.xml.rels" {
+            let xml = String::from_utf8(bytes).unwrap();
+            bytes = xml
+                .replace(
+                    "</Relationships>",
+                    &format!("{relationship}</Relationships>"),
+                )
+                .into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    for (name, text) in more {
+        out.start_file(*name, options).unwrap();
+        out.write_all(text.as_bytes()).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+/// Inspect Document's Remove All of custom XML data and of personal
+/// information: the parts, what names them, and the people are gone.
+#[test]
+fn what_the_inspector_removes_is_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.xlsx");
+    let base = dir.path().join("base.xlsx");
+    let mut book = Book::new();
+    book.set_properties(sample());
+    zcel_io::save(&book, book.first_sheet(), &base).unwrap();
+    with_parts(
+        &base,
+        &source,
+        &[
+            ("customXml/item1.xml", "<data xmlns=\"urn:x\">1</data>"),
+            (
+                "customXml/itemProps1.xml",
+                "<ds:datastoreItem ds:itemID=\"{0B4D5D5E-3E0B-4F0F-9C43-2A4F3C6B7A11}\" \
+                 xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"/>",
+            ),
+            (
+                "customXml/_rels/item1.xml.rels",
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
+                 <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps\" \
+                 Target=\"itemProps1.xml\"/></Relationships>",
+            ),
+        ],
+        "<Relationship Id=\"rId90\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml\" \
+         Target=\"../customXml/item1.xml\"/>",
+    );
+    assert_eq!(zcel_io::package_parts(&source, None).custom_xml, 1);
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let kept = dir.path().join("inspect-kept.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &kept, Some(&source)).unwrap();
+    assert_eq!(zcel_io::package_parts(&kept, None).custom_xml, 1);
+
+    book.set_properties(DocProperties {
+        remove_personal: true,
+        drop_custom_xml: true,
+        author: "One".into(),
+        ..DocProperties::default()
+    });
+    let path = dir.path().join("inspect-removed.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
+    keep(&path);
+    assert_eq!(zcel_io::package_parts(&path, None).custom_xml, 0);
+    let rels = part(&path, "xl/_rels/workbook.xml.rels").unwrap();
+    assert!(!rels.contains("customXml"), "{rels}");
+    let again = zcel_io::load(&path).unwrap().book.properties().clone();
+    assert_eq!(
+        edited(&again),
+        DocProperties {
+            remove_personal: true,
+            ..DocProperties::default()
+        }
+    );
+    // Told to keep people again, it does.
+    let mut book = zcel_io::load(&path).unwrap().book;
+    book.set_properties(sample());
+    zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book.properties().clone();
+    assert_eq!(edited(&again), sample());
 }

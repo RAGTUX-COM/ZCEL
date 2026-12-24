@@ -13,6 +13,7 @@
 //! around them. Passwords and keys are wiped from memory when they are
 //! dropped, and nothing here prints one.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
@@ -168,6 +169,24 @@ pub(crate) fn open(bytes: Vec<u8>, password: Option<&Password>) -> Result<Opened
         bytes,
         encrypted: true,
     })
+}
+
+/// The package an encrypted workbook's `bytes` hold, or the bytes as they
+/// are when they are not one's or `password` is not its password.
+pub(crate) fn package_of<'a>(bytes: &'a [u8], password: Option<&Password>) -> Cow<'a, [u8]> {
+    if !bytes.starts_with(&COMPOUND_FILE) {
+        return Cow::Borrowed(bytes);
+    }
+    open(bytes.to_vec(), password).map_or(Cow::Borrowed(bytes), |o| Cow::Owned(o.bytes))
+}
+
+/// The bytes of the file at `path` when it is a compound file, as an
+/// encrypted workbook is; `None` for any other, which is not read.
+pub(crate) fn compound_file(path: &std::path::Path) -> Option<Vec<u8>> {
+    let mut start = [0; COMPOUND_FILE.len()];
+    let mut file = std::fs::File::open(path).ok()?;
+    file.read_exact(&mut start).ok()?;
+    (start == COMPOUND_FILE).then(|| std::fs::read(path).ok())?
 }
 
 /// The hashes a file can name.

@@ -204,3 +204,33 @@ fn write_files_for_excel() {
     );
     std::fs::write(out.join("passwords.txt"), list).unwrap();
 }
+
+/// What the app asks of a workbook's file it can ask of an encrypted one.
+#[test]
+fn an_encrypted_files_parts_are_counted_with_its_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = password("zcel-test-1");
+    let source = fixture("corpus/macros.xlsm");
+    let book = load(&source).unwrap().book;
+    let path = dir.path().join("macros.xlsm");
+    save_with(
+        &book,
+        book.first_sheet(),
+        &path,
+        Some(&source),
+        SaveOptions {
+            password: Some(key.clone()),
+            ..SaveOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(zcel_io::file_has_macros(&source, None));
+    assert!(zcel_io::file_has_macros(&path, Some(&key)));
+    assert!(!zcel_io::file_has_macros(&path, None));
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(zcel_io::has_macros(&bytes, Some(&key)));
+    assert_eq!(
+        zcel_io::package_parts(&path, Some(&key)),
+        zcel_io::package_parts(&source, None)
+    );
+}

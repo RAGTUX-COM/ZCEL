@@ -19,6 +19,7 @@ impl GridState {
     /// cells other than their anchors are passed over. Without an edit in
     /// progress nothing happens, as in other spreadsheets.
     pub fn confirm_all(&mut self) {
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             return;
         };
@@ -86,7 +87,7 @@ impl GridState {
             .into_iter()
             .map(|(sheet, at, input)| (sheet, at, CellInput::Typed(input)))
             .collect();
-        self.apply_entry(edits);
+        self.apply_entry(edits, None);
         self.all_entered(&cells);
     }
 
@@ -156,12 +157,15 @@ impl GridState {
     }
 
     /// Clear Contents: empties the selected cells, keeping their
-    /// formatting.
+    /// formatting, checkboxes among it.
     pub fn clear_contents(&mut self) {
         if self.editor.is_some() {
             return;
         }
-        self.delete();
+        if self.delete_drawing() || self.over_group(|s| s.delete_cells(None)) {
+            return;
+        }
+        self.delete_cells(None);
     }
 
     /// Clear All: empties the selected cells and takes off their

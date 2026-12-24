@@ -32,6 +32,7 @@ mod panes;
 mod pdf;
 mod print;
 mod protection;
+pub mod raster;
 mod report;
 mod rich;
 mod scenarios;
@@ -57,10 +58,12 @@ use std::collections::{HashMap, HashSet};
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
 pub use encryption::{MAX_PASSWORD, Password};
+pub use package::properties::{package_parts, package_parts_in};
+pub use package::{file_has_macros, has_macros};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
-    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetVisibility, formula,
+    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetViewMode, SheetVisibility, formula,
 };
 
 #[derive(Debug)]
@@ -74,9 +77,6 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// An .xlsm or .xltm file was asked for, but there is no VBA project to put in
-    /// it; Excel does not open a macro-enabled file without one.
-    NoMacros,
     /// A format zcel reads but does not write (.xls, .xlsb, .ods).
     ReadOnlyFormat(String),
     /// The file is a zip archive larger than any workbook zcel can hold,
@@ -107,10 +107,6 @@ impl fmt::Display for Error {
                 "the data does not fit in {MAX_ROWS} rows by {MAX_COLS} columns"
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
-            Self::NoMacros => f.write_str(
-                "there are no macros to keep in a macro-enabled file; save it as .xlsx or .xltx \
-                 instead",
-            ),
             Self::ReadOnlyFormat(ext) => {
                 write!(
                     f,
@@ -321,8 +317,8 @@ pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
 /// the file gave them, so a renamed sheet keeps its drawings. Without a
 /// source the content comes from `path` itself, which is what saving a file
 /// in place needs. A book that was not loaded from an xlsx file is written
-/// from scratch. Saving as .xlsm with no macros to carry fails with
-/// [`Error::NoMacros`], since Excel would not open the result.
+/// from scratch. A macro-enabled file needs no macros in it: what makes it
+/// one is the content type of its workbook part, and Excel opens it.
 pub fn save_as(
     book: &Book,
     sheet: SheetId,
@@ -430,21 +426,18 @@ fn save_over(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(original)?;
-                    if format.keeps_macros() && !package::has_macros(original) {
-                        return Err(Error::NoMacros);
-                    }
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format.keeps_macros() => return Err(Error::NoMacros),
-                None if format.is_template() => package::of_format(&generated, format)?,
-                None => generated,
+                None if format == Format::Xlsx => generated,
+                None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
             // The book's own table styles, which the writer cannot say.
             let package = tables::with_table_styles(&package, book)?;
             let package = package::chart_sheets::apply(package, book)?;
-            let package = package::drawings::apply(package, book, original.as_deref())?;
+            let (package, shapes) = package::controls::apply(package, book)?;
+            let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::pivots::apply(package, book)?;
             let package = theme::with_theme(package, book.theme())?;
             let package = package::properties::apply(package, book, &package::properties::now())?;
@@ -1182,6 +1175,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
             book.set_theme(theme::read(theme));
         }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
+        if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {
+            book.set_shape_theme(theme);
+        }
         book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
         match package::sparklines::read(&archive, &palette) {
@@ -1203,7 +1199,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         }
         None => report.unreadable("pivot tables"),
     }
-    let mut drawn_charts = 0;
+    let (mut drawn_charts, mut drawn_controls) = (0, 0);
     match package::drawings::read(&archive) {
         Some(drawings) => {
             // A picture linked to a file elsewhere has no image to show.
@@ -1215,6 +1211,20 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 )
                 .count();
             report.unsupported(Unsupported::Pictures, unseen);
+            // Charts and form controls that are not drawn are counted by
+            // the survey, from their parts.
+            let shapes = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Other(kind) => {
+                        !matches!(&**kind, "pic" | "graphicFrame" | "control")
+                    }
+                    zcel_core::DrawingKind::Shape(shape) => !shape.hidden && !shape.is_drawn(),
+                    _ => false,
+                })
+                .count();
+            report.unsupported(Unsupported::Shapes, shapes);
             drawn_charts = drawings
                 .values()
                 .flatten()
@@ -1225,6 +1235,11 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                         .any(|p| matches!(p.kind, zcel_core::chart::PlotKind::Other(_))),
                     _ => false,
                 })
+                .count();
+            drawn_controls = drawings
+                .values()
+                .flatten()
+                .filter(|d| matches!(d.kind, zcel_core::DrawingKind::Control(_)))
                 .count();
             for (name, drawings) in drawings {
                 if let Some(sheet) = sheet_named(&name) {
@@ -1275,6 +1290,9 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 book.set_show_zeros(sheet, !layout.zeros_hidden);
                 book.set_show_headings(sheet, !layout.headings_hidden);
                 book.set_sheet_zoom(sheet, layout.zoom);
+                book.set_view_mode(sheet, layout.view_mode);
+                book.set_view_zoom(sheet, SheetViewMode::PageBreakPreview, layout.zoom_preview);
+                book.set_view_zoom(sheet, SheetViewMode::PageLayout, layout.zoom_layout);
                 book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_scenarios(sheet, layout.scenarios.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
@@ -1356,7 +1374,13 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, drawn_charts, read_pivots, &mut report);
+    survey::survey(
+        &archive,
+        drawn_charts,
+        read_pivots,
+        drawn_controls,
+        &mut report,
+    );
     archive.check()?;
     report.finish();
     Ok(Loaded {
@@ -2099,8 +2123,39 @@ fn view_flags(book: &Book, sheet: SheetId) -> String {
     if !book.show_outline_symbols(sheet) {
         flags.push("showOutlineSymbols=\"0\"".to_owned());
     }
-    if let Some(zoom) = book.sheet_zoom(sheet) {
-        flags.push(format!("zoomScale=\"{zoom}\" zoomScaleNormal=\"{zoom}\""));
+    // As Excel writes them: the zoom of the view the sheet is in, then
+    // the one each view keeps.
+    let mode = book.view_mode(sheet);
+    let zoom = |of: SheetViewMode| book.view_zoom(sheet, of);
+    let (normal, preview, page) = (
+        zoom(SheetViewMode::Normal),
+        zoom(SheetViewMode::PageBreakPreview),
+        zoom(SheetViewMode::PageLayout),
+    );
+    if mode == SheetViewMode::Normal {
+        if let Some(zoom) = normal {
+            flags.push(format!("zoomScale=\"{zoom}\" zoomScaleNormal=\"{zoom}\""));
+        }
+    } else {
+        flags.push(format!("view=\"{}\"", mode.file_name()));
+        let now = zoom(mode).unwrap_or(mode.first_zoom());
+        if now != 100 {
+            flags.push(format!("zoomScale=\"{now}\""));
+        }
+        flags.push(format!("zoomScaleNormal=\"{}\"", normal.unwrap_or(100)));
+    }
+    let own = |of: SheetViewMode, kept: Option<u16>| {
+        if mode == of {
+            Some(kept.unwrap_or(of.first_zoom()))
+        } else {
+            kept
+        }
+    };
+    if let Some(zoom) = own(SheetViewMode::PageBreakPreview, preview) {
+        flags.push(format!("zoomScaleSheetLayoutView=\"{zoom}\""));
+    }
+    if let Some(zoom) = own(SheetViewMode::PageLayout, page) {
+        flags.push(format!("zoomScalePageLayoutView=\"{zoom}\""));
     }
     flags.join(" ")
 }

@@ -484,6 +484,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if target == TextTarget::Cell && self.state.editor().is_none() {
+            if text == " " && self.state.checkbox(self.state.active()).is_some() {
+                self.update(cx, |s| {
+                    s.toggle_checkboxes();
+                });
+                return;
+            }
             let text = text.to_owned();
             self.edit_active(move |s| s.type_text(&text), window, cx);
             return;
@@ -492,6 +498,9 @@ impl Workbook {
             && let Some(d) = &mut self.validation.dialog
         {
             d.error = None;
+        }
+        if target == TextTarget::Cell && range.is_none() {
+            self.state.correct_word(text.chars().next());
         }
         self.edit_text_of(target, cx, |b| match range {
             Some(range) => b.replace(range, text),

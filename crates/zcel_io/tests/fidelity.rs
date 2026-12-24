@@ -258,18 +258,34 @@ fn saving_an_xlsm_keeps_its_macros() {
 }
 
 #[test]
-fn a_book_without_macros_is_not_saved_as_xlsm() {
+fn a_book_without_macros_is_saved_as_xlsm_as_excel_saves_it() {
+    // Excel writes such a file with the macro-enabled content type and no
+    // project, and opens zcel's (tools/oracle/windows/open-check.ps1).
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("plain.xlsm");
     let book = Book::new();
-    let err = zcel_io::save(&book, book.first_sheet(), &path).unwrap_err();
-    assert!(matches!(err, zcel_io::Error::NoMacros), "{err}");
-    assert!(!path.exists());
-    // Nor from an .xlsx that was open.
+    let sheet = book.first_sheet();
     let source = dir.path().join("plain.xlsx");
-    zcel_io::save(&book, book.first_sheet(), &source).unwrap();
-    let err = zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap_err();
-    assert!(matches!(err, zcel_io::Error::NoMacros), "{err}");
+    zcel_io::save(&book, sheet, &source).unwrap();
+    let new = dir.path().join("new.xlsm");
+    zcel_io::save(&book, sheet, &new).unwrap();
+    // From an .xlsx that was open, too.
+    let from = dir.path().join("from.xlsm");
+    zcel_io::save_as(&book, sheet, &from, Some(&source)).unwrap();
+    for path in [new, from] {
+        let types = xml(&path, "[Content_Types].xml");
+        assert!(
+            types.contains("application/vnd.ms-excel.sheet.macroEnabled.main+xml"),
+            "{types}"
+        );
+        assert!(!types.contains("vbaProject"), "{types}");
+        assert_eq!(entry(&path, "xl/vbaProject.bin"), None);
+        assert!(!zcel_io::has_macros(&std::fs::read(&path).unwrap(), None));
+        let book = zcel_io::load(&path).unwrap().book;
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+        if let Ok(folder) = std::env::var("ZCEL_KEEP_TEMPLATES") {
+            std::fs::copy(&path, Path::new(&folder).join(path.file_name().unwrap())).unwrap();
+        }
+    }
 }
 
 #[test]

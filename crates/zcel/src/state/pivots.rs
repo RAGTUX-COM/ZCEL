@@ -195,8 +195,13 @@ impl PivotChoices {
 impl GridState {
     /// The pivot table the active cell is in, by index: its own cells,
     /// and the name and choice of each report filter above them. The
-    /// line between is neither, as in Excel.
+    /// line between is neither, as in Excel. None while sheets are
+    /// grouped, when Excel takes the PivotTable tabs away and leaves none
+    /// of their commands on.
     pub fn active_pivot(&self) -> Option<usize> {
+        if self.is_grouped() {
+            return None;
+        }
         let at = self.active;
         self.book.pivot_at(self.sheet, at).or_else(|| {
             self.book.pivot_tables().iter().position(|p| {
@@ -252,6 +257,7 @@ impl GridState {
     pub fn refresh_pivot(&mut self) -> Result<usize, String> {
         match self.active_pivot() {
             Some(index) => {
+                self.pivot_cache_open(index)?;
                 let mut which = vec![index];
                 which.extend(self.book.pivots_sharing_cache(index));
                 which.retain(|i| *i == index || self.book.pivot_tables()[*i].unsupported.is_none());
@@ -259,6 +265,28 @@ impl GridState {
             }
             None => Err("Select a cell in a PivotTable to refresh it".to_owned()),
         }
+    }
+
+    /// Refuses a change to the cache of pivot table `index` (a refresh,
+    /// fields added to it or cleared) while a table reading it is on a
+    /// protected sheet, even one that lets pivot tables be used, as Excel
+    /// does.
+    fn pivot_cache_open(&self, index: usize) -> Result<(), String> {
+        let mut tables = self.book.pivots_sharing_cache(index);
+        tables.push(index);
+        let tables = tables
+            .into_iter()
+            .filter_map(|i| self.book.pivot_tables().get(i));
+        for pivot in tables {
+            if self.book.active_protection(pivot.sheet).is_some() {
+                return Err(
+                    "That command cannot be performed while a protected sheet contains a \
+                     PivotTable report based on the same source data."
+                        .to_owned(),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Refreshes the pivot tables set to be when their file opens, right
@@ -273,7 +301,11 @@ impl GridState {
                 continue;
             }
             let name = pivot.name.clone();
-            match self.book.refresh_pivot(index) {
+            let result = self.pivot_cache_open(index).and_then(|()| {
+                let refreshed = self.book.refresh_pivot(index);
+                refreshed.map_err(|e| e.to_string())
+            });
+            match result {
                 Ok(_) => self.pivots_to_fit.push(index),
                 Err(e) => kept.push(format!(
                     "\u{201c}{name}\u{201d} was not refreshed on opening: {e}"
@@ -283,9 +315,11 @@ impl GridState {
         kept
     }
 
-    /// Refreshes every pivot table in the book.
+    /// Refreshes every pivot table in the book but those protection keeps
+    /// from it, which stay as they are, as in Excel.
     pub fn refresh_all_pivots(&mut self) -> Result<usize, String> {
-        self.refresh_pivots((0..self.book.pivot_tables().len()).collect())
+        let all = 0..self.book.pivot_tables().len();
+        self.refresh_pivots(all.filter(|i| self.pivot_cache_open(*i).is_ok()).collect())
     }
 
     /// What Create PivotTable proposes: the table at the active cell by
@@ -498,6 +532,12 @@ impl GridState {
             .into_iter()
             .filter(|i| snapshot.tables().get(*i) != self.book.pivot_tables().get(*i))
             .collect();
+        if !others.is_empty()
+            && let Err(e) = self.pivot_cache_open(index)
+        {
+            self.book.restore_pivots(snapshot);
+            return Err(e);
+        }
         let which: Vec<usize> = std::iter::once(index).chain(others).collect();
         let mut undo = Vec::new();
         for &at in &which {
@@ -889,6 +929,7 @@ impl GridState {
         let index = self
             .active_pivot()
             .ok_or("Select a cell in a PivotTable first")?;
+        self.pivot_cache_open(index)?;
         self.change_pivot(index, |book| {
             book.clear_pivot(index);
             Ok(())
@@ -1165,7 +1206,8 @@ impl GridState {
         let index = self
             .active_pivot()
             .ok_or("Select a cell in a PivotTable first")?;
-        if self.book.active_protection(self.sheet).is_some() {
+        let protection = self.book.active_protection(self.sheet);
+        if protection.is_some_and(|p| !p.pivot_tables) {
             return Err("The sheet is protected.".to_owned());
         }
         let mut style = self.book.pivot_tables()[index].style.clone();
@@ -1227,12 +1269,17 @@ impl GridState {
             return;
         }
         self.revision += 1;
+        let steps = self.undo.len();
         self.push_change(Change {
             edits,
             pivots: Some(step),
             ..Change::at(self.view())
         });
-        self.pivots_to_fit = refreshed;
+        // A change protection refused was put back: there is nothing to
+        // fit, and the last step is another's.
+        if self.undo.len() > steps {
+            self.pivots_to_fit = refreshed;
+        }
     }
 
     /// Fits the columns of the pivot tables just worked out to what they
@@ -1629,6 +1676,102 @@ mod tests {
         );
         state.switch_sheet(data);
         assert!(state.clear_pivot().is_err());
+    }
+
+    #[test]
+    fn a_table_on_a_new_sheet_comes_back_whole_by_redo() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let whole = |s: &GridState| {
+            let p = &s.book.pivot_tables()[0];
+            let (from, to) = (p.range.start, p.range.end);
+            let cells: Vec<String> = (from.row..=to.row)
+                .flat_map(|row| (from.col..=to.col).map(move |col| CellRef::new(row, col)))
+                .map(|c| s.book.display(p.sheet, c).unwrap_or_default())
+                .collect();
+            (s.book.sheet_count(), p.range.to_string(), cells)
+        };
+        state.fit_pivots(|text, _| text.len() as f32 * 9.);
+        let (made, width) = (whole(&state), state.col_width(0));
+        state.undo();
+        state.redo();
+        assert_eq!(whole(&state), made);
+        assert_eq!(state.col_width(0), width);
+
+        state.move_pivot(0, None).unwrap();
+        let moved = whole(&state);
+        assert_eq!(moved.2, made.2);
+        state.undo();
+        assert_eq!(whole(&state), made);
+        state.redo();
+        assert_eq!(whole(&state), moved);
+        assert_eq!(state.active_pivot(), Some(0));
+        state.undo();
+        state.redo();
+        assert_eq!(whole(&state), moved);
+
+        // Over cells of its own, there and back.
+        state.move_pivot(0, Some("A4")).unwrap();
+        let again = whole(&state);
+        assert_eq!(again.2, made.2);
+        state.undo();
+        assert_eq!(whole(&state), moved);
+        assert_eq!(shown(&state, "A7"), "");
+        state.redo();
+        assert_eq!(whole(&state), again);
+        assert_eq!(shown(&state, "A3"), "");
+    }
+
+    #[test]
+    fn no_command_reaches_a_table_while_sheets_are_grouped() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        state.select(at("B4"), false);
+        assert!(state.active_pivot().is_some() && state.at_pivot_value());
+        state.group_all_sheets();
+        assert!(state.is_grouped());
+        assert!(state.active_pivot().is_none() && !state.at_pivot_value());
+        assert!(state.refresh_pivot().is_err() && state.show_pivot_details().is_err());
+        assert!(state.toggle_pivot_item().is_err() && state.clear_pivot().is_err());
+        state.ungroup_sheets();
+        assert!(state.active_pivot().is_some());
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_its_table_and_its_widths() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let mut measure = |text: &str, _: &CellStyle| text.len() as f32 * 9.;
+        state.fit_pivots(&mut measure);
+        let (sheet, steps) = (state.sheet(), state.undo.len());
+        let width = state.col_width(1);
+        let protect = |state: &mut GridState, pivot_tables| {
+            let protection = zcel_core::SheetProtection {
+                pivot_tables,
+                ..Default::default()
+            };
+            state.book.set_sheet_protection(sheet, Some(protection));
+        };
+        protect(&mut state, false);
+        assert!(state.refresh_pivot().is_err());
+        assert_eq!(state.refresh_all_pivots(), Ok(0));
+        assert!(state.clear_pivot().is_err());
+        let _ = state.arrange_pivot(0, |p| p.data[0].name = "A much longer name of it".into());
+        assert_eq!(state.book.pivot_tables()[0].data[0].name, "Sum of Amount");
+        assert!(!state.fit_pivots(&mut measure));
+        assert_eq!((state.undo.len(), state.col_width(1)), (steps, width));
+        // Where using pivot tables is let, they are arranged and styled,
+        // but not refreshed or cleared.
+        protect(&mut state, true);
+        assert!(state.refresh_pivot().is_err() && state.clear_pivot().is_err());
+        state.set_pivot_style(Some("PivotStyleMedium4")).unwrap();
+        state
+            .arrange_pivot(0, |p| p.col_grand_totals = false)
+            .unwrap();
+        assert_eq!(state.undo.len(), steps + 2);
     }
 
     #[test]

@@ -700,6 +700,11 @@ impl Converter {
                 package.extend(record.more.concat());
                 self.theme = theme_in(&package);
             }
+            0x0863 => {
+                r.take(16)?;
+                // Personal information is left out of each save.
+                self.properties += &flag("filterPrivacy", r.u32()? & 4 != 0);
+            }
             0x088E => {
                 r.take(16)?;
                 let counts = [r.u16()?, r.u16()?];

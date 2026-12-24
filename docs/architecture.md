@@ -136,6 +136,24 @@ PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
 `zcel_core::print` paginates and lays out (fills, lines and text in points)
 as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
 
+A shape (`crates/zcel_core/src/shape.rs`) is what its file says of it: a
+geometry, a fill, a line and text, or a group of shapes, read by
+`package/shapes.rs`. `Object::draw` turns it, for a size in pixels, into
+marks (`shape/mark.rs`): paths filled or stroked and pieces of text, each
+already where it shows. One layout serves every surface: the PDF writes
+marks as vectors (`pdf/shapes.rs`), and the grid and Print Preview draw them
+into images with tiny-skia (`zcel_io::raster`), the grid on a background
+task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
+on what is drawn. A shape is never written from this model: a save patches
+the anchor, extent and cell link into the XML the file had.
+
+A form control (`crates/zcel_core/src/control.rs`) draws marks in the same
+way. What is chosen in one is what its linked cell says, so it is asked of
+`Book::control`, not of the drawing; `Book::work_control` is what a press
+does to both. Its file has it three times, in its `ctrlProp` part, the
+sheet's `<control>` and the VML drawing, and a save patches all three
+(`package/controls.rs`).
+
 ## Cell storage
 
 A `Book` (`crates/zcel_core/src/book.rs`) holds sheets in tab order as
@@ -269,7 +287,9 @@ cells, and every recalculation seeds them.
 ### Circular references and iteration
 
 When Kahn's algorithm stalls, what still waits is on a cycle or
-downstream of one. `source_cycles` finds the strongly connected groups
+downstream of one. Links by which a formula only asks where a reference is
+(`ROW(1:3)`, `ISFORMULA(A1)`) are first taken off
+(`book/value_reads.rs`), since no value goes round through them. `source_cycles` finds the strongly connected groups
 not fed by other waiting cells (Tarjan's algorithm). Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle

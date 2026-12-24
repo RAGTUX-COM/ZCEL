@@ -167,6 +167,9 @@ impl Workbook {
         let gradient = style.gradient.map(zcel_core::GradientFill::gradient);
         let pointed = self.state.point_range().is_some_and(|r| r.contains(cell));
         let shade = shading.insets(CellRange::single(cell));
+        // In Page Break Preview what does not print is grey, whatever
+        // its fill, and has no gridlines.
+        let off_page = self.off_page(cell);
         PlainCell {
             left: self.state.col_offset(cell.col),
             top: self.state.row_offset(cell.row),
@@ -174,13 +177,18 @@ impl Workbook {
             height: self.state.row_height(cell.row),
             background: if pointed {
                 Some(colors::point_bg().into())
+            } else if off_page {
+                Some(super::break_preview::off_page().into())
             } else {
                 fill
             },
-            gradient: gradient.filter(|_| !pointed),
+            gradient: gradient.filter(|_| !pointed && !off_page),
             // A fill covers the cell's gridlines.
-            border: (fill.is_none() && gradient.is_none() && self.state.show_gridlines())
-                .then(|| colors::grid_line().into()),
+            border: (fill.is_none()
+                && gradient.is_none()
+                && !off_page
+                && self.state.show_gridlines())
+            .then(|| colors::grid_line().into()),
             right_border: !layout.covered,
             shade: shade.map(|insets| (colors::grid_selection_fill().into(), insets)),
             text: None,
@@ -331,7 +339,14 @@ impl Workbook {
 /// The canvas that paints `cells`, lying under the grid's rows, whose
 /// cell area starts `header` (the row headers' width and the column
 /// headers' height) from its corner.
-pub(super) fn plain_layer(cells: Vec<PlainCell>, header: (f32, f32)) -> impl IntoElement {
+///
+/// `between` paints what lies over the cells' grounds and under their
+/// text: the page numbers of Page Break Preview.
+pub(super) fn plain_layer(
+    cells: Vec<PlainCell>,
+    header: (f32, f32),
+    between: impl Fn(gpui::Point<Pixels>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, cx| {
@@ -343,8 +358,14 @@ pub(super) fn plain_layer(cells: Vec<PlainCell>, header: (f32, f32)) -> impl Int
             // partial row or column runs off the cell area.
             let area = Bounds::new(origin, bounds.size);
             window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
+                // A cell's text is clipped to the cell, so the grounds
+                // can all go first.
                 for cell in &cells {
-                    paint_cell(cell, origin, window, cx);
+                    paint_ground(cell, origin, window);
+                }
+                between(origin, window, cx);
+                for cell in &cells {
+                    paint_text(cell, origin, window, cx);
                 }
             });
         },
@@ -355,12 +376,12 @@ pub(super) fn plain_layer(cells: Vec<PlainCell>, header: (f32, f32)) -> impl Int
     .size_full()
 }
 
-fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
-    // Layout puts elements on whole device pixels, and so do these
-    // edges, so that the lines one device pixel thick are sharp.
+/// Where the canvas paints `cell`. Layout puts elements on whole device
+/// pixels, and so do these edges, so that the lines one device pixel
+/// thick are sharp.
+fn cell_bounds(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &Window) -> Bounds<Pixels> {
     let scale = window.scale_factor();
     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-    let hairline = px(1. / scale);
     let at = point(
         snap(origin.x + px(cell.left)),
         snap(origin.y + px(cell.top)),
@@ -369,7 +390,13 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
         snap(origin.x + px(cell.left + cell.width)),
         snap(origin.y + px(cell.top + cell.height)),
     );
-    let bounds = Bounds::from_corners(at, end);
+    Bounds::from_corners(at, end)
+}
+
+fn paint_ground(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window) {
+    let hairline = px(1. / window.scale_factor());
+    let bounds = cell_bounds(cell, origin, window);
+    let (at, end) = (bounds.origin, bounds.bottom_right());
     if let Some(background) = cell.background {
         window.paint_quad(fill(bounds, background));
     }
@@ -393,9 +420,15 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
             window.paint_quad(fill(shaded, shade));
         }
     }
+}
+
+fn paint_text(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
     let Some(text) = &cell.text else {
         return;
     };
+    let scale = window.scale_factor();
+    let bounds = cell_bounds(cell, origin, window);
+    let at = bounds.origin;
     let style = &text.style;
     let (font_size, line_height) = (px(styling::font_px(style)), px(styling::line_px(style)));
     let mut text_style = styling::paint_text_style(window, style);

@@ -661,10 +661,11 @@ impl GridState {
         if self.book.active_protection(sheet).is_some() {
             return;
         }
-        let plan = self
-            .book
-            .plan_growth(sheet, at)
-            .or_else(|| self.book.plan_calculated_column(sheet, at));
+        let (grow, fill) = (self.autocorrect.grow_tables, self.autocorrect.fill_columns);
+        let plan = grow
+            .then(|| self.book.plan_growth(sheet, at))
+            .flatten()
+            .or_else(|| fill.then(|| self.book.plan_calculated_column(sheet, at))?);
         if let Some((table, inputs)) = plan {
             self.grow_in_last_step(sheet, table, inputs);
         }

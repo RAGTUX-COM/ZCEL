@@ -149,8 +149,16 @@ impl Book {
             }
         }
         self.theme = theme;
+        self.shapes_take_fonts();
         self.appearance_changed();
         was
+    }
+
+    /// Gives shapes the theme's fonts; its colours they look up.
+    fn shapes_take_fonts(&mut self) {
+        let shapes = std::sync::Arc::make_mut(&mut self.shape_theme);
+        shapes.major.clone_from(&self.theme.fonts.major);
+        shapes.minor.clone_from(&self.theme.fonts.minor);
     }
 
     /// Changes the theme's colours to `colors`, the rest of it staying.
@@ -219,6 +227,7 @@ impl Book {
         for (sheet, tab) in snapshot.tabs {
             self.set_tab_color(sheet, tab);
         }
+        self.shapes_take_fonts();
         self.appearance_changed();
         now
     }
@@ -247,6 +256,18 @@ mod tests {
 
     fn facet() -> Theme {
         THEMES.iter().find(|t| t.label == "Facet").unwrap().into()
+    }
+
+    #[test]
+    fn shapes_take_the_new_themes_fonts() {
+        let (mut book, _) = themed();
+        let was = book.apply_theme(facet());
+        let fonts = facet().fonts;
+        assert_eq!(book.shape_theme().major, fonts.major);
+        assert_eq!(book.shape_theme().minor, fonts.minor);
+        book.swap_theme(was);
+        assert_eq!(book.shape_theme().minor, book.theme().fonts.minor);
+        assert_ne!(book.shape_theme().minor, fonts.minor);
     }
 
     /// A book with cells, a rule and a tab in theme colours and fonts.

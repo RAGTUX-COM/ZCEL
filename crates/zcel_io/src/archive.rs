@@ -133,15 +133,6 @@ impl Archive {
         }
     }
 
-    /// The names of every entry.
-    pub(crate) fn names(&self) -> Vec<String> {
-        self.zip
-            .borrow()
-            .file_names()
-            .filter_map(|n| n.ok().map(|n| n.into_owned()))
-            .collect()
-    }
-
     fn index_of(&self, name: &str) -> Option<usize> {
         self.zip
             .borrow()

@@ -18,6 +18,7 @@ use super::{
 };
 use crate::Error;
 use crate::archive::Archive;
+use crate::encryption::{self, Password};
 
 const PACKAGE_RELS: &str = "_rels/.rels";
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
@@ -49,6 +50,9 @@ const CUSTOM: Part = Part {
     content_type: "application/vnd.openxmlformats-officedocument.custom-properties+xml",
     root: r#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"/>"#,
 };
+
+/// The folder of a package's custom XML data.
+const CUSTOM_XML: &str = "customXml/";
 
 /// The property Excel marks a final workbook with.
 const FINAL: &str = "_MarkAsFinal";
@@ -113,11 +117,104 @@ fn read_parts(core: Option<&Doc>, app: Option<&Doc>, custom: Option<&Doc>) -> Do
                     .first()
                     .is_some_and(|v| matches!(inner_text(&v.xml).trim(), "true" | "1"))
             }),
+        remove_personal: false,
+        drop_custom_xml: false,
     }
 }
 
 fn is_final_mark(property: &str) -> bool {
     Tag::parse(property).and_then(|t| t.get("name")).as_deref() == Some(FINAL)
+}
+
+/// Whether the workbook part says to keep no personal information.
+fn is_private(workbook: &Doc) -> bool {
+    workbook
+        .child("workbookPr")
+        .and_then(|pr| Tag::parse(&pr.xml)?.get("filterPrivacy"))
+        .is_some_and(|v| v == "1" || v == "true")
+}
+
+/// `workbook` saying whether to keep personal information. Told not to,
+/// it loses the folder it was last saved in, which often names a person.
+fn set_private(workbook: &mut Doc, private: bool) {
+    let mut tag = workbook
+        .child("workbookPr")
+        .and_then(|pr| split_element(&pr.xml).map(|(tag, inner)| (tag, inner.to_owned())))
+        .or_else(|| Tag::parse("<workbookPr/>").map(|tag| (tag, String::new())));
+    if let Some((tag, inner)) = &mut tag {
+        if private {
+            tag.set("filterPrivacy", "1");
+        } else {
+            tag.remove("filterPrivacy");
+        }
+        let xml = vec![tag.to_xml(inner)];
+        let replace = BTreeMap::from([("workbookPr", xml)]);
+        rewrite(workbook, &replace, super::WORKBOOK_ORDER);
+    }
+    if private {
+        workbook
+            .children
+            .retain(|c| !(local(&c.name) == "AlternateContent" && c.xml.contains("absPath")));
+    }
+}
+
+/// How many parts of each kind a book does not hold the package at
+/// `path` has, by their names. An encrypted one takes its `password`.
+pub fn package_parts(
+    path: &std::path::Path,
+    password: Option<&Password>,
+) -> zcel_core::PackageParts {
+    if let Some(bytes) = encryption::compound_file(path) {
+        return package_parts_in(&bytes, password);
+    }
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).ok())
+        .map(|zip| count_parts(zip.file_names().flatten()))
+        .unwrap_or_default()
+}
+
+/// [`package_parts`] of the package in `bytes`.
+pub fn package_parts_in(bytes: &[u8], password: Option<&Password>) -> zcel_core::PackageParts {
+    ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
+        .map(|zip| count_parts(zip.file_names().flatten()))
+        .unwrap_or_default()
+}
+
+fn count_parts<S: AsRef<str>>(names: impl Iterator<Item = S>) -> zcel_core::PackageParts {
+    let mut parts = zcel_core::PackageParts::default();
+    for name in names {
+        let name = name.as_ref();
+        if name.contains("/_rels/") {
+            continue;
+        }
+        let count = if name.starts_with("customXml/item") && !name.contains("itemProps") {
+            &mut parts.custom_xml
+        } else if name.starts_with("xl/embeddings/") {
+            &mut parts.embedded
+        } else if name == super::VBA_PROJECT
+            || name.starts_with("xl/activeX/")
+            || name.starts_with("xl/ctrlProps/")
+        {
+            &mut parts.macros
+        } else if name.starts_with("xl/model/") {
+            &mut parts.data_models
+        } else if name.starts_with("xl/webextensions/webextension") {
+            &mut parts.content_add_ins
+        } else if name.starts_with("xl/webextensions/taskpanes") {
+            &mut parts.task_panes
+        } else if name.starts_with("xl/customProperty") {
+            &mut parts.sheet_properties
+        } else if name.starts_with("xl/ink/") {
+            &mut parts.ink
+        } else {
+            continue;
+        };
+        *count += 1;
+    }
+    // A pane's add-in is one of the web extensions too.
+    parts.content_add_ins = parts.content_add_ins.saturating_sub(parts.task_panes);
+    parts
 }
 
 /// The document properties of a package being loaded.
@@ -129,11 +226,16 @@ pub(crate) fn read(archive: &Archive) -> DocProperties {
         let name = part_name(rels.as_ref(), part)?;
         Doc::parse(&archive.read_entry(&name)?)
     };
-    read_parts(
+    let mut properties = read_parts(
         doc(&CORE).as_ref(),
         doc(&APP).as_ref(),
         doc(&CUSTOM).as_ref(),
-    )
+    );
+    properties.remove_personal = archive
+        .read_entry(WORKBOOK)
+        .and_then(|xml| Doc::parse(&xml))
+        .is_some_and(|workbook| is_private(&workbook));
+    properties
 }
 
 /// Where the package keeps `part`, if it has it.
@@ -423,8 +525,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
         Rels::parse(&required(&mut zip, PACKAGE_RELS)?).ok_or_else(|| malformed(PACKAGE_RELS))?;
     let mut types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
         .ok_or_else(|| malformed(CONTENT_TYPES))?;
-    let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
-    let workbook_rels =
+    let mut workbook =
+        Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
+    let mut workbook_rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
 
     // Each part as the package has it, or an empty one. One there that
@@ -458,10 +561,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
     }
     // A workbook that is to hold no personal information
     // (`RemovePersonalInformation`) loses its people at every save.
-    let private = workbook
-        .child("workbookPr")
-        .and_then(|pr| Tag::parse(&pr.xml)?.get("filterPrivacy"))
-        .is_some_and(|v| v == "1" || v == "true");
+    let private = now_is.remove_personal;
     if private {
         now_is.author.clear();
         now_is.last_modified_by.clear();
@@ -563,6 +663,23 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, now: &str) -> Result<Vec<u8>,
         } else {
             put(&CUSTOM, custom_name, had_custom, custom);
         }
+    }
+    if private || is_private(&workbook) {
+        set_private(&mut workbook, private);
+        replaced.insert(WORKBOOK.to_owned(), workbook.to_xml().into_bytes());
+    }
+    if now_is.drop_custom_xml && names.iter().any(|n| n.starts_with(CUSTOM_XML)) {
+        for name in names.iter().filter(|n| n.starts_with(CUSTOM_XML)) {
+            types.remove_part(name);
+            removed.insert(name.clone());
+        }
+        // The relationship to an item, from the workbook or the package.
+        workbook_rels.remove(|r| r.kind.ends_with("/customXml"));
+        rels.remove(|r| r.kind.ends_with("/customXml"));
+        replaced.insert(
+            WORKBOOK_RELS.to_owned(),
+            workbook_rels.to_xml().into_bytes(),
+        );
     }
     replaced.insert(PACKAGE_RELS.to_owned(), rels.to_xml().into_bytes());
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
