@@ -5971,9 +5971,8 @@ Names groups runs; none is shown disabled.
   tests of `state/areas.rs` and `workbook/areas_tests.rs`.
   Left: Insert Chart refuses several areas in words of its own, where
   Excel draws a series from each (`chart_from_range` reads one block;
-  for the charts' owner); AutoSum, notes, the sparkline commands, Clear
-  Outline and Auto Outline take the active cell's area, unchecked
-  against Excel; the refusals of ribbon commands were read from
+  for the charts' owner); AutoSum and notes take the active cell's
+  area, unchecked against Excel; the refusals of ribbon commands were read from
   `Range` methods, whose words differ from the ribbon's ("This can't be
   done on a multiple range selection"), so each says the sentence the
   item names; a copy of several areas pastes once, not tiled; Ctrl+click

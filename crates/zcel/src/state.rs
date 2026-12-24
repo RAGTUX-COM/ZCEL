@@ -2133,6 +2133,10 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        // A Ctrl+drag along the headers that began on a selected one.
+        if extend && self.drag_removal_to(CellRef::new(MAX_ROWS - 1, col)) {
+            return;
+        }
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2155,6 +2159,9 @@ impl GridState {
     /// Clicking a row header: select whole rows.
     pub fn select_rows(&mut self, row: u32, extend: bool) {
         if !self.commit() {
+            return;
+        }
+        if extend && self.drag_removal_to(CellRef::new(row, MAX_COLS - 1)) {
             return;
         }
         let kept = if extend {

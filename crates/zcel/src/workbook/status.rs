@@ -186,7 +186,7 @@ impl Workbook {
     /// drag) once it has stayed the same for a moment, so dragging does
     /// not add up a column on every mouse move.
     pub(super) fn refresh_stats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.selection_is_cell() || self.state.known_selection_stats().is_some() {
+        if self.one_cell_selected() || self.state.known_selection_stats().is_some() {
             self.stats_due = None;
             return;
         }
@@ -216,10 +216,15 @@ impl Workbook {
         self.stats_due = Some((key, task));
     }
 
+    /// Whether one cell is all there is selected, which has no statistics.
+    fn one_cell_selected(&self) -> bool {
+        self.state.selection_is_cell() && !self.state.several_areas()
+    }
+
     /// The statistics of the selection the picker shows, as text; none
     /// while those of a large selection are still to be worked out.
-    fn stat_texts(&self) -> Vec<String> {
-        if self.state.selection_is_cell() {
+    pub(super) fn stat_texts(&self) -> Vec<String> {
+        if self.one_cell_selected() {
             return Vec::new();
         }
         let Some(stats) = self.state.known_selection_stats() else {

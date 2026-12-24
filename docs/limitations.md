@@ -368,8 +368,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   link in Excel; zcel pastes it.
 - **Several areas selected.** Insert Chart draws one area and says so
   for several, where Excel draws a series from each. AutoSum, notes,
-  error checking's menu, the sparkline commands, Clear Outline and Auto
-  Outline work on the area with the active cell alone. A copy of
+  Add Watch, error checking's menu and Ctrl+Shift+Enter work on the area
+  with the active cell alone. A copy of
   several areas is pasted once at the selection's first cell, not
   repeated over a larger selection. Undo puts back the cells of every
   area but leaves only the last area selected. While a formula is

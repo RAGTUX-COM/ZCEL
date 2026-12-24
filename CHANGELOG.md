@@ -100,9 +100,11 @@ ordinary code changes meet the optimised build before a tag.
   Name and the status bar's sums take every area; Copy takes areas
   that close up into one block and Paste fills each area selected.
   Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
-  Columns, Group, sparklines, data tables, the Format Painter and
-  links refuse several areas as Excel does ("This action won't work on
-  multiple selections."). Go To Special selects every area it finds.
+  Columns, Group, Auto Outline, Insert Sparklines, data tables, the
+  Format Painter and links refuse several areas as Excel does ("This action won't work on
+  multiple selections."). Go To Special selects every area it finds,
+  and Print Selection prints each area on pages of its own.
+- Ctrl+dragging the selection's edge copies the cells, as Alt does.
 - Formulas > Create from Selection (Ctrl+Shift+F3): names from the
   labels in the top row, left column, bottom row or right column of
   the selection, the names Excel makes of the same labels. Define Name

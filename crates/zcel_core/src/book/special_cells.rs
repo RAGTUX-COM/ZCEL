@@ -72,12 +72,49 @@ impl Book {
         active: CellRef,
         what: SpecialCells,
     ) -> Vec<CellRange> {
+        self.special_cells_among(sheet, &[selection], active, what)
+    }
+
+    /// [`Book::special_cells`] among several areas selected: a single cell
+    /// among them stands for itself alone, not for the sheet.
+    pub fn special_cells_among(
+        &self,
+        sheet: SheetId,
+        selected: &[CellRange],
+        active: CellRef,
+        what: SpecialCells,
+    ) -> Vec<CellRange> {
+        if let [selection] = selected {
+            let one = selection.is_single()
+                || self
+                    .merges_in(sheet, *selection)
+                    .next()
+                    .is_some_and(|m| m == *selection);
+            return self.special_cells_of(sheet, *selection, one, active, what);
+        }
+        let mut found = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for area in selected {
+            for cells in self.special_cells_of(sheet, *area, false, active, what) {
+                if seen.insert((cells.start, cells.end)) {
+                    found.push(cells);
+                }
+            }
+        }
+        found
+    }
+
+    /// The cells found in `selection`, which when it is `one` cell stands
+    /// for the sheet.
+    fn special_cells_of(
+        &self,
+        sheet: SheetId,
+        selection: CellRange,
+        one: bool,
+        active: CellRef,
+        what: SpecialCells,
+    ) -> Vec<CellRange> {
         let whole = CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
-        let one = selection.is_single()
-            || self
-                .merges_in(sheet, selection)
-                .next()
-                .is_some_and(|m| m == selection);
         // One cell stands for the sheet, but not for the differences,
         // which need others to compare.
         let within = if one { whole } else { selection };

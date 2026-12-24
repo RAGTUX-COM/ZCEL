@@ -7,7 +7,7 @@
 //! command makes of several areas (all of them, or a refusal) is Excel's
 //! (`tools/oracle/windows/multi-areas.ps1`).
 
-use zcel_core::{CellRange, CellRef, SheetId};
+use zcel_core::{Axis, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId};
 
 use super::{Change, GridState};
 
@@ -223,10 +223,33 @@ impl GridState {
         self.hold_areas(all, slot);
     }
 
+    /// Selects `cell` and nothing else, for a command about to work
+    /// there: Shift+F8's mode, which adds what the user selects, stays
+    /// for the user.
+    pub(super) fn select_alone(&mut self, cell: CellRef) {
+        let adding = std::mem::take(&mut self.areas.adding);
+        self.select(cell, false);
+        self.areas.adding = adding;
+    }
+
+    /// Whether the whole line `line` is selected, by itself or in an area
+    /// of whole lines.
+    pub fn line_selected(&self, axis: Axis, line: u32) -> bool {
+        self.areas().iter().any(|a| match axis {
+            Axis::Rows => a.is_whole_rows() && a.contains_row(line),
+            Axis::Cols => a.is_whole_columns() && a.contains_col(line),
+        })
+    }
+
     /// Ctrl+click on a column's or a row's header: the whole line as a
-    /// new area.
+    /// new area; on a line already selected, starts taking lines out.
     pub fn add_columns(&mut self, col: u32) {
         if !self.commit() {
+            return;
+        }
+        if self.line_selected(Axis::Cols, col) {
+            let last = CellRef::new(MAX_ROWS - 1, col);
+            self.areas.removing = Some((CellRef::new(0, col), last));
             return;
         }
         let all = self.areas();
@@ -237,6 +260,11 @@ impl GridState {
 
     pub fn add_rows(&mut self, row: u32) {
         if !self.commit() {
+            return;
+        }
+        if self.line_selected(Axis::Rows, row) {
+            let last = CellRef::new(row, MAX_COLS - 1);
+            self.areas.removing = Some((CellRef::new(row, 0), last));
             return;
         }
         let all = self.areas();
@@ -380,6 +408,18 @@ impl GridState {
         }
         self.refuse(MULTIPLE_SELECTIONS);
         true
+    }
+
+    /// Refuses to insert or delete whole lines when whole rows or columns
+    /// are selected along with other cells, as Excel does. Returns whether
+    /// it refused.
+    pub fn refuse_mixed_lines(&mut self) -> bool {
+        let areas = self.areas();
+        let (rows, cols) = (CellRange::is_whole_rows, CellRange::is_whole_columns);
+        let mixed = areas.iter().any(|a| rows(a) || cols(a))
+            && !areas.iter().all(rows)
+            && !areas.iter().all(cols);
+        mixed && self.refuse_several_areas()
     }
 
     /// Runs `command` once for each area selected, as one undoable step,
@@ -851,6 +891,11 @@ mod tests {
         selecting(&mut s, "A1:A2,C1:C2");
         assert_eq!(s.sort_by_active(false), Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.toggle_filter(), Err(MULTIPLE_SELECTIONS));
+        let keys = || vec![zcel_core::SortKey::ascending(0)];
+        let sorted = s.sort_with_keys(range("A1:A2"), false, keys());
+        assert_eq!(sorted, Err(MULTIPLE_SELECTIONS));
+        let sorted = s.sort_left_to_right(range("A1:C1"), keys());
+        assert_eq!(sorted, Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.subtotal_list(), Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.duplicates_list(), Err(MULTIPLE_SELECTIONS));
         assert!(s.text_to_columns_source().is_err());
@@ -871,7 +916,7 @@ mod tests {
         s.set_hyperlink("https://example.com/", None).unwrap();
         assert_eq!(s.take_refusal().as_deref(), Some(MULTIPLE_SELECTIONS));
         // Rows selected twice are not inserted or deleted.
-        s.delete_lines(zcel_core::Axis::Rows).unwrap();
+        s.delete_lines(Axis::Rows).unwrap();
         assert_eq!(s.take_refusal().as_deref(), Some(OVERLAPPING_SELECTIONS));
         assert!(!s.can_undo());
     }
@@ -907,7 +952,7 @@ mod tests {
         let shown = |s: &GridState, cell: &str| s.input(at(cell)).unwrap_or_default().into_owned();
         s.define_name("Third", None, "Sheet1!$A$3").unwrap();
         selecting(&mut s, "A3");
-        s.shift_cells(true, zcel_core::Axis::Rows).unwrap();
+        s.shift_cells(true, Axis::Rows).unwrap();
         assert_eq!((shown(&s, "A3"), shown(&s, "A4")), ("".into(), "2".into()));
         s.undo();
         assert_eq!((shown(&s, "A3"), shown(&s, "A4")), ("2".into(), "3".into()));
@@ -939,6 +984,113 @@ mod tests {
         assert!(s.can_redo());
         s.redo();
         assert_eq!(s.display(at("C2")).as_deref(), Some("6"));
+    }
+
+    #[test]
+    fn ctrl_click_on_a_selected_header_takes_the_line_out() {
+        let mut s = GridState::new(Book::new());
+        s.select_columns(0, false);
+        s.select_columns(3, true);
+        s.add_columns(1);
+        s.select_columns(2, true);
+        s.end_selecting();
+        assert_eq!(shown(&s), "A:A,D:D");
+        assert!(s.line_selected(Axis::Cols, 3) && !s.line_selected(Axis::Cols, 1));
+        // Rows alone; one across columns would be cut out of those too.
+        s.select_rows(1, false);
+        s.add_rows(4);
+        s.end_selecting();
+        s.add_rows(4);
+        s.end_selecting();
+        assert_eq!(shown(&s), "2:2");
+        // The only column selected stays selected.
+        s.select_columns(1, false);
+        s.add_columns(1);
+        s.end_selecting();
+        assert_eq!(shown(&s), "B:B");
+    }
+
+    /// Read from Excel's `SpecialCells`: one cell among several areas is
+    /// itself, not the sheet.
+    #[test]
+    fn go_to_special_looks_in_the_areas_alone() {
+        use zcel_core::{SpecialCells, SpecialValues};
+        let mut s = GridState::new(Book::new());
+        for cell in ["A1", "A2", "A3", "A4", "A5", "C1", "D9"] {
+            s.set_cell(at(cell), "1").unwrap();
+        }
+        selecting(&mut s, "A1:A5,C1");
+        s.select_special(SpecialCells::Constants(SpecialValues::ALL))
+            .unwrap();
+        assert_eq!(shown(&s), "A1:A5,C1");
+        selecting(&mut s, "A1:A7,B2");
+        s.select_special(SpecialCells::Blanks).unwrap();
+        assert_eq!(shown(&s), "A6:A7,B2");
+    }
+
+    #[test]
+    fn merging_areas_keeps_those_merged_already() {
+        use super::super::MergeKind;
+        let mut s = GridState::new(Book::new());
+        selecting(&mut s, "A1:B1");
+        s.merge_cells(MergeKind::Merge).unwrap();
+        selecting(&mut s, "A1:B1,D1:E1");
+        s.merge_cells(MergeKind::Merge).unwrap();
+        assert_eq!(s.merge_at(at("A1")), Some(range("A1:B1")));
+        assert_eq!(s.merge_at(at("D1")), Some(range("D1:E1")));
+        s.merge_cells(MergeKind::Merge).unwrap();
+        assert!(s.merge_at(at("A1")).is_none() && s.merge_at(at("D1")).is_none());
+        s.undo();
+        assert!(s.merge_at(at("A1")).is_some() && s.merge_at(at("D1")).is_some());
+    }
+
+    #[test]
+    fn an_area_that_would_land_past_the_sheets_end_is_left_out() {
+        let mut s = GridState::new(Book::new());
+        s.set_cell(at("A1"), "1").unwrap();
+        s.set_cell(at("C1"), "3").unwrap();
+        selecting(&mut s, "A1,C1");
+        let text = s.copy(false).unwrap();
+        s.select(at("XFD1"), false);
+        s.try_paste(Some(&text)).unwrap();
+        assert_eq!(s.input(at("XFD1")).as_deref(), Some("1"));
+    }
+
+    /// `ClearOutline` and `SparklineGroups` took every area in Excel;
+    /// `AutoOutline` refused several.
+    #[test]
+    fn outlines_and_sparklines_of_every_area() {
+        let mut s = GridState::new(Book::new());
+        for rows in ["2:4", "8:10"] {
+            let (a, b) = rows.split_once(':').unwrap();
+            s.select_rows(a.parse::<u32>().unwrap() - 1, false);
+            s.select_rows(b.parse::<u32>().unwrap() - 1, true);
+            s.group_lines(Axis::Rows).unwrap();
+        }
+        s.select_areas(ranges("A2:A3,A8:A9"), at("A2"));
+        s.auto_outline().unwrap();
+        assert!(s.take_refusal().is_some());
+        s.clear_outline().unwrap();
+        let levels = |s: &GridState| -> Vec<u8> {
+            let level = |row| s.book.outline_level(s.sheet(), Axis::Rows, row);
+            (0..12).map(level).collect()
+        };
+        assert_eq!(levels(&s), [0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
+        s.undo();
+        assert_eq!(levels(&s), [0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0]);
+
+        for row in 1..=3 {
+            s.set_cell(at(&format!("A{row}")), "1").unwrap();
+            s.set_cell(at(&format!("B{row}")), "2").unwrap();
+        }
+        selecting(&mut s, "A1:B3");
+        s.insert_sparklines(zcel_core::SparklineKind::Line).unwrap();
+        s.select_areas(ranges("C1,C3"), at("C1"));
+        assert!(s.clear_sparklines());
+        let drawn = |s: &GridState, cell| s.book.sparkline_group_at(s.sheet(), at(cell)).is_some();
+        assert!(!drawn(&s, "C1") && drawn(&s, "C2") && !drawn(&s, "C3"));
+        s.undo();
+        assert!(drawn(&s, "C1") && drawn(&s, "C3"));
     }
 
     /// What a case of the oracle leaves: the inputs of A1:H10, with the
@@ -975,7 +1127,6 @@ mod tests {
     /// Runs the oracle's `command` on the selection. Returns whether
     /// zcel refused it.
     fn run(s: &mut GridState, command: &str) -> bool {
-        use zcel_core::Axis;
         let refused = match command {
             "copy-paste-f1" => match s.copy(false) {
                 Some(text) => {

@@ -602,7 +602,7 @@ impl GridState {
         let saved = self.clip.take();
         self.copy_range(self.selection(), !copy);
         let clip = self.clip.take();
-        self.select(to, false);
+        self.select_alone(to);
         let result = self.try_paste_from(clip, None, &PasteSpecial::default());
         self.clip = saved;
         result
@@ -619,7 +619,7 @@ impl GridState {
             c.follow = false;
             c
         });
-        self.select(to, false);
+        self.select_alone(to);
         let result = self.paste_from(clip, None, &PasteSpecial::default());
         self.clip = saved;
         result.map(|_| ())
@@ -798,7 +798,8 @@ impl GridState {
                 } else {
                     (down, right)
                 };
-                let at = start.offset(i64::from(down), i64::from(right));
+                // An area that would land past the sheet's end is left out.
+                let at = CellRef::new(start.row + down, start.col + right);
                 if at.row >= MAX_ROWS || at.col >= MAX_COLS {
                     continue;
                 }

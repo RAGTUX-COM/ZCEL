@@ -207,6 +207,9 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
+        }
         let sheet = self.sheet;
         let tables = self.book.tables();
         if tables
@@ -308,6 +311,9 @@ impl GridState {
     ) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
+        }
+        if self.several_areas() {
+            return Err(super::MULTIPLE_SELECTIONS);
         }
         let range = if header {
             if range.rows() < 2 {

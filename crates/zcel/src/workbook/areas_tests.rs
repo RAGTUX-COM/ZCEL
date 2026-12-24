@@ -134,3 +134,56 @@ fn a_command_excel_refuses_for_several_areas_says_excels_words(cx: &mut TestAppC
         assert!(wb.state.clip().is_none());
     });
 }
+
+#[gpui::test]
+fn the_status_bar_sums_cells_picked_one_by_one(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    vcx.simulate_keystrokes("4 enter 5 enter");
+    let (a1, a2) = (middle(&wb, vcx, "A1"), middle(&wb, vcx, "A2"));
+    vcx.simulate_click(a1, Modifiers::none());
+    vcx.simulate_click(a2, Modifiers::control());
+    vcx.run_until_parked();
+    assert_eq!(selected(&wb, vcx), "A1,A2");
+    let texts = wb.read_with(vcx, |wb, _| wb.stat_texts());
+    assert!(texts.iter().any(|t| t.contains("Sum: 9")), "{texts:?}");
+}
+
+#[gpui::test]
+fn a_right_click_on_any_selected_header_keeps_the_selection(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    let header = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext, col: u32| {
+        wb.read_with(vcx, |wb, _| {
+            let (header_w, header_h) = wb.header_size();
+            let x = wb.grid_left() + header_w + wb.col_x(col) + 20.;
+            point(px(x), px(wb.grid_top() + header_h / 2.))
+        })
+    };
+    let (a, c) = (header(&wb, vcx, 0), header(&wb, vcx, 2));
+    vcx.simulate_click(a, Modifiers::none());
+    vcx.simulate_click(c, Modifiers::control());
+    vcx.simulate_mouse_down(a, MouseButton::Right, Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(selected(&wb, vcx), "A:A,C:C");
+}
+
+#[gpui::test]
+fn ctrl_on_the_selections_edge_copies_what_is_dragged(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    vcx.simulate_keystrokes("7 enter");
+    let a1 = middle(&wb, vcx, "A1");
+    vcx.simulate_click(a1, Modifiers::none());
+    vcx.run_until_parked();
+    let half = wb.read_with(vcx, |wb, _| wb.state.row_height(0) / 2.);
+    let edge = point(a1.x, a1.y - px(half - 1.));
+    let c5 = middle(&wb, vcx, "C5");
+    let ctrl = Modifiers::control();
+    vcx.simulate_mouse_down(edge, MouseButton::Left, ctrl);
+    vcx.simulate_mouse_move(c5, Some(MouseButton::Left), ctrl);
+    vcx.simulate_mouse_up(c5, MouseButton::Left, ctrl);
+    vcx.run_until_parked();
+    let shown = |vcx: &mut VisualTestContext, cell: &str| {
+        wb.read_with(vcx, |wb, _| wb.state.display(cell.parse().unwrap()))
+    };
+    assert_eq!(shown(vcx, "A1").as_deref(), Some("7"));
+    assert_eq!(shown(vcx, "C5").as_deref(), Some("7"));
+}
