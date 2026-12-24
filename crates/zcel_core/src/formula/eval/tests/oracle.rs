@@ -499,7 +499,7 @@ fn a_pivot_cell_picked_writes_a_formula_that_finds_it() {
                 let Some(shown) = book.value(s, cell).cloned() else {
                     continue;
                 };
-                let formula = pivot_data_formula(&table, &body, line, column, None)
+                let formula = pivot_data_formula(&table, &body, line, column, None, &|_| false)
                     .unwrap_or_else(|| panic!("no formula for {cell}"));
                 assert!(formula.starts_with("GETPIVOTDATA(\""), "{formula}");
                 assert!(formula.contains(",$H$3"), "{formula}");
@@ -532,7 +532,7 @@ fn a_pivot_cell_picked_writes_a_formula_that_finds_it() {
         column_keys: &table.column_keys,
     };
     let all: Vec<String> = (0..table.columns.len())
-        .filter_map(|c| pivot_data_formula(&table, &body, 0, c, Some("'My Sheet'")))
+        .filter_map(|c| pivot_data_formula(&table, &body, 0, c, Some("'My Sheet'"), &|_| false))
         .collect();
     assert_eq!(
         all,
