@@ -26,6 +26,7 @@ mod table_presets;
 mod table_styles;
 mod tables;
 mod text_to_columns;
+mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
@@ -71,6 +72,8 @@ mod outline;
 #[cfg(test)]
 mod pivot_bare_tests;
 mod pivot_calc;
+mod pivot_details;
+mod pivot_filters;
 mod pivot_formats;
 mod pivot_groups;
 mod pivot_hand;
@@ -132,6 +135,11 @@ pub use notes::{
     comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use pivot_details::{PivotDetails, PivotDrill};
+pub use pivot_filters::{
+    PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
+    PivotValueFilter, PivotValueTest,
+};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
@@ -139,9 +147,9 @@ pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,
-    PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, ShowAs,
+    Aggregate, BaseItem, DataField, FieldLayout, PIVOT_ANY, PIVOT_FOLDED, PivotDim, PivotError,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
@@ -166,6 +174,7 @@ pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, Ta
 pub use text_to_columns::{
     ColumnType, DateFields, TextNumbers, TextSplit, TextToColumns, TextToColumnsError,
 };
+pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -722,6 +731,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The theme (see `theme.rs`).
+    theme: crate::theme::Theme,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -776,6 +787,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            theme: crate::theme::Theme::office_2013(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

@@ -24,7 +24,8 @@ and their files can rely on.
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
-    `formula-bar` (`on` or `off`), `custom-lists` (the lists of the Custom Lists dialog) and
+    `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `custom-lists` (the lists of the Custom Lists dialog) and
     `recent-functions` (Recently Used's functions) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
@@ -70,6 +71,45 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Clicking a PivotTable's value while typing a formula writes
+  GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
+  than a reference. Generate GetPivotData, under PivotTable Options in
+  the ribbon, and Options > Formulas turn it off.
+- PivotTable Field Settings: subtotals by one or several functions
+  (Custom), new items let into a field filtered by hand, and a page break
+  after each item. All three are read from and written to files, where a
+  refresh used to put the plain subtotal back. The ribbon shows the
+  PivotTable's and the active field's names, and has Group Field.
+- PivotTables sort and filter from the buttons on their headings: up or
+  down by labels or by a value field (its totals or one line's values),
+  label, date, value and Top 10 filters, and items ticked from a list with
+  a search box. A field keeps its sort and filters through a refresh, and
+  both are read from and written to files as Excel writes them; a refresh
+  used to undo Excel's. Data > Sort in a PivotTable sorts the field at the
+  cell.
+- PivotTables expand and collapse: + and - buttons beside the labels, a
+  double-click on a label, Expand Field and Collapse Field, and
+  Expand/Collapse in the cell menu. Double-clicking a value (or Show
+  Details) lists the records behind it in a table on a new sheet. +/-
+  Buttons and Field Headers show and hide the buttons and the headings.
+  Collapsed items, and these two settings, are read from and written to
+  files, where a refresh used to expand every item.
+- Themes. Page Layout has Themes, Colors and Fonts, each a list of
+  Excel's built-in ones by name: the 11 themes installed with Excel, its
+  24 colour sets and its 26 font pairs. Choosing one recolours
+  everything in the workbook that uses a theme colour (cells, cell and
+  table styles, conditional formats, sparklines, sheet tabs) and changes
+  the theme's fonts, as one undo step, and is saved in the file's theme
+  as Excel saves it. A file's own theme is read, so its colours and
+  fonts are what Colors and Fonts change.
+- New Formatting Rule, Excel's dialog for conditional formats: a list
+  of the six rule types over the description of the one chosen, where
+  a colour scale, a data bar with its Negative Value and Axis Settings,
+  an icon set, and the rules on a cell's value, text, date, blanks,
+  errors, rank, average, duplicates or a formula are made and given a
+  format. New Rule and More Rules of the Conditional Formatting menu
+  open it, and so do New Rule and Edit Rule of the Rules Manager, whose
+  Duplicate Rule now works. Its colour lists end in More Colors.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title (above the plot or over it), data labels, a data table,
   error bars, major and minor gridlines, the legend, drop, high-low and
@@ -111,9 +151,11 @@ ordinary code changes meet the optimised build before a tag.
   Name and the status bar's sums take every area; Copy takes areas
   that close up into one block and Paste fills each area selected.
   Cut, Sort, Filter, tables, Subtotal, Remove Duplicates, Text to
-  Columns, Group, sparklines, data tables, the Format Painter and
-  links refuse several areas as Excel does ("This action won't work on
-  multiple selections."). Go To Special selects every area it finds.
+  Columns, Group, Auto Outline, Insert Sparklines, data tables, the
+  Format Painter and links refuse several areas as Excel does ("This
+  action won't work on multiple selections."). Go To Special selects
+  every area it finds, and Print Selection prints each area on pages of its own.
+- Ctrl+dragging the selection's edge copies the cells, as Alt does.
 - Several areas selected, continued. Undo and Redo select every area
   a step was made from again. AutoSum gives each area its totals at
   once. Insert Chart charts areas that close up into one block
@@ -196,6 +238,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- An item new in the source is hidden in a PivotTable field whose items
+  are ticked by hand, as in Excel, unless Field Settings lets it in; it
+  used to be shown.
+- A field put in a PivotTable made in zcel lists its items A to Z
+  (numbers up, blanks last), as Excel does, rather than in the order of
+  the data.
+- Conditional formats: the menu's "New Rule with Formula" is New Rule,
+  which opens the New Formatting Rule dialog, and a scale, a bar or an
+  icon set is edited in that dialog (Edit Rule of the Rules Manager)
+  and no longer in the bar under the ribbon, which now only makes the
+  quick highlight rules.
 - Two windows on one workbook each have their own gridlines, headings,
   zeros, Show Formulas and frozen panes. New Window opens at A1 and 100%,
   a step below the window it came from, and the titles are numbered
@@ -229,6 +282,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- GETPIVOTDATA is right at once after its PivotTable is refreshed,
+  rearranged or undone; it could show `#REF!` or an old value until the
+  next change.
+- Conditional formats and data validation that read cells cut and pasted
+  elsewhere go on reading them where they are now, on another sheet too,
+  and say `#REF!` for cells pasted over. A cut leaves names with relative
+  references as they are.
+- With a hundred steps to undo, a command made of several steps (cells
+  inserted with the names that move, a paste with its validation) is
+  still taken back by one Undo.
 - Trace Dependents draws no arrow from a cell an array spills into to a
   formula that reads the whole array (`=SUM(E1#)`), as in Excel.
 - Precedents and dependents follow Excel where a formula reads a spill

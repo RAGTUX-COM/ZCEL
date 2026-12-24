@@ -3,7 +3,7 @@
 
 use zcel_core::formula::quote_sheet_name;
 use zcel_core::{
-    CellRange, CellRef, MAX_COLS, MAX_ROWS, Sparkline, SparklineGroup, SparklineKind,
+    Book, CellRange, CellRef, MAX_COLS, MAX_ROWS, Sparkline, SparklineGroup, SparklineKind,
     SparklineRangeError, SparklineSnapshot,
 };
 
@@ -117,7 +117,10 @@ impl GridState {
             return false;
         }
         let before = self.book.sparkline_snapshot();
-        let cleared = self.book.clear_sparklines(self.sheet, self.selection());
+        let mut cleared = false;
+        for area in self.areas() {
+            cleared |= self.book.clear_sparklines(self.sheet, area);
+        }
         self.record_sparklines(before);
         cleared
     }
@@ -131,11 +134,12 @@ impl GridState {
             .book
             .sparkline_group_at(sheet, self.active())
             .or_else(|| {
-                self.book
-                    .sparklines(sheet)?
-                    .in_range(self.selection())
-                    .next()
-                    .map(|(g, _)| g)
+                let sparklines = self.book.sparklines(sheet)?;
+                let areas = self.areas();
+                let found = areas
+                    .into_iter()
+                    .find_map(|a| sparklines.in_range(a).next());
+                found.map(|(g, _)| g)
             })?;
         Some(group.clone())
     }
@@ -170,9 +174,10 @@ impl GridState {
             }
         }
         let before = self.book.sparkline_snapshot();
-        let set = self
-            .book
-            .set_sparkline_looks(sheet, self.selection(), looks);
+        let mut set = false;
+        for area in self.areas() {
+            set |= self.book.set_sparkline_looks(sheet, area, looks);
+        }
         self.record_sparklines(before);
         Ok(set)
     }
@@ -214,12 +219,21 @@ impl GridState {
         changed
     }
 
+    /// Makes `change` for every area selected; whether any changed.
+    fn each_area(&mut self, mut change: impl FnMut(&mut Book, CellRange) -> bool) -> bool {
+        let mut changed = false;
+        for area in self.areas() {
+            changed |= change(&mut self.book, area);
+        }
+        changed
+    }
+
     /// Sparkline > Group: the selected sparklines join the active cell's
     /// group, taking its settings, as in Excel.
     pub fn group_sparklines(&mut self) -> bool {
         self.sparkline_step(|s| {
-            let (sheet, range, active) = (s.sheet, s.selection(), s.active());
-            s.book.group_sparklines(sheet, range, active)
+            let (sheet, active) = (s.sheet, s.active());
+            s.each_area(|book, area| book.group_sparklines(sheet, area, active))
         })
     }
 
@@ -227,8 +241,8 @@ impl GridState {
     /// own with its group's settings.
     pub fn ungroup_sparklines(&mut self) -> bool {
         self.sparkline_step(|s| {
-            let (sheet, range) = (s.sheet, s.selection());
-            s.book.ungroup_sparklines(sheet, range)
+            let sheet = s.sheet;
+            s.each_area(|book, area| book.ungroup_sparklines(sheet, area))
         })
     }
 
@@ -236,8 +250,8 @@ impl GridState {
     /// the selection goes.
     pub fn clear_sparkline_groups(&mut self) -> bool {
         self.sparkline_step(|s| {
-            let (sheet, range) = (s.sheet, s.selection());
-            s.book.clear_sparkline_groups(sheet, range)
+            let sheet = s.sheet;
+            s.each_area(|book, area| book.clear_sparkline_groups(sheet, area))
         })
     }
 
@@ -245,8 +259,8 @@ impl GridState {
     /// gallery.
     pub fn set_sparkline_style(&mut self, style: usize) -> bool {
         self.sparkline_step(|s| {
-            let (sheet, range) = (s.sheet, s.selection());
-            s.book.set_sparkline_style(sheet, range, style)
+            let sheet = s.sheet;
+            s.each_area(|book, area| book.set_sparkline_style(sheet, area, style))
         })
     }
 
@@ -257,11 +271,12 @@ impl GridState {
         if self.book.sparkline_group_at(sheet, self.active()).is_some() {
             return Some(self.active());
         }
-        self.book
-            .sparklines(sheet)?
-            .in_range(self.selection())
-            .next()
-            .map(|(_, s)| s.at)
+        let sparklines = self.book.sparklines(sheet)?;
+        let areas = self.areas();
+        let found = areas
+            .into_iter()
+            .find_map(|a| sparklines.in_range(a).next());
+        found.map(|(_, s)| s.at)
     }
 
     /// What Edit Data shows first: the data the selected sparkline's

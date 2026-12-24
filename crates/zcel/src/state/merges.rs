@@ -151,8 +151,23 @@ impl GridState {
             self.refuse(super::OVERLAPPING_SELECTIONS);
             return Ok(0);
         }
+        // A merged cell among areas still to be merged stays merged; when
+        // each of them is one already, they are all unmerged.
+        let merged = |a: &CellRange| self.merge_at(a.start) == Some(*a);
+        let keep = kind != MergeKind::Across && !self.areas().iter().all(merged);
         let mut lost = 0;
-        if let Some(result) = self.try_areas(|s| s.merge_cells(kind).map(|n| lost += n)) {
+        if let Some(result) = self.try_areas(|s| {
+            if keep && s.merge_at(s.active) == Some(s.selection()) {
+                if kind == MergeKind::Center {
+                    s.set_style(StylePatch {
+                        h_align: Some(HAlign::Center),
+                        ..StylePatch::default()
+                    });
+                }
+                return Ok(());
+            }
+            s.merge_cells(kind).map(|n| lost += n)
+        }) {
             return result.map(|()| lost);
         }
         let selection = self.selection();

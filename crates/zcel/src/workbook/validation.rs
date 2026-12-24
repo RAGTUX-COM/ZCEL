@@ -360,10 +360,11 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
     }))
     .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
         // Alt+Down: a list cell's choices, or a filter heading's menu, or
-        // a PivotTable's report filter's.
+        // a PivotTable's report filter's or heading's.
         if this.state.has_list_dropdown()
             || !(this.open_filter_menu_at_active(window, cx)
-                || this.open_pivot_filter_at_active(window, cx))
+                || this.open_pivot_filter_at_active(window, cx)
+                || this.open_heading_menu_at_active(window, cx))
         {
             this.open_validation_list(window, cx);
         }

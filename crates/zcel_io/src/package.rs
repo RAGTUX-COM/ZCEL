@@ -40,6 +40,7 @@ pub(crate) use tables::{header_text, with_tables};
 pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
+mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod sparklines;

@@ -83,13 +83,16 @@ use links::LinkStep;
 mod drawings;
 pub mod metrics;
 mod notes;
+mod pivot_drill;
 pub mod pivot_fields;
+mod pivot_sort;
 mod pivots;
 mod protection;
 mod rich;
 mod shift;
 mod sparklines;
 mod tables;
+mod theme;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 pub use metrics::FontMetrics;
@@ -100,6 +103,7 @@ pub use pivots::{FilterChoice, PivotDesign, ValueSettings, value_field_name};
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
+pub use theme::ThemeChoice;
 mod cell_styles;
 mod clipboard;
 mod formula_aids;
@@ -173,6 +177,8 @@ struct Change {
     names: Vec<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
+    /// Sheets' conditional formats a cut rewrote, to put back.
+    rules: Vec<(SheetId, Vec<zcel_core::ConditionalRule>)>,
     /// Hyperlinks, to put back.
     links: Option<LinkStep>,
     /// Notes, to put back.
@@ -221,6 +227,7 @@ impl Change {
             data: None,
             names: Vec::new(),
             validation: None,
+            rules: Vec::new(),
             links: None,
             notes: None,
             drawings: None,
@@ -258,6 +265,8 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// The book's theme, and everything a change of it restyled.
+    Theme(Box<zcel_core::ThemeSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -280,7 +289,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -309,6 +318,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();
@@ -498,22 +508,29 @@ impl Editor {
     /// replaces the reference being pointed at, or inserts a new one at
     /// the caret. On another sheet the reference carries its name.
     fn point_at(&mut self, anchor: CellRef, extent: CellRef, sheet: Option<(SheetId, &str)>) {
-        let at = match &self.point {
-            Some(p) => p.start..p.end,
-            None => self.buffer.cursor()..self.buffer.cursor(),
-        };
         let mut text = CellRange::new(anchor, extent).to_string();
         if let Some((_, name)) = sheet {
             text = format!("{}!{text}", zcel_core::formula::quote_sheet_name(name));
         }
+        let on = sheet.map_or(self.home.0, |(id, _)| id);
+        self.point_with(anchor, extent, on, &text);
+    }
+
+    /// Points at the cells between `anchor` and `extent` of sheet `on` with
+    /// `text`, a reference to them or a formula that reads them.
+    fn point_with(&mut self, anchor: CellRef, extent: CellRef, on: SheetId, text: &str) {
+        let at = match &self.point {
+            Some(p) => p.start..p.end,
+            None => self.buffer.cursor()..self.buffer.cursor(),
+        };
         let end = at.start + text.len();
-        self.buffer.replace(at.clone(), &text);
+        self.buffer.replace(at.clone(), text);
         self.point = Some(Point {
             start: at.start,
             end,
             anchor,
             extent,
-            sheet: sheet.map(|(id, _)| id).unwrap_or(self.home.0),
+            sheet: on,
         });
     }
 }
@@ -583,6 +600,10 @@ pub struct GridState {
     /// Pivot tables worked out whose columns are still to be fitted, by
     /// index (see [`GridState::fit_pivots`]).
     pivots_to_fit: Vec<usize>,
+    /// The table Show Details just made, its columns still to be fitted.
+    details_to_fit: Option<(SheetId, CellRange)>,
+    /// The labels with + and - buttons on the sheet last drawn.
+    drills: pivot_drill::DrillCache,
     /// Cells entered whose columns may have to widen (see
     /// [`GridState::widen_for_entries`]).
     entered: Vec<entry_width::Entered>,
@@ -638,6 +659,9 @@ pub struct GridState {
     traces: tracing::Traces,
     /// The rules of error checking switched on, and the cells they mark.
     error_options: zcel_core::ErrorCheckOptions,
+    /// A PivotTable's value clicked while typing a formula is written as
+    /// GETPIVOTDATA rather than a reference (Generate GetPivotData).
+    pivot_formulas: bool,
     error_marks: std::cell::RefCell<error_checks::MarkCache>,
     /// An editable range whose password the window should ask for, and
     /// what to do once it is given (see `protection.rs`).
@@ -718,6 +742,8 @@ impl GridState {
             viewport_width: 100.,
             fitted: HashMap::new(),
             pivots_to_fit: Vec::new(),
+            details_to_fit: None,
+            drills: pivot_drill::DrillCache::default(),
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
@@ -741,6 +767,7 @@ impl GridState {
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
+            pivot_formulas: true,
             error_marks: Default::default(),
             unlock_asked: None,
             unlock_then: None,
@@ -1220,14 +1247,16 @@ impl GridState {
         self.settle_arrows(&change);
         self.undo.push(change);
         self.pushed += 1;
-        if self.undo.len() > MAX_UNDO {
-            let excess = self.undo.len() - MAX_UNDO;
-            self.undo.drain(..excess);
-            for entered in &mut self.entered {
-                entered.steps_dropped(excess);
-            }
-        }
+        self.trim_undo();
         self.redo.clear();
+    }
+
+    /// Keeps the last [`MAX_UNDO`] steps, but waits while a command takes
+    /// steps that are to be one.
+    fn trim_undo(&mut self) {
+        if !self.areas.taking_steps() {
+            self.undo.trim(MAX_UNDO);
+        }
     }
 
     pub fn active(&self) -> CellRef {
@@ -2167,6 +2196,10 @@ impl GridState {
             return;
         }
         let extend = self.extends(extend);
+        // A Ctrl+drag along the headers that began on a selected one.
+        if extend && self.drag_removal_to(CellRef::new(MAX_ROWS - 1, col)) {
+            return;
+        }
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2192,6 +2225,9 @@ impl GridState {
             return;
         }
         let extend = self.extends(extend);
+        if extend && self.drag_removal_to(CellRef::new(row, MAX_COLS - 1)) {
+            return;
+        }
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2272,6 +2308,16 @@ impl GridState {
         if let Some(editor) = &mut self.editor
             && (editor.point.is_some() || editor.wants_reference())
         {
+            // A PivotTable's value is read by what it is, wherever a
+            // refresh puts it.
+            if self.pivot_formulas
+                && !extend
+                && let Some(formula) = self.book.pivot_formula_at(self.sheet, cell, editor.home.0)
+            {
+                let formula = self.formula_locale.localize(&formula);
+                editor.point_with(cell, cell, self.sheet, &formula);
+                return;
+            }
             let anchor = match editor.point {
                 Some(p) if extend && p.sheet == self.sheet => p.anchor,
                 _ => cell,
@@ -3186,9 +3232,18 @@ impl GridState {
             .map(|step| self.revert_name(step))
             .collect();
         let edits = self.book.apply_inputs(&change.edits);
+        // Read before the layers go back, which hold a sheet's
+        // conditional formats too.
+        let rules = change.rules.iter();
+        let rules = rules
+            .map(|(sheet, _)| (*sheet, self.book.conditional_rules(*sheet).to_vec()))
+            .collect();
         let formats = change
             .formats
             .map(|step| step.restore(&mut self.book, sheet));
+        for (sheet, before) in change.rules {
+            self.book.set_conditional_rules(sheet, before);
+        }
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));
@@ -3245,6 +3300,7 @@ impl GridState {
             data,
             names,
             validation,
+            rules,
             links,
             notes,
             drawings,
@@ -4558,7 +4614,7 @@ mod tests {
             s.type_text(&i.to_string());
             s.confirm(true);
         }
-        assert_eq!(s.undo.len(), 100);
+        assert_eq!(s.undo.kept(), 100);
         for _ in 0..100 {
             s.undo();
         }

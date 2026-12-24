@@ -34,6 +34,7 @@ mod shared_formulas;
 mod styles;
 mod survey;
 mod tables;
+mod theme;
 mod validation;
 mod watches;
 
@@ -371,7 +372,8 @@ pub fn save_with(
             let package = marks.apply(&package)?;
             let package = package::chart_sheets::apply(package, book)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
-            package::pivots::apply(package, book)?
+            let package = package::pivots::apply(package, book)?;
+            theme::with_theme(package, book.theme())?
         }
     };
     replace_file(path, &bytes)
@@ -1028,6 +1030,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
+        if let Some(theme) = &theme {
+            book.set_theme(theme::read(theme));
+        }
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
@@ -1544,17 +1549,12 @@ fn write_xlsx(
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_row_format(row, &format)?;
         }
-        if let Some(color) = book
-            .tab_color(sheet)
-            .and_then(|c| c.theme().map(|t| (c, t)))
-        {
-            themes.insert(color.0.to_rgb(), color.1);
+        if let Some(color) = book.tab_color(sheet) {
+            note_theme(color, &mut themes);
         }
         for rule in book.conditional_rules(sheet) {
             for color in rule.rule.colors() {
-                if let Some(theme) = color.theme() {
-                    themes.insert(color.to_rgb(), theme);
-                }
+                note_theme(color, &mut themes);
             }
             let mut style = CellStyle::default();
             rule.format.apply(&mut style);
@@ -2062,9 +2062,21 @@ fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
         )
         .chain(style.borders.diagonal.and_then(|d| d.border.color));
     for color in colors {
-        if let Some(theme) = color.theme() {
-            into.insert(color.to_rgb(), theme);
-        }
+        note_theme(color, into);
+    }
+}
+
+/// Notes the theme colour `color` names, by the rgb it resolved to. Of
+/// two that resolved to one rgb (black, and black darkened) the one less
+/// tinted is kept, whatever order they come in.
+fn note_theme(color: zcel_core::Color, into: &mut HashMap<u32, (u8, f64)>) {
+    let Some(theme) = color.theme() else {
+        return;
+    };
+    let rank = |t: (u8, f64)| (t.1.abs(), t.0);
+    let entry = into.entry(color.to_rgb()).or_insert(theme);
+    if rank(theme) < rank(*entry) {
+        *entry = theme;
     }
 }
 

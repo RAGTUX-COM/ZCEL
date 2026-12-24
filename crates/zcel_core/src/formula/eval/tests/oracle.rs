@@ -427,8 +427,8 @@ fn a_pivot_cell_picked_writes_a_formula_that_finds_it() {
     assert_eq!(
         all,
         [
-            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product","Apple")"#,
             r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product",7)"#,
+            r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product","Apple")"#,
             r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East","Product","Say ""hi""")"#,
             r#"GETPIVOTDATA("Amount",'My Sheet'!$H$3,"Region","East")"#,
         ]

@@ -12,6 +12,12 @@ use super::{chrome, colors, panes, styling, theme};
 
 /// A dropdown button's side at 100 %: 29 device pixels at 175 %.
 pub(super) const DROPDOWN: f32 = 29. / 1.75;
+/// The side of the button beside a pivot table's label at 100 %, how far
+/// it is from its cell's left edge and how much further for each indent:
+/// 17, 8 and 26 device pixels at 175 %.
+const DRILL: f32 = 17. / 1.75;
+const DRILL_LEFT: f32 = 8. / 1.75;
+const DRILL_STEP: f32 = 15.;
 /// A note's mark: a right triangle with legs this long at 100 % (ten
 /// device pixels at 175 %).
 const NOTE_MARK: f32 = 10. / 1.75;
@@ -124,6 +130,50 @@ pub(super) fn dropdown_place(right: f32, row_h: f32, zoom: f32, outside: bool) -
     let side = snap((DROPDOWN * zoom).min(row_h - 2. * d)).max(3. * d);
     let left = if outside { right } else { right - d - side };
     (snap(left), snap(row_h - 2. * d - side), side)
+}
+
+/// Where the button beside a pivot table's label goes: the label's cell
+/// starts at `cell_left` in a row `row_h` tall, and the label is indented
+/// `indent` times. Its left edge, its top from the row's, and its side.
+pub(super) fn drill_place(cell_left: f32, indent: u8, row_h: f32, zoom: f32) -> (f32, f32, f32) {
+    let d = styling::hairline();
+    let snap = |v: f32| (v / d).round() * d;
+    let side = snap((DRILL * zoom).min(row_h - 2. * d)).max(3. * d);
+    let left = cell_left + (DRILL_LEFT + DRILL_STEP * f32::from(indent)) * zoom;
+    (snap(left), snap((row_h - side) / 2.), side)
+}
+
+/// The button that collapses (a minus) or expands (a plus) a pivot
+/// table's item, `side` pixels square, as Excel draws it: a one-pixel
+/// blue-grey border, a grey fill turning darker to the bottom right, and
+/// a sign a device pixel thick.
+pub(super) fn drill_button(side: f32, expanded: bool) -> Div {
+    let hairline = styling::hairline();
+    let fill = if theme::current().contrast {
+        colors::bg1().into()
+    } else {
+        gpui::linear_gradient(
+            135.,
+            gpui::linear_color_stop(sheet_rgb(0xEBEDED), 0.),
+            gpui::linear_color_stop(sheet_rgb(0xD8D8D8), 1.),
+        )
+    };
+    let glyph = on_sheet(0x3D4E7C, colors::fg1);
+    let inside = side - 2. * hairline;
+    let snap = |v: f32| (v / hairline).round() * hairline;
+    let (long, middle) = (snap(side * 9. / 17.), snap((inside - hairline) / 2.));
+    let start = snap((inside - long) / 2.);
+    let bar = |x: f32, y: f32, w: f32, h: f32| {
+        let bar = div().absolute().left(px(x)).top(px(y));
+        bar.w(px(w)).h(px(h)).bg(glyph)
+    };
+    panes::bordered(div(), hairline)
+        .relative()
+        .size(px(side))
+        .border_color(on_sheet(0x9AAAC4, colors::fg1))
+        .bg(fill)
+        .child(bar(start, middle, long, hairline))
+        .children((!expanded).then(|| bar(middle, start, hairline, long)))
 }
 
 /// What a dropdown button on the sheet shows.

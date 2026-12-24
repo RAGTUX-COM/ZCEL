@@ -92,7 +92,7 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `merges.rs` | MergeCells, MergeAndCenter, MergeAcross, UnmergeCells |
 | `format_cells.rs` | FormatCells |
 | `sizes.rs` | RowHeightDialog, ColumnWidthDialog |
-| `conditional.rs` | HighlightGreaterThan, HighlightLessThan, HighlightBetween, HighlightEqualTo, HighlightTextContains, HighlightDateOccurring, HighlightDuplicates, HighlightUnique, HighlightTopItems, HighlightTopPercent, HighlightBottomItems, HighlightBottomPercent, HighlightAboveAverage, HighlightBelowAverage, NewFormulaRule, ScaleGreenYellowRed, ScaleRedYellowGreen, ScaleGreenWhiteRed, ScaleRedWhiteGreen, ScaleBlueWhiteRed, ScaleWhiteRed, ScaleWhiteGreen, BarsBlue, BarsGreen, BarsRed, BarsOrange, IconsArrows, IconsTrafficLights, IconsSymbols, IconsFlags, IconsRatings, IconsQuarters, ClearRulesInSelection, ClearRulesOnSheet, ManageRules |
+| `conditional.rs` | HighlightGreaterThan, HighlightLessThan, HighlightBetween, HighlightEqualTo, HighlightTextContains, HighlightDateOccurring, HighlightDuplicates, HighlightUnique, HighlightTopItems, HighlightTopPercent, HighlightBottomItems, HighlightBottomPercent, HighlightAboveAverage, HighlightBelowAverage, NewRule, MoreHighlightRules, MoreTopBottomRules, MoreDataBarRules, MoreColorScaleRules, MoreIconSetRules, ScaleGreenYellowRed, ScaleRedYellowGreen, ScaleGreenWhiteRed, ScaleRedWhiteGreen, ScaleBlueWhiteRed, ScaleWhiteRed, ScaleWhiteGreen, BarsBlue, BarsGreen, BarsRed, BarsOrange, IconsArrows, IconsTrafficLights, IconsSymbols, IconsFlags, IconsRatings, IconsQuarters, ClearRulesInSelection, ClearRulesOnSheet, ManageRules |
 | `clipboard.rs` | PasteSpecialDialog, PasteValues, PasteFormats, PasteTranspose |
 | `tables.rs` | InsertTable, ConvertToRange, ToggleHeaderRow, ToggleTotalRow, ToggleBandedRows, ToggleBandedColumns, ToggleFirstColumn, ToggleLastColumn, ToggleFilterButtons, TableStyles, ResizeTable, RenameTable, SetTotalsFunction (data) |
 | `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
@@ -1467,10 +1467,10 @@ KeyTip P.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Themes | Themes | dropdown | large | P, T H | missing | left out | compose: color + text_font |
-| 2 |  | Colors | dropdown | small | P, T C | missing | left out | `color` 16 |
-| 3 |  | Fonts | dropdown | small | P, T F | missing | left out | `text_font` 16 |
-| 4 |  | Effects | dropdown | small | P, T E | missing | left out | `text_effects` 20→16 |
+| 1 | Themes | Themes | dropdown | large | P, T H | menu: Excel's installed themes by name, the workbook's ticked (`book_themes::ApplyTheme`); a list, not a gallery of pictures | yes | `paint_brush` 32/16 |
+| 2 |  | Colors | dropdown | small | P, T C | menu: Excel's colour sets by name (`book_themes::ApplyTheme`); Customize Colors missing | yes | `color` 16 |
+| 3 |  | Fonts | dropdown | small | P, T F | menu: Excel's font pairs by name and fonts (`book_themes::ApplyTheme`); Customize Fonts missing | yes | `text_font` 16 |
+| 4 |  | Effects | dropdown | small | P, T E | missing | disabled | `shapes` 16 |
 | 5 | Page Setup | Margins | dropdown | large | P, M | menu: Custom Margins (`PageSetupOn { page: Margins }`); the presets (Normal, Wide, Narrow) missing | yes | `document_margins` 24→32/20→16 |
 | 6 |  | Orientation | dropdown | large | P, O | menu: Portrait, Landscape missing; the page setup dialog sets them | yes | `orientation` 24→32/20→16 |
 | 7 |  | Size | dropdown | large | P, S Z | menu: More Paper Sizes (`PageSetupOn { page: Page }`); the paper list missing | yes | `document_one_page` 32/16 |
