@@ -124,7 +124,7 @@ fn the_file_is_laid_out_as_excels() {
 }
 
 #[test]
-fn a_file_changed_after_it_was_saved_is_refused() {
+fn a_file_changed_after_it_was_saved_opens_and_is_known() {
     let key = password("zcel-test-1");
     let package: Vec<u8> = (0..9000).map(|i| (i % 250) as u8).collect();
     let (stream, xml) = streams(&encrypt(&package, &key).unwrap());
@@ -132,28 +132,46 @@ fn a_file_changed_after_it_was_saved_is_refused() {
         let e = open(agile(stream, xml), Some(&key)).err().unwrap();
         assert!(matches!(e, Error::Corrupt(_)), "{e}");
     };
-    assert_eq!(
-        open(agile(&stream, &xml), Some(&key)).unwrap().bytes,
-        package
-    );
-    // One bit in the content, in the length, a segment dropped, two
-    // swapped, bytes added.
+    let whole = open(agile(&stream, &xml), Some(&key)).unwrap();
+    assert!(!whole.changed);
+    assert_eq!(whole.bytes, package);
+    let changed = |stream: &[u8], xml: &str| {
+        let opened = open(agile(stream, xml), Some(&key)).unwrap();
+        assert!(opened.changed && opened.encrypted);
+        opened.bytes
+    };
+    // One bit in the content, which spoils its block and one bit of the
+    // next; one in the length; a segment dropped, two swapped, bytes added.
     let mut bit = stream.clone();
     bit[5000] ^= 1;
-    refused(&bit, &xml);
+    let left = changed(&bit, &xml);
+    assert_eq!(left.len(), package.len());
+    assert_eq!(left[..4976], package[..4976]);
+    assert_eq!(left[5024..], package[5024..]);
     let mut length = stream.clone();
     length[0] -= 1;
-    refused(&length, &xml);
+    assert_eq!(changed(&length, &xml), package[..8999]);
     refused(&stream[..8 + 4096], &xml);
     let mut swapped = stream.clone();
     let (a, b) = swapped[8..].split_at_mut(4096);
     a.swap_with_slice(&mut b[..4096]);
-    refused(&swapped, &xml);
-    refused(&[&stream[..], &[0; 16]].concat(), &xml);
-    // The hash taken away, and values that are not what they should be.
+    assert_ne!(changed(&swapped, &xml), package);
+    assert_eq!(changed(&[&stream[..], &[0; 16]].concat(), &xml), package);
+    // The hash changed, cut short, or taken away, as Excel opens too.
+    let at = xml.find("encryptedHmacValue=\"").unwrap() + 25;
+    let other = if xml.as_bytes()[at] == b'A' { "B" } else { "A" };
+    let hash = format!("{}{other}{}", &xml[..at], &xml[at + 1..]);
+    assert_eq!(changed(&stream, &hash), package);
+    let short = xml.replace(
+        "encryptedHmacValue=\"",
+        "encryptedHmacValue=\"AAAA\" was=\"",
+    );
+    assert_eq!(changed(&stream, &short), package);
     let start = xml.find("<dataIntegrity").unwrap();
     let end = start + xml[start..].find("/>").unwrap() + 2;
-    refused(&stream, &format!("{}{}", &xml[..start], &xml[end..]));
+    let without = format!("{}{}", &xml[..start], &xml[end..]);
+    assert_eq!(changed(&stream, &without), package);
+    // Values that are not what they should be.
     refused(
         &stream,
         &xml.replace("spinCount=\"100000\"", "spinCount=\"4000000000\""),
@@ -178,6 +196,23 @@ fn a_file_changed_after_it_was_saved_is_refused() {
         open(agile(&bit, &xml), Some(&password("zcel-test-2"))),
         Err(Error::WrongPassword)
     ));
+}
+
+/// Excel opens a workbook under its own password without asking, and saves
+/// it again without one.
+#[test]
+fn a_workbook_under_excels_own_password_opens_without_one() {
+    let own = password(EXCELS_OWN);
+    for file in [
+        encrypt(b"package", &own).unwrap(),
+        encrypt_standard(b"package", &own, 16),
+    ] {
+        for given in [None, Some(password("zcel-test-1"))] {
+            let opened = open(file.clone(), given.as_ref()).unwrap();
+            assert_eq!(opened.bytes, b"package");
+            assert!(!opened.encrypted);
+        }
+    }
 }
 
 #[test]

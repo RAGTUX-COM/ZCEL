@@ -5900,7 +5900,12 @@ found") come back from zcel's save with nothing dropped, and
   365 open zcel's files with those passwords and refuse a wrong one;
   `encryption/tests.rs` in both crates. Left: certificates, rights
   management, the password to modify; an `.xls` file with a password
-  opens (see the `.xls` item) but none is written.
+  opens (see the `.xls` item) but none is written. Reviewed 2026-12-24:
+  Excel opens a file whose HMAC is wrong or missing, so zcel opens it
+  too, with a warning, and one under Excel's own password without
+  asking; passwords and hashes are compared in constant time and key
+  material is wiped; a recovery copy is never less protected than the
+  file, and the PDF that printing goes through is deleted.
 - Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;
@@ -5935,11 +5940,27 @@ found") come back from zcel's save with nothing dropped, and
   resaves were alike too, but for what is left. Unit tests cover the
   ciphers, the properties and damaged files. Left: charts, pictures,
   shapes and controls, tables (their cells stay), PivotTables, macros,
-  connections, custom views and phonetic guides, all but the last two of
-  which the message on opening names when the file has them; files older
+  connections, custom views, a remembered sort and phonetic guides, which
+  the message on opening names when the file has them; files older
   than Excel 97, which calamine still reads as cells and formulas.
+  Reviewed 2026-12-24 with files made to do harm, both formats: what a
+  record repeats or points at is read once, formula text and array
+  formulas come out of a fixed room, and data tables no larger than
+  their sheet are worked out. `binary.rs` holds tests that change bytes
+  and rearrange whole records of the fixtures.
+- **S** Damaged `.xls` files from before Excel 97 still end zcel: calamine
+  panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
+  build aborts on any panic, so it cannot be caught. Reading them with
+  `binary/xls.rs` too would end that and calamine's part in `.xls`: the
+  records are nearly the same, with text of one byte a character in the
+  file's code page, no shared strings, and narrower references.
 - **L** `.ods`. Still read through calamine, as cells, formulas, merges
   and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
+  Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
+  32 million takes minutes to open (in a debug build), and one with a value in A1 and
+  another in XFD1048576 is refused as of an unknown format, since
+  calamine keeps every cell between them. A reader of zcel's own is to
+  keep repeats as runs and bound what they come to.
 
 ### 0.4-C. Everyday editing
 

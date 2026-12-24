@@ -3,7 +3,7 @@
 //! Copies left behind by a crash are opened at the next launch as
 //! unsaved changes to their files.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +38,26 @@ pub(super) fn new_recovery_id() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64);
     nanos ^ NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The last order given for each recovery copy: to write it, by a number
+/// of its own, or `None` to have none. Copies are written away from the
+/// main thread, and one ordered before is not to end up over one ordered
+/// after, which may be the first under a password, nor to come back once
+/// the changes are saved.
+static ORDERS: Mutex<BTreeMap<u64, Option<u64>>> = Mutex::new(BTreeMap::new());
+
+/// Held while a copy is written, so that one is at a time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn order(id: u64, number: Option<u64>) {
+    let mut orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
+    orders.insert(id, number);
+}
+
+fn ordered(id: u64) -> Option<u64> {
+    let orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
+    orders.get(&id).copied().flatten()
 }
 
 fn recovery_dir() -> Option<PathBuf> {
@@ -132,7 +152,7 @@ pub fn guard_against_crashes() {
             let stamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let line = format!("{stamp} {info}\n");
+            let line = format!("{stamp} {}\n", without_text(&info.to_string()));
             let _ = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -143,6 +163,13 @@ pub fn guard_against_crashes() {
             write_at_risk(windows.values());
         }
     }));
+}
+
+/// What a panic says without the text it was about, which the standard
+/// library quotes when text is cut inside a character: it could be a
+/// cell's of an encrypted workbook, or a password.
+fn without_text(said: &str) -> &str {
+    said.split_once(" of `").map_or(said, |(before, _)| before)
 }
 
 /// What the sidecar of a recovery copy says: the file its changes belong
@@ -229,20 +256,51 @@ impl Workbook {
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let source = self.save_source();
-        let options = self.keys.save_options(false);
+        let options = self.keys.recovery_options();
         let revision = self.state.revision();
         self.autosaved_revision = revision;
+        let id = self.recovery_id;
+        let number = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        order(id, Some(number));
         cx.background_executor()
             .spawn(async move {
+                let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+                if ordered(id) != Some(number) {
+                    return;
+                }
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
                 write_copy(&book, sheet, &copy, source.as_ref(), options);
+                // The changes were saved or given up meanwhile.
+                if ordered(id).is_none() {
+                    remove(&copy);
+                }
             })
             .detach();
     }
 
+    /// Writes the recovery copy again at once, if there is one, when the
+    /// workbook's password has changed: one written before the workbook
+    /// had a password can be read by anybody.
+    pub(super) fn rewrite_recovery(&mut self, cx: &mut Context<Self>) {
+        let Some(copy) = self.recovery_path().filter(|_| {
+            // One may be on its way.
+            ordered(self.recovery_id).is_some()
+        }) else {
+            return;
+        };
+        if autosave_every().1 {
+            self.autosave_now(cx);
+        }
+        if self.autosaved_revision != self.state.revision() {
+            order(self.recovery_id, None);
+            remove(&copy);
+        }
+    }
+
     /// Drops the recovery copy: the changes were saved or given up.
     pub(super) fn clear_recovery(&mut self) {
+        order(self.recovery_id, None);
         if let Some(copy) = self.recovery_path() {
             remove(&copy);
         }
@@ -284,7 +342,7 @@ impl Workbook {
                 sheet: self.state.sheet(),
                 source: self.save_source(),
                 copy,
-                options: self.keys.save_options(false),
+                options: self.keys.recovery_options(),
             },
         );
     }
@@ -314,6 +372,14 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_is_noted_without_the_text_it_was_about() {
+        let said = "panicked at src/a.rs:1:2:\nbyte index 1 is not a char boundary; it is inside \
+                    'é' (bytes 0..2) of `é-zcel-test-1`";
+        assert!(without_text(said).ends_with("(bytes 0..2)"));
+        assert_eq!(without_text("panicked at 1:2"), "panicked at 1:2");
+    }
 
     #[test]
     fn a_crash_writes_the_changes_kept_to_the_recovery_copy() {

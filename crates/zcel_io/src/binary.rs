@@ -119,6 +119,173 @@ mod tests {
         }
     }
 
+    /// A record: its kind and what it holds.
+    type Record = (u16, Vec<u8>);
+
+    /// The records of an .xls stream, or with `wide` of an .xlsb part.
+    fn records(bytes: &[u8], wide: bool) -> Vec<Record> {
+        let mut r = reader::Bytes(bytes);
+        let mut next = || {
+            let (kind, size) = if wide {
+                let mut kind = u16::from(r.u8()?);
+                if kind & 0x80 != 0 {
+                    kind = kind & 0x7F | u16::from(r.u8()?) << 7;
+                }
+                let mut size = 0;
+                for i in 0..4 {
+                    let byte = r.u8()?;
+                    size |= usize::from(byte & 0x7F) << (7 * i);
+                    if byte & 0x80 == 0 {
+                        break;
+                    }
+                }
+                (kind, size)
+            } else {
+                (r.u16()?, r.u16()?.into())
+            };
+            Some((kind, r.take(size.min(r.0.len()))?.to_vec()))
+        };
+        std::iter::from_fn(&mut next).collect()
+    }
+
+    /// The bytes of `records`. Those that say where an .xls workbook's
+    /// sheets start say where they do now.
+    fn put_together(records: &[Record], wide: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        let (mut tabs, mut starts, mut depth) = (Vec::new(), Vec::new(), 0);
+        for (kind, data) in records {
+            if wide {
+                if *kind < 0x80 {
+                    out.push(*kind as u8);
+                } else {
+                    out.extend([(kind & 0x7F) as u8 | 0x80, (kind >> 7) as u8]);
+                }
+                let mut size = data.len();
+                while size >= 0x80 {
+                    out.push(size as u8 | 0x80);
+                    size >>= 7;
+                }
+                out.push(size as u8);
+                out.extend(data);
+                continue;
+            }
+            match kind {
+                0x0809 => {
+                    if depth == 0 {
+                        starts.push(out.len() as u32);
+                    }
+                    depth += 1;
+                }
+                0x000A => depth = (depth - 1).max(0),
+                0x0085 if data.len() >= 4 => tabs.push(out.len() + 4),
+                _ => {}
+            }
+            let size = data.len().min(8224);
+            out.extend(kind.to_le_bytes());
+            out.extend((size as u16).to_le_bytes());
+            out.extend(&data[..size]);
+        }
+        for (tab, start) in tabs.into_iter().zip(starts.into_iter().skip(1)) {
+            out[tab..tab + 4].copy_from_slice(&start.to_le_bytes());
+        }
+        out
+    }
+
+    /// Records left out, repeated, swapped, cut, made longer or given
+    /// another's contents or a number at the edge of what one can be.
+    fn rearrange(records: &mut Vec<Record>, random: &mut impl FnMut(usize) -> usize) {
+        for _ in 0..=random(8) {
+            // Each kind as often as another, however many there are of it.
+            let mut kinds: Vec<u16> = records.iter().skip(1).map(|r| r.0).collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            if kinds.is_empty() {
+                return;
+            }
+            let kind = kinds[random(kinds.len())];
+            let places: Vec<usize> = (1..records.len())
+                .filter(|&i| records[i].0 == kind)
+                .collect();
+            let i = places[random(places.len())];
+            let other = 1 + random(records.len() - 1);
+            match random(8) {
+                0 => drop(records.remove(i)),
+                1 => {
+                    let copies = vec![records[i].clone(); [1, 3, 30][random(3)]];
+                    records.splice(i..i, copies);
+                }
+                2 => records.swap(i, other),
+                3 => {
+                    let size = random(records[i].1.len() + 1);
+                    records[i].1.truncate(size);
+                }
+                4 => {
+                    let more = records[i].1.repeat(random(4));
+                    records[i].1.extend(more);
+                }
+                5 => records[i].1 = records[other].1.clone(),
+                _ => {
+                    const EDGES: [u32; 7] =
+                        [u32::MAX, i32::MAX as u32, 1 << 31, 0xFFFF, 0, 1, 0xF_FFFF];
+                    let data = &mut records[i].1;
+                    if let Some(last) = data.len().checked_sub(4) {
+                        let at = random(last + 1);
+                        data[at..at + 4].copy_from_slice(&EDGES[random(7)].to_le_bytes());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whole records in an order or with contents Excel does not write are
+    /// read, or are an error, and never a panic or a long wait.
+    #[test]
+    fn rearranged_records_are_read_as_far_as_they_go() {
+        let mut random = randoms();
+        let started = std::time::Instant::now();
+        for name in ["looks", "rules", "formulas", "objects"] {
+            let read = |ext: &str| {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
+                std::fs::read(format!("{folder}/{name}.{ext}")).unwrap()
+            };
+            let try_it = |bytes: Vec<u8>| {
+                if let Ok(Some(package)) = convert(&bytes) {
+                    let _ = crate::read_package(package.bytes);
+                }
+            };
+            let whole = parts(&read("xlsb"));
+            let old = read("xls");
+            let open = || cfb::CompoundFile::open(std::io::Cursor::new(old.clone())).unwrap();
+            let mut stream = Vec::new();
+            let mut file = open();
+            let mut workbook = file.open_stream("/Workbook").unwrap();
+            workbook.read_to_end(&mut stream).unwrap();
+            let of_stream = records(&stream, false);
+            assert_eq!(put_together(&of_stream, false), stream);
+            for _ in 0..60 {
+                let mut parts = whole.clone();
+                for (name, data) in &mut parts {
+                    if name.ends_with(".bin") && random(2) == 0 {
+                        let mut list = records(data, true);
+                        rearrange(&mut list, &mut random);
+                        *data = put_together(&list, true);
+                    }
+                }
+                try_it(zip_parts(parts.into_iter()).unwrap());
+
+                let mut list = of_stream.clone();
+                rearrange(&mut list, &mut random);
+                let mut file = open();
+                let mut workbook = file.create_stream("/Workbook").unwrap();
+                workbook.write_all(&put_together(&list, false)).unwrap();
+                drop(workbook);
+                file.flush().unwrap();
+                try_it(file.into_inner().into_inner());
+            }
+        }
+        assert!(started.elapsed().as_secs() < 300);
+    }
+
     #[test]
     fn form_controls_of_an_xlsb_workbook_are_reported() {
         let path = concat!(
@@ -137,6 +304,33 @@ mod tests {
             .replacen("ObjectType=\"Note\"", "ObjectType=\"Checkbox\"", 1)
             .into_bytes();
         assert_eq!(controls(&parts), 1);
+    }
+
+    /// Without its relationships the usual part is the workbook, and
+    /// without that there is none: calamine, which reads other files, is
+    /// not asked, and would panic on this one.
+    #[test]
+    fn a_workbook_whose_relationships_are_lost_is_still_read_here() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/twins/looks.xlsb"
+        );
+        let mut parts = parts(&std::fs::read(path).unwrap());
+        parts.retain(|(name, _)| name != "_rels/.rels");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lost.xlsb");
+        let load = |parts: &[(String, Vec<u8>)]| {
+            std::fs::write(&path, zip_parts(parts.iter().cloned()).unwrap()).unwrap();
+            crate::load(&path)
+        };
+        assert!(load(&parts).is_ok());
+        for (name, data) in &mut parts {
+            if name == "xl/sharedStrings.bin" {
+                *data = vec![0x9F, 0x01, 0];
+            }
+        }
+        parts.retain(|(name, _)| name != "xl/workbook.bin");
+        assert!(matches!(load(&parts), Err(Error::Corrupt(_))));
     }
 
     /// The same for the one stream of an .xls workbook.

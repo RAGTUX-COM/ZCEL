@@ -7197,6 +7197,7 @@ dependencies = [
  "rust_xlsxwriter",
  "sha1",
  "sha2",
+ "subtle",
  "tempfile",
  "tiny-skia",
  "ttf-parser",
