@@ -600,6 +600,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Deleting or inserting cells in a workbook marked as final, and showing
+  a table's total row there or on a protected sheet, change nothing: the
+  command was refused, but the table, the conditional formats under it
+  and what charts read had changed already.
 - Undoing a command given to grouped sheets (deleting cells, cutting and
   pasting) takes back that command only, not steps made before it.
 - With calculation set to Manual, undoing deleted rows or columns brings
