@@ -600,6 +600,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Insert Chart, Text Box, Shapes and Protect Sheet are refused while
+  sheets are grouped from wherever they are given; from a shortcut or a
+  second place in the ribbon they ran on the sheet shown.
 - In a workbook marked as final, gridlines, headings, formulas shown, a
   sheet's direction and the two views of pages stay as they are, and on a
   protected sheet the theme, Define Name, Create from Selection and

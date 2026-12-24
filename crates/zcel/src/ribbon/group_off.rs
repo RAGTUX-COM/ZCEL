@@ -75,6 +75,9 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "review.comments.next_comment",               // ReviewNextComment
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
+    // The commands of Insert, on Shape Format again.
+    "shape_format.insert_shapes.shapes",   // ShapesInsertGallery
+    "shape_format.insert_shapes.text_box", // TextBoxInsertExcel
     // Table Design stays in a group with everything on it greyed.
     "table_design.properties.table_name", // as Resize Table beside it
     "table_design.properties.resize_table", // TableResize
@@ -238,6 +241,10 @@ mod tests {
             "zcel::InsertTable",
             "zcel::GoalSeek",
             "zcel::FlashFill",
+            // On two tabs, off on both.
+            "zcel::DrawTextBox",
+            "zcel::ShapesGallery",
+            "zcel::ProtectSheet",
             // Only Table Design runs these, which Excel greys whole.
             "zcel::InsertPivotTable",
             "zcel::ToggleTotalRow",
