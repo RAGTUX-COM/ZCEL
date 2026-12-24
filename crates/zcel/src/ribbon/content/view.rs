@@ -21,17 +21,19 @@ pub const VIEW: Tab = Tab {
                     "Normal",
                     "L",
                     fluent("table"),
-                    Run::Missing,
+                    act!(ra::ViewNormal),
                 )
-                .with(st::normal_view),
+                .with(st::normal_view)
+                .says("See the sheet in the normal view."),
                 toggle(
                     "view.workbook_views.page_break_preview",
                     "Page Break Preview",
                     "I",
                     fluent("document_page_break"),
-                    Run::Missing,
+                    act!(ra::ViewPageBreakPreview),
                 )
-                .missing(),
+                .with(st::break_preview)
+                .says("See where the pages will break when the sheet is printed, and drag the breaks."),
                 toggle(
                     "view.workbook_views.page_layout",
                     "Page Layout",

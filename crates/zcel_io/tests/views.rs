@@ -5,7 +5,9 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use zcel_core::{Book, CellRef, PaneId, PaneSplit, SheetId, SheetView, SheetVisibility};
+use zcel_core::{
+    Book, CellRef, PaneId, PaneSplit, SheetId, SheetView, SheetViewMode, SheetVisibility,
+};
 use zcel_io::{load, save};
 
 fn fixture() -> PathBuf {
@@ -301,4 +303,182 @@ fn a_view_of_several_areas_is_kept() {
     show(&mut back, "areas");
     assert_eq!(back.selection_areas(sheet), areas);
     assert_eq!(back.sheet_view(sheet), Some(view));
+}
+
+fn page_views() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/page-views.xlsx")
+}
+
+/// Each sheet's name, the view it is in, and the zoom it keeps for the
+/// normal view, Page Break Preview and Page Layout view.
+fn views_of(book: &Book) -> Vec<(String, SheetViewMode, [Option<u16>; 3])> {
+    book.sheet_ids()
+        .into_iter()
+        .map(|s| {
+            let zoom = |mode| book.view_zoom(s, mode);
+            let zooms = [
+                zoom(SheetViewMode::Normal),
+                zoom(SheetViewMode::PageBreakPreview),
+                zoom(SheetViewMode::PageLayout),
+            ];
+            (book.sheet_name(s).to_owned(), book.view_mode(s), zooms)
+        })
+        .collect()
+}
+
+/// `page-views.xlsx`, whose sheets Excel 365 put in its three views at
+/// the zooms `page-views.txt` lists
+/// (`tools/oracle/windows/make-page-views.ps1`).
+#[test]
+fn excels_views_and_their_zooms_are_read_and_kept() {
+    use SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    let expected = vec![
+        (
+            "Preview".to_owned(),
+            PageBreakPreview,
+            [Some(100), Some(85), None],
+        ),
+        (
+            "Area".to_owned(),
+            PageBreakPreview,
+            [Some(100), Some(60), None],
+        ),
+        ("Zooms".to_owned(), Normal, [Some(120), Some(75), Some(90)]),
+        (
+            "Layout".to_owned(),
+            PageLayout,
+            [Some(100), None, Some(100)],
+        ),
+    ];
+    let book = load(&page_views()).unwrap().book;
+    assert_eq!(views_of(&book), expected);
+    // What the preview shows: the break Excel was told to put above row
+    // 30, and its two print areas.
+    let ids = book.sheet_ids();
+    let preview = zcel_core::print::break_preview(&book, ids[0], book.page_setup(ids[0]));
+    let manual: Vec<u32> = preview
+        .breaks
+        .iter()
+        .filter(|b| b.manual)
+        .map(|b| b.at)
+        .collect();
+    assert_eq!(manual, [29]);
+    let areas = zcel_core::print::break_preview(&book, ids[1], book.page_setup(ids[1])).areas;
+    let shown: Vec<String> = areas.iter().map(ToString::to_string).collect();
+    assert_eq!(shown, ["C3:H20", "J5:K12"]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page-views.xlsx");
+    save(&book, book.first_sheet(), &path).unwrap();
+    assert_eq!(views_of(&load(&path).unwrap().book), expected);
+    // Written as Excel wrote them.
+    let view = |n: usize| {
+        let xml = part(&path, &format!("xl/worksheets/sheet{n}.xml"));
+        let from = xml.find("<sheetView ").unwrap();
+        xml[from..from + xml[from..].find('>').unwrap()].to_owned()
+    };
+    for attr in [
+        r#"view="pageBreakPreview""#,
+        r#"zoomScale="85""#,
+        r#"zoomScaleNormal="100""#,
+        r#"zoomScaleSheetLayoutView="85""#,
+    ] {
+        assert!(view(1).contains(attr), "{attr} in {}", view(1));
+    }
+    for attr in [
+        r#"zoomScale="120""#,
+        r#"zoomScaleNormal="120""#,
+        r#"zoomScaleSheetLayoutView="75""#,
+        r#"zoomScalePageLayoutView="90""#,
+    ] {
+        assert!(view(3).contains(attr), "{attr} in {}", view(3));
+    }
+    assert!(!view(3).contains("view="), "{}", view(3));
+    assert!(view(4).contains(r#"view="pageLayout""#), "{}", view(4));
+    assert!(!view(4).contains("zoomScale="), "at 100%: {}", view(4));
+}
+
+#[test]
+fn a_view_changed_since_the_file_was_read_is_written_over_the_files() {
+    let mut book = load(&page_views()).unwrap().book;
+    let ids = book.sheet_ids();
+    // Back to the normal view, into the preview, and to another zoom.
+    book.set_view_mode(ids[0], SheetViewMode::Normal);
+    book.set_view_mode(ids[2], SheetViewMode::PageBreakPreview);
+    book.set_view_zoom(ids[1], SheetViewMode::PageBreakPreview, Some(40));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changed.xlsx");
+    save(&book, book.first_sheet(), &path).unwrap();
+    let saved = load(&path).unwrap().book;
+    assert_eq!(views_of(&saved), views_of(&book));
+    let first = part(&path, "xl/worksheets/sheet1.xml");
+    assert!(
+        !first.contains("pageBreakPreview"),
+        "the file's view is gone"
+    );
+    assert!(first.contains(r#"zoomScaleSheetLayoutView="85""#));
+}
+
+#[test]
+fn a_new_books_views_are_written_and_read_back() {
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    let second = book.add_sheet(None, None).unwrap();
+    book.set_input(first, CellRef::new(0, 0), "1").unwrap();
+    book.set_view_mode(first, SheetViewMode::PageBreakPreview);
+    book.set_view_mode(second, SheetViewMode::PageBreakPreview);
+    book.set_view_zoom(second, SheetViewMode::PageBreakPreview, Some(100));
+    book.set_sheet_zoom(second, Some(150));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.xlsx");
+    save(&book, first, &path).unwrap();
+    let saved = load(&path).unwrap().book;
+    use SheetViewMode::PageBreakPreview;
+    // A preview nobody zoomed is at Excel's 60%.
+    let expected = vec![
+        (
+            "Sheet1".to_owned(),
+            PageBreakPreview,
+            [Some(100), Some(60), None],
+        ),
+        (
+            "Sheet2".to_owned(),
+            PageBreakPreview,
+            [Some(150), Some(100), None],
+        ),
+    ];
+    assert_eq!(views_of(&saved), expected);
+}
+
+/// Files for Excel to open (`tools/oracle/windows/open-check.ps1`), with
+/// `ZCEL_ORACLE_DIR` set and `--ignored`: a new book with a sheet in
+/// Page Break Preview at its first zoom and one at 100% there, 150% in
+/// the normal view; and Excel's own book with the first sheet back in
+/// the normal view, the third in the preview and the second's at 40%.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_page_views_for_excel() {
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    let second = book.add_sheet(None, None).unwrap();
+    for sheet in [first, second] {
+        for row in 0..120 {
+            for col in 0..20 {
+                book.set_input(sheet, CellRef::new(row, col), "1").unwrap();
+            }
+        }
+        book.set_view_mode(sheet, SheetViewMode::PageBreakPreview);
+    }
+    book.set_view_zoom(second, SheetViewMode::PageBreakPreview, Some(100));
+    book.set_sheet_zoom(second, Some(150));
+    save(&book, first, &out.join("page-views-new.xlsx")).unwrap();
+
+    let mut book = load(&page_views()).unwrap().book;
+    let ids = book.sheet_ids();
+    book.set_view_mode(ids[0], SheetViewMode::Normal);
+    book.set_view_mode(ids[2], SheetViewMode::PageBreakPreview);
+    book.set_view_zoom(ids[1], SheetViewMode::PageBreakPreview, Some(40));
+    save(&book, ids[0], &out.join("page-views-changed.xlsx")).unwrap();
 }
