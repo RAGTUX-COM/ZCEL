@@ -192,6 +192,7 @@ ordinary code changes meet the optimised build before a tag.
 - The data tools (Subtotal, Text to Columns, Advanced Filter,
   Consolidate) no longer write into a PivotTable or over part of a data
   table: they are refused.
+- Remove Duplicates over rows of a PivotTable is refused.
 - A formula that reads the criteria or the extract range of an advanced
   filter by name (`=DSUM(A1:B9,"Sales",Criteria)`) is read from Excel's
   files. It used to show `#NAME?`.

@@ -285,6 +285,9 @@ impl Book {
                     .map_err(BatchError::Outline)?,
             )),
             SheetEdit::KeepRows { rows, keep } => {
+                if self.pivot_in(sheet, rows).is_some() {
+                    return Err(BatchError::Pivot);
+                }
                 Step::KeepUndo(Box::new(self.keep_rows(sheet, rows, keep)))
             }
             SheetEdit::RowBreaks { remove, add } => {
@@ -481,6 +484,25 @@ mod tests {
         assert_eq!(book.apply_batch(S, edits).unwrap_err(), BatchError::Pivot);
         assert_eq!(book.input(S, at("G3")), None);
         assert_eq!(book.input(S, at("H3")).as_deref(), Some("Row Labels"));
+    }
+
+    #[test]
+    fn rows_of_a_pivot_table_do_not_move() {
+        let mut book = Book::new();
+        for cell in ["G3", "G4"] {
+            book.set_input(S, at(cell), "x").unwrap();
+        }
+        book.add_pivot_table(crate::PivotTable::new("PT1", S, at("H3")));
+        let remove = |book: &mut Book, end: &str| {
+            let list = CellRange::new(at("G3"), at(end));
+            let found = book.remove_duplicates_edits(S, list, &[6], false).unwrap();
+            assert_eq!(found.removed, 1);
+            book.apply_batch(S, found.edits).map(drop)
+        };
+        assert_eq!(remove(&mut book, "H4"), Err(BatchError::Pivot));
+        assert_eq!(cells(&book), "G3=x G4=x");
+        assert_eq!(remove(&mut book, "G4"), Ok(()));
+        assert_eq!(cells(&book), "G3=x");
     }
 
     #[test]
