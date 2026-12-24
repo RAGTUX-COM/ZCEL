@@ -27,6 +27,7 @@ mod merges;
 mod metadata;
 mod metafile;
 mod names;
+mod numbers;
 mod outline;
 mod package;
 mod panes;
@@ -1924,12 +1925,19 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, r)| *r);
+        let short = name
+            .starts_with("xl/worksheets/")
+            .then(|| numbers::shorten(xml))
+            .flatten();
+        let numbered = short.is_some();
+        let xml = short.as_deref().unwrap_or(xml);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
                 || rest.is_some()
+                || numbered
                 || tables.is_some() =>
             {
                 xml.to_owned()

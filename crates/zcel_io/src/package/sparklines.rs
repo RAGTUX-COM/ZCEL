@@ -182,10 +182,10 @@ fn extension_xml(groups: &[&SparklineGroup]) -> String {
         let mut attrs = String::new();
         let mut put = |key: &str, value: &str| attrs.push_str(&format!(r#" {key}="{value}""#));
         if let AxisBound::Custom(v) = group.max {
-            put("manualMax", &v.to_string());
+            put("manualMax", &crate::numbers::text(v));
         }
         if let AxisBound::Custom(v) = group.min {
-            put("manualMin", &v.to_string());
+            put("manualMin", &crate::numbers::text(v));
         }
         if let Some(w) = group.line_weight {
             put("lineWeight", &w.to_string());

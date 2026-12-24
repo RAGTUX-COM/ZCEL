@@ -755,6 +755,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Excel opens a workbook with a very large or very small number that zcel
+  saved: 1E+300 was written out in all its 301 digits, in cells, results
+  of formulas and charts, and Excel refused the file. Numbers are written
+  as Excel writes them. The result of a formula is saved with all its
+  digits, where it had fifteen.
 - The look or number format given to a whole column, a whole row or the
   whole sheet is saved for all of it, as Excel saves it, and cells filled
   in there later have it: it was saved cell by cell as far as the sheet

@@ -26,8 +26,9 @@ impl Book {
             CellValue::Number(n) => CellValue::Number(as_typed(n, input)),
             value => value,
         };
-        // A file can hold a number larger than any that can be typed.
-        let typed = !matches!(value, CellValue::Number(n) if n.abs() >= 1e308);
+        // A file can hold a number larger, or closer to zero, than any that
+        // can be typed.
+        let typed = !matches!(value, CellValue::Number(n) if n.abs() >= 1e308 || n.is_subnormal());
         debug_assert!(
             !typed
                 || CellValue::parse_input_in(input, self.date_system)
