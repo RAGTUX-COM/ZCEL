@@ -44,6 +44,29 @@ pub(crate) fn read(xml: &str) -> Theme {
     theme
 }
 
+/// The theme part of a workbook that has no theme or only says it is the
+/// first there was, Office 2007's, as .xls files do.
+pub(crate) fn office_2007() -> String {
+    const LABEL: &str = "Office 2007 - 2010";
+    let mut theme = Theme::office_2013();
+    theme.name = "Office Theme 2007 - 2010".into();
+    if let Some(set) = zcel_core::theme::COLOR_SETS
+        .iter()
+        .find(|s| s.label == LABEL)
+    {
+        theme.colors = set.into();
+        theme.colors.name = LABEL.into();
+    }
+    if let Some(set) = zcel_core::theme::FONT_SETS
+        .iter()
+        .find(|s| s.label == LABEL)
+    {
+        theme.fonts = set.into();
+        theme.fonts.name = LABEL.into();
+    }
+    rewritten(package::OFFICE_2013_THEME, &theme)
+}
+
 /// `package` with its theme part saying `theme`, when it says another.
 pub(crate) fn with_theme(package: Vec<u8>, theme: &Theme) -> Result<Vec<u8>, Error> {
     crate::patched(&package, |name, xml| {

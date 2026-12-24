@@ -89,7 +89,7 @@ it comes later in the plan.
 | `[DBNum1]` to `[DBNum4]` number formats | `[DBNum1][$-411]General` | the format dropped; the cell is General | `zcel_core/src/format.rs` | S | 0.4-B |
 | Cell checkboxes | an `xfpb:xfComplement` extension on the cell's `xf` (with the feature property bag part) | the extension dropped: the cells are plain TRUE and FALSE | `zcel_io/src/styles.rs` | S | 0.4-B |
 | An advanced filter | `_xlnm._FilterDatabase` and `sheetPr filterMode="1"` | both dropped (the rows stay hidden, the `Criteria` name stays) | `zcel_io/src/package.rs` (`merge_sheet_pr`), `zcel_io/src/names.rs` | S | 0.4-B |
-| Everything but cells in `.xls`, `.xlsb` and `.ods` | formatting, widths, merges' looks, charts, pictures, notes and the rest | cells, formulas, merges, names and sheet visibility only (calamine); already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
+| Everything but cells in `.ods`; objects in `.xls` | formatting, widths, merges' looks, charts, pictures, notes and the rest | of `.ods`, cells, formulas, merges, names and sheet visibility only (calamine); of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections, custom views and cell checkboxes; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
 
 Kept by the same load and save, and so not data loss: slicers, the
 timeline, shapes, the text box, connector and group, SmartArt, the
@@ -146,7 +146,7 @@ on Microsoft's list is in zcel.
 | Fill Up, Left, Across Worksheets, Series, Justify; custom lists | the Fill menu and the Series dialog (linear, growth, dates by unit, trend, stop value); lists edited in Options | Fill Down and Right, the handle's series, `zcel_core/src/fill.rs`, `zcel/src/state/fill.rs` | the commands, the dialog, a list editor | M | none | Home > Fill | 0.4-C |
 | Go To Special and Find & Select | selects every area found, objects, precedents and dependents | the other kinds, one area selected of several, `zcel_core/src/book/special_cells.rs` | several areas; the precedents search; objects | S | several areas | Home > Find & Select | 0.4-C |
 | Copy as Picture | Picture and Linked Picture of the Paste menu, Copy as Picture | Paste Special's other kinds in `zcel/src/state/clipboard.rs` | a picture of cells | M | pictures of cells | Home > Copy, Paste | 0.4-C |
-| Office Clipboard | a pane of the last 24 copies to paste from | the system clipboard | the pane and its store | M | task panes (F2) | Home > Clipboard launcher | 0.4-C |
+| ~~Office Clipboard~~ Done 2026-12-24 | a pane of the last 24 copies to paste from | `workbook/office_clipboard.rs` | none | M | none | Home > Clipboard launcher | 0.4-C |
 | ~~Sorting by columns, font colour, icon, custom list~~ Done 2026-12-23; the lists are in the Order box | Sort Options left to right, and Sort On Font Color and Cell Icon, Order by a custom list | rows by values or fill colour, `zcel_core/src/book/sort.rs` | the three keys and the orientation | M | none | Data > Sort | 0.4-C |
 | ~~Define Name, Create from Selection, Use in Formula~~ Done 2026-12-23 | names from a dialog, from labels, and pasted into a formula | Name Manager, `zcel/src/workbook/names.rs` | the three commands | S | none | Formulas > Defined Names | 0.4-C |
 | Commands over what zcel has | Top, Middle and Bottom Align, Orientation, indents, Accounting and Comma Style, the Bottom Border half, Double Underline, Clear Comments and Notes, Clear and Reapply filter, AutoFit, Default Width, Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to Fit, Margins, Orientation and Size lists, Calculation Options items, Previous and Next Comment and Note, Show All Notes, one-step Bring Forward and Send Backward, Change Data Source | each feature in the model (alignment, indent, page setup, filters, notes, drawings) | an action and its ribbon control each | M | the ribbon (F1) | Home, Page Layout, Formulas, Data, Review | 0.4-C |
@@ -237,7 +237,7 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Slicers | buttons filtering tables and PivotTables, several selected, styled, connected to several tables | kept (the slicer parts and `x14:slicerList`) | drawing, filtering, the Slicer tab, the writer | L | none | Insert > Slicer, Table Design, PivotTable Analyze | 0.4-I |
+| ~~Slicers~~ Done 2026-12-24 | buttons filtering tables and PivotTables, several selected, styled, connected to several tables | kept (the slicer parts and `x14:slicerList`) | drawing, filtering, the Slicer tab, the writer | L | none | Insert > Slicer, Table Design, PivotTable Analyze | 0.4-I |
 | Timelines | a date filter over PivotTables by years, quarters, months or days | kept | drawing and filtering | M | slicers | Insert > Timeline, PivotTable Analyze | 0.4-I |
 | ~~Drill-down, expand and collapse~~ Done 2026-12-23 | double-click a value for a sheet of its records; +/- buttons; Expand and Collapse Field; field headers shown or not | refresh and layouts, `zcel_core/src/book/pivots.rs` | the commands and the new sheet | M | none | PivotTable Analyze | 0.4-I |
 | ~~Sorting and filtering in the table~~ Done 2026-12-23 | label, value and Top 10 filters and sorts from the table's buttons | report filters by item, from their own button | the dropdowns and filter kinds | M | none | none (the table's buttons) | 0.4-I |
@@ -266,21 +266,21 @@ on Microsoft's list is in zcel.
 | Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
 | ~~AutoCorrect and AutoFormat as you type~~ Done 2026-12-24 | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
-| Check Accessibility | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | alt text read | the rules, a pane, alt text editing | M | task panes (F2) | Review > Accessibility | 0.4-K |
-| Check Performance | finds formatting past the used range and removes it | the model | the scan and the pane | M | task panes (F2) | Review > Performance | 0.4-K |
+| ~~Check Accessibility~~ Done 2026-12-24 | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | `zcel_core/src/book/accessibility.rs`, `workbook/access_pane.rs` | none | M | none | Review > Accessibility | 0.4-K |
+| ~~Check Performance~~ Done 2026-12-24 | finds formatting past the used range and removes it | `zcel_core/src/book/excess.rs`, `workbook/performance_pane.rs` | none | M | none | Review > Performance | 0.4-K |
 | ~~Notes shown and moved~~ Done 2026-12-23 | Show/Hide Note, Show All Notes, Convert to Comments, note boxes moved and resized | notes edited in the bar, boxes where the file put them (`zcel/src/workbook/notes.rs`) | the box on the sheet, the commands | M | none | Review > Notes | 0.4-K |
 
 ## Files and options
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Password to open | opens and saves encrypted workbooks (Agile encryption: AES and SHA-512 in an OLE compound file) | refuses them with a message | the compound file and the cipher (RustCrypto crates, MIT or Apache) | L | none | File > Info > Protect Workbook | 0.4-B |
+| ~~Password to open~~ Done 2026-12-24 | opens and saves encrypted workbooks (Agile encryption: AES and SHA-512 in an OLE compound file) | refuses them with a message | the compound file and the cipher (RustCrypto crates, MIT or Apache) | L | none | File > Info > Protect Workbook | 0.4-B |
 | Workbook links | Edit Links: update from the source file, change source, break, the prompt on opening; references typed to other open books | cached values, `zcel_io/src/names.rs`; references kept as written | reading the other file, the pane, the startup prompt | L | none | Data > Workbook Links | 0.4-K |
 | ~~Templates~~ Done 2026-12-23 | saving `.xltx` and `.xltm`, and a new book from a template file | none | the content types and New from a file | S | none | File > Save As, New | 0.4-K |
 | ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
-| Saving as `.xlsb` | the binary workbook | read through calamine | a BIFF12 writer | L | none | File > Save As | 0.4-K |
+| Saving as `.xlsb` | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | Saving as `.ods` | OpenDocument | read through calamine | an ODF writer | L | none | File > Save As | 0.4-K |
-| Saving as `.xls` | Excel 97-2003 | read through calamine | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
+| Saving as `.xls` | Excel 97-2003 | read (`zcel_io/src/binary/xls.rs`) | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
 | ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned

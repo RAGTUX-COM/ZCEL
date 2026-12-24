@@ -69,6 +69,13 @@ impl Workbook {
         .detach();
     }
 
+    /// Whether Save has nothing to do and is disabled, as Excel has it in
+    /// a workbook marked as final. One whose mark is not in its file yet
+    /// (put back by Redo) can still be saved; Save As always can.
+    pub(super) fn final_and_saved(&self) -> bool {
+        self.state.is_final() && self.path.is_some() && !self.is_dirty()
+    }
+
     /// Edit Anyway: the mark comes off.
     fn edit_anyway(&mut self, cx: &mut Context<Self>) {
         self.apply(cx, |s| s.set_final(false));
@@ -150,6 +157,35 @@ mod tests {
         vcx.run_until_parked();
         assert!(!bar(&said()));
         assert!(!wb.read_with(vcx, |wb, _| wb.state.is_final()));
+    }
+
+    #[gpui::test]
+    fn a_final_workbook_is_neither_calculated_nor_saved_again(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        book.set_properties(DocProperties {
+            is_final: true,
+            ..DocProperties::default()
+        });
+        let sheet = book.first_sheet();
+        let at = CellRef::new(0, 0);
+        book.set_input(sheet, at, "=RAND()").unwrap();
+        let file = std::path::PathBuf::from("final.xlsx");
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, Some(file), None, cx));
+        let shown = |wb: &Workbook| wb.state.book.get(sheet, at).cloned();
+        let before = wb.read_with(vcx, |wb, _| shown(wb));
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, crate::state::GridState::calculate_now);
+            wb.update(cx, crate::state::GridState::calculate_all);
+            assert!(wb.final_and_saved());
+            assert!(!wb.control_enabled(crate::workbook::shell_keys::Control::Save));
+        });
+        assert_eq!(wb.read_with(vcx, |wb, _| shown(wb)), before);
+        wb.update(vcx, |wb, cx| {
+            wb.edit_anyway(cx);
+            assert!(!wb.final_and_saved());
+            wb.update(cx, crate::state::GridState::calculate_now);
+        });
+        assert_ne!(wb.read_with(vcx, |wb, _| shown(wb)), before);
     }
 
     #[gpui::test]

@@ -193,11 +193,50 @@ pub const PIVOT_ANALYZE: Tab = Tab {
             )])],
         },
         Group {
+            id: "pivot_analyze.filter",
+            label: "Filter",
+            keytip: "ZF",
+            icon: fluent("filter"),
+            controls: &[
+                button(
+                    "pivot_analyze.filter.insert_slicer",
+                    "Insert Slicer...",
+                    "SF",
+                    zcel("slicer"),
+                    act!(ra::InsertSlicer),
+                )
+                .with(st::pivot)
+                .says("Put buttons on the sheet that filter the PivotTable by a field."),
+                button(
+                    "pivot_analyze.filter.insert_timeline",
+                    "Insert Timeline...",
+                    "ST",
+                    fluent("calendar_clock"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("insert_slicer"), Large("insert_timeline")]),
+                Template(&[Stack(3, &[Lab("insert_slicer"), Lab("insert_timeline")])]),
+            ],
+        },
+        Group {
             id: "pivot_analyze.data",
             label: "Data",
             keytip: "ZD",
             icon: fluent("arrow_sync"),
             controls: &[
+                // New in Excel's ribbon between 14 and 24 December 2026.
+                toggle(
+                    "pivot_analyze.data.auto_refresh",
+                    "Auto Refresh",
+                    "C1",
+                    fluent("arrow_sync"),
+                    Run::Missing,
+                )
+                .missing(),
                 split(
                     "pivot_analyze.data.refresh",
                     "Refresh",
@@ -230,7 +269,11 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                 .says("Have the PivotTable read another range or table."),
             ],
             launcher: None,
-            templates: &[Template(&[Large("refresh"), Large("change_data_source")])],
+            templates: &[Template(&[
+                Large("auto_refresh"),
+                Large("refresh"),
+                Large("change_data_source"),
+            ])],
         },
         Group {
             id: "pivot_analyze.actions",

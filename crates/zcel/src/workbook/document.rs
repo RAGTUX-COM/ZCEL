@@ -13,9 +13,10 @@ use std::sync::Arc;
 use zcel_core::Book;
 
 use zcel_io::delimited::{self, ImportOptions};
-use zcel_io::{Format, Loaded};
+use zcel_io::{Format, Loaded, Password};
 
 use super::arrange::bring_forward;
+use super::encryption::{Asked, Keys};
 use super::{Workbook, recent, styling, templates};
 use crate::state::GridState;
 
@@ -215,6 +216,7 @@ fn window_with_file(cx: &App, path: &Path) -> Option<WindowHandle<Workbook>> {
                 wb.path
                     .as_deref()
                     .or(wb.loading.as_deref())
+                    .or(wb.asking_to_open())
                     .is_some_and(|p| same_file(p, path))
             })
         })
@@ -370,7 +372,7 @@ pub fn quit(cx: &mut App) {
     cx.quit();
 }
 
-fn file_name(path: &Path) -> String {
+pub(super) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
@@ -412,6 +414,7 @@ impl Workbook {
             && self.state.revision() == 0
             && self.state.book.is_empty()
             && self.loading.is_none()
+            && self.asked.is_none()
     }
 
     /// A file is being read or written for this window.
@@ -599,6 +602,32 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The window's own file is read again with the password it had.
+        let password = (self.path.as_deref() == Some(path.as_path()))
+            .then(|| self.keys.file.clone())
+            .flatten();
+        self.load_opened(path, text, password, window, cx);
+    }
+
+    /// Reads the workbook at `path` with the `password` typed for it.
+    pub(super) fn load_encrypted(
+        &mut self,
+        path: PathBuf,
+        password: Option<Password>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_opened(path, None, password, window, cx);
+    }
+
+    fn load_opened(
+        &mut self,
+        path: PathBuf,
+        text: Option<(ImportOptions, Option<Arc<Vec<u8>>>)>,
+        password: Option<Password>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.loading = Some(path.clone());
         self.notice = Some(Notice::info(format!(
             "Opening {}\u{2026}",
@@ -613,9 +642,12 @@ impl Workbook {
             from_template || matches!(&self.restoring, Some((original, _)) if original.is_none());
         let load = cx.background_executor().spawn({
             let path = path.clone();
+            let password = password.clone();
             async move {
                 let loaded = match text {
-                    None => zcel_io::load(&path).map(|l| (l, false)),
+                    None => {
+                        zcel_io::load_with_password(&path, password.as_ref()).map(|l| (l, false))
+                    }
                     Some((options, bytes)) => {
                         let bytes = match bytes {
                             Some(bytes) => bytes,
@@ -639,7 +671,17 @@ impl Workbook {
                 }
                 wb.loading = None;
                 match loaded {
-                    Ok((Loaded { book, report }, bom, package)) => {
+                    Ok((loaded, bom, package)) => {
+                        let Loaded {
+                            book,
+                            report,
+                            encrypted,
+                        } = loaded;
+                        let password = password.filter(|_| encrypted);
+                        wb.keys = Keys {
+                            next: password.clone(),
+                            file: password,
+                        };
                         wb.text_files.bom = bom;
                         wb.text_files.read_with = options.map(|o| (path.clone(), o));
                         // The loaded book keeps the formula language
@@ -647,9 +689,9 @@ impl Workbook {
                         let locale = wb.state.formula_locale();
                         let revision = wb.state.revision();
                         wb.state = GridState::new(book);
-                        if wb.siblings.is_some() {
-                            wb.state.count_on_from(revision);
-                        }
+                        // What was worked out for the book before, here
+                        // and in the other windows, is by its revision.
+                        wb.state.count_on_from(revision);
                         wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
@@ -672,7 +714,8 @@ impl Workbook {
                             // A new workbook, which has no file yet and
                             // nothing to save.
                             wb.notice = load_notice(&path, &report);
-                            wb.template = Some(Self::made_from(&path, package));
+                            wb.template =
+                                Some(Self::made_from(&path, package, wb.keys.file.as_ref()));
                             wb.path = None;
                             wb.file_modified = None;
                             wb.saved_revision = wb.state.revision();
@@ -695,6 +738,19 @@ impl Workbook {
                         }
                         wb.watch_file(window, cx);
                         wb.sync_siblings(cx);
+                    }
+                    Err(e @ (zcel_io::Error::Encrypted | zcel_io::Error::WrongPassword)) => {
+                        let wrong = matches!(e, zcel_io::Error::WrongPassword)
+                            .then(|| e.to_string())
+                            // The file has another password than it had when
+                            // the window read it: none was typed yet.
+                            .filter(|_| wb.path.as_deref() != Some(path.as_path()));
+                        let asked = Asked::Open {
+                            path: path.clone(),
+                            from_template,
+                            restoring: wb.restoring.take(),
+                        };
+                        wb.ask_password(asked, wrong, window, cx);
                     }
                     Err(e) => {
                         wb.restoring = None;
@@ -886,9 +942,8 @@ impl Workbook {
         let sheet = self.state.sheet();
         let source = self.save_source();
         let revision = self.state.revision();
-        let options = zcel_io::SaveOptions {
-            utf8_bom: self.text_files.bom,
-        };
+        let options = self.keys.save_options(self.text_files.bom);
+        let password = options.password.clone();
         self.saving = true;
         self.notice = Some(Notice::info(format!("Saving {name}\u{2026}")));
         cx.notify();
@@ -907,6 +962,7 @@ impl Workbook {
                 (result, saved_notes, more_sheets, formulas, kept)
             }
         });
+        let own_file = self.path.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (result, saved_notes, more_sheets, formulas, kept) = write.await;
             this.update_in(cx, |wb, window, cx| {
@@ -923,6 +979,12 @@ impl Workbook {
                             text +=
                                 " CSV keeps values only, so formulas were saved as their results.";
                         }
+                        // Only a workbook's file can be under a password.
+                        let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
+                        if csv && password.is_some() {
+                            text += " CSV can't be encrypted: the file opens without the password.";
+                        }
+                        wb.keys.file = password.filter(|_| !csv);
                         wb.notice = Some(Notice::info(text));
                         wb.file_modified = modified(&path);
                         let new_path = wb.path.as_deref() != Some(path.as_path());
@@ -939,6 +1001,21 @@ impl Workbook {
                             wb.watch_file(window, cx);
                         }
                         true
+                    }
+                    // What the workbook's own file holds goes into the save,
+                    // and its password is another than the ones known: that
+                    // of recovered changes, say, was changed before.
+                    Err(zcel_io::Error::Encrypted | zcel_io::Error::WrongPassword)
+                        if own_file.is_some() =>
+                    {
+                        let wrong = wb
+                            .keys
+                            .file
+                            .is_some()
+                            .then(|| zcel_io::Error::WrongPassword.to_string());
+                        let file = own_file.unwrap_or_default();
+                        wb.ask_password(Asked::Save { to: path, file }, wrong, window, cx);
+                        false
                     }
                     Err(e) => {
                         wb.notice = Some(Notice::error(format!("Couldn't save {name}: {e}")));

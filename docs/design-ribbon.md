@@ -221,7 +221,9 @@ F2's.
 | Chart Design | J C | a chart is selected | shown |
 | Format (chart) | J A | a chart is selected | shown, Arrange only |
 | Picture Format | J P | a picture is selected | shown, Arrange only |
+| Slicer | J O | a slicer is selected | shown |
 | Sparkline | J D | the active cell holds a sparkline | shown |
+| Header & Footer | J H | a header or footer is being typed in Page Layout view | shown; Excel selects it when the typing starts |
 
 Contextual tabs follow the main ones, in the order above. When the
 selection gains a contextual tab Excel does not switch to it; the
@@ -320,7 +322,7 @@ pub struct Tab {
 pub struct Step(pub &'static [(&'static str, u8)]);
 
 /// What makes a contextual tab appear.
-pub enum Context { Table, PivotTable, Chart, Picture, Sparkline }
+pub enum Context { Table, PivotTable, Chart, Picture, Sparkline, HeaderFooter }
 
 pub struct Group {
     pub id: &'static str,            // "home.clipboard"
@@ -445,6 +447,7 @@ set. `Facts::contexts()` returns the set for the selection:
 | `Chart` | `selected_chart()` is `Some` |
 | `Picture` | `selected_drawing()` is a picture |
 | `Sparkline` | `selected_sparkline_group()` is `Some` |
+| `HeaderFooter` | a header or footer is being typed in place (the workbook's, not `GridState`'s: `Workbook::header_facts`) |
 
 The ribbon keeps the selected tab by id. When the selected tab is a
 contextual one and its context goes, the selection returns to the tab
@@ -543,8 +546,9 @@ zcel does the same:
 
 ```text
 fit(tab, available, metrics, measure):
-    steps   = tab.steps, then for every group from the right that has
-              templates left: its next template, then Folded
+    steps   = tab.steps; for a tab with none, every group from the
+              right that has templates left: its next template, then
+              Folded
     stage   = [0; groups]                      // template index per group
     width   = sum of group_width(g, stage[g]) + gaps
     taken   = 0
@@ -584,9 +588,9 @@ it has for the groups, less the same slack.
 When everything is folded and the tab still does not fit, the groups
 scroll sideways under two arrow buttons at the ends of the band, as
 Excel's ribbon does in a very narrow window (`Layout::overflow` says by
-how much). (Not measured: the narrowest width the sweeps reached, 440
-px, still showed every tab.) A group that would gain less than 12 px by
-folding, such as one large button, is left open.
+how much; Excel's arrows are in "Folding, as measured"). A group that
+would gain less than 12 px by folding, such as one large button, is
+left open.
 
 A folded group is a large button with the group's icon, its label and
 an arrow; its KeyTip is the group's (Z L and so on). Pressing it opens a
@@ -746,8 +750,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then O
-  runs nothing (the Office Clipboard is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, S P
+  runs nothing (Recommended PivotTables is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -758,34 +762,67 @@ bar; Alt there stays Option.
 
 ## Folding, as measured
 
-Excel's window was narrowed from 2,000 to about 440 px in steps of
-26.7 px (20 points), on each tab, and every group's width and every
-control's size were recorded wherever something changed. The tables
-give, per tab, the window width at which each step happened, the group,
-its width before and after, and what changed.
+Measured again on 2026-12-24 with `rows.ps1` (Excel 365 for Windows at
+175%): on each of the 14 tabs zcel shows, Excel's own window was
+narrowed from 2,187 px, the width of the screen, to 200 px in steps of
+13.3 px (10 points), and every group's width and every control's place,
+size and enabled state were recorded wherever something changed. The
+tables give, per tab, the window width at which each change was first
+seen (so it happened between that width and 13.3 px above it), the
+group, its width before and after, and what changed. `tables.py` writes
+them, and `steps.py` reduces the same sweep to `ribbon/steps.rs` (the
+`steps` of each `Tab`) and `ribbon/fold/measured.rs`, which the tests
+of the fold engine read. The sweep of 2026-12-14 started at 2,000 px
+and stopped at 440; this one agrees with it at every width they share,
+and adds what is wider and narrower:
 
-The sweep was then repeated in steps of 13.3 px (10 points) with
-`rows.ps1`, which also records where each control stands and covers the
-Chart Format and Picture Format tabs. `ribbon/steps.rs` (the `steps` of
-each `Tab`) and `ribbon/fold/measured.rs` are generated from that second
-sweep by `steps.py`, and where they differ from the tables below, the
-generated files are what the code follows. The second sweep also showed
-that some groups keep spare room as padding between two steps and give
-it back before the next (Queries & Connections on Data, Accessibility
-on the Format tabs, the collapsed PivotTable Styles); those are not
-steps, and such a group is taken at its least width. The templates of
-each group are the forms seen, widest first.
+- Wider than 2,000 px Home's Cell Styles gallery shows five and four
+  columns, Data's Outline shows Show Detail and Hide Detail with their
+  labels, and Picture Format's gallery grows by four more previews.
+- Narrower than 440 px nothing more folds. Some groups Excel never
+  folds, however narrow the window: each table names them. When the
+  folded and the open groups together do not fit, the band scrolls: a
+  button named "Column right" appears at its right end, 24 px wide and
+  as high as the band (99.4 px), over the last 24 px of the groups (and
+  "Column left" at the other end once it has scrolled). zcel's arrows
+  are 24 px too (`ribbon_view.rs`, `SCROLL_ARROW_W`). Below 307 px of
+  window Excel takes the whole ribbon away, tabs included; zcel keeps
+  it.
+- Just before it scrolls, Excel squeezes the spare padding of a group
+  that has some (a collapsed PivotTable Styles goes from 84 px to 62,
+  Queries & Connections from 90 to 88). zcel does not imitate that.
+- Beside its groups Excel keeps 130.9 px of its window's outer width
+  (`fold::EXCEL_FRAME`) while it shows the Copilot card, as it did in
+  every sweep. Started with no workbook (`EXCEL.EXE /x /e`) it shows no
+  such card, its band is the window less 57.7 px, and Home's Clipboard
+  drops its labels at 1,571 px in place of 1,640: 62.9 px beside the
+  groups, of which 14 are the unseen borders of the window. zcel keeps
+  49 px of its window's seen width (`ribbon_view.rs`: two margins of 8,
+  28 for Ribbon Display Options, 5.1 of slack), so it folds where that
+  Excel does, later only by the width of the groups it leaves out.
+- Another display scale was not to be had: Excel ignores the
+  `DPIUNAWARE` compatibility layer given in its process's environment
+  (its window stays at 168 dpi), and the display's own scale is the
+  user's setting.
+- Between the two sweeps Excel's PivotTable Analyze tab gained Auto
+  Refresh in its Data group (and PivotChart's KeyTip became C 2); no
+  other control of the 14 tabs changed its name, KeyTip or place.
+
+Some groups keep spare room as padding between two steps and give it
+back before the next (Queries & Connections on Data, Accessibility on
+the Format tabs, the collapsed PivotTable Styles); those are not steps,
+and such a group is taken at its least width down to the tab's last
+step. The templates of each group are the forms seen, widest first.
 How each row of the tables becomes a template:
 
-- "N large controls become small, with labels": the group's next
-  template puts those controls in `Labeled` form, stacked three to a
-  column; the others keep theirs.
-- "small controls drop their labels, or a box narrows": the next
-  template turns `Labeled` controls into `Icon`, in the order Excel
-  does (the dumps of `fold2.ps1` in each step show which ones lost
-  their width), or takes a combo box to its next width (Home's Font box
-  goes from 120 to 100 px, the Number Format box from 153 to 95 px).
-- "rows rearranged, narrower": the controls keep their forms and Excel
+- "N large controls become small": the group's next template puts
+  those controls in `Labeled` form, stacked three to a column (or two);
+  the others keep theirs.
+- "N small controls drop the label": the next template turns those
+  `Labeled` controls into `Icon`.
+- "a box narrows, or the rows are rearranged": a combo box goes to its
+  next width (Home's Font box from 120 to 100 px, the Number Format box
+  from 153 to 95 px), or the controls keep their forms and Excel
   spreads them differently over its rows (the Font group goes from two
   rows to three). The rows of every template are as `rows.ps1` recorded
   them.
@@ -795,7 +832,7 @@ How each row of the tables becomes a template:
 
 Rows at the same window width are one `Step`: Excel changed those
 groups together, and one of them may grow while the other shrinks more
-(View's Workbook Views widens by 19 px at 1,573 px, as Window narrows by
+(View's Workbook Views widens by 19 px at 1,587 px, as Window narrows by
 162).
 
 The window width matters only for the regression test; `fit` works on
@@ -805,221 +842,300 @@ zcel leaves out are in the tables because Excel had them; `fit` skips
 their steps, so zcel folds later than Excel at the same width, by the
 width of what it leaves out.
 
-On a tab not measured, and for groups added after these measurements,
-the fallback order is used: from the rightmost group leftwards, each
-group's next template, one stage at a time across the tab (every group's
-second template, then every group's third), then folding from the right.
-(Home's Styles group folds this way: Excel's sweep ended with it open.)
-That is what Excel's measured order looks like when it is not tuned per
-tab, and it is OpenSheet's fallback too.
+A tab with measured steps does nothing past them: the groups Excel
+never folds stay open and the band scrolls, as Excel's does (until
+2026-12-24 zcel went on folding from the right, which folded Home's
+Styles and Formulas' Calculation where Excel does not). Only a tab with no steps
+at all, one nobody has measured, uses the fallback order: from the
+rightmost group leftwards, each group's next template, one stage at a
+time across the tab, then folding from the right. That is what Excel's
+measured order looks like when it is not tuned per tab, and it is
+OpenSheet's fallback too.
 
 ### Home (folding)
 
-At 2,000 px: Clipboard 170, Font 244, Alignment 310, Number 169, Styles 499, Cells 144, Editing 217, Add-ins 62.
+At 2,187 px: Clipboard 170, Font 244, Alignment 310, Number 169, Styles 711, Cells 144, Editing 217, Add-ins 62.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1946 | Styles | 499 → 394 | gallery narrows (349 to 243 px) |
+| 2147 | Styles | 711 → 605 | gallery narrows (560 to 454 px) |
+| 2040 | Styles | 605 → 499 | gallery narrows (454 to 349 px) |
+| 1947 | Styles | 499 → 394 | gallery narrows (349 to 243 px) |
 | 1840 | Styles | 394 → 197 | gallery becomes a large dropdown |
-| 1626 | Clipboard | 170 → 109 | small controls drop their labels, or a box narrows |
-| 1573 | Editing | 217 → 159 | small controls drop their labels, or a box narrows |
-| 1520 | Cells | 144 → 108 | 3 large controls become small, with labels |
-| 1466 | Alignment | 310 → 214 | small controls drop their labels, or a box narrows |
-| 1386 | Styles | 197 → 183 | 3 large controls become small, with labels |
-| 1360 | Number | 169 → 111 | small controls drop their labels, or a box narrows |
-| 1306 | Editing | 159 → 107 | 2 large controls become small, with labels |
-| 1253 | Alignment | 214 → 148 | rows rearranged, narrower |
-| 1200 | Font | 244 → 169 | small controls drop their labels, or a box narrows |
+| 1640 | Clipboard | 170 → 109 | 2 small controls drop the label |
+| 1573 | Editing | 217 → 159 | 2 small controls drop the label |
+| 1520 | Cells | 144 → 108 | 3 large controls become small |
+| 1480 | Alignment | 310 → 214 | 1 small control drops the label |
+| 1387 | Styles | 197 → 183 | 3 large controls become small |
+| 1373 | Number | 169 → 111 | a box narrows, or the rows are rearranged |
+| 1320 | Editing | 159 → 107 | 2 large controls become small |
+| 1267 | Alignment | 214 → 148 | a box narrows, or the rows are rearranged |
+| 1200 | Font | 244 → 169 | a box narrows, or the rows are rearranged |
 | 1120 | Editing | 107 → 55 | folds into one button |
-| 1066 | Cells | 108 → 55 | folds into one button |
+| 1067 | Cells | 108 → 55 | folds into one button |
 | 1013 | Number | 111 → 62 | folds into one button |
-| 960 | Alignment | 148 → 74 | folds into one button |
-| 880 | Font | 169 → 55 | folds into one button |
+| 973 | Alignment | 148 → 74 | folds into one button |
+| 893 | Font | 169 → 55 | folds into one button |
 | 773 | Clipboard | 109 → 70 | folds into one button |
+
+Never folded: Styles, Add-ins.
 
 ### Insert (folding)
 
-At 2,000 px: Tables 247, Illustrations 267, Controls 73, Charts 330, Sparklines 148, Filters 109, Links 57, Comments 73, Text 262, Symbols 113.
+At 2,187 px: Tables 247, Illustrations 267, Controls 73, Charts 330, Sparklines 148, Filters 109, Links 57, Comments 73, Text 262, Symbols 113.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1786 | Illustrations | 267 → 219 | 3 large controls become small, with labels |
-| 1786 | Text | 262 → 246 | 3 large controls become small, with labels |
-| 1786 | Symbols | 113 → 121 | 2 large controls become small, with labels |
-| 1733 | Text | 246 → 162 | small controls drop their labels, or a box narrows |
-| 1653 | Text | 162 → 55 | folds into one button |
-| 1546 | Symbols | 121 → 62 | folds into one button |
+| 1800 | Text | 262 → 246 | 3 large controls become small |
+| 1787 | Illustrations | 267 → 219 | 3 large controls become small |
+| 1787 | Symbols | 113 → 121 | 2 large controls become small |
+| 1747 | Text | 246 → 162 | 2 small controls drop the label |
+| 1667 | Text | 162 → 55 | folds into one button |
+| 1560 | Symbols | 121 → 62 | folds into one button |
 | 1493 | Illustrations | 219 → 80 | folds into one button |
-| 1360 | Filters | 109 → 94 | 2 large controls become small, with labels |
-| 1333 | Sparklines | 148 → 98 | 3 large controls become small, with labels |
-| 1280 | Filters | 94 → 55 | folds into one button |
+| 1360 | Filters | 109 → 94 | 2 large controls become small |
+| 1347 | Sparklines | 148 → 98 | 3 large controls become small |
+| 1293 | Filters | 94 → 55 | folds into one button |
 | 1253 | Sparklines | 98 → 72 | folds into one button |
-| 1226 | Tables | 247 → 55 | folds into one button |
+| 1227 | Tables | 247 → 55 | folds into one button |
+
+Never folded: Controls, Charts, Links, Comments.
 
 ### Page Layout (folding)
 
-At 2,000 px: Themes 145, Page Setup 372, Scale to Fit 159, Sheet Options 129, Arrange 327.
+At 2,187 px: Themes 145, Page Setup 372, Scale to Fit 159, Sheet Options 129, Arrange 327.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1253 | Arrange | 327 → 235 | 6 large controls become small, with labels |
-| 1146 | Arrange | 235 → 195 | small controls drop their labels, or a box narrows |
+| 1253 | Arrange | 327 → 235 | 6 large controls become small |
+| 1160 | Arrange | 235 → 195 | 3 small controls drop the label |
 | 1120 | Arrange | 195 → 61 | folds into one button |
-| 986 | Themes | 145 → 104 | small controls drop their labels, or a box narrows |
-| 933 | Page Setup | 372 → 269 | 6 large controls become small, with labels |
+| 987 | Themes | 145 → 104 | 3 small controls drop the label |
+| 947 | Page Setup | 372 → 269 | 6 large controls become small |
 | 853 | Sheet Options | 129 → 72 | folds into one button |
-| 773 | Themes | 104 → 60 | folds into one button |
-| 746 | Scale to Fit | 159 → 61 | folds into one button |
+| 787 | Themes | 104 → 60 | folds into one button |
+| 747 | Scale to Fit | 159 → 61 | folds into one button |
+
+Never folded: Page Setup.
 
 ### Formulas (folding)
 
-At 2,000 px: Function Library 558, Python (Preview) 158, Defined Names 218, Formula Auditing 354, Calculation 197.
+At 2,187 px: Function Library 558, Python (Preview) 158, Defined Names 218, Formula Auditing 354, Calculation 197.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1600 | Calculation | 197 → 107 | small controls drop their labels, or a box narrows |
-| 1520 | Function Library | 558 → 539 | 8 large controls become small, with labels |
-| 1493 | Formula Auditing | 354 → 269 | small controls drop their labels, or a box narrows |
+| 1613 | Calculation | 197 → 107 | 2 small controls drop the label |
+| 1520 | Function Library | 558 → 539 | 8 large controls become small |
+| 1507 | Formula Auditing | 354 → 269 | 2 small controls drop the label |
 | 1413 | Defined Names | 218 → 67 | folds into one button |
-| 1253 | Python (Preview) | 158 → 78 | folds into one button |
-| 1173 | Formula Auditing | 269 → 75 | folds into one button |
-| 986 | Function Library | 539 → 66 | folds into one button |
+| 1267 | Python (Preview) | 158 → 78 | folds into one button |
+| 1187 | Formula Auditing | 269 → 75 | folds into one button |
+| 987 | Function Library | 539 → 66 | folds into one button |
+
+Never folded: Calculation.
 
 ### Data (folding)
 
-At 2,000 px: Get & Transform Data 410, Queries & Connections 219, Data Types 277, Sort & Filter 226, Data Tools 413, Forecast 126, Outline 189.
+At 2,187 px: Get & Transform Data 410, Queries & Connections 219, Data Types 277, Sort & Filter 226, Data Tools 413, Forecast 126, Outline 259.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1973 | Get & Transform Data | 410 → 334 | 6 large controls become small, with labels |
-| 1893 | Data Tools | 413 → 317 | 6 large controls become small, with labels |
+| 2053 | Outline | 259 → 189 | 2 small controls drop the label |
+| 1987 | Get & Transform Data | 410 → 334 | 6 large controls become small |
+| 1907 | Data Tools | 413 → 317 | 6 large controls become small |
 | 1813 | Data Types | 277 → 201 | gallery narrows (261 to 185 px) |
-| 1733 | Outline | 189 → 147 | 3 large controls become small, with labels |
-| 1680 | Data Tools | 317 → 161 | small controls drop their labels, or a box narrows |
-| 1520 | Outline | 147 → 58 | folds into one button |
-| 1440 | Get & Transform Data | 334 → 127 | small controls drop their labels, or a box narrows |
-| 1226 | Queries & Connections | 219 → 117 | small controls drop their labels, or a box narrows |
-| 1120 | Queries & Connections | 117 → 90 | rows rearranged, narrower |
-| 1093 | Sort & Filter | 226 → 166 | small controls drop their labels, or a box narrows |
-| 1040 | Data Tools | 161 → 57 | folds into one button |
-| 933 | Forecast | 126 → 63 | folds into one button |
+| 1733 | Outline | 189 → 147 | 3 large controls become small |
+| 1693 | Data Tools | 317 → 161 | 5 small controls drop the label |
+| 1533 | Outline | 147 → 58 | folds into one button |
+| 1453 | Get & Transform Data | 334 → 127 | 6 small controls drop the label |
+| 1240 | Queries & Connections | 219 → 117 | 3 small controls drop the label |
+| 1107 | Sort & Filter | 226 → 166 | 3 small controls drop the label |
+| 1053 | Data Tools | 161 → 57 | folds into one button |
+| 947 | Forecast | 126 → 63 | folds into one button |
 | 880 | Sort & Filter | 166 → 56 | folds into one button |
 | 773 | Data Types | 201 → 62 | gallery becomes a large dropdown |
 
+Never folded: Get & Transform Data, Queries & Connections, Data Types.
+
 ### Review (folding)
 
-At 2,000 px: Proofing 184, Performance 88, Accessibility 97, Language 68, Changes 67, Comments 298, Notes 57, Protect 239, Ink 57.
+At 2,187 px: Proofing 184, Performance 88, Accessibility 97, Language 68, Changes 67, Comments 298, Notes 57, Protect 239, Ink 57.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1280 | Comments | 298 → 251 | 3 large controls become small, with labels |
-| 1226 | Proofing | 184 → 153 | 3 large controls become small, with labels |
-| 1200 | Comments | 251 → 143 | small controls drop their labels, or a box narrows |
+| 1280 | Comments | 298 → 251 | 3 large controls become small |
+| 1227 | Proofing | 184 → 153 | 3 large controls become small |
+| 1200 | Comments | 251 → 143 | 3 small controls drop the label |
 | 1093 | Protect | 239 → 57 | folds into one button |
-| 906 | Comments | 143 → 76 | folds into one button |
-| 826 | Proofing | 153 → 64 | folds into one button |
+| 907 | Comments | 143 → 76 | folds into one button |
+| 840 | Proofing | 153 → 64 | folds into one button |
+
+Never folded: Performance, Accessibility, Language, Changes, Notes, Ink.
 
 ### View (folding)
 
-At 2,000 px: Sheet View 267, Workbook Views 216, Show 282, Zoom 155, Window 481, Macros 60.
+At 2,187 px: Sheet View 267, Workbook Views 216, Show 282, Zoom 155, Window 481, Macros 60.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1573 | Workbook Views | 216 → 235 | 2 large controls become small, with labels |
-| 1573 | Window | 481 → 319 | 3 large controls become small, with labels |
-| 1440 | Window | 319 → 273 | small controls drop their labels, or a box narrows |
-| 1386 | Sheet View | 267 → 124 | small controls drop their labels, or a box narrows |
+| 1587 | Workbook Views | 216 → 235 | 2 large controls become small |
+| 1587 | Window | 481 → 319 | 3 large controls become small |
+| 1440 | Window | 319 → 273 | 3 small controls drop the label |
+| 1400 | Sheet View | 267 → 124 | 4 small controls drop the label |
 | 1253 | Show | 282 → 55 | folds into one button |
-| 1013 | Workbook Views | 235 → 153 | small controls drop their labels, or a box narrows |
-| 933 | Sheet View | 124 → 55 | folds into one button |
+| 1027 | Workbook Views | 235 → 153 | 2 small controls drop the label |
+| 947 | Sheet View | 124 → 55 | folds into one button |
 | 880 | Workbook Views | 153 → 73 | folds into one button |
 | 800 | Window | 273 → 62 | folds into one button |
-| 586 | Zoom | 155 → 55 | folds into one button |
+| 587 | Zoom | 155 → 55 | folds into one button |
+
+Never folded: Macros.
 
 ### Table Design (folding)
 
-At 2,000 px: Properties 114, Tools 234, External Table Data 226, Table Style Options 320, Table Styles 527.
+At 2,187 px: Properties 114, Tools 234, External Table Data 226, Table Style Options 320, Table Styles 527.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1546 | Table Styles | 527 → 459 | gallery narrows (511 to 443 px) |
-| 1466 | Table Styles | 459 → 390 | gallery narrows (443 to 374 px) |
+| 1547 | Table Styles | 527 → 459 | gallery narrows (511 to 443 px) |
+| 1480 | Table Styles | 459 → 390 | gallery narrows (443 to 374 px) |
 | 1413 | Table Styles | 390 → 322 | gallery narrows (374 to 306 px) |
-| 1333 | Table Styles | 322 → 253 | gallery narrows (306 to 237 px) |
-| 1253 | External Table Data | 226 → 131 | small controls drop their labels, or a box narrows |
+| 1347 | Table Styles | 322 → 253 | gallery narrows (306 to 237 px) |
+| 1267 | External Table Data | 226 → 131 | 3 small controls drop the label |
 | 1173 | Table Styles | 253 → 62 | gallery becomes a large dropdown |
-| 986 | Table Style Options | 320 → 74 | folds into one button |
-| 746 | Properties | 114 → 72 | folds into one button |
+| 987 | Table Style Options | 320 → 74 | folds into one button |
+| 747 | Properties | 114 → 72 | folds into one button |
 | 693 | Tools | 234 → 55 | folds into one button |
-| 506 | External Table Data | 131 → 92 | folds into one button |
+| 520 | External Table Data | 131 → 92 | folds into one button |
+
+Never folded: Table Styles.
 
 ### PivotTable Analyze (folding)
 
-At 2,000 px: PivotTable 115, Active Field 271, Group 134, Filter 181, Data 137, Actions 161, Calculations 211, Tools 162, Show 155.
+At 2,187 px: PivotTable 115, Active Field 271, Group 134, Filter 181, Data 183, Actions 161, Calculations 211, Tools 162, Show 155.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1653 | Active Field | 271 → 190 | small controls drop their labels, or a box narrows |
-| 1573 | Calculations | 211 → 167 | 3 large controls become small, with labels |
-| 1520 | Actions | 161 → 137 | 3 large controls become small, with labels |
-| 1493 | Show | 155 → 121 | 3 large controls become small, with labels |
-| 1466 | Filter | 181 → 145 | 3 large controls become small, with labels |
-| 1413 | PivotTable | 115 → 73 | folds into one button |
-| 1386 | Actions | 137 → 58 | folds into one button |
-| 1306 | Show | 121 → 55 | folds into one button |
-| 1226 | Group | 134 → 55 | folds into one button |
-| 1146 | Calculations | 167 → 83 | folds into one button |
-| 1066 | Active Field | 190 → 55 | folds into one button |
-| 933 | Tools | 162 → 55 | folds into one button |
-| 826 | Filter | 145 → 55 | folds into one button |
-| 746 | Data | 137 → 55 | folds into one button |
+| 1693 | Active Field | 271 → 190 | 2 small controls drop the label |
+| 1613 | Calculations | 211 → 167 | 3 large controls become small |
+| 1573 | Actions | 161 → 137 | 3 large controls become small |
+| 1547 | Show | 155 → 121 | 3 large controls become small |
+| 1520 | Filter | 181 → 145 | 3 large controls become small |
+| 1480 | PivotTable | 115 → 73 | folds into one button |
+| 1440 | Actions | 137 → 58 | folds into one button |
+| 1360 | Show | 121 → 55 | folds into one button |
+| 1293 | Group | 134 → 55 | folds into one button |
+| 1213 | Calculations | 167 → 83 | folds into one button |
+| 1133 | Active Field | 190 → 55 | folds into one button |
+| 987 | Tools | 162 → 55 | folds into one button |
+| 880 | Filter | 145 → 55 | folds into one button |
+| 800 | Data | 183 → 55 | folds into one button |
 
 ### PivotTable Design (folding)
 
-At 2,000 px: Layout 229, PivotTable Style Options 246, PivotTable Styles 527.
+At 2,187 px: Layout 229, PivotTable Style Options 246, PivotTable Styles 527.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1120 | PivotTable Styles | 527 → 459 | gallery narrows (511 to 443 px) |
-| 1040 | PivotTable Styles | 459 → 390 | gallery narrows (443 to 374 px) |
-| 986 | PivotTable Styles | 390 → 322 | gallery narrows (374 to 306 px) |
-| 906 | PivotTable Style Options | 246 → 101 | folds into one button |
+| 1133 | PivotTable Styles | 527 → 459 | gallery narrows (511 to 443 px) |
+| 1053 | PivotTable Styles | 459 → 390 | gallery narrows (443 to 374 px) |
+| 987 | PivotTable Styles | 390 → 322 | gallery narrows (374 to 306 px) |
+| 920 | PivotTable Style Options | 246 → 101 | folds into one button |
 | 773 | Layout | 229 → 55 | folds into one button |
-| 586 | PivotTable Styles | 322 → 84 | gallery becomes a large dropdown |
+| 600 | PivotTable Styles | 322 → 84 | gallery becomes a large dropdown |
+
+Never folded: PivotTable Styles.
 
 ### Chart Design (folding)
 
-At 2,000 px: Chart Layouts 129, Chart Styles 803, Data 129, Type 78, Location 57.
+At 2,187 px: Chart Layouts 129, Chart Styles 803, Data 129, Type 78, Location 57.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
-| 1306 | Chart Styles | 803 → 715 | gallery narrows (735 to 647 px) |
-| 1226 | Chart Styles | 715 → 627 | gallery narrows (647 to 559 px) |
-| 1146 | Chart Styles | 627 → 539 | gallery narrows (559 to 471 px) |
-| 1040 | Chart Styles | 539 → 451 | gallery narrows (471 to 383 px) |
-| 960 | Chart Styles | 451 → 363 | gallery narrows (383 to 295 px) |
+| 1320 | Chart Styles | 803 → 715 | gallery narrows (735 to 647 px) |
+| 1227 | Chart Styles | 715 → 627 | gallery narrows (647 to 559 px) |
+| 1147 | Chart Styles | 627 → 539 | gallery narrows (559 to 471 px) |
+| 1053 | Chart Styles | 539 → 451 | gallery narrows (471 to 383 px) |
+| 973 | Chart Styles | 451 → 363 | gallery narrows (383 to 295 px) |
 | 880 | Chart Styles | 363 → 275 | gallery narrows (295 to 207 px) |
-| 773 | Chart Styles | 275 → 114 | gallery becomes a large dropdown |
-| 613 | Chart Styles | 114 → 60 | folds into one button |
-| 560 | Chart Layouts | 129 → 71 | folds into one button |
-| 506 | Data | 129 → 55 | folds into one button |
+| 787 | Chart Styles | 275 → 114 | gallery becomes a large dropdown |
+| 627 | Chart Styles | 114 → 60 | folds into one button |
+| 573 | Chart Layouts | 129 → 71 | folds into one button |
+| 520 | Data | 129 → 55 | folds into one button |
+
+Never folded: Type, Location.
+
+### Chart Format (folding)
+
+At 2,187 px: Current Selection 158, Insert Shapes 170, Shape Styles 559, WordArt Styles 323, Accessibility 63, Arrange 327, Size 153.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1867 | Arrange | 327 → 235 | 6 large controls become small |
+| 1787 | Size | 153 → 112 | a box narrows, or the rows are rearranged |
+| 1733 | WordArt Styles | 323 → 267 | gallery narrows (199 to 199 px) |
+| 1680 | Shape Styles | 559 → 335 | gallery narrows (423 to 199 px) |
+| 1453 | Arrange | 235 → 195 | 3 small controls drop the label |
+| 1413 | WordArt Styles | 267 → 114 | gallery becomes a large dropdown |
+| 1267 | Shape Styles | 335 → 267 | gallery narrows (199 to 199 px) |
+| 1200 | Arrange | 195 → 61 | folds into one button |
+| 1067 | WordArt Styles | 114 → 63 | folds into one button |
+| 1013 | Current Selection | 158 → 78 | folds into one button |
+| 933 | Shape Styles | 267 → 60 | folds into one button |
+| 733 | Size | 112 → 55 | folds into one button |
+| 667 | Insert Shapes | 170 → 68 | folds into one button |
+
+Never folded: Accessibility.
+
+### Picture Format (folding)
+
+At 2,187 px: Adjust 521, Picture Styles 954, Accessibility 58, Arrange 327, Size 196.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 2173 | Picture Styles | 954 → 898 | gallery narrows (815 to 759 px) |
+| 2120 | Picture Styles | 898 → 842 | gallery narrows (759 to 703 px) |
+| 2067 | Picture Styles | 842 → 786 | gallery narrows (703 to 647 px) |
+| 2013 | Picture Styles | 786 → 730 | gallery narrows (647 to 591 px) |
+| 1960 | Picture Styles | 730 → 674 | gallery narrows (591 to 535 px) |
+| 1893 | Picture Styles | 674 → 618 | gallery narrows (535 to 479 px) |
+| 1840 | Picture Styles | 618 → 562 | gallery narrows (479 to 423 px) |
+| 1787 | Arrange | 327 → 235 | 6 large controls become small |
+| 1693 | Adjust | 521 → 470 | 3 large controls become small |
+| 1640 | Size | 196 → 155 | a box narrows, or the rows are rearranged |
+| 1600 | Arrange | 235 → 195 | 3 small controls drop the label |
+| 1560 | Adjust | 470 → 389 | 2 small controls drop the label |
+| 1480 | Picture Styles | 562 → 506 | gallery narrows (423 to 367 px) |
+| 1427 | Picture Styles | 506 → 450 | gallery narrows (367 to 311 px) |
+| 1373 | Picture Styles | 450 → 394 | gallery narrows (311 to 255 px) |
+| 1320 | Picture Styles | 394 → 338 | gallery narrows (255 to 199 px) |
+| 1253 | Picture Styles | 338 → 114 | gallery becomes a large dropdown |
+| 1040 | Arrange | 195 → 61 | folds into one button |
+| 907 | Size | 155 → 55 | folds into one button |
+| 800 | Adjust | 389 → 55 | folds into one button |
+| 467 | Picture Styles | 114 → 60 | folds into one button |
+
+Never folded: Accessibility.
 
 ### Sparkline (folding)
 
-At 2,000 px: Sparkline 58, Type 148, Show 203, Style 439, Group 143.
+At 2,187 px: Sparkline 58, Type 148, Show 203, Style 439, Group 143.
 
 | Window | Group | Width | What changes |
 | --- | --- | --- | --- |
 | 1120 | Style | 439 → 394 | gallery narrows (299 to 254 px) |
-| 1066 | Style | 394 → 350 | gallery narrows (254 to 210 px) |
-| 1013 | Style | 350 → 277 | gallery narrows (210 to 210 px) |
+| 1067 | Style | 394 → 350 | gallery narrows (254 to 210 px) |
+| 1027 | Style | 350 → 277 | gallery narrows (210 to 210 px) |
 | 960 | Style | 277 → 233 | gallery narrows (210 to 165 px) |
-| 906 | Style | 233 → 188 | gallery narrows (165 to 121 px) |
-| 853 | Style | 188 → 143 | gallery narrows (121 to 76 px) |
-| 826 | Type | 148 → 98 | 3 large controls become small, with labels |
+| 907 | Style | 233 → 188 | gallery narrows (165 to 121 px) |
+| 867 | Style | 188 → 143 | gallery narrows (121 to 76 px) |
+| 827 | Type | 148 → 98 | 3 large controls become small |
 | 773 | Group | 143 → 55 | folds into one button |
-| 666 | Show | 203 → 55 | folds into one button |
+| 680 | Show | 203 → 55 | folds into one button |
 | 533 | Style | 143 → 55 | folds into one button |
+| 440 | Type | 98 → 55 | folds into one button |
+
+Never folded: Sparkline.
 
 ## Icons
 
@@ -1205,7 +1321,7 @@ its icon.
 | Insert | Sparklines | Line | draw our own |
 | Insert | Sparklines | Column | draw our own |
 | Insert | Sparklines | Win/Loss | draw our own |
-| Insert | Filters | Slicer... | draw our own |
+| Insert | Filters | Slicer... | drawn: `zcel_slicer` |
 | Insert | Filters | Timeline | compose: calendar + filter |
 | Insert | Text | Signature Line | compose: pen + line_horizontal_1 |
 | Insert | Text | Object... | compose: document + add |
@@ -1253,11 +1369,11 @@ its icon.
 | View | Macros | Macros | compose: document + play |
 | Table Design | Tools | Summarize with PivotTable | compose: table + arrow_rotate_clockwise (PivotTable's) |
 | Table Design | Tools | Remove Duplicates | compose: table + dismiss (Data's) |
-| Table Design | Tools | Insert Slicer... | draw our own (Insert's Slicer) |
+| Table Design | Tools | Insert Slicer... | drawn: `zcel_slicer` (Insert's Slicer) |
 | Table Design | External Table Data | Properties | text only |
 | PivotTable Analyze | Active Field | Field Settings | compose: table + settings |
 | PivotTable Analyze | Active Field | Show Details | text only |
-| PivotTable Analyze | Filter | Insert Slicer... | draw our own (Insert's Slicer) |
+| PivotTable Analyze | Filter | Insert Slicer... | drawn: `zcel_slicer` (Insert's Slicer) |
 | PivotTable Analyze | Filter | Insert Timeline... | compose: calendar + filter (Insert's Timeline) |
 | PivotTable Analyze | Filter | Filter Connections... | text only |
 | PivotTable Analyze | Data | Change Data Source... | compose: database + arrow_swap |
@@ -1318,7 +1434,8 @@ become. None is drawn from Excel's.
 | PivotTable Analyze: Field Headers | `table_freeze_row` |
 | PivotTable Analyze: Relationships | `flowchart` |
 | PivotTable Analyze: Show Details | `list` |
-| Table Design and PivotTable Analyze: Insert Slicer | `table_settings` |
+| Insert and PivotTable Analyze: Timeline | `calendar_clock` |
+| Slicer: Report Connections | `table_settings` |
 | Chart Design: Quick Layout | `layout_row_two` |
 
 ## The mapping table
@@ -1345,9 +1462,11 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 350 controls: 130 run a zcel command (11 of them through
-an action of R2), 195 are missing (95 shown disabled, 100 left out with
-their groups), and 25 are out of scope.
+Counts over the 407 controls: 304 run a zcel command, 78 are missing
+(21 shown disabled, 57 left out with their groups), and 25 are out of
+scope. (A test derives these from the table and the content,
+`the_counts_over_the_mapping_table_are_derived_from_it`; the table had
+130, 195 and 25 when it was drawn up on 2026-12-14.)
 
 Groups, tabs and controls zcel leaves out entirely, and why: Draw (ink),
 Automate (Office Scripts), Help (online help and Microsoft support);
@@ -1372,7 +1491,7 @@ KeyTip H.
 | 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
 | 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
 | 4 |  | Format Painter | toggle | small | H, F P | `FormatPainter`; pressed while formats are held | yes | `paint_brush` 16, filled |
-| 5 |  | Office Clipboard... | launcher | small | H, F O | missing | disabled | `launcher` (ours, 16) |
+| 5 |  | Office Clipboard... | launcher | small | H, F O | `office_clipboard::OfficeClipboard` | yes | `launcher` (ours, 16) |
 | 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |
 | 7 |  | Font Size | combo | small | H, F S | menu `Font Size` of `styling::menu_items()`; value: the size | yes | none (field) |
 | 8 |  | Increase Font Size | button | small | H, F G | `styling::IncreaseFontSize` | yes | `font_increase` 20→16 |
@@ -1427,13 +1546,13 @@ KeyTip N.
 | 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
 | 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
 | 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
-| 6 |  | Shapes | dropdown | large | N, S H | missing | disabled | `shapes` 32/16 |
+| 6 |  | Shapes | dropdown | large | N, S H | `shape_tools::ShapesGallery`, a gallery over the window | yes | `shapes` 32/16 |
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
 | 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
 | 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
 | 11 | Controls | Checkbox | button | large | N, C B | `checkboxes::InsertCheckbox` | yes | `checkbox_checked` 24→32/16 |
-| 12 | Charts | Recommended Charts | button | large | N, R | missing | disabled | compose: data_bar_vertical + lightbulb |
+| 12 | Charts | Recommended Charts | button | large | N, R | `insert_chart::InsertChartDialog` (the Insert Chart dialog; zcel has no Recommended Charts page) | yes | compose: data_bar_vertical + lightbulb |
 | 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |
 | 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: the line and area subtypes (`insert_chart::InsertChart`), More Line Charts | yes | `data_line` 16 |
 | 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie, Doughnut (`insert_chart::InsertChart`), More Pie Charts | yes | `data_pie` 16 |
@@ -1448,12 +1567,12 @@ KeyTip N.
 | 24 | Sparklines | Line | button | large | N, S L | `drawings::LineSparklines` | yes | draw our own |
 | 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
 | 26 |  | Win/Loss | button | large | N, S W | `drawings::WinLossSparklines` | yes | draw our own |
-| 27 | Filters | Slicer... | button | large | N, S F | missing | left out | draw our own |
-| 28 |  | Timeline | button | large | N, S T | missing | left out | compose: calendar + filter |
+| 27 | Filters | Slicer... | button | large | N, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
+| 28 |  | Timeline | button | large | N, S T | missing | disabled | `calendar_clock` 32/16 |
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
-| 31 | Text | Text Box | toggle | large | N, X | missing | disabled | `textbox` 32/16, filled |
-| 32 |  | Header & Footer... | button | large | N, H 1 | `PageSetupOn { page: HeaderFooter }` (new, see piece R2) | yes | `document_header_footer` 32/16 |
+| 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
+| 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
@@ -1487,12 +1606,12 @@ KeyTip P.
 | 19 |  | Headings View | checkbox (on) | small | P, Y, V H | `ToggleHeadings` | yes | none (check box) |
 | 20 |  | Headings Print | checkbox | small | P, Y, P H | `commands::TogglePrintHeadings` | yes | none (check box) |
 | 21 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
-| 22 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
-| 23 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
-| 24 |  | Selection Pane... | toggle | large | P, A P | missing | disabled | `panel_right` 32/16, filled |
-| 25 |  | Align | dropdown | large | P, A A | missing | disabled | `align_left` 32/16 |
-| 26 |  | Group | dropdown | large | P, A G | missing | disabled | `group` 24→32/20→16 |
-| 27 |  | Rotate | dropdown | large | P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 22 | Arrange | Bring Forward | split | large | P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 23 |  | Send Backward | split | large | P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 24 |  | Selection Pane... | toggle | large | P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 25 |  | Align | dropdown | large | P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 26 |  | Group | dropdown | large | P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 27 |  | Rotate | dropdown | large | P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 
 ### Formulas
 
@@ -1524,7 +1643,7 @@ KeyTip M.
 | 22 |  | Show Formulas | toggle | small | M, H | `ToggleFormulas` | yes | text: fx, our own SVG (shared with Insert Function) |
 | 23 |  | Error Checking... | split | small | M, K | `error_checking::ErrorChecking`; menu: Error Checking, Trace Error (`tracing::TraceError`), Circular References missing as an item | yes | `error_circle` |
 | 24 |  | Evaluate Formula | button | small | M, V | `evaluate::EvaluateFormula` | yes | `math_formula` |
-| 25 |  | Watch Window | toggle | large | M, W | missing | disabled | compose: window + eye |
+| 25 |  | Watch Window | toggle | large | M, W | `watch_window::WatchWindow` | yes | compose: window + eye |
 | 26 | Calculation | Calculation Options | dropdown | large | M, X | menu `commands::calculation_menu()`: Automatic, Automatic Except for Data Tables, Manual (`commands::SetCalculation`), the one that holds ticked; Calculation Options (`calc::CalculationOptions`) opens zcel's dialog | yes | `calculator` 24→32/16 |
 | 27 |  | Calculate Now | button | small | M, B | `calc::CalculateNow` | yes | `calculator_arrow_clockwise` 20→16 |
 | 28 |  | Calculate Sheet | button | small | M, J | `calc::CalculateSheet` | yes | compose: calculator + document |
@@ -1579,8 +1698,8 @@ KeyTip R.
 | 1 | Proofing | Spelling... | button | large | R, S | missing | left out | `text_grammar_checkmark` 24→32/20→16 |
 | 2 |  | Thesaurus... | button | large | R, E | missing | left out | `book_open` 32/16 |
 | 3 |  | Workbook Statistics | button | large | R, B | `statistics::WorkbookStatistics` | yes | `data_bar_vertical` 32/16 |
-| 4 | Performance | Check Performance | button | large | R, K | missing | left out | compose: table + top_speed |
-| 5 | Accessibility | Check Accessibility | split | large | R, A | missing | left out | `accessibility_checkmark` 32/20→16 |
+| 4 | Performance | Check Performance | toggle | large | R, K | `performance_pane::CheckPerformance` | yes | compose: table + top_speed |
+| 5 | Accessibility | Check Accessibility | toggle | large | R, A | `access_pane::CheckAccessibility`; Excel's is a split button | yes | `accessibility_checkmark` 32/20→16 |
 | 6 | Language | Translate | button | large | R, L | out of scope (online translator) | left out | n/a |
 | 7 | Changes | Show Changes | toggle | large | R, G | out of scope (cloud co-authoring) | left out | n/a |
 | 8 | Comments | New Comment | button | large | R, C | `notes::NewComment` | yes | `comment_add` 32/16 |
@@ -1606,12 +1725,12 @@ KeyTip W.
 | 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
 | 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
 | 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
-| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing (pressed: the only view) | disabled | compose: table (toggled while no other view) |
-| 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
-| 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | `break_preview::ViewNormal` | yes | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | `break_preview::ViewPageBreakPreview` | yes | `document_page_break` 24→32/20→16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | `page_layout::ViewPageLayout`; toggled in the view | yes | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
 | 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
-| 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
+| 11 |  | Ruler | checkbox (on) | small | W, R | `page_layout::ToggleRuler`; enabled in Page Layout view | yes | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
 | 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
 | 14 |  | Headings | checkbox (on) | small | W, V H | `ToggleHeadings` | yes | none (check box) |
@@ -1643,7 +1762,7 @@ KeyTip J T. Shown while the selection is a cell of a table.
 | 3 | Tools | Summarize with PivotTable | button | small | J T, V | `pivots::InsertPivotTable` | yes | compose: table + arrow_rotate_clockwise (PivotTable's) |
 | 4 |  | Remove Duplicates | button | small | J T, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss (Data's) |
 | 5 |  | Convert to Range | button | small | J T, G | `tables::ConvertToRange` | yes | `table_dismiss` 16 |
-| 6 |  | Insert Slicer... | button | large | J T, E | missing | disabled | draw our own (Insert's Slicer) |
+| 6 |  | Insert Slicer... | button | large | J T, E | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
 | 7 | External Table Data | Export | dropdown | large | J T, X | missing | left out | `arrow_export` 24→32/16 |
 | 8 |  | Refresh | split | large | J T, F | missing | left out | `arrow_sync` 24→32/16 |
 | 9 |  | Properties | button | small | J T, P | missing | left out |  |
@@ -1664,32 +1783,33 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | PivotTable | PivotTable Name | textbox | small | J T, N | missing | disabled | none (field) |
+| 1 | PivotTable | PivotTable Name | textbox | small | J T, N | `pivots::PivotOptions` (the name is changed in PivotTable Options) | yes | none (field) |
 | 2 |  | Options | split | small | J T, T | `pivots::PivotOptions` | yes | `settings` 16 |
-| 3 | Active Field | PivotField Name | textbox | small | J T, M | missing | disabled | none (field) |
+| 3 | Active Field | PivotField Name | textbox | small | J T, M | `pivot_dialogs::PivotValueSettings` on a value field, else `pivots::PivotFieldSettings` (the name is changed in the settings) | yes | none (field) |
 | 4 |  | Field Settings | button | small | J T, G | `pivots::PivotFieldSettings` | yes | compose: table + settings |
-| 5 |  | Show Details | button | large | J T, D | missing | disabled |  |
-| 6 |  | Expand Field | button | small | J T, X | missing | disabled | `add_square` 16 |
-| 7 |  | Collapse Field | button | small | J T, P | missing | disabled | `subtract_square` 16 |
+| 5 |  | Show Details | button | large | J T, D | `pivot_manage::PivotShowDetails` | yes |  |
+| 6 |  | Expand Field | button | small | J T, X | `pivot_manage::PivotExpandField` | yes | `add_square` 16 |
+| 7 |  | Collapse Field | button | small | J T, P | `pivot_manage::PivotCollapseField` | yes | `subtract_square` 16 |
 | 8 | Group | Group Selection | button | small | J T, K | `pivot_dialogs::PivotGroup` | yes | `group` 20→16 |
 | 9 |  | Ungroup... | button | small | J T, U | `pivot_dialogs::PivotUngroup` | yes | `group_dismiss` 20→16 |
-| 10 |  | Group Field | button | small | J T, R | missing | disabled | `group_list` 20→16 |
-| 11 | Filter | Insert Slicer... | button | large | J T, S F | missing | left out | draw our own (Insert's Slicer) |
-| 12 |  | Insert Timeline... | button | large | J T, S T | missing | left out | compose: calendar + filter (Insert's Timeline) |
+| 10 |  | Group Field | button | small | J T, R | `pivot_dialogs::PivotGroupField` | yes | `group_list` 20→16 |
+| 11 | Filter | Insert Slicer... | button | large | J T, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
+| 12 |  | Insert Timeline... | button | large | J T, S T | missing | disabled | `calendar_clock` 32/16 |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
-| 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
-| 15 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
-| 16 | Actions | Clear | dropdown | large | J T, E | menu: Clear All (`pivot_manage::ClearPivot`), Clear Filters (`ClearPivotFilters`) | yes | `eraser` 24→32/20→16 |
-| 17 |  | Select | dropdown | large | J T, W | menu: the four `pivot_manage::SelectPivot { part }` items | yes | `select_all_on` 24→32/16 |
-| 18 |  | Move PivotTable | button | large | J T, V | `pivot_manage::MovePivot` | yes | `arrow_move` 24→32/20→16 |
-| 19 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
-| 20 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
-| 21 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
-| 22 | Tools | PivotChart | button | large | J T, C | missing | left out | compose (Insert's PivotChart) |
-| 23 |  | Recommended PivotTables | button | large | J T, S P | missing | left out | compose (Insert's) |
-| 24 | Show | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
-| 25 |  | +/- Buttons | toggle (on) | large | J T, B | missing | disabled | compose: add_square + subtract_square |
-| 26 |  | Field Headers | toggle (on) | large | J T, H | missing | disabled | draw our own |
+| 14 | Data | Auto Refresh | toggle | large | J T, C 1 | missing (Excel added it between 14 and 24 December 2026; zcel refreshes when asked, or on opening) | disabled | `arrow_sync` 24→32 |
+| 15 |  | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
+| 16 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
+| 17 | Actions | Clear | dropdown | large | J T, E | menu: Clear All (`pivot_manage::ClearPivot`), Clear Filters (`ClearPivotFilters`) | yes | `eraser` 24→32/20→16 |
+| 18 |  | Select | dropdown | large | J T, W | menu: the four `pivot_manage::SelectPivot { part }` items | yes | `select_all_on` 24→32/16 |
+| 19 |  | Move PivotTable | button | large | J T, V | `pivot_manage::MovePivot` | yes | `arrow_move` 24→32/20→16 |
+| 20 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
+| 21 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
+| 22 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
+| 23 | Tools | PivotChart | button | large | J T, C 2 | missing | left out | compose (Insert's PivotChart) |
+| 24 |  | Recommended PivotTables | button | large | J T, S P | missing | left out | compose (Insert's) |
+| 25 | Show | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
+| 26 |  | +/- Buttons | toggle (on) | large | J T, B | `pivot_manage::TogglePivotButtons` | yes | compose: add_square + subtract_square |
+| 27 |  | Field Headers | toggle (on) | large | J T, H | `pivot_manage::TogglePivotHeaders` | yes | draw our own |
 
 ### PivotTable Design (contextual)
 
@@ -1743,15 +1863,15 @@ KeyTip J A. Shown while the selection is a chart.
 | 13 |  | Text Outline | split | small | J A, T O | missing | left out | draw our own |
 | 14 |  | Text Effects | dropdown | small | J A, T X | missing | left out | `text_effects` 20→16 |
 | 15 |  | Format Text Effects... | launcher | small | J A, G | missing | left out | `launcher` (ours, 16) |
-| 16 | Accessibility | Alt Text | toggle | large | J A, A T | missing | left out | `image_alt_text` 24→32/16, filled |
-| 17 | Arrange | Bring Forward | split | large | J A, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
-| 18 |  | Send Backward | split | large | J A, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
-| 19 |  | Selection Pane... | toggle | large | J A, A P | missing | disabled | `panel_right` 32/16, filled |
-| 20 |  | Align | dropdown | large | J A, A A | missing | disabled | `align_left` 32/16 |
-| 21 |  | Group | dropdown | large | J A, A G | missing | disabled | `group` 24→32/20→16 |
-| 22 |  | Rotate | dropdown | large | J A, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
-| 23 | Size | Shape Height | spin | small | J A, H | missing | left out | none (field) |
-| 24 |  | Shape Width | spin | small | J A, W | missing | left out | none (field) |
+| 16 | Accessibility | Alt Text | toggle | large | J A, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
+| 17 | Arrange | Bring Forward | split | large | J A, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 18 |  | Send Backward | split | large | J A, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 19 |  | Selection Pane... | toggle | large | J A, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 20 |  | Align | dropdown | large | J A, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 21 |  | Group | dropdown | large | J A, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 23 | Size | Shape Height | spin | small | J A, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 24 |  | Shape Width | spin | small | J A, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J A, S Z | missing | left out | `launcher` (ours, 16) |
 
 ### Picture Format (contextual)
@@ -1774,17 +1894,72 @@ KeyTip J P. Shown while the selection is a picture.
 | 12 |  | Picture Effects | dropdown | small | J P, F | missing | left out | `image_shadow` 20→16 |
 | 13 |  | Picture Layout | dropdown | small | J P, C | missing | left out | draw our own |
 | 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
-| 15 | Accessibility | Alt Text | toggle | large | J P, A T | missing | left out | `image_alt_text` 24→32/16, filled |
-| 16 | Arrange | Bring Forward | split | large | J P, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
-| 17 |  | Send Backward | split | large | J P, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
-| 18 |  | Selection Pane... | toggle | large | J P, A P | missing | disabled | `panel_right` 32/16, filled |
-| 19 |  | Align | dropdown | large | J P, A A | missing | disabled | `align_left` 32/16 |
-| 20 |  | Group | dropdown | large | J P, A G | missing | disabled | `group` 24→32/20→16 |
-| 21 |  | Rotate | dropdown | large | J P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 15 | Accessibility | Alt Text | toggle | large | J P, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
+| 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 17 |  | Send Backward | split | large | J P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 18 |  | Selection Pane... | toggle | large | J P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 19 |  | Align | dropdown | large | J P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 20 |  | Group | dropdown | large | J P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 21 |  | Rotate | dropdown | large | J P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 | 22 | Size | Crop | split | large | J P, V | missing | left out | `crop` 32/16 |
-| 23 |  | Shape Height | spin | small | J P, H | missing | left out | none (field) |
-| 24 |  | Shape Width | spin | small | J P, W | missing | left out | none (field) |
+| 23 |  | Shape Height | spin | small | J P, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 24 |  | Shape Width | spin | small | J P, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J P, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Shape Format (contextual)
+
+KeyTip J D. Shown while the selection is a shape, a text box, a line or a
+group.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Insert Shapes | Shapes | gallery | inline | J D, S H | `shape_tools::ShapesGallery` | yes | `shapes` 32/16 |
+| 2 |  | Edit Shape | dropdown | small | J D, E | menu: Change Shape (`shape_tools::ChangeShapeGallery`); Edit Points, Reroute Connectors missing | yes | `image_edit` 16 |
+| 3 |  | Text Box | button | small | J D, X | `shape_tools::DrawTextBox` | yes | `textbox` 16 |
+| 4 | Shape Styles | Quick Styles | gallery | inline | J D, S S | `shape_tools::ShapeStylesGallery`, the 42 looks of the theme; Presets and Other Theme Fills missing | yes | none (gallery of previews) |
+| 5 |  | Shape Fill | split | small | J D, S F | `shape_tools::ApplyShapeFill` with the last colour; its arrow opens `ShapeFillGallery`; Picture, Gradient, Texture missing | yes | `color_fill` 16; accent: `color_fill_accent` |
+| 6 |  | Shape Outline | split | small | J D, S O | `shape_tools::ApplyShapeOutline` with the last colour; menu: Outline Colors (`ShapeOutlineGallery`), Weight, Dashes, Arrows (`SetShapeLine`) | yes | `color_line` 16; accent: `color_line_accent` |
+| 7 |  | Shape Effects | dropdown | small | J D, S E | missing | disabled | none |
+| 8 |  | Format Object... | launcher | small | J D, O | missing | left out | `launcher` (ours, 16) |
+| 9 | WordArt Styles | Quick Styles | gallery | inline | J D, Q | missing | left out | none (gallery of previews) |
+| 10 |  | Text Fill | split | small | J D, T I | missing | left out | `text_color` 16; accent: `text_color_accent` |
+| 11 |  | Text Outline | split | small | J D, T O | missing | left out | draw our own |
+| 12 |  | Text Effects | dropdown | small | J D, T X | missing | left out | `text_effects` 20→16 |
+| 13 |  | Format Text Effects... | launcher | small | J D, G | missing | left out | `launcher` (ours, 16) |
+| 14 | Accessibility | Alt Text | toggle | large | J D, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
+| 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 16 |  | Send Backward | split | large | J D, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 17 |  | Selection Pane... | toggle | large | J D, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 18 |  | Align | dropdown | large | J D, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 19 |  | Group | dropdown | large | J D, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 21 | Size | Shape Height | spin | small | J D, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
+| 23 |  | Size and Properties... | launcher | small | J D, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Slicer (contextual)
+
+KeyTip J O. Shown while the selection is a slicer. Read with UI
+Automation from Excel's tab, narrowed 20 points at a time.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Slicer | Slicer Caption | textbox | small | J O, T | the selected slicer's caption, typed in | yes | none (field) |
+| 2 |  | Slicer Settings... | button | small | J O, E | `slicers::SlicerSettingsDialog` | yes | `slicer` (ours, 16) |
+| 3 |  | Report Connections... | button | large | J O, I | `slicers::ReportConnections` | yes | `table_settings` 28→32/16 |
+| 4 | Slicer Styles | Quick Styles | gallery | inline | J O, Q | `slicers::SlicerStyles` | yes | none (gallery of previews) |
+| 5 | Arrange | Bring Forward | split | large | J O, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
+| 6 |  | Send Backward | split | large | J O, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
+| 7 |  | Selection Pane... | toggle | large | J O, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
+| 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
+| 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 11 | Buttons | Columns | spin | small | J O, C | typed in or stepped | yes | none (field) |
+| 12 |  | Height | spin | small | J O, G | typed in or stepped | yes | none (field) |
+| 13 |  | Width | spin | small | J O, D | typed in or stepped; widens the slicer | yes | none (field) |
+| 14 | Size | Shape Height | spin | small | J O, H | typed in or stepped | yes | none (field) |
+| 15 |  | Shape Width | spin | small | J O, W | typed in or stepped | yes | none (field) |
+| 16 |  | Size and Properties... | launcher | small | J O, S Z | missing | left out | `launcher` (ours, 16) |
 
 ### Sparkline (contextual)
 
@@ -1809,6 +1984,32 @@ KeyTip J D. Shown while the selection is a cell with a sparkline.
 | 15 |  | Group | button | small | J D, G | `sparkline_edit::GroupSparklines` | yes | `group` 20→16 |
 | 16 |  | Ungroup | button | small | J D, U | `sparkline_edit::UngroupSparklines` | yes | `group_dismiss` 20→16 |
 | 17 |  | Clear | split | small | J D, C | `drawings::ClearSparklines`; menu: Clear Selected Sparklines, Clear Selected Sparkline Groups (`sparkline_edit::ClearSparklineGroups`) | yes | `eraser` 20→16 |
+
+### Header & Footer (contextual)
+
+KeyTip J H. Shown while a header or footer is typed in Page Layout view;
+Excel selects it when the typing starts. Read from Excel's window with
+UI Automation on 2026-12-24 (names, kinds and KeyTips).
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Header & Footer | Header | dropdown | large | J H, H | menu: the ready-made headers (`page_layout::SetHeaderPreset`), Excel's list without the ones that name the user | yes | `document_header_footer` 32/16 |
+| 2 |  | Footer | dropdown | large | J H, O | menu: the ready-made footers (`SetHeaderPreset`) | yes | `document_header_footer` 32/16 |
+| 3 | Header & Footer Elements | Page Number | button | large | J H, P | `InsertHeaderElement { Page }` | yes | `number_symbol` 32/16 |
+| 4 |  | Number of Pages | button | large | J H, U | `InsertHeaderElement { Pages }` | yes | `document_page_break` 32/16 |
+| 5 |  | Current Date | button | large | J H, D | `InsertHeaderElement { Date }` | yes | `calendar_clock` 32/16 |
+| 6 |  | Current Time | button | large | J H, R | `InsertHeaderElement { Time }` | yes | `calendar_clock` 32/16 |
+| 7 |  | File Path | button | large | J H, T | `InsertHeaderElement { Path }` | yes | `link` 32/16 |
+| 8 |  | File Name | button | large | J H, N | `InsertHeaderElement { File }` | yes | `document_text` 32/16 |
+| 9 |  | Sheet Name | button | large | J H, S | `InsertHeaderElement { Tab }` | yes | `table_simple` 32/16 |
+| 10 |  | Picture | button | large | J H, I | missing (a header's picture is kept, not placed) | disabled | `image` 32/16 |
+| 11 |  | Format Picture | button | large | J H, C | missing | disabled | `image_edit` 32/16 |
+| 12 | Navigation | Go to Header | button | large | J H, E | `GoToHeader`; enabled in a footer | yes | `arrow_up` 32/16 |
+| 13 |  | Go to Footer | button | large | J H, G | `GoToFooter`; enabled in a header | yes | `arrow_down` 32/16 |
+| 14 | Options | Different First Page | checkbox | small | J H, F | `ToggleHeaderOption { DifferentFirst }` | yes | none (check box) |
+| 15 |  | Different Odd & Even Pages | checkbox | small | J H, V | `ToggleHeaderOption { DifferentOddEven }` | yes | none (check box) |
+| 16 |  | Scale with Document | checkbox (on) | small | J H, A | `ToggleHeaderOption { ScaleWithDocument }` | yes | none (check box) |
+| 17 |  | Align with Page Margins | checkbox (on) | small | J H, L | `ToggleHeaderOption { AlignWithMargins }` | yes | none (check box) |
 
 ## Build pieces
 
@@ -2117,10 +2318,11 @@ under `%TEMP%\excel-ribbon`) stays out of the repository.
 | `fold.ps1` | Adds a picture and dumps Picture Format; records the screen's scale; narrows the window from 1,500 to 330 points in 15-point steps on each main tab and logs every group's width and state |
 | `backstage.ps1` | Opens the File tab and records the backstage's navigation, then selects a sparkline and dumps the Sparkline tab. Its output holds the names of recent files and the account |
 | `fold2.ps1` | The same sweep in 20-point steps, on the main tabs and on Table Design, PivotTable Analyze, PivotTable Design, Chart Design and Sparkline, logging every control's size at each width where something changes |
-| `rows.ps1` | The sweep again in 10-point steps, on every tab zcel shows (Chart Format and Picture Format too), logging each group's width and each control's position, size and enabled state at each width where something changes |
+| `rows.ps1` | The sweep again in 10-point steps, on every tab zcel shows (Chart Format and Picture Format too), logging each group's width and each control's position, size and enabled state at each width where something changes; `-From 1640 -To 150` gave the sweep of 2026-12-24, and the band's scroll buttons are logged too |
 | `steps.py` | Reduces `rows.ps1`'s output to `ribbon/steps.rs` and `ribbon/fold/measured.rs` |
+| `tables.py` | Writes the tables of "Folding, as measured" from `rows.ps1`'s output |
 | `summarize.py` | Reduces a dump to rows of kind, size, label and KeyTip |
-| `fold2sum.py`, `foldmd.py` | Reduce the sweeps to the steps and the tables of "Folding, as measured" |
+| `fold2sum.py`, `foldmd.py` | Reduce `fold2.ps1`'s sweeps to steps and tables (the tables of 2026-12-14; `tables.py` replaced them) |
 | `mapping.py` | The hand-made part: for each control, the zcel action, the Fluent icon and a note |
 | `walk_zcel.ps1` | Walks the ribbon of a running zcel, given its process id, over UI Automation: a row an element (start zcel with `ZCEL_RIBBON_TAB` and `ZCEL_RIBBON_CONTEXTS` for each tab) |
 | `compare.py` | Compares that walk with one of Excel's ribbon, tab by tab: kinds that differ, controls only one has, enabled states that differ. Excel's walk is a file a tab of tab-separated rows under a header (depth, ControlType, LocalizedControlType, Name, AutomationId, ClassName, IsEnabled, IsKeyboardFocusable, AccessKey, AcceleratorKey, HelpText, Patterns, Group, X, Y, W, H) from the pane "Lower Ribbon" down. The script that wrote it for this comparison was a throwaway tied to its test workbook and is not here; `walk.ps1`'s dumps hold the same facts in another layout |

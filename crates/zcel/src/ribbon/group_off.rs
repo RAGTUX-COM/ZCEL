@@ -37,10 +37,12 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "insert.charts.waterfall",
     "insert.charts.combo",
     "insert.charts.pivotchart",
-    "insert.charts.launcher",                     // ChartInsert
-    "insert.sparklines.line",                     // SparklineLineInsert
-    "insert.sparklines.column",                   // SparklineColumnInsert
-    "insert.sparklines.win_loss",                 // SparklineWinLossInsert
+    "insert.charts.launcher",     // ChartInsert
+    "insert.sparklines.line",     // SparklineLineInsert
+    "insert.sparklines.column",   // SparklineColumnInsert
+    "insert.sparklines.win_loss", // SparklineWinLossInsert
+    // Slicer reads off with the PivotTable and table commands it is for.
+    "insert.filters.slicer",                      // SlicerInsert
     "insert.links.link",                          // HyperlinkInsert
     "insert.comments.comment",                    // InsertNewComment
     "insert.text.text_box",                       // TextBoxInsertExcel
@@ -85,6 +87,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "pivot_analyze.group.group_selection",      // PivotTableGroupSelection
     "pivot_analyze.group.ungroup",              // as the selection's
     "pivot_analyze.group.group_field",          // PivotTableGroupField
+    "pivot_analyze.filter.insert_slicer",       // SlicerInsert
     "pivot_analyze.data.refresh",               // RefreshAllMenu
     "pivot_analyze.data.change_data_source",    // PivotTableChangeDataSource
     "pivot_analyze.actions.clear",              // PivotTableClearMenu

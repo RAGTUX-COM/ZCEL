@@ -39,9 +39,10 @@ pub const VIEW: Tab = Tab {
                     "Page Layout",
                     "P",
                     fluent("document_one_page"),
-                    Run::Missing,
+                    act!(ra::ViewPageLayout),
                 )
-                .missing(),
+                .with(st::page_layout_view)
+                .says("See the sheet as the pages it prints on, with their margins, headers and footers."),
                 button(
                     "view.workbook_views.custom_views",
                     "Custom Views...",
@@ -87,7 +88,9 @@ pub const VIEW: Tab = Tab {
                 )
                 .with(st::navigation)
                 .says("List the sheets and what is on them, to go to."),
-                check("view.show.ruler", "Ruler", "R", Run::Missing).with(st::ruler),
+                check("view.show.ruler", "Ruler", "R", act!(ra::ToggleRuler))
+                    .with(st::ruler)
+                    .says("Show the rulers of Page Layout view."),
                 check(
                     "view.show.gridlines",
                     "Gridlines",
@@ -216,6 +219,7 @@ pub const VIEW: Tab = Tab {
                         ]
                     },
                 )
+                .with(st::panes)
                 .says("Keep rows and columns in view while the rest scrolls."),
                 toggle(
                     "view.window.split",

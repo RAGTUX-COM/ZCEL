@@ -32,6 +32,7 @@ use zcel_core::{
 };
 
 use crate::archive::Archive;
+use crate::encryption::{self, Password};
 use crate::{Error, Format};
 
 mod tables;
@@ -46,6 +47,7 @@ mod pivot_formats;
 pub(crate) mod pivots;
 pub(crate) mod properties;
 pub(crate) mod shapes;
+pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;
@@ -184,8 +186,12 @@ pub(crate) const STYLES_ORDER: &[&str] = &[
 ];
 
 /// [`has_macros`] of the file at `path`, of which only the list of parts
-/// is read. A file that cannot be read has none to keep.
-pub fn file_has_macros(path: &std::path::Path) -> bool {
+/// is read, unless it is encrypted, which takes its `password`. A file
+/// that cannot be read has none to keep.
+pub fn file_has_macros(path: &std::path::Path, password: Option<&Password>) -> bool {
+    if let Some(bytes) = encryption::compound_file(path) {
+        return has_macros(&bytes, password);
+    }
     std::fs::File::open(path)
         .ok()
         .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).ok())
@@ -220,10 +226,11 @@ pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
 }
 
-/// Whether the package in `bytes` holds a VBA project. A macro-enabled
-/// file may hold none.
-pub fn has_macros(bytes: &[u8]) -> bool {
-    ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
+/// Whether the package in `bytes`, which may be encrypted under
+/// `password`, holds a VBA project. A macro-enabled file may hold none.
+pub fn has_macros(bytes: &[u8], password: Option<&Password>) -> bool {
+    ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
+        .is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }
 
 /// Each sheet's name and `sheetId` as the package has them, in tab order.

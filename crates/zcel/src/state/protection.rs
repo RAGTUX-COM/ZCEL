@@ -25,9 +25,10 @@ const INSERT_COLUMNS: &str = "Columns can't be inserted on this protected sheet.
 const DELETE_ROWS: &str = "Rows with locked cells can't be deleted on a protected sheet.";
 const DELETE_COLUMNS: &str = "Columns with locked cells can't be deleted on a protected sheet.";
 const SORT: &str = "Sorting locked cells isn't allowed on this protected sheet.";
-const FILTER: &str = "Filtering isn't allowed on this protected sheet.";
+pub(super) const FILTER: &str = "Filtering isn't allowed on this protected sheet.";
 const TABLE: &str = "Tables can't be changed on a protected sheet.";
-const PIVOTS: &str = "Pivot tables can't be changed or refreshed on this protected sheet.";
+pub(super) const PIVOTS: &str =
+    "Pivot tables can't be changed or refreshed on this protected sheet.";
 const VALIDATION: &str = "Data validation can't be changed on a protected sheet.";
 const LINKS: &str = "Hyperlinks can't be inserted on this protected sheet.";
 const OBJECTS: &str = "Notes, pictures, charts and sparklines can't be changed on this \

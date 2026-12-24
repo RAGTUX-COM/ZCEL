@@ -132,11 +132,15 @@ pub(super) fn new_from(
 
 impl Workbook {
     /// The workbook's template, while it has no file, for the read of
-    /// `package`, the bytes of the file at `path`.
-    pub(super) fn made_from(path: &Path, package: Arc<Vec<u8>>) -> Template {
+    /// `package`, the bytes of the file at `path`, and its password.
+    pub(super) fn made_from(
+        path: &Path,
+        package: Arc<Vec<u8>>,
+        password: Option<&zcel_io::Password>,
+    ) -> Template {
         Template {
             name: next_name(path),
-            macros: zcel_io::has_macros(&package),
+            macros: zcel_io::has_macros(&package, password),
             package,
         }
     }
@@ -172,8 +176,8 @@ impl Workbook {
     pub(super) fn has_macros(&self) -> bool {
         match &self.path {
             Some(path) => {
-                Format::from_path(path).is_ok_and(Format::keeps_macros)
-                    && zcel_io::file_has_macros(path)
+                Format::from_path(path).is_ok_and(|f| f.keeps_macros() || f == Format::Xlsb)
+                    && zcel_io::file_has_macros(path, self.keys.file.as_ref())
             }
             None => self.template.as_ref().is_some_and(|t| t.macros),
         }

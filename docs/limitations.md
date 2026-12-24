@@ -36,15 +36,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
-- **Percentages.** A number typed into a cell already formatted as a
-  percentage is taken as it is: `9` is 900%. Excel's automatic percent
-  entry makes it 9%.
-- **Circular references.** Typed in A1, `=IF(FALSE,A1,5)`,
-  `=INDEX(A1:A5,3)` and `=LET(r,A1:A3,ROWS(r))` are circular in zcel. In
-  Excel they are not, since they do not come to read A1's value.
-- **Mark as Final.** A workbook marked as final can be recalculated (F9)
-  and saved, where Excel disables both. The bar that says so is under the
-  formula bar and not under the ribbon.
+- **Percentages.** A number typed into a cell formatted as a percentage
+  gets its `%` as in Excel; the option that turns this off (Advanced,
+  "Enable automatic percent entry") is missing.
+- **Circular references.** Excel works an array out an element at a time,
+  so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
+  there; zcel makes the whole array first and calls it circular. On a
+  circle Excel leaves the value a cell had, where zcel shows 0.
+- **Mark as Final.** The bar that says a workbook is marked as final is
+  under the formula bar and not under the ribbon.
+- **Check Accessibility.** Excel's pane also lists missing hyperlink text
+  and programmatic access; nothing tried made Excel report either, so
+  zcel leaves them out. Its wording is zcel's own. A workbook of more
+  than 200,000 cells is checked again when asked, not after each change.
+  There is no Accessibility item in the status bar, no recommended
+  actions menu, and no suggested alternative text.
+- **Check Performance.** The cells found are those Excel found in the
+  workbooks tried, but the counts differ: zcel counts the cells of the
+  ranges it lists, and a whole row as one. Excel cannot undo its
+  clearing; zcel can.
 - **Inspect Document.** Excel Surveys are not looked for. People stay on
   threaded comments after personal information is removed; removing the
   comments takes them out. More than 2,000 separate groups of hidden rows
@@ -65,12 +75,32 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Find Previous in zcel.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
-- **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
-  formats are read as cells, formulas, merges, defined names and sheet
-  visibility only. Formatting, column widths, charts, pictures, comments
-  and everything else in the original file are not read, so the `.xlsx`
-  you save does not contain them. Formulas a binary file cannot decode keep
-  only their values.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** This format is read
+  as cells, formulas, merges, defined names and sheet visibility only.
+  Formatting, column widths, charts, pictures, comments and everything
+  else in the original file are not read, so the `.xlsx` you save does not
+  contain them. The same goes for an `.xls` file older than Excel 97.
+- **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
+  read like the `.xlsx` Excel saves of it, except for these, which the
+  `.xlsx` you save does not contain: charts and chart sheets, pictures,
+  shapes and controls, tables and PivotTables (their cells stay, as plain
+  values and formats), macros, connections and queries, custom views and
+  phonetic guides. The message shown on opening names those the file has,
+  except connections and phonetic guides. Text properties of the document
+  are read when they are in Unicode, in the Western European code page or
+  in plain ASCII, and the hyperlink base and the mark as final are not
+  read. A formula zcel cannot decode keeps its value.
+- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
+  read like the `.xlsx` Excel saves of it, with its charts, pictures,
+  shapes and macros, except for these, which the `.xlsx` you save does
+  not contain: PivotTables (their cells stay, as plain values and
+  formats) and slicers, connections and queries, custom views, the sort a
+  table or sheet remembers, checkboxes in cells, phonetic guides, and
+  which Windows accounts may edit a protected range without its password.
+  Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
+  them, and Excel shows them.
+  A formula zcel cannot decode keeps its value, and the message shown on
+  opening says so.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
@@ -210,8 +240,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
-- **Encrypted workbooks** (password to open) are refused with a message.
-  An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Encrypted workbooks** (password to open). zcel opens Agile encryption
+  (what Excel has written since 2010) and Standard encryption (Office
+  2007) with the password, and writes what Excel 365 writes today: AES
+  256 with SHA-512 spun 100,000 times, with new salts at each save. It
+  does not open a book encrypted for a certificate or under rights
+  management, or one with a cipher mode or hash Excel does not write. An
+  `.xls` file with a password to open (RC4, as Excel 97 and later write)
+  opens too, though not one only obscured as before Excel 97; that format
+  has no check that shows damage. The `.xlsx` you save of it is encrypted
+  with the same password. A changed or damaged file is
+  refused. So is an Agile file without the integrity check that would
+  show it, which Excel opens. Standard encryption has no such check, so
+  damage to one of those files shows only if the package inside is
+  broken. Setting or removing the password is not an undo step, as in
+  Excel, and asks for the password twice in one dialog where Excel shows a
+  second. The password to modify and the read-only recommendation of
+  Excel's Save As > General Options are not offered. A CSV or TSV file
+  cannot be encrypted: saving an encrypted workbook as one says so and
+  writes it readable.
+- **Recovery copies of encrypted workbooks** are encrypted with the
+  workbook's password, so nothing of the workbook is on disk unprotected,
+  and recovering one asks for that password. Cancelling the question
+  keeps the copy for the next start. The password itself is held only in
+  memory, while a window has the workbook open.
+- **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands
@@ -562,6 +615,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
+- **The Office Clipboard** lists what is copied in zcel's sheets and
+  entries, not in its dialogs or in other programs. Its pane is at the
+  right, where Excel's is at the left, and has no options. Clear All
+  leaves the system clipboard as it is, and pasting an item does not put
+  it there. An item that was cut is pasted as a copy. The oldest go early
+  when the copies together take more than about 256 MB.
 - **Cut and paste.** A cut pasted over other cells changes the references
   to them as Excel does for the cases in
   `crates/zcel_core/tests/oracle/cut-over.txt` (`#REF!` for a reference
@@ -754,10 +813,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   recent files, and it has no suggestions before something is typed.
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
-- **Views.** Page Layout view is not built; its buttons are shown
-  disabled, and Ruler, which belongs to it, is greyed. A sheet a file
-  has in Page Layout view is shown in the normal view and saved in
-  Page Layout view again. In Page Break Preview the automatic breaks
+- **Page Layout view.** A page holds the rows and columns zcel's
+  pagination gives it, which can be a column or a row more than Excel
+  fits for a given printer. Rows and columns to repeat at the top and
+  left (Print Titles) are not repeated on the later pages of the view,
+  and the print area is not marked, as in Excel's view. A drawing, a
+  merged cell or a chart that lies across two pages is drawn stretched
+  over the gap between them, where Excel draws it in two parts. While a
+  header or footer is typed its font and colour codes show as codes
+  (`&"Arial,Bold"`, `&K`), and Excel's formatting of selected header
+  text with the Home tab is not there. Picture and Format Picture of
+  the Header & Footer tab are disabled: a header's picture is kept in
+  the file and printed by Excel, and zcel neither shows nor places it.
+  The ready-made headers and footers are Excel's without the ones that
+  name the user. A click on another ribbon tab ends the typing, where
+  Excel keeps the header open. The rulers measure in centimetres
+  unless the system's region is the United States, Liberia or Myanmar;
+  a measurement unit chosen apart from the region is not read. A
+  margin is dragged on the ruler only, not on the page, and the header
+  and footer margins are set in Page Setup. Whether the white space is
+  hidden and whether the rulers show belong to the window and are not
+  saved (`showWhiteSpace`, `showRuler`). A click in a margin or
+  between two pages selects the nearest cell.
+- **Views.** In Page Break Preview the automatic breaks
   are where zcel's pagination puts them, which can be a column or a
   row from where Excel puts them for a given printer; a break dragged
   to the edge of the window scrolls the sheet only as the pointer
@@ -773,8 +851,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rounded as Excel's are. A custom view keeps the size and place of the
   window for Excel, but showing it does not move zcel's window; the views
   a file has of its chart sheets stay in the file as they were. Rows and
-  columns Excel froze out of sight are shown with the frozen ones. The status bar has no Accessibility item and no
-  resize grip.
+  columns Excel froze out of sight are shown with the frozen ones. The
+  status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
   functions of several forms show one form, without asking which; its
@@ -1217,25 +1295,46 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
-- **Shapes** are drawn as they are in the file, and can be moved, sized,
-  reordered and deleted, not made, turned or retyped. Shadows, glows,
-  reflections, bevels and soft edges are not drawn; WordArt bent along a
+- **Shapes** are made from the gallery, typed in and changed: colour,
+  line, theme style, form, size and turn. The Font and Alignment
+  groups change the whole text of a shape, not the letters selected.
+  There are no
+  gradient, picture or texture fills to choose, no effects, no WordArt
+  styles, no Format Shape pane, no Edit Points and no scribble or curve
+  drawn by hand. A connector is not joined to the shapes at its ends. Shadows,
+  glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
-  that is turned has its handles on the box around it, not turned with it.
+  picture fill that is an SVG, EMF or WMF is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
   Format Control has the Control and Properties tabs only: not Size,
-  Protection, Alt Text, or a label's and a button's font and alignment. A
+  Protection, or a label's and a button's font and alignment; its Alt Text
+  is the pane of that name. A
   button's macro does not run, as no macro does. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show as a
   dashed outline.
-- **Pictures.** No cropping, rotation, effects or alternative-text editing.
+- **Arranging objects.** Charts and form controls cannot be put in a
+  group, a group's members are not selected or changed inside it, and
+  there is no Regroup. Pictures are not turned or flipped. Align has no
+  Snap to Grid or Snap to Shape. The Selection pane does not hide form
+  controls. Several objects selected are moved, sized, aligned, ordered,
+  formatted, grouped and deleted together, but only the last one selected
+  is copied.
+- **Pictures.** No cropping, rotation or effects.
   EMF and WMF pictures show as a dashed outline. Linked (not
-  embedded) pictures are reported but not shown. Charts and shapes cannot
-  be copied, and a pasted picture comes in at its natural size.
+  embedded) pictures are reported but not shown. A picture pasted from
+  another application comes in at its natural size.
+- **Copying drawings.** Charts, shapes and pictures are copied within and
+  between workbooks open in the same zcel; form controls, slicers and
+  timelines are not copied. Another application is given an image, not a
+  drawing it can edit, and what Excel puts on the clipboard comes into
+  zcel as an image too. A chart pasted in another workbook holds the
+  values it showed, where Excel links it to the first workbook, and is
+  written afresh (dropping formatting zcel does not model); a shape linked
+  to a cell keeps the cell's text there and is linked to nothing. Paste
+  Special offers nothing for a drawing.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
   Group and Ungroup, Edit Data for a group and for one sparkline, and
   both Clears. zcel selects one range at a time, so sparklines Excel
@@ -1289,10 +1388,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values keep their field's order, where Excel leaves them in one that
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
-  wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and a table is refreshed by command or when its file opens, not
+  wrote (AutoShow) is kept and not followed. There are no timelines
+  or pivot charts, and a table is refreshed by command or when its file opens, not
   as its data changes. Typing into a
   pivot table is refused.
+- Slicers: those of tables and PivotTables are drawn, filter and are
+  saved. Those of a data model (an OLAP source) are kept in the file and
+  shown as a frame with their name, as timelines are. A slicer style of
+  the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
+  are not copied, by themselves or with their sheet, where Excel copies
+  both. A slicer whose table has no filter buttons turns them on when it
+  is clicked; Excel filters without them. Position and layout, and the
+  lock against moving, have no dialog: a locked slicer read from a file
+  stays put. A slicer that filters no PivotTable any more keeps its items
+  while the workbook is open, and is saved only if the file already had
+  it. The lengths on the Slicer tab are in inches on every system.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken

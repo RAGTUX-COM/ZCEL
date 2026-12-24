@@ -2,6 +2,8 @@
 //! how Paste tells its own copies (from this or another window) from
 //! text written by other apps, and the Paste Special dialog.
 
+use std::sync::Arc;
+
 use gpui::{
     App, ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, PromptLevel,
     Stateful, Window, actions, div, prelude::*, px,
@@ -9,6 +11,7 @@ use gpui::{
 use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
+use super::office_clipboard::{self, Held};
 use super::{CONTEXT, Cancel, Confirm, Workbook, dialog, primary};
 use crate::state::{Clip, Operation, PasteSpecial, PasteWhat};
 
@@ -117,21 +120,29 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     ]
 }
 
+/// An image of the clipboard as a picture for a sheet.
+pub(super) fn picture_of(image: &gpui::Image) -> Option<zcel_core::Picture> {
+    let kind = match image.format {
+        gpui::ImageFormat::Png => "png",
+        gpui::ImageFormat::Jpeg => "jpeg",
+        gpui::ImageFormat::Webp => "webp",
+        gpui::ImageFormat::Gif => "gif",
+        gpui::ImageFormat::Svg => "svg",
+        gpui::ImageFormat::Bmp => "bmp",
+        gpui::ImageFormat::Tiff => "tiff",
+        gpui::ImageFormat::Ico => "ico",
+        gpui::ImageFormat::Pnm => "pnm",
+    };
+    zcel_core::Picture::from_bytes(image.bytes.clone(), Some(kind))
+}
+
 impl Workbook {
     /// Copy or Cut: the selection to the system clipboard as text, with
     /// the copy's id as metadata, and the copy itself shared with the
     /// app's other windows.
     pub(super) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
-        // A selected picture is what is copied, as an image any
-        // application can paste.
-        if let Some(image) = self.selected_picture_image() {
-            cx.write_to_clipboard(ClipboardItem::new_image(&image));
-            if cut {
-                self.update(cx, |s| {
-                    s.delete_drawing();
-                });
-            }
-            cx.notify();
+        // A selected drawing is what is copied.
+        if self.copy_selected_drawing(cut, cx) {
             return;
         }
         let Some(text) = self.state.copy(cut) else {
@@ -139,17 +150,22 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         };
-        match self.state.clip().filter(|c| c.text() == text) {
+        let held = match self.state.clip().filter(|c| c.text() == text) {
             Some(clip) => {
                 cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(
                     text,
                     clip.id.to_string(),
                 ));
                 cx.set_global(SharedClip(clip.clone()));
+                Held::Cells(Arc::new(clip.clone()), cx.entity_id())
             }
             // Text selected in the entry: plain text.
-            None => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-        }
+            None => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                Held::Text(text.into())
+            }
+        };
+        office_clipboard::keep(held, cx);
         cx.notify();
     }
 
@@ -158,6 +174,9 @@ impl Workbook {
     /// when the text is that copy's, else the text itself.
     pub(super) fn paste_with(&mut self, special: PasteSpecial, cx: &mut Context<Self>) {
         let item = cx.read_from_clipboard();
+        if self.paste_copied_drawing(item.as_ref(), cx) {
+            return;
+        }
         let text = item.as_ref().and_then(ClipboardItem::text);
         // An image on the clipboard, with no text beside it, goes on the
         // sheet as a picture at the active cell.
@@ -169,20 +188,7 @@ impl Workbook {
                     gpui::ClipboardEntry::ExternalPaths(_) => None,
                 })
             })
-            && let Some(picture) = zcel_core::Picture::from_bytes(
-                image.bytes.clone(),
-                Some(match image.format {
-                    gpui::ImageFormat::Png => "png",
-                    gpui::ImageFormat::Jpeg => "jpeg",
-                    gpui::ImageFormat::Webp => "webp",
-                    gpui::ImageFormat::Gif => "gif",
-                    gpui::ImageFormat::Svg => "svg",
-                    gpui::ImageFormat::Bmp => "bmp",
-                    gpui::ImageFormat::Tiff => "tiff",
-                    gpui::ImageFormat::Ico => "ico",
-                    gpui::ImageFormat::Pnm => "pnm",
-                }),
-            )
+            && let Some(picture) = picture_of(image)
         {
             self.update(cx, |s| {
                 s.insert_picture(picture, None);

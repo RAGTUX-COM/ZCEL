@@ -28,13 +28,12 @@ pub use shared::{SharedTree, may_be_copy};
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub use eval::{
-    CellSource, Evaluation, LookupCache, PivotBody, Spilled, evaluate, evaluate_cell,
+    CellSource, Evaluation, LookupCache, PivotBody, Spilled, Watch, evaluate, evaluate_cell,
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 pub(crate) use eval::{
     EqualCounts, Laid, ListCriteria, list_headings, text_as_number, wildcard_span,
 };
-pub(crate) use functions::is_function;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file,

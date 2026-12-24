@@ -13,6 +13,7 @@ use gpui::{
 };
 use zcel_core::{CellStyle, Direction, TextBuffer, VertAlign};
 
+use super::task_pane::PaneId;
 use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
     JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, Redo, SelectAll,
@@ -88,10 +89,31 @@ pub(super) enum TextTarget {
     ThemeSet,
     /// The reply box of a card of the Comments pane.
     CommentReply,
+    /// The text of a drawing for those who cannot see it.
+    AltText,
     /// The search box of the PivotTable Fields pane.
     PivotSearch,
     /// The search box of the Navigation pane.
     Navigation,
+    /// The text of the shape typed in (`shape_text.rs`).
+    Shape,
+    /// The name typed in a row of the Selection pane.
+    ObjectName,
+    /// The section of a header or footer typed in place in Page Layout
+    /// view.
+    HeaderFooter,
+}
+
+impl TextTarget {
+    /// Whether the text is a password: shown as bullets, and told to
+    /// nobody.
+    fn is_secret(self) -> bool {
+        match self {
+            Self::Protection => true,
+            Self::EditRanges(field) => field.secret(),
+            _ => false,
+        }
+    }
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -208,10 +230,17 @@ impl Workbook {
             TextTarget::MoreColors,
             TextTarget::CellStyle,
             TextTarget::TableStyle,
+            // The panes that share a focus: the one shown has the text.
+            match self.task_panes.dock.shown() {
+                Some(PaneId::AltText | PaneId::Accessibility) => TextTarget::AltText,
+                Some(PaneId::Selection) => TextTarget::ObjectName,
+                _ => TextTarget::CommentReply,
+            },
             TextTarget::ThemeSet,
-            TextTarget::CommentReply,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
+            TextTarget::Shape,
+            TextTarget::HeaderFooter,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -251,10 +280,13 @@ impl Workbook {
             TextTarget::MoreColors => &self.more_colors.focus,
             TextTarget::CellStyle => &self.cell_styles.focus,
             TextTarget::TableStyle => &self.table_styles.focus,
+            TextTarget::CommentReply | TextTarget::AltText => &self.task_panes.focus,
             TextTarget::ThemeSet => &self.themes.focus,
-            TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
+            TextTarget::Shape => &self.shape_tools.text_focus,
+            TextTarget::ObjectName => &self.task_panes.focus,
+            TextTarget::HeaderFooter => &self.page_layout.focus,
         }
     }
 
@@ -303,8 +335,12 @@ impl Workbook {
             TextTarget::ThemeSet => self.themes.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
+            TextTarget::AltText => self.alt_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
+            TextTarget::Shape => self.shape_tools.typing.as_ref().map(|t| &t.text),
+            TextTarget::ObjectName => self.task_panes.objects.naming.as_ref().map(|(_, n)| n),
+            TextTarget::HeaderFooter => self.page_layout.buffer_ref(),
         }
     }
 
@@ -456,12 +492,28 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::AltText => {
+                if let Some(b) = self.alt_buffer() {
+                    f(b);
+                }
+            }
             TextTarget::CommentReply => {
                 if let Some(b) = self.reply_buffer() {
                     f(b);
                 }
             }
             TextTarget::Navigation => f(&mut self.task_panes.nav.search),
+            TextTarget::Shape => self.edit_shape_text(cx, f),
+            TextTarget::ObjectName => {
+                if let Some((_, b)) = &mut self.task_panes.objects.naming {
+                    f(b);
+                }
+            }
+            TextTarget::HeaderFooter => {
+                if let Some(b) = self.page_layout.buffer() {
+                    f(b);
+                }
+            }
             TextTarget::PivotSearch => {
                 if let Some(b) = self.pivots.pane.buffer() {
                     f(b);
@@ -482,6 +534,13 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if target == TextTarget::Cell && self.state.editor().is_none() {
+            // Typed with a shape selected, it is the shape's.
+            if let Some(id) = self.state.selected_drawing().map(|d| d.id)
+                && self.state.takes_text(id)
+            {
+                self.type_in_shape(id, Some(text), window, cx);
+                return;
+            }
             if text == " " && self.state.checkbox(self.state.active()).is_some() {
                 self.update(cx, |s| {
                     s.toggle_checkboxes();
@@ -782,16 +841,12 @@ impl Workbook {
                     })
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
-                    .child(SharedString::from(
-                        if target == TextTarget::Protection
-                            || matches!(target, TextTarget::EditRanges(f) if f.secret())
-                        {
-                            // Passwords show as bullets.
-                            "\u{2022}".repeat(text[a..b].chars().count())
-                        } else {
-                            text[a..b].to_owned()
-                        },
-                    ));
+                    .child(SharedString::from(if target.is_secret() {
+                        // Passwords show as bullets.
+                        "\u{2022}".repeat(text[a..b].chars().count())
+                    } else {
+                        text[a..b].to_owned()
+                    }));
                 row = row.child(span);
             }
             if cursor == Some(end) {
@@ -923,7 +978,9 @@ impl Workbook {
             };
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
-                TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => {
+                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                }
                 TextTarget::Form if this.forms.lines_active() => {
                     text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
                 }
@@ -934,7 +991,8 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if target == TextTarget::Note || target == TextTarget::Form && this.forms.lines_active()
+            if matches!(target, TextTarget::Note | TextTarget::HeaderFooter)
+                || target == TextTarget::Form && this.forms.lines_active()
             {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
@@ -949,6 +1007,10 @@ impl Workbook {
     /// Copies the selected text of `target` to the clipboard, and with
     /// `cut` takes it out.
     fn copy_field_text(&mut self, target: TextTarget, cut: bool, cx: &mut Context<Self>) {
+        // A password is typed and pasted, never copied out.
+        if target.is_secret() {
+            return;
+        }
         let Some(text) = self
             .text_of(target)
             .map(|b| b.selected_text().to_owned())
@@ -1011,10 +1073,16 @@ impl EntityInputHandler for Workbook {
         window: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let b = self.text_of(self.focused_text(window)?)?;
+        let target = self.focused_text(window)?;
+        let b = self.text_of(target)?;
         let start = b.byte_of_utf16(range_utf16.start);
         let end = b.byte_of_utf16(range_utf16.end).max(start);
-        *adjusted_range = Some(b.utf16_of_byte(start)..b.utf16_of_byte(end));
+        let adjusted = b.utf16_of_byte(start)..b.utf16_of_byte(end);
+        *adjusted_range = Some(adjusted.clone());
+        // The system is told a password's length and not its text.
+        if target.is_secret() {
+            return Some("\u{2022}".repeat(adjusted.len()));
+        }
         Some(b.text()[start..end].to_owned())
     }
 

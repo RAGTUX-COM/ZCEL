@@ -1,17 +1,21 @@
 //! Protecting sheets and the workbook: the Protect Sheet dialog (a
 //! password, typed twice, and what users may still do), Protect
 //! Workbook (a password for the structure), and the password asked for
-//! to unprotect either. What protection refuses is said in the status
+//! to unprotect either; and the dialogs of the password to open the
+//! workbook (see `encryption.rs`). What protection refuses is said in the status
 //! bar (see `GridState::take_refusal`).
 
 use gpui::{
-    Context, Div, FocusHandle, MenuItem, ScrollHandle, Stateful, Window, actions, div, prelude::*,
-    px,
+    Context, Div, FocusHandle, MenuItem, ScrollHandle, SharedString, Stateful, Window, actions,
+    div, prelude::*, px,
 };
 use zcel_core::{SheetProtection, TextBuffer};
+use zcel_io::Password;
+use zeroize::Zeroizing;
 
 use super::dialog_field::{column, error_line};
 use super::document::Notice;
+use super::encryption::EncryptWithPassword;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog};
 
@@ -34,7 +38,7 @@ const ALLOWANCES_H: f32 = 253.;
 const DIALOG_CONTEXT: &str = "ProtectionDialog";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     ProtectSheet,
     UnprotectSheet,
     ProtectWorkbook,
@@ -42,12 +46,19 @@ enum Kind {
     /// The password of an editable range, asked for when one of its cells
     /// is changed.
     UnlockRange,
+    /// Encrypt with Password.
+    Encrypt,
+    /// The password of an encrypted file, asked for to open it.
+    Password,
 }
 
 impl Kind {
     /// Whether the password is typed twice.
     fn confirms(self) -> bool {
-        matches!(self, Self::ProtectSheet | Self::ProtectWorkbook)
+        matches!(
+            self,
+            Self::ProtectSheet | Self::ProtectWorkbook | Self::Encrypt
+        )
     }
 }
 
@@ -63,6 +74,25 @@ pub(super) struct ProtectionDialog {
     scroll: ScrollHandle,
 }
 
+impl Drop for ProtectionDialog {
+    /// The passwords typed are wiped from memory.
+    fn drop(&mut self) {
+        for typed in [&mut self.password, &mut self.confirm] {
+            drop(Zeroizing::new(std::mem::take(typed).into_text()));
+        }
+    }
+}
+
+/// An empty password field, or one holding `text`, with room for the
+/// longest password: text that never moves leaves no copies behind.
+fn password_buffer(text: &str) -> TextBuffer {
+    let mut room = String::with_capacity(4 * zcel_io::MAX_PASSWORD);
+    room.push_str(text);
+    let mut buffer = TextBuffer::new(room);
+    buffer.select_all();
+    buffer
+}
+
 pub(super) struct ProtectionUi {
     pub(super) dialog: Option<ProtectionDialog>,
     pub(super) focus: FocusHandle,
@@ -74,6 +104,12 @@ impl ProtectionUi {
             dialog: None,
             focus: cx.focus_handle(),
         }
+    }
+
+    /// Why the open dialog refused what was typed.
+    #[cfg(test)]
+    pub(super) fn dialog_error(&self) -> Option<&str> {
+        self.dialog.as_ref()?.error.as_deref()
     }
 
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
@@ -151,6 +187,9 @@ impl Workbook {
             }
             this.open_protection(Kind::ProtectWorkbook, window, cx);
         }))
+        .on_action(cx.listener(|this, _: &EncryptWithPassword, window, cx| {
+            this.open_protection(Kind::Encrypt, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &UnprotectWorkbook, window, cx| {
             if !this.state.workbook_protected() {
                 this.notice = Some(Notice::info("The workbook isn't protected."));
@@ -183,21 +222,40 @@ impl Workbook {
     }
 
     fn open_protection(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_protection_saying(kind, None, window, cx);
+    }
+
+    /// Opens the dialog with `error` in it, unless another is open.
+    /// Returns whether it did.
+    pub(super) fn open_protection_saying(
+        &mut self,
+        kind: Kind,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.is_modal() || !self.state.commit() {
             cx.notify();
-            return;
+            return false;
         }
+        // Excel shows the password a workbook has, as bullets: cleared, it
+        // is taken off.
+        let held = match (&self.keys.next, kind) {
+            (Some(password), Kind::Encrypt) => password.reveal(),
+            _ => "",
+        };
         self.protection.dialog = Some(ProtectionDialog {
             kind,
-            password: TextBuffer::default(),
-            confirm: TextBuffer::default(),
+            password: password_buffer(held),
+            confirm: password_buffer(held),
             second: false,
             options: SheetProtection::default(),
-            error: None,
+            error,
             scroll: ScrollHandle::new(),
         });
         window.focus(&self.protection.focus, cx);
         cx.notify();
+        true
     }
 
     /// Asks for an editable range's password when the grid wants it.
@@ -211,10 +269,10 @@ impl Workbook {
     }
 
     fn close_protection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(d) = self.protection.dialog.take()
-            && d.kind == Kind::UnlockRange
-        {
-            self.state.cancel_unlock();
+        match self.protection.dialog.take().map(|d| d.kind) {
+            Some(Kind::UnlockRange) => self.state.cancel_unlock(),
+            Some(Kind::Password) => self.password_refused(),
+            _ => {}
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -231,11 +289,26 @@ impl Workbook {
         let Some(d) = self.protection.dialog.as_ref() else {
             return;
         };
-        let (kind, password) = (d.kind, d.password.text().to_owned());
-        if kind.confirms() && d.confirm.text() != password {
+        let (kind, password) = (d.kind, Zeroizing::new(d.password.text().to_owned()));
+        // Clearing the password of a workbook that has one takes it off.
+        let taken_off = kind == Kind::Encrypt && password.is_empty() && self.is_encrypted();
+        if kind.confirms() && !taken_off && d.confirm.text() != password.as_str() {
             self.edit_protection(cx, |d| {
                 d.error = Some("The passwords don't match.".into());
             });
+            return;
+        }
+        if kind == Kind::Password {
+            self.protection.dialog = None;
+            window.focus(&self.focus, cx);
+            self.password_given(Password::new(password), window, cx);
+            return;
+        }
+        if kind == Kind::Encrypt {
+            match self.set_password(Password::new(password), cx) {
+                Ok(()) => self.close_protection(window, cx),
+                Err(e) => self.edit_protection(cx, |d| d.error = Some(e)),
+            }
             return;
         }
         let options = d.options.clone();
@@ -246,6 +319,7 @@ impl Workbook {
             Kind::ProtectWorkbook => s.protect_workbook(&password),
             Kind::UnprotectWorkbook => result = s.unprotect_workbook(&password),
             Kind::UnlockRange => result = s.unlock_range(&password),
+            Kind::Encrypt | Kind::Password => {}
         });
         match result {
             Ok(()) => {
@@ -311,10 +385,23 @@ impl Workbook {
                 "&Enter the password to change this cell:",
                 "Password",
             ),
+            Kind::Encrypt => ("Encrypt Document", UNLOCK_W, "&Password:", "Password"),
+            Kind::Password => ("Password", WORKBOOK_W, "&Password:", "Password"),
         };
         let mut body = column().mt_1().gap_1();
         if d.kind == Kind::UnlockRange {
             body = body.child("A cell you are trying to change is password protected.");
+        }
+        if d.kind == Kind::Encrypt {
+            body = body.child("Encrypt the contents of this file");
+        }
+        if let (Kind::Password, Some(asked)) = (d.kind, &self.asked) {
+            body = body
+                .child(SharedString::from(format!(
+                    "'{}' is protected.",
+                    asked.name()
+                )))
+                .children(asked.detail());
         }
         body = body
             .child(dialog::label(label))
@@ -325,6 +412,13 @@ impl Workbook {
             body = body
                 .child(dialog::label("Reenter password to proceed."))
                 .child(self.password_field(true, "Reenter password to proceed", window, cx));
+        }
+        if d.kind == Kind::Encrypt {
+            body = body.child(div().mt_1().child(
+                "Caution: If you lose or forget the password, it cannot be recovered. It is \
+                     advisable to keep a list of passwords and their corresponding document names \
+                     in a safe place. (Remember that passwords are case-sensitive.)",
+            ));
         }
         if d.kind == Kind::ProtectSheet {
             let options = d.options.clone();
