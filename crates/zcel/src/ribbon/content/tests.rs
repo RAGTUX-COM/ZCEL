@@ -18,12 +18,13 @@ fn other_facts() -> Facts {
     }
 }
 
-/// Facts with a filter to clear and apply again, without which those two
-/// commands are off though zcel has them.
+/// Facts with a filter to clear and apply again and sheets grouped,
+/// without which those commands are off though zcel has them.
 fn filtered_facts() -> Facts {
     Facts {
         can_clear_filter: true,
         can_reapply_filter: true,
+        grouped: true,
         // Two windows side by side, and another hidden.
         windows: ra::WindowFacts {
             can_place: true,

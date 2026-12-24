@@ -96,6 +96,8 @@ pub struct Facts {
     pub calculation: CalcMode,
     /// Every note of the workbook is kept in sight.
     pub all_notes_shown: bool,
+    /// Whether sheets are grouped, which Fill > Across Worksheets needs.
+    pub grouped: bool,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -385,6 +387,7 @@ impl Facts {
             page: PageFacts::read(state.page_setup()),
             calculation: CalcMode::of(&state.calc_settings()),
             all_notes_shown: state.all_notes_shown(),
+            grouped: state.is_grouped(),
         }
     }
 

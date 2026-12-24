@@ -167,7 +167,11 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        // The rows of every area selected, as in Excel.
+        // The rows of every sheet of a group and of every area selected,
+        // as in Excel.
+        if self.over_group(|s| s.set_selected_row_points(points)) {
+            return;
+        }
         if self.over_areas(|s| s.set_selected_row_points(points)) {
             return;
         }
@@ -211,6 +215,9 @@ impl GridState {
     /// hides them instead, each keeping its width.
     pub fn set_selected_col_chars(&mut self, chars: f32) {
         if !self.commit() {
+            return;
+        }
+        if self.over_group(|s| s.set_selected_col_chars(chars)) {
             return;
         }
         if self.over_areas(|s| s.set_selected_col_chars(chars)) {
@@ -278,7 +285,15 @@ impl GridState {
     /// selected decide, not the whole column, and a column with nothing
     /// in them keeps its width.
     pub fn fit_selected_cols(&mut self, mut measure: impl FnMut(&Self, CellRef) -> Option<f32>) {
+        self.fit_cols_with(&mut measure);
+    }
+
+    fn fit_cols_with(&mut self, measure: &mut dyn FnMut(&Self, CellRef) -> Option<f32>) {
         if !self.commit() || !self.may_resize(Axis::Cols) {
+            return;
+        }
+        // Each sheet of a group is fitted to its own cells, as in Excel.
+        if self.over_group(|s| s.fit_cols_with(&mut *measure)) {
             return;
         }
         let mut widths: std::collections::BTreeMap<u32, f32> = std::collections::BTreeMap::new();
@@ -317,6 +332,9 @@ impl GridState {
     /// nobody sized).
     pub fn fit_selected_rows(&mut self) {
         if !self.commit() || !self.may_resize(Axis::Rows) {
+            return;
+        }
+        if self.over_group(Self::fit_selected_rows) {
             return;
         }
         let mut before = Vec::new();

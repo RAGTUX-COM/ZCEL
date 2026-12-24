@@ -416,8 +416,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   zcel measures the text with its own shaping, in the font of the first
   text alone, and leaves three pixels of the width free where Excel's
   margin is known only to lie between two and four. Excel keeps a line
-  to 255 characters; zcel does not. Rich text comes out plain. Fill >
-  Across Worksheets is not there: it needs several sheets selected.
+  to 255 characters; zcel does not. Rich text comes out plain.
+- **Grouped sheets.** With several tabs selected, what is typed,
+  cleared, pasted, filled, formatted, sized, hidden, inserted or
+  deleted goes to every sheet of the group, as in Excel. Not everything
+  does: merging cells, the Series dialog, the fill handle and the Wrap
+  Text that a line break turns on reach the sheet shown only. The
+  commands Excel greys while sheets are grouped (Sort, Filter, tables,
+  PivotTables, conditional formatting, data validation, comments,
+  Protect Sheet, hyperlinks, pictures and shapes, page breaks, print
+  areas and others) stay available and act on the sheet shown. Delete,
+  Hide, Tab Color and Move or Copy act on the sheet shown where
+  Excel's act on every sheet of the group. A column fitted by a
+  double-click on its edge takes the same width on every sheet; Excel
+  fits each to its own cells (Format > AutoFit Column Width does). Cut
+  cells are pasted on the sheet shown alone. Fill > Across Worksheets
+  copies text, numbers and formulas as they read; rich text arrives
+  plain. The sheets of a group keep their own selections once
+  ungrouped, where Excel leaves them the group's.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is

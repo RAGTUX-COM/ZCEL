@@ -654,13 +654,15 @@ pub const HOME: Tab = Tab {
                     "Fill",
                     "FI",
                     fluent("arrow_down"),
-                    |_| {
+                    |f| {
                         vec![
                             MenuItem::action("Down", wb::FillDown),
                             MenuItem::action("Right", wb::FillRight),
                             MenuItem::action("Up", ra::FillUp),
                             MenuItem::action("Left", ra::FillLeft),
-                            ra::missing_item("Across Worksheets\u{2026}"),
+                            // For sheets grouped, as in Excel.
+                            MenuItem::action("Across Worksheets\u{2026}", ra::FillAcrossWorksheets)
+                                .disabled(!f.grouped),
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
                             MenuItem::action("Justify", ra::FillJustify),
                             ra::missing_item("Flash Fill"),

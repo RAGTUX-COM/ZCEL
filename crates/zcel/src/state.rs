@@ -11,10 +11,12 @@ pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;
+mod group;
 mod justify;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
+pub use group::FillAcross;
 pub use series::SeriesRequest;
 
 use std::borrow::Cow;
@@ -633,6 +635,8 @@ pub struct GridState {
     refusals: u64,
     /// The areas selected besides the current one (see `areas.rs`).
     areas: areas::Areas,
+    /// The sheets selected with the one shown.
+    group: group::Group,
     /// How many steps were ever recorded, to tell how many a command took.
     pushed: u64,
     /// The data tables as they were before a cut moved them, for the
@@ -741,6 +745,7 @@ impl GridState {
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),
+            group: group::Group::default(),
             pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
@@ -894,6 +899,8 @@ impl GridState {
     fn restore(&mut self, view: View) {
         let keep_panes = view.sheet == self.sheet && self.split.is_some();
         self.drop_areas();
+        // A sheet outside the group ends it.
+        self.leave_group_for(view.sheet);
         self.sheet = view.sheet;
         self.take_zoom();
         self.active = view.active;
@@ -1701,6 +1708,9 @@ impl GridState {
     /// [`GridState::col_width_setting`]) as one undoable step. A drag
     /// that shut the column hid it, with the width it had before.
     pub fn record_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        if self.col_resized_in_group(col, before) {
+            return;
+        }
         if self.is_col_hidden(col) {
             self.book.put_col_width(self.sheet, col, before);
             self.record_size(SizeStep::Hidden(Axis::Cols, vec![(col, false)]));
@@ -1874,6 +1884,9 @@ impl GridState {
     /// [`GridState::row_height_setting`]) as one undoable step. A drag
     /// that shut the row hid it, with the height it had before.
     pub fn record_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
+        if self.row_resized_in_group(row, before) {
+            return;
+        }
         if self.is_row_hidden(row) {
             self.book.set_row_height(self.sheet, row, before);
             self.record_size(SizeStep::Hidden(Axis::Rows, vec![(row, false)]));
@@ -2876,7 +2889,10 @@ impl GridState {
         self.editor = None;
         self.error = None;
         let (sheet, at) = (self.sheet, self.active);
-        let typed_changes = self.input(at).unwrap_or_default() != text;
+        // An entry the cell already holds still goes to the sheets
+        // grouped with this one that do not.
+        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
+        let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
@@ -2903,7 +2919,9 @@ impl GridState {
         self.clip = None;
         if changes {
             let refusals = self.refusal_count();
-            self.apply_inputs_with(vec![(sheet, at, input)], None);
+            // The sheets grouped with this one take the entry too.
+            let inputs = self.for_group(at, &input);
+            self.apply_inputs_with(inputs, None);
             if self.refusal_count() != refusals {
                 return true;
             }
@@ -3022,6 +3040,9 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        if self.over_group(|s| s.set_number_format(format.clone())) {
+            return;
+        }
         if self.over_areas(|s| s.set_number_format(format.clone())) {
             return;
         }
@@ -3065,6 +3086,14 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.insert_lines(axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
+        }
         if let Some(result) = self.lines_of_areas(axis, true) {
             return result;
         }
@@ -3075,6 +3104,14 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.delete_lines(axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
+        }
         if let Some(result) = self.lines_of_areas(axis, false) {
             return result;
         }
@@ -3373,7 +3410,11 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                // Every area selected is cleared, as in Excel.
+                // Every sheet of a group and every area selected is
+                // cleared, as in Excel.
+                if self.over_group(Self::delete) {
+                    return;
+                }
                 if self.over_areas(Self::delete) {
                     return;
                 }

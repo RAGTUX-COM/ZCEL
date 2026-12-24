@@ -5937,12 +5937,12 @@ Names groups runs; none is shown disabled.
   where zcel has 12.25), so matching it means the grid's sizes are
   worked out per screen scale, which decision 12 of
   `docs/design.md` set aside.
-- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series and Justify, and
+- **M** ~~Fill Up, Left, Across Worksheets, Series and Justify, and
   custom lists: the Series dialog (rows or columns, linear, growth, dates
   by day, weekday, month or year, trend, step and stop value), Justify
   joining and splitting text over a column's width, and the custom lists
-  edited and kept in the settings~~. Done when Excel's fills of the same
-  sources, from `Range.DataSeries` and `FillUp` and the rest, match.
+  edited and kept in the settings. Done when Excel's fills of the same
+  sources, from `Range.DataSeries` and `FillUp` and the rest, match.~~
   Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
   Fill Left; the Series dialog (`workbook/series_dialog.rs`) over
   `zcel_core::series`, whose values are Excel's for the cases of
@@ -5965,9 +5965,53 @@ Names groups runs; none is shown disabled.
   range."), and a number, a logical value or a formula refused in
   Excel's words. Held by the tests of those three files; run in a
   window through its key tips (Alt+H, F, I, J).
-  Left: Across Worksheets needs several sheets selected (a group, in
-  which Excel also writes every edit to each sheet), which zcel has
-  not, and which is a piece of its own. For Justify: how much of the
+  Sheet groups and Across Worksheets done 2026-12-23 (`04c/commands`).
+  Several tabs are selected by Ctrl+click (in and out of the group),
+  Shift+click (the sheets up to the tab), Ctrl+Shift+Page Down and Page
+  Up, and the tab menu's Select All Sheets; Ungroup Sheets, or showing
+  a sheet outside the group, ends it. The group is the window's
+  (`state/group.rs`, a field of `GridState` beside the selection), its
+  tabs are drawn and read as selected, and the title says
+  "Book  -  Group" as Excel 365's does (its caption reads
+  `Book1  -  Group - Excel`; "[Group]" was older versions' wording).
+  Read from Excel through `Worksheet.Select(False)` and `ExecuteMso`
+  over two sheets of four: showing a sheet of the group keeps it
+  unless every sheet is in it, when it ungroups; the sheets share the
+  selection; Bold is laid over what each sheet has and goes by the
+  active cell of the sheet shown; typing, Clear Contents, Paste, a row
+  inserted or deleted, a column width and Hide reach both sheets and
+  one Undo takes each back from both, the group staying; AutoFit fits
+  each sheet to its own cells. zcel does these by running the command
+  once for each sheet as one step (`GridState::over_group`, as
+  `over_areas` does for areas): entries (Enter, Ctrl+Enter), Delete and
+  the Clear commands, Paste of a copy, Fill Down, Right, Up and Left,
+  cell formats (font, fill, alignment, borders, number formats, cell
+  styles, indent, Clear Formats), row heights and column widths typed
+  or dragged, AutoFit, Hide and Unhide, and rows or columns inserted
+  or deleted. Fill > Across Worksheets (`fill_across_sheets`, Excel's
+  dialog of All, Contents and Formats in `workbook/sheet_group.rs`,
+  greyed without a group as Excel's is) copies the selection to the
+  same cells of the other sheets; from `Sheets.FillAcrossSheets`: a
+  formula goes as it reads, All and Formats put the source's formats
+  in place of the cells' own, and column widths, notes and cells
+  outside the selection stay. Held by the tests of `state/group.rs`
+  and `workbook/sheet_group.rs`; looked at in a window (two tabs
+  grouped from the keys, typed and made bold, the Fill menu open).
+  Left for groups: the commands Excel greys while sheets are grouped
+  (Sort, Filter, tables, PivotTables, conditional formats, data
+  validation, comments, Protect Sheet, Remove Duplicates, Consolidate,
+  Goal Seek, outline groups, hyperlinks, pictures and shapes, page
+  breaks, print areas, sparklines, Fill Justify) still run in zcel, on
+  the sheet shown alone; the sheet commands (Delete, Hide, Tab Color,
+  Move or Copy) act on the sheet shown where Excel's act on the group;
+  merged cells, the Series dialog, the fill handle, Paste Special's
+  other choices beyond what Paste does, and the Wrap Text a line break
+  turns on reach the sheet shown only; where Ungroup Sheets stands in
+  Excel's tab menu, a cut pasted over a group, the fill handle and
+  Undo of Across Worksheets were not read from Excel; what Excel does
+  with Ctrl+Shift+Page Down past a sheet already grouped was not read
+  either (zcel adds the next tab and shows it).
+  For Justify: how much of the
   width Excel leaves free was narrowed to two to four pixels with runs
   of digits, and zcel leaves three; text is measured in one font (the
   first text's) and by zcel's own shaping, so a line near the limit can

@@ -126,6 +126,14 @@ ordinary code changes meet the optimised build before a tag.
   Headings. Formulas: Calculation Options' Automatic, Automatic Except
   for Data Tables and Manual. Review: Previous and Next Comment, and
   Notes > Previous Note, Next Note, Show/Hide Note and Show All Notes.
+- Sheets can be grouped: Ctrl+click and Shift+click on the tabs,
+  Ctrl+Shift+Page Down and Ctrl+Shift+Page Up, and Select All Sheets and
+  Ungroup Sheets in a tab's menu. The title bar says "Group", and what
+  is typed, cleared, pasted, filled, formatted, sized, hidden, inserted
+  or deleted on the sheet shown is done to the same cells of every
+  sheet of the group, as one step to undo. Home > Fill > Across
+  Worksheets copies the selection to the other sheets of the group: all
+  of it, its contents or its formats.
 - Comma Style and Accounting Number Format give the cells the book's
   `Comma` and `Currency` cell styles, as Excel does, so a change to
   either style reaches them.

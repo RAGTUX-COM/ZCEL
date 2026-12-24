@@ -401,7 +401,11 @@ impl GridState {
         if patch.is_empty() || !self.commit() {
             return;
         }
-        // Every area selected takes it, as in Excel.
+        // Every sheet of a group and every area selected takes it, as
+        // in Excel.
+        if self.over_group(|s| s.set_style(patch)) {
+            return;
+        }
         if self.over_areas(|s| s.set_style(patch)) {
             return;
         }
@@ -537,7 +541,7 @@ impl GridState {
     /// left, unless every cell is aligned right or every cell is
     /// distributed: those are indented from where they are.
     pub fn change_indent(&mut self, by: i8) {
-        if !self.commit() {
+        if !self.commit() || self.over_group(|s| s.change_indent(by)) {
             return;
         }
         let key = |s: &CellStyle| (s.h_align, s.indent);
@@ -738,6 +742,9 @@ impl GridState {
         }
         let edits = *edits;
         // Each area selected is outlined and ruled by itself, as in Excel.
+        if self.over_group(|s| s.set_edges(&edits)) {
+            return;
+        }
         if self.over_areas(|s| s.set_edges(&edits)) {
             return;
         }
@@ -796,7 +803,7 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
-        if self.over_areas(Self::clear_formatting) {
+        if self.over_group(Self::clear_formatting) || self.over_areas(Self::clear_formatting) {
             return;
         }
         self.restyle(|book, sheet, range| {

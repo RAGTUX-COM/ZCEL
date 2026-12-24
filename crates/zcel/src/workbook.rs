@@ -371,6 +371,7 @@ mod ribbon_view;
 mod rich;
 mod series_dialog;
 mod settings;
+mod sheet_group;
 mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
@@ -3424,6 +3425,7 @@ impl Workbook {
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);
+        let root = Self::group_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
@@ -3995,6 +3997,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
+    bindings.extend(sheet_group::key_bindings(ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.
     if cfg!(target_os = "macos") {

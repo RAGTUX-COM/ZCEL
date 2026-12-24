@@ -394,6 +394,15 @@ impl Workbook {
             .map_or_else(|| "Untitled".to_owned(), file_name)
     }
 
+    /// What the title says after the name while sheets are grouped.
+    pub(super) fn group_title(&self) -> &'static str {
+        if self.state.is_grouped() {
+            super::sheet_group::GROUP_TITLE
+        } else {
+            ""
+        }
+    }
+
     pub(super) fn window_title(&self) -> String {
         // macOS shows a dot in the close button for an edited document.
         let edited = if self.is_dirty() && !cfg!(target_os = "macos") {
@@ -401,7 +410,12 @@ impl Workbook {
         } else {
             ""
         };
-        format!("{}{}{edited}", self.display_name(), self.window_number())
+        let group = self.group_title();
+        format!(
+            "{}{}{group}{edited}",
+            self.display_name(),
+            self.window_number()
+        )
     }
 
     pub(super) fn new_window(&mut self, cx: &mut Context<Self>) {
