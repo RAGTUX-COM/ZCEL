@@ -173,6 +173,8 @@ pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Ex
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
+pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbook and its source, updated, changed and broken by Excel (fixtures/links)
+pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 

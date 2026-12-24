@@ -9,7 +9,9 @@ use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::entry::{Place, number_from_text};
 use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, nearly_equal};
-use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
+use crate::{
+    CellError, CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, NumberFormat, SheetId,
+};
 use array::{Array, zip};
 
 mod aggregate;
@@ -163,10 +165,17 @@ pub trait CellSource {
         true
     }
 
-    /// A cell of another workbook as the file cached it: `None` when the
-    /// book or sheet is not known (`#REF!`), `Some(None)` when empty.
-    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
-        let _ = (book, sheet, at);
+    /// A sheet of another workbook with the cells cached of it: `None`
+    /// when the workbook or sheet is not known (`#REF!`).
+    fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
+        let _ = (book, sheet);
+        None
+    }
+
+    /// What a name of another workbook stands for, `None` when it has no
+    /// such name.
+    fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
+        let _ = (book, name);
         None
     }
 
@@ -696,6 +705,11 @@ impl Eval<'_> {
                 Ok(range) => self.external(&e.book, &e.sheet, range),
                 Err(e) => Value::Error(e),
             },
+            Expr::ExternalName(n) => match self.cells.external_name(&n.book, &n.name) {
+                Some(ExternalTarget::Cells(sheet, range)) => self.external(&n.book, &sheet, range),
+                Some(ExternalTarget::Value(v)) => Value::from(Some(&v)),
+                None => Value::Error(CellError::Ref),
+            },
             Expr::Structured(_) => self.deref(self.arg(expr)),
             Expr::Unary(op, e) => {
                 let op = *op;
@@ -715,19 +729,48 @@ impl Eval<'_> {
     }
 
     /// The cached values of another workbook's cells: one value, or an
-    /// array for a range; `#REF!` when the file has no such book or sheet.
+    /// array for a range; `#REF!` when no such book or sheet is known.
     fn external(&self, book: &str, sheet: &str, range: CellRange) -> Value {
-        let cell = |at: CellRef| match self.cells.external_value(book, sheet, at) {
-            None => Value::Error(CellError::Ref),
-            Some(v) => Value::from(v),
+        let Some(sheet) = self.cells.external_sheet(book, sheet) else {
+            return Value::Error(CellError::Ref);
         };
         if range.is_single() {
-            return cell(range.start);
+            return Value::from(sheet.cells.get(&range.start));
         }
-        Array::build(range.rows(), range.cols(), |r, c| {
-            cell(CellRef::new(range.start.row + r, range.start.col + c))
-        })
-        .map_or_else(Value::Error, Array::into_value)
+        self.external_array(sheet, range)
+            .map_or_else(Value::Error, Array::into_value)
+    }
+
+    /// An argument of a function that takes any number of values. Cells of
+    /// another workbook are read there as cells are: what one of them
+    /// holds is not converted, and the empty ones are not there.
+    fn listed(&self, name: &str, expr: &Expr) -> Arg {
+        let arg = self.arg(expr);
+        if !matches!(expr, Expr::External(_) | Expr::ExternalName(_)) {
+            return arg;
+        }
+        let values: Vec<Value> = match &arg {
+            Arg::Value(Value::Array(a)) => a
+                .values()
+                .iter()
+                .filter(|v| !matches!(v, Value::Blank))
+                .cloned()
+                .collect(),
+            Arg::Value(Value::Blank) => Vec::new(),
+            Arg::Value(Value::Error(_)) | Arg::Range(..) | Arg::Union(_) => return arg,
+            Arg::Value(v) => vec![v.clone()],
+        };
+        let values = match values.is_empty() {
+            true if name == "COUNTA" => return Arg::Value(Value::Blank),
+            // An empty value in an array is passed over by the others.
+            true => vec![Value::Blank],
+            false => values,
+        };
+        Arg::Value(Value::Array(Rc::new(Array::new(
+            1,
+            values.len() as u32,
+            values,
+        ))))
     }
 
     /// The values of a range: one value for a single cell, else an array.
@@ -1295,11 +1338,28 @@ impl Eval<'_> {
         }
 
         let place = matches!(name, "ROW" | "COLUMN" | "ROWS" | "COLUMNS");
+        let lists = matches!(
+            name,
+            "SUM"
+                | "SUMSQ"
+                | "PRODUCT"
+                | "AVERAGE"
+                | "MIN"
+                | "MAX"
+                | "MEDIAN"
+                | "COUNT"
+                | "COUNTA"
+                | "AND"
+                | "OR"
+                | "XOR"
+        );
         let args: Vec<Arg> = args
             .iter()
             .map(|a| {
                 if place {
                     self.place_arg(a)
+                } else if lists {
+                    self.listed(name, a)
                 } else {
                     self.arg(a)
                 }

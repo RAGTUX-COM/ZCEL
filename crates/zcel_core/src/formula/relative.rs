@@ -192,7 +192,8 @@ fn relocate(
             | Expr::SheetName(..)
             | Expr::Array(_)
             | Expr::Optional(_)
-            | Expr::External { .. }
+            | Expr::External(_)
+            | Expr::ExternalName(_)
             | Expr::Structured(_)
             | Expr::Empty,
             _,

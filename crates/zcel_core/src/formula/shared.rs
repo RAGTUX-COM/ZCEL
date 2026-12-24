@@ -119,6 +119,7 @@ impl Moved<'_> {
             | Expr::Name(_)
             | Expr::Empty
             | Expr::Optional(_)
+            | Expr::ExternalName(_)
             | Expr::Structured(_) => e.clone(),
         }
     }
@@ -389,6 +390,7 @@ fn collect_places(expr: &Expr, moves: &[bool], next: &mut usize, out: &mut Vec<P
         | Expr::Name(_)
         | Expr::Empty
         | Expr::Optional(_)
+        | Expr::ExternalName(_)
         | Expr::Structured(_) => {}
     }
 }
@@ -460,6 +462,7 @@ fn collect_reads(expr: &Expr, moves: &[bool], next: &mut usize, reads: bool, out
         | Expr::Name(_)
         | Expr::Empty
         | Expr::Optional(_)
+        | Expr::ExternalName(_)
         | Expr::Structured(_) => {}
     }
 }
@@ -503,6 +506,7 @@ fn visit(expr: &mut Expr, f: &mut dyn FnMut(&mut u32, bool)) {
         | Expr::Name(_)
         | Expr::Empty
         | Expr::Optional(_)
+        | Expr::ExternalName(_)
         | Expr::Structured(_) => {}
     }
 }

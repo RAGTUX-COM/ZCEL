@@ -113,7 +113,7 @@ mod tests {
                 }
                 let bytes = zip_parts(parts.into_iter()).unwrap();
                 if let Ok(Some(package)) = convert(&bytes) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             }
         }
@@ -169,7 +169,7 @@ mod tests {
                 drop(workbook);
                 file.flush().unwrap();
                 if let Ok(Some(package)) = convert(&file.into_inner().into_inner()) {
-                    let _ = crate::read_package(package.bytes);
+                    let _ = crate::read_package(package.bytes, None);
                 }
             }
         }
