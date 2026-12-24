@@ -6689,11 +6689,24 @@ and every chart element Excel can add can be added.
   `chart-elements-changed` (`write_files_for_excel`) without repair.
   Left: the Format pane, data callouts, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
-- **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
+- **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
   quartiles, outliers) in `chart::layout`. The layouts can start now.
   Done when each kind of a corpus Excel made is drawn within a few
-  pixels of Excel's picture and made charts open in Excel.
+  pixels of Excel's picture and made charts open in Excel.~~ Done
+  2026-12-24: the kinds are laid out in `chart/extended.rs` after 27
+  charts Excel made (`chart-ex.xlsx`, `make-chart-ex.ps1`, which exports
+  its pictures too) and read and written in `zcel_io/src/chart_ex.rs`.
+  `zcel_io/tests/chart_ex.rs` holds where Excel drew their blocks to
+  three pixels, that parts nobody changed keep every byte, and that a
+  changed one keeps what zcel does not read. They are made from Insert >
+  Charts' menus and Insert Chart, and any chart can be made one or one of
+  them another kind. Decisions: a part zcel writes reads its cells by
+  plain references, where Excel's reads them through hidden names
+  (`_xlchart.v1.0`), and Excel opens both alike; a kind's options (bins,
+  totals, quartiles) are read, drawn and kept, and not yet set in zcel,
+  which waits for the Format pane. Excel opens no such chart without its
+  style and colours parts, which come from `chart_parts/chart-ex.xlsx`.
 - **M** ~~Style fills and text: gradients, patterns, pictures, shadows,
   dark backgrounds and the style's fonts drawn; data labels kept apart
   where they overlap and leader lines drawn. Done when the 0.3-B chart
@@ -6704,9 +6717,12 @@ and every chart element Excel can add can be added.
   lines. The margins, the legend and the steps of the value axes are
   Excel's, measured on the pictures it exports; the 206 charts of the two
   corpora were compared with those by eye and
-  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Left:
-  pictures as fills, fills that mix where they overlap, and text turned
-  on its side, which GPUI does not draw.
+  `zcel_io/tests/chart_looks.rs` holds some of the measurements. Since
+  2026-12-24 the titles of the axes beside the plot, and the data labels
+  a style turns, are turned as in Excel and the titles stand in the middle
+  of the plot, measured on charts of columns, bars and points with and
+  without a secondary axis. Left: pictures as fills, fills that mix where
+  they overlap, and the labels of an axis turned.
 - **M** ~~Chart sheets shown, with their tab, the chart filling the
   window, edited as embedded charts are. Done when Excel's chart sheets
   show and round-trip.~~ Done 2026-12-23: a chart sheet is a sheet whose
@@ -6738,8 +6754,14 @@ and every chart element Excel can add can be added.
   365 opens `chart-forms` and `chart-forms-changed` without repair and
   reports each kind as made. Left: the 3-D surfaces, which a file's are
   drawn as their contour, with the 3-D charts.
-- **M** Treemap and sunburst, after the `chartex` reader. Done when the
-  rectangles and rings lie where Excel's do.
+- **M** ~~Treemap and sunburst, after the `chartex` reader. Done when the
+  rectangles and rings lie where Excel's do.~~ Done 2026-12-24 with the
+  item above: a selection's leading columns of words are the levels, and
+  the rectangles are cut as Excel cuts them in each of the corpus' charts.
+  The names along a sunburst's rings brought text turned to any angle
+  into charts (`Mark::Turned`), which the grid paints as a picture of the
+  text, GPUI setting text level only; the print preview turns its turned
+  text the same way now.
 - **M** Recommended Charts and Insert Chart's All Charts page. Done when
   the first recommendation for a set of selections is Excel's.
 - **L** 3-D charts drawn: column, bar, line, pie, area and surface with

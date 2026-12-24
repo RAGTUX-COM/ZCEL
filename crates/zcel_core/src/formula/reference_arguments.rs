@@ -137,4 +137,52 @@ mod tests {
             assert!(refused(not), "{not}");
         }
     }
+
+    /// Excel's values over COM, 2026-12-24. A name for an array is taken
+    /// as it is typed too, and refused only when it is worked out.
+    #[test]
+    fn a_spilled_reference_and_a_name_are_taken_and_read_as_excel_does() {
+        let mut book = crate::Book::new();
+        let s = book.first_sheet();
+        let at = |a1: &str| a1.parse::<crate::CellRef>().unwrap();
+        for (cell, input) in [
+            ("A1", "={\"Kind\",\"N\";\"a\",1;\"b\",2;\"a\",3}"),
+            ("D1", "=SEQUENCE(4)"),
+            ("G1", "Kind"),
+            ("G2", "a"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        for (name, refers) in [
+            ("Data", "Sheet1!$A$1:$B$4"),
+            ("Nums", "Sheet1!$D$1:$D$4"),
+            ("Spilt", "Sheet1!$D$1#"),
+            ("Arr", "{1;2;3;4}"),
+        ] {
+            book.define_name(name, None, refers).unwrap();
+        }
+        for (formula, shown) in [
+            ("=COUNTIF(D1#,\">2\")", "2"),
+            ("=COUNTIF(Nums,\">2\")", "2"),
+            ("=COUNTIF(Spilt,\">2\")", "2"),
+            ("=SUMIF(D1#,\">2\")", "7"),
+            ("=SUMIF(Nums,\">2\",D1#)", "7"),
+            ("=SUM(ROW(D1#))", "10"),
+            ("=SUM(ROW(Nums))", "10"),
+            ("=DSUM(A1#,\"N\",G1:G2)", "4"),
+            ("=DSUM(Data,\"N\",G1:G2)", "4"),
+            ("=DCOUNT(A1#,\"N\",G1:G2)", "2"),
+            ("=DCOUNT(Data,\"N\",G1:G2)", "2"),
+            ("=COUNTIF(Arr,\">2\")", "#VALUE!"),
+        ] {
+            assert!(book.set_input(s, at("J1"), formula).is_ok(), "{formula}");
+            assert_eq!(
+                book.display(s, at("J1")).unwrap_or_default(),
+                shown,
+                "{formula}"
+            );
+        }
+        let refused = book.set_input(s, at("J1"), "=COUNTIF({1;2;3;4},\">2\")");
+        assert!(refused.is_err());
+    }
 }
