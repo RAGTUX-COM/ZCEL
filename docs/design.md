@@ -1707,8 +1707,8 @@ Each is made here and can be reversed by whoever disagrees.
     into the page. F2.
 35. Save in the backstage writes a workbook that has a file zcel can
     write and otherwise shows Save As, as Excel's does. Save As offers
-    the macro-enabled type only for a workbook that came from one
-    (zcel keeps macros and makes none), tab-delimited text as `.tsv`,
+    the macro-enabled types for any workbook, as Excel does, though zcel
+    only keeps macros and makes none, tab-delimited text as `.tsv`,
     and PDF, which goes through the export. F2.
 36. The Print page replaces the print preview view: Ctrl+P and every
     "Print Preview" open the backstage on Print. Margins and scaling

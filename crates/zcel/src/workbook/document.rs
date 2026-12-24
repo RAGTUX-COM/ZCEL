@@ -442,9 +442,14 @@ impl Workbook {
         } else {
             ""
         };
+        let read_only = if self.state.is_final() {
+            " \u{2014} Read-Only"
+        } else {
+            ""
+        };
         let group = self.group_title();
         format!(
-            "{}{}{group}{edited}",
+            "{}{}{group}{read_only}{edited}",
             self.display_name(),
             self.window_number()
         )
@@ -872,7 +877,11 @@ impl Workbook {
         let mut book = self.book_to_save(cx);
         // The file says who saved it; the time is put in as it is written.
         let mut properties = self.doc_properties();
-        properties.last_modified_by = crate::state::account_name().unwrap_or_default();
+        properties.last_modified_by = if properties.remove_personal {
+            String::new()
+        } else {
+            crate::state::account_name().unwrap_or_default()
+        };
         book.set_properties(properties.clone());
         let sheet = self.state.sheet();
         let source = self.save_source();

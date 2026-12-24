@@ -7208,10 +7208,17 @@ under "Not planned" with its reason.
   sheet's, both measured over COM. Held by the tests of those modules and
   `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
   was not compared with Excel.
-- **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
+- **M** ~~AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
-  cells.
+  cells.~~ Done 2026-12-24: the rules are in `zcel_core/src/autocorrect.rs`
+  and `book/extend.rs`, measured by typing into Excel, and are applied in
+  `zcel/src/state/autocorrect.rs`. Options > Proofing opens the dialog
+  (`workbook/autocorrect.rs`), where the user adds words of their own.
+  The tests of those modules type Excel's cases. Excel's list of
+  replacements is Microsoft's and is not in the repository; zcel has a
+  short one of its own. Left: the correction of a word typed with Caps
+  Lock on, and the exceptions a user can edit.
 - **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
   template file. Done when Excel opens them as templates.~~ Done
   2026-12-23: Save As has both types and goes to Custom Office Templates,
@@ -7238,8 +7245,16 @@ under "Not planned" with its reason.
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found
   and cleared, as Excel's pane does.
-- **M** Mark as Final, Inspect Document and Check Compatibility, in the
-  backstage. After F2.
+- **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
+  backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
+  and taken off in `zcel/src/state/final_mark.rs`, with a bar above the
+  sheet (`workbook/final_mark.rs`). `zcel_core/src/book/inspect.rs` finds
+  what a reader does not see and `state/inspect.rs` removes what Excel
+  removes; `zcel_core/src/book/compatibility.rs` lists what earlier
+  versions lose, with the versions and counts Excel's checker gave of a
+  workbook with one of each feature. Held by the tests of those modules
+  and `what_the_inspector_removes_is_not_saved`. What differs is in
+  `docs/limitations.md`.
 - **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,
