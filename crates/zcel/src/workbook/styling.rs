@@ -217,6 +217,13 @@ actions!(
         AlignLeft,
         AlignCenter,
         AlignRight,
+        AlignTop,
+        AlignMiddle,
+        AlignBottom,
+        IncreaseIndent,
+        DecreaseIndent,
+        ToggleDoubleUnderline,
+        ToggleLocked,
         FontColorAutomatic,
         FontColorRed,
         FontColorGreen,
@@ -307,6 +314,13 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
         AlignLeft => |s| s.align(HAlign::Left),
         AlignCenter => |s| s.align(HAlign::Center),
         AlignRight => |s| s.align(HAlign::Right),
+        AlignTop => |s| s.align_vertical(VAlign::Top),
+        AlignMiddle => |s| s.align_vertical(VAlign::Center),
+        AlignBottom => |s| s.align_vertical(VAlign::Bottom),
+        IncreaseIndent => |s| s.change_indent(1),
+        DecreaseIndent => |s| s.change_indent(-1),
+        ToggleDoubleUnderline => |s| s.toggle_double_underline(),
+        ToggleLocked => |s| s.toggle_locked(),
         FontColorAutomatic => |s| s.set_font_color(None),
         FontColorRed => |s| s.set_font_color(Some(RED)),
         FontColorGreen => |s| s.set_font_color(Some(GREEN)),
@@ -711,9 +725,10 @@ pub(super) fn v_aligned(el: Div, style: &CellStyle) -> Div {
     }
 }
 
-/// How far a cell's indent moves its text, in pixels.
+/// How far a cell's indent, and the room for a button before its text,
+/// move the text, in pixels.
 pub(super) fn indent_px(style: &CellStyle) -> f32 {
-    f32::from(style.indent) * INDENT_W
+    f32::from(style.indent) * INDENT_W + f32::from(style.lead)
 }
 
 /// Where text `text_width` pixels wide starts in a cell `cell_width`

@@ -118,14 +118,9 @@ impl GridState {
             return Ok(None);
         }
         let (sheet, active) = (self.sheet, self.active);
-        let mut areas: Vec<CellRange> = Vec::new();
-        for within in self.areas() {
-            for area in self.book.special_cells(sheet, within, active, what) {
-                if !areas.contains(&area) {
-                    areas.push(area);
-                }
-            }
-        }
+        let areas = self
+            .book
+            .special_cells_among(sheet, &self.areas(), active, what);
         let Some(first) = areas.first().copied() else {
             return Err("No cells were found.");
         };

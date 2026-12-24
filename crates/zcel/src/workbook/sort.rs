@@ -191,6 +191,10 @@ impl Workbook {
             cx.notify();
             return;
         }
+        if self.state.refuse_several_areas() {
+            self.apply(cx, |_| {});
+            return;
+        }
         let Some((range, header)) = self.state.sort_scope() else {
             self.notice = Some(super::document::Notice::error(
                 "Select a cell in the data to sort",

@@ -1,4 +1,4 @@
-//! Home > Fill: Up, Left and the Series dialog, laid out as Excel's
+//! Home > Fill: Up, Left, Justify and the Series dialog, laid out as Excel's
 //! (Series in, Type and Date unit side by side, Trend, then the step
 //! and stop values). The grid does the filling
 //! (`state/series.rs`).
@@ -13,7 +13,7 @@ use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
 use crate::state::SeriesRequest;
 
-actions!(zcel, [FillUp, FillLeft, FillSeries]);
+actions!(zcel, [FillUp, FillLeft, FillSeries, FillJustify]);
 
 /// Excel's is 282 wide; the shared frame's wider margins need 300 for
 /// the same three groups.
@@ -71,12 +71,52 @@ impl SeriesDialog {
 }
 
 impl Workbook {
+    /// Fill > Justify: the selection's text broken again to its width,
+    /// after Excel's question when lines go below the selection.
+    fn justify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let zoom = self.state.zoom();
+        let mut found = Ok(None);
+        self.update(cx, |s| {
+            found = s.justify(|line, style| {
+                super::styling::styled_text_width(window, line, style) / zoom
+            });
+        });
+        let justified = match found {
+            Ok(Some(justified)) => justified,
+            Ok(None) => return,
+            Err(e) => {
+                self.notice = Some(super::Notice::error(e.to_owned()));
+                cx.notify();
+                return;
+            }
+        };
+        if !justified.below {
+            self.update(cx, |s| s.write_justified(justified));
+            return;
+        }
+        let answers = ["OK", "Cancel"];
+        let question = crate::state::JUSTIFY_BELOW;
+        let answer = window.prompt(gpui::PromptLevel::Warning, question, None, &answers, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update(cx, |wb, cx| {
+                    wb.update(cx, |s| s.write_justified(justified));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn on_series_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &FillUp, _, cx| {
             this.refusable(cx, |s| s.try_fill_up());
         }))
         .on_action(cx.listener(|this, _: &FillLeft, _, cx| {
             this.refusable(cx, |s| s.try_fill_left());
+        }))
+        .on_action(cx.listener(|this, _: &FillJustify, window, cx| {
+            this.justify(window, cx);
         }))
         .on_action(cx.listener(|this, _: &FillSeries, window, cx| {
             this.open_series(window, cx);
@@ -296,6 +336,70 @@ mod tests {
     use super::*;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
+
+    #[gpui::test]
+    fn justify_breaks_the_text_and_asks_before_writing_below(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        let fox = "The quick brown fox jumps over the lazy dog";
+        let texts = |wb: &Workbook| -> Vec<String> {
+            (0..8)
+                .filter_map(|row| wb.state.input(CellRef::new(row, 0)))
+                .map(std::borrow::Cow::into_owned)
+                .collect()
+        };
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.set_cell(CellRef::new(0, 0), fox).unwrap();
+                s.select(CellRef::new(0, 0), false);
+                s.select(CellRef::new(7, 0), true);
+            });
+        });
+        vcx.dispatch_action(FillJustify);
+        vcx.run_until_parked();
+        assert!(!vcx.has_pending_prompt(), "the lines fit the selection");
+        let lines = wb.read_with(vcx, |wb, _| texts(wb));
+        assert!(lines.len() > 1, "{lines:?}");
+        assert_eq!(lines.join(" "), fox);
+        // One cell selected: the lines go below it, and Excel's question
+        // comes first.
+        vcx.dispatch_action(crate::workbook::Undo);
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.select(CellRef::new(0, 0), false));
+        });
+        vcx.dispatch_action(FillJustify);
+        vcx.run_until_parked();
+        assert!(vcx.has_pending_prompt());
+        assert_eq!(wb.read_with(vcx, |wb, _| texts(wb)), [fox]);
+        vcx.simulate_prompt_answer("Cancel");
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| texts(wb)), [fox]);
+        vcx.dispatch_action(FillJustify);
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("OK");
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| texts(wb)), lines);
+        // A number among the cells is refused in Excel's words.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.set_cell(CellRef::new(1, 0), "5").unwrap();
+                s.select(CellRef::new(0, 0), false);
+                s.select(CellRef::new(3, 0), true);
+            });
+        });
+        vcx.dispatch_action(FillJustify);
+        vcx.run_until_parked();
+        let notice = wb.read_with(vcx, |wb, _| wb.notice.as_ref().map(|n| n.text.clone()));
+        assert_eq!(
+            notice.as_deref(),
+            Some("Cannot justify cells containing numbers or formulas.")
+        );
+    }
 
     #[gpui::test]
     fn the_series_dialog_opens_as_excels_and_fills_on_ok(cx: &mut TestAppContext) {

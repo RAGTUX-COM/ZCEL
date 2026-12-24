@@ -6,10 +6,15 @@
 //! a label typed over. Every rule here is what Excel 365 did with the
 //! tables of `tools/oracle/windows/make-pivot-hand-groups.ps1`.
 
+use std::borrow::Cow;
+
 use super::Book;
 use super::pivot_groups::{FieldGroup, GroupBy, remove_group_fields};
-use super::pivots::{PivotDim, PivotField, PivotLine, PivotTable};
+use super::pivots::{PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item};
 use crate::{CellRange, CellRef};
+
+/// The keys of an axis: a table's own, or worked out.
+pub(super) type Keys<'a> = Cow<'a, [Vec<String>]>;
 
 /// What Excel answers when the labels selected cannot be grouped or
 /// ungrouped.
@@ -115,7 +120,7 @@ fn shown_order(names: &[String], members: &[Vec<String>], below: &[String]) -> V
 
 /// The field and item the cell `at` of `pivot` labels, by what each
 /// line and column of the table sums (`lines`, `columns`).
-fn label_in(
+pub(super) fn label_in(
     pivot: &PivotTable,
     lines: &[Vec<String>],
     columns: &[Vec<String>],
@@ -126,7 +131,7 @@ fn label_in(
         at.col - pivot.range.start.col,
     );
     let item = |dim: Option<PivotDim>, key: Option<&String>| match (dim, key) {
-        (Some(PivotDim::Field(f)), Some(item)) => Some((f, item.clone())),
+        (Some(PivotDim::Field(f)), Some(item)) if is_pivot_item(item) => Some((f, item.clone())),
         _ => None,
     };
     if col < pivot.label_cols && row >= pivot.header_rows {
@@ -143,9 +148,9 @@ fn label_in(
             pivot.row_dims().get(level).copied(),
             lines.get(line)?.get(level),
         )
-    } else if col >= pivot.label_cols && row > 0 && row < pivot.header_rows {
+    } else if col >= pivot.label_cols && row >= pivot.caption_rows() && row < pivot.header_rows {
         let column = (col - pivot.label_cols) as usize;
-        let level = row as usize - 1;
+        let level = (row - pivot.caption_rows()) as usize;
         let PivotLine::Item { level: own } = *pivot.columns.get(column)? else {
             return None;
         };
@@ -221,6 +226,7 @@ impl Hand {
         let f = &mut pivot.fields[field];
         f.item_names.retain(|(i, _)| names.contains(i));
         f.hidden.retain(|i| names.contains(i));
+        f.collapsed.retain(|i| names.contains(i));
         f.items = order;
         f.cache_items = names;
         f.group = Some(FieldGroup {
@@ -270,6 +276,27 @@ impl Book {
         self.pivot_labels_in(index, CellRange::single(at)).pop()
     }
 
+    /// What each line and column of pivot table `index` sums. A table
+    /// read from a file says what kind each line is, not what it sums:
+    /// that is worked out as a refresh would, and nothing where a refresh
+    /// would lay it out otherwise.
+    pub(super) fn pivot_keys(&self, index: usize) -> Option<(Keys<'_>, Keys<'_>)> {
+        let pivot = self.pivots.get(index)?;
+        if pivot.line_keys.len() == pivot.lines.len()
+            && pivot.column_keys.len() == pivot.columns.len()
+        {
+            return Some((
+                Cow::Borrowed(&pivot.line_keys),
+                Cow::Borrowed(&pivot.column_keys),
+            ));
+        }
+        let worked = self.pivot_output(index).ok()?;
+        (worked.range == pivot.range
+            && worked.lines == pivot.lines
+            && worked.columns == pivot.columns)
+            .then_some((Cow::Owned(worked.line_keys), Cow::Owned(worked.column_keys)))
+    }
+
     /// The items whose labels the cells of `range` hold in pivot table
     /// `index`, each with its field, in the order met and once each.
     pub fn pivot_labels_in(&self, index: usize, range: CellRange) -> Vec<(usize, String)> {
@@ -279,32 +306,15 @@ impl Book {
         let Some(within) = range.intersection(&pivot.range) else {
             return Vec::new();
         };
-        // A table read from a file says what kind each line is, not what
-        // it sums: that is worked out as a refresh would, once.
-        let worked;
-        let (lines, columns) = if pivot.line_keys.len() == pivot.lines.len()
-            && pivot.column_keys.len() == pivot.columns.len()
-        {
-            (&pivot.line_keys, &pivot.column_keys)
-        } else {
-            let Ok(output) = self.pivot_output(index) else {
-                return Vec::new();
-            };
-            worked = output;
-            if worked.range != pivot.range
-                || worked.lines != pivot.lines
-                || worked.columns != pivot.columns
-            {
-                return Vec::new();
-            }
-            (&worked.line_keys, &worked.column_keys)
+        let Some((lines, columns)) = self.pivot_keys(index) else {
+            return Vec::new();
         };
         let mut labels: Vec<(usize, String)> = Vec::new();
         for row in within.start.row..=within.end.row {
             for col in within.start.col..=within.end.col {
                 let at = CellRef::new(row, col);
                 if self.get(pivot.sheet, at).is_some()
-                    && let Some(label) = label_in(pivot, lines, columns, at)
+                    && let Some(label) = label_in(pivot, &lines, &columns, at)
                     && !labels.contains(&label)
                 {
                     labels.push(label);
@@ -1327,7 +1337,7 @@ mod tests {
         assert_eq!(book.pivot_label_at(index, at("C4")), None);
         assert_eq!(
             book.pivot_label_at(index, at("A6")),
-            Some((0, "North".to_owned()))
+            Some((0, "East".to_owned()))
         );
     }
 }

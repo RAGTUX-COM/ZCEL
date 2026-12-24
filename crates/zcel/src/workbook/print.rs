@@ -650,8 +650,8 @@ impl Workbook {
             match std::env::var("ZCEL_PRINT_WHAT").as_deref() {
                 Ok("workbook") => self.print_what(zcel_core::print::PrintWhat::Workbook, cx),
                 Ok("selection") => {
-                    let range = self.state.selection();
-                    self.print_what(zcel_core::print::PrintWhat::Selection(range), cx);
+                    let areas = self.state.areas();
+                    self.print_what(zcel_core::print::PrintWhat::Selection(areas), cx);
                 }
                 _ => {}
             }
@@ -714,7 +714,7 @@ impl Workbook {
         }
         // `ZCEL_NEW_WINDOW=1`: a second window on the book.
         if std::env::var_os("ZCEL_NEW_WINDOW").is_some_and(|v| v == "1") {
-            self.open_sibling(cx);
+            self.open_sibling(window, cx);
         }
         if let Some(tab) = std::env::var_os("ZCEL_PAGE_SETUP") {
             self.open_page_setup(window, cx);
@@ -834,7 +834,7 @@ impl Workbook {
             .print_ui
             .preview
             .as_ref()
-            .map_or(zcel_core::print::PrintWhat::Sheet, |p| p.what);
+            .map_or(zcel_core::print::PrintWhat::Sheet, |p| p.what.clone());
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());

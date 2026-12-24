@@ -1,19 +1,22 @@
 //! Several windows on one workbook (Window > New Window). Each window has
-//! its own `GridState`, so its own sheet, selection, scroll, split and
-//! zoom; the document they share (see `state/shared.rs`) is handed from
+//! its own `GridState`, so its own sheet, selection, scroll, split, zoom
+//! and settings of the view (gridlines, headings, zeros, frozen panes); the document they share (see `state/shared.rs`) is handed from
 //! the window that changed it to the others as soon as it changes, with
 //! whether it is saved and to which file. Titles number the windows as
-//! Excel does (`Budget.xlsx:1`, `Budget.xlsx:2`); closing one leaves the
+//! Excel does (`Budget.xlsx  -  1`, `Budget.xlsx  -  2`); closing one leaves the
 //! others, and only the last asks about unsaved changes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{Context, Div, Menu, MenuItem, WeakEntity, actions, prelude::*};
+use gpui::{Context, Div, Menu, MenuItem, WeakEntity, Window, actions, point, prelude::*, px};
 
 use super::Workbook;
 
 actions!(zcel, [NewWindowOnBook]);
+
+/// How far a new window is from the one it was opened from, both ways.
+const NEW_WINDOW_STEP: f32 = 23.;
 
 /// The windows open on one workbook, in the order they were opened.
 pub(super) type Siblings = Rc<RefCell<Vec<WeakEntity<Workbook>>>>;
@@ -38,8 +41,8 @@ pub(super) fn window_menu() -> Menu {
 
 impl Workbook {
     pub(super) fn on_window_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &NewWindowOnBook, _, cx| {
-            this.open_sibling(cx);
+        root.on_action(cx.listener(|this, _: &NewWindowOnBook, window, cx| {
+            this.open_sibling(window, cx);
         }))
     }
 
@@ -58,7 +61,7 @@ impl Workbook {
             .unwrap_or_default()
     }
 
-    /// `:2` for the second of several windows on a book, nothing for a
+    /// `  -  2` for the second of several windows on a book, nothing for a
     /// book in one window.
     pub(super) fn window_number(&self) -> String {
         let Some(siblings) = &self.siblings else {
@@ -74,7 +77,7 @@ impl Workbook {
         }
         open.iter()
             .position(|e| e.entity_id() == self.entity_id)
-            .map_or_else(String::new, |i| format!(":{}", i + 1))
+            .map_or_else(String::new, |i| format!("  -  {}", i + 1))
     }
 
     /// Whether `other` is another window on this book.
@@ -99,9 +102,9 @@ impl Workbook {
             .is_none_or(|e| e.entity_id() == self.entity_id)
     }
 
-    /// Window > New Window: another window on this book, where this one
-    /// is.
-    pub(super) fn open_sibling(&mut self, cx: &mut Context<Self>) {
+    /// Window > New Window: another window on this book, as large as this
+    /// one and a step below it to the right, as Excel's.
+    pub(super) fn open_sibling(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.is_busy() {
             return;
         }
@@ -112,6 +115,8 @@ impl Workbook {
             .get_or_insert_with(|| Rc::new(RefCell::new(vec![me])))
             .clone();
         let state = self.state.new_view();
+        let mut bounds = window.window_bounds().get_bounds();
+        bounds.origin += point(px(NEW_WINDOW_STEP), px(NEW_WINDOW_STEP));
         let path = self.path.clone();
         let saved_revision = self.saved_revision;
         let file_modified = self.file_modified;
@@ -120,7 +125,7 @@ impl Workbook {
         // Opening draws the new window at once, and its first frame hands
         // the document round, which cannot reach this one mid-update.
         cx.defer(move |cx| {
-            super::document::open_window_with(cx, move |cx| {
+            super::document::open_window_with(cx, Some(bounds), move |cx| {
                 let mut wb = Workbook::new(zcel_core::Book::new(), path, None, cx);
                 wb.state = state;
                 // Start-up checks are the first window's.
@@ -175,6 +180,27 @@ impl Workbook {
                 cx.notify();
             });
         }
+    }
+
+    /// The book as a save writes it. A file has the view of one window:
+    /// that is the first one's, whichever is saved from.
+    pub(super) fn book_to_save(&mut self, cx: &mut Context<Self>) -> zcel_core::Book {
+        self.sync_siblings(cx);
+        let first = (!self.leads_siblings())
+            .then(|| self.others(cx).into_iter().next())
+            .flatten();
+        let book = first.and_then(|first| {
+            first
+                .update(cx, |wb, _| {
+                    wb.state.store_views();
+                    wb.state.book.clone()
+                })
+                .ok()
+        });
+        book.unwrap_or_else(|| {
+            self.state.store_views();
+            self.state.book.clone()
+        })
     }
 
     /// Takes this window out of its book's windows as it closes. Returns

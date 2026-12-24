@@ -24,6 +24,14 @@ fn filtered_facts() -> Facts {
     Facts {
         can_clear_filter: true,
         can_reapply_filter: true,
+        // Two windows side by side, and another hidden.
+        windows: ra::WindowFacts {
+            can_place: true,
+            shown: vec![("One".into(), 1, true), ("Two".into(), 2, false)],
+            hidden: true,
+            paired: true,
+            scrolls: true,
+        },
         ..Facts::default()
     }
 }
@@ -40,6 +48,8 @@ fn full_facts() -> Facts {
             Context::Sparkline,
         ],
         drawing: true,
+        pivot_value: true,
+        pivot_collapses: true,
         table: Some(Default::default()),
         sparkline: Some(crate::ribbon::facts::SparklineFacts {
             kind: zcel_core::SparklineKind::Line,

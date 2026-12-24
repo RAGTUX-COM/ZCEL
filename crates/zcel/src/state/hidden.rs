@@ -131,7 +131,7 @@ impl GridState {
         // Groups keep their collapsed marks in step with what is hidden.
         let grouped = self.book.outline_depth(self.sheet, axis) > 0;
         if grouped {
-            self.hide_grouped_lines(axis, start..=start + count - 1, true, view);
+            self.hide_grouped_lines(axis, start..=start + count - 1, true, view.clone());
         } else {
             for (line, _) in &changed {
                 self.book.set_line_hidden(self.sheet, axis, *line, true);

@@ -14,6 +14,7 @@ use zcel_core::{
 use super::dialog_field::{self, column, heading, labelled, row};
 use super::pivot_filter::FilterDialog;
 use super::pivot_settings::{CreateDialog, OptionsDialog, SettingsDialog, function_name};
+use super::pivot_sort::HeadingDialog;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
 use crate::state::{ValueSettings, value_field_name};
@@ -24,6 +25,7 @@ actions!(
     [
         PivotValueSettings,
         PivotGroup,
+        PivotGroupField,
         PivotUngroup,
         PivotCalculatedField,
         PivotCalculatedItem
@@ -190,6 +192,7 @@ pub(super) struct FieldDialogs {
     pub(super) settings: Option<SettingsDialog>,
     pub(super) options: Option<OptionsDialog>,
     pub(super) filter: Option<FilterDialog>,
+    pub(super) heading: Option<HeadingDialog>,
 }
 
 impl FieldDialogs {
@@ -207,6 +210,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.options.as_ref().map(|d| (d.index, &d.name)))
             .or_else(|| self.filter.as_ref().map(|d| (d.index, &d.name)))
+            .or_else(|| self.heading.as_ref().map(|d| (d.index, &d.name)))
             .map(|(index, name)| (index, name.as_str()))
     }
 
@@ -216,6 +220,7 @@ impl FieldDialogs {
         group
             .or_else(|| self.calc.as_ref().map(|d| d.current))
             .or_else(|| self.create.as_ref().map(|d| d.current))
+            .or_else(|| self.heading.as_ref().map(|d| d.current))
             .unwrap_or(0)
     }
 
@@ -227,6 +232,9 @@ impl FieldDialogs {
             d.current = place;
         }
         if let Some(d) = &mut self.create {
+            d.current = place;
+        }
+        if let Some(d) = &mut self.heading {
             d.current = place;
         }
     }
@@ -241,6 +249,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_mut().map(|d| &mut d.text))
             .or_else(|| self.options.as_mut().map(|d| &mut d.text))
             .or_else(|| self.filter.as_mut().map(|d| &mut d.search))
+            .or_else(|| self.heading.as_mut().map(HeadingDialog::buffer))
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
@@ -252,6 +261,7 @@ impl FieldDialogs {
             .or_else(|| self.settings.as_ref().map(|d| &d.text))
             .or_else(|| self.options.as_ref().map(|d| &d.text))
             .or_else(|| self.filter.as_ref().map(|d| &d.search))
+            .or_else(|| self.heading.as_ref().map(HeadingDialog::buffer_ref))
     }
 }
 
@@ -480,6 +490,9 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &PivotGroup, window, cx| {
             this.group_command(false, window, cx);
         }))
+        .on_action(cx.listener(|this, _: &PivotGroupField, window, cx| {
+            this.group_pivot_field(window, cx);
+        }))
         .on_action(cx.listener(|this, _: &PivotUngroup, window, cx| {
             this.group_command(true, window, cx);
         }))
@@ -580,6 +593,25 @@ impl Workbook {
             Ok(Some((index, field))) => self.open_group_dialog(index, field, window, cx),
             Err(e) => self.field_notice(&e, cx),
         }
+    }
+
+    /// Group Field: the Grouping dialog on the active cell's field of
+    /// dates or numbers, however many of its labels are selected.
+    fn group_pivot_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let Some((index, field)) = self.state.active_pivot_field() else {
+            self.field_notice("Select a cell in a PivotTable first", cx);
+            return;
+        };
+        let base = self.state.book.pivot_grouped_field(index, field);
+        if self.state.book.pivot_field_kind(index, base) == FieldKind::Items {
+            self.field_notice("Only a field of dates or numbers can be grouped as one", cx);
+            return;
+        }
+        self.open_group_dialog(index, field, window, cx);
     }
 
     /// Ungroup (Alt+Shift+Left): the groups whose labels are selected
@@ -926,6 +958,8 @@ impl Workbook {
             self.options_panel(window, cx)
         } else if d.filter.is_some() {
             self.filter_panel(window, cx)
+        } else if d.heading.is_some() {
+            self.heading_panel(window, cx)
         } else if d.value.is_some() {
             self.value_panel(window, cx)
         } else if d.group.is_some() {
@@ -1426,6 +1460,78 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    /// The control last drawn as `role` under `name`.
+    fn drawn(role: Role, name: &str) -> super::super::a11y_shell::Access {
+        seen::last_frame()
+            .into_iter()
+            .find(|a| a.role == role && a.label == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[gpui::test]
+    fn field_settings_gives_a_field_its_own_functions(cx: &mut TestAppContext) {
+        let (wb, vcx) = open_sales(cx);
+        // North's label: Active Field names its field, and Field Settings
+        // is about it.
+        let open = |wb: &mut Workbook, window: &mut Window, cx: &mut Context<Workbook>| {
+            wb.state.select(at("A4"), false);
+            assert_eq!(
+                wb.state.active_pivot_field_name().as_deref(),
+                Some("Region")
+            );
+            wb.open_field_settings_for(0, 0, window, cx);
+        };
+        wb.update_in(vcx, open);
+        vcx.run_until_parked();
+        for (key, name, role) in [
+            ("alt-c", "Custom", Role::RadioButton),
+            (
+                "alt-i",
+                "Include new items in manual filter",
+                Role::CheckBox,
+            ),
+        ] {
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            drawn(role, name);
+        }
+        for function in ["Average", "Max"] {
+            drawn(Role::CheckBox, function);
+        }
+        wb.update_in(vcx, |wb, _, cx| {
+            wb.edit_settings(cx, |d| {
+                assert!(d.custom && d.layout.new_items);
+                d.layout.functions[2] = true;
+                d.layout.functions[3] = true;
+                d.layout.page_break = true;
+            });
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let field = wb.read_with(vcx, |wb, _| {
+            let pivot = &wb.state.book.pivot_tables()[0];
+            let shown = |a: &str| wb.state.book.display(wb.state.sheet(), at(a));
+            assert_eq!(shown("A7").as_deref(), Some("North Average"));
+            assert_eq!(shown("B7").as_deref(), Some("15"));
+            assert_eq!(shown("A8").as_deref(), Some("North Max"));
+            pivot.fields[0].clone()
+        });
+        assert!(field.page_break && field.new_items);
+        // Automatic drops the functions, whatever was ticked.
+        wb.update_in(vcx, open);
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| {
+            wb.pivots.fields.settings.as_ref().unwrap().custom
+        }));
+        vcx.simulate_keystrokes("alt-a enter");
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let field = &wb.state.book.pivot_tables()[0].fields[0];
+            assert_eq!(field.functions, [false; 11]);
+            assert!(field.subtotal && field.page_break);
+        });
     }
 
     #[gpui::test]

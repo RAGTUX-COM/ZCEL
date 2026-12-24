@@ -1,0 +1,251 @@
+== cell C6 = 150
+sheet Sheet1 at 2 of 3, selected A1:E2
+table Table1 A1:E2 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q2"	150	12
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== subtotal B5 = 200
+sheet Sheet1 at 2 of 3, selected A1:E3
+table Table1 A1:E3 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Pears"	"Q1"	80	7
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== row total D5 = 470
+sheet Sheet1 at 2 of 3, selected A1:E6
+table Table1 A1:E6 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Apples"	"Q2"	150	12
+4	"North"	"Pears"	"Q1"	80	7
+5	"North"	"Pears"	"Q2"	90	8
+6	"North"	"Figs"	"Q2"	30	2
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== grand D17 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Apples"	"Q2"	150	12
+4	"South"	"Apples"	"Q1"	95	9
+5	"South"	"Apples"	"Q2"	105	9
+6	"East"	"Apples"	"Q1"	70	6
+7	"North"	"Pears"	"Q1"	80	7
+8	"North"	"Pears"	"Q2"	90	8
+9	"South"	"Pears"	"Q2"	110	8
+10	"East"	"Pears"	"Q2"	60	5
+11	"North"	"Figs"	"Q2"	30	2
+12	"South"	"Figs"	"Q2"	40	3
+13	"East"	"Figs"	"Q1"	25	2
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== empty B8 = 
+sheet Sheet1 at 2 of 3, selected A1:E2
+table Table1 A1:E2 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== filter B4 = 270
+sheet Sheet1 at 2 of 3, selected A1:E4
+table Table1 A1:E4 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q2"	150	12
+3	"North"	"Pears"	"Q2"	90	8
+4	"North"	"Figs"	"Q2"	30	2
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== hidden D14 = 880
+sheet Sheet1 at 2 of 3, selected A1:E10
+table Table1 A1:E10 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Apples"	"Q2"	150	12
+4	"South"	"Apples"	"Q1"	95	9
+5	"South"	"Apples"	"Q2"	105	9
+6	"East"	"Apples"	"Q1"	70	6
+7	"North"	"Pears"	"Q1"	80	7
+8	"North"	"Pears"	"Q2"	90	8
+9	"South"	"Pears"	"Q2"	110	8
+10	"East"	"Pears"	"Q2"	60	5
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== three B28 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Apples"	"Q1"	70	6
+3	"North"	"Apples"	"Q1"	120	10
+4	"South"	"Apples"	"Q1"	95	9
+5	"North"	"Pears"	"Q1"	80	7
+6	"East"	"Figs"	"Q1"	25	2
+7	"North"	"Apples"	"Q2"	150	12
+8	"South"	"Apples"	"Q2"	105	9
+9	"East"	"Pears"	"Q2"	60	5
+10	"North"	"Pears"	"Q2"	90	8
+11	"South"	"Pears"	"Q2"	110	8
+12	"North"	"Figs"	"Q2"	30	2
+13	"South"	"Figs"	"Q2"	40	3
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== turned B24 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Apples"	"Q1"	70	6
+3	"North"	"Apples"	"Q1"	120	10
+4	"North"	"Apples"	"Q2"	150	12
+5	"South"	"Apples"	"Q1"	95	9
+6	"South"	"Apples"	"Q2"	105	9
+7	"East"	"Pears"	"Q2"	60	5
+8	"North"	"Pears"	"Q1"	80	7
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Pears"	"Q2"	110	8
+11	"East"	"Figs"	"Q1"	25	2
+12	"North"	"Figs"	"Q2"	30	2
+13	"South"	"Figs"	"Q2"	40	3
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== one B7 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Pears"	"Q2"	60	5
+3	"East"	"Apples"	"Q1"	70	6
+4	"East"	"Figs"	"Q1"	25	2
+5	"North"	"Apples"	"Q1"	120	10
+6	"North"	"Pears"	"Q1"	80	7
+7	"North"	"Apples"	"Q2"	150	12
+8	"North"	"Figs"	"Q2"	30	2
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Apples"	"Q1"	95	9
+11	"South"	"Figs"	"Q2"	40	3
+12	"South"	"Pears"	"Q2"	110	8
+13	"South"	"Apples"	"Q2"	105	9
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== product B7 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"South"	"Apples"	"Q1"	95	9
+4	"North"	"Apples"	"Q2"	150	12
+5	"East"	"Apples"	"Q1"	70	6
+6	"South"	"Apples"	"Q2"	105	9
+7	"North"	"Pears"	"Q1"	80	7
+8	"East"	"Pears"	"Q2"	60	5
+9	"South"	"Pears"	"Q2"	110	8
+10	"North"	"Pears"	"Q2"	90	8
+11	"South"	"Figs"	"Q2"	40	3
+12	"North"	"Figs"	"Q2"	30	2
+13	"East"	"Figs"	"Q1"	25	2
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== across J9 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Apples"	"Q1"	70	6
+3	"East"	"Pears"	"Q2"	60	5
+4	"East"	"Figs"	"Q1"	25	2
+5	"North"	"Apples"	"Q1"	120	10
+6	"North"	"Apples"	"Q2"	150	12
+7	"North"	"Pears"	"Q1"	80	7
+8	"North"	"Pears"	"Q2"	90	8
+9	"North"	"Figs"	"Q2"	30	2
+10	"South"	"Apples"	"Q1"	95	9
+11	"South"	"Apples"	"Q2"	105	9
+12	"South"	"Pears"	"Q2"	110	8
+13	"South"	"Figs"	"Q2"	40	3
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== across 2 K9 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Apples"	"Q1"	70	6
+3	"North"	"Apples"	"Q1"	120	10
+4	"South"	"Apples"	"Q1"	95	9
+5	"North"	"Apples"	"Q2"	150	12
+6	"South"	"Apples"	"Q2"	105	9
+7	"North"	"Pears"	"Q1"	80	7
+8	"East"	"Pears"	"Q2"	60	5
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Pears"	"Q2"	110	8
+11	"East"	"Figs"	"Q1"	25	2
+12	"North"	"Figs"	"Q2"	30	2
+13	"South"	"Figs"	"Q2"	40	3
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== only cols N6 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Apples"	"Q1"	70	6
+3	"North"	"Apples"	"Q1"	120	10
+4	"North"	"Apples"	"Q2"	150	12
+5	"South"	"Apples"	"Q1"	95	9
+6	"South"	"Apples"	"Q2"	105	9
+7	"East"	"Pears"	"Q2"	60	5
+8	"North"	"Pears"	"Q1"	80	7
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Pears"	"Q2"	110	8
+11	"East"	"Figs"	"Q1"	25	2
+12	"North"	"Figs"	"Q2"	30	2
+13	"South"	"Figs"	"Q2"	40	3
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== page B7 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Pears"	"Q2"	60	5
+3	"East"	"Apples"	"Q1"	70	6
+4	"East"	"Figs"	"Q1"	25	2
+5	"North"	"Apples"	"Q1"	120	10
+6	"North"	"Pears"	"Q1"	80	7
+7	"North"	"Apples"	"Q2"	150	12
+8	"North"	"Figs"	"Q2"	30	2
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Apples"	"Q1"	95	9
+11	"South"	"Figs"	"Q2"	40	3
+12	"South"	"Pears"	"Q2"	110	8
+13	"South"	"Apples"	"Q2"	105	9
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== page 2 B8 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"East"	"Pears"	"Q2"	60	5
+3	"East"	"Apples"	"Q1"	70	6
+4	"East"	"Figs"	"Q1"	25	2
+5	"North"	"Apples"	"Q1"	120	10
+6	"North"	"Pears"	"Q1"	80	7
+7	"North"	"Apples"	"Q2"	150	12
+8	"North"	"Figs"	"Q2"	30	2
+9	"North"	"Pears"	"Q2"	90	8
+10	"South"	"Apples"	"Q1"	95	9
+11	"South"	"Figs"	"Q2"	40	3
+12	"South"	"Pears"	"Q2"	110	8
+13	"South"	"Apples"	"Q2"	105	9
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== nothing A4 = 975
+sheet Sheet1 at 2 of 3, selected A1:E13
+table Table1 A1:E13 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Pears"	"Q1"	80	7
+4	"South"	"Apples"	"Q1"	95	9
+5	"South"	"Figs"	"Q2"	40	3
+6	"North"	"Apples"	"Q2"	150	12
+7	"East"	"Pears"	"Q2"	60	5
+8	"East"	"Apples"	"Q1"	70	6
+9	"South"	"Pears"	"Q2"	110	8
+10	"North"	"Figs"	"Q2"	30	2
+11	"East"	"Figs"	"Q1"	25	2
+12	"South"	"Apples"	"Q2"	105	9
+13	"North"	"Pears"	"Q2"	90	8
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== collapsed B5 = 200
+sheet Sheet1 at 2 of 3, selected A1:E3
+table Table1 A1:E3 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Pears"	"Q1"	80	7
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General
+== units C6 = 17
+sheet Sheet1 at 2 of 3, selected A1:E3
+table Table1 A1:E3 TableStyleMedium9 filter True
+1	"Region"	"Product"	"Quarter"	"Amount"	"Units"
+2	"North"	"Apples"	"Q1"	120	10
+3	"North"	"Pears"	"Q1"	80	7
+widths 8.62 8.92 8.92 9.15 8.62 bold False formats General General General General General

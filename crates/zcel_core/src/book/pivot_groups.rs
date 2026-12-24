@@ -16,6 +16,14 @@ pub struct FieldGroup {
     pub by: GroupBy,
 }
 
+impl FieldGroup {
+    /// Whether the groups have an order of their own, of time or size,
+    /// rather than their names'.
+    pub(super) const fn is_ordered(&self) -> bool {
+        !matches!(self.by, GroupBy::Items(_))
+    }
+}
+
 /// How a field's values are put into groups.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GroupBy {

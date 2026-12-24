@@ -11,7 +11,7 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, chart_design, create_names, custom_lists,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, chart_design, create_names, custom_lists,
     custom_views, dialog, error_checking, function_dialogs, series_dialog, special_dialog, what_if,
     zoom_dialog,
 };
@@ -33,6 +33,8 @@ pub(super) enum Form {
     Zoom(zoom_dialog::ZoomDialog),
     CustomViews(custom_views::CustomViewsDialog),
     AddView(custom_views::AddViewDialog),
+    ArrangeWindows(arrange::ArrangeDialog),
+    PickWindow(arrange::PickWindow),
 }
 
 pub(super) struct FormsUi {
@@ -77,7 +79,9 @@ impl FormsUi {
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
-            | Form::CustomViews(_) => None,
+            | Form::CustomViews(_)
+            | Form::ArrangeWindows(_)
+            | Form::PickWindow(_) => None,
         }
     }
 
@@ -97,7 +101,9 @@ impl FormsUi {
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
-            | Form::CustomViews(_) => None,
+            | Form::CustomViews(_)
+            | Form::ArrangeWindows(_)
+            | Form::PickWindow(_) => None,
         }
     }
 
@@ -225,6 +231,8 @@ impl Workbook {
             Form::Zoom(d) => self.zoom_panel(d, window, cx),
             Form::CustomViews(d) => self.custom_views_panel(d, window, cx),
             Form::AddView(d) => self.add_view_panel(d, window, cx),
+            Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
+            Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
         // Function Arguments and the What-If dialogs leave the grid in

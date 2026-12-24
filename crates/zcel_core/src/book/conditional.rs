@@ -184,6 +184,21 @@ impl Book {
         Ok(())
     }
 
+    /// Puts a conditional format in `sheet` at `index` of its rules (in
+    /// priority order), or last when there are fewer.
+    pub fn insert_conditional_rule(
+        &mut self,
+        sheet: SheetId,
+        index: usize,
+        rule: ConditionalRule,
+    ) -> Result<(), RuleError> {
+        self.check_conditional_rule(&rule)?;
+        let grid = self.grid_mut(sheet).ok_or(RuleError::NoSuchSheet)?;
+        let at = index.min(grid.conditional.len());
+        grid.conditional.insert(at, rule);
+        Ok(())
+    }
+
     /// Replaces the rule at `index` (in priority order).
     pub fn replace_conditional_rule(
         &mut self,
@@ -681,6 +696,38 @@ impl Book {
             })
             .collect();
         self.set_conditional_rules(sheet, moved);
+    }
+
+    /// Rewrites the formulas of every sheet's rules for cells cut from
+    /// `source` on `from` and pasted over `dest` on `to`, as Excel does:
+    /// as written for the rule's first cell, by the rules of
+    /// [`formula::move_references_onto`]. Returns the rules of the sheets
+    /// it changed, as they were.
+    pub fn move_conditional_references(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+    ) -> Vec<(SheetId, Vec<ConditionalRule>)> {
+        let mut before = Vec::new();
+        for sheet in self.sheet_ids() {
+            let was = self.conditional_rules(sheet);
+            if was.is_empty() {
+                continue;
+            }
+            let mut now = was.to_vec();
+            for rule in &mut now {
+                for f in rule.rule.formulas_mut() {
+                    *f = self.formula_after_cut(f, sheet, (from, source), (to, dest));
+                }
+            }
+            if now != was {
+                before.push((sheet, was.to_vec()));
+                self.set_conditional_rules(sheet, now);
+            }
+        }
+        before
     }
 
     /// Rewrites references to sheet `old` in every rule's formulas (see

@@ -97,6 +97,9 @@
 //!   option of Excel's Edit Formatting Rule dialog set, and `cf-bars.xlsx`:
 //!   data bars with every axis setting, lengths, ends and direction, whose
 //!   pictures Excel drew, from `tools/oracle/windows/make-cond-formats.ps1`.
+//! - `new-rules.xlsx`: the rule Excel's New Formatting Rule dialog makes
+//!   for each rule type that needs nothing typed, OK pressed on it as it
+//!   opens, from `tools/oracle/windows/make-new-rules.ps1`.
 //! - `rich-edit.xlsx`: cells before (column A) and after (column B) Excel
 //!   formatted, typed into and replaced some of their characters, from
 //!   `tools/oracle/windows/make-rich-edit.ps1`;
@@ -120,7 +123,8 @@ use zcel_core::chart::{
 };
 use zcel_core::{
     Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
-    PasswordHash, PivotLayout, PivotSubtotals, SheetId,
+    PasswordHash, PivotCompare, PivotLabelTest, PivotLayout, PivotSort, PivotSortBy,
+    PivotSubtotals, PivotTopOf, PivotValueTest, SheetId,
 };
 
 fn fixtures() -> PathBuf {
@@ -242,10 +246,11 @@ fn pivot_layouts_match_excel() {
                 .unwrap()
                 .to_string_lossy()
                 .starts_with("pivot-")
+                && p.extension().is_some_and(|x| x == "xlsx")
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 102);
+    assert_eq!(paths.len(), 258);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -307,6 +312,183 @@ fn pivot_layouts_match_excel() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Show Details on a value of the corpus table, arranged in turn as
+/// `make-pivot-drill.ps1` had Excel arrange it: the sheet has Excel's
+/// records in Excel's order, as a table of Excel's name and cells.
+#[test]
+fn details_of_a_value_are_excels() {
+    type Arrange = fn(&mut zcel_core::PivotTable);
+    let arranged = |name: &str| -> Arrange {
+        match name {
+            "cell" | "subtotal" | "row total" | "grand" | "empty" => |_| (),
+            "filter" => |p| {
+                p.cols = Vec::new();
+                p.filters = vec![(2, Some("Q2".to_owned()))];
+            },
+            "hidden" => |p| p.fields[1].hidden = vec!["Figs".to_owned()],
+            "three" => |p| (p.rows, p.cols) = (vec![0, 1, 2], Vec::new()),
+            "turned" => |p| (p.rows, p.cols) = (vec![2, 0, 1], Vec::new()),
+            "one" => |p| (p.rows, p.cols) = (vec![0], Vec::new()),
+            "product" => |p| (p.rows, p.cols) = (vec![1], Vec::new()),
+            "across" => |p| (p.rows, p.cols) = (vec![0], vec![2, 1]),
+            "across 2" => |p| (p.rows, p.cols) = (vec![1], vec![0, 2]),
+            "only cols" => |p| (p.rows, p.cols) = (Vec::new(), vec![0, 1]),
+            "page" => |p| {
+                (p.rows, p.cols) = (vec![0], Vec::new());
+                p.filters = vec![(1, None)];
+            },
+            "page 2" => |p| {
+                (p.rows, p.cols) = (vec![0], Vec::new());
+                p.filters = vec![(1, None), (2, None)];
+            },
+            "nothing" => |p| (p.rows, p.cols) = (Vec::new(), Vec::new()),
+            "collapsed" => |p| p.fields[0].collapsed = vec!["North".to_owned()],
+            "units" => |p| p.data.push(sum_of_units()),
+            other => panic!("no such case: {other}"),
+        }
+    };
+    let text = std::fs::read_to_string(fixtures().join("pivot-details.txt")).unwrap();
+    let mut failed = Vec::new();
+    let mut cases = 0;
+    for case in text.split("== ").skip(1) {
+        let mut lines = case.lines();
+        let (head, _) = lines.next().unwrap().split_once(" = ").unwrap_or_else(|| {
+            let line = case.lines().next().unwrap();
+            line.split_once(" =").unwrap()
+        });
+        let (name, cell) = head.rsplit_once(' ').unwrap();
+        let mut book = zcel_io::load(&corpus("pivot.xlsx")).unwrap().book;
+        book.arrange_pivot(0, arranged(name));
+        // Excel sorted the regions as the script put them on an axis anew.
+        let as_opened = [
+            "cell",
+            "subtotal",
+            "row total",
+            "grand",
+            "empty",
+            "filter",
+            "hidden",
+            "collapsed",
+            "units",
+        ];
+        if !as_opened.contains(&name) {
+            let regions = ["East", "North", "South"].map(str::to_owned);
+            book.arrange_pivot(0, |p| p.fields[0].items = regions.to_vec());
+        }
+        book.refresh_pivot(0).unwrap();
+        let excel: Vec<String> = lines
+            .clone()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+            .map(|l| l.split_once('\t').unwrap().1.trim_end().to_owned())
+            .collect();
+        let excel_table = lines.clone().find(|l| l.starts_with("table ")).unwrap();
+        let range = excel_table.split(' ').nth(2).unwrap();
+        let Some(details) = book.pivot_details(0, at(cell)) else {
+            failed.push(format!("{name}: no details at {cell}"));
+            continue;
+        };
+        let sheet = book.add_sheet(None, None).unwrap();
+        let ours_range = book.write_pivot_details(&details, sheet).unwrap();
+        let table = book.tables().last().unwrap();
+        assert_eq!((table.name.as_str(), table.sheet), ("Table1", sheet));
+        assert!(table.filter.is_some());
+        let ours: Vec<String> = (0..=details.rows.len() as u32)
+            .map(|row| {
+                (0..ours_range.cols())
+                    .map(|col| match book.get(sheet, CellRef::new(row, col)) {
+                        Some(zcel_core::CellValue::Text(t)) => format!("\"{t}\""),
+                        Some(v) => v.to_string(),
+                        None => String::new(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            })
+            .collect();
+        if ours != excel || ours_range.to_string() != range {
+            failed.push(format!(
+                "{name}: {ours_range}, Excel {range}\n{}\n  excel:\n{}",
+                ours.join("\n"),
+                excel.join("\n")
+            ));
+        }
+        cases += 1;
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    assert_eq!(cases, 19);
+}
+
+/// The sorting and filters of each table `make-pivot-filters.ps1` made, and
+/// the field settings of `make-pivot-subtotals.ps1`'s, taken off in zcel and saved, are gone from the file; set again and
+/// saved, they are written as Excel wrote them.
+#[test]
+fn field_settings_are_written_as_excel_writes_them() {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            ["sort-", "filter2-", "subtotal-", "newitems-", "break"]
+                .iter()
+                .any(|kind| name.starts_with(&format!("pivot-{kind}")))
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 126);
+    let dir = tempfile::tempdir().unwrap();
+    let (off, on) = (dir.path().join("off.xlsx"), dir.path().join("on.xlsx"));
+    let mut failed = Vec::new();
+    for path in paths {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let excel = with_format_codes(&path);
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let set = book.pivot_tables()[0].clone();
+        book.arrange_pivot(0, |p| {
+            for f in &mut p.fields {
+                (f.sort, f.label_filter, f.value_filter) = (None, None, None);
+                f.functions = Default::default();
+                (f.page_break, f.new_items) = (false, false);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &off, Some(&path)).unwrap();
+        let plain = with_format_codes(&off);
+        for gone in [
+            "sortType",
+            "autoSortScope",
+            "<filters",
+            "measureFilter",
+            "avgSubtotal",
+            "t=\"sum\"",
+            "insertPageBreak",
+            "includeNewItems",
+        ] {
+            assert!(!plain.contains(gone), "{file}: {gone} is left");
+        }
+        let mut book = zcel_io::load(&off).unwrap().book;
+        book.arrange_pivot(0, |p| {
+            for (f, was) in p.fields.iter_mut().zip(&set.fields) {
+                f.sort.clone_from(&was.sort);
+                f.label_filter.clone_from(&was.label_filter);
+                f.value_filter.clone_from(&was.value_filter);
+                f.functions = was.functions;
+                (f.page_break, f.new_items) = (was.page_break, was.new_items);
+            }
+        });
+        book.refresh_pivot(0).unwrap();
+        zcel_io::save_as(&book, book.first_sheet(), &on, Some(&off)).unwrap();
+        let ours = with_format_codes(&on);
+        for name in ["pivotFields", "filters", "rowItems", "colItems"] {
+            let (o, e) = (element_of(&ours, name), element_of(&excel, name));
+            if o != e {
+                failed.push(format!("{file}: {name}\n  zcel:  {o:?}\n  excel: {e:?}"));
+            }
+        }
+        let several = |xml| attribute_of(xml, "pivotTableDefinition", "multipleFieldFilters");
+        assert_eq!(several(&ours), several(&excel), "{file}");
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The element `name` of an XML part, as written: the first one, from its
@@ -1141,6 +1323,7 @@ fn a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them() {
                 .unwrap()
                 .to_string_lossy()
                 .starts_with("pivot-")
+                && p.extension().is_some_and(|x| x == "xlsx")
         })
         .collect();
     paths.sort();
@@ -3293,6 +3476,80 @@ fn scale_bar_and_icon_options_are_read_and_written_as_excel_wrote_them() {
     }
 }
 
+/// The rules Excel's New Formatting Rule dialog makes with OK pressed
+/// on each rule type as it opens (`new-rules.xlsx`, from
+/// `make-new-rules.ps1`) are read as Excel meant them, with no format,
+/// and written back as Excel wrote them: no `dxfId`, and no `dxf` made.
+#[test]
+fn rules_of_excels_new_rule_dialog_are_read_and_written_as_excel_wrote_them() {
+    use zcel_core::{Color, Rule, ScalePoint, StylePatch, Threshold};
+    let source = fixtures().join("new-rules.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let rules = book.conditional_rules(sheet).to_vec();
+    let point = |threshold, rgb| ScalePoint {
+        threshold,
+        color: Color::rgb(rgb),
+    };
+    let expected = [
+        ("D1:D7", Rule::Duplicates { unique: false }),
+        (
+            "C1:C7",
+            Rule::Average {
+                below: false,
+                or_equal: false,
+                std_dev: 0,
+            },
+        ),
+        (
+            "B1:B7",
+            Rule::Top {
+                bottom: false,
+                percent: false,
+                rank: 10,
+            },
+        ),
+        (
+            "A1:A7",
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xFF7128),
+                point(Threshold::max(), 0xFFEF9C),
+            ]),
+        ),
+    ];
+    assert_eq!(rules.len(), expected.len());
+    for (rule, (ranges, made)) in rules.iter().zip(&expected) {
+        assert_eq!(rule.ranges_text(), *ranges);
+        assert_eq!(rule.rule, *made, "{ranges}");
+        assert_eq!(rule.format, StylePatch::default(), "{ranges}: no format");
+        assert!(!rule.stop_if_true);
+    }
+    // Every `conditionalFormatting` of the sheet, by its cells: Excel
+    // writes them in the order of the cells and zcel in the rules'.
+    let written = |path: &Path| {
+        let xml = part_text(path, "xl/worksheets/sheet1.xml");
+        let close = "</conditionalFormatting>";
+        let from = xml.find("<conditionalFormatting").unwrap();
+        let to = xml.rfind(close).unwrap();
+        let mut each: Vec<String> = xml[from..to].split(close).map(str::to_owned).collect();
+        each.sort();
+        each
+    };
+    let excel = written(&source);
+    let dir = tempfile::tempdir().unwrap();
+    for into_excels in [true, false] {
+        let out = dir.path().join(format!("{into_excels}.xlsx"));
+        zcel_io::save_as(&book, sheet, &out, into_excels.then_some(source.as_path())).unwrap();
+        let ours = written(&out);
+        assert_eq!(ours, excel);
+        assert!(ours.iter().all(|rule| !rule.contains("dxfId")));
+        let styles = part_text(&out, "xl/styles.xml");
+        assert!(!styles.contains("<dxf>"), "no format, no dxf");
+        let again = zcel_io::load(&out).unwrap().book;
+        assert_eq!(again.conditional_rules(again.first_sheet()), rules);
+    }
+}
+
 /// Where Excel draws each bar of `cf-bars.xlsx` (from
 /// `make-cond-formats.ps1`), measured on its pictures of the columns: the
 /// first and last pixel of each bar, the cell's bar area being 340 pixels
@@ -4174,7 +4431,26 @@ fn write_files_for_excel() {
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
     type Arrange = fn(&mut zcel_core::PivotTable);
-    let layouts: [(&str, Arrange); 14] = [
+    let layouts: [(&str, Arrange); 22] = [
+        // Items collapsed, one and a whole field, down and across, with
+        // the values under them; and no buttons or headers.
+        ("drill-one", |p| {
+            p.fields[0].collapsed = vec!["North".to_owned()]
+        }),
+        ("drill-field", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.fields[0].collapsed = p.fields[0].items.clone();
+        }),
+        ("drill-values", |p| {
+            p.rows = vec![0];
+            p.cols = vec![2, 1];
+            p.data.push(sum_of_units());
+            p.fields[2].collapsed = vec!["Q1".to_owned()];
+        }),
+        ("drill-bare", |p| {
+            p.data.push(sum_of_units());
+            (p.show_buttons, p.show_headers) = (false, false);
+        }),
         ("outline", |p| p.set_layout(PivotLayout::Outline)),
         ("outline-bottom", |p| {
             p.set_layout(PivotLayout::Outline);
@@ -4222,6 +4498,9 @@ fn write_files_for_excel() {
                 blank_row: true,
                 repeat_labels: true,
                 show_all: false,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
             let quarter = zcel_core::FieldLayout {
                 subtotals: PivotSubtotals::Hidden,
@@ -4237,7 +4516,52 @@ fn write_files_for_excel() {
                 blank_row: false,
                 repeat_labels: false,
                 show_all: true,
+                functions: Default::default(),
+                page_break: false,
+                new_items: false,
             });
+        }),
+        // Subtotals by functions, of an outer and of the innermost field,
+        // a page break after each item and new items let in.
+        ("subtotals", |p| {
+            p.fields[0].functions[0] = true;
+            p.fields[0].functions[2] = true;
+            p.fields[0].page_break = true;
+            p.fields[1].functions[3] = true;
+            p.fields[1].new_items = true;
+        }),
+        ("subtotals-tabular", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.fields[0].functions = [true; 11];
+        }),
+        // Sorted by its values and by one column's, and filtered by both
+        // kinds of filter.
+        ("sorted", |p| {
+            p.fields[0].sort = Some(PivotSort {
+                descending: true,
+                by: Some(PivotSortBy {
+                    data: 0,
+                    line: vec![("Quarter".to_owned(), "Q2".to_owned())],
+                }),
+            });
+            p.fields[1].sort = Some(PivotSort {
+                descending: true,
+                by: None,
+            });
+        }),
+        ("filtered", |p| {
+            let top = PivotValueTest::Top {
+                top: true,
+                of: PivotTopOf::Items,
+                count: 2.,
+            };
+            p.filter_values(0, Some((0, top)));
+            let test = PivotLabelTest::Text {
+                compare: PivotCompare::NotContains,
+                value: "i<g".to_owned(),
+                high: String::new(),
+            };
+            p.filter_labels(1, Some(test));
         }),
         // A filter set to an item.
         ("filter-item", |p| {
@@ -4260,6 +4584,12 @@ fn write_files_for_excel() {
         book.refresh_pivot(0).unwrap();
         write(&book, name, Some(&source));
     }
+    // The records behind a value on a sheet of their own.
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let details = book.pivot_details(0, at("D5")).unwrap();
+    let sheet = book.add_sheet(None, None).unwrap();
+    book.write_pivot_details(&details, sheet).unwrap();
+    write(&book, "drill-details", Some(&source));
     // Excel's filter set to another item, and to all of them: the file's
     // own definition with just the item changed.
     let excel_filter = fixtures().join("pivot-filter-item.xlsx");
@@ -5094,6 +5424,157 @@ fn write_files_for_excel() {
         zcel_io::save(&book, sheet, &out.join("cf-menu-bar.xlsx")).unwrap();
     }
     {
+        // A rule of every kind the New Formatting Rule dialog makes, one
+        // to a column: each Format Style as the dialog starts it, then
+        // the rules that format cells, the first of each pair with no
+        // format set and the second with one.
+        use zcel_core::{
+            Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle, Rule, ScalePoint,
+            StylePatch, TextMatch, Threshold, TimePeriod,
+        };
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let point = |threshold, rgb| ScalePoint {
+            threshold,
+            color: Color::rgb(rgb),
+        };
+        let mut bar = DataBar::excel(Color::rgb(0x638EC6));
+        (bar.gradient, bar.border_color, bar.negative_border_color) = (false, None, None);
+        let rules = [
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xFF7128),
+                point(Threshold::max(), 0xFFEF9C),
+            ]),
+            Rule::ColorScale(vec![
+                point(Threshold::min(), 0xF8696B),
+                point(Threshold::percentile(50.), 0xFFEB84),
+                point(Threshold::max(), 0x63BE7B),
+            ]),
+            Rule::DataBar(bar),
+            Rule::IconSet(IconSet::new(IconStyle::TrafficLights3)),
+            Rule::CellIs {
+                op: Comparison::Between,
+                value: "5".into(),
+                second: Some("$A$1*2".into()),
+            },
+            Rule::CellIs {
+                op: Comparison::NotEqual,
+                value: "\"a\"".into(),
+                second: None,
+            },
+            Rule::Text {
+                op: TextMatch::Contains,
+                text: "ab".into(),
+            },
+            Rule::Text {
+                op: TextMatch::EndsWith,
+                text: "0".into(),
+            },
+            Rule::TimePeriod(TimePeriod::Yesterday),
+            Rule::TimePeriod(TimePeriod::NextMonth),
+            Rule::Blanks { not: false },
+            Rule::Blanks { not: true },
+            Rule::Errors { not: false },
+            Rule::Errors { not: true },
+            Rule::Top {
+                bottom: false,
+                percent: false,
+                rank: 10,
+            },
+            Rule::Top {
+                bottom: true,
+                percent: true,
+                rank: 25,
+            },
+            Rule::Average {
+                below: false,
+                or_equal: false,
+                std_dev: 0,
+            },
+            Rule::Average {
+                below: true,
+                or_equal: false,
+                std_dev: 2,
+            },
+            Rule::Average {
+                below: false,
+                or_equal: true,
+                std_dev: 0,
+            },
+            Rule::Duplicates { unique: false },
+            Rule::Duplicates { unique: true },
+            Rule::Expression("$A1>5".into()),
+            Rule::Expression("MOD(ROW(),2)=0".into()),
+        ];
+        let formatted = StylePatch {
+            bold: Some(true),
+            fill: Some(Some(Color::rgb(0xFFC7CE))),
+            font_color: Some(Some(Color::rgb(0x9C0006))),
+            ..StylePatch::default()
+        };
+        for (c, rule) in rules.into_iter().enumerate() {
+            let c = c as u32;
+            for r in 0..7 {
+                let n = (i64::from(r) - 3) * 10;
+                book.set_input(sheet, CellRef::new(r, c), &n.to_string())
+                    .unwrap();
+            }
+            let range = CellRange::new(CellRef::new(0, c), CellRef::new(6, c));
+            let graded = matches!(
+                rule,
+                Rule::ColorScale(_) | Rule::DataBar(_) | Rule::IconSet(_)
+            );
+            let format = if graded || c.is_multiple_of(2) {
+                StylePatch::default()
+            } else {
+                formatted
+            };
+            book.add_conditional_rule(sheet, ConditionalRule::new(vec![range], rule, format))
+                .unwrap();
+        }
+        let path = out.join("cf-new-rules.xlsx");
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        assert_eq!(
+            again.conditional_rules(again.first_sheet()),
+            book.conditional_rules(sheet)
+        );
+    }
+    {
+        // Themes applied: to a file of Excel's, saved into it, and to a
+        // new book, whose theme part is zcel's own given the theme.
+        use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+        use zcel_core::{Color, StylePatch};
+        let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+        let slate = COLOR_SETS.iter().find(|s| s.label == "Slipstream").unwrap();
+        let fonts = FONT_SETS.iter().find(|s| s.label == "Georgia").unwrap();
+        let mut book = zcel_io::load(&fixtures().join("theme-src.xlsx"))
+            .unwrap()
+            .book;
+        book.apply_theme(facet.into());
+        let path = out.join("theme-facet.xlsx");
+        std::fs::copy(fixtures().join("theme-src.xlsx"), &path).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for index in 0..12u8 {
+            let cell = CellRef::new(u32::from(index), 0);
+            book.set_input(sheet, cell, &index.to_string()).unwrap();
+            let rgb = book.theme_colors()[usize::from(index)];
+            let fill = StylePatch {
+                fill: Some(Some(Color::themed(index, 0., rgb))),
+                ..StylePatch::default()
+            };
+            book.set_style(sheet, CellRange::single(cell), fill);
+        }
+        book.apply_theme(facet.into());
+        zcel_io::save(&book, sheet, &out.join("theme-new-facet.xlsx")).unwrap();
+        book.apply_theme_colors(slate.into());
+        book.apply_theme_fonts(fonts.into());
+        zcel_io::save(&book, sheet, &out.join("theme-new-parts.xlsx")).unwrap();
+    }
+    {
         // Rich text as zcel's cell editor commits it: the cell in its first
         // character's font, and runs in whole fonts of their own (family and
         // size written, colours in RGB) where they differ from it, raised and
@@ -5480,4 +5961,142 @@ fn write_files_for_excel() {
     }
     zcel_io::save_as(&book, s, &out.join("chart-styles-kind.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
+}
+
+/// How every cell of `A1:J12` looks, with what else a theme colours:
+/// each colour with the theme colour it names when `named`.
+fn themed_looks(book: &Book, named: bool) -> Vec<String> {
+    use zcel_core::{Color, Side};
+    let sheet = book.first_sheet();
+    let said = |color: Option<Color>| match color {
+        Some(c) if named => format!("{:06X}{:?}", c.to_rgb(), c.theme()),
+        Some(c) => format!("{:06X}", c.to_rgb()),
+        None => "-".to_owned(),
+    };
+    let mut looks = Vec::new();
+    for row in 0..12 {
+        for col in 0..10 {
+            let cell = CellRef::new(row, col);
+            let style = book.style_at(sheet, cell);
+            let family = style.font_family.map(|f| f.name());
+            let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom].map(|side| {
+                let border = style.borders.get(side);
+                border.map_or("-".to_owned(), |b| {
+                    format!("{:?} {}", b.style, said(b.color))
+                })
+            });
+            looks.push(format!(
+                "{cell}: {} font {} fill {} {} borders {sides:?}",
+                family.unwrap_or(book.default_font().family.name()),
+                said(style.font_color),
+                said(style.fill),
+                said(style.fill_background),
+            ));
+        }
+    }
+    for rule in book.conditional_rules(sheet) {
+        looks.push(format!(
+            "{} font {} fill {}",
+            rule.ranges_text(),
+            said(rule.format.font_color.flatten()),
+            said(rule.format.fill.flatten())
+        ));
+    }
+    looks.push(format!("tab {}", said(book.tab_color(sheet))));
+    looks.push(format!("theme {:06X?}", book.theme_colors()));
+    looks.push(format!("charts {:06X?}", book.chart_accents()));
+    looks
+}
+
+/// The looks of `ours` that are not those of `excel`.
+fn looks_apart(ours: &Book, excel: &Book, named: bool) -> Vec<(String, String)> {
+    let (ours, excel) = (themed_looks(ours, named), themed_looks(excel, named));
+    assert_eq!(ours.len(), excel.len());
+    let pairs = ours.into_iter().zip(excel);
+    pairs.filter(|(a, b)| a != b).collect()
+}
+
+/// A theme but its effects, which zcel keeps as the file has them.
+fn theme_said(book: &Book) -> (String, zcel_core::ThemeColors, zcel_core::ThemeFonts) {
+    let theme = book.theme();
+    (
+        theme.name.clone(),
+        theme.colors.clone(),
+        theme.fonts.clone(),
+    )
+}
+
+/// The colour and font schemes of a file's theme part.
+fn schemes_of(path: &Path) -> (String, String) {
+    let theme = part_text(path, "xl/theme/theme1.xml");
+    let colors = element_of(&theme, "a:clrScheme").unwrap();
+    let fonts = element_of(&theme, "a:fontScheme").unwrap();
+    // The names of the two Latin faces; those of other scripts are the
+    // file's own, and zcel writes no `panose`, not knowing the fonts.
+    let latin: Vec<String> = ["a:majorFont", "a:minorFont"]
+        .iter()
+        .map(|of| {
+            let font = element_of(&fonts, of).unwrap();
+            attribute_of(&font, "a:latin", "typeface").unwrap()
+        })
+        .collect();
+    (colors, latin.join(", "))
+}
+
+/// A workbook in theme colours, tints, fonts, cell styles, a table and a
+/// rule (`theme-src.xlsx`, from `make-themes.ps1`), given the Facet theme
+/// by zcel, looks as it does given it by Excel (`theme-facet.xlsx`), and
+/// so with the Blue colours and the Arial fonts (`theme-parts.xlsx`);
+/// saved, the theme part says the colours and the fonts as Excel's does.
+#[test]
+fn a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives() {
+    use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixtures().join("theme-src.xlsx");
+    let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+    let blue = COLOR_SETS.iter().find(|s| s.label == "Blue").unwrap();
+    let arial = FONT_SETS.iter().find(|s| s.label == "Arial").unwrap();
+    type Change = Box<dyn Fn(&mut Book)>;
+    let cases: [(&str, Change); 2] = [
+        (
+            "theme-facet.xlsx",
+            Box::new(|book| {
+                book.apply_theme(facet.into());
+            }),
+        ),
+        (
+            "theme-parts.xlsx",
+            Box::new(|book| {
+                book.apply_theme_colors(blue.into());
+                book.apply_theme_fonts(arial.into());
+            }),
+        ),
+    ];
+    for (name, change) in cases {
+        let excel_path = fixtures().join(name);
+        let excel = zcel_io::load(&excel_path).unwrap().book;
+        let mut book = zcel_io::load(&source).unwrap().book;
+        assert_ne!(looks_apart(&book, &excel, true), [], "{name}");
+        change(&mut book);
+        assert_eq!(looks_apart(&book, &excel, true), [], "{name}");
+        assert_eq!(theme_said(&book), theme_said(&excel), "{name}");
+
+        // Saved into a copy of the file it came from, and as a new file.
+        let into = dir.path().join(format!("into-{name}"));
+        std::fs::copy(&source, &into).unwrap();
+        zcel_io::save(&book, book.first_sheet(), &into).unwrap();
+        let fresh = dir.path().join(format!("fresh-{name}"));
+        zcel_io::save_as(&book, book.first_sheet(), &fresh, None).unwrap();
+        for saved in [&into, &fresh] {
+            assert_eq!(schemes_of(saved), schemes_of(&excel_path), "{name}");
+            let back = zcel_io::load(saved).unwrap().book;
+            assert_eq!(theme_said(&back), theme_said(&excel), "{name}");
+            // By their colours: black and black darkened are one colour,
+            // which a save names in one way (see `note_theme`).
+            assert_eq!(looks_apart(&back, &excel, false), [], "{name}");
+        }
+        // The cells name the theme's colours still, not their values.
+        let styles = part_text(&into, "xl/styles.xml");
+        assert!(styles.contains(r#"<fgColor theme="5"/>"#), "{name}");
+    }
 }
