@@ -76,6 +76,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
+  three Anovas, Correlation, Covariance, Descriptive Statistics,
+  Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
+  Average, Random Number Generation, Rank and Percentile, Regression,
+  Sampling, the three t-Tests and the z-Test. Each writes the table
+  Excel writes, with its charts, to a range, a new sheet or a new
+  workbook. It asks before it writes over anything, and one undo takes it
+  back.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
   sized, copied and deleted. Its text and layout cannot be changed yet.
 - A sheet's background is shown, repeated behind the cells and not printed,
@@ -751,6 +759,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
+  combination of the others: that variable gets a coefficient of 0, as in
+  Excel, where the whole result was #DIV/0!. A fit through every point
+  has standard errors of 0 rather than #NUM!. The far tails of T.DIST.RT,
+  T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
+  below about 1E-16 was given as 0, and T.INV.2T and F.INV.RT are exact
+  for such probabilities. PERCENTRANK of a single value is 1.
 - A table with a line break in a column's header is saved so that Excel
   opens the file, and its header is read as it is.
 - A PivotTable of dates in January and February 1900 is saved with the

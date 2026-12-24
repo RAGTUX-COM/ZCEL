@@ -484,6 +484,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
   spaced nor months apart are refused.
+- **Data Analysis (the Analysis ToolPak).**
+  - The button is always on the Data tab; in Excel it comes with an add-in
+    that is off at first. The labels and access keys of the dialogs were
+    not compared with Excel's on the screen.
+  - Random Number Generation with a seed gives Excel's numbers, normal
+    ones to about four digits (Excel's inverse of the normal distribution
+    is the rougher). Without a seed, and in Sampling at random, no two runs
+    agree, in Excel either.
+  - Blank cells in the input of Regression, Fourier Analysis and Sampling,
+    and an input that is only labels, are refused with a message where
+    Excel closes the dialog and does nothing. Blank cells among a
+    histogram's bins are skipped.
+  - Regression reads variables that lie in rows as it does those in
+    columns, refuses fewer observations than it needs, and leaves out a
+    variable that never changes (see LINEST further down). Where no degrees of
+    freedom are left it shows the bounds of the intercept, for which Excel
+    shows `#VALUE!`.
+  - The F-Test of a single value gives `#DIV/0!`, where Excel gives 0 or
+    `#NULL!`.
+  - Standard Errors of an input that lies in a row read the cells of that
+    row; Excel's formulas read others. An interval of 1, or of the whole
+    input, is taken with Standard Errors too.
+  - The line under the Total row of Anova: Two-Factor With Replication is
+    as wide as the table; Excel's follows the number of samples.
 - **Formats an entry keeps.** A number typed over `12%` keeps the
   percentage, and so does the cell once cleared; Replace, Paste and the
   other commands that write cells do not keep a format that came with
@@ -564,6 +588,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a sheet or a table are written out in full (Excel 365 will not open a
   shared formula that does), and so are LET and LAMBDA formulas, which
   zcel writes as dynamic array formulas where Excel writes LET plainly.
+- **LINEST of an x that never changes** leaves that variable out as one
+  the constant already covers, and gives the errors, F and degrees of
+  freedom of the fit without it. Excel gives it a coefficient of 0 too,
+  but still counts it, and the residual sum it reports is not that of the
+  coefficients it reports.
 - **CELL("row")** without a reference returns the formula's own cell, where
   Excel uses the last changed cell.
 - **SUBTOTAL and AGGREGATE** treat every hidden row as filtered, because a

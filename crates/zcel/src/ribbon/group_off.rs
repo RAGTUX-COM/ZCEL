@@ -77,6 +77,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "data.outline.hide_detail",                   // as the group's dialog
     "data.outline.launcher",                      // read off the ribbon
     "data.outline.subtotal",                      // OutlineSubtotals
+    "data.analyze.data_analysis",                 // as those beside it
     "review.comments.new_comment",                // ReviewNewComment
     "review.comments.previous_comment",           // ReviewPreviousComment
     "review.comments.next_comment",               // ReviewNextComment

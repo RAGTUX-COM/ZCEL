@@ -367,6 +367,12 @@ fn t_cdf(t: f64, df: f64) -> f64 {
     if t >= 0. { 1. - tail } else { tail }
 }
 
+/// The right tail, to its last digit however far out: what is left of 1
+/// is not.
+fn t_right(t: f64, df: f64) -> f64 {
+    t_cdf(-t, df)
+}
+
 fn t_pdf(t: f64, df: f64) -> f64 {
     (ln_gamma((df + 1.) / 2.)
         - ln_gamma(df / 2.)
@@ -410,6 +416,15 @@ fn f_cdf(x: f64, d1: f64, d2: f64) -> f64 {
         return 0.;
     }
     beta_i(d1 * x / (d1 * x + d2), d1 / 2., d2 / 2.)
+}
+
+/// The right tail, worked out as itself for the same reason as
+/// [`t_right`].
+fn f_right(x: f64, d1: f64, d2: f64) -> f64 {
+    if x <= 0. {
+        return 1.;
+    }
+    beta_i(d2 / (d1 * x + d2), d2 / 2., d1 / 2.)
 }
 
 fn f_pdf(x: f64, d1: f64, d2: f64) -> f64 {
@@ -535,7 +550,7 @@ impl Eval<'_> {
                 if !(tails == 1. || tails == 2.) {
                     return Err(num_err);
                 }
-                let upper = 1. - t_cdf(x, df);
+                let upper = t_right(x, df);
                 if tails == 2. { 2. * upper } else { upper }
             }
             "T.INV" => {
@@ -550,7 +565,7 @@ impl Eval<'_> {
                 if p <= 0. || p > 1. || df < 1. {
                     return Err(num_err);
                 }
-                t_inv(1. - p / 2., df)
+                -t_inv(p / 2., df)
             }
             "CHISQ.DIST" => {
                 let (x, df) = (num(0)?, num(1)?.trunc());
@@ -635,15 +650,19 @@ impl Eval<'_> {
                 if x < 0. || d1 < 1. || d2 < 1. || d1 > 1e10 || d2 > 1e10 {
                     return Err(num_err);
                 }
-                1. - f_cdf(x, d1, d2)
+                f_right(x, d1, d2)
             }
             "F.INV" | "F.INV.RT" | "FINV" => {
                 let (p, d1, d2) = (num(0)?, num(1)?.trunc(), num(2)?.trunc());
                 if p <= 0. || p > 1. || d1 < 1. || d2 < 1. || d1 > 1e10 || d2 > 1e10 {
                     return Err(num_err);
                 }
-                let left = if name == "F.INV" { p } else { 1. - p };
-                f_inv(left, d1, d2)
+                if name == "F.INV" {
+                    f_inv(p, d1, d2)
+                } else {
+                    // The left tail of the ratio turned over.
+                    1. / f_inv(p, d2, d1)
+                }
             }
             "F.TEST" | "FTEST" => {
                 let (a, b) = (self.sample(&args[0])?, self.sample(&args[1])?);

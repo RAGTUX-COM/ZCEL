@@ -32,6 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+pub(crate) use rich::text_input;
 pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 

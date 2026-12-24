@@ -335,8 +335,10 @@ impl Eval<'_> {
                     let (lo, hi) = (all[below as usize - 1], all[below as usize]);
                     below - 1. + (x - lo) / (hi - lo)
                 };
-                let fraction = if exclusive {
+                let fraction = if exclusive && n > 1. {
                     (rank + 1.) / (n + 1.)
+                } else if n == 1. {
+                    1.
                 } else {
                     rank / (n - 1.)
                 };

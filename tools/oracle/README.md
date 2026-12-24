@@ -155,6 +155,7 @@ pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
 pwsh tools/oracle/windows/check-data-table.ps1 saved.xlsx  # are zcel's saved data tables still tables, and recalculated?
+pwsh tools/oracle/windows/toolpak.ps1 [-Only pattern] [-Out file]  # the Analysis ToolPak's tools run on toolpak-cases.txt, for that session only: Excel's setting for the add-in stays as it is (the cases a tool refuses show its message for a moment)
 pwsh tools/oracle/windows/make-advanced-filter.ps1 [-Check saved.xlsx]  # an advanced filter; can Excel clear it in zcel's save?
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo

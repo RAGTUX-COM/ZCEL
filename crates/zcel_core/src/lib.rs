@@ -33,6 +33,7 @@ mod sheet_id;
 pub mod spelling;
 pub mod style;
 pub mod theme;
+pub mod toolpak;
 pub mod validation;
 mod value;
 

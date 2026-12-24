@@ -143,6 +143,7 @@ pub use super::timelines::{
     InsertTimeline, TimelineStyles, ToggleTimelineHeader, ToggleTimelineLabel, ToggleTimelineLevel,
     ToggleTimelineScrollbar,
 };
+pub use super::toolpak::DataAnalysis;
 pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
