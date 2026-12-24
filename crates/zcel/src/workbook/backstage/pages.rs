@@ -139,10 +139,38 @@ impl Workbook {
             this.close_backstage(window, cx);
             this.new_window(cx);
         });
-        let id = gpui::ElementId::from("backstage-blank");
+        self.tile("backstage-blank".into(), "Blank workbook".into(), press, cx)
+    }
+
+    /// The tile that starts a workbook from the template at `path`.
+    fn template_tile(
+        &self,
+        index: usize,
+        path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let name = path
+            .file_stem()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let path = path.to_path_buf();
+        let press: Press = Rc::new(move |this, window, cx| {
+            this.close_backstage(window, cx);
+            this.new_from_template(path.clone(), window, cx);
+        });
+        self.tile(("backstage-template", index).into(), name.into(), press, cx)
+    }
+
+    /// A tile of the New page: a picture of a sheet over its name.
+    fn tile(
+        &self,
+        id: gpui::ElementId,
+        name: SharedString,
+        press: Press,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (focused, stop_id) =
             dialog::stop_with(&id, Kind::Button, false, press.clone(), Extra::default());
-        let el = Access::new(Role::Button, "Blank workbook")
+        let el = Access::new(Role::Button, name.clone())
             .current(focused)
             .apply(div().id(id));
         // A sheet of paper with a few gridlines, drawn here: no picture
@@ -193,7 +221,7 @@ impl Workbook {
                     .items_center()
                     .px(px(tokens::SPACE_4))
                     .type_body_strong()
-                    .child("Blank workbook"),
+                    .child(div().truncate().child(name)),
             )
     }
 
@@ -319,10 +347,41 @@ impl Workbook {
             .child(recent)
     }
 
-    /// New: a blank workbook. Excel's templates come from its service
-    /// and are no part of zcel.
+    /// New: a blank workbook, the person's own templates and any other
+    /// template file. The templates Excel fetches from its service are no
+    /// part of zcel.
     pub(super) fn new_page(&self, cx: &mut Context<Self>) -> Div {
-        titled("New").child(div().flex().child(self.blank_tile(cx)))
+        let blank = self.blank_tile(cx);
+        let own = self.backstage.templates.clone();
+        let tiles: Vec<_> = own
+            .iter()
+            .enumerate()
+            .map(|(i, path)| self.template_tile(i, path, cx))
+            .collect();
+        let personal = if tiles.is_empty() {
+            note(
+                "Workbooks saved as an Excel Template in the Custom Office Templates folder \
+                 are listed here.",
+            )
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(tokens::SPACE_16))
+                .children(tiles)
+        };
+        titled("New")
+            .child(div().mb(px(tokens::SPACE_24)).flex().child(blank))
+            .child(heading("Personal"))
+            .child(personal.mb(px(tokens::SPACE_16)))
+            .child(div().flex().child(dialog::button(
+                "From a Template File\u{2026}",
+                cx,
+                |this, window, cx| {
+                    this.close_backstage(window, cx);
+                    this.browse_for_template(window, cx);
+                },
+            )))
     }
 
     /// Open: the places at the left (the recent files, and Browse for
@@ -371,9 +430,9 @@ impl Workbook {
     }
 
     /// Info: where the workbook is, and how it is protected, with the
-    /// protection commands. Excel's page has more (inspection, versions,
-    /// properties to edit); zcel shows what it has.
-    pub(super) fn info_page(&self, cx: &mut Context<Self>) -> Div {
+    /// protection commands, and its properties (`info.rs`). Excel's page
+    /// has more (inspection, versions); zcel shows what it has.
+    pub(super) fn info_page(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let run = |action: fn() -> Box<dyn gpui::Action>| {
             move |this: &mut Workbook, window: &mut Window, cx: &mut Context<Workbook>| {
                 this.close_backstage(window, cx);
@@ -431,39 +490,7 @@ impl Workbook {
             Some(path) => super::shown_folder(&path.display().to_string()),
             None => "This workbook has not been saved yet.".to_owned(),
         };
-        let facts: Vec<(&str, String)> = {
-            let mut facts = Vec::new();
-            if let Some(meta) = self.path.as_deref().and_then(|p| std::fs::metadata(p).ok()) {
-                facts.push(("Size", shown_size(meta.len())));
-                if let Ok(time) = meta.modified() {
-                    facts.push((
-                        "Last Modified",
-                        zcel_core::comment_time_shown(&super::iso_utc(time)),
-                    ));
-                }
-            }
-            facts.push(("Sheets", self.state.book.sheet_count().to_string()));
-            facts
-        };
-        let properties = div()
-            .w(px(280.))
-            .flex()
-            .flex_none()
-            .flex_col()
-            .gap(px(tokens::SPACE_6))
-            .child(heading("Properties"))
-            .children(facts.into_iter().map(|(name, value)| {
-                div()
-                    .flex()
-                    .child(
-                        div()
-                            .w(px(110.))
-                            .flex_none()
-                            .text_color(colors::fg3())
-                            .child(name),
-                    )
-                    .child(div().child(SharedString::from(value)))
-            }));
+        let properties = self.info_properties(window, cx);
         titled("Info")
             .child(
                 div()

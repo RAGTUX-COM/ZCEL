@@ -202,3 +202,68 @@ fn a_file_open_with_changes_asks_before_it_is_read_again(cx: &mut TestAppContext
     assert!(asked && dirty);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui::test]
+fn a_template_starts_a_new_workbook_and_open_opens_the_template(cx: &mut TestAppContext) {
+    let (dir, _) = file_in("template", "other.txt");
+    let template = dir.join("Invoice form.xltx");
+    let mut book = Book::new();
+    let sheet = book.first_visible_sheet();
+    book.set_input(sheet, zcel_core::CellRef::new(0, 0), "Total")
+        .unwrap();
+    zcel_io::save_as(&book, sheet, &template, None).unwrap();
+    let (first, vcx) = open(cx);
+    let count = windows(vcx);
+    // New from the template, into the untouched window.
+    let path = template.clone();
+    let _ = first.update(vcx, |wb, window, cx| wb.new_from_template(path, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(windows(vcx), count);
+    let (name, path, dirty, pristine) = first
+        .read_with(vcx, |wb, _| {
+            (
+                wb.display_name(),
+                wb.path.clone(),
+                wb.is_dirty(),
+                wb.is_pristine(),
+            )
+        })
+        .unwrap();
+    assert_eq!(name, "Invoice form1");
+    assert_eq!(path, None);
+    assert!(!dirty && !pristine);
+    // The command line and Explorer start another, however many there are.
+    for _ in 0..2 {
+        let path = template.clone();
+        vcx.update(|_, cx| cx.defer(move |cx| open_path_in_new_window(cx, path)));
+        vcx.run_until_parked();
+    }
+    assert_eq!(windows(vcx), count + 2);
+    // The first save gives it a file, which holds what the template did
+    // though that is gone, and is no template.
+    std::fs::remove_file(&template).unwrap();
+    let saved = dir.join("Invoice.xlsx");
+    let to = saved.clone();
+    let _ = first.update(vcx, |wb, window, cx| {
+        wb.save_to(to, window, cx).detach();
+    });
+    vcx.run_until_parked();
+    let (path, template_left) = first
+        .read_with(vcx, |wb, _| (wb.path.clone(), wb.template.is_some()))
+        .unwrap();
+    assert_eq!(path.as_deref(), Some(saved.as_path()));
+    assert!(!template_left);
+    let loaded = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(
+        loaded.display(loaded.first_visible_sheet(), zcel_core::CellRef::new(0, 0)),
+        Some("Total".to_owned())
+    );
+    // Open opens the template itself.
+    zcel_io::save_as(&book, sheet, &template, None).unwrap();
+    let path = template.clone();
+    let _ = first.update(vcx, |wb, window, cx| wb.open_path(path, window, cx));
+    vcx.run_until_parked();
+    let on_it = vcx.update(|_, cx| window_with_file(cx, &template).is_some());
+    assert!(on_it);
+    let _ = std::fs::remove_dir_all(&dir);
+}

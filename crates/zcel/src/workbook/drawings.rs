@@ -399,12 +399,7 @@ impl Workbook {
                             .border_1()
                             .border_color(colors::grid_selection())
                             .occlude()
-                            .cursor(match (handle.dx, handle.dy) {
-                                (0, _) => CursorStyle::ResizeUpDown,
-                                (_, 0) => CursorStyle::ResizeLeftRight,
-                                (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
-                                _ => CursorStyle::ResizeUpRightDownLeft,
-                            })
+                            .cursor(resize_cursor(handle))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -633,6 +628,16 @@ impl Workbook {
                 cx.notify();
             }
         }
+    }
+}
+
+/// The pointer over a handle: along the ways it pulls.
+pub(super) fn resize_cursor(handle: Handle) -> CursorStyle {
+    match (handle.dx, handle.dy) {
+        (0, _) => CursorStyle::ResizeUpDown,
+        (_, 0) => CursorStyle::ResizeLeftRight,
+        (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
+        _ => CursorStyle::ResizeUpRightDownLeft,
     }
 }
 
