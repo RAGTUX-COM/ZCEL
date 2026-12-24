@@ -134,6 +134,13 @@ task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
 on what is drawn. A shape is never written from this model: a save patches
 the anchor, extent and cell link into the XML the file had.
 
+A form control (`crates/zcel_core/src/control.rs`) draws marks in the same
+way. What is chosen in one is what its linked cell says, so it is asked of
+`Book::control`, not of the drawing; `Book::work_control` is what a press
+does to both. Its file has it three times, in its `ctrlProp` part, the
+sheet's `<control>` and the VML drawing, and a save patches all three
+(`package/controls.rs`).
+
 ## Cell storage
 
 A `Book` (`crates/zcel_core/src/book.rs`) holds sheets in tab order as

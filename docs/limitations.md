@@ -136,8 +136,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
 - **A notes' drawing that cannot be read blocks saving changed notes.**
-  On a sheet whose notes or threads changed, the form controls and other
-  shapes in the sheet's VML are kept as written, VML that is not
+  On a sheet whose notes or threads changed, the other shapes in the
+  sheet's VML are kept as written, VML that is not
   well-formed XML included (Excel 2007 and 2010 write unclosed `<br>`
   tags, and zcel reads it as loosely as Excel does). A VML that cannot be
   read even so, where a shape is never closed or the part is not UTF-8,
@@ -976,6 +976,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   that is turned has its handles on the box around it, not turned with it.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
+- **Form controls** work as Excel's do, but cannot be made in zcel, and
+  Format Control has the Control and Properties tabs only: not Size,
+  Protection, Alt Text, or a label's and a button's font and alignment. A
+  button's macro does not run, as no macro does. The wheel over a list
+  scrolls the sheet. ActiveX controls are kept in the file and show as a
+  dashed outline.
 - **Pictures.** No cropping, rotation, effects or alternative-text editing.
   EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot

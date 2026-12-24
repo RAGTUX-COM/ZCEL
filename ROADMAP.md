@@ -6372,12 +6372,25 @@ dashed outline.
   `text_is_set_where_excel_sets_it` every line of text within a pixel and
   a half. Left: shadows, glows and the other effects, WordArt's bent text,
   gradients in text, and charts inside a group (`docs/limitations.md`).
-- **M** Form controls drawn and working: check box, option button,
+- **M** ~~Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as
   `ctrlProp` says, Format Control for each. Done when clicking each in
   zcel changes its linked cell as in Excel, and the saved controls open
-  in Excel with the same state.
+  in Excel with the same state.~~ Done 2026-12-23: a control
+  (`zcel_core/src/control.rs`) shows what its linked cell holds and a
+  press puts what is chosen there (`book/controls.rs`), as one undo step
+  (`state/form_controls.rs`, `workbook/form_controls.rs`); a right press
+  offers Format Control, with Excel's Control and Properties tabs
+  (`workbook/format_control.rs`). `zcel_io/src/package/controls.rs` reads
+  and writes the `ctrlProp` parts with the sheet's and the VML's copies of
+  them. Excel made `form-controls.xlsx` (`make-form-controls.ps1`) and
+  answered the same presses (`click-form-controls.ps1`) that
+  `each_control_pressed_changes_its_cell` makes in zcel;
+  `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
+  repair and reads back in the same state. Left: Format Control's Size,
+  Protection, Alt Text, Colors and Font tabs, and making a control
+  (Developer > Insert).
 - **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.

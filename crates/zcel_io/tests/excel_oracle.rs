@@ -1413,6 +1413,7 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                     DrawingKind::Picture(_) => "picture".to_owned(),
                     DrawingKind::Chart(_) => "chart".to_owned(),
                     DrawingKind::Shape(_) => "shape".to_owned(),
+                    DrawingKind::Control(control) => control.kind.name().to_owned(),
                     DrawingKind::Other(name) => name.to_string(),
                 })
                 .collect::<Vec<_>>()

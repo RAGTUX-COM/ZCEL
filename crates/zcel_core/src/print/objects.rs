@@ -287,6 +287,9 @@ pub(super) fn objects(
     }
     // Drawings, back to front, in every part of the page they reach.
     for drawing in book.drawings(sheet) {
+        if matches!(&drawing.kind, DrawingKind::Control(c) if !c.prints) {
+            continue;
+        }
         for region in regions {
             let placer = Placer {
                 book,
@@ -310,14 +313,16 @@ pub(super) fn objects(
             };
             // A line across or down has a box with no height or width, and
             // a turned shape reaches out of its box.
-            if let DrawingKind::Shape(object) = &drawing.kind {
+            if let DrawingKind::Shape(_) | DrawingKind::Control(_) = &drawing.kind {
                 let clip = Rect {
                     w: (room.0 - region.clip.x).max(region.clip.w),
                     h: (room.1 - region.clip.y).max(region.clip.h),
                     ..region.clip
                 };
                 let size = (f64::from(rect.w / k), f64::from(rect.h / k));
-                let marks = book.shape_marks(sheet, object, size, measure);
+                let marks = book
+                    .drawing_marks(sheet, drawing, size, measure)
+                    .unwrap_or_default();
                 let shows = crate::shape::mark::bounds(&marks).is_some_and(|[l, t, r, b]| {
                     let at = |v: f64, from: f32| from + v as f32 * k;
                     let (x, y) = (at(l, rect.x), at(t, rect.y));
@@ -353,7 +358,7 @@ pub(super) fn objects(
                 DrawingKind::Chart(c) => {
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
-                DrawingKind::Shape(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
     }

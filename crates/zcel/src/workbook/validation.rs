@@ -50,8 +50,8 @@ const CRITERIA_W: f32 = 264.;
 const STYLE_W: f32 = 159.;
 const MESSAGE_H: f32 = 91.;
 const DIALOG_CONTEXT: &str = "ValidationDialog";
-const LIST_CONTEXT: &str = "ValidationList";
-const LIST_ITEM_H: f32 = 22.;
+pub(super) const LIST_CONTEXT: &str = "ValidationList";
+pub(super) const LIST_ITEM_H: f32 = 22.;
 const LIST_H: f32 = 220.;
 const LIST_MIN_W: f32 = 160.;
 /// Side of the dropdown button beside a list cell.

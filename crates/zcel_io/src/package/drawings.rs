@@ -13,6 +13,7 @@ use std::sync::Arc;
 use zip::ZipArchive;
 
 use zcel_core::chart::Chart;
+use zcel_core::control::Control;
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
@@ -49,14 +50,21 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
-        let Some(part) = archive
+        let Some(sheet_rels) = archive
             .read_entry(&rels_part(&sheet.part))
             .and_then(|x| Rels::parse(&x))
-            .and_then(|r| r.all().into_iter().find(|r| r.kind.ends_with("/drawing")))
+        else {
+            continue;
+        };
+        let Some(part) = sheet_rels
+            .all()
+            .into_iter()
+            .find(|r| r.kind.ends_with("/drawing"))
             .map(|r| r.part(dir_of(&sheet.part)))
         else {
             continue;
         };
+        let mut controls = super::controls::read(archive, &sheet.part, &sheet_rels);
         let Some(doc) = archive.read_entry(&part).and_then(|x| Doc::parse(&x)) else {
             continue;
         };
@@ -121,7 +129,22 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             .children
             .iter()
             .map(|child| {
-                let (name, description, anchor, kind) = read_anchor(child, &mut image, &mut chart);
+                let (name, description, anchor, mut kind) =
+                    read_anchor(child, &mut image, &mut chart);
+                if let DrawingKind::Other(what) = &kind
+                    && &**what == "control"
+                    && let Some(control) =
+                        super::controls::stands_for(&child.xml).and_then(|n| controls.remove(&n))
+                {
+                    let look = anchor_element(child)
+                        .and_then(|e| super::shapes::read(&e.xml, &mut image))
+                        .and_then(|object| match object.kind {
+                            zcel_core::shape::ObjectKind::Shape(shape) => Some(*shape),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                }
                 LoadedDrawing {
                     name,
                     description,
@@ -143,6 +166,18 @@ fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
+/// The anchor in a top-level element of a drawing part: newer content
+/// comes wrapped with a fallback, and its first choice has the anchor.
+fn anchor_element(child: &Child) -> Option<Child> {
+    if local(&child.name) != "AlternateContent" {
+        return Some(child.clone());
+    }
+    children(&child.xml)
+        .into_iter()
+        .find(|c| local(&c.name) == "Choice")
+        .and_then(|choice| children(&choice.xml).into_iter().next())
+}
+
 /// One top-level element of a drawing part. Whatever it is counts as a
 /// drawing, so that positions in the part and in the book agree.
 fn read_anchor(
@@ -150,16 +185,7 @@ fn read_anchor(
     image: &mut dyn FnMut(&str) -> Option<Arc<Picture>>,
     chart: &mut dyn FnMut(&str) -> Option<Arc<Chart>>,
 ) -> (String, Option<String>, Anchor, DrawingKind) {
-    // Newer content comes wrapped with a fallback; its first choice has
-    // the anchor.
-    let element = if local(&child.name) == "AlternateContent" {
-        children(&child.xml)
-            .into_iter()
-            .find(|c| local(&c.name) == "Choice")
-            .and_then(|choice| children(&choice.xml).into_iter().next())
-    } else {
-        Some(child.clone())
-    };
+    let element = anchor_element(child);
     let unknown = |what: &str| {
         (
             String::new(),
@@ -305,11 +331,13 @@ fn marker(element: &Child) -> Marker {
 /// without it only pictures and charts, which the book holds whole, can
 /// be written. A copy of a sheet gets a drawing part of its own, with
 /// copies of the charts (and of what they refer to) of the part the
-/// original's drawings were read from.
+/// original's drawings were read from. `controls` has the numbers of the
+/// form controls written anew (see `controls.rs`).
 pub(crate) fn apply(
     package: Vec<u8>,
     book: &Book,
     original: Option<&[u8]>,
+    controls: &super::controls::NewShapes,
 ) -> Result<Vec<u8>, Error> {
     let merged = original.is_some();
     let sheets = book.sheet_ids();
@@ -515,6 +543,12 @@ pub(crate) fn apply(
                 };
                 if let DrawingKind::Shape(object) = &drawing.kind {
                     new = with_links(&new, object);
+                }
+                if let DrawingKind::Control(control) = &drawing.kind {
+                    if let Some(number) = controls.get(&(sheet, drawing.id)) {
+                        new = super::controls::renumbered(&new, *number);
+                    }
+                    new = super::controls::with_print(&new, control.prints);
                 }
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
@@ -1173,7 +1207,7 @@ fn shape_ids(xml: &str) -> Vec<u32> {
         .collect()
 }
 
-fn marker_xml(prefix: &str, m: Marker) -> String {
+pub(super) fn marker_xml(prefix: &str, m: Marker) -> String {
     format!(
         "<{prefix}col>{}</{prefix}col><{prefix}colOff>{}</{prefix}colOff>\
          <{prefix}row>{}</{prefix}row><{prefix}rowOff>{}</{prefix}rowOff>",
@@ -1243,7 +1277,13 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
         }
     };
     match anchor {
-        Anchor::TwoCell { from, to, size, .. } => {
+        Anchor::TwoCell {
+            from,
+            to,
+            size,
+            follows,
+        } => {
+            out = with_follows(&out, *follows);
             set_inner(&mut out, "from", &|p| marker_xml(p, *from));
             set_inner(&mut out, "to", &|p| marker_xml(p, *to));
             if let Some(size) = size {
@@ -1262,6 +1302,34 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
         }
     }
     out
+}
+
+/// `xml` with its anchor saying what it does when the cells under it move.
+fn with_follows(xml: &str, follows: Follows) -> String {
+    let Some(start) = xml
+        .find("twoCellAnchor")
+        .and_then(|at| xml[..at].rfind('<'))
+    else {
+        return xml.to_owned();
+    };
+    let Some(end) = xml[start..].find('>').map(|e| start + e + 1) else {
+        return xml.to_owned();
+    };
+    let Some(mut tag) = Tag::parse(&xml[start..end]) else {
+        return xml.to_owned();
+    };
+    let word = match follows {
+        Follows::MoveAndSize => "twoCell",
+        Follows::Move => "oneCell",
+        Follows::Stay => "absolute",
+    };
+    if tag.get("editAs").as_deref().unwrap_or("twoCell") == word {
+        return xml.to_owned();
+    }
+    tag.set("editAs", word);
+    let whole = tag.to_xml(" ");
+    let open = whole.find('>').map_or(whole.len(), |e| e + 1);
+    format!("{}{}{}", &xml[..start], &whole[..open], &xml[end..])
 }
 
 /// `xml` with the extent the object's own transform gives set to `size`,

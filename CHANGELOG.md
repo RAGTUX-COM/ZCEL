@@ -77,6 +77,12 @@ ordinary code changes meet the optimised build before a tag.
   text with its fonts, alignment, bullets, columns and direction. A shape
   is picked up where it is drawn, and moved, sized, put in front or behind
   and deleted. One linked to a cell shows the cell and follows it.
+- Form controls are drawn and work: check boxes, option buttons, list and
+  combo boxes, spin buttons, scroll bars, group boxes, labels and buttons
+  (which run no macro). A press changes the control and its linked cell,
+  and the control follows the cell. Ctrl+click or a right press selects
+  one, to move, size or delete it; its menu has Format Control, for its
+  range, linked cell, limits, look, positioning and printing.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title, a data table, gridlines, the legend, drop lines, high-low
   lines and up/down bars are shown, hidden and drawn from it, and written

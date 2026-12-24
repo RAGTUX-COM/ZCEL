@@ -290,12 +290,15 @@ impl Workbook {
             let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
             let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
             let id = drawing.id;
-            if let DrawingKind::Shape(object) = &drawing.kind
-                && (object.hidden || object.is_drawn())
-            {
-                if object.hidden {
-                    continue;
-                }
+            let (hidden, drawn) = match &drawing.kind {
+                DrawingKind::Shape(object) => (object.hidden, object.is_drawn()),
+                DrawingKind::Control(_) => (false, true),
+                _ => (false, false),
+            };
+            if hidden {
+                continue;
+            }
+            if drawn {
                 let shape = self.shape_frame(&drawing, rect, (left, top, w, h), window, cx);
                 if let Some(shape) = shape {
                     out.push(shape);
@@ -332,7 +335,7 @@ impl Workbook {
                     let size = (rect.w / zoom, rect.h / zoom);
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
-                DrawingKind::Shape(_) | DrawingKind::Other(_) => None,
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             let mut frame = div()
@@ -398,13 +401,18 @@ impl Workbook {
         }
         let content = self.shape_element(id, zoom, window, cx);
         let selected = self.state.selected_drawing().is_some_and(|d| d.id == id);
-        let access = Access::new(Role::GraphicsObject, drawing.name.clone()).selected(selected);
-        let access = match &drawing.description {
-            Some(description) => access.description(description.clone()),
-            None => access,
+        let frame = div().id(("shape", u64::from(id.0)));
+        let frame = if self.state.is_control(id) {
+            self.control_access(drawing, frame, cx)
+        } else {
+            let access = Access::new(Role::GraphicsObject, drawing.name.clone()).selected(selected);
+            match &drawing.description {
+                Some(description) => access.description(description.clone()),
+                None => access,
+            }
+            .apply(frame)
         };
-        let frame = access
-            .apply(div().id(("shape", u64::from(id.0))))
+        let frame = frame
             .absolute()
             .left(px(rect.x - left))
             .top(px(rect.y - top))
@@ -430,8 +438,18 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let format = self.state.is_control(id).then(|| {
+            [
+                MenuItem::action(
+                    "Format Control\u{2026}",
+                    super::format_control::FormatControl,
+                ),
+                MenuItem::separator(),
+            ]
+        });
         self.open_menu(
             edit.into_iter()
+                .chain(format)
                 .flatten()
                 .chain([
                     MenuItem::action("Bring to Front", BringToFront),
@@ -497,6 +515,9 @@ impl Workbook {
             None => self.drawing_at(event.position).unwrap_or(id),
             Some(_) => id,
         };
+        if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
+            return;
+        }
         self.update(cx, |s| s.select_drawing(Some(id)));
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
@@ -860,7 +881,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
-        DrawingKind::Shape(_) => "Shape",
+        DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
             "pic" => "Linked picture",

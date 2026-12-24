@@ -174,7 +174,9 @@ impl Book {
                 SheetItemKind::Chart
             }
             DrawingKind::Picture(_) => SheetItemKind::Picture,
-            DrawingKind::Shape(_) | DrawingKind::Other(_) => SheetItemKind::Shape,
+            DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {
+                SheetItemKind::Shape
+            }
         };
         // The drawing's own properties are the first in its element.
         let hidden = drawing.source.as_ref().is_some_and(|(xml, _)| {

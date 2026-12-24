@@ -367,6 +367,17 @@ impl Object {
 }
 
 impl Shape {
+    /// The marks of a shape `size` pixels large that is in no group.
+    pub(crate) fn marks(
+        &self,
+        size: (f64, f64),
+        plane: Affine,
+        scene: &Scene<'_>,
+        out: &mut Vec<Mark>,
+    ) {
+        self.draw(size, plane, None, scene, out);
+    }
+
     fn draw(
         &self,
         (w, h): (f64, f64),

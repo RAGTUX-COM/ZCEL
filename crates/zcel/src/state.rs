@@ -100,6 +100,7 @@ use sparklines::SparklineStep;
 pub use tables::TableOption;
 mod cell_styles;
 mod clipboard;
+mod form_controls;
 mod formula_aids;
 mod print;
 mod shared;

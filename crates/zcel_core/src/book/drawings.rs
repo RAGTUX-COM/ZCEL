@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::{Book, Grid};
 use crate::chart::{Chart, Source};
+use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
 use crate::shape::{Object, Scene, ShapeTheme};
@@ -269,6 +270,8 @@ pub enum DrawingKind {
     Chart(Arc<Chart>),
     /// A shape, a text box, a connector or a group of them.
     Shape(Arc<Object>),
+    /// A form control.
+    Control(Arc<Control>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
@@ -281,6 +284,7 @@ impl DrawingKind {
         match self {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
+            Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
             Self::Picture(_) | Self::Other(_) => None,
         }
     }
@@ -291,6 +295,7 @@ impl DrawingKind {
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
+            (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
             (Self::Other(a), Self::Other(b)) => a == b,
             _ => false,
         }
@@ -356,6 +361,11 @@ impl DrawingSnapshot {
             .filter(move |(id, _)| *id == sheet)
             .flat_map(|(_, drawings)| drawings.iter())
     }
+
+    /// The sheets it holds the drawings of.
+    pub(super) fn sheets(&self) -> impl Iterator<Item = SheetId> {
+        self.0.iter().map(|(id, _)| *id)
+    }
 }
 
 impl Book {
@@ -414,6 +424,7 @@ impl Book {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
+            DrawingKind::Control(control) => control.kind.name(),
         };
         let number = (1..)
             .find(|n| {
@@ -483,6 +494,16 @@ impl Book {
         size: (f64, f64),
         measure: &dyn Measure,
     ) -> Vec<Mark> {
+        self.with_scene(sheet, measure, |scene| object.draw(size, scene))
+    }
+
+    /// Runs `draw` with what the shapes of `sheet` are drawn with.
+    pub(super) fn with_scene<T>(
+        &self,
+        sheet: SheetId,
+        measure: &dyn Measure,
+        draw: impl FnOnce(&Scene<'_>) -> T,
+    ) -> T {
         let linked = |formula: &str| {
             let source = Source {
                 formula: Some(formula.to_owned()),
@@ -499,15 +520,12 @@ impl Book {
             [] => &crate::book::table_styles::OFFICE_THEME[..],
             colors => colors,
         };
-        object.draw(
-            size,
-            &Scene {
-                measure,
-                theme: &self.shape_theme,
-                colors,
-                linked: &linked,
-            },
-        )
+        draw(&Scene {
+            measure,
+            theme: &self.shape_theme,
+            colors,
+            linked: &linked,
+        })
     }
 
     /// Takes a drawing off its sheet.
@@ -534,7 +552,7 @@ impl Book {
         true
     }
 
-    fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
+    pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
         self.grid_mut(sheet)?
             .drawings
             .items
@@ -703,8 +721,9 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 
 /// Makes a copied sheet's drawings its own: its charts and the shapes
 /// linked to a cell read the copy where they read the sheet it was copied
-/// from, named `from`, and what they read elsewhere stays. Each keeps the element it was read from,
-/// which a save writes into the copy's own drawing part.
+/// from, named `from`, and what they read elsewhere stays. Each keeps the
+/// element it was read from, which a save writes into the copy's own
+/// drawing part.
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     for drawing in &mut grid.drawings.items {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));

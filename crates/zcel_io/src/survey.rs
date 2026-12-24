@@ -15,11 +15,13 @@ use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
 /// is how many charts were read into the book and can be drawn, and
-/// `read_pivots` how many pivot tables were read into it.
+/// `read_pivots` and `drawn_controls` how many pivot tables and form
+/// controls were read into it.
 pub(crate) fn survey(
     archive: &Archive,
     drawn_charts: usize,
     read_pivots: usize,
+    drawn_controls: usize,
     report: &mut LoadReport,
 ) {
     // Parts counted by their content type.
@@ -76,6 +78,8 @@ pub(crate) fn survey(
     // own test.
     let _ = sparklines;
     report.unsupported(Unsupported::EmbeddedObjects, objects);
+    // ActiveX controls, and kinds no longer made, are only kept.
+    let controls = controls.saturating_sub(drawn_controls);
     report.unsupported(Unsupported::FormControls, controls);
     report.unsupported(Unsupported::PrintSettings, printing.len());
 }

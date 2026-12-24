@@ -75,6 +75,8 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Holding a form control down.
+    Control(form_controls::Held),
     /// Dragging a split bar: the one between left and right panes when
     /// `down`, else the one between top and bottom.
     Split {
@@ -329,7 +331,9 @@ mod filter;
 mod find;
 mod flyout;
 mod focus_cell;
+mod form_controls;
 mod format_cells;
+mod format_control;
 mod format_painter;
 mod forms;
 mod formula_aids;
@@ -830,6 +834,7 @@ pub struct Workbook {
     tab_scroll: usize,
     /// Scrolls again while a scroll bar's button or lane is held.
     scroll_repeat: Option<gpui::Task<()>>,
+    control_ui: form_controls::ControlUi,
     /// The share of the sheet-tab bar the tabs have, the rest being the
     /// horizontal scroll bar's (Excel's `TabRatio`).
     tab_ratio: f32,
@@ -898,6 +903,7 @@ impl Workbook {
             on_move_edge: false,
             tab_scroll: 0,
             scroll_repeat: None,
+            control_ui: form_controls::ControlUi::default(),
             tab_ratio: h_scroll::TAB_RATIO,
             stats_shown: status::default_stats(),
             stats_due: None,
@@ -1165,7 +1171,10 @@ impl Workbook {
             return;
         }
         // A shape lets a press through where it draws nothing.
-        if let Some(id) = self.drawing_at(event.position) {
+        if let Some(id) = self
+            .drawing_at(event.position)
+            .filter(|id| !self.lets_press_through(*id, event))
+        {
             self.drawing_mouse_down(id, None, event, window, cx);
             return;
         }
@@ -1503,6 +1512,9 @@ impl Workbook {
             return;
         }
         if self.drag_dock(event, window, cx) {
+            return;
+        }
+        if self.drag_control(event.position, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
@@ -3625,6 +3637,7 @@ impl Workbook {
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
@@ -3691,6 +3704,7 @@ impl Workbook {
         let validation = self.validation_layers(window, cx);
         l.over.extend(layer(|| self.render_formula_popups(cx)));
         l.over.extend(validation);
+        l.over.extend(self.control_list_layer(window, cx));
     }
 
     fn validation_layers(

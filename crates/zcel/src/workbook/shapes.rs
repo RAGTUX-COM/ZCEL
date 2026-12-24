@@ -13,8 +13,9 @@ use gpui::{
     App, Bounds, Context, IntoElement, Pixels, Point, RenderImage, Styled, Window, canvas, point,
     px, size,
 };
+use zcel_core::control::ControlKind;
 use zcel_core::shape::mark::{Mark, bounds, hit};
-use zcel_core::{DrawingId, DrawingKind, SheetId};
+use zcel_core::{DrawingId, SheetId};
 use zcel_io::{FontBook, raster};
 
 use super::Workbook;
@@ -97,14 +98,11 @@ impl Workbook {
             return shown.reach;
         }
         let drawing = self.state.book.drawing(sheet, id)?;
-        let DrawingKind::Shape(object) = &drawing.kind else {
-            return None;
-        };
         let size = (f64::from(size.0), f64::from(size.1));
         let marks = self
             .state
             .book
-            .shape_marks(sheet, object, size, FontBook::system());
+            .drawing_marks(sheet, drawing, size, FontBook::system())?;
         let reach = bounds(&marks);
         let old = shapes.remove(&(sheet, id));
         // What did not change keeps its image.
@@ -235,6 +233,15 @@ impl Workbook {
                 }
                 let Rect { x: rx, y: ry, w, h } = self.state.drawing_rect(&drawing.anchor);
                 let (x, y) = (x - rx, y - ry);
+                // A control is pressed anywhere in it, but for the frame
+                // of a group box.
+                let whole = self
+                    .state
+                    .control(drawing.id)
+                    .is_some_and(|c| c.kind != ControlKind::GroupBox);
+                if whole {
+                    return (0. ..=w).contains(&x) && (0. ..=h).contains(&y);
+                }
                 match self.drawings.shapes.shown.get(&(sheet, drawing.id)) {
                     Some(shown) => hit(
                         &shown.marks,
