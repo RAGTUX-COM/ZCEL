@@ -79,7 +79,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as cells, formulas, merges, defined names and sheet visibility only.
   Formatting, column widths, charts, pictures, comments and everything
   else in the original file are not read, so the `.xlsx` you save does not
-  contain them. The same goes for an `.xls` file older than Excel 97.
+  contain them.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -90,6 +90,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
   A formula zcel cannot decode keeps its value.
+- **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
+  as later ones are, with the same things left out. A few colours that a
+  newer Excel put beside the old ones as it saved such a file are the old
+  ones, and the theme, which the format has no place for, is Office's of
+  2007. The single sheets of Excel 2 to 4 are read by the format's
+  published description, which could not be checked against Excel: it
+  blocks them (Trust Center > File Block). Workbooks of Excel 4.0
+  (`.xlw`), which hold their sheets another way, are refused.
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does

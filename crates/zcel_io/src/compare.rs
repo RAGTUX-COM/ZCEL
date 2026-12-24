@@ -15,6 +15,9 @@ use crate::{Error, cell_at, data_to_input, error_name};
 /// absolute terms (sums are done in a different order than Excel's).
 pub const TOLERANCE: f64 = 1e-9;
 
+/// The file, which calamine clones as it finds out the format.
+type File = std::io::Cursor<std::sync::Arc<[u8]>>;
+
 /// A cell whose value in zcel differs from the one saved in the file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mismatch {
@@ -77,7 +80,16 @@ pub fn compare_cached(path: &Path) -> Result<Comparison, Error> {
 
 /// Compares `book`, loaded from `path`, with the values saved in `path`.
 pub fn compare_with(path: &Path, book: &Book) -> Result<Comparison, Error> {
-    let mut workbook = calamine::open_workbook_auto(path)?;
+    let mut bytes = std::fs::read(path)?;
+    // An .xls file is compared as the package zcel makes of it: calamine's
+    // reader of them panics on some.
+    if bytes.starts_with(&crate::encryption::COMPOUND_FILE) {
+        let package = crate::binary::convert(&bytes)?;
+        bytes = package
+            .ok_or_else(|| Error::Corrupt("it holds no workbook".into()))?
+            .bytes;
+    }
+    let mut workbook = calamine::open_workbook_auto_from_rs(File::new(bytes.into()))?;
     let error_metadata = crate::metadata::read_error_metadata(path);
     let mut out = Comparison::default();
     for name in workbook.sheet_names() {
@@ -150,7 +162,7 @@ fn is_volatile(formula: &str) -> bool {
 
 /// The saved value of every non-empty cell of the sheet.
 fn cached_values(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
+    workbook: &mut calamine::Sheets<File>,
     path: &Path,
     name: &str,
 ) -> Result<Vec<(CellRef, CellValue)>, Error> {
@@ -182,7 +194,7 @@ fn cached_values(
 
 /// The formula of every formula cell of the sheet, as zcel writes it.
 fn formula_texts(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
+    workbook: &mut calamine::Sheets<File>,
     name: &str,
 ) -> Result<Vec<(CellRef, String)>, Error> {
     let mut out = Vec::new();

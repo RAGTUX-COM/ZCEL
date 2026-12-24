@@ -10,6 +10,7 @@ mod filters;
 mod formula;
 mod functions;
 mod model;
+mod older;
 mod reader;
 mod summary;
 mod xls;
@@ -83,6 +84,44 @@ mod tests {
             seed ^= seed >> 7;
             seed ^= seed << 17;
             (seed % below.max(1) as u64) as usize
+        }
+    }
+
+    /// Each .xls workbook of the twins, those of Excel 5.0/95 too, with the
+    /// name of its stream and what is in it.
+    fn old_workbooks() -> impl Iterator<Item = (Vec<u8>, &'static str, Vec<u8>)> {
+        let names = ["looks", "rules", "formulas", "objects"];
+        let older = ["looks95", "rules95", "formulas95", "objects95"];
+        let older = older.into_iter().chain(["links95", "gone95", "texts95"]);
+        let names = names.map(|name| (name, "/Workbook")).into_iter();
+        names
+            .chain(older.map(|name| (name, "/Book")))
+            .map(|(name, stream)| {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
+                let whole = std::fs::read(format!("{folder}/{name}.xls")).unwrap();
+                let mut file = cfb::CompoundFile::open(std::io::Cursor::new(&whole[..])).unwrap();
+                let mut data = Vec::new();
+                let mut workbook = file.open_stream(stream).unwrap();
+                workbook.read_to_end(&mut data).unwrap();
+                drop(workbook);
+                (whole, stream, data)
+            })
+    }
+
+    /// The workbook `whole` with `data` for what is in its stream.
+    fn with_stream(whole: &[u8], stream: &str, data: &[u8]) -> Vec<u8> {
+        let whole = std::io::Cursor::new(whole.to_vec());
+        let mut file = cfb::CompoundFile::open(whole).unwrap();
+        let mut workbook = file.create_stream(stream).unwrap();
+        workbook.write_all(data).unwrap();
+        drop(workbook);
+        file.flush().unwrap();
+        file.into_inner().into_inner()
+    }
+
+    fn try_it(bytes: &[u8]) {
+        if let Ok(Some(package)) = convert(bytes) {
+            let _ = crate::read_package(package.bytes);
         }
     }
 
@@ -244,24 +283,8 @@ mod tests {
         let mut random = randoms();
         let started = std::time::Instant::now();
         for name in ["looks", "rules", "formulas", "objects"] {
-            let read = |ext: &str| {
-                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
-                std::fs::read(format!("{folder}/{name}.{ext}")).unwrap()
-            };
-            let try_it = |bytes: Vec<u8>| {
-                if let Ok(Some(package)) = convert(&bytes) {
-                    let _ = crate::read_package(package.bytes);
-                }
-            };
-            let whole = parts(&read("xlsb"));
-            let old = read("xls");
-            let open = || cfb::CompoundFile::open(std::io::Cursor::new(old.clone())).unwrap();
-            let mut stream = Vec::new();
-            let mut file = open();
-            let mut workbook = file.open_stream("/Workbook").unwrap();
-            workbook.read_to_end(&mut stream).unwrap();
-            let of_stream = records(&stream, false);
-            assert_eq!(put_together(&of_stream, false), stream);
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
+            let whole = parts(&std::fs::read(format!("{folder}/{name}.xlsb")).unwrap());
             for _ in 0..60 {
                 let mut parts = whole.clone();
                 for (name, data) in &mut parts {
@@ -271,16 +294,16 @@ mod tests {
                         *data = put_together(&list, true);
                     }
                 }
-                try_it(zip_parts(parts.into_iter()).unwrap());
-
+                try_it(&zip_parts(parts.into_iter()).unwrap());
+            }
+        }
+        for (whole, stream, data) in old_workbooks() {
+            let of_stream = records(&data, false);
+            assert_eq!(put_together(&of_stream, false), data);
+            for _ in 0..60 {
                 let mut list = of_stream.clone();
                 rearrange(&mut list, &mut random);
-                let mut file = open();
-                let mut workbook = file.create_stream("/Workbook").unwrap();
-                workbook.write_all(&put_together(&list, false)).unwrap();
-                drop(workbook);
-                file.flush().unwrap();
-                try_it(file.into_inner().into_inner());
+                try_it(&with_stream(&whole, stream, &put_together(&list, false)));
             }
         }
         assert!(started.elapsed().as_secs() < 300);
@@ -337,35 +360,36 @@ mod tests {
     #[test]
     fn damaged_xls_records_are_read_as_far_as_they_go() {
         let mut random = randoms();
-        for name in ["looks", "rules", "formulas", "objects"] {
-            let path = format!(
-                "{}/tests/fixtures/twins/{name}.xls",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let whole = std::fs::read(path).unwrap();
-            let open = || cfb::CompoundFile::open(std::io::Cursor::new(whole.clone())).unwrap();
-            let mut stream = Vec::new();
-            let mut file = open();
-            let mut workbook = file.open_stream("/Workbook").unwrap();
-            workbook.read_to_end(&mut stream).unwrap();
-            for round in 0..300 {
-                let mut stream = stream.clone();
+        for (whole, stream, data) in old_workbooks() {
+            for round in 0..120 {
+                let mut data = data.clone();
                 for _ in 0..=random(12) {
-                    let at = 24 + random(stream.len() - 24);
-                    stream[at] = [0, 0xFF, 0x80, random(256) as u8][random(4)];
+                    let at = 24 + random(data.len() - 24);
+                    data[at] = [0, 0xFF, 0x80, random(256) as u8][random(4)];
                 }
                 if round % 5 == 0 {
-                    stream.truncate(24 + random(stream.len() - 24));
+                    data.truncate(24 + random(data.len() - 24));
                 }
-                let mut file = open();
-                let mut workbook = file.create_stream("/Workbook").unwrap();
-                workbook.write_all(&stream).unwrap();
-                drop(workbook);
-                file.flush().unwrap();
-                if let Ok(Some(package)) = convert(&file.into_inner().into_inner()) {
-                    let _ = crate::read_package(package.bytes);
-                }
+                try_it(&with_stream(&whole, stream, &data));
             }
         }
+    }
+
+    /// calamine's reader of .xls files is asked for none, whatever is left
+    /// of one: it panics on some.
+    #[test]
+    fn no_compound_file_goes_on_to_calamine() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("damaged.xls");
+        for (whole, stream, data) in old_workbooks() {
+            for data in [&data[..0], &data[..3], &data[2..], &[9; 40]] {
+                std::fs::write(&path, with_stream(&whole, stream, data)).unwrap();
+                assert!(matches!(crate::load(&path), Err(Error::Corrupt(_))));
+            }
+            std::fs::write(&path, &whole[..600]).unwrap();
+            assert!(matches!(crate::load(&path), Err(Error::Corrupt(_))));
+        }
+        std::fs::write(&path, "neither the one nor the other").unwrap();
+        assert!(matches!(crate::load(&path), Err(Error::Corrupt(_))));
     }
 }

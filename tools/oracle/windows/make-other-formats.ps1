@@ -11,6 +11,14 @@
 #   formulas  operators, functions, references to sheets, names and
 #             another workbook, shared and array formulas, a table
 #   objects   a chart and a picture
+# Each of these is also saved as NAME95.xls, a workbook of Excel 5.0/95,
+# the oldest format Excel still writes, with NAME95.xls.xlsx for what it
+# holds. Three more are saved as that only, for how it says what .xls has
+# other records for:
+#   links     formulas and a name that go to another workbook
+#   gone      formulas that went to a sheet that was deleted
+#   texts     letters of the code page and not, long text, text in two
+#             fonts, a note, names of sheets
 # Personal information is left out by Excel; run scrub.py and check before
 # committing. PowerShell 7 and a desktop Excel.
 param(
@@ -258,6 +266,59 @@ function Objects($w) {
     Remove-Item $png -Confirm:$false
 }
 
+function Three($w) {
+    $s = $w.Sheets(1); $s.Name = 'First'
+    foreach ($name in 'Second one', 'Third', 'Gone') { $w.Sheets.Add($none, $w.Sheets($w.Sheets.Count)).Name = $name }
+    for ($i = 1; $i -le 4; $i++) { for ($r = 1; $r -le 6; $r++) { Put $w.Sheets($i).Cells($r, 1) ($r * [Math]::Pow(10, $i - 1)) } }
+    $s
+}
+
+function Links($w) {
+    # The other workbook, open while the formulas are typed.
+    $b = $x.Workbooks.Add(); $b.Sheets(1).Name = 'Rates'
+    $b.Sheets.Add($none, $b.Sheets(1)).Name = 'More rates'
+    for ($r = 1; $r -le 3; $r++) { Put $b.Sheets(1).Cells($r, 1) ($r / 10); Put $b.Sheets(2).Cells($r, 2) ("m$r") }
+    $b.Names.Add('Factor', '=Rates!$A$2') | Out-Null
+    $b.RemovePersonalInformation = $true
+    $path = Join-Path $Out 'book.xlsx'; $b.SaveAs($path, 51)
+    $s = Three $w
+    $r = 1
+    foreach ($f in '=[book.xlsx]Rates!A1', '=SUM([book.xlsx]Rates!$A$1:$A$3)', "='[book.xlsx]More rates'!B2", '=[book.xlsx]Rates!$A2*2', '=book.xlsx!Factor*2') { $s.Cells($r, 3).Formula = $f; $r++ }
+    $w.Sheets(2).Range('D1:D4').Formula = '=[book.xlsx]Rates!$A1'
+    $w.Names.Add('Outside', '=[book.xlsx]Rates!$A$3') | Out-Null
+    $w.Sheets(3).Range('C1').Formula = '=Outside'
+    # Saved while it is open, it is named without its folder.
+}
+
+function Gone($w) {
+    $s = Three $w
+    $s.Range('C1').Formula = '=Gone!A1+1'
+    $s.Range('C2').Formula = '=SUM(Gone!A1:B2)'
+    $w.Names.Add('Nowhere', '=Gone!$A$3') | Out-Null
+    $s.Range('C3').Formula = '=Nowhere'
+    $w.Sheets('Second one').Names.Add('There', "='Second one'!`$A`$2") | Out-Null
+    $s.Range('C4').Formula = "='Second one'!There"
+    $w.Sheets('Second one').Range('C1').Formula = '=There'
+    $r = 5
+    foreach ($f in "=SUM('First:Third'!B1:B2)", "='Second one'!A65536", '=A16384', '=SUM(A5:IV5)', '=EDATE(A1,2)', '=SUM(A1:A20000)', '=IF(A1,,3)') { $s.Cells($r, 3).Formula = $f; $r++ }
+    $s.Range('E1:F2').FormulaArray = '={1,2;"x",TRUE}'
+    $w.Sheets('Gone').Delete()
+}
+
+function Texts($w) {
+    $s = Three $w
+    Put $s.Range('B1') ("caf$([char]0xe9) $([char]0x20ac) $([char]0x201c)q$([char]0x201d)")
+    Put $s.Range('B2') ("$([char]0x41f)$([char]0x440)$([char]0x438)")
+    Put $s.Range('B3') ('long ' * 80)
+    $s.Range('B4').Formula = '=REPT("ab",200)'
+    $s.Range('B5').Formula = "=A1&`"$([char]0xe9)`""
+    $rich = $s.Range('B6'); Put $rich ("r$([char]0xe9)d bold"); $rich.Characters(1, 3).Font.Color = 255; $rich.Characters(5, 4).Font.Bold = $true
+    $s.Range('A2').AddComment(('note ' * 300)) | Out-Null
+    $s.Range('A20:D20').Merge()
+    $s.Activate()
+    $w.Windows(1).GridlineColor = 255; $w.Windows(1).Zoom = 120
+}
+
 $x = Start-OwnExcel -Seconds 900
 try {
     foreach ($name in 'looks', 'rules', 'formulas', 'objects') {
@@ -266,8 +327,8 @@ try {
         $w.RemovePersonalInformation = $true
         try { & $name $w } catch { "  $name line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; throw }
         $w.CheckCompatibility = $false
-        foreach ($f in @('xlsx', 51), @('xlsb', 50), @('xls', 56), @('ods', 60)) {
-            $path = Join-Path $Out "$name.$($f[0])"
+        foreach ($f in @('.xlsx', 51), @('.xlsb', 50), @('.xls', 56), @('.ods', 60), @('95.xls', 39)) {
+            $path = Join-Path $Out "$name$($f[0])"
             if (Test-Path $path) { Remove-Item $path -Confirm:$false }
             # The .xlsx is saved first and opened again for each of the
             # others: a save as .xls takes away what that cannot hold.
@@ -279,10 +340,10 @@ try {
             if ($f[1] -eq 60 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1'); $w.Sheets('More').Unprotect('zcel-test-1') }
             # Excel encrypts an .xls file whose structure is protected, and
             # so hides from scrub.py what is in it.
-            if ($f[1] -eq 56 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1') }
+            if ($f[1] -in 56, 39 -and $name -eq 'rules') { $w.Unprotect('zcel-test-1') }
             $w.SaveAs($path, $f[1])
             $w.Close($false)
-            if ($f[1] -eq 56) {
+            if ($f[1] -in 56, 39) {
                 $w = $x.Workbooks.Open($path)
                 $w.RemovePersonalInformation = $true
                 if (Test-Path "$path.xlsx") { Remove-Item "$path.xlsx" -Confirm:$false }
@@ -290,6 +351,23 @@ try {
                 $w.Close($false)
             }
         }
+        $name
+    }
+    foreach ($name in 'links', 'gone', 'texts') {
+        if ($name -notlike $Only) { continue }
+        $w = $x.Workbooks.Add()
+        $w.RemovePersonalInformation = $true
+        & $name $w
+        $w.CheckCompatibility = $false
+        $path = Join-Path $Out "${name}95.xls"
+        foreach ($old in $path, "$path.xlsx") { if (Test-Path $old) { Remove-Item $old -Confirm:$false } }
+        $w.SaveAs($path, 39)
+        foreach ($open in @($x.Workbooks)) { $open.Close($false) }
+        $w = $x.Workbooks.Open($path, 0)
+        $w.RemovePersonalInformation = $true
+        $w.SaveAs("$path.xlsx", 51)
+        $w.Close($false)
+        if ($name -eq 'links') { Remove-Item (Join-Path $Out 'book.xlsx') -Confirm:$false }
         $name
     }
 } finally { Stop-OwnExcel $x }

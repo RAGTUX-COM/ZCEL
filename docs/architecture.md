@@ -94,6 +94,10 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- **xls** files older than Excel 97 have nearly the same records, with
+  text in a code page and narrower references. `binary/older.rs` rewrites
+  the stream as one of Excel 97's, which `xls.rs` then reads, so there is
+  one reader to keep safe.
 - Both converters take their files as untrusted: every read is checked
   (`binary/reader.rs`), what a record repeats or points at is read once,
   and formula text, which a small file can ask for any amount of, comes
@@ -105,9 +109,9 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
-- **ods**, and .xls files older than Excel 97, are read through
-  `calamine::open_workbook_auto` (`read_other`). All of these are
-  read-only.
+- **ods** is read through calamine (`read_other`), which is given nothing
+  else: its reader of .xls files panics on some damaged ones. All of
+  these formats are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

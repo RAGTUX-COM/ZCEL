@@ -178,6 +178,9 @@ ordinary code changes meet the optimised build before a tag.
   Those with a password to open, or a protected structure, open too.
   Charts, pictures, shapes, tables, PivotTables and macros are still left
   out, which the message on opening says.
+- `.xls` files older than Excel 97 are read the same way, where only
+  their cells, formulas and names were: workbooks of Excel 5.0 and 95,
+  and the single sheets of Excel 2 to 4.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the
@@ -620,6 +623,7 @@ ordinary code changes meet the optimised build before a tag.
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
   of hundreds of sheets also open faster.
+- A damaged `.xls` file from before Excel 97 could end zcel.
 - A data table of a file whose results are out of all proportion to its
   sheet, or that has no place for its formulas, made zcel hang or crash
   when the file was opened. Its results are plain values now, and the

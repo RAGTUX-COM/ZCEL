@@ -161,6 +161,12 @@ def scrub_xls(data):
             data[m.start() + 4 : m.start() + 116] = struct.pack("<HB", len(PLACE), 0) + (
                 PLACE.encode().ljust(109)
             )
+    # The same of Excel 5.0/95, whose length is one byte and has no byte
+    # after it for the letters' width: the first of them is there.
+    for m in re.finditer(rb"\x5c\x00\x70\x00([\x00-\x6f])[\x20-\xff]", bytes(data), re.S):
+        name = bytes(data[m.start() + 5 : m.start() + 5 + m[1][0]])
+        if name.strip() and name.strip().decode("latin-1") not in NOBODY:
+            data[m.start() + 4 : m.start() + 116] = bytes([len(PLACE)]) + PLACE.encode().ljust(111)
     # The summary's author (4) and last author (8).
     summary = bytes.fromhex("e0859ff2f94f6810ab9108002b27b3d9")
     for m in re.finditer(re.escape(summary), bytes(data)):

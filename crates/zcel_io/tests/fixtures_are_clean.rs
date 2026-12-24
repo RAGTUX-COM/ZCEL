@@ -128,15 +128,21 @@ fn check(part: &str, data: &[u8], found: &mut Vec<String>) {
 }
 
 /// Who an `.xls` says had it open: its WRITEACCESS record, 112 bytes of a
-/// name padded with spaces.
+/// name padded with spaces, after its length and the width of its letters.
+/// Excel 5.0 and 95 have the length in one byte and no width.
 fn xls_user(data: &[u8]) -> Option<String> {
     if !data.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
         return None;
     }
     let head = [0x5C, 0x00, 0x70, 0x00];
     let at = data.windows(4).position(|w| w == head)? + 4;
-    let size = usize::from(u16::from_le_bytes([*data.get(at)?, *data.get(at + 1)?]));
-    let name = data.get(at + 3..at + 3 + size)?;
+    let size = usize::from(*data.get(at)?);
+    let start = if *data.get(at + 1)? == 0 {
+        at + 3
+    } else {
+        at + 1
+    };
+    let name = data.get(start..start + size)?;
     Some(String::from_utf8_lossy(name).trim_end().to_owned())
 }
 
@@ -181,6 +187,13 @@ fn names_and_folders_are_found_wherever_they_are() {
     let core = "docProps/core.xml";
     assert_eq!(wrong(core, b"<dc:creator>Someone</dc:creator>"), 1);
     assert_eq!(wrong(core, b"<dc:creator>Excel User</dc:creator>"), 0);
+    // The record of Excel 97 and that of Excel 95.
+    for head in [&[7, 0, 0][..], &[7]] {
+        let mut xls = vec![0xD0, 0xCF, 0x11, 0xE0, 0x5C, 0x00, 0x70, 0x00];
+        xls.extend(head);
+        xls.extend(b"Someone   ");
+        assert_eq!(xls_user(&xls).as_deref(), Some("Someone"));
+    }
     let cache = "xl/pivotCache/pivotCacheDefinition1.xml";
     assert_eq!(wrong(cache, br#"<a refreshedBy="Someone"/>"#), 1);
 }

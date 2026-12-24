@@ -1517,66 +1517,33 @@ fn calamine_formulas(
     Some(out)
 }
 
-/// Whether calamine wrote the formula `src` with its `User(NAME, ...)`
-/// notation, which it uses in .xls files for a function the format names
-/// only indirectly: one newer than the format (`SEQUENCE`, `FILTER`) or an
-/// add-in's. zcel cannot evaluate that, and computing it would show
-/// `#NAME?`, so such a cell is left with the value the file saved for it,
-/// as when calamine could not decode these formulas at all.
-fn names_user_function(src: &str) -> bool {
-    // Outside strings and quoted sheet names, where `User(` is only text.
-    let mut quote: Option<char> = None;
-    let mut prev: Option<char> = None;
-    for (i, ch) in src.char_indices() {
-        match quote {
-            Some(q) if ch == q => quote = None,
-            Some(_) => {}
-            None if ch == '"' || ch == '\'' => quote = Some(ch),
-            None => {
-                let starts_name =
-                    !prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == '.');
-                if starts_name && src[i..].starts_with("User(") {
-                    return true;
-                }
-            }
-        }
-        prev = Some(ch);
-    }
-    false
-}
-
 /// The bytes of a file calamine reads, which it clones as it finds out
 /// the format.
 type OtherFile = std::io::Cursor<std::sync::Arc<[u8]>>;
 
-/// Reads a spreadsheet zcel only reads (.xls, .xlsb, .ods) through
+/// Reads a spreadsheet zcel's own readers do not, an .ods file, through
 /// calamine, as cells, formulas and names only: the package readers for
-/// layout and the rest do not apply.
+/// layout and the rest do not apply. Nothing else is given to calamine:
+/// its reader of .xls files panics on some damaged ones, which would end
+/// zcel.
 fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
     let file = OtherFile::new(bytes.into());
-    // .xlsb and .ods files are zip packages too; one past the limits is
-    // refused before calamine inflates it.
     let none = || Error::Corrupt("it holds no workbook".into());
+    // A zip package can start with anything, and so as an .xls file does.
     if file.get_ref().starts_with(&encryption::COMPOUND_FILE) {
-        // One from before Excel 97, whose workbook had another name from
-        // Excel 5 on. What is wrong with another file was found by zcel's
-        // own readers, and calamine's panic on some such files.
-        let old = cfb::CompoundFile::open(file.clone())
-            .is_ok_and(|f| f.is_stream("/Book") || f.is_stream("/Workbook"));
-        if !old {
-            return Err(none());
-        }
-    } else if let Ok(mut zip) = zip::ZipArchive::new(file.clone()) {
-        archive::check_declared(&zip)?;
-        // An .xlsx file with another extension.
-        if zip.by_name(package::WORKBOOK).is_ok() {
-            return read_package(file.get_ref().to_vec());
-        }
-        // Only an .ods file is left for calamine.
-        if zip.by_name("content.xml").is_err() {
-            return Err(none());
-        }
+        return Err(none());
     }
+    let mut zip = zip::ZipArchive::new(file.clone()).map_err(|_| none())?;
+    // One past the limits is refused before calamine inflates it.
+    archive::check_declared(&zip)?;
+    // An .xlsx file with another extension.
+    if zip.by_name(package::WORKBOOK).is_ok() {
+        return read_package(file.get_ref().to_vec());
+    }
+    if zip.by_name("content.xml").is_err() {
+        return Err(none());
+    }
+    drop(zip);
     let mut report = LoadReport::new();
     let mut workbook = calamine::open_workbook_auto_from_rs(file)?;
     let names = workbook.sheet_names();
@@ -1636,10 +1603,6 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
         for (at, text) in texts {
             let src = formula_source(&text, &no_books);
             if src.is_empty() {
-                continue;
-            }
-            if names_user_function(&src) {
-                report.unreadable("some formulas");
                 continue;
             }
             let mut cached = || {
@@ -2374,18 +2337,6 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn calamines_user_notation_is_told_from_text() {
-        assert!(names_user_function("@User(SEQUENCE,3)"));
-        assert!(names_user_function(
-            "SUM(A1,User(FILTER,A1:A3,A1:A3=\"x\"))"
-        ));
-        assert!(!names_user_function("\"User(\"&A1"));
-        assert!(!names_user_function("'User(1)'!A1+1"));
-        assert!(!names_user_function("MyUser(1)"));
-        assert!(!names_user_function("SUM(A1:A3)"));
-    }
 
     #[test]
     fn calamine_errors_map_to_ours() {

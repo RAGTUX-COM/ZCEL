@@ -1082,8 +1082,8 @@ it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
 rewrites, formulas have a tree each rather than one per filled column,
-and .xls and .ods still go through calamine's dense grid (.xls no longer
-does, see 0.4-B).
+and .ods still goes through calamine's dense grid (.xls no longer does,
+see 0.4-B).
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5944,19 +5944,31 @@ found") come back from zcel's save with nothing dropped, and
   ciphers, the properties and damaged files. Left: charts, pictures,
   shapes and controls, tables (their cells stay), PivotTables, macros,
   connections, custom views, a remembered sort and phonetic guides, which
-  the message on opening names when the file has them; files older
-  than Excel 97, which calamine still reads as cells and formulas.
+  the message on opening names when the file has them. (Files older than
+  Excel 97 are read too since 2026-12-24, see below.)
   Reviewed 2026-12-24 with files made to do harm, both formats: what a
   record repeats or points at is read once, formula text and array
   formulas come out of a fixed room, and data tables no larger than
   their sheet are worked out. `binary.rs` holds tests that change bytes
   and rearrange whole records of the fixtures.
-- **S** Damaged `.xls` files from before Excel 97 still end zcel: calamine
+- **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
-  file's code page, no shared strings, and narrower references.
+  file's code page, no shared strings, and narrower references.~~ Done
+  2026-12-24: `binary/older.rs` rewrites the records of BIFF2 to BIFF5 as
+  BIFF8's, which `binary/xls.rs` reads as it did, and no `.xls` file is
+  given to calamine any more (`read_other`, `compare.rs`). Excel 365 still
+  writes Excel 5.0/95 workbooks (file format 39) and none older:
+  `make-other-formats.ps1` makes seven, and `tests/twins.rs` compares each
+  with the `.xlsx` Excel saved after it opened it. The tests in
+  `binary.rs` that change bytes and rearrange records go over them too.
+  Left: sheets of Excel 2 to 4 are read by the published layout and
+  tested with files made by hand, as Excel's File Block refuses to open
+  any; workbooks of Excel 4.0 (`.xlw`) are refused, as are files with a
+  password from before Excel 97 (obscured by XOR); and the colours Excel
+  keeps for newer versions beside an old file's styles are not read.
 - **L** `.ods`. Still read through calamine, as cells, formulas, merges
   and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
   Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
