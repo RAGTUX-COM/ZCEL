@@ -204,8 +204,8 @@ fn hiding_and_showing_the_rest_reaches_the_file() {
     assert_excels_looks(&again);
 }
 
-#[test]
-fn whole_lines_formatted_in_zcel_are_saved_whole() {
+/// A book with whole lines formatted in zcel, and exceptions in them.
+fn formatted_in_zcel() -> Book {
     let mut book = Book::new();
     let s = book.first_sheet();
     book.set_input(s, at("A1"), "1").unwrap();
@@ -231,6 +231,12 @@ fn whole_lines_formatted_in_zcel_are_saved_whole() {
     book.set_format(s, CellRange::single(at("C2")), NumberFormat::general());
     // An empty cell with a number format only.
     book.set_format(s, CellRange::single(at("H20")), NumberFormat::new("0.0"));
+    book
+}
+
+#[test]
+fn whole_lines_formatted_in_zcel_are_saved_whole() {
+    let book = formatted_in_zcel();
     let cells = [
         ("A1", ""),
         ("B1", "f"),
@@ -273,4 +279,25 @@ fn whole_lines_formatted_in_zcel_are_saved_whole() {
     again.set_input(s, at("C800000"), "2").unwrap();
     assert_eq!(again.display(s, at("XFD7")).as_deref(), Some("50%"));
     assert_eq!(again.display(s, at("C800000")).as_deref(), Some("2.00"));
+}
+
+/// Writes what `open-check.ps1` opens in Excel; run with
+/// `ZCEL_ORACLE_DIR` set and `--ignored`.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_files_for_excel() {
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    let excels = fixture("lines.xlsx");
+    let mut hidden = formatted_in_zcel();
+    let sheet = hidden.first_sheet();
+    hidden.set_lines_hidden(sheet, zcel_core::Axis::Rows, 30..MAX_ROWS, true);
+    for (name, book, kept) in [
+        ("made", &formatted_in_zcel(), None),
+        ("made-hidden", &hidden, None),
+        ("from-nothing", &load(&excels), None),
+        ("into-excels", &load(&excels), Some(excels.as_path())),
+    ] {
+        let path = out.join(format!("lines-{name}.xlsx"));
+        zcel_io::save_as(book, book.first_sheet(), &path, kept).unwrap();
+    }
 }
