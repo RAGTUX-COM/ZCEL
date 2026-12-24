@@ -9,6 +9,7 @@
 mod archive;
 mod arrays;
 mod cells;
+mod chart_look;
 mod charts;
 mod compare;
 mod conditional;

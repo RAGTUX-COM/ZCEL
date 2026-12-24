@@ -3,7 +3,10 @@
 //! a control. Nothing here knows about a window.
 
 use gpui::SharedString;
-use zcel_core::chart::{AxisPart, Chart, ChartElement, DataTable, LegendPos, PlotKind, PlotLine};
+use zcel_core::chart::{
+    AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
+    PlotKind, PlotLine, TitlePlace, TrendChoice,
+};
 use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
@@ -135,10 +138,14 @@ pub struct ChartFacts {
     /// The menu's elements the chart's kind can have, and those it shows.
     pub takes: Vec<ChartElement>,
     pub shows: Vec<ChartElement>,
+    /// It has plots on the secondary axes.
+    pub secondary: bool,
+    /// What each of Quick Layout's layouts for its kind shows.
+    pub layouts: Vec<SharedString>,
 }
 
 impl ChartFacts {
-    fn read(chart: &Chart) -> Self {
+    pub fn read(chart: &Chart) -> Self {
         let mut facts = Self {
             sideways: chart.plots.iter().any(|p| {
                 matches!(
@@ -149,6 +156,10 @@ impl ChartFacts {
                     }
                 )
             }),
+            secondary: chart.has_secondary_axis(),
+            layouts: (1..=chart.layout_count())
+                .map(|n| chart.layout_shows(n).join(", ").into())
+                .collect(),
             ..Self::default()
         };
         for element in CHART_ELEMENTS {
@@ -164,17 +175,53 @@ impl ChartFacts {
 }
 
 /// Every element of Add Chart Element's menu.
-const CHART_ELEMENTS: [ChartElement; 21] = {
-    use ChartElement::{Axis, AxisTitle, Gridlines, Legend, Lines, Title, UpDownBars};
+const CHART_ELEMENTS: [ChartElement; 53] = {
+    use ChartElement::{
+        Axis, AxisTitle, DataLabels, ErrorBars, Gridlines, Legend, Lines, MinorGridlines, Title,
+        Trendline, UpDownBars,
+    };
+    use LabelChoice::{At, Shown};
     [
+        Axis(AxisPart::SecondaryCategory),
+        Axis(AxisPart::SecondaryValue),
+        AxisTitle(AxisPart::SecondaryCategory),
+        AxisTitle(AxisPart::SecondaryValue),
+        Gridlines(AxisPart::SecondaryCategory),
+        Gridlines(AxisPart::SecondaryValue),
+        MinorGridlines(AxisPart::Category),
+        MinorGridlines(AxisPart::Value),
+        MinorGridlines(AxisPart::SecondaryCategory),
+        MinorGridlines(AxisPart::SecondaryValue),
+        DataLabels(None),
+        DataLabels(Some(Shown)),
+        DataLabels(Some(At(LabelPos::Center))),
+        DataLabels(Some(At(LabelPos::InsideEnd))),
+        DataLabels(Some(At(LabelPos::InsideBase))),
+        DataLabels(Some(At(LabelPos::OutsideEnd))),
+        DataLabels(Some(At(LabelPos::BestFit))),
+        DataLabels(Some(At(LabelPos::Left))),
+        DataLabels(Some(At(LabelPos::Right))),
+        DataLabels(Some(At(LabelPos::Above))),
+        DataLabels(Some(At(LabelPos::Below))),
+        ErrorBars(None),
+        ErrorBars(Some(ErrorChoice::StandardError)),
+        ErrorBars(Some(ErrorChoice::Percentage)),
+        ErrorBars(Some(ErrorChoice::StandardDeviation)),
+        Trendline(None),
+        Trendline(Some(TrendChoice::Linear)),
+        Trendline(Some(TrendChoice::Exponential)),
+        Trendline(Some(TrendChoice::LinearForecast)),
+        Trendline(Some(TrendChoice::MovingAverage)),
+        Lines(PlotLine::Series),
         Axis(AxisPart::Category),
         Axis(AxisPart::Value),
         AxisTitle(AxisPart::Category),
         AxisTitle(AxisPart::Value),
         Gridlines(AxisPart::Category),
         Gridlines(AxisPart::Value),
-        Title(false),
-        Title(true),
+        Title(None),
+        Title(Some(TitlePlace::Above)),
+        Title(Some(TitlePlace::Overlay)),
         ChartElement::DataTable(None),
         ChartElement::DataTable(Some(DataTable { keys: true })),
         ChartElement::DataTable(Some(DataTable { keys: false })),

@@ -1,0 +1,448 @@
+//! A series' data labels, error bars and trendlines written into its
+//! `ser` where they differ from what the file has, as Excel writes those
+//! its Add Chart Element menu and Quick Layout add. What the file has of
+//! them and the chart keeps stays as the file wrote it.
+
+use zcel_core::chart::{
+    Chart, DataLabels, ErrorAmount, ErrorBars, LabelPos, Plot, PlotKind, Series, TrendKind,
+    Trendline,
+};
+
+use super::super::{Child, children, local};
+use super::edits::{Ctx, after, find};
+use super::{esc, label_positions, looks, num, rebuilt, with_val};
+
+/// The name of a label's place in the file (`ST_DLblPos`).
+fn position_name(pos: LabelPos) -> &'static str {
+    match pos {
+        LabelPos::Center => "ctr",
+        LabelPos::InsideEnd => "inEnd",
+        LabelPos::InsideBase => "inBase",
+        LabelPos::OutsideEnd => "outEnd",
+        LabelPos::BestFit => "bestFit",
+        LabelPos::Left => "l",
+        LabelPos::Right => "r",
+        LabelPos::Above => "t",
+        LabelPos::Below => "b",
+    }
+}
+
+/// The labels a series of `kind` shows, a place the kind has none of
+/// left to the kind.
+fn labels(kind: &PlotKind, s: &Series) -> Option<DataLabels> {
+    if matches!(kind, PlotKind::Surface { .. } | PlotKind::Other(_)) {
+        return None;
+    }
+    let mut labels = s.labels()?.clone();
+    labels.position = labels
+        .position
+        .filter(|p| label_positions(kind).contains(&position_name(*p)));
+    Some(labels)
+}
+
+/// The colour a series is drawn in.
+fn drawn(chart: &Chart, plot: &Plot, s: &Series) -> u32 {
+    let own = if plot.kind.is_lined() && !s.no_line {
+        s.line.or(s.fill)
+    } else {
+        s.fill.or(s.line)
+    };
+    own.unwrap_or_else(|| chart.automatic_color(s.index))
+}
+
+/// The trendlines of a series, one of no colour of its own in the
+/// series'.
+fn trendlines(chart: &Chart, plot: &Plot, s: &Series) -> Vec<Trendline> {
+    let color = drawn(chart, plot, s);
+    let colored = |t: &Trendline| Trendline {
+        color: t.color.or(Some(color)),
+        ..t.clone()
+    };
+    s.trendlines().iter().map(colored).collect()
+}
+
+/// Whether two error bars say the same; the cells custom amounts are read
+/// from are patched with the other formulas.
+fn same_bars(a: &ErrorBars, b: &ErrorBars) -> bool {
+    let custom = |e: &ErrorBars| matches!(e.amount, ErrorAmount::Custom { .. });
+    (custom(a) && custom(b)) || a == b
+}
+
+/// Whether `new` has the labels, trendlines and error bars of `old`, each
+/// a series with its plot and chart.
+fn same_series(old: (&Chart, &Plot, &Series), new: (&Chart, &Plot, &Series)) -> bool {
+    let bars = |s: &Series| s.error_bars().cloned().collect::<Vec<_>>();
+    let (was, now) = (bars(old.2), bars(new.2));
+    labels(&old.1.kind, old.2) == labels(&new.1.kind, new.2)
+        && trendlines(old.0, old.1, old.2) == trendlines(new.0, new.1, new.2)
+        && was.len() == now.len()
+        && was.iter().zip(&now).all(|(a, b)| same_bars(a, b))
+}
+
+/// Whether two charts of the same plots have the same details.
+pub(super) fn same(old: &Chart, new: &Chart) -> bool {
+    old.plots.iter().zip(&new.plots).all(|(a, b)| {
+        let mut pairs = a.series.iter().zip(&b.series);
+        pairs.all(|(s, t)| same_series((old, a, s), (new, b, t)))
+    })
+}
+
+fn flag(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
+}
+
+/// What labels show, as the file's names for it.
+fn shown(labels: &DataLabels) -> [(&'static str, bool); 4] {
+    [
+        ("showVal", labels.value),
+        ("showCatName", labels.category),
+        ("showSerName", labels.series),
+        ("showPercent", labels.percent),
+    ]
+}
+
+/// Data labels (`dLbls`) as Excel adds them to a series.
+fn new_labels(labels: &DataLabels, pie: bool) -> String {
+    let format = labels
+        .format
+        .as_ref()
+        .map(|f| format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)))
+        .unwrap_or_default();
+    let position = labels
+        .position
+        .map(|p| format!(r#"<c:dLblPos val="{}"/>"#, position_name(p)))
+        .unwrap_or_default();
+    let shows: String = shown(labels)
+        .iter()
+        .map(|(name, on)| format!(r#"<c:{name} val="{}"/>"#, flag(*on)))
+        .collect();
+    let separator = labels
+        .separator
+        .as_ref()
+        .map(|s| format!("<c:separator>{}</c:separator>", esc(s)))
+        .unwrap_or_default();
+    let hidden: String = labels
+        .hidden
+        .iter()
+        .map(|i| format!(r#"<c:dLbl><c:idx val="{i}"/><c:delete val="1"/></c:dLbl>"#))
+        .collect();
+    let lines = looks::LEADER_LINES;
+    // Only a pie's leader lines are in the format's first edition.
+    let (leader, ext) = if pie {
+        (
+            format!(r#"<c:showLeaderLines val="1"/><c:leaderLines>{lines}</c:leaderLines>"#),
+            String::new(),
+        )
+    } else {
+        (
+            r#"<c:showLeaderLines val="0"/>"#.to_owned(),
+            format!(r#"<c15:showLeaderLines val="1"/><c15:leaderLines>{lines}</c15:leaderLines>"#),
+        )
+    };
+    format!(
+        concat!(
+            r#"<c:dLbls>{hidden}{format}{look}{position}<c:showLegendKey val="0"/>{shows}"#,
+            r#"<c:showBubbleSize val="0"/>{separator}{leader}<c:extLst>"#,
+            r#"<c:ext uri="{{CE6537A1-D6FC-4f65-9D91-7224C49458BB}}" "#,
+            r#"xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart">{ext}</c:ext>"#,
+            r#"</c:extLst></c:dLbls>"#
+        ),
+        hidden = hidden,
+        format = format,
+        look = looks::DATA_LABELS,
+        position = position,
+        shows = shows,
+        separator = separator,
+        leader = leader,
+        ext = ext,
+    )
+}
+
+/// The labels `xml` (a series' or a plot's `dLbls`) showing what `labels`
+/// do where they do, in the look they have.
+fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
+    let mut kids = children(xml);
+    kids.retain(|k| !matches!(local(&k.name), "delete" | "dLblPos"));
+    let before = ["dLbl", "numFmt", "spPr", "txPr"];
+    let at = after(&kids, &before, 0);
+    if let Some(pos) = labels.position {
+        let xml = format!(r#"<c:dLblPos val="{}"/>"#, position_name(pos));
+        kids.insert(at, ctx.el("c:dLblPos", xml));
+    }
+    for (name, on) in shown(labels) {
+        match find(&kids, name) {
+            Some(i) => kids[i].xml = with_val(&kids[i].xml, flag(on)),
+            None => {
+                let order = [
+                    "dLbl",
+                    "numFmt",
+                    "spPr",
+                    "txPr",
+                    "dLblPos",
+                    "showLegendKey",
+                    "showVal",
+                    "showCatName",
+                    "showSerName",
+                ];
+                let end = order.iter().position(|o| *o == name).unwrap_or(order.len());
+                let at = after(&kids, &order[..end], 0);
+                let xml = format!(r#"<c:{name} val="{}"/>"#, flag(on));
+                kids.insert(at, ctx.el(&format!("c:{name}"), xml));
+            }
+        }
+    }
+    rebuilt(xml, &kids)
+}
+
+/// A plot's own `dLbls` with nothing shown.
+fn cleared(xml: &str, ctx: &Ctx<'_>) -> Option<String> {
+    relabelled(xml, &DataLabels::default(), ctx)
+}
+
+fn new_trendline(t: &Trendline, chart: &Chart, plot: &Plot, s: &Series, ctx: &Ctx<'_>) -> String {
+    let mut out = "<c:trendline>".to_owned();
+    if let Some(name) = &t.name {
+        out += &format!("<c:name>{}</c:name>", esc(name));
+    }
+    let color = t.color.unwrap_or_else(|| drawn(chart, plot, s));
+    let fill = if color == chart.automatic_color(s.index) {
+        super::edits::toned(chart.automatic_tone(s.index))
+    } else {
+        super::edits::solid(color, ctx.accents)
+    };
+    out += &format!(
+        r#"<c:spPr><a:ln w="{}" cap="rnd">{fill}{}</a:ln><a:effectLst/></c:spPr>"#,
+        (t.width.unwrap_or(1.5) * 12_700.).round() as i64,
+        if t.dashed {
+            r#"<a:prstDash val="sysDot"/>"#
+        } else {
+            ""
+        },
+    );
+    let (kind, extra) = match t.kind {
+        TrendKind::Linear => ("linear", String::new()),
+        TrendKind::Exponential => ("exp", String::new()),
+        TrendKind::Logarithmic => ("log", String::new()),
+        TrendKind::Power => ("power", String::new()),
+        TrendKind::Polynomial(n) => ("poly", format!(r#"<c:order val="{n}"/>"#)),
+        TrendKind::MovingAverage(n) => ("movingAvg", format!(r#"<c:period val="{n}"/>"#)),
+    };
+    out += &format!(r#"<c:trendlineType val="{kind}"/>{extra}"#);
+    for (name, value) in [
+        ("forward", Some(t.forward).filter(|v| *v != 0.)),
+        ("backward", Some(t.backward).filter(|v| *v != 0.)),
+        ("intercept", t.intercept),
+    ] {
+        if let Some(v) = value {
+            out += &format!(r#"<c:{name} val="{}"/>"#, num(v));
+        }
+    }
+    out += &format!(
+        r#"<c:dispRSqr val="{}"/><c:dispEq val="{}"/>"#,
+        flag(t.r_squared),
+        flag(t.equation)
+    );
+    if t.equation || t.r_squared {
+        let (code, linked) = match &t.format {
+            Some(f) => (esc(f), "0"),
+            None => ("General".to_owned(), "0"),
+        };
+        out += &format!(
+            r#"<c:trendlineLbl><c:numFmt formatCode="{code}" sourceLinked="{linked}"/>{}</c:trendlineLbl>"#,
+            looks::TRENDLINE_LABEL
+        );
+    }
+    out + "</c:trendline>"
+}
+
+/// Error bars as Excel adds them; those with custom amounts are only ever
+/// the file's.
+fn new_bars(e: &ErrorBars, kind: &PlotKind, ctx: &Ctx<'_>) -> String {
+    let direction = match kind {
+        PlotKind::Bar { .. } => "",
+        _ if e.along_x => r#"<c:errDir val="x"/>"#,
+        _ => r#"<c:errDir val="y"/>"#,
+    };
+    let sides = match (e.plus, e.minus) {
+        (true, false) => "plus",
+        (false, true) => "minus",
+        _ => "both",
+    };
+    let (amount, value) = match &e.amount {
+        ErrorAmount::Percent(v) => ("percentage", Some(*v)),
+        ErrorAmount::StdDev(v) => ("stdDev", Some(*v)),
+        ErrorAmount::Fixed(v) => ("fixedVal", Some(*v)),
+        ErrorAmount::StdErr | ErrorAmount::Custom { .. } => ("stdErr", None),
+    };
+    let value = value
+        .map(|v| format!(r#"<c:val val="{}"/>"#, num(v)))
+        .unwrap_or_default();
+    let look = match e.color {
+        None | Some(ErrorBars::COLOR) => looks::ERROR_BARS.to_owned(),
+        Some(c) => format!(
+            r#"<c:spPr><a:noFill/><a:ln w="{}">{}</a:ln></c:spPr>"#,
+            (e.width.unwrap_or(0.75) * 12_700.).round() as i64,
+            super::edits::solid(c, ctx.accents)
+        ),
+    };
+    format!(
+        r#"<c:errBars>{direction}<c:errBarType val="{sides}"/><c:errValType val="{amount}"/><c:noEndCap val="{}"/>{value}{look}</c:errBars>"#,
+        flag(e.no_end_cap)
+    )
+}
+
+/// What a series starts with, before each of its details.
+const BEFORE: [&str; 11] = [
+    "idx",
+    "order",
+    "tx",
+    "spPr",
+    "invertIfNegative",
+    "pictureOptions",
+    "marker",
+    "explosion",
+    "dPt",
+    "dLbls",
+    "trendline",
+];
+
+/// Makes the elements `name` of `kids` the `wanted` ones: each given as
+/// the place of the one it is among those there are, or written.
+fn put(
+    kids: &mut Vec<Child>,
+    name: &str,
+    wanted: impl Iterator<Item = Result<usize, String>>,
+    ctx: &Ctx<'_>,
+) {
+    let there: Vec<Child> = kids
+        .iter()
+        .filter(|k| local(&k.name) == name)
+        .cloned()
+        .collect();
+    kids.retain(|k| local(&k.name) != name);
+    let end = BEFORE
+        .iter()
+        .position(|b| *b == name)
+        .unwrap_or(BEFORE.len());
+    let mut at = after(kids, &BEFORE[..end], 0);
+    for one in wanted {
+        let el = match one {
+            Ok(i) => there.get(i).cloned(),
+            Err(xml) => Some(ctx.el(&format!("c:{name}"), xml)),
+        };
+        if let Some(el) = el {
+            kids.insert(at, el);
+            at += 1;
+        }
+    }
+}
+
+/// The `kids` of a series' `ser` given the trendlines and error bars of
+/// `new`; `true` if any changed.
+pub(super) fn patch_series(
+    kids: &mut Vec<Child>,
+    (was, old): (&Plot, &Series),
+    (plot, new): (&Plot, &Series),
+    ctx: &Ctx<'_>,
+) -> bool {
+    let mut changed = false;
+    let there = trendlines(ctx.was, was, old);
+    let wanted = trendlines(ctx.chart, plot, new);
+    if there != wanted {
+        let each = wanted.iter().enumerate().map(|(i, t)| {
+            if there.get(i) == Some(t) {
+                Ok(i)
+            } else {
+                Err(new_trendline(t, ctx.chart, plot, new, ctx))
+            }
+        });
+        put(kids, "trendline", each, ctx);
+        changed = true;
+    }
+    let there: Vec<&ErrorBars> = old.error_bars().collect();
+    let wanted: Vec<&ErrorBars> = new.error_bars().collect();
+    let same = |i: usize| match (there.get(i), wanted.get(i)) {
+        (Some(a), Some(b)) => same_bars(a, b),
+        _ => false,
+    };
+    if there.len() != wanted.len() || !(0..wanted.len()).all(same) {
+        let each = wanted.iter().enumerate().map(|(i, e)| {
+            if same(i) {
+                Ok(i)
+            } else {
+                Err(new_bars(e, &plot.kind, ctx))
+            }
+        });
+        put(kids, "errBars", each, ctx);
+        changed = true;
+    }
+    changed
+}
+
+/// Whether the series of `plot` have the labels they had, `matched` being
+/// the place in `was` of each that was there.
+pub(super) fn same_labels(was: &Plot, plot: &Plot, matched: &[Option<usize>]) -> bool {
+    plot.series.iter().zip(matched).all(|(s, j)| {
+        let there = j.and_then(|j| labels(&was.kind, &was.series[j]));
+        labels(&plot.kind, s) == there
+    })
+}
+
+/// The `kids` of a plot's element, whose series are those of `plot`, with
+/// their data labels as `plot` has them; `matched` is as in
+/// [`same_labels`].
+pub(super) fn patch_labels(
+    kids: &mut [Child],
+    was: &Plot,
+    plot: &Plot,
+    matched: &[Option<usize>],
+    ctx: &Ctx<'_>,
+) {
+    let of = |s: &Series| labels(&plot.kind, s);
+    let there = |k: usize| matched[k].and_then(|j| labels(&was.kind, &was.series[j]));
+    let sers: Vec<usize> = (0..kids.len())
+        .filter(|&i| local(&kids[i].name) == "ser")
+        .collect();
+    if sers.len() != plot.series.len() {
+        return;
+    }
+    let pie = matches!(plot.kind, PlotKind::Pie { .. });
+    for (k, s) in plot.series.iter().enumerate() {
+        let ser = &mut kids[sers[k]];
+        let mut parts = children(&ser.xml);
+        let own = find(&parts, "dLbls");
+        let same = there(k) == of(s);
+        match (of(s), own) {
+            (None, None) => continue,
+            (None, Some(i)) => {
+                parts.remove(i);
+            }
+            (Some(_), Some(_)) if same => continue,
+            // Labels deleted on their own have no look left to keep.
+            (Some(labels), Some(i)) if there(k).is_some() => {
+                if let Some(xml) = relabelled(&parts[i].xml, &labels, ctx) {
+                    parts[i].xml = xml;
+                }
+            }
+            (Some(labels), _) => {
+                let xml = new_labels(&labels, pie);
+                put(&mut parts, "dLbls", std::iter::once(Err(xml)), ctx);
+            }
+        }
+        if let Some(xml) = rebuilt(&ser.xml, &parts) {
+            ser.xml = xml;
+        }
+    }
+    // The plot's own say what every series shows, or nothing.
+    if let Some(i) = find(kids, "dLbls") {
+        let first = plot.series.first().and_then(of);
+        let all = plot.series.iter().all(|s| of(s) == first);
+        let xml = match first.filter(|_| all) {
+            Some(labels) => relabelled(&kids[i].xml, &labels, ctx),
+            None => cleared(&kids[i].xml, ctx),
+        };
+        if let Some(xml) = xml {
+            kids[i].xml = xml;
+        }
+    }
+}

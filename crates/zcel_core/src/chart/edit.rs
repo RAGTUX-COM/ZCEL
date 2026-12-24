@@ -111,6 +111,8 @@ pub enum AxisPart {
     Value,
     /// The value axis of the plots on the secondary axes.
     SecondaryValue,
+    /// Their category (or x) axis.
+    SecondaryCategory,
 }
 
 /// What the chart dialog edits of an axis.
@@ -436,6 +438,7 @@ impl Chart {
             AxisPart::Category => &self.category_axis,
             AxisPart::Value => &self.value_axis,
             AxisPart::SecondaryValue => &self.secondary_value_axis,
+            AxisPart::SecondaryCategory => &self.secondary_category_axis,
         }
     }
 
@@ -444,6 +447,7 @@ impl Chart {
             AxisPart::Category => &mut self.category_axis,
             AxisPart::Value => &mut self.value_axis,
             AxisPart::SecondaryValue => &mut self.secondary_value_axis,
+            AxisPart::SecondaryCategory => &mut self.secondary_category_axis,
         }
     }
 
@@ -847,7 +851,7 @@ impl Book {
     /// series found as Excel finds them: a first row of text holds the
     /// series' names and a first column of text (or dates) their
     /// categories, a blank top-left cell making both labels; series run
-    /// down the columns unless there are more columns than rows. A single
+    /// down the columns where there are more rows than columns. A single
     /// cell stands for the block of data around it. `None` when there is
     /// nothing to draw.
     pub fn chart_from_range(
@@ -963,16 +967,11 @@ impl Book {
             return None;
         }
         let (data_rows, data_cols) = (&row_lines[first..], &col_lines[first_col..]);
-        let mut by_rows = data_cols.len() > data_rows.len();
-        // A stock chart of few days has more columns than rows, and only
-        // one way round has the number of series it takes.
-        let refused = |by_rows: bool| {
-            let count = if by_rows { data_rows } else { data_cols };
-            form.refusal(count.len()).is_some()
-        };
-        if kind == ChartType::Stock && refused(by_rows) && !refused(!by_rows) {
-            by_rows = !by_rows;
-        }
+        // As many of both run along the rows too, but for a value alone
+        // under its heading, and for bubbles whose x values are a column.
+        let ties = label_col || (kind != ChartType::Bubble && data_cols.len() > 1);
+        let by_rows =
+            data_cols.len() > data_rows.len() || (data_cols.len() == data_rows.len() && ties);
         let at = |r: CellRange| {
             format!(
                 "{}!{}",
@@ -1327,9 +1326,17 @@ mod tests {
         assert_eq!(
             series(&scatter),
             [
-                s(None, Some("Sheet1!$A$1:$A$3"), "Sheet1!$B$1:$B$3"),
-                s(None, Some("Sheet1!$A$1:$A$3"), "Sheet1!$C$1:$C$3"),
-            ]
+                s(None, Some("Sheet1!$A$1:$C$1"), "Sheet1!$A$2:$C$2"),
+                s(None, Some("Sheet1!$A$1:$C$1"), "Sheet1!$A$3:$C$3"),
+            ],
+            "as many rows as columns run along the rows, as in Excel"
+        );
+        let scatter = book
+            .chart_from_range(S, range("A1:B3"), ChartType::Scatter)
+            .unwrap();
+        assert_eq!(
+            series(&scatter),
+            [s(None, Some("Sheet1!$A$1:$A$3"), "Sheet1!$B$1:$B$3")]
         );
         assert!(scatter.all_series().all(|s| s.no_line));
         let columns = book
@@ -1523,6 +1530,8 @@ mod tests {
         let chart = book
             .chart_from_range(S, range("A1:C3"), ChartType::Line)
             .unwrap();
+        // Two rows and two columns make series of the rows.
+        let chart = book.chart_switched(S, &chart).unwrap();
         (book, chart)
     }
 
@@ -1844,11 +1853,14 @@ mod tests {
         (book, CellRange::new(CellRef::new(0, 0), end))
     }
 
-    const PRICES: [&str; 4] = [
+    const PRICES: [&str; 7] = [
         "Day Volume Open High Low Close",
         "Mon 100 20 30 12 24",
         "Tue 140 24 35 18 22",
         "Wed 90 22 40 20 38",
+        "Thu 95 38 41 30 33",
+        "Fri 120 33 36 28 30",
+        "Sat 80 30 39 29 35",
     ];
 
     /// As Excel 365 makes them (`AddChart2` over the same cells).
