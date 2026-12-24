@@ -123,6 +123,17 @@ PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
 `zcel_core::print` paginates and lays out (fills, lines and text in points)
 as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
 
+A shape (`crates/zcel_core/src/shape.rs`) is what its file says of it: a
+geometry, a fill, a line and text, or a group of shapes, read by
+`package/shapes.rs`. `Object::draw` turns it, for a size in pixels, into
+marks (`shape/mark.rs`): paths filled or stroked and pieces of text, each
+already where it shows. One layout serves every surface: the PDF writes
+marks as vectors (`pdf/shapes.rs`), and the grid and Print Preview draw them
+into images with tiny-skia (`zcel_io::raster`), the grid on a background
+task (`workbook/shapes.rs`). `shape::mark::hit` says whether a press lands
+on what is drawn. A shape is never written from this model: a save patches
+the anchor, extent and cell link into the XML the file had.
+
 ## Cell storage
 
 A `Book` (`crates/zcel_core/src/book.rs`) holds sheets in tab order as

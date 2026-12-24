@@ -370,6 +370,7 @@ mod ribbon_view;
 mod rich;
 mod series_dialog;
 mod settings;
+mod shapes;
 mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
@@ -1163,6 +1164,11 @@ impl Workbook {
             self.drag = Drag::Cells;
             return;
         }
+        // A shape lets a press through where it draws nothing.
+        if let Some(id) = self.drawing_at(event.position) {
+            self.drawing_mouse_down(id, None, event, window, cx);
+            return;
+        }
         window.focus(&self.focus, cx);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
@@ -1478,7 +1484,8 @@ impl Workbook {
                 cx.notify();
             }
             self.drag = Drag::None;
-            let on_edge = self.on_selection_edge(event.position);
+            let on_edge =
+                self.on_selection_edge(event.position) || self.drawing_at(event.position).is_some();
             if on_edge != self.on_move_edge {
                 self.on_move_edge = on_edge;
                 cx.notify();
@@ -2999,6 +3006,10 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
+        if let Some(id) = self.drawing_at(event.position) {
+            self.drawing_context_menu(id, event.position, cx);
+            return;
+        }
         if !self.state.in_selection(cell) {
             self.update(cx, |s| s.click(cell, false));
         }

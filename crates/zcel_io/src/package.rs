@@ -42,6 +42,7 @@ pub(crate) mod chart_sheets;
 pub(crate) mod drawings;
 mod pivot_formats;
 pub(crate) mod pivots;
+pub(crate) mod shapes;
 pub(crate) mod sparklines;
 pub(crate) mod threads;
 mod vml;

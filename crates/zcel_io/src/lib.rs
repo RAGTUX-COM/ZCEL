@@ -27,6 +27,7 @@ mod panes;
 mod pdf;
 mod print;
 mod protection;
+pub mod raster;
 mod report;
 mod rich;
 mod shared_formulas;
@@ -1028,6 +1029,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
         book.set_chart_accents(styles::theme_accents(theme.as_deref()));
+        if let Some(theme) = theme.as_deref().and_then(package::shapes::theme) {
+            book.set_shape_theme(theme);
+        }
         book.set_named_styles(styles::named_styles(&styles, theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
         match package::sparklines::read(&archive, &palette) {
@@ -1061,6 +1065,20 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 )
                 .count();
             report.unsupported(Unsupported::Pictures, unseen);
+            // Charts and form controls that are not drawn are counted by
+            // the survey, from their parts.
+            let shapes = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Other(kind) => {
+                        !matches!(&**kind, "pic" | "graphicFrame" | "control")
+                    }
+                    zcel_core::DrawingKind::Shape(shape) => !shape.hidden && !shape.is_drawn(),
+                    _ => false,
+                })
+                .count();
+            report.unsupported(Unsupported::Shapes, shapes);
             drawn_charts = drawings
                 .values()
                 .flatten()

@@ -70,6 +70,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Shapes, text boxes, connectors and groups are drawn, on the sheet, in
+  Print Preview, on paper and in PDFs: all of Excel's preset shapes and
+  freeforms, with their solid, gradient, pattern and picture fills,
+  dashed, compound and arrow-headed lines, turned and flipped, and their
+  text with its fonts, alignment, bullets, columns and direction. A shape
+  is picked up where it is drawn, and moved, sized, put in front or behind
+  and deleted. One linked to a cell shows the cell and follows it.
 - Chart Design's Add Chart Element is Excel's menu: axes, axis titles, the
   chart title, a data table, gridlines, the legend, drop lines, high-low
   lines and up/down bars are shown, hidden and drawn from it, and written

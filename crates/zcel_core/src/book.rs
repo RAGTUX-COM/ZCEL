@@ -545,7 +545,7 @@ pub struct RemovedSheet {
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
-    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
+    charts: Vec<(SheetId, DrawingId, DrawingKind)>,
 }
 
 impl RemovedSheet {
@@ -719,6 +719,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The fonts, lines and fills of the file's theme that shapes take.
+    shape_theme: Arc<crate::shape::ShapeTheme>,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -772,6 +774,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            shape_theme: Arc::default(),
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

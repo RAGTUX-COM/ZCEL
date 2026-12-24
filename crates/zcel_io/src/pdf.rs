@@ -12,22 +12,23 @@
 
 mod fonts;
 mod images;
+mod shapes;
 mod subset;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Arc;
 
 pub use fonts::FontBook;
 use zcel_core::print::{
     HeaderContext, Item, PageLayout, PageSetup, PrintWhat, layout_page, paginate, part_context,
     print_job,
 };
-use zcel_core::{Book, Picture, SheetId};
+use zcel_core::{Book, SheetId};
 
 use crate::Error;
+use shapes::Resources;
 
 /// The pages `sheet` prints with `setup`, laid out in the system's fonts.
 pub fn layout_pages(
@@ -164,7 +165,7 @@ fn content(
     page: &PageLayout,
     fonts: &FontBook,
     used: &mut BTreeMap<usize, FaceUse>,
-    pictures: &mut Vec<Arc<Picture>>,
+    resources: &mut Resources,
 ) -> String {
     let h = page.height;
     let mut out = String::new();
@@ -216,13 +217,7 @@ fn content(
                 picture,
                 clip,
             } => {
-                let index = match pictures.iter().position(|p| Arc::ptr_eq(p, picture)) {
-                    Some(index) => index,
-                    None => {
-                        pictures.push(Arc::clone(picture));
-                        pictures.len() - 1
-                    }
-                };
+                let index = resources.picture(picture);
                 out.push_str("q\n");
                 clip_to(&mut out, clip);
                 let _ = writeln!(
@@ -234,6 +229,24 @@ fn content(
                     num(h - rect.y - rect.h)
                 );
             }
+            Item::Drawn {
+                marks,
+                origin,
+                scale,
+                clip,
+            } => shapes::draw(
+                &mut out,
+                marks,
+                &shapes::At {
+                    origin: *origin,
+                    scale: *scale,
+                    clip: *clip,
+                    page: h,
+                },
+                fonts,
+                used,
+                resources,
+            ),
             Item::Fill { rect, color } => {
                 let _ = writeln!(
                     out,
@@ -494,20 +507,30 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
     let catalog = objects.reserve();
     let page_tree = objects.reserve();
     let mut used: BTreeMap<usize, FaceUse> = BTreeMap::new();
-    let mut pictures: Vec<Arc<Picture>> = Vec::new();
+    let mut resources = Resources::default();
     let streams: Vec<String> = pages
         .iter()
-        .map(|p| content(p, fonts, &mut used, &mut pictures))
+        .map(|p| content(p, fonts, &mut used, &mut resources))
         .collect();
 
     // The pictures, each once however often it is drawn. One of a kind
     // that cannot go in a PDF leaves its name bound to nothing drawn.
     let mut xobjects = String::from("<<");
-    for (index, picture) in pictures.iter().enumerate() {
-        let Some(image) = images::image(picture) else {
+    let pictures = resources.pictures.iter().map(|p| images::image(p));
+    let painted = resources.painted.into_iter().map(Some);
+    let all = pictures
+        .enumerate()
+        .map(|(i, image)| (format!("Im{i}"), image))
+        .chain(
+            painted
+                .enumerate()
+                .map(|(i, image)| (format!("Sh{i}"), image)),
+        );
+    for (name, image) in all {
+        let Some(image) = image else {
             // An empty form, so that the page's `Do` has something to do.
             let empty = objects.stream(b"", " /Type /XObject /Subtype /Form /BBox [0 0 1 1]");
-            let _ = write!(xobjects, " /Im{index} {empty} 0 R");
+            let _ = write!(xobjects, " /{name} {empty} 0 R");
             continue;
         };
         let mask = image.alpha.as_ref().map(|alpha| {
@@ -545,9 +568,19 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
             }
             images::Data::Raw(samples) => objects.stream(samples, &dict),
         };
-        let _ = write!(xobjects, " /Im{index} {id} 0 R");
+        let _ = write!(xobjects, " /{name} {id} 0 R");
     }
     xobjects.push_str(" >>");
+    // The opacities things are drawn with.
+    let mut states = String::new();
+    if !resources.alphas.is_empty() {
+        states.push_str("/ExtGState <<");
+        for alpha in &resources.alphas {
+            let share = num(*alpha as f32 / 1000.);
+            let _ = write!(states, " /GS{alpha} << /ca {share} /CA {share} >>");
+        }
+        states.push_str(" >> ");
+    }
 
     // The fonts, once every page has said which glyphs it needs.
     let mut font_refs: HashMap<usize, usize> = HashMap::new();
@@ -622,7 +655,7 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
         let contents = objects.stream(stream.as_bytes(), "");
         let id = objects.add(format!(
             "<< /Type /Page /Parent {page_tree} 0 R /MediaBox [0 0 {} {}] \
-             /Resources << /Font {font_dict} /XObject {xobjects} \
+             /Resources << /Font {font_dict} /XObject {xobjects} {states}\
              /ProcSet [/PDF /Text /ImageB /ImageC] >> /Contents {contents} 0 R >>",
             num(page.width),
             num(page.height)
@@ -651,8 +684,9 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::CellRef;
+    use std::sync::Arc;
     use zcel_core::print::{Dash, Font, Rect};
+    use zcel_core::{CellRef, Picture};
 
     /// Checks the file's cross-reference table points at every object,
     /// and returns the objects' dictionaries (what comes before any

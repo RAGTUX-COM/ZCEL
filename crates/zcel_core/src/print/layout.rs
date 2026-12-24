@@ -9,7 +9,7 @@
 //! which is how anchored drawings (pictures, charts) can be placed later.
 
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
-use super::paginate::{Pagination, col_points, heading_sizes, row_points};
+use super::paginate::{Page, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::{
     Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, SheetId,
@@ -152,6 +152,14 @@ pub enum Item {
         picture: std::sync::Arc<crate::Picture>,
         clip: Rect,
     },
+    /// A shape: marks in pixels of their own, `scale` points each, from
+    /// `origin` on, cut off outside `clip`.
+    Drawn {
+        marks: std::sync::Arc<[crate::shape::mark::Mark]>,
+        origin: (f32, f32),
+        scale: f32,
+        clip: Rect,
+    },
 }
 
 /// Measures text in the faces the page will be drawn with.
@@ -167,6 +175,12 @@ pub trait Measure {
     /// How far it reaches below, in points.
     fn descent(&self, font: &Font) -> f32 {
         font.size * 0.2
+    }
+
+    /// How far below the top of a line its baseline is, where lines are
+    /// [`Self::line_height`] tall, as in the text of shapes.
+    fn line_ascent(&self, font: &Font) -> f32 {
+        self.ascent(font)
     }
 
     /// The distance from one line's baseline to the next.
@@ -377,11 +391,23 @@ pub fn layout_page(
         painter.borders(region, &mut out.items);
     }
     out.items.extend(texts);
-    // What floats over the cells is drawn over them.
+    // What floats over the cells is drawn over them. Where the sheet ends
+    // on the page, a shape may reach on into the room left.
+    let ends = |past: &dyn Fn(&Page) -> bool, edge: f32| {
+        if setup.print_area.is_empty() && !pagination.pages.iter().any(past) {
+            edge
+        } else {
+            0.
+        }
+    };
+    let room = (
+        ends(&|p| p.cols.0 > page.cols.1, printable.x + printable.w),
+        ends(&|p| p.rows.0 > page.rows.1, printable.y + printable.h),
+    );
     super::objects::objects(
         book,
         sheet,
-        &out.regions,
+        (&out.regions, room),
         scale,
         geo,
         measure,

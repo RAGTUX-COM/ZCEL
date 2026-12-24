@@ -1,5 +1,5 @@
 //! A look through an xlsx package for content the book does not model:
-//! charts, pictures, comments, pivot tables and so on. Loading reads past it,
+//! charts, embedded objects, form controls and so on. Loading reads past it,
 //! and saving into the file carries it through unseen, so the load report
 //! says it is there.
 
@@ -54,23 +54,6 @@ pub(crate) fn survey(
         Unsupported::ExternalLinks,
         count(&["spreadsheetml.externalLink+xml"]),
     );
-
-    let names = archive.names();
-    let part_names = |dir: &str| -> Vec<String> {
-        names
-            .iter()
-            .filter(|n| n.starts_with(dir) && n.ends_with(".xml"))
-            .cloned()
-            .collect()
-    };
-
-    // Shapes sit in drawings; charts are their own parts. Pictures are
-    // read into the book, which reports the ones it could not take.
-    let mut shapes = 0;
-    for name in part_names("xl/drawings/") {
-        shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
-    }
-    report.unsupported(Unsupported::Shapes, shapes);
 
     // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();
@@ -145,30 +128,6 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
         }
         buf.clear();
     }
-}
-
-/// How many elements named one of `tags` the entry holds; `0` if it
-/// cannot be read.
-fn count_elements(archive: &Archive, entry: &str, tags: &[&str]) -> usize {
-    archive
-        .stream(entry, |source| {
-            let mut reader = Reader::from_reader(source);
-            let mut buf = Vec::new();
-            let mut count = 0;
-            loop {
-                match reader.read_event_into(&mut buf) {
-                    Ok(Event::Start(e) | Event::Empty(e)) => {
-                        if tags.contains(&e.local_name().as_ref()) {
-                            count += 1;
-                        }
-                    }
-                    Ok(Event::Eof) | Err(_) => return count,
-                    _ => {}
-                }
-                buf.clear();
-            }
-        })
-        .unwrap_or(0)
 }
 
 /// Attributes of every element named `tag` in `xml`.

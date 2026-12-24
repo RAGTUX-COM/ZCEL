@@ -67,6 +67,7 @@ pub(super) struct Preview {
     page: usize,
     /// The page shown, laid out.
     laid: Option<(usize, Rc<PageLayout>)>,
+    shapes: super::shapes::PageShapes,
 }
 
 impl Preview {
@@ -242,6 +243,7 @@ impl Workbook {
             parts: print_job(&self.state.book, sheet, what),
             page: 0,
             laid: None,
+            shapes: Default::default(),
         });
     }
 
@@ -661,10 +663,12 @@ impl Workbook {
                     .child(SharedString::from(format!("{number}  of {count}"))),
             )
             .child(next);
+        let shapes = self.print_ui.preview.as_ref();
+        let shapes = shapes.map(|p| p.shapes.clone()).unwrap_or_default();
         let sheet_area = canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {
-                paint_page(&page, &fonts, &pictures, paper, bounds, window, cx);
+                paint_page(&page, &fonts, &pictures, &shapes, paper, bounds, window, cx);
             },
         )
         .size_full();
@@ -691,10 +695,12 @@ impl Workbook {
 }
 
 /// Paints `page` centred in `bounds`, as large as fits.
+#[allow(clippy::too_many_arguments)]
 fn paint_page(
     page: &PageLayout,
     fonts: &[(zcel_core::print::Font, gpui::Font)],
     pictures: &[(Arc<zcel_core::Picture>, Arc<gpui::Image>)],
+    shapes: &super::shapes::PageShapes,
     paper: (f32, f32),
     bounds: Bounds<Pixels>,
     window: &mut Window,
@@ -714,6 +720,15 @@ fn paint_page(
     );
     window.paint_quad(fill(edge, colors::stroke1()));
     window.paint_quad(fill(sheet, colors::paper()));
+    let shown: Vec<_> = page
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Drawn { marks, .. } => Some(marks),
+            _ => None,
+        })
+        .collect();
+    shapes.keep(&shown, window, cx);
     // A line at least a device pixel thick.
     let thin = 1. / window.scale_factor();
     window.with_content_mask(Some(ContentMask { bounds: sheet }), |window| {
@@ -776,6 +791,24 @@ fn paint_page(
                     let b = Bounds::new(at(rect.x, rect.y), size(px(rect.w * k), px(rect.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                         let _ = window.paint_image(b, b, gpui::Corners::default(), data, 0, false);
+                    });
+                }
+                Item::Drawn {
+                    marks,
+                    origin,
+                    scale,
+                    clip,
+                } => {
+                    let pixels = scale * k * window.scale_factor();
+                    let Some((image, rect)) = shapes.image(marks, pixels, window, cx) else {
+                        continue;
+                    };
+                    let [x, y, w, h] = rect.map(|v| v as f32 * scale);
+                    let b = Bounds::new(at(origin.0 + x, origin.1 + y), size(px(w * k), px(h * k)));
+                    let mask =
+                        Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
+                    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                        let _ = window.paint_image(b, b, gpui::Corners::default(), image, 0, false);
                     });
                 }
                 Item::Line {

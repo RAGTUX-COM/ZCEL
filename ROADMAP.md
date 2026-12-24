@@ -6351,13 +6351,27 @@ Exit: every object Excel draws on a sheet, zcel draws; shapes, text
 boxes and form controls can be made and edited; no drawing shows as a
 dashed outline.
 
-- **L** Shapes, text boxes, connectors and groups drawn in grid and
+- **L** ~~Shapes, text boxes, connectors and groups drawn in grid and
   print: DrawingML's preset geometries (from ECMA-376's definitions),
   custom geometry, solid, gradient and picture fills, lines with dashes
   and arrowheads, text bodies with their runs, alignment, insets and
   autofit, groups with their transforms. Done when every shape of a
   corpus Excel made lies within a pixel or two of Excel's picture of it
-  (`Shape.CopyPicture`), and prints so.
+  (`Shape.CopyPicture`), and prints so.~~ Done 2026-12-23: a shape is laid
+  out as marks (`zcel_core/src/shape.rs`, `shape/*`; the 187 presets are
+  ECMA-376's, put in `shape/presets.txt` by `tools/shapes/generate.py`)
+  that the grid and Print Preview draw as images
+  (`zcel_io/src/raster.rs`, `workbook/shapes.rs`) and the PDF as vectors
+  (`pdf/shapes.rs`). They are pressed, moved and sized where they are
+  drawn. The corpus is `shapes.xlsx` (`make-shapes.ps1`): the 182 AutoShapes
+  Excel can add, its styles, fills, lines, arrowheads, text and groups.
+  Its pictures were taken from Excel's PDFs, which leave the clipboard
+  alone, and measured (`measure-shapes.py`); in `tests/shapes.rs`
+  `every_preset_has_the_outline_excel_draws` finds every point measured
+  within a pixel and a quarter of zcel's outline, and
+  `text_is_set_where_excel_sets_it` every line of text within a pixel and
+  a half. Left: shadows, glows and the other effects, WordArt's bent text,
+  gradients in text, and charts inside a group (`docs/limitations.md`).
 - **M** Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as

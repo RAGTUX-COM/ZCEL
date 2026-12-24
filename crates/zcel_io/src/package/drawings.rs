@@ -183,7 +183,8 @@ fn read_anchor(
         let tag = Tag::parse(&c.xml)?;
         Some((tag.get(a)?.parse().ok()?, tag.get(b)?.parse().ok()?))
     };
-    // The size the object's own transform gives, when it gives one.
+    // The size the object's own transform gives, when it gives one: that
+    // of the box around it, as the corners of the anchor are.
     let own_size = object.and_then(|o| {
         let at = o.xml.find("xfrm")?;
         let rest = &o.xml[at..];
@@ -191,7 +192,13 @@ fn read_anchor(
         let end = rest[ext..].find('>')?;
         let tag = Tag::parse(&format!("<e {}", rest[ext..][..=end].split_once(' ')?.1))?;
         let size: (i64, i64) = (tag.get("cx")?.parse().ok()?, tag.get("cy")?.parse().ok()?);
-        (size.0 > 0 && size.1 > 0).then_some(size)
+        (size.0 > 0 && size.1 > 0).then(|| {
+            if is_sideways(&o.xml) {
+                (size.1, size.0)
+            } else {
+                size
+            }
+        })
     });
     let anchor = match local(&element.name) {
         "twoCellAnchor" => find("from").zip(find("to")).map(|(from, to)| {
@@ -251,7 +258,13 @@ fn read_anchor(
                 || DrawingKind::Other("graphicFrame".into()),
                 DrawingKind::Chart,
             ),
-        other => DrawingKind::Other(other.into()),
+        // The stand-in for a form control, whose looks are in the sheet's
+        // legacy drawing.
+        "sp" if object.xml.contains("compatExt") => DrawingKind::Other("control".into()),
+        other => super::shapes::read(&element.xml, image).map_or_else(
+            || DrawingKind::Other(other.into()),
+            |shape| DrawingKind::Shape(Arc::new(shape)),
+        ),
     };
     (name, description, anchor, kind)
 }
@@ -495,13 +508,17 @@ pub(crate) fn apply(
             if let Some((xml, was)) = &drawing.source
                 && keeps(drawing)
             {
+                let mut new = if *was == drawing.anchor {
+                    xml.to_string()
+                } else {
+                    moved(xml, &drawing.anchor)
+                };
+                if let DrawingKind::Shape(object) = &drawing.kind {
+                    new = with_links(&new, object);
+                }
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
-                    xml: if *was == drawing.anchor {
-                        xml.to_string()
-                    } else {
-                        moved(xml, &drawing.anchor)
-                    },
+                    xml: new,
                 });
                 continue;
             }
@@ -1247,32 +1264,93 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
     out
 }
 
-/// `xml` with the extent of each object transform that gives one set to
-/// `size`. A transform with no extent (a chart's frame has zeros) is left.
+/// `xml` with the extent the object's own transform gives set to `size`,
+/// the size of the box around it. A transform with no extent (a chart's
+/// frame has zeros) is left, as are the transforms of a group's members,
+/// which are in the group's own plane. A wrapped anchor has the object in
+/// its choice and in its fallback.
 fn with_own_size(xml: &str, size: (i64, i64)) -> String {
-    let mut out = xml.to_owned();
-    let mut from = 0;
-    while let Some(xfrm) = out[from..].find("xfrm").map(|s| from + s) {
-        let Some(ext) = out[xfrm..].find(":ext ").map(|s| xfrm + s) else {
-            break;
+    let set = |part: &str| -> String {
+        let Some((start, end)) = own_extent(part) else {
+            return part.to_owned();
         };
-        let (Some(start), Some(end)) = (
-            out[..ext].rfind('<'),
-            out[ext..].find('>').map(|e| ext + e + 1),
-        ) else {
-            break;
+        let Some(mut tag) = Tag::parse(&part[start..end]) else {
+            return part.to_owned();
         };
-        from = end;
-        if let Some(mut tag) = Tag::parse(&out[start..end])
-            && tag.get("cx").is_some_and(|v| v != "0")
-        {
-            tag.set("cx", size.0.to_string());
-            tag.set("cy", size.1.to_string());
-            let new = tag.to_xml("");
-            out.replace_range(start..end, &new);
-            from = start + new.len();
+        if tag.get("cx").is_none_or(|v| v == "0") {
+            return part.to_owned();
         }
+        let (w, h) = if is_sideways(part) {
+            (size.1, size.0)
+        } else {
+            size
+        };
+        tag.set("cx", w.to_string());
+        tag.set("cy", h.to_string());
+        format!("{}{}{}", &part[..start], tag.to_xml(""), &part[end..])
+    };
+    let wrapped = Tag::parse(xml).is_some_and(|t| local(&t.name) == "AlternateContent");
+    match xml.rfind(":Fallback>").filter(|_| wrapped) {
+        Some(end) => {
+            // From the last closing tag back to where the fallback starts.
+            let at = xml[..end].rfind(":Fallback").unwrap_or(end);
+            format!("{}{}", set(&xml[..at]), set(&xml[at..]))
+        }
+        None => set(xml),
     }
+}
+
+/// Where the extent of the first transform in `xml` is.
+fn own_extent(xml: &str) -> Option<(usize, usize)> {
+    let xfrm = xml.find("xfrm")?;
+    let ext = xfrm + xml[xfrm..].find(":ext ")?;
+    let start = xml[..ext].rfind('<')?;
+    Some((start, ext + xml[ext..].find('>')? + 1))
+}
+
+/// Whether the first transform in `xml` turns its object on its side, so
+/// that the anchor is around it turned (see `Place::is_sideways`).
+fn is_sideways(xml: &str) -> bool {
+    let turn = || {
+        let at = xml.find("xfrm")?;
+        let end = at + xml[at..].find('>')?;
+        let tag = Tag::parse(&format!("<{}/>", xml[at..end].trim_end_matches('/')))?;
+        tag.get("rot")?.parse::<f64>().ok()
+    };
+    zcel_core::shape::Place {
+        turn: turn().unwrap_or(0.) / 60_000.,
+        ..Default::default()
+    }
+    .is_sideways()
+}
+
+/// `xml` with the formulas linking its shapes to cells as `object` has
+/// them, which the book may have moved.
+fn with_links(xml: &str, object: &zcel_core::shape::Object) -> String {
+    let mut links = Vec::new();
+    object.visit(&mut |o| {
+        if let zcel_core::shape::ObjectKind::Shape(shape) = &o.kind
+            && let Some(link) = &shape.link
+        {
+            links.push(link.as_str());
+        }
+    });
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    let mut links = links.into_iter();
+    const KEY: &str = " textlink=\"";
+    while let Some(start) = rest.find(KEY).map(|at| at + KEY.len()) {
+        let Some(end) = rest[start..].find('"').map(|e| start + e) else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        match (end > start).then(|| links.next()).flatten() {
+            Some(link) => out.push_str(&escape(link)),
+            None => out.push_str(&rest[start..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -1426,7 +1504,7 @@ mod tests {
             frame
         );
         let (_, _, anchor, kind) = read_anchor(&child(&wrapped), &mut |_| None, &mut |_| None);
-        assert_eq!(kind, DrawingKind::Other("sp".into()));
+        assert!(matches!(kind, DrawingKind::Shape(_)));
         let to = Anchor::TwoCell {
             from: Marker::new(0, 5, 0, 6),
             to: Marker::new(2, 7, 3, 8),

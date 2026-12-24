@@ -194,5 +194,10 @@ names the commit they come from. Some of zcel's own icons in
 `assets/icons/zcel/` are composed from two of them;
 [`assets/icons/zcel/SOURCE`](assets/icons/zcel/SOURCE) lists which.
 
+The outlines of the preset shapes in `crates/zcel_core/src/shape/presets.txt`
+are the definitions of ECMA-376 Part 1, 5th edition, Copyright Ecma
+International, used to implement the standard as its copyright licence, set
+out in that file, permits.
+
 zcel is an independent project, not affiliated with, endorsed or sponsored
 by Microsoft. Microsoft and Excel are trademarks of Microsoft Corporation.

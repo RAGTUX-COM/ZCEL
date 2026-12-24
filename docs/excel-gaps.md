@@ -198,7 +198,7 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Shapes, text boxes, connectors and groups drawn | DrawingML preset and custom geometry, fills, lines, arrowheads, text bodies, groups | kept as `DrawingKind::Other` (`zcel_core/src/book/drawings.rs`), moved with their cells | the geometries (ECMA-376's preset definitions), the text layout, drawing in grid and print | L | none | none (they already show in files) | 0.4-G |
+| ~~Shapes, text boxes, connectors and groups drawn~~ Done 2026-12-23 but for the rest of this row | effects (shadows, glows, bevels), WordArt's bent text | drawn in grid, preview and PDF (`zcel_core/src/shape.rs`) | the effects and the text warps | M | none | none (they already show in files) | 0.4-G |
 | Making and editing shapes and text boxes | the Shapes gallery, drawing by drag, text typed in a shape, Shape Format (fill, outline, effects, size), WordArt styles | pictures inserted and moved, `zcel/src/workbook/drawings.rs` | the tools, the Shape Format tab | L | shapes drawn | Insert > Shapes, Text Box, WordArt; Shape Format | 0.4-G |
 | Arranging objects | Selection Pane, Align, Group, Rotate, one-step Bring Forward and Send Backward | Bring to Front, Send to Back | the pane and commands | M | task panes (F2) | Page Layout, Shape and Picture Format > Arrange | 0.4-G |
 | Form controls | check box, option button, list and combo box, spin button, scroll bar, group box, label and button, linked to cells | their VML and `ctrlProp` parts kept (`zcel_io/src/package/vml.rs`) | drawing them, the linked cell updated, Format Control | M | none | Developer > Insert (Developer is off by default) | 0.4-G |

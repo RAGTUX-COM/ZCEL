@@ -1,0 +1,872 @@
+//! Shapes: the drawings DrawingML describes by an outline, a fill, a line
+//! and text, alone or in groups. A shape is kept as its file has it, its
+//! colours by their names in the theme, and drawn as a list of marks
+//! ([`Object::draw`]) that the window and the PDF paint alike.
+
+pub mod color;
+pub mod geometry;
+pub mod line;
+pub mod mark;
+pub mod pattern;
+pub mod text;
+
+use std::sync::Arc;
+
+use crate::Picture;
+use crate::print::Measure;
+use color::{Rgba, ShapeColor};
+use geometry::{Geometry, PathFill};
+use line::{Compound, Head, Pen, preset_dash};
+use mark::{Affine, Cap, Join, Mark, Paint, Point, Spread};
+use text::TextBody;
+
+/// EMU to the pixel.
+const EMU: f64 = 9525.;
+
+/// How a shape's inside is painted.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Fill {
+    #[default]
+    None,
+    Solid(ShapeColor),
+    Gradient(Gradient),
+    Picture(PictureFill),
+    Pattern {
+        name: String,
+        ink: ShapeColor,
+        ground: ShapeColor,
+    },
+    /// The fill of the group the shape is in.
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradient {
+    /// Places from 0 to 1, in order.
+    pub stops: Vec<(f64, ShapeColor)>,
+    pub way: GradientWay,
+    /// Whether it turns with the shape.
+    pub turns: bool,
+}
+
+/// The rectangles are left, top, right and bottom, as shares of the box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GradientWay {
+    /// In degrees clockwise from left to right; scaled, the angle is that
+    /// of a square stretched to the shape.
+    Linear {
+        angle: f64,
+        scaled: bool,
+    },
+    Rect([f64; 4]),
+    Circle([f64; 4]),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PictureFill {
+    pub picture: Arc<Picture>,
+    /// The part of the image used: what is cut off at the left, top, right
+    /// and bottom, as shares of it.
+    pub crop: [f64; 4],
+    pub lay: PictureLay,
+    pub alpha: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PictureLay {
+    /// Over the whole shape but for these shares at its sides.
+    Stretch([f64; 4]),
+    /// Again and again, from a point in EMU, at shares of its size.
+    Tile {
+        offset: (f64, f64),
+        scale: (f64, f64),
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Dash {
+    /// By the name DrawingML gives it.
+    Preset(String),
+    /// Dashes and gaps in turn, in widths of the line.
+    Custom(Vec<f64>),
+}
+
+/// A shape's line as far as something says how it is: what is not said is
+/// taken from the theme's style the shape names.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LineLook {
+    /// In EMU.
+    pub width: Option<f64>,
+    pub fill: Option<Fill>,
+    pub dash: Option<Dash>,
+    pub cap: Option<Cap>,
+    pub join: Option<Join>,
+    pub compound: Option<Compound>,
+    pub start: Option<Head>,
+    pub end: Option<Head>,
+}
+
+/// Which of the theme's looks a shape takes, and in what colours, where it
+/// says nothing itself. Zero is none of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeStyle {
+    pub line: (usize, ShapeColor),
+    /// From 1001 on, the background fills.
+    pub fill: (usize, ShapeColor),
+    /// Whether text is in the theme's heading font.
+    pub heading: bool,
+    pub text: Option<ShapeColor>,
+}
+
+/// The parts of a theme only shapes read: its fonts, and the lines and
+/// fills its styles are numbered by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeTheme {
+    pub major: String,
+    pub minor: String,
+    pub lines: Vec<LineLook>,
+    pub fills: Vec<Fill>,
+    pub backgrounds: Vec<Fill>,
+}
+
+impl Default for ShapeTheme {
+    /// The Office theme's, plainly: solid fills, and lines of 1, 1.5 and 2
+    /// points.
+    fn default() -> Self {
+        let asked = || {
+            Fill::Solid(ShapeColor {
+                base: color::ColorBase::Asked,
+                changes: Vec::new(),
+            })
+        };
+        let line = |width: f64| LineLook {
+            width: Some(width),
+            fill: Some(asked()),
+            join: Some(Join::Miter),
+            ..LineLook::default()
+        };
+        Self {
+            major: "Aptos Display".to_owned(),
+            minor: "Aptos Narrow".to_owned(),
+            lines: vec![line(12_700.), line(19_050.), line(25_400.)],
+            fills: vec![asked(), asked(), asked()],
+            backgrounds: vec![asked(), asked(), asked()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shape {
+    pub geometry: Geometry,
+    /// The style decides when there is none.
+    pub fill: Option<Fill>,
+    pub line: LineLook,
+    pub style: Option<ShapeStyle>,
+    pub text: Option<TextBody>,
+    /// The formula of the cell whose text it shows instead of its own.
+    pub link: Option<String>,
+}
+
+/// Where an object is in the plane it is in, in EMU, before it is flipped
+/// and then turned about its middle.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// Degrees clockwise.
+    pub turn: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+}
+
+impl Place {
+    /// Whether it lies closer to its side than upright, so that what is
+    /// said of its width on the sheet is said of its height: from 45
+    /// degrees up to 135, and opposite.
+    pub fn is_sideways(&self) -> bool {
+        (45. ..135.).contains(&self.turn.rem_euclid(180.))
+    }
+}
+
+/// A shape, a picture in a group, or a group of objects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Object {
+    pub name: String,
+    pub hidden: bool,
+    pub place: Place,
+    pub kind: ObjectKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectKind {
+    Shape(Box<Shape>),
+    Group {
+        /// The left, top, width and height of the plane its members are
+        /// placed in, which is stretched to the group.
+        space: [f64; 4],
+        fill: Option<Fill>,
+        members: Vec<Object>,
+    },
+    /// A member zcel does not draw, by its element's name in the file.
+    Unknown(Box<str>),
+}
+
+/// What shapes are drawn with.
+pub struct Scene<'a> {
+    pub measure: &'a dyn Measure,
+    pub theme: &'a ShapeTheme,
+    /// The theme's colours in the order files number them.
+    pub colors: &'a [u32],
+    /// The text of the cell a formula names, for shapes linked to one.
+    pub linked: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// What the text of one shape is drawn with.
+struct Look<'a> {
+    measure: &'a dyn Measure,
+    colors: &'a [u32],
+    major: &'a str,
+    minor: &'a str,
+    /// The font of text that names none.
+    family: Option<&'a str>,
+    /// The colour of text that has none.
+    text: Rgba,
+}
+
+impl Look<'_> {
+    fn family(&self, name: Option<&str>) -> String {
+        match name.or(self.family) {
+            Some(name) if name.starts_with("+mj") => self.major,
+            None => self.minor,
+            Some(name) if name.starts_with("+mn") => self.minor,
+            Some(name) => name,
+        }
+        .to_owned()
+    }
+}
+
+impl Object {
+    /// The marks that draw the object in a box `w` by `h` pixels, from the
+    /// box's top-left corner. They can reach outside of it.
+    pub fn draw(&self, (w, h): (f64, f64), scene: &Scene<'_>) -> Vec<Mark> {
+        let mut out = Vec::new();
+        // The box is around the object turned to the nearest quarter.
+        let size = if self.place.is_sideways() {
+            (h, w)
+        } else {
+            (w, h)
+        };
+        self.draw_at(
+            (w / 2., h / 2.),
+            size,
+            Affine::IDENTITY,
+            None,
+            scene,
+            &mut out,
+        );
+        out
+    }
+
+    /// Whether anything of it is drawn, in it or its members.
+    pub fn is_drawn(&self) -> bool {
+        !self.hidden
+            && match &self.kind {
+                ObjectKind::Shape(_) => true,
+                ObjectKind::Group { members, .. } => members.iter().any(Self::is_drawn),
+                ObjectKind::Unknown(_) => false,
+            }
+    }
+
+    /// The same object with the formulas that link its shapes to cells put
+    /// through `rewrite`, or `None` when none of them changes.
+    pub fn with_links(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
+        let mut out = self.clone();
+        out.rewrite_links(rewrite).then_some(out)
+    }
+
+    fn rewrite_links(&mut self, rewrite: &dyn Fn(&str) -> String) -> bool {
+        match &mut self.kind {
+            ObjectKind::Shape(shape) => shape.link.as_mut().is_some_and(|link| {
+                let new = rewrite(link);
+                let changed = new != *link;
+                *link = new;
+                changed
+            }),
+            ObjectKind::Group { members, .. } => {
+                let mut changed = false;
+                for member in members {
+                    changed |= member.rewrite_links(rewrite);
+                }
+                changed
+            }
+            ObjectKind::Unknown(_) => false,
+        }
+    }
+
+    /// Every object in it, itself first.
+    pub fn visit<'a>(&'a self, see: &mut dyn FnMut(&'a Object)) {
+        see(self);
+        if let ObjectKind::Group { members, .. } = &self.kind {
+            members.iter().for_each(|m| m.visit(see));
+        }
+    }
+
+    /// Draws it `size` pixels big about `center`, `outer` taking the plane
+    /// it is in to where that shows.
+    fn draw_at(
+        &self,
+        center: Point,
+        (w, h): (f64, f64),
+        outer: Affine,
+        group: Option<&(Paint, Option<Fill>)>,
+        scene: &Scene<'_>,
+        out: &mut Vec<Mark>,
+    ) {
+        if self.hidden {
+            return;
+        }
+        let sign = |flip| if flip { -1. } else { 1. };
+        let plane = Affine::translate(-w / 2., -h / 2.)
+            .then(Affine::scale(
+                sign(self.place.flip_h),
+                sign(self.place.flip_v),
+            ))
+            .then(Affine::rotate(self.place.turn))
+            .then(Affine::translate(center.0, center.1))
+            .then(outer);
+        match &self.kind {
+            ObjectKind::Shape(shape) => shape.draw((w, h), plane, group, scene, out),
+            ObjectKind::Group {
+                space,
+                fill,
+                members,
+            } => {
+                let [x, y, sw, sh] = *space;
+                let scale = |of: f64, own: f64| if own > 0. { of / own } else { 1. / EMU };
+                let (sx, sy) = (scale(w, sw), scale(h, sh));
+                // Members that take the group's fill share it as one.
+                let own = match fill {
+                    Some(Fill::Group) | None => None,
+                    Some(fill) => paint(fill, (w, h), plane, scene.colors, Rgba::CLEAR, None)
+                        .map(|p| (p, Some(fill.clone()))),
+                };
+                let group = own.as_ref().or(group);
+                for member in members {
+                    let p = &member.place;
+                    // A member on its side is stretched the other way.
+                    let (mx, my) = if p.is_sideways() { (sy, sx) } else { (sx, sy) };
+                    let center = ((p.x + p.w / 2. - x) * sx, (p.y + p.h / 2. - y) * sy);
+                    member.draw_at(center, (p.w * mx, p.h * my), plane, group, scene, out);
+                }
+            }
+            ObjectKind::Unknown(_) => {}
+        }
+    }
+}
+
+impl Shape {
+    fn draw(
+        &self,
+        (w, h): (f64, f64),
+        plane: Affine,
+        group: Option<&(Paint, Option<Fill>)>,
+        scene: &Scene<'_>,
+        out: &mut Vec<Mark>,
+    ) {
+        // Guides may count in EMU, so the outline is worked out in them.
+        let outline = self.geometry.outline(w * EMU, h * EMU);
+        let from_emu = Affine::scale(1. / EMU, 1. / EMU).then(plane);
+        let style = self.style.as_ref();
+        let resolve = |c: &ShapeColor| c.resolve(scene.colors, Rgba::BLACK);
+
+        let (fill, asked) = match (&self.fill, style) {
+            (Some(fill), _) => (Some(fill), Rgba::BLACK),
+            (None, Some(style)) => {
+                let (index, color) = &style.fill;
+                let (list, index) = if *index > 1000 {
+                    (&scene.theme.backgrounds, index - 1000)
+                } else {
+                    (&scene.theme.fills, *index)
+                };
+                (from_one(list, index), resolve(color))
+            }
+            (None, None) => (None, Rgba::BLACK),
+        };
+        let inside =
+            fill.and_then(|f| paint(f, (w, h), plane, scene.colors, asked, group.map(|g| &g.0)));
+        let pen = self.pen((w, h), plane, scene, group.map(|g| &g.0));
+
+        // Excel fills every path before it draws the line of any.
+        if let Some(paint) = inside.as_ref().filter(|p| !p.is_clear()) {
+            for path in outline.paths.iter().filter(|p| p.fill != PathFill::None) {
+                out.push(Mark::Fill {
+                    path: from_emu.path(&path.segments),
+                    paint: shaded(paint, path.fill),
+                });
+            }
+        }
+        if let Some(pen) = &pen {
+            for path in outline.paths.iter().filter(|p| p.stroke) {
+                line::stroke(&from_emu.path(&path.segments), pen, out);
+            }
+        }
+
+        let linked = self.link.as_deref().and_then(|f| (scene.linked)(f));
+        let body = match (&self.text, linked) {
+            (body, Some(text)) => Some(std::borrow::Cow::Owned(
+                body.clone().unwrap_or_default().with_text(&text),
+            )),
+            (Some(body), None) => Some(std::borrow::Cow::Borrowed(body)),
+            (None, None) => None,
+        };
+        let Some(body) = body else { return };
+        let look = Look {
+            measure: scene.measure,
+            colors: scene.colors,
+            major: &scene.theme.major,
+            minor: &scene.theme.minor,
+            family: style.filter(|s| s.heading).map(|_| "+mj-lt"),
+            text: style
+                .and_then(|s| s.text.as_ref())
+                .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
+        };
+        let mut rect = outline.text.map(|v| v / EMU);
+        // Text is never mirrored. A flip across leaves it level, so the
+        // rest of what the plane does is a turn.
+        let mut level = plane;
+        if plane.mirrors() {
+            rect = [w - rect[2], rect[1], w - rect[0], rect[3]];
+            level = Affine::translate(-w, 0.)
+                .then(Affine::scale(-1., 1.))
+                .then(plane);
+        }
+        if body.upright {
+            let middle = ((rect[0] + rect[2]) / 2., (rect[1] + rect[3]) / 2.);
+            let turn = level.b.atan2(level.a).to_degrees();
+            let (x, y) = level.apply(middle);
+            level = Affine::translate(x - middle.0, y - middle.1);
+            if (45. ..135.).contains(&turn.rem_euclid(180.)) {
+                let (hw, hh) = ((rect[2] - rect[0]) / 2., (rect[3] - rect[1]) / 2.);
+                rect = [middle.0 - hh, middle.1 - hw, middle.0 + hh, middle.1 + hw];
+            }
+        }
+        out.extend(text::draw(&body, rect, level, &look));
+    }
+
+    /// The line with everything decided, if there is one.
+    fn pen(
+        &self,
+        size: (f64, f64),
+        plane: Affine,
+        scene: &Scene<'_>,
+        group: Option<&Paint>,
+    ) -> Option<Pen> {
+        let none = LineLook::default();
+        let (theme, asked) = match &self.style {
+            Some(style) => (
+                from_one(&scene.theme.lines, style.line.0).unwrap_or(&none),
+                style.line.1.resolve(scene.colors, Rgba::BLACK),
+            ),
+            None => (&none, Rgba::BLACK),
+        };
+        let own = &self.line;
+        let fill = own.fill.as_ref().or(theme.fill.as_ref())?;
+        let paint =
+            paint(fill, size, plane, scene.colors, asked, group).filter(|p| !p.is_clear())?;
+        let width = own.width.or(theme.width).unwrap_or(9525.) / EMU;
+        // The thinnest line is a pixel.
+        let width = if width <= 0. { 1. } else { width };
+        let cap = own.cap.or(theme.cap).unwrap_or_default();
+        let shares = match own.dash.as_ref().or(theme.dash.as_ref()) {
+            Some(Dash::Preset(name)) => preset_dash(name).to_vec(),
+            Some(Dash::Custom(shares)) => shares.clone(),
+            None => Vec::new(),
+        };
+        let dash = shares
+            .iter()
+            .enumerate()
+            .map(|(i, share)| {
+                // Rounded ends are part of the dash they are on.
+                let share = match cap {
+                    Cap::Flat => *share,
+                    _ if i % 2 == 0 => (share - 1.).max(0.),
+                    _ => share + 1.,
+                };
+                share * width
+            })
+            .collect();
+        Some(Pen {
+            paint,
+            width,
+            dash,
+            cap,
+            join: own.join.or(theme.join).unwrap_or_default(),
+            compound: own.compound.or(theme.compound).unwrap_or_default(),
+            start: own.start.or(theme.start),
+            end: own.end.or(theme.end),
+        })
+    }
+}
+
+/// The item a style numbered from one names, the last for a number past
+/// it.
+fn from_one<T>(list: &[T], index: usize) -> Option<&T> {
+    (index > 0)
+        .then(|| list.get(index - 1).or_else(|| list.last()))
+        .flatten()
+}
+
+/// `fill` for a box `size` pixels big that `plane` takes to where it
+/// shows; `asked` is the colour a style is asked for in.
+fn paint(
+    fill: &Fill,
+    (w, h): (f64, f64),
+    plane: Affine,
+    colors: &[u32],
+    asked: Rgba,
+    group: Option<&Paint>,
+) -> Option<Paint> {
+    let resolve = |c: &ShapeColor| c.resolve(colors, asked);
+    let (w, h) = (w.max(1e-3), h.max(1e-3));
+    match fill {
+        Fill::None => None,
+        Fill::Solid(color) => Some(Paint::Solid(resolve(color))),
+        Fill::Group => group.cloned(),
+        Fill::Pattern { name, ink, ground } => Some(Paint::Pattern {
+            rows: pattern::tile(name),
+            ink: resolve(ink),
+            ground: resolve(ground),
+        }),
+        Fill::Gradient(gradient) => {
+            // One that does not turn fills the box around the shape.
+            let (to_box, w, h) = if gradient.turns {
+                (plane.inverse()?, w, h)
+            } else {
+                let corners = [(0., 0.), (w, 0.), (w, h), (0., h)].map(|p| plane.apply(p));
+                let least =
+                    |of: fn(&Point) -> f64| corners.iter().map(of).fold(f64::INFINITY, f64::min);
+                let most = |of: fn(&Point) -> f64| {
+                    corners.iter().map(of).fold(f64::NEG_INFINITY, f64::max)
+                };
+                let (l, t) = (least(|p| p.0), least(|p| p.1));
+                (
+                    Affine::translate(-l, -t),
+                    most(|p| p.0) - l,
+                    most(|p| p.1) - t,
+                )
+            };
+            let spread = match gradient.way {
+                GradientWay::Linear { angle, scaled } => {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    // What the way gains across and down the whole box.
+                    let (across, down) = if scaled {
+                        (cos, sin)
+                    } else {
+                        (cos * w, sin * h)
+                    };
+                    let whole = (across.abs() + down.abs()).max(1e-9);
+                    Spread::Linear {
+                        start: (-across.min(0.) - down.min(0.)) / whole,
+                        across: across / whole,
+                        down: down / whole,
+                    }
+                }
+                GradientWay::Rect(focus) => Spread::Rect(focus),
+                GradientWay::Circle(focus) => Spread::Circle(focus),
+            };
+            Some(Paint::Gradient {
+                stops: gradient
+                    .stops
+                    .iter()
+                    .map(|(at, color)| (*at, resolve(color)))
+                    .collect(),
+                spread,
+                to_box: to_box.then(Affine::scale(1. / w, 1. / h)),
+            })
+        }
+        Fill::Picture(fill) => {
+            let [l, t, r, b] = fill.crop;
+            let (cw, ch) = ((1. - l - r).max(1e-6), (1. - t - b).max(1e-6));
+            let (to_part, tiled) = match fill.lay {
+                PictureLay::Stretch([l, t, r, b]) => (
+                    Affine::scale(1. / w, 1. / h)
+                        .then(Affine::translate(-l, -t))
+                        .then(Affine::scale(
+                            1. / (1. - l - r).max(1e-6),
+                            1. / (1. - t - b).max(1e-6),
+                        )),
+                    false,
+                ),
+                PictureLay::Tile { offset, scale } => {
+                    let (pw, ph) = fill.picture.pixel_size().unwrap_or((64, 64));
+                    let size = |of: u32, scale: f64| (f64::from(of) * scale.abs()).max(1.);
+                    (
+                        Affine::translate(-offset.0 / EMU, -offset.1 / EMU).then(Affine::scale(
+                            1. / size(pw, scale.0),
+                            1. / size(ph, scale.1),
+                        )),
+                        true,
+                    )
+                }
+            };
+            Some(Paint::Picture {
+                picture: fill.picture.clone(),
+                to_image: plane
+                    .inverse()?
+                    .then(to_part)
+                    .then(Affine::scale(cw, ch))
+                    .then(Affine::translate(l, t)),
+                tiled,
+                alpha: fill.alpha,
+            })
+        }
+    }
+}
+
+/// A shape's fill as one of its paths takes it: lighter or darker, for the
+/// sides of a cube and the like.
+fn shaded(paint: &Paint, fill: PathFill) -> Paint {
+    let (toward, share) = match fill {
+        PathFill::None | PathFill::Norm => return paint.clone(),
+        PathFill::Lighten => (0xff_ffff, 0.4),
+        PathFill::LightenLess => (0xff_ffff, 0.2),
+        PathFill::Darken => (0, 0.4),
+        PathFill::DarkenLess => (0, 0.2),
+    };
+    let change = |c: Rgba| {
+        c.mix(
+            Rgba {
+                rgb: toward,
+                alpha: c.alpha,
+            },
+            share,
+        )
+    };
+    match paint {
+        Paint::Solid(color) => Paint::Solid(change(*color)),
+        Paint::Gradient {
+            stops,
+            spread,
+            to_box,
+        } => Paint::Gradient {
+            stops: stops.iter().map(|(at, c)| (*at, change(*c))).collect(),
+            spread: *spread,
+            to_box: *to_box,
+        },
+        Paint::Pattern { rows, ink, ground } => Paint::Pattern {
+            rows: *rows,
+            ink: change(*ink),
+            ground: change(*ground),
+        },
+        Paint::Picture { .. } => paint.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark::{Segment, bounds};
+    use super::text::{Paragraph, RunLook, TextRun};
+    use super::*;
+    use crate::print::ApproxMeasure;
+
+    fn shape(name: &str) -> Shape {
+        Shape {
+            geometry: Geometry::preset(name),
+            fill: Some(Fill::Solid(ShapeColor::rgb(0x336699))),
+            ..Shape::default()
+        }
+    }
+
+    fn object(place: Place, shape: Shape) -> Object {
+        Object {
+            name: "Shape 1".into(),
+            hidden: false,
+            place,
+            kind: ObjectKind::Shape(Box::new(shape)),
+        }
+    }
+
+    fn place(x: f64, y: f64, w: f64, h: f64, turn: f64) -> Place {
+        Place {
+            x: x * EMU,
+            y: y * EMU,
+            w: w * EMU,
+            h: h * EMU,
+            turn,
+            ..Place::default()
+        }
+    }
+
+    fn marks(object: &Object, size: (f64, f64)) -> Vec<Mark> {
+        object.draw(
+            size,
+            &Scene {
+                measure: &ApproxMeasure,
+                theme: &ShapeTheme::default(),
+                colors: &[0xffffff, 0, 0xe8e8e8, 0x0e2841, 0x156082],
+                linked: &|f| (f == "$A$1").then(|| "from A1".to_owned()),
+            },
+        )
+    }
+
+    fn rounded(marks: &[Mark]) -> [i64; 4] {
+        bounds(marks).unwrap().map(|v| v.round() as i64)
+    }
+
+    #[test]
+    fn a_shape_on_its_side_fills_its_box_sideways() {
+        // Its anchor is given turned, 60 by 100 for a shape 100 by 60.
+        let turned = object(place(0., 0., 100., 60., 90.), shape("rect"));
+        assert_eq!(rounded(&marks(&turned, (60., 100.))), [0, 0, 60, 100]);
+        let level = object(place(0., 0., 100., 60., 180.), shape("rect"));
+        assert_eq!(rounded(&marks(&level, (100., 60.))), [0, 0, 100, 60]);
+        let on = |turn| place(0., 0., 1., 1., turn).is_sideways();
+        assert!(on(45.) && !on(135.) && !on(200.) && on(270.) && !on(315.));
+    }
+
+    #[test]
+    fn a_group_stretches_and_turns_its_members() {
+        let members = vec![
+            object(place(10., 10., 10., 10., 0.), shape("rect")),
+            object(place(20., 10., 10., 10., 90.), shape("rect")),
+        ];
+        let group = |turn, flip_h| Object {
+            name: "Group 1".into(),
+            hidden: false,
+            place: Place {
+                flip_h,
+                ..place(0., 0., 40., 10., turn)
+            },
+            kind: ObjectKind::Group {
+                space: [10., 10., 20., 10.].map(|v| v * EMU),
+                fill: None,
+                members: members.clone(),
+            },
+        };
+        let first = |object: &Object, size| rounded(&marks(object, size)[..1]);
+        assert_eq!(first(&group(0., false), (40., 10.)), [0, 0, 20, 10]);
+        assert_eq!(
+            rounded(&marks(&group(0., false), (40., 10.))[1..]),
+            [20, 0, 40, 10]
+        );
+        assert_eq!(first(&group(0., true), (40., 10.)), [20, 0, 40, 10]);
+        assert_eq!(first(&group(90., false), (10., 40.)), [0, 0, 10, 20]);
+    }
+
+    #[test]
+    fn the_theme_decides_what_a_shape_does_not_say() {
+        let style = ShapeStyle {
+            line: (1, ShapeColor::rgb(0x112233)),
+            fill: (1, ShapeColor::theme(4)),
+            heading: false,
+            text: Some(ShapeColor::theme(0)),
+        };
+        let mut plain = Shape {
+            style: Some(style),
+            ..Shape::default()
+        };
+        let drawn = marks(
+            &object(place(0., 0., 10., 10., 0.), plain.clone()),
+            (10., 10.),
+        );
+        assert!(
+            matches!(&drawn[0], Mark::Fill { paint: Paint::Solid(c), .. } if c.rgb == 0x156082)
+        );
+        assert!(
+            matches!(&drawn[1], Mark::Stroke { paint: Paint::Solid(c), width, .. }
+                if c.rgb == 0x112233 && (*width - 4. / 3.).abs() < 1e-9)
+        );
+        // Its own say comes first.
+        plain.fill = Some(Fill::None);
+        plain.line.width = Some(3. * EMU);
+        let drawn = marks(&object(place(0., 0., 10., 10., 0.), plain), (10., 10.));
+        assert_eq!(drawn.len(), 1);
+        assert!(matches!(&drawn[0], Mark::Stroke { width, .. } if *width == 3.));
+    }
+
+    #[test]
+    fn text_is_never_mirrored_and_a_linked_cell_is_shown() {
+        let mut with_text = shape("rect");
+        with_text.text = Some(TextBody {
+            paragraphs: vec![Paragraph {
+                runs: vec![TextRun {
+                    text: "own".into(),
+                    look: RunLook::default(),
+                }],
+                ..Paragraph::default()
+            }],
+            ..TextBody::default()
+        });
+        let text = |shape: &Shape, flip_h, flip_v| {
+            let at = Place {
+                flip_h,
+                flip_v,
+                ..place(0., 0., 200., 50., 0.)
+            };
+            marks(&object(at, shape.clone()), (200., 50.))
+                .into_iter()
+                .find_map(|m| match m {
+                    Mark::Text { text, place, .. } => {
+                        Some((text, place.a.round(), place.d.round()))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(text(&with_text, false, false), ("own".into(), 1., 1.));
+        assert_eq!(text(&with_text, true, false), ("own".into(), 1., 1.));
+        assert_eq!(text(&with_text, false, true), ("own".into(), -1., -1.));
+        with_text.link = Some("$A$1".into());
+        assert_eq!(text(&with_text, false, false).0, "from A1");
+    }
+
+    #[test]
+    fn a_cubes_sides_are_lighter_and_darker() {
+        let drawn = marks(
+            &object(place(0., 0., 100., 50., 0.), shape("cube")),
+            (100., 50.),
+        );
+        let colors: Vec<u32> = drawn
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Fill {
+                    paint: Paint::Solid(c),
+                    ..
+                } => Some(c.rgb),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(colors[0], 0x336699);
+        assert!(colors.contains(&0x5C85AD), "{colors:x?}");
+        assert!(colors.contains(&0x29527A), "{colors:x?}");
+    }
+
+    #[test]
+    fn a_picture_is_cropped_and_stretched_over_its_shape() {
+        let picture = Arc::new(Picture {
+            format: crate::PictureFormat::Png,
+            bytes: Arc::from(&b""[..]),
+        });
+        let mut filled = shape("rect");
+        filled.fill = Some(Fill::Picture(PictureFill {
+            picture,
+            crop: [0.25, 0., 0.25, 0.5],
+            lay: PictureLay::Stretch([0.; 4]),
+            alpha: 1.,
+        }));
+        let drawn = marks(&object(place(0., 0., 100., 50., 0.), filled), (100., 50.));
+        let Mark::Fill {
+            path,
+            paint: Paint::Picture { to_image, .. },
+        } = &drawn[0]
+        else {
+            panic!("{drawn:?}")
+        };
+        assert_eq!(path[0], Segment::Move((0., 0.)));
+        let near = |a: Point, b: Point| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+        assert!(near(to_image.apply((0., 0.)), (0.25, 0.)));
+        assert!(near(to_image.apply((100., 50.)), (0.75, 0.5)));
+    }
+}

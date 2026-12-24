@@ -967,8 +967,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
+- **Shapes** are drawn as they are in the file, and can be moved, sized,
+  reordered and deleted, not made, turned or retyped. Shadows, glows,
+  reflections, bevels and soft edges are not drawn; WordArt bent along a
+  path is set straight, a gradient in text shows as its first colour, and
+  charts, SmartArt and form controls inside a group are not drawn. A
+  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
+  that is turned has its handles on the box around it, not turned with it.
+  Text in a font the computer does not have (Office downloads Aptos, its
+  own default) is set in another, and may wrap elsewhere.
 - **Pictures.** No cropping, rotation, effects or alternative-text editing.
-  EMF and WMF pictures and shapes show as a dashed outline. Linked (not
+  EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
