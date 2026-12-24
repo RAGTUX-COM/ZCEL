@@ -224,10 +224,8 @@ impl Workbook {
             // Undo also abandons an entry in progress.
             Control::Undo => self.state.can_undo() || self.state.editor().is_some(),
             Control::Redo => self.state.can_redo(),
-            // zcel has no Page Layout view, and a chart sheet no pages
-            // of cells.
-            Control::PageLayout => false,
-            Control::PageBreakPreview => !self.state.on_chart_sheet(),
+            // A chart sheet has no pages of cells.
+            Control::PageLayout | Control::PageBreakPreview => !self.state.on_chart_sheet(),
             _ => true,
         }
     }
@@ -402,7 +400,9 @@ impl Workbook {
                 let action = super::break_preview::ViewPageBreakPreview;
                 window.dispatch_action(Box::new(action), cx);
             }
-            Control::PageLayout => {}
+            Control::PageLayout => {
+                window.dispatch_action(Box::new(super::page_layout::ViewPageLayout), cx);
+            }
             Control::ZoomOut => window.dispatch_action(Box::new(ZoomOut), cx),
             Control::ZoomIn => window.dispatch_action(Box::new(ZoomIn), cx),
             Control::ZoomLevel => self.open_zoom(window, cx),
@@ -561,20 +561,23 @@ mod tests {
         let (wb, vcx) = open(cx);
         assert!(current().is_empty());
 
-        // The status bar: the current view, then on past the view zcel
-        // has not to Page Break Preview, which Enter shows, and to the
-        // zoom controls.
+        // The status bar: the current view, then Page Layout and Page
+        // Break Preview, which Enter shows, and the zoom controls.
         vcx.simulate_keystrokes("f6");
         assert_eq!(current(), ["Normal"]);
         assert_eq!(wb.read_with(vcx, |wb, _| wb.root_focus()), RootFocus::Shell);
         vcx.simulate_keystrokes("tab");
+        assert_eq!(current(), ["Page Layout"]);
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.state.in_page_layout()));
+        vcx.simulate_keystrokes("tab");
         assert_eq!(current(), ["Page Break Preview"]);
         vcx.simulate_keystrokes("enter");
         wb.read_with(vcx, |wb, _| assert!(wb.state.in_break_preview()));
-        vcx.simulate_keystrokes("shift-tab enter");
+        vcx.simulate_keystrokes("shift-tab shift-tab enter");
         wb.read_with(vcx, |wb, _| assert!(!wb.state.in_break_preview()));
         assert_eq!(current(), ["Normal"]);
-        vcx.simulate_keystrokes("tab tab");
+        vcx.simulate_keystrokes("tab tab tab");
         assert_eq!(current(), ["Zoom Out"]);
         vcx.simulate_keystrokes("enter");
         wb.read_with(vcx, |wb, _| assert!(wb.state.zoom() < 1.));

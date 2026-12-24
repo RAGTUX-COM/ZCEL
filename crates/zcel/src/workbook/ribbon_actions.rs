@@ -60,6 +60,10 @@ pub use super::options::OpenOptions;
 pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
+pub use super::page_layout::{
+    GoToFooter, GoToHeader, HEADER_PRESETS, InsertHeaderElement, InsertHeaderFooter,
+    SetHeaderPreset, ToggleHeaderOption, ToggleRuler, ViewPageLayout, header_preset_name,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,

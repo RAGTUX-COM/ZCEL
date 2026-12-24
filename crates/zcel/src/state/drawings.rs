@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use zcel_core::chart::{Chart, ChartChoice, ChartType, SeriesForm};
 use zcel_core::{
-    Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
-    LineEdit, Marker, Picture,
+    Anchor, Axis, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL,
+    Follows, LineEdit, Marker, Picture,
 };
 
 use super::{Change, GridState};
@@ -157,8 +157,19 @@ impl GridState {
 
     /// The point in the cells at a position on the sheet, in pixels.
     fn marker_at(&self, x: f32, y: f32) -> Marker {
-        let (col, col_off) = line_at(x.max(0.), zcel_core::MAX_COLS, |c| self.shown_col_width(c));
-        let (row, row_off) = line_at(y.max(0.), zcel_core::MAX_ROWS, |r| self.shown_row_height(r));
+        // In Page Layout view a page's first line has the page's margin
+        // and the gap before it, which no drawing is anchored in.
+        let paged = self.in_page_layout();
+        let lead = |axis: Axis, line: u32| match line.checked_sub(1) {
+            Some(before) if paged => self.page_leads(axis, before, line),
+            _ => 0.,
+        };
+        let (col, col_off) = line_at(x.max(0.), zcel_core::MAX_COLS, |c| {
+            (lead(Axis::Cols, c), self.shown_col_width(c))
+        });
+        let (row, row_off) = line_at(y.max(0.), zcel_core::MAX_ROWS, |r| {
+            (lead(Axis::Rows, r), self.shown_row_height(r))
+        });
         let (w, h) = self.excel_size(col, row);
         let emu = |off: f32, shown: f32, of: f32| {
             (f64::from(off / shown.max(f32::EPSILON) * of) * EMU_PER_PIXEL as f64).round() as i64
@@ -241,9 +252,11 @@ impl GridState {
     /// what to take off a sheet position to get one in the cell area.
     pub fn scrolled(&self) -> (f32, f32) {
         let frozen = self.frozen();
+        // In Page Layout view the first line shown may have its page's
+        // margin before it, which is part of the sheet's extent there.
         (
-            self.col_span(frozen.cols, self.origin.col),
-            self.row_span(frozen.rows, self.origin.row),
+            self.col_span(frozen.cols, self.origin.col) - self.origin_lead(Axis::Cols),
+            self.row_span(frozen.rows, self.origin.row) - self.origin_lead(Axis::Rows),
         )
     }
 
@@ -543,14 +556,14 @@ impl GridState {
 /// The line holding position `at` along an axis of `count` lines whose
 /// sizes `size` gives, and how far into it the position is. Lines of no
 /// size (hidden ones) are passed over.
-fn line_at(at: f32, count: u32, size: impl Fn(u32) -> f32) -> (u32, f32) {
+fn line_at(at: f32, count: u32, size: impl Fn(u32) -> (f32, f32)) -> (u32, f32) {
     let mut start = 0.;
     for line in 0..count {
-        let len = size(line);
-        if at < start + len {
-            return (line, at - start);
+        let (lead, len) = size(line);
+        if at < start + lead + len {
+            return (line, (at - start - lead).max(0.));
         }
-        start += len;
+        start += lead + len;
     }
     (count - 1, 0.)
 }

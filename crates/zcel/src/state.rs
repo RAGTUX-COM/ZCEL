@@ -54,6 +54,9 @@ pub use data::FilterKind;
 
 mod panes;
 mod scroll;
+pub use page_layout::{
+    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler,
+};
 pub use scroll::ScrollBar;
 mod view;
 
@@ -128,6 +131,7 @@ mod entry_width;
 mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
+pub mod page_layout;
 mod shortcuts;
 mod stats;
 mod tracing;
@@ -673,6 +677,13 @@ pub struct GridState {
     /// Table styles and stripes of the cells drawn, until the sheet
     /// changes (see `tables.rs`).
     table_looks: std::cell::RefCell<tables::TableLookCache>,
+    /// The pages of the sheet shown in Page Layout view, until the sheet
+    /// or the view changes (see `page_layout.rs`).
+    page_axes: page_layout::AxesCache,
+    /// The white space between those pages is hidden.
+    whitespace_hidden: bool,
+    /// Whether Page Layout view goes without its rulers.
+    rulers_hidden: bool,
     /// What protection last refused, for the window to say, and how many
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
@@ -764,6 +775,9 @@ impl GridState {
             active_pane: zcel_core::PaneId::BottomRight,
             full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
+            page_axes: Default::default(),
+            whitespace_hidden: false,
+            rulers_hidden: false,
             refusal: None,
             refusals: 0,
             areas: areas::Areas::default(),
@@ -1626,12 +1640,13 @@ impl GridState {
     /// rows skipped, as [`GridState::rows_on_screen`] draws them.
     fn last_row_from(&self, from: u32, height: f32) -> u32 {
         let mut row = self.book.step_visible_rows(self.sheet, from, 0);
-        let mut filled = self.row_height(row);
+        let mut filled = self.page_own_lead(Axis::Rows, row) + self.row_height(row);
         while filled < height {
             let next = self.book.step_visible_rows(self.sheet, row, 1);
             if next == row {
                 break;
             }
+            filled += self.page_leads(Axis::Rows, row, next);
             row = next;
             filled += self.row_height(row);
         }
@@ -2107,7 +2122,9 @@ impl GridState {
         if row < self.frozen().rows {
             self.row_span(0, row)
         } else {
-            self.frozen_height() + self.row_span(self.origin.row, row)
+            self.frozen_height()
+                + self.origin_lead(Axis::Rows)
+                + self.row_span(self.origin.row, row)
         }
     }
 
@@ -2132,16 +2149,17 @@ impl GridState {
             .filter(|(row, _)| !self.is_row_hidden(*row))
             .map(|(_, h)| self.points_to_pixels(h.points) - default)
             .sum();
-        sign * (shown as f32 * default + custom)
+        // In Page Layout view the pages' margins and gaps lie between.
+        sign * (shown as f32 * default + custom + self.page_leads(Axis::Rows, lo, hi))
     }
 
     /// Scrolling rows from the origin that fit fully below the frozen
     /// ones (at least one), hidden rows skipped.
     pub fn visible_rows(&self) -> u32 {
         let room = self.scroll_height();
-        let mut height = 0.;
         let mut count = 0;
         let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        let mut height = self.page_own_lead(Axis::Rows, row);
         loop {
             height += self.row_height(row);
             if height > room {
@@ -2152,6 +2170,7 @@ impl GridState {
             if next == row {
                 break;
             }
+            height += self.page_leads(Axis::Rows, row, next);
             row = next;
         }
         count.max(1)
@@ -2164,11 +2183,14 @@ impl GridState {
         let mut height = self.row_height(start);
         while start > first {
             let above = self.book.step_visible_rows(self.sheet, start, -1);
-            if above == start || above < first || height + self.row_height(above) > room {
+            // A page's margin and the gap before it come with its rows.
+            let grown = height + self.row_height(above) + self.page_leads(Axis::Rows, above, start);
+            let lead = self.page_own_lead(Axis::Rows, above);
+            if above == start || above < first || grown + lead > room {
                 break;
             }
             start = above;
-            height += self.row_height(start);
+            height = grown;
         }
         start
     }
@@ -2181,7 +2203,7 @@ impl GridState {
         if col < self.frozen().cols {
             self.col_span(0, col)
         } else {
-            self.frozen_width() + self.col_span(self.origin.col, col)
+            self.frozen_width() + self.origin_lead(Axis::Cols) + self.col_span(self.origin.col, col)
         }
     }
 
@@ -2206,16 +2228,16 @@ impl GridState {
             .filter(|(c, _)| !self.is_col_hidden(*c))
             .map(|(_, chars)| self.chars_to_pixels(chars) - default)
             .sum();
-        sign * (shown as f32 * default + custom)
+        sign * (shown as f32 * default + custom + self.page_leads(Axis::Cols, lo, hi))
     }
 
     /// Scrolling columns from the origin that fit fully beside the frozen
     /// ones (at least one), hidden columns skipped.
     pub fn visible_cols(&self) -> u32 {
         let room = self.scroll_width();
-        let mut width = 0.;
         let mut count = 0;
         let mut col = self.book.step_visible_cols(self.sheet, self.origin.col, 0);
+        let mut width = self.page_own_lead(Axis::Cols, col);
         loop {
             width += self.col_width(col);
             if width > room {
@@ -2226,6 +2248,7 @@ impl GridState {
             if next == col {
                 break;
             }
+            width += self.page_leads(Axis::Cols, col, next);
             col = next;
         }
         count.max(1)
@@ -2238,11 +2261,13 @@ impl GridState {
         let mut width = self.col_width(start);
         while start > first {
             let before = self.book.step_visible_cols(self.sheet, start, -1);
-            if before == start || before < first || width + self.col_width(before) > room {
+            let grown = width + self.col_width(before) + self.page_leads(Axis::Cols, before, start);
+            let lead = self.page_own_lead(Axis::Cols, before);
+            if before == start || before < first || grown + lead > room {
                 break;
             }
             start = before;
-            width += self.col_width(start);
+            width = grown;
         }
         start
     }
@@ -3625,9 +3650,9 @@ impl GridState {
     /// end of the sheet.
     pub fn rows_on_screen(&self, height: f32) -> Vec<u32> {
         let mut rows = Vec::new();
-        let mut filled = 0.;
         // The top row may have been hidden since the view last moved.
         let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        let mut filled = self.page_own_lead(Axis::Rows, row);
         while filled < height {
             rows.push(row);
             filled += self.row_height(row);
@@ -3635,6 +3660,7 @@ impl GridState {
             if next == row {
                 break;
             }
+            filled += self.page_leads(Axis::Rows, row, next);
             row = next;
         }
         rows

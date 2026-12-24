@@ -394,11 +394,10 @@ pub const INSERT: Tab = Tab {
                     "Header & Footer...",
                     "H1",
                     fluent("document_header_footer"),
-                    act!(ra::PageSetupOn {
-                        page: ra::PageSetupPage::HeaderFooter
-                    }),
+                    act!(ra::InsertHeaderFooter),
                 )
-                .says("Set what is printed at the top and the bottom of each page."),
+                .with(st::cells_sheet)
+                .says("Type what is printed at the top and the bottom of each page."),
                 dropdown(
                     "insert.text.wordart",
                     "WordArt",

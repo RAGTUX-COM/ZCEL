@@ -232,6 +232,7 @@ impl RibbonUi {
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
                         "sparkline" => Some(C::Sparkline),
+                        "header_footer" => Some(C::HeaderFooter),
                         _ => None,
                     })
                     .collect()
@@ -1055,6 +1056,12 @@ impl Workbook {
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
+        facts.header_footer = self.header_facts();
+        if facts.header_footer.is_some() {
+            facts
+                .contexts
+                .push(crate::ribbon::model::Context::HeaderFooter);
+        }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
@@ -1142,6 +1149,12 @@ impl Workbook {
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
+        facts.header_footer = self.header_facts();
+        if facts.header_footer.is_some() {
+            facts
+                .contexts
+                .push(crate::ribbon::model::Context::HeaderFooter);
+        }
         for context in &self.ribbon.forced {
             if !facts.contexts.contains(context) {
                 facts.contexts.push(*context);
@@ -1810,6 +1823,13 @@ impl Workbook {
 
     /// The selected chart or picture was double-clicked: the first of
     /// its contextual tabs is selected (`ribbon/tabs.rs`).
+    /// A header or footer was clicked into: its tab is selected.
+    pub(super) fn ribbon_opened_header(&mut self) {
+        self.ribbon
+            .tabs
+            .activate(crate::ribbon::model::Context::HeaderFooter);
+    }
+
     pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,

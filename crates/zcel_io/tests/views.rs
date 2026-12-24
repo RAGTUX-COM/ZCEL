@@ -450,6 +450,68 @@ fn a_new_books_views_are_written_and_read_back() {
     assert_eq!(views_of(&saved), expected);
 }
 
+/// A book as Page Layout view leaves it: the sheet in the view at 90%,
+/// with a header and a footer typed in place (`&[Page]` is what the
+/// view shows for `&P`), the first page with a header of its own, and a
+/// left margin dragged on the ruler.
+fn page_layout_book() -> Book {
+    use zcel_core::print::{join_sections, section_from_edit};
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..120 {
+        for col in 0..20 {
+            book.set_input(sheet, CellRef::new(row, col), "1").unwrap();
+        }
+    }
+    let typed = |sections: [&str; 3]| join_sections(&sections.map(section_from_edit));
+    let mut setup = book.page_setup(sheet).clone();
+    setup.header_footer.odd_header = typed(["Left", "Page &[Page] of &[Pages]", "&[Date] &[Time]"]);
+    setup.header_footer.odd_footer = typed(["&[Path]&[File]", "", "&[Tab]\nsecond line"]);
+    setup.header_footer.first_header = typed(["", "Cover", ""]);
+    setup.header_footer.different_first = true;
+    setup.header_footer.align_with_margins = false;
+    setup.header_footer.scale_with_doc = false;
+    setup.margins.left = 1.25;
+    book.set_page_setup(sheet, setup);
+    book.set_view_mode(sheet, SheetViewMode::PageLayout);
+    book.set_view_zoom(sheet, SheetViewMode::PageLayout, Some(90));
+    book
+}
+
+#[test]
+fn a_header_typed_in_page_layout_view_is_written_as_excel_writes_it() {
+    let book = page_layout_book();
+    let first = book.first_sheet();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layout.xlsx");
+    save(&book, first, &path).unwrap();
+    let xml = part(&path, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"view="pageLayout""#), "{xml}");
+    assert!(xml.contains(r#"zoomScalePageLayoutView="90""#), "{xml}");
+    assert_eq!(
+        element(&xml, "oddHeader"),
+        "<oddHeader>&amp;LLeft&amp;CPage &amp;P of &amp;N&amp;R&amp;D &amp;T</oddHeader>"
+    );
+    assert_eq!(
+        element(&xml, "oddFooter"),
+        "<oddFooter>&amp;L&amp;Z&amp;F&amp;R&amp;A\nsecond line</oddFooter>"
+    );
+    assert_eq!(
+        element(&xml, "firstHeader"),
+        "<firstHeader>&amp;CCover</firstHeader>"
+    );
+    assert!(xml.contains(r#"differentFirst="1""#), "{xml}");
+    assert!(xml.contains(r#"scaleWithDoc="0""#), "{xml}");
+    assert!(xml.contains(r#"alignWithMargins="0""#), "{xml}");
+    assert!(xml.contains(r#"<pageMargins left="1.25""#), "{xml}");
+
+    let saved = load(&path).unwrap().book;
+    let sheet = saved.first_sheet();
+    assert_eq!(saved.page_setup(sheet), book.page_setup(first));
+    assert_eq!(saved.view_mode(sheet), SheetViewMode::PageLayout);
+    assert_eq!(saved.view_zoom(sheet, SheetViewMode::PageLayout), Some(90));
+}
+
 /// Files for Excel to open (`tools/oracle/windows/open-check.ps1`), with
 /// `ZCEL_ORACLE_DIR` set and `--ignored`: a new book with a sheet in
 /// Page Break Preview at its first zoom and one at 100% there, 150% in
@@ -481,4 +543,8 @@ fn write_page_views_for_excel() {
     book.set_view_mode(ids[2], SheetViewMode::PageBreakPreview);
     book.set_view_zoom(ids[1], SheetViewMode::PageBreakPreview, Some(40));
     save(&book, ids[0], &out.join("page-views-changed.xlsx")).unwrap();
+
+    // And a book as Page Layout view leaves it.
+    let book = page_layout_book();
+    save(&book, book.first_sheet(), &out.join("page-layout-new.xlsx")).unwrap();
 }

@@ -6458,11 +6458,52 @@ right to left, zeros and headings) shows as the file has it.
   selection does here, and not on while the pointer rests there; with
   frozen panes a page's number stands in the middle of what is not
   scrolled under them, which was not compared with Excel.
-- **L** Page Layout view: each page with its margins, rulers, and
+- **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
   when the pages of the corpus lay out as Excel's print preview does and
-  a header typed in place is written as Excel writes it.
+  a header typed in place is written as Excel writes it.~~
+  Done 2026-12-24. The normal view's layout is not forked:
+  `state/page_layout.rs` lays the pages of each axis out
+  (`PageAxis`, from the same paper, margins, scale and breaks as
+  `zcel_core`'s pagination) and gives `GridState::row_span`,
+  `col_span`, `row_offset` and `col_offset` the space the pages put
+  between lines, so that drawing, hit-testing, selection, scrolling,
+  drags, drawings and the accessibility frames, which all go through
+  those four, are in page coordinates with no change of their own. It
+  is tested without a window. `workbook/page_layout.rs` draws the
+  paper under the cells and the headers and footers over them, and has
+  the box one is typed in; `workbook/rulers.rs` has the rulers and the
+  margins dragged on them; `ribbon/content/header_footer.rs` is the
+  Header & Footer tab, its controls, kinds and KeyTips read from
+  Excel's window with UI Automation. Measured in Excel 365 at 175%:
+  the paper is the size the print scale makes it while the cells stay
+  at the zoom (a sheet printed at 50% has paper twice as large), the
+  desk is `#F0F0F0` and the paper's line `#C6C6C6`, six pixels lie
+  between two sheets and twelve before the first, the view scrolls by
+  whole rows and columns, the print area is not marked, the rulers'
+  sizes, colours and ticks (`workbook/rulers.rs`), and that the ruler
+  is the page's of the active cell, numbered from its margins. A
+  header typed in place is written with Excel's codes
+  (`zcel_core::print::section_from_edit`: `&[Page]` is `&P`), which
+  `crates/zcel_io/tests/views.rs` reads back; Excel 365 opened the
+  book `write_page_views_for_excel` writes in the view with headers
+  typed that way, without repair, and showed the view, its zoom, the
+  three headers, the options and the margin zcel had set.
+  Decided: the white space hidden and the rulers shown are the
+  window's, not saved; the unit of the rulers follows the system's
+  region; a margin dragged, like a header typed, is no step to undo,
+  as Page Setup's changes are not; the ready-made headers leave out
+  the ones that name the user; the Header & Footer tab is selected
+  when a header is clicked into and goes when the typing ends. Left:
+  Picture and Format Picture; print titles repeated on later pages;
+  drawings and merged cells split where they cross two pages (they
+  are drawn across the gap); formatting header text with the Home
+  tab; the header and footer margins dragged; `showWhiteSpace` and
+  `showRuler` read and written; the pages are zcel's pagination's,
+  with the difference from Excel's printer metrics noted under Page
+  Break Preview. `docs/limitations.md` has these under "Page Layout
+  view".
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as

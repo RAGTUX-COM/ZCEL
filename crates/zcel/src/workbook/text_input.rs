@@ -90,6 +90,9 @@ pub(super) enum TextTarget {
     PivotSearch,
     /// The search box of the Navigation pane.
     Navigation,
+    /// The section of a header or footer typed in place in Page Layout
+    /// view.
+    HeaderFooter,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -209,6 +212,7 @@ impl Workbook {
             TextTarget::CommentReply,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
+            TextTarget::HeaderFooter,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -251,6 +255,7 @@ impl Workbook {
             TextTarget::CommentReply => &self.task_panes.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
+            TextTarget::HeaderFooter => &self.page_layout.focus,
         }
     }
 
@@ -300,6 +305,7 @@ impl Workbook {
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::PivotSearch => self.pivots.pane.buffer_ref(),
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
+            TextTarget::HeaderFooter => self.page_layout.buffer_ref(),
         }
     }
 
@@ -452,6 +458,11 @@ impl Workbook {
                 }
             }
             TextTarget::Navigation => f(&mut self.task_panes.nav.search),
+            TextTarget::HeaderFooter => {
+                if let Some(b) = self.page_layout.buffer() {
+                    f(b);
+                }
+            }
             TextTarget::PivotSearch => {
                 if let Some(b) = self.pivots.pane.buffer() {
                     f(b);
@@ -907,7 +918,9 @@ impl Workbook {
             };
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
-                TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                TextTarget::Note | TextTarget::HeaderFooter => {
+                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                }
                 TextTarget::Form if this.forms.lines_active() => {
                     text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
                 }
@@ -918,7 +931,8 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if target == TextTarget::Note || target == TextTarget::Form && this.forms.lines_active()
+            if matches!(target, TextTarget::Note | TextTarget::HeaderFooter)
+                || target == TextTarget::Form && this.forms.lines_active()
             {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }

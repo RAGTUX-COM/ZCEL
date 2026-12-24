@@ -60,7 +60,8 @@ struct Band {
 
 impl Workbook {
     /// How wide the rows' outline bar is and how high the columns'; 0
-    /// for a bar the sheet does not show.
+    /// for a bar the sheet does not show. Page Layout view's rulers lie
+    /// between the bars and the headers and are counted in.
     pub(super) fn outline_gutter(&self) -> (f32, f32) {
         let hairline = styling::hairline();
         let thickness = |axis| {
@@ -68,7 +69,11 @@ impl Workbook {
                 .outline_bar(axis, hairline)
                 .map_or(0., |bar| bar.thickness())
         };
-        (thickness(Axis::Rows), thickness(Axis::Cols))
+        let (ruler_w, ruler_h) = self.ruler_gutter();
+        (
+            thickness(Axis::Rows) + ruler_w,
+            thickness(Axis::Cols) + ruler_h,
+        )
     }
 
     /// Where the row headers start, from the left of the sheet: past the

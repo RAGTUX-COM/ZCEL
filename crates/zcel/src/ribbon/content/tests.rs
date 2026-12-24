@@ -46,7 +46,9 @@ fn full_facts() -> Facts {
             Context::Chart,
             Context::Picture,
             Context::Sparkline,
+            Context::HeaderFooter,
         ],
+        header_footer: Some(Default::default()),
         drawing: true,
         pivot_value: true,
         pivot_collapses: true,
@@ -291,7 +293,20 @@ fn a_running_control_has_a_tooltip_and_a_missing_one_is_disabled() {
                 table: None,
                 ..full_facts()
             };
-            let on = [full_facts(), outside]
+            // Go to Header is for a footer.
+            let footer = Facts {
+                header_footer: Some(crate::ribbon::facts::HeaderFacts {
+                    in_footer: true,
+                    ..Default::default()
+                }),
+                ..full_facts()
+            };
+            // The ruler is Page Layout view's.
+            let layout = Facts {
+                view_mode: zcel_core::SheetViewMode::PageLayout,
+                ..full_facts()
+            };
+            let on = [full_facts(), outside, footer, layout]
                 .iter()
                 .any(|facts| control.state_in(facts).enabled);
             assert!(on, "{}", control.id);
@@ -471,6 +486,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),
         ("Sparkline (contextual)", "sparkline"),
+        ("Header & Footer (contextual)", "header_footer"),
     ];
     let mut rows: BTreeMap<&str, Vec<Row>> = BTreeMap::new();
     let mut tab = "";

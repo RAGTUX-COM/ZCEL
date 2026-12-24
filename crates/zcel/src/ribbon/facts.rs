@@ -72,6 +72,8 @@ pub struct Facts {
     pub pivot_style: [bool; 4],
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
+    /// The header or footer being typed in Page Layout view.
+    pub header_footer: Option<HeaderFacts>,
     /// The active cell is in a range with filter buttons.
     pub filtered: bool,
     /// A filter hides rows by something, which Clear takes off.
@@ -84,6 +86,8 @@ pub struct Facts {
     pub headings: bool,
     /// The formula bar is in the window. The view knows it, not the state.
     pub formula_bar: bool,
+    /// Whether View > Ruler is ticked.
+    pub ruler: bool,
     /// Focus Cell and its choices, the view's too.
     pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
@@ -473,6 +477,9 @@ impl Facts {
             gridlines: state.show_gridlines(),
             headings: state.show_headings(),
             formula_bar: true,
+            ruler: state.show_rulers(),
+            // The workbook's: `Workbook::header_facts`.
+            header_footer: None,
             focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             view_mode: state.view_mode(),
@@ -652,6 +659,70 @@ pub fn break_preview(f: &Facts) -> ControlState {
         .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
+/// The header or footer being typed in place, for the Header & Footer
+/// tab.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HeaderFacts {
+    /// It is a footer.
+    pub in_footer: bool,
+    pub different_first: bool,
+    pub different_odd_even: bool,
+    pub scale_with_document: bool,
+    pub align_with_margins: bool,
+    /// The ready-made headers as this sheet would show them.
+    pub presets: Vec<String>,
+}
+
+/// A command of the Header & Footer tab: while one is typed, also
+/// during the typing.
+pub fn header_footer(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && f.header_footer.is_some())
+}
+
+fn header_fact(f: &Facts, of: fn(&HeaderFacts) -> bool) -> bool {
+    f.header_footer.as_ref().is_some_and(of)
+}
+
+pub fn go_to_header(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| h.in_footer))
+}
+
+pub fn go_to_footer(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| !h.in_footer))
+}
+
+pub fn header_different_first(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.different_first))
+}
+
+pub fn header_different_odd_even(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.different_odd_even))
+}
+
+pub fn header_scales(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.scale_with_document))
+}
+
+pub fn header_aligns(f: &Facts) -> ControlState {
+    header_footer(f).toggled(header_fact(f, |h| h.align_with_margins))
+}
+
+/// Insert > Header & Footer, which a chart sheet has not.
+pub fn cells_sheet(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+}
+
+/// Page Layout, which a chart sheet has not.
+pub fn page_layout_view(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+        .toggled(f.view_mode == zcel_core::SheetViewMode::PageLayout)
+}
+
+/// Freeze Panes, which Page Layout view has not.
+pub fn panes(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.view_mode != zcel_core::SheetViewMode::PageLayout)
+}
+
 /// Custom Views, which Excel greys in a workbook with a table.
 pub fn custom_views(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.objects.tables == 0)
@@ -669,10 +740,11 @@ pub fn focus_cell(f: &Facts) -> ControlState {
     idle(f).toggled(f.focus_cell.on)
 }
 
-/// The ruler belongs to Page Layout view: in the normal one Excel shows
-/// it ticked and greyed.
-pub fn ruler(_: &Facts) -> ControlState {
-    ControlState::enabled(false).toggled(true)
+/// The ruler belongs to Page Layout view: in the other views Excel
+/// shows it greyed.
+pub fn ruler(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.view_mode == zcel_core::SheetViewMode::PageLayout)
+        .toggled(f.ruler)
 }
 
 pub fn formulas(f: &Facts) -> ControlState {
@@ -715,7 +787,7 @@ pub fn reset_position(f: &Facts) -> ControlState {
 }
 
 pub fn split(f: &Facts) -> ControlState {
-    idle(f).toggled(f.split)
+    panes(f).toggled(f.split)
 }
 
 /// Protect Sheet, which reads Unprotect Sheet on a protected one.
