@@ -852,7 +852,8 @@ fn format_items(f: &Facts) -> Vec<MenuItem> {
             MenuItem::action("Unprotect Sheet\u{2026}", ra::UnprotectSheet)
         } else {
             MenuItem::action("Protect Sheet\u{2026}", ra::ProtectSheet)
-        },
+        }
+        .disabled(f.grouped),
         MenuItem::action("Lock Cell", ra::ToggleLocked),
         MenuItem::action("Format Cells\u{2026}", ra::FormatCells),
     ]

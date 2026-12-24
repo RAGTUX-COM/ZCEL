@@ -116,7 +116,7 @@ use drawings::DrawingStep;
 pub use drawings::{CHART_SIZE, Handle, Rect};
 pub use metrics::FontMetrics;
 use notes::NoteStep;
-pub(crate) use notes::account_name;
+pub(crate) use notes::{account_name, set_user_name};
 pub use notes::{complete_mention, mention_query};
 use pivots::PivotStep;
 pub use pivots::{
@@ -139,6 +139,7 @@ mod formula_aids;
 mod print;
 mod shared;
 mod split;
+pub use spelling::{SpellCheck, Step as SpellingStep};
 pub use split::{SPLIT_BAR, Split};
 mod break_preview;
 mod entry_width;
@@ -148,6 +149,7 @@ mod forecast_sheet;
 pub mod page_layout;
 mod shapes;
 mod shortcuts;
+mod spelling;
 mod stats;
 mod tracing;
 mod watches;
@@ -721,8 +723,6 @@ pub struct GridState {
     areas: areas::Areas,
     /// The sheets selected with the one shown.
     group: group::Group,
-    /// How many steps were ever recorded, to tell how many a command took.
-    pushed: u64,
     /// The data tables as they were before a cut moved them, for the
     /// step the cut is about to push.
     moving_data_tables: Option<data_tables::DataTablesStep>,
@@ -813,7 +813,6 @@ impl GridState {
             refusals: 0,
             areas: areas::Areas::default(),
             group: group::Group::default(),
-            pushed: 0,
             moving_data_tables: None,
             traces: tracing::Traces::default(),
             error_options: zcel_core::ErrorCheckOptions::default(),
@@ -1352,7 +1351,6 @@ impl GridState {
         }
         self.settle_arrows(&change);
         self.undo.push(change);
-        self.pushed += 1;
         self.trim_undo();
         self.redo.clear();
     }

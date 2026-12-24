@@ -18,6 +18,9 @@ use super::styling::FormatLayers;
 use super::validation::ValidationStep;
 use super::{Change, FormatStep, GridState};
 
+const PROTECTED: &str = "Cells can't be inserted or deleted on a protected sheet";
+const REFUSED: &str = "The cells can't move there";
+
 impl GridState {
     /// Insert Cells or Delete Cells: shifts the cells below (or right of)
     /// the selection down (right) by the selection's height (width) to
@@ -30,7 +33,9 @@ impl GridState {
     /// sheet, as Excel refuses it, and where Excel refuses it or asks to
     /// unmerge cells. One undoable step.
     pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), &'static str> {
-        if !self.commit() {
+        // Moving the cells takes several steps, which put back one by one
+        // would not all go.
+        if !self.commit() || self.refuse_final() {
             return Ok(());
         }
         // Several areas: each one's cells, the last first so that every
@@ -75,7 +80,7 @@ impl GridState {
             return result.map_err(|_| "Those rows or columns can't be changed");
         }
         if self.book.active_protection(self.sheet).is_some() {
-            return Err("Cells can't be inserted or deleted on a protected sheet");
+            return Err(PROTECTED);
         }
         let band = self.selection();
         let plan = self
@@ -150,6 +155,23 @@ impl GridState {
     /// [`zcel_core::Book::shift_cells_in_charts`]), not as the cut and
     /// paste that moves the cells would. The selection is kept.
     fn apply_shift(&mut self, plan: ShiftCells) -> Result<(), &'static str> {
+        if self.is_final() {
+            return Err(super::final_mark::FINAL);
+        }
+        if self.book.active_protection(plan.sheet).is_some() {
+            return Err(PROTECTED);
+        }
+        // Any part of it refused, all of it is put back.
+        let mut result = Ok(());
+        let done = self.one_step(|s| {
+            result = s.carry_out_shift(plan);
+            result.is_ok()
+        });
+        result.and_then(|()| done.then_some(()).ok_or(REFUSED))
+    }
+
+    /// [`GridState::apply_shift`], stopping where it is refused.
+    fn carry_out_shift(&mut self, plan: ShiftCells) -> Result<(), &'static str> {
         let (edit, lanes) = (plan.edit(), plan.lanes());
         let ShiftCells {
             sheet,
@@ -276,7 +298,7 @@ impl GridState {
             self.book.shift_watches_in_lanes(sheet, &edit, lanes);
             self.record_watches_since(watches, undo_len);
         }
-        moved.map_err(|_| "The cells can't move there")
+        moved.map_err(|_| REFUSED)
     }
 }
 
@@ -374,6 +396,49 @@ mod tests {
         s.select(band.end, true);
         s.shift_cells(insert, axis).unwrap();
         s
+    }
+
+    /// Refused, a shift leaves everything as it was: a table's column,
+    /// the rules under it and what charts read, which are not cells.
+    #[test]
+    fn a_final_or_protected_book_keeps_its_tables_and_rules() {
+        use crate::state::TableOption;
+        type Command = fn(&mut GridState) -> Result<(), &'static str>;
+        let commands: [(&str, Command); 5] = [
+            ("delete cells", |s| s.shift_cells(false, Axis::Cols)),
+            ("insert cells", |s| s.shift_cells(true, Axis::Cols)),
+            ("totals row", |s| {
+                s.toggle_table_option(TableOption::TotalRow)
+            }),
+            ("new row", |s| {
+                let name = s.active_table().unwrap().name.clone();
+                s.add_table_row(&name)
+            }),
+            ("plain cells", |s| {
+                s.select(at("H20"), false);
+                s.shift_cells(true, Axis::Rows)
+            }),
+        ];
+        for (name, command) in commands {
+            for protected in [false, true] {
+                let book = zcel_io::load(&excel_oracle("insert-cells-table-src.xlsx"));
+                let mut s = GridState::new(book.unwrap().book);
+                let table = s.book.tables()[0].clone();
+                s.switch_sheet(table.sheet);
+                s.select(table.range.start, false);
+                if protected {
+                    s.protect_sheet(SheetProtection::default(), "");
+                } else {
+                    s.set_final(true);
+                }
+                let (before, steps) = (summary(&s.book), s.undo_len());
+                let result = command(&mut s);
+                let refused = result.is_err() || s.take_refusal().is_some();
+                assert!(refused, "{name}, protected: {protected}");
+                assert_eq!(summary(&s.book), before, "{name}, protected: {protected}");
+                assert_eq!(s.undo_len(), steps, "{name}, protected: {protected}");
+            }
+        }
     }
 
     /// The edits Excel made: source, the name of Excel's result, the cells

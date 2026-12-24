@@ -1859,7 +1859,9 @@ mod tests {
             assert_eq!(got.len(), named, "{name}: every item has a letter");
             got.sort_unstable();
             got.dedup();
-            if name == "the bar" || named <= 12 {
+            // Which files are recent, and so which letters there are to
+            // choose from, is up to the tests that ran before.
+            if name == "the bar" || named <= 12 && name != "Open Recent" {
                 assert_eq!(got.len(), named, "{name}: no letter twice");
             }
             for item in items {

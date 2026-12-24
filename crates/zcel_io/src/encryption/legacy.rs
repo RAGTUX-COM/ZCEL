@@ -7,22 +7,20 @@
 use std::io::{Cursor, Read, Write};
 
 use md5::Md5;
-use rc4::consts::U16;
+use rc4::consts::{U5, U6, U7, U8, U9, U10, U11, U12, U13, U14, U15, U16};
 use rc4::{KeyInit, Rc4, StreamCipher};
 use sha1::{Digest, Sha1};
 use zeroize::Zeroizing;
 
-use super::{Opened, Password, damaged, unsupported};
+use super::{Opened, Password, damaged, same, unsupported, with_password};
 use crate::Error;
 
-/// What Excel encrypts with when only the structure is protected.
-const EXCELS_OWN: &str = "VelvetSweatshop";
 const STREAM: &str = "/Workbook";
 const FILE_PASS: u16 = 0x2F;
 /// Bytes under one key.
 const BLOCK: usize = 1024;
 
-type Key = Zeroizing<[u8; 16]>;
+type Key = Zeroizing<Vec<u8>>;
 
 /// How the file was encrypted, and what shows the password is right.
 struct Rc4Info {
@@ -51,14 +49,7 @@ pub(super) fn open(bytes: &[u8], password: Option<&Password>) -> Result<Option<O
         return Ok(None);
     };
     let info = Rc4Info::parse(info)?;
-    let own = Password::new(EXCELS_OWN.to_owned()).ok_or(Error::Encrypted)?;
-    let (root, encrypted) = match info.root(&own) {
-        Some(root) => (root, false),
-        None => {
-            let password = password.ok_or(Error::Encrypted)?;
-            (info.root(password).ok_or(Error::WrongPassword)?, true)
-        }
-    };
+    let (root, encrypted) = with_password(password, |p| info.root(p).ok_or(Error::WrongPassword))?;
     info.decrypt(&root, &mut stream);
     let mut out = cfb::CompoundFile::open(Cursor::new(bytes.to_vec()))
         .and_then(|mut file| {
@@ -70,6 +61,8 @@ pub(super) fn open(bytes: &[u8], password: Option<&Password>) -> Result<Option<O
     Ok(Some(Opened {
         bytes: std::mem::take(out.get_mut()),
         encrypted,
+        // Nothing in the format shows it.
+        changed: false,
     }))
 }
 
@@ -123,8 +116,11 @@ impl Rc4Info {
                     let head = 14;
                     let after = head + long(10)?.min(data.len());
                     let (cipher, bits) = (long(head + 8)?, long(head + 16)?);
-                    if cipher != 0x6801 || !matches!(bits, 0 | 40 | 56 | 128) {
+                    if cipher != 0x6801 {
                         return Some(Err(unsupported("its cipher is not RC4")));
+                    }
+                    if bits != 0 && !((40..=128).contains(&bits) && bits % 8 == 0) {
+                        return Some(Err(bad()));
                     }
                     let hash = data.get(after + 40..after + 60)?.to_vec();
                     Some(Ok(Self {
@@ -161,32 +157,28 @@ impl Rc4Info {
             }
             hash.finalize()[..5].to_vec()
         });
-        let mut said = [&self.verifier[..], &self.hash].concat();
-        cipher(&self.key(&root, 0)).apply_keystream(&mut said);
+        let mut said = Zeroizing::new([&self.verifier[..], &self.hash].concat());
+        rc4(&self.key(&root, 0), &mut said);
         let (verifier, hash) = said.split_at(16);
         let right = if self.newer {
-            Sha1::digest(verifier)[..] == *hash
+            same(&Sha1::digest(verifier), hash)
         } else {
-            Md5::digest(verifier)[..] == *hash
+            same(&Md5::digest(verifier), hash)
         };
         right.then_some(root)
     }
 
     fn key(&self, root: &[u8], block: u32) -> Key {
-        let mut key = Zeroizing::new([0; 16]);
-        if self.newer {
-            let hash = Sha1::new()
-                .chain_update(root)
-                .chain_update(block.to_le_bytes())
-                .finalize();
-            // A short key is filled up with zeros.
-            key[..self.size].copy_from_slice(&hash[..self.size]);
+        let block = block.to_le_bytes();
+        let mut key = Zeroizing::new(if self.newer {
+            Sha1::digest([root, &block].concat()).to_vec()
         } else {
-            let hash = Md5::new()
-                .chain_update(root)
-                .chain_update(block.to_le_bytes())
-                .finalize();
-            key.copy_from_slice(&hash);
+            Md5::digest([root, &block].concat()).to_vec()
+        });
+        key.truncate(self.size);
+        // One of 40 bits is filled up with zeros, and no other is.
+        if self.size == 5 {
+            key.resize(16, 0);
         }
         key
     }
@@ -196,7 +188,7 @@ impl Rc4Info {
     fn decrypt(&self, root: &[u8], stream: &mut [u8]) {
         let mut clear = stream.to_vec();
         for (block, bytes) in clear.chunks_mut(BLOCK).enumerate() {
-            cipher(&self.key(root, block as u32)).apply_keystream(bytes);
+            rc4(&self.key(root, block as u32), bytes);
         }
         let found: Vec<_> = records(stream).collect();
         for (kind, range) in found {
@@ -216,8 +208,17 @@ impl Rc4Info {
     }
 }
 
-fn cipher(key: &Key) -> Rc4<U16> {
-    Rc4::new((&**key).into())
+/// Encrypts or decrypts `data` in place: RC4 does the same for both.
+fn rc4(key: &[u8], data: &mut [u8]) {
+    macro_rules! run {
+        ($($size:literal $of:ty),*) => {
+            match key.len() {
+                $($size => Rc4::<$of>::new(key.into()).apply_keystream(data),)*
+                size => unreachable!("an RC4 key of {size} bytes"),
+            }
+        };
+    }
+    run!(5 U5, 6 U6, 7 U7, 8 U8, 9 U9, 10 U10, 11 U11, 12 U12, 13 U13, 14 U14, 15 U15, 16 U16);
 }
 
 #[cfg(test)]
@@ -241,7 +242,7 @@ mod tests {
     #[test]
     fn excels_own_password_opens_what_it_wrote() {
         let info = Rc4Info::parse(&from_excel()).unwrap();
-        assert!(info.root(&password(EXCELS_OWN)).is_some());
+        assert!(info.root(&password(super::super::EXCELS_OWN)).is_some());
         assert!(info.root(&password("zcel-test-1")).is_none());
     }
 
@@ -258,14 +259,33 @@ mod tests {
         }
     }
 
+    /// [MS-OFFCRYPTO] 2.3.5.2: a key of 40 bits is used as 128 with zeros,
+    /// and one of any other size as it is.
+    #[test]
+    fn only_a_key_of_forty_bits_is_filled_up() {
+        let info = |size| Rc4Info {
+            newer: true,
+            size,
+            salt: [7; 16],
+            verifier: [0; 16],
+            hash: Vec::new(),
+        };
+        let whole = Sha1::digest([&[1; 20][..], &[2, 0, 0, 0]].concat());
+        assert_eq!(info(5).key(&[1; 20], 2)[..5], whole[..5]);
+        assert_eq!(info(5).key(&[1; 20], 2)[5..], [0; 11]);
+        for size in 6..=16 {
+            assert_eq!(info(size).key(&[1; 20], 2)[..], whole[..size]);
+        }
+    }
+
     /// A stream encrypted by hand under each of the two schemes, as RC4
     /// run twice gives back what it was given.
     #[test]
     fn contents_are_decrypted_and_heads_are_not() {
-        for newer in [false, true] {
+        for (newer, size) in [(false, 16), (true, 5), (true, 7), (true, 16)] {
             let mut info = Rc4Info {
                 newer,
-                size: 16,
+                size,
                 salt: [7; 16],
                 verifier: [3; 16],
                 hash: Vec::new(),
@@ -291,7 +311,7 @@ mod tests {
                 Md5::digest(&all)[..5].to_vec()
             };
             let mut said = [&info.verifier[..], &info.hash].concat();
-            cipher(&info.key(&root, 0)).apply_keystream(&mut said);
+            rc4(&info.key(&root, 0), &mut said);
             info.verifier.copy_from_slice(&said[..16]);
             info.hash = said[16..].to_vec();
             assert_eq!(info.root(&secret).map(|r| r.to_vec()), Some(root.clone()));

@@ -244,6 +244,13 @@ impl InsertChartUi {
 impl Workbook {
     pub(super) fn insert_chart_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &InsertChartDialog, window, cx| {
+            // Change Chart Type runs it too, which is why the group's
+            // own refusals let it by.
+            if this.state.is_grouped() && this.state.selected_chart().is_none() {
+                this.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+                cx.notify();
+                return;
+            }
             this.open_insert_chart(None, window, cx);
         }))
         .on_action(cx.listener(|this, action: &InsertChartOn, window, cx| {

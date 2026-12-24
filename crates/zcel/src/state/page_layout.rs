@@ -763,6 +763,11 @@ impl GridState {
             (true, ..) => &mut hf.odd_footer,
         };
         *field = joined;
+        // Typed on the sheet shown, it goes to those grouped with it.
+        if sheet == self.sheet {
+            self.set_page_setup(setup);
+            return;
+        }
         if !self.commit() || self.refuse_final() {
             return;
         }

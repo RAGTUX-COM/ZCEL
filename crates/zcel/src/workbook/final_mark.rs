@@ -206,4 +206,98 @@ mod tests {
         vcx.run_until_parked();
         assert!(!wb.read_with(vcx, |wb, _| wb.state.is_final()));
     }
+
+    /// Whatever the ribbon runs, its menus and the default button of the
+    /// dialogs it opens included, a final workbook saves as it was.
+    #[gpui::test]
+    fn nothing_on_the_ribbon_changes_a_final_workbook(cx: &mut TestAppContext) {
+        // These open windows or files, are the mark itself, or are let be
+        // as in Excel: panes freeze.
+        const APART: [&str; 6] = [
+            "NewWindow",
+            "Print",
+            "Save",
+            "Open",
+            "MarkAsFinal",
+            "Freeze",
+        ];
+        // What else there is to do to a chart that is selected.
+        const ON_CHART: [&str; 4] = ["home.", "page_layout.arrange", "chart_", "review."];
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for row in 0..6 {
+            for col in 0..3 {
+                let text = match row {
+                    0 => format!("h{col}"),
+                    _ => (row * 7 % 5 + col).to_string(),
+                };
+                book.set_input(sheet, CellRef::new(row, col), &text)
+                    .unwrap();
+            }
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        let range = zcel_core::CellRange::new(CellRef::new(0, 0), CellRef::new(5, 2));
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.insert_table(range, true).unwrap();
+                s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+                s.set_final(true);
+            });
+        });
+        let marked = wb.read_with(vcx, |wb, _| wb.state.book.clone());
+        let file = std::env::temp_dir().join(format!("zcel-final-{}.xlsx", std::process::id()));
+        let saved = |book: &Book| {
+            zcel_io::save(book, sheet, &file).unwrap();
+            let bytes = std::fs::read(&file).unwrap();
+            let _ = std::fs::remove_file(&file);
+            bytes
+        };
+        // A save says the second it was made in: two that differ may only
+        // be of different ones.
+        let as_marked = |book: &Book| (0..5).any(|_| saved(book) == saved(&marked));
+        let chart = wb.read_with(vcx, |wb, _| wb.state.drawings().next().map(|d| d.id));
+        let mut changed = Vec::new();
+        for on_chart in [false, true] {
+            // Of one control's like actions (a colour, a function) the first
+            // stands for all.
+            let mut tried = std::collections::HashSet::new();
+            for (id, action) in crate::ribbon::group_off::every_action() {
+                let name = action.name();
+                if APART.iter().any(|a| name.contains(a))
+                    || on_chart && !ON_CHART.iter().any(|tab| id.starts_with(tab))
+                    || !tried.insert((id, name))
+                {
+                    continue;
+                }
+                let revision = wb.update(vcx, |wb, cx| {
+                    wb.update(cx, |s| {
+                        s.select(CellRef::new(1, 1), false);
+                        s.select_drawing(chart.filter(|_| on_chart));
+                    });
+                    wb.state.revision()
+                });
+                vcx.update(|window, cx| window.dispatch_action(action, cx));
+                vcx.run_until_parked();
+                if wb.read_with(vcx, |wb, _| wb.is_modal()) {
+                    vcx.simulate_keystrokes("enter");
+                }
+                vcx.simulate_keystrokes("escape escape");
+                vcx.run_until_parked();
+                if wb.read_with(vcx, |wb, _| wb.state.revision()) != revision
+                    && !wb.read_with(vcx, |wb, _| as_marked(&wb.state.book))
+                {
+                    changed.push(format!("{id}: {name}"));
+                    wb.update(vcx, |wb, cx| {
+                        wb.update(cx, |s| s.book = marked.clone());
+                    });
+                }
+            }
+        }
+        assert!(changed.is_empty(), "{changed:#?}");
+    }
 }

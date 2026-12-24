@@ -74,6 +74,7 @@ Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\assets\dictionaries\en_US\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-DICTIONARY"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\zcel"; Filename: "{app}\zcel.exe"

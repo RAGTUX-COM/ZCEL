@@ -30,6 +30,7 @@ mod search;
 pub mod series;
 pub mod shape;
 mod sheet_id;
+pub mod spelling;
 pub mod style;
 pub mod theme;
 pub mod validation;

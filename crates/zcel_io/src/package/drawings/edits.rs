@@ -37,6 +37,9 @@ pub enum ShapeEdit {
     FlipDown,
     /// All of the text, a paragraph to a line; what stays keeps its look.
     Text(String),
+    /// The text of one shape of a group, by its place among the objects in
+    /// it with the group itself first, as [`Object::visit`] sees them.
+    TextOf(usize, String),
     Letters(LetterEdit),
     Align(TextAlign),
     Anchor(TextAnchor),
@@ -288,6 +291,18 @@ fn objects(anchor: &mut Element) -> Vec<&mut Element> {
     out
 }
 
+/// The object `left` places after `object`, which is before its members.
+fn member<'a>(object: &'a mut Element, left: &mut usize) -> Option<&'a mut Element> {
+    if *left == 0 {
+        return Some(object);
+    }
+    *left -= 1;
+    if object.name() != "grpSp" {
+        return None;
+    }
+    objects(object).into_iter().find_map(|o| member(o, left))
+}
+
 fn change(object: &mut Element, edit: &ShapeEdit) {
     // What is one object's goes to it, a look to all in a group.
     let own = matches!(
@@ -297,7 +312,14 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
             | ShapeEdit::FlipDown
             | ShapeEdit::Adjust(_)
             | ShapeEdit::Text(_)
+            | ShapeEdit::TextOf(..)
     );
+    if let ShapeEdit::TextOf(n, text) = edit {
+        if let Some(member) = member(object, &mut { *n }) {
+            change(member, &ShapeEdit::Text(text.clone()));
+        }
+        return;
+    }
     if object.name() == "grpSp" && !own {
         for member in objects(object) {
             change(member, edit);

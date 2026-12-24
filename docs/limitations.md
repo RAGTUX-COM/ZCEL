@@ -33,6 +33,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet are carried on to the next row; what Excel does with others was
   measured only for a range from a fixed first cell, which it does not
   carry on either.
+- **Find while sheets are grouped** looks on the sheet shown, or in the
+  whole workbook; Excel looks on the sheets of the group. Replace All
+  replaces on all of them.
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
@@ -41,10 +44,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Enable automatic percent entry") is missing.
 - **Circular references.** Excel works an array out an element at a time,
   so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
-  there; zcel makes the whole array first and calls it circular. On a
+  there; zcel makes the whole array first and calls it circular, and the same
+  goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
-  under the formula bar and not under the ribbon.
+  under the formula bar and not under the ribbon. Excel greys the commands
+  that would change the workbook; zcel leaves most of them on and says
+  why when one is chosen.
 - **Check Accessibility.** Excel's pane also lists missing hyperlink text
   and programmatic access; nothing tried made Excel report either, so
   zcel leaves them out. Its wording is zcel's own. A workbook of more
@@ -55,10 +61,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
   clearing; zcel can.
-- **Inspect Document.** Excel Surveys are not looked for. People stay on
-  threaded comments after personal information is removed; removing the
-  comments takes them out. More than 2,000 separate groups of hidden rows
-  or columns are not removed at once. Excel offers to save the workbook
+- **Inspect Document.** Excel Surveys are not looked for. More than 2,000
+  separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be
   undone.
 - **Check Compatibility.** The checker lists what a sheet uses of the
@@ -84,12 +88,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
   shapes and controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views and
-  phonetic guides. The message shown on opening names those the file has,
-  except connections and phonetic guides. Text properties of the document
-  are read when they are in Unicode, in the Western European code page or
-  in plain ASCII, and the hyperlink base and the mark as final are not
-  read. A formula zcel cannot decode keeps its value.
+  values and formats), macros, connections and queries, custom views, the
+  sort a sheet remembers and phonetic guides. The message shown on
+  opening names those the file has. Text properties of the document are
+  read when they are in Unicode, in the Western European code page or in
+  plain ASCII, and the hyperlink base and the mark as final are not read.
+  A formula zcel cannot decode keeps its value.
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
@@ -98,9 +102,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   table or sheet remembers, checkboxes in cells, phonetic guides, and
   which Windows accounts may edit a protected range without its password.
   Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
-  them, and Excel shows them.
-  A formula zcel cannot decode keeps its value, and the message shown on
-  opening says so.
+  them, and Excel shows them. A formula zcel cannot decode keeps its
+  value. The message shown on opening names those the file has, except
+  checkboxes in cells.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
@@ -243,30 +247,55 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Encrypted workbooks** (password to open). zcel opens Agile encryption
   (what Excel has written since 2010) and Standard encryption (Office
   2007) with the password, and writes what Excel 365 writes today: AES
-  256 with SHA-512 spun 100,000 times, with new salts at each save. It
+  256 with SHA-512 spun 100,000 times, with new salts and keys at each
+  save. A file Excel encrypted with its own password opens without asking
+  and is saved without one, as in Excel. It
   does not open a book encrypted for a certificate or under rights
   management, or one with a cipher mode or hash Excel does not write. An
   `.xls` file with a password to open (RC4, as Excel 97 and later write)
   opens too, though not one only obscured as before Excel 97; that format
   has no check that shows damage. The `.xlsx` you save of it is encrypted
-  with the same password. A changed or damaged file is
-  refused. So is an Agile file without the integrity check that would
-  show it, which Excel opens. Standard encryption has no such check, so
-  damage to one of those files shows only if the package inside is
-  broken. Setting or removing the password is not an undo step, as in
-  Excel, and asks for the password twice in one dialog where Excel shows a
-  second. The password to modify and the read-only recommendation of
+  with the same password. An Agile file that was changed or damaged after
+  it was saved, or has lost the integrity check that would show it, opens
+  if the workbook inside can still be read, as in Excel, which says
+  nothing; zcel says that what it holds may not be what was saved. The
+  other kinds have no such check, so damage to one of those files shows
+  only if the workbook inside is broken. Setting or removing the password
+  is not an undo step, as in Excel, and asks for the password twice in one
+  dialog where Excel shows a second. The password to modify and the read-only recommendation of
   Excel's Save As > General Options are not offered. A CSV or TSV file
-  cannot be encrypted: saving an encrypted workbook as one says so and
-  writes it readable.
+  cannot be encrypted, nor can a PDF: saving or exporting an encrypted
+  workbook as one says so and writes it readable. Printing goes through a
+  PDF too, in a folder of zcel's in your temporary folder (on Linux beside
+  the recovery copies); it is deleted at the next print or start ten
+  minutes or more later, as zcel is not told when the program that prints
+  it is done.
 - **Recovery copies of encrypted workbooks** are encrypted with the
-  workbook's password, so nothing of the workbook is on disk unprotected,
+  workbook's password, so they hold nothing of the workbook unprotected,
   and recovering one asks for that password. Cancelling the question
-  keeps the copy for the next start. The password itself is held only in
+  keeps the copy for the next start. Setting a password replaces the
+  copy there is at once, and after taking one off the copies stay under it
+  until the file is saved without. A copy recovered then has its password
+  again. The password itself is held only in
   memory, while a window has the workbook open.
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
+  formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
+  left out and its value kept, as are the formulas after the first 512
+  megabytes of formula text in a file (fewer in a smaller one, though
+  never under 64). Excel writes none so long, and the message shown on
+  opening says when some were left out.
+- **Very large array formulas in files.** The array formulas entered over
+  a block (Ctrl+Shift+Enter) of a file are worked out while the blocks
+  have 4,194,304 cells or fewer, all together; one that goes past that
+  keeps the value the file has.
+- **Data tables in files** that have more results than their sheet has
+  cells, by more than 16,384, or no row above or column beside their
+  results, are left out: the results stay as plain values, and the
+  message shown on opening says so. Excel writes no such table.
 - **Very large packages** are refused: more than 100,000 zip entries, more
-  than 4 GiB uncompressed, or an entry with an extreme compression ratio.
+  than 4 GiB uncompressed, sheets that share one content and repeat more
+  than 32 MiB of it, or an entry with an extreme compression ratio.
 - **CSV import** asks for the encoding, delimiter, decimal and thousands
   separators and date order for the whole file, and a type for each of
   the first 100 columns. A trailing minus (`5-`) stays text, leading zeros stay (`007`, which
@@ -580,16 +609,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Grouped sheets.** With several tabs selected, what is typed,
   cleared, pasted, filled, formatted, sized, hidden, inserted or
   deleted goes to every sheet of the group, as in Excel. Not everything
-  does: merging cells, the Series dialog, the fill handle and the Wrap
-  Text that a line break turns on reach the sheet shown only. The
+  does: the Series dialog and the Wrap Text that a line break turns on
+  reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
   PivotTables, charts, conditional formatting, data validation,
   comments, Protect Sheet, hyperlinks, pictures and shapes, print
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu and Allow Edit Ranges were not read from Excel and stay
-  on; nor were Flash Fill and Forecast Sheet, which are greyed. The
+  Notes menu was not read from Excel and stays on. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
@@ -747,7 +775,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   be selected. The fill handle on a protected sheet is still checked
   only when released, since which cells it fills is not known before.
   Format Cells can still change the Locked flag where formatting is
-  allowed. Protecting clears the undo history, as in Excel.
+  allowed. Protecting clears the undo history, as in Excel. Most of what
+  a protected sheet refuses (fonts, fills, alignment, number formats,
+  sorting and filtering, validation, outlines, tracing) is enabled in
+  the ribbon and answered with a notice, where Excel greys it.
 - **Tables.** A formula typed over one cell of a calculated column
   changes that cell alone; Excel gives the whole column the new formula.
   Where a table is to move down for its header row and a
@@ -1202,6 +1233,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a selection with the mouse, and closes with the menu once a tool is
   used. Accounting Number Format and Comma Style are shown on it
   disabled.
+- Spelling stops at the words Excel stops at but for what the two
+  dictionaries differ in: zcel's (SCOWL's, with some words of
+  spreadsheets and business) knows fewer names of people and places and
+  fewer brands, and takes some abbreviations without their full stop
+  (`etc`, `mgr`) that Excel stops at. Each change is a step to undo of
+  its own, where Excel makes all of a run one step; changes to a header
+  or footer are no step, as nothing of the page's setup is, and only the
+  dialog's Undo Last takes them back. Undo Last also takes back every
+  Ignore and Add, Excel's only some. A word typed over the wrong one is
+  put in without being looked up. The cells of a PivotTable are passed
+  over, and so are the captions of form controls, which Excel checks.
+  The spelling of another language needs a Hunspell dictionary in UTF-8
+  or Latin-1 where the system, LibreOffice or the `dictionaries` folder
+  beside zcel's settings has it; the dictionaries of Windows and of
+  Office are not read. There is one custom dictionary, and Excel's
+  choices for French, Spanish and other languages are not there.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 

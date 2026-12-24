@@ -1026,6 +1026,12 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Nothing filters in a group, in Excel either.
+        if self.state.is_grouped() {
+            self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+            cx.notify();
+            return;
+        }
         if !self.state.commit() {
             return;
         }

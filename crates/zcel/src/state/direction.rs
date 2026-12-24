@@ -64,15 +64,11 @@ impl GridState {
     /// Page Layout > Sheet Right-to-Left: turns the current sheet, and
     /// the sheets grouped with it, the other way.
     pub fn toggle_right_to_left(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.refuse_final() {
             return;
         }
         let on = !self.right_to_left();
-        let mut sheets = self.grouped_sheets();
-        if sheets.is_empty() {
-            sheets.push(self.sheet);
-        }
-        for sheet in sheets {
+        for sheet in self.shown_together() {
             self.book.set_right_to_left(sheet, on);
         }
         self.revision += 1;

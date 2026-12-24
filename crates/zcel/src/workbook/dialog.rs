@@ -2157,6 +2157,16 @@ mod tests {
                 ))],
             ),
             (
+                "Spelling: English (United States)",
+                vec![
+                    Grid(|s| {
+                        s.type_text("helo");
+                        assert!(s.commit());
+                    }),
+                    Act(Box::new(crate::workbook::spelling::CheckSpelling)),
+                ],
+            ),
+            (
                 "Document Inspector",
                 vec![Act(Box::new(crate::workbook::inspect::InspectDocument))],
             ),
