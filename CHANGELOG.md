@@ -319,6 +319,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A formula may ask for the row, column, size or formula of a reference
+  that includes its own cell: `=ROW(1:3)` entered in C1:C3 gives 1, 2
+  and 3, where it was called a circular reference and gave 0.
 - A colour or a font that only equals the theme's is no longer taken
   for the theme's. A cell filled by value in a colour the theme also
   has, or set by hand to the font the theme uses, keeps it when another

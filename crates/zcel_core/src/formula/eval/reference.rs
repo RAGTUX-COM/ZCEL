@@ -180,6 +180,26 @@ impl Eval<'_> {
         Arg::Range(sheet, range)
     }
 
+    /// An argument asked only for its place or size: a reference worked
+    /// out at run time from numbers or text is then not read, wherever it
+    /// lands, though what it was worked out from is.
+    pub(super) fn place_arg(&self, expr: &Expr) -> Arg {
+        let before = self.reads.borrow().len();
+        let arg = self.arg(expr);
+        let worked_out = match expr {
+            Expr::Call(name, _) => matches!(name.as_str(), "OFFSET" | "INDIRECT"),
+            Expr::RangeOf(..) => true,
+            _ => false,
+        };
+        if let (true, Arg::Range(sheet, range)) = (worked_out, &arg) {
+            let mut reads = self.reads.borrow_mut();
+            if reads.len() > before && reads.last() == Some(&(*sheet, *range)) {
+                reads.pop();
+            }
+        }
+        arg
+    }
+
     /// OFFSET, INDIRECT and INDEX, which return references.
     pub(super) fn reference_call(&self, name: &str, args: &[Expr]) -> Result<Arg> {
         match name {
