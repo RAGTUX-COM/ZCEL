@@ -20,8 +20,8 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use zcel_core::chart::{
-    AxisOptions, Chart, ChartForm, ChartType, DataTable, Grouping, LegendPos, Plot, PlotKind,
-    Series, Source, TickMark,
+    AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
+    LegendPos, Plot, PlotKind, Series, Source, TickMark,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -171,11 +171,42 @@ fn title_text(source: &Source, data: &Data<'_>) -> String {
     }
 }
 
-fn title(source: &Source, data: &Data<'_>) -> String {
-    format!(
-        r#"<c:title>{}<c:overlay val="{}"/></c:title>"#,
-        title_text(source, data),
+/// The chart's title, if it shows one: one Excel gives a chart by itself
+/// says nothing, as Excel writes it, and shows its words, or the name of
+/// the only series.
+fn title(data: &Data<'_>) -> Option<String> {
+    let text = match &data.chart.title {
+        _ if data.chart.has_automatic_title() => String::new(),
+        Some(source) => title_text(source, data),
+        None => return None,
+    };
+    Some(format!(
+        r#"<c:title>{text}<c:overlay val="{}"/></c:title>"#,
         bool_val(data.chart.title_overlay)
+    ))
+}
+
+/// The look (`txPr`) a title that says nothing has where the text `rich`
+/// was written in it: that of its box and its first paragraph.
+fn title_look(rich: &str) -> String {
+    let kids = children(rich);
+    let of = |name: &str| {
+        kids.iter()
+            .find(|k| local(&k.name) == name)
+            .map(|k| k.xml.as_str())
+    };
+    let look = of("p")
+        .and_then(|p| {
+            children(p)
+                .into_iter()
+                .find(|k| local(&k.name) == "pPr")
+                .map(|k| k.xml)
+        })
+        .unwrap_or_default();
+    format!(
+        r#"<c:txPr>{}{}<a:p>{look}<a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
+        of("bodyPr").unwrap_or("<a:bodyPr/>"),
+        of("lstStyle").unwrap_or("<a:lstStyle/>"),
     )
 }
 
@@ -509,7 +540,8 @@ fn axis_title(source: &Source, turned: bool, data: &Data<'_>) -> String {
 
 fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     let mut out = format!(
-        r#"<c:axId val="{id}"/><c:scaling><c:orientation val="{}"/>"#,
+        r#"<c:axId val="{id}"/><c:scaling>{}<c:orientation val="{}"/>"#,
+        log_base(opts),
         if opts.reversed { "maxMin" } else { "minMax" }
     );
     if let Some(max) = opts.max {
@@ -538,6 +570,31 @@ fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> Stri
     out
 }
 
+/// The base of a logarithmic axis, in its scaling.
+fn log_base(opts: &AxisOptions) -> String {
+    opts.log
+        .map(|base| format!(r#"<c:logBase val="{}"/>"#, num(base)))
+        .unwrap_or_default()
+}
+
+/// Where an axis crosses the other of its pair.
+fn crosses(at: Crossing) -> String {
+    match at {
+        Crossing::Auto => r#"<c:crosses val="autoZero"/>"#.to_owned(),
+        Crossing::Min => r#"<c:crosses val="min"/>"#.to_owned(),
+        Crossing::Max => r#"<c:crosses val="max"/>"#.to_owned(),
+        Crossing::At(v) => format!(r#"<c:crossesAt val="{}"/>"#, num(v)),
+    }
+}
+
+fn blanks(blanks: Blanks) -> &'static str {
+    match blanks {
+        Blanks::Gap => "gap",
+        Blanks::Zero => "zero",
+        Blanks::Joined => "span",
+    }
+}
+
 fn tick_mark(ticks: TickMark) -> &'static str {
     match ticks {
         TickMark::None => "none",
@@ -549,8 +606,15 @@ fn tick_mark(ticks: TickMark) -> &'static str {
 
 fn ticks(opts: &AxisOptions, cross: u32) -> String {
     let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
+    let labels = match opts.labels {
+        LabelSide::Near => "nextTo",
+        LabelSide::Low => "low",
+        LabelSide::High => "high",
+        LabelSide::None => "none",
+    };
+    let crosses = crosses(opts.crosses);
     format!(
-        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{cross}"/><c:crosses val="autoZero"/>"#
+        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="{labels}"/><c:crossAx val="{cross}"/>{crosses}"#
     )
 }
 
@@ -868,11 +932,7 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         chart,
     };
     let plot_area = plot_area(chart, &data, None, None, &Carried::default())?;
-    let title = chart
-        .title
-        .as_ref()
-        .map(|t| title(t, &data))
-        .unwrap_or_default();
+    let title = title(&data).unwrap_or_default();
     let legend = chart.legend.map(legend).unwrap_or_default();
     Some(format!(
         concat!(
@@ -892,17 +952,7 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
         date1904 = bool_val(book.date_system() == DateSystem::From1904),
         deleted = bool_val(chart.auto_title_deleted),
         visible = bool_val(chart.visible_only),
-        // Excel's new area, surface and stacked line charts take blank cells as
-        // zero, its others leave gaps.
-        blanks = if chart.plots.iter().all(|p| match p.kind {
-            PlotKind::Area { .. } | PlotKind::Surface { .. } => true,
-            PlotKind::Line { grouping, .. } => grouping != Grouping::Standard,
-            _ => false,
-        }) {
-            "zero"
-        } else {
-            "gap"
-        },
+        blanks = blanks(chart.blanks),
         title = title,
         view = if is_surface(chart) {
             FROM_ABOVE.map(|(_, xml)| xml).concat()
@@ -1187,7 +1237,7 @@ fn secondary_axes(
         })
         .unwrap_or_else(|| {
             // As Excel makes one, with what the chart says of it.
-            let mut scaling = r#"<c:orientation val="minMax"/>"#.to_owned();
+            let mut scaling = log_base(opts) + r#"<c:orientation val="minMax"/>"#;
             if let Some(max) = opts.max {
                 scaling += &format!(r#"<c:max val="{}"/>"#, num(max));
             }
@@ -1538,6 +1588,21 @@ fn restructure(
 
     if title_changed {
         match (&chart.title, find(&kids, "title")) {
+            (_, Some(i)) if chart.has_automatic_title() => {
+                let mut parts = children(&kids[i].xml);
+                if let Some(tx) = find(&parts, "tx") {
+                    let typed = children(&parts.remove(tx).xml)
+                        .into_iter()
+                        .find(|k| local(&k.name) == "rich");
+                    if let (Some(rich), None) = (typed, find(&parts, "txPr")) {
+                        let look = declared(&title_look(&rich.xml), &decls);
+                        // Before what may follow it.
+                        let at = find(&parts, "extLst").unwrap_or(parts.len());
+                        parts.insert(at, child("c:txPr", look));
+                    }
+                    kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
+                }
+            }
             (None, Some(i)) => {
                 kids.remove(i);
             }
@@ -1565,11 +1630,12 @@ fn restructure(
                 }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
-            (Some(source), None) => {
-                let title = declared(&title(source, data), &decls);
-                kids.insert(0, child("c:title", with_look(title)));
+            (_, None) => {
+                if let Some(title) = title(data) {
+                    let title = declared(&title, &decls);
+                    kids.insert(0, child("c:title", with_look(title)));
+                }
             }
-            (None, None) => {}
         }
     }
     if let Some(i) = find(&kids, "title") {

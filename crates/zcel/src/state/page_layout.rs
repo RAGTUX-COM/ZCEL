@@ -486,33 +486,39 @@ impl GridState {
         self.view_mode() == SheetViewMode::PageLayout && !self.on_chart_sheet()
     }
 
-    /// Whether the white space between the pages is hidden.
+    /// Whether the white space between the pages is hidden. It is the
+    /// sheet's, kept in the file (`showWhiteSpace`).
     pub fn page_whitespace_hidden(&self) -> bool {
-        self.whitespace_hidden
+        !self.book.show_white_space(self.sheet)
     }
 
     /// Shows or hides the white space between the pages, as a click on
-    /// the gap between two does. It is this window's, as in Excel.
+    /// the gap between two does.
     pub fn set_page_whitespace_hidden(&mut self, hidden: bool) {
-        if self.whitespace_hidden != hidden {
-            self.whitespace_hidden = hidden;
+        if self.page_whitespace_hidden() != hidden {
+            self.book.set_show_white_space(self.sheet, !hidden);
+            self.revision += 1;
             self.origin = self.clamp_origin(self.origin);
         }
     }
 
-    /// Whether View > Ruler is ticked. It is this window's.
+    /// Whether View > Ruler is ticked. It is the sheet's, kept in the
+    /// file (`showRuler`).
     pub fn show_rulers(&self) -> bool {
-        !self.rulers_hidden
+        self.book.show_ruler(self.sheet)
     }
 
     pub fn set_show_rulers(&mut self, show: bool) {
-        self.rulers_hidden = !show;
+        if self.show_rulers() != show {
+            self.book.set_show_ruler(self.sheet, show);
+            self.revision += 1;
+        }
     }
 
     /// Whether the rulers are drawn: in Page Layout view with its white
     /// space, when they are not turned off.
     pub fn rulers_shown(&self) -> bool {
-        self.in_page_layout() && !self.rulers_hidden && !self.whitespace_hidden
+        self.in_page_layout() && self.show_rulers() && !self.page_whitespace_hidden()
     }
 
     /// The pages of the sheet shown, when it is in Page Layout view.
@@ -527,7 +533,7 @@ impl GridState {
             zoom: self.zoom.to_bits(),
             digit: self.digit_width.to_bits(),
             font_row: self.font_row.to_bits(),
-            hidden: self.whitespace_hidden,
+            hidden: self.page_whitespace_hidden(),
         };
         if let Some((kept, axes)) = &*self.page_axes.borrow()
             && *kept == key
@@ -594,7 +600,7 @@ impl GridState {
                     self.default_row_height(),
                 ),
                 breaks: row_breaks,
-                hidden: self.whitespace_hidden,
+                hidden: self.page_whitespace_hidden(),
             },
             |row| {
                 if self.is_row_hidden(row) {
@@ -607,14 +613,21 @@ impl GridState {
         let cols = PageAxis::build(
             &AxisSpec {
                 paper: px(paper.0),
-                margins: (inches_px(m.left) / scale, inches_px(m.right) / scale),
+                // The columns start at the paper's right on a
+                // right-to-left sheet, as Excel lays them out: its right
+                // margin is before them and its left one after.
+                margins: if self.right_to_left() {
+                    (inches_px(m.right) / scale, inches_px(m.left) / scale)
+                } else {
+                    (inches_px(m.left) / scale, inches_px(m.right) / scale)
+                },
                 center: setup.center_horizontally,
                 zoom: self.zoom,
                 end: end(Axis::Cols, col_breaks),
                 max: MAX_COLS,
                 default: (self.col_default_at(1.), self.default_col_width()),
                 breaks: col_breaks,
-                hidden: self.whitespace_hidden,
+                hidden: self.page_whitespace_hidden(),
             },
             |col| {
                 if self.is_col_hidden(col) {
@@ -803,6 +816,16 @@ impl GridState {
                 m.top,
                 m.bottom,
             ),
+            // Counted the way the sheet runs: from the paper's right
+            // edge on a right-to-left sheet, where the right margin is
+            // the one before the cells.
+            Axis::Cols if self.right_to_left() => (
+                self.col_offset(page.first),
+                self.col_offset(line),
+                self.shown_col_width(line),
+                m.right,
+                m.left,
+            ),
             Axis::Cols => (
                 self.col_offset(page.first),
                 self.col_offset(line),
@@ -833,9 +856,12 @@ impl GridState {
         } else {
             ruler.paper.1 - pos
         } / ruler.inch;
+        // The margin before the columns is the right one on a
+        // right-to-left sheet.
+        let left = grip.leading != self.right_to_left();
         let (this, other) = match (grip.axis, grip.leading) {
-            (Axis::Cols, true) => (&mut m.left, m.right),
-            (Axis::Cols, false) => (&mut m.right, m.left),
+            (Axis::Cols, _) if left => (&mut m.left, m.right),
+            (Axis::Cols, _) => (&mut m.right, m.left),
             (Axis::Rows, true) => (&mut m.top, m.bottom),
             (Axis::Rows, false) => (&mut m.bottom, m.top),
         };
@@ -884,15 +910,20 @@ impl GridState {
         };
         let rows = self.pages_on_screen(&axes, Axis::Rows);
         let cols = self.pages_on_screen(&axes, Axis::Cols);
-        let hidden = self.whitespace_hidden;
+        let hidden = self.page_whitespace_hidden();
         let mut out = Vec::with_capacity(rows.len() * cols.len());
         for (row, top) in &rows {
             for (col, left) in &cols {
-                let cells = [left + col.margin, top + row.margin, col.used, row.used];
+                // As drawn: from the left of the cell area, whichever way
+                // the sheet runs.
+                let across = |x: f32, width: f32| [self.view_x(x, width), width];
+                let [cells_x, cells_w] = across(left + col.margin, col.used);
+                let cells = [cells_x, top + row.margin, cells_w, row.used];
                 let rect = if hidden {
                     cells
                 } else {
-                    [*left, *top, axes.cols.paper(), axes.rows.paper()]
+                    let [x, width] = across(*left, axes.cols.paper());
+                    [x, *top, width, axes.rows.paper()]
                 };
                 out.push(Paper {
                     down: row.index,

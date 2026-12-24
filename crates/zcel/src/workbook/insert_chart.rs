@@ -1,9 +1,11 @@
-//! The Insert Chart dialog: Excel's All Charts page, with the list of
-//! chart types at the left, the type's subtypes in a gallery above, and
-//! a preview of the chart the selection would make; its Combo page also
-//! lists the series, each with a form and an axis of its own. It offers
-//! the types zcel draws; OK inserts the one chosen (`state/drawings.rs`),
-//! or over a selected chart, where it is Change Chart Type, changes it.
+//! The Insert Chart dialog. Its Recommended Charts page shows the charts
+//! Excel would offer for the selection, drawn from it, the best first. Its
+//! All Charts page has the list of chart types at the left, the type's
+//! subtypes in a gallery above, and a preview of the chart the selection
+//! would make; its Combo page also lists the series, each with a form and
+//! an axis of its own. It offers the types zcel draws; OK inserts the one
+//! chosen (`state/drawings.rs`), or over a selected chart, where it is
+//! Change Chart Type and has All Charts alone, changes it.
 
 use std::rc::Rc;
 
@@ -81,7 +83,13 @@ const COMBO_PREVIEW: (f32, f32) = (450., 150.);
 const SERIES_H: f32 = 116.;
 const SERIES_NAME_W: f32 = 130.;
 const SERIES_FORM_W: f32 = 200.;
+/// A chart in the list of those recommended, 196 wide in Excel.
+const OFFER_W: f32 = 180.;
+const OFFERS_W: f32 = 204.;
+const OFFER_PREVIEW: (f32, f32) = (370., 227.);
 const DIALOG_CONTEXT: &str = "InsertChart";
+const NONE_RECOMMENDED: &str = "There is no chart to recommend for these cells. Select numbers, \
+     with their headings if they have them, or choose a kind under All Charts.";
 const NOTHING_TO_CHART: &str = "Select the numbers to chart, with their headings if they have them";
 const ONE_SERIES: &str = "A combination needs two series or more";
 
@@ -131,6 +139,18 @@ pub(super) struct Choosing {
     combo: Option<Combo>,
     /// Each series' form and axis on the Combo page.
     pub(super) series: Vec<SeriesForm>,
+    /// The recommended chart chosen, on the page of those; `None` on All
+    /// Charts.
+    pub(super) offer: Option<usize>,
+}
+
+/// A chart recommended for the selection, and what draws it.
+#[derive(Clone)]
+pub(super) struct Offer {
+    pub(super) name: &'static str,
+    about: &'static str,
+    chart: Chart,
+    marks: Rc<[Mark]>,
 }
 
 impl Choosing {
@@ -141,6 +161,7 @@ impl Choosing {
             form,
             combo: Some(Combo::ColumnLine),
             series: Vec::new(),
+            offer: None,
         }
     }
 
@@ -189,9 +210,24 @@ impl Choosing {
     }
 }
 
+/// `marks` laid out `size` large and drawn at `scale`, on the sheet's
+/// ground.
+fn drawing(marks: &Rc<[Mark]>, size: (f32, f32), scale: f32) -> Div {
+    div()
+        .flex_none()
+        .w(px(size.0 * scale))
+        .h(px(size.1 * scale))
+        .bg(colors::cell_bg())
+        .border_1()
+        .border_color(colors::stroke1())
+        .child(chart_canvas(marks.clone(), scale))
+}
+
 pub(super) struct InsertChartUi {
     /// What is chosen, while the dialog is open.
     pub(super) dialog: Option<Choosing>,
+    /// The charts recommended for the selection it was opened over.
+    pub(super) offers: Vec<Offer>,
     pub(super) focus: FocusHandle,
 }
 
@@ -199,6 +235,7 @@ impl InsertChartUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             dialog: None,
+            offers: Vec::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -256,12 +293,43 @@ impl Workbook {
                 .collect();
             choosing.pick_combo(Combo::ColumnLine);
         }
+        // Asked for a type it opens on that; else on what to recommend,
+        // but over a chart, which has its type already.
+        self.insert_chart_ui.offers = Vec::new();
         if let Some(page) = page {
             choosing.turn(page);
+        } else if self.state.selected_chart().is_none() {
+            self.insert_chart_ui.offers = self.chart_offers(window);
+            choosing.offer = Some(0);
         }
         self.insert_chart_ui.dialog = Some(choosing);
         window.focus(&self.insert_chart_ui.focus, cx);
         cx.notify();
+    }
+
+    /// The charts recommended for the selection, each drawn once.
+    fn chart_offers(&self, window: &Window) -> Vec<Offer> {
+        let (book, sheet) = (&self.state.book, self.state.sheet());
+        book.recommended_charts(sheet, &self.state.chart_areas())
+            .into_iter()
+            .map(|r| {
+                let chart = zcel_io::chart_in_its_style(&r.chart, book, sheet);
+                Offer {
+                    name: r.name,
+                    about: r.about,
+                    marks: self.chart_marks(&chart, OFFER_PREVIEW, window),
+                    chart: r.chart,
+                }
+            })
+            .collect()
+    }
+
+    fn chart_marks(&self, chart: &Chart, size: (f32, f32), window: &Window) -> Rc<[Mark]> {
+        let data = self.state.book.chart_data(self.state.sheet(), chart);
+        let measure = |text: &str, size: f32, bold: bool| {
+            f32::from(chart_line(window, text, size, bold, 0).width)
+        };
+        zcel_core::chart::layout(chart, &data, size, &measure).into()
     }
 
     /// The chart the dialog gives a type: the one selected, or columns of
@@ -288,6 +356,7 @@ impl Workbook {
 
     fn close_insert_chart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.insert_chart_ui.dialog = None;
+        self.insert_chart_ui.offers = Vec::new();
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -298,9 +367,15 @@ impl Workbook {
         let Some(choosing) = self.insert_chart_ui.dialog.clone() else {
             return;
         };
+        let offers = std::mem::take(&mut self.insert_chart_ui.offers);
         self.close_insert_chart(window, cx);
         let mut result = Ok(());
-        if choosing.page == Page::Combo && choosing.series.len() < 2 {
+        if let Some(n) = choosing.offer {
+            match offers.into_iter().nth(n) {
+                Some(offer) => self.apply(cx, |s| result = s.insert_made_chart(offer.chart)),
+                None => result = Err(NOTHING_TO_CHART),
+            }
+        } else if choosing.page == Page::Combo && choosing.series.len() < 2 {
             result = Err(ONE_SERIES);
         } else if let Some((_, chart)) = self.state.selected_chart()
             && let Some(why) = choosing.refusal(chart.all_series().count())
@@ -354,11 +429,7 @@ impl Workbook {
             }
         };
         let chart = zcel_io::chart_in_its_style(&chart, book, sheet);
-        let data = book.chart_data(sheet, &chart);
-        let measure = |text: &str, size: f32, bold: bool| {
-            f32::from(chart_line(window, text, size, bold, 0).width)
-        };
-        Some(zcel_core::chart::layout(&chart, &data, size, &measure).into())
+        Some(self.chart_marks(&chart, size, window))
     }
 
     /// A cell of the subtypes' gallery: `choosing` drawn small.
@@ -490,10 +561,132 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let choosing = self.insert_chart_ui.dialog.as_ref()?;
-        // Excel's dialog has a Recommended Charts tab before this one;
-        // zcel recommends none.
         let title = self.insert_chart_title();
-        let strip = widgets::tabs(title, [widgets::tab("All Charts", true, cx, |_, _, _| {})]);
+        let recommends = choosing.offer.is_some();
+        let mut tabs = Vec::new();
+        if self.state.selected_chart().is_none() {
+            tabs.push(widgets::tab(
+                "Recommended Charts",
+                recommends,
+                cx,
+                |this, window, cx| {
+                    if this.insert_chart_ui.offers.is_empty() {
+                        this.insert_chart_ui.offers = this.chart_offers(window);
+                    }
+                    if let Some(d) = &mut this.insert_chart_ui.dialog {
+                        d.offer = d.offer.or(Some(0));
+                    }
+                    cx.notify();
+                },
+            ));
+        }
+        tabs.push(widgets::tab(
+            "All Charts",
+            !recommends,
+            cx,
+            |this, _, cx| {
+                if let Some(d) = &mut this.insert_chart_ui.dialog {
+                    d.offer = None;
+                }
+                cx.notify();
+            },
+        ));
+        let strip = widgets::tabs(title, tabs);
+        let body = match choosing.offer {
+            Some(chosen) => self.recommended_page(chosen, cx),
+            None => self.all_charts_page(choosing, window, cx),
+        };
+        // What a chart loses by the change, as it has it.
+        let warning = match (choosing.page, self.state.selected_chart()) {
+            (Page::Type(_), Some((_, chart))) => chart.type_warning(choosing.form),
+            _ => None,
+        };
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.insert_chart_ui.focus)
+            .child(strip)
+            .child(widgets::page().p_2p5().child(body))
+            .children(warning.map(|w| {
+                div()
+                    .mt_1()
+                    .text_color(colors::danger_fg())
+                    .child(SharedString::from(w))
+            }))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_insert_chart),
+                dialog::button("Cancel", cx, Self::close_insert_chart),
+            ]))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.insert_chart_ui.focus, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_insert_chart(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_insert_chart(window, cx);
+            }));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_insert_chart))
+                .child(panel),
+        )
+    }
+    /// The recommended charts, each drawn small in a list, the one chosen
+    /// large beside it with what it is good for.
+    fn recommended_page(&self, chosen: usize, cx: &mut Context<Self>) -> Div {
+        let offers = &self.insert_chart_ui.offers;
+        let Some(offer) = offers.get(chosen) else {
+            return div()
+                .h(px(BODY_H))
+                .text_color(colors::fg3())
+                .child(NONE_RECOMMENDED);
+        };
+        let scale = OFFER_W / OFFER_PREVIEW.0;
+        let list = widgets::gallery("Recommended Charts", || {
+            let cells = offers.iter().enumerate().map(|(n, offer)| {
+                let small = column().p_1().gap_1().child(offer.name).child(drawing(
+                    &offer.marks,
+                    OFFER_PREVIEW,
+                    scale,
+                ));
+                // An id of its own: two may have one name.
+                let cell = widgets::gallery_cell(offer.name, n == chosen, 1, small, cx, {
+                    move |this, _, cx| {
+                        if let Some(d) = &mut this.insert_chart_ui.dialog {
+                            d.offer = Some(n);
+                        }
+                        cx.notify();
+                    }
+                });
+                div().id(("offer", n)).child(cell).into_any_element()
+            });
+            cells.collect()
+        });
+        let list = div()
+            .id("offers")
+            .flex_none()
+            .w(px(OFFERS_W))
+            .h(px(BODY_H))
+            .overflow_y_scroll()
+            .child(list);
+        let right = column()
+            .gap_2()
+            .child(div().type_body_strong().child(offer.name))
+            .child(drawing(&offer.marks, OFFER_PREVIEW, 1.))
+            .child(div().w(px(OFFER_PREVIEW.0)).child(offer.about));
+        row().gap_3().items_start().child(list).child(right)
+    }
+
+    /// The types in a list, the subtypes of the one chosen, and a preview.
+    fn all_charts_page(&self, choosing: &Choosing, window: &Window, cx: &mut Context<Self>) -> Div {
         let rows = PAGES.into_iter().enumerate().map(|(i, (page, name))| {
             let chosen = page == choosing.page;
             widgets::row(i, name, chosen, chosen, cx, move |this, _, cx| {
@@ -564,15 +757,7 @@ impl Workbook {
             Page::Type(_) => PREVIEW,
         };
         let preview: AnyElement = match self.chart_preview(choosing, size, window) {
-            Some(marks) => div()
-                .w(px(size.0))
-                .h(px(size.1))
-                // The sheet's ground, which a chart is drawn on.
-                .bg(colors::cell_bg())
-                .border_1()
-                .border_color(colors::stroke1())
-                .child(chart_canvas(marks, 1.))
-                .into_any_element(),
+            Some(marks) => drawing(&marks, size, 1.).into_any_element(),
             None => div()
                 .w(px(PREVIEW.0))
                 .text_color(colors::fg3())
@@ -591,49 +776,7 @@ impl Workbook {
         if choosing.page == Page::Combo {
             right = right.child(self.combo_series(choosing, cx));
         }
-        // What a chart loses by the change, as it has it.
-        let warning = match (choosing.page, self.state.selected_chart()) {
-            (Page::Type(_), Some((_, chart))) => chart.type_warning(choosing.form),
-            _ => None,
-        };
-        let body = row().gap_3().items_start().child(types).child(right);
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.insert_chart_ui.focus)
-            .child(strip)
-            .child(widgets::page().p_2p5().child(body))
-            .children(warning.map(|w| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(w))
-            }))
-            .child(dialog::buttons([
-                dialog::default_button("OK", cx, Self::confirm_insert_chart),
-                dialog::button("Cancel", cx, Self::close_insert_chart),
-            ]))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.insert_chart_ui.focus, cx);
-                }),
-            )
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                this.confirm_insert_chart(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                this.close_insert_chart(window, cx);
-            }));
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .child(dialog::backdrop(cx, Self::close_insert_chart))
-                .child(panel),
-        )
+        row().gap_3().items_start().child(types).child(right)
     }
 }
 
@@ -670,7 +813,20 @@ mod tests {
         let frame = seen::last_frame();
         let has = |role: Role, name: &str| frame.iter().any(|a| a.role == role && a.label == name);
         assert!(has(Role::Dialog, "Insert Chart"));
+        // It opens on what Excel recommends for the cells.
         assert!(has(Role::Tab, "All Charts"));
+        assert!(has(Role::Tab, "Recommended Charts"));
+        assert!(has(Role::ListBox, "Recommended Charts"));
+        assert!(has(Role::ListBoxOption, "Clustered Column"));
+        assert!(has(Role::ListBoxOption, "Pie"));
+        let all = |wb: &mut Workbook, cx: &mut Context<Workbook>| {
+            wb.insert_chart_ui.dialog.as_mut().unwrap().offer = None;
+            cx.notify();
+        };
+        wb.update(vcx, all);
+        vcx.run_until_parked();
+        let frame = seen::last_frame();
+        let has = |role: Role, name: &str| frame.iter().any(|a| a.role == role && a.label == name);
         assert!(has(Role::ListBox, "Chart Types"));
         let types: Vec<&str> = frame
             .iter()
@@ -740,6 +896,52 @@ mod tests {
             wb.insert_chart_ui.dialog.is_none() && wb.state.selected_chart().is_none()
         });
         assert!(none);
+    }
+
+    /// The second recommended chart, chosen with the keyboard, goes into
+    /// the sheet as it was shown, in one step.
+    #[gpui::test]
+    fn a_recommended_chart_is_inserted_as_it_was_shown(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, _| {
+            let rows = ["Day,Qty", "2026-01-01,3", "2026-01-02,1", "2026-01-03,2"];
+            for (r, row) in rows.iter().enumerate() {
+                for (c, text) in row.split(',').enumerate() {
+                    let at = CellRef::new(r as u32, c as u32);
+                    wb.state.set_cell(at, text).unwrap();
+                }
+            }
+            wb.state.select(CellRef::new(0, 0), false);
+        });
+        vcx.dispatch_action(InsertChartDialog);
+        vcx.run_until_parked();
+        let names = wb.read_with(vcx, |wb, _| {
+            let offers = wb.insert_chart_ui.offers.iter();
+            offers.map(|o| o.name).collect::<Vec<_>>()
+        });
+        assert_eq!(names[..3], ["Line", "Clustered Column", "Scatter"]);
+        wb.update(vcx, |wb, _| {
+            wb.insert_chart_ui.dialog.as_mut().unwrap().offer = Some(1);
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let form = |wb: &Workbook| wb.state.selected_chart().and_then(|(_, c)| c.form());
+        let made = wb.read_with(vcx, |wb, _| form(wb));
+        assert_eq!(made, Some(ChartForm::ClusteredColumn));
+        wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.drawings().count()), 0);
+        // With nothing to chart it says so, and OK does no harm.
+        wb.update(vcx, |wb, _| wb.state.select(CellRef::new(40, 9), false));
+        vcx.dispatch_action(InsertChartDialog);
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.drawings().count()), 0);
     }
 
     /// Chart Design's Change Chart Type opens this dialog, as Excel's
@@ -832,13 +1034,8 @@ mod tests {
             }
             wb.state.select(CellRef::new(0, 0), false);
         });
-        vcx.dispatch_action(InsertChartDialog);
-        wb.update(vcx, |wb, cx| {
-            wb.insert_chart_ui
-                .dialog
-                .as_mut()
-                .unwrap()
-                .turn(Page::Combo);
+        vcx.dispatch_action(InsertChartOn { page: Page::Combo });
+        wb.update(vcx, |_, cx| {
             cx.notify();
         });
         vcx.run_until_parked();

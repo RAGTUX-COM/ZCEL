@@ -35,6 +35,7 @@ pub use super::commands::{
 pub use super::consolidate::ConsolidateDialog;
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
+pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,
@@ -89,7 +90,13 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
+pub use super::shape_tools::{
+    ApplyShapeFill, ApplyShapeOutline, BringForward, ChangeShapeGallery, DrawTextBox, SendBackward,
+    ShapeFillGallery, ShapeStylesGallery, ShapesGallery, TypeShapeHeight, TypeShapeWidth,
+    align_menu, group_menu, inches, outline_menu, rotate_menu,
+};
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{

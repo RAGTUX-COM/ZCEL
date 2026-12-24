@@ -4,6 +4,7 @@
 //! ([`Object::draw`]) that the window and the PDF paint alike.
 
 pub mod color;
+pub mod gallery;
 pub mod geometry;
 pub mod line;
 pub mod mark;
@@ -65,6 +66,9 @@ pub enum GradientWay {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PictureFill {
     pub picture: Arc<Picture>,
+    /// What the shape's element names the image by, in the file or among
+    /// what the shape carries.
+    pub rel: Arc<str>,
     /// The part of the image used: what is cut off at the left, top, right
     /// and bottom, as shares of it.
     pub crop: [f64; 4],
@@ -284,6 +288,39 @@ impl Object {
     pub fn with_links(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
         let mut out = self.clone();
         out.rewrite_links(rewrite).then_some(out)
+    }
+
+    /// Whether any shape in it shows the text of a cell.
+    pub fn is_linked(&self) -> bool {
+        let mut linked = false;
+        self.visit(&mut |o| {
+            linked |= matches!(&o.kind, ObjectKind::Shape(shape) if shape.link.is_some());
+        });
+        linked
+    }
+
+    /// The object with no shape in it linked to a cell, each showing what
+    /// `text` gives for its link; `None` when none is.
+    pub fn unlinked(&self, text: &dyn Fn(&str) -> String) -> Option<Self> {
+        fn unlink(object: &mut Object, text: &dyn Fn(&str) -> String) -> bool {
+            match &mut object.kind {
+                ObjectKind::Shape(shape) => shape.link.take().is_some_and(|link| {
+                    let body = shape.text.clone().unwrap_or_default();
+                    shape.text = Some(body.with_text(&text(&link)));
+                    true
+                }),
+                ObjectKind::Group { members, .. } => {
+                    let mut any = false;
+                    for member in members {
+                        any |= unlink(member, text);
+                    }
+                    any
+                }
+                ObjectKind::Unknown(_) => false,
+            }
+        }
+        let mut out = self.clone();
+        unlink(&mut out, text).then_some(out)
     }
 
     fn rewrite_links(&mut self, rewrite: &dyn Fn(&str) -> String) -> bool {
@@ -862,6 +899,7 @@ mod tests {
         });
         let mut filled = shape("rect");
         filled.fill = Some(Fill::Picture(PictureFill {
+            rel: "rId1".into(),
             picture,
             crop: [0.25, 0., 0.25, 0.5],
             lay: PictureLay::Stretch([0.; 4]),

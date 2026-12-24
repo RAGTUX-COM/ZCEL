@@ -100,6 +100,9 @@
 //! - `new-rules.xlsx`: the rule Excel's New Formatting Rule dialog makes
 //!   for each rule type that needs nothing typed, OK pressed on it as it
 //!   opens, from `tools/oracle/windows/make-new-rules.ps1`.
+//! - `cf-shown.xlsx`: conditional formats whose formats and answers are
+//!   easy to get wrong, and what Excel shows for each cell, from
+//!   `tools/oracle/windows/make-cf-shown.ps1`.
 //! - `rich-edit.xlsx`: cells before (column A) and after (column B) Excel
 //!   formatted, typed into and replaced some of their characters, from
 //!   `tools/oracle/windows/make-rich-edit.ps1`;
@@ -3581,6 +3584,127 @@ fn rules_of_excels_new_rule_dialog_are_read_and_written_as_excel_wrote_them() {
     }
 }
 
+/// What `cf-shown.xlsx`'s cells show, as Excel wrote it on its last sheet
+/// (from `make-cf-shown.ps1`), and as zcel shows them now: a line for each
+/// cell, with its sheet, address, fill, bold, italic, struck through, and
+/// text.
+fn shown_by_rules(book: &zcel_core::Book) -> (Vec<String>, Vec<String>) {
+    let list = book.sheet_by_name("Shown").unwrap();
+    let read = |row, col| book.display(list, CellRef::new(row, col));
+    let mut excel = Vec::new();
+    let mut ours = Vec::new();
+    for row in 0..book.used_range(list).unwrap().rows() {
+        let line: Vec<String> = (0..7).map(|c| read(row, c).unwrap_or_default()).collect();
+        let sheet = book.sheet_by_name(&line[0]).unwrap();
+        let at: CellRef = line[1].parse().unwrap();
+        let mut style = book.style_at(sheet, at);
+        let mut format = book.format_at(sheet, at).cloned();
+        if let Some(look) = book.conditional_at(sheet, at) {
+            look.style.apply(&mut style);
+            format = look.number_format.or(format);
+        }
+        let fill = match (style.fill_background, style.fill) {
+            // Excel tells a pattern's background.
+            (Some(c), _) | (None, Some(c)) => format!("{:06X}", c.to_rgb()),
+            _ => "-".to_owned(),
+        };
+        let text = book.shown_in(sheet, at, format.as_ref());
+        let flag = |on: bool| i32::from(on).to_string();
+        let mine = [
+            line[0].clone(),
+            line[1].clone(),
+            // A rule's gradient is kept in the file and not drawn.
+            if line[2] == "gradient" {
+                line[2].clone()
+            } else {
+                fill
+            },
+            flag(style.bold),
+            flag(style.italic),
+            flag(style.strikethrough),
+            text.unwrap_or_default(),
+        ];
+        excel.push(line.join("|"));
+        ours.push(mine.join("|"));
+    }
+    (excel, ours)
+}
+
+/// Conditional formats show what Excel shows, and are saved with all that
+/// Excel wrote of them: number formats, pattern and gradient fills, bold
+/// turned off.
+#[test]
+fn conditional_formats_show_what_excel_shows_and_keep_their_formats() {
+    let source = fixtures().join("cf-shown.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let (excel, ours) = shown_by_rules(&book);
+    assert_eq!(excel.len(), 270);
+    let differ: Vec<_> = excel.iter().zip(&ours).filter(|(a, b)| a != b).collect();
+    assert!(differ.is_empty(), "Excel, zcel: {differ:#?}");
+
+    // Each rule's `dxf`, by the rule; the numbers of number formats are
+    // the file's own business.
+    let formats = |path: &Path| {
+        let styles = part_text(path, "xl/styles.xml");
+        let from = styles.find("<dxfs").unwrap();
+        let to = styles.find("</dxfs>").unwrap();
+        let dxfs: Vec<&str> = styles[from..to].split("<dxf>").skip(1).collect();
+        let mut out = Vec::new();
+        for part in ["sheet1", "sheet2", "sheet3"] {
+            let xml = part_text(path, &format!("xl/worksheets/{part}.xml"));
+            for rule in xml.split("<cfRule ").skip(1) {
+                let value = |name: &str| {
+                    let (_, rest) = rule.split_once(&format!(" {name}=\""))?;
+                    rest.split_once('"').map(|(v, _)| v.to_owned())
+                };
+                let dxf = value("dxfId").map(|id| dxfs[id.parse::<usize>().unwrap()]);
+                let mut dxf = dxf.unwrap_or_default().to_owned();
+                if let Some((head, tail)) = dxf.split_once("numFmtId=\"") {
+                    dxf = format!("{head}{}", tail.split_once('"').unwrap().1);
+                }
+                let priority: u32 = value("priority").unwrap().parse().unwrap();
+                out.push((part, priority, dxf));
+            }
+        }
+        out.sort();
+        let ranked = out.into_iter().map(|(part, _, dxf)| (part, dxf));
+        ranked.collect::<Vec<_>>()
+    };
+    let excels = formats(&source);
+    let dir = tempfile::tempdir().unwrap();
+    for into_excels in [true, false] {
+        let out = dir.path().join(format!("{into_excels}.xlsx"));
+        zcel_io::save_as(&book, sheet, &out, into_excels.then_some(source.as_path())).unwrap();
+        assert_eq!(formats(&out), excels);
+        let again = zcel_io::load(&out).unwrap().book;
+        assert_eq!(shown_by_rules(&again).1, ours);
+    }
+
+    // A format changed is written as it now is, and only that one.
+    let mut edited = book.clone();
+    let at = |r: &zcel_core::ConditionalRule, range: &str| r.ranges_text() == range;
+    let rules = edited.conditional_rules(sheet);
+    let index = rules.iter().position(|r| at(r, "C1:C4")).unwrap();
+    let mut rule = rules[index].clone();
+    rule.format.bold = Some(false);
+    rule.number_format = Some(zcel_core::NumberFormat::new("0\" <&>\""));
+    edited
+        .replace_conditional_rule(sheet, index, rule.clone())
+        .unwrap();
+    let out = dir.path().join("edited.xlsx");
+    zcel_io::save_as(&edited, sheet, &out, Some(&source)).unwrap();
+    let mut expected = excels;
+    expected[index].1 = r#"<font><b val="0"/></font><numFmt  formatCode="0&quot; &lt;&amp;&gt;&quot;"/><fill><patternFill patternType="darkDown"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFFFF00"/></patternFill></fill></dxf>"#.to_owned();
+    assert_eq!(formats(&out), expected);
+    let again = zcel_io::load(&out).unwrap().book;
+    let read = &again.conditional_rules(again.first_sheet())[index];
+    assert_eq!(
+        (read.format, &read.number_format),
+        (rule.format, &rule.number_format)
+    );
+}
+
 /// Where Excel draws each bar of `cf-bars.xlsx` (from
 /// `make-cond-formats.ps1`), measured on its pictures of the columns: the
 /// first and last pixel of each bar, the cell's bar area being 340 pixels
@@ -6009,6 +6133,40 @@ fn write_files_for_excel() {
     book.add_drawing(s, anchor(20), kind, None).unwrap();
     let changed = out.join("chart-elements-changed.xlsx");
     zcel_io::save_as(&book, s, &changed, Some(&source)).unwrap();
+
+    // Each chart recommended for some cells; and charts with logarithmic
+    // axes, axes crossing elsewhere and blanks drawn in each way.
+    let mut book = styled_data("Data");
+    let s = book.first_sheet();
+    let cells = [CellRange::new(at("A1"), at("D5"))];
+    for (n, made) in book.recommended_charts(s, &cells).into_iter().enumerate() {
+        let chart = zcel_io::chart_in_its_style(&made.chart, &book, s);
+        let kind = DrawingKind::Chart(Arc::new(chart));
+        book.add_drawing(s, anchor(20 + 16 * n as u32), kind, None)
+            .unwrap();
+    }
+    zcel_io::save(&book, s, &out.join("charts-recommended.xlsx")).unwrap();
+    let mut book = styled_data("Data");
+    for (n, form) in [ChartType::Column, ChartType::Line, ChartType::Scatter]
+        .into_iter()
+        .enumerate()
+    {
+        use zcel_core::chart::{AxisField, AxisPart, Blanks};
+        let mut chart = book.chart_from_range(s, cells[0], form).unwrap();
+        for (axis, field, input) in [
+            (AxisPart::Value, AxisField::LogBase, ["10", "2", ""][n]),
+            (AxisPart::Value, AxisField::Crossed, ["100", "max", "5"][n]),
+            (AxisPart::Category, AxisField::Crossed, ["2", "max", ""][n]),
+        ] {
+            chart.set_axis_input(axis, field, input).unwrap();
+        }
+        chart.blanks = [Blanks::Gap, Blanks::Zero, Blanks::Joined][n];
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        let kind = DrawingKind::Chart(Arc::new(chart));
+        book.add_drawing(s, anchor(20 + 16 * n as u32), kind, None)
+            .unwrap();
+    }
+    zcel_io::save(&book, s, &out.join("chart-axes.xlsx")).unwrap();
 
     // A chart sheet made in zcel, a copy of it with a red tab in front of
     // it, printing portrait; and Excel's chart sheets with the first's

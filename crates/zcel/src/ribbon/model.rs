@@ -34,6 +34,7 @@ pub enum Context {
     PivotTable,
     Chart,
     Picture,
+    Shape,
     Slicer,
     Timeline,
     Sparkline,

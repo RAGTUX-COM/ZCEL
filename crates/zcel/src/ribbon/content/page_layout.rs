@@ -229,6 +229,15 @@ pub const PAGE_LAYOUT: Tab = Tab {
             keytip: "ZO",
             icon: fluent("grid"),
             controls: &[
+                toggle(
+                    "page_layout.sheet_options.right_to_left",
+                    "Sheet Right-to-Left",
+                    "SR",
+                    fluent("arrow_swap"),
+                    act!(ra::ToggleRightToLeft),
+                )
+                .with(st::right_to_left)
+                .says("Switch the sheet direction so that the first column is on the right side."),
                 check(
                     "page_layout.sheet_options.gridlines_view",
                     "Gridlines View",
@@ -278,6 +287,8 @@ pub const PAGE_LAYOUT: Tab = Tab {
                 .says("Open Page Setup on its Sheet page."),
             ),
             templates: &[Template(&[
+                Large("right_to_left"),
+                Separator,
                 Stack(
                     3,
                     &[

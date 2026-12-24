@@ -521,6 +521,9 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        // The label is made before the rows it names, so that Alt+B
+        // reaches the list and not the button made after it.
+        let before = dialog::label("&Before sheet:");
         let rows: Vec<_> = d
             .before
             .iter()
@@ -566,7 +569,7 @@ impl Workbook {
                     .child("Move selected sheets")
                     .child(div().child("To book:"))
                     .child(div().pl_2().truncate().child(book))
-                    .child(dialog::label("&Before sheet:"))
+                    .child(before)
                     .child(list)
                     .child(copy),
             )

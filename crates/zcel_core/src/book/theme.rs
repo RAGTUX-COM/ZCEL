@@ -86,6 +86,10 @@ impl Retheme<'_> {
     /// colours of its scale or its bars.
     fn rule(&self, rule: &mut ConditionalRule) {
         self.patch(&mut rule.format);
+        // The file's text names the theme, and is still the rule's format.
+        if let Some(kept) = &mut rule.kept {
+            self.patch(&mut kept.format);
+        }
         rule.rule.map_colors(&mut |c| self.color(c));
     }
 }

@@ -111,11 +111,12 @@ impl Workbook {
             .map(|(index, d)| {
                 let (index, cell, expanded) = (*index, d.at, d.expanded);
                 let (left, top, side) = sheet_look::drill_place(
-                    self.state.header_width() + self.state.col_offset(cell.col),
+                    self.state.col_offset(cell.col),
                     self.state.style_at(cell).indent,
                     self.state.row_height(row),
                     self.state.zoom(),
                 );
+                let left = self.state.header_width() + self.state.view_x(left, side);
                 let item = tables[index].fields[d.field].item_caption(&d.item);
                 let name = if expanded {
                     format!("Collapse {item}")

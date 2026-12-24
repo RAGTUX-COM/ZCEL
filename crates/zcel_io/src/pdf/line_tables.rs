@@ -66,21 +66,25 @@ fn device_rows(table: &[u8]) -> Vec<(u16, i16, i16)> {
     read().unwrap_or_default()
 }
 
+/// `usWinAscent` and `usWinDescent` of an `OS/2` table. ttf-parser reads
+/// them signed and negates the descent, which not every value a damaged
+/// font may hold can be.
+fn windows_line(os2: &[u8]) -> Option<(u16, u16)> {
+    Some((be_u16(os2, 74)?, be_u16(os2, 76)?))
+}
+
 impl LineTables {
     /// Reads the tables of the face at `index` of the font file `data`.
     pub fn parse(data: &[u8], index: u32) -> Option<Self> {
         let face = ttf_parser::Face::parse(data, index).ok()?;
         let tables = face.tables();
-        let os2 = tables.os2?;
-        // Both are unsigned in the file; ttf-parser reads them signed
-        // and negates the descent.
-        let unsigned = |v: i16| u16::from_be_bytes(v.to_be_bytes());
         let raw = face.raw_face();
+        let (win_ascent, win_descent) = windows_line(raw.table(Tag::from_bytes(b"OS/2"))?)?;
         let device = raw.table(Tag::from_bytes(b"VDMX"));
         Some(Self {
             units_per_em: face.units_per_em(),
-            win_ascent: unsigned(os2.windows_ascender()),
-            win_descent: unsigned(os2.windows_descender().wrapping_neg()),
+            win_ascent,
+            win_descent,
             ascender: tables.hhea.ascender,
             descender: tables.hhea.descender,
             line_gap: tables.hhea.line_gap,
@@ -136,6 +140,14 @@ mod tests {
             t.extend(min.to_be_bytes());
         }
         t
+    }
+
+    #[test]
+    fn the_windows_line_is_unsigned_whatever_it_holds() {
+        let mut os2 = vec![0; 78];
+        os2[74..].copy_from_slice(&[0x07, 0x9C, 0x80, 0x00]);
+        assert_eq!(windows_line(&os2), Some((1948, 0x8000)));
+        assert_eq!(windows_line(&os2[..77]), None);
     }
 
     #[test]

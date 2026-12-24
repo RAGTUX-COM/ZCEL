@@ -124,10 +124,12 @@ impl Workbook {
             .iter()
             .map(|&r| (r, state.row_offset(r), state.shown_row_height(r)))
             .collect();
-        let cols: Vec<_> = cols
+        let mut cols: Vec<_> = cols
             .iter()
-            .map(|&c| (c, state.col_offset(c), state.shown_col_width(c)))
+            .map(|&c| (c, state.col_left(c), state.shown_col_width(c)))
             .collect();
+        // From left to right, whichever way the sheet runs.
+        cols.sort_by(|a, b| a.1.total_cmp(&b.1));
         let active = state.active();
         let cell = state
             .merge_at(active)

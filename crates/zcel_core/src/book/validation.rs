@@ -304,6 +304,31 @@ impl Book {
         )
     }
 
+    /// The text `f` of a rule that goes itself with cells cut from the
+    /// first place and pasted over the second: it reads the cells it did,
+    /// on another sheet naming the one it left.
+    pub(super) fn formula_moved_along(
+        &self,
+        f: &str,
+        (from, source): (SheetId, CellRange),
+        (to, dest): (SheetId, CellRange),
+    ) -> String {
+        let on = |prefix: Option<&str>, sheet: SheetId| match prefix {
+            None => from == sheet,
+            Some(name) => self.sheet_by_name(name) == Some(sheet),
+        };
+        formula::move_references_onto(
+            f,
+            &|p| on(p, from),
+            source,
+            offset(source.start, dest.start),
+            None,
+            (from != to).then(|| self.sheet_name(from)),
+            &|p| on(p, to),
+            dest,
+        )
+    }
+
     /// Moves the rules of the cells cut from `source` on `from` to `dest`
     /// on `to`, in place of the rules there, and rewrites every rule that
     /// reads cells cut or pasted over, as Excel does: as written for the
@@ -343,24 +368,9 @@ impl Book {
                 self.set_validations(sheet, rules);
             }
         }
-        // The rule's own text, on another sheet naming the one it left.
-        let stay = (from != to).then(|| self.sheet_name(from).to_owned());
         for rule in &mut moving {
-            let on = |prefix: Option<&str>, sheet: SheetId| match prefix {
-                None => from == sheet,
-                Some(name) => self.sheet_by_name(name) == Some(sheet),
-            };
             for f in rule.validation.formulas_mut() {
-                *f = formula::move_references_onto(
-                    f,
-                    &|p| on(p, from),
-                    source,
-                    by,
-                    None,
-                    stay.as_deref(),
-                    &|p| on(p, to),
-                    dest,
-                );
+                *f = self.formula_moved_along(f, (from, source), (to, dest));
             }
             rule.anchor = rule.anchor.offset(by.0, by.1);
         }
@@ -501,7 +511,7 @@ impl Book {
     ) -> CellValue {
         let src = rule.formula_for(f, at);
         match formula::parse_with(&src, &|n| self.worksheet_by_name(n)) {
-            Ok(expr) => formula::evaluate(&expr, self, sheet),
+            Ok(expr) => formula::evaluate_cell(&expr, self, sheet, at).value,
             Err(_) => CellValue::Error(crate::CellError::Name),
         }
     }
@@ -805,6 +815,14 @@ mod tests {
             },
         );
         assert_eq!(book.list_items(S, at("C1")).unwrap(), ["Red", "Green"]);
+    }
+
+    #[test]
+    fn custom_formulas_know_their_cell() {
+        let mut book = Book::new();
+        set(&mut book, "A1:A10", custom("MOD(ROW(),2)=0"));
+        assert_eq!(book.check_entry(S, at("A2"), "x"), None);
+        assert!(book.check_entry(S, at("A3"), "x").is_some());
     }
 
     #[test]

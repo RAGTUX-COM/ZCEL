@@ -543,7 +543,10 @@ pub fn group_widths(group: &Group, metrics: &Metrics, measure: &dyn Measure) -> 
 /// its `widths`, of which the last is its width folded. `ids` name the
 /// groups for the `steps`, which are taken in order from none taken, as
 /// far as needed and no further; a step naming a group that is not there
-/// has nothing to act on. Past the measured steps the groups go on from
+/// has nothing to act on. A tab with measured steps does nothing past
+/// them: Excel leaves some groups open however narrow its window (Home's
+/// Styles, Page Layout's Page Setup, Formulas' Calculation) and scrolls
+/// the band instead. A tab with no steps, one nobody measured, goes from
 /// the right: a template at a time across the tab, then folding.
 pub fn stages(ids: &[&str], widths: &[Vec<f32>], steps: &[Step], available: f32) -> Vec<usize> {
     let mut stage = vec![0usize; widths.len()];
@@ -582,6 +585,9 @@ pub fn stages(ids: &[&str], widths: &[Vec<f32>], steps: &[Step], available: f32)
         }
     }
 
+    if !steps.is_empty() {
+        return stage;
+    }
     // Unmeasured: each group's next template, from the right, as long as
     // one gains something.
     let mut tried = vec![false; widths.len()];

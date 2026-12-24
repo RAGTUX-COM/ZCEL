@@ -653,3 +653,82 @@ fn the_shape_for_older_programs_is_kept_and_not_shown() {
     let again = zcel_io::load(&out).unwrap();
     assert_eq!(again.report.summary(), None);
 }
+
+/// Each of Quick Layout's layouts comes back from a file as it was set, on
+/// a new chart and on one of Excel's.
+#[test]
+fn layouts_are_kept_by_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("laid.xlsx");
+    let mut book = zcel_io::load(&fixture()).unwrap().book;
+    let mut all = Vec::new();
+    for sheet in book.sheet_ids() {
+        let Some((id, first)) = book.drawings(sheet).find_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some((d.id, Chart::clone(c))),
+            _ => None,
+        }) else {
+            continue;
+        };
+        for n in 1..=first.layout_count() {
+            let mut chart = first.clone();
+            assert!(chart.apply_layout(n));
+            let id = match n {
+                1 => id,
+                _ => {
+                    let anchor = book.drawing(sheet, id).unwrap().anchor;
+                    let kind = DrawingKind::Chart(Arc::new(chart.clone()));
+                    book.add_drawing(sheet, anchor, kind, None).unwrap()
+                }
+            };
+            book.set_chart(sheet, id, chart.clone());
+            all.push((sheet, n, chart));
+        }
+    }
+    assert!(all.len() > 40);
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&fixture())).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
+    for (sheet, n, chart) in all {
+        let name = book.sheet_name(sheet);
+        let found = again
+            .drawings(again.sheet_by_name(name).unwrap())
+            .filter_map(|d| match &d.kind {
+                DrawingKind::Chart(c) => Some(Chart::clone(c)),
+                _ => None,
+            })
+            .nth(n - 1)
+            .unwrap();
+        let says = |c: &Chart| {
+            let labels = c.plots[0].series[0]
+                .labels()
+                .map(|l| (l.value, l.category, l.position));
+            let axis = |a: &chart::AxisOptions| {
+                let ticks = a.ticks.filter(|t| *t != chart::TickMark::None);
+                (
+                    a.deleted,
+                    a.gridlines,
+                    a.minor_gridlines,
+                    ticks,
+                    a.title.is_some(),
+                )
+            };
+            let gap = c.category_axis.gap.unwrap_or(kind(c).gap());
+            (
+                (c.auto_title_deleted, c.legend, kind(c).clone(), gap),
+                labels,
+                axis(&c.category_axis),
+                axis(&c.value_axis),
+            )
+        };
+        let (was, now) = (says(&chart), says(&found));
+        assert_eq!((&now.0, now.2), (&was.0, was.2), "{name} {n}");
+        if kind(&chart).has_value_axis() {
+            assert_eq!(now.3, was.3, "{name} {n}");
+        }
+        // One without a place of its own comes back at its kind's.
+        let labels = |l: Option<(bool, bool, Option<_>)>| l.map(|l| (l.0, l.1));
+        assert_eq!(labels(now.1), labels(was.1), "{name} {n}");
+        if let Some((_, _, Some(place))) = was.1 {
+            assert_eq!(now.1.unwrap().2, Some(place), "{name} {n}");
+        }
+    }
+}

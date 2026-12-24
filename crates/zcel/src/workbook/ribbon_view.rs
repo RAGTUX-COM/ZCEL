@@ -59,8 +59,13 @@ pub(super) const EDGE_H: f32 = 4.;
 const CARD_X: f32 = tokens::SPACE_8;
 /// The card's padding above and below the groups.
 const BODY_PAD: f32 = tokens::SPACE_2;
-/// The room the Ribbon Display Options button takes of the card.
-const OPTIONS_ROOM: f32 = 24.;
+/// The room the Ribbon Display Options button takes of the card. In an
+/// Excel started with no workbook, which shows no Copilot card, the
+/// groups' band ends 42.9 px before the window's outer edge: 7 of the
+/// window's unseen border, 8 of margin and 28 of this room. With the
+/// margins and the slack that is 49 px of the window's width beside the
+/// groups, in Excel and here.
+const OPTIONS_ROOM: f32 = 28.;
 const OPTIONS_W: f32 = 20.;
 /// Excel takes a fold step when the groups come this near the room's end.
 const FOLD_SLACK: f32 = 36. / 7.;
@@ -151,6 +156,15 @@ const TYPED: [&str; 13] = [
 ];
 const SLICER_STYLES_BOX: &str = "slicer.slicer_styles.quick_styles";
 const TIMELINE_STYLES_BOX: &str = "timeline.timeline_styles.quick_styles";
+
+/// The boxes of the Size group, on the tab of each kind of object.
+const HEIGHT_BOX: &str = ".size.shape_height";
+const WIDTH_BOX: &str = ".size.shape_width";
+
+/// Whether the box of the control `id` is one to type in.
+fn is_typed(id: &str) -> bool {
+    TYPED.contains(&id) || id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX)
+}
 
 /// The measure of the selected slicer or timeline the box `id` sets.
 fn slicer_spin(id: &str) -> Option<SlicerMeasure> {
@@ -266,6 +280,7 @@ impl RibbonUi {
                         "pivot" => Some(C::PivotTable),
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
+                        "shape" => Some(C::Shape),
                         "sparkline" => Some(C::Sparkline),
                         "header_footer" => Some(C::HeaderFooter),
                         _ => None,
@@ -504,6 +519,8 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
+                "shape_format.shape_styles.shape_fill" => wb.last_shape_color(false),
+                "shape_format.shape_styles.shape_outline" => wb.last_shape_color(true),
                 _ => zcel_core::Color::rgb(0xFF0000),
             });
         let accent = if state.enabled {
@@ -986,6 +1003,42 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Puts the keyboard in a box of the Size group, on its tab.
+    pub(super) fn type_shape_size(
+        &mut self,
+        height: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((w, h)) = self.state.object_size() else {
+            return;
+        };
+        use zcel_core::DrawingKind::{Chart, Picture, Shape};
+        let kind = self.state.selected_drawing().map(|d| &d.kind);
+        let (tab, high, wide) = match kind {
+            _ if self.is_modal() => return,
+            Some(Shape(_)) => (
+                "shape_format",
+                "shape_format.size.shape_height",
+                "shape_format.size.shape_width",
+            ),
+            Some(Picture(_)) => (
+                "picture_format",
+                "picture_format.size.shape_height",
+                "picture_format.size.shape_width",
+            ),
+            Some(Chart(_)) => (
+                "chart_format",
+                "chart_format.size.shape_height",
+                "chart_format.size.shape_width",
+            ),
+            _ => return,
+        };
+        self.select_tab(tab);
+        let (id, side) = if height { (high, h) } else { (wide, w) };
+        self.ribbon_type(id, &super::shape_tools::inches(side), window, cx);
+    }
+
     /// Shows the Slicer or Timeline tab and starts typing in its box `id`, opening
     /// the group it is in when that is folded.
     pub(super) fn type_in_slicer_box(
@@ -1074,6 +1127,19 @@ impl Workbook {
                     });
                 }
             }
+            _ if id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX) => {
+                // What is no length changes nothing.
+                if let Some(length) = super::shape_tools::typed_length(typed) {
+                    let (w, h) = if id.ends_with(WIDTH_BOX) {
+                        (Some(length), None)
+                    } else {
+                        (None, Some(length))
+                    };
+                    self.update(cx, |s| {
+                        s.size_drawings(w, h);
+                    });
+                }
+            }
             SCALE_BOX => {
                 if let Some(percent) = super::commands::typed_scale(typed) {
                     window
@@ -1151,6 +1217,8 @@ impl Workbook {
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
@@ -1253,6 +1321,8 @@ impl Workbook {
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         facts
     }
@@ -1260,6 +1330,20 @@ impl Workbook {
     #[cfg(test)]
     pub(super) fn ribbon_facts_for_tests(&self) -> Facts {
         self.ribbon_facts()
+    }
+
+    /// The middle of the tab `id` in the strip last drawn, and the tab
+    /// selected then.
+    #[cfg(test)]
+    pub(super) fn ribbon_tab_for_tests(&self, id: &str) -> ((f32, f32), &'static str) {
+        let frame = self.ribbon.drawn.as_ref().expect("a frame was drawn");
+        let (_, x, w) = frame
+            .strip
+            .iter()
+            .find(|(item, ..)| matches!(item, Item::Tab(tab) if *tab == id))
+            .unwrap_or_else(|| panic!("no tab {id}"));
+        let (ox, oy) = frame.origin;
+        ((ox + x + w / 2., oy + TAB_STRIP_H / 2.), frame.tab.id)
     }
 
     /// What a frame with `facts` shows.
@@ -1924,6 +2008,7 @@ impl Workbook {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
+            Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
             Some(zcel_core::DrawingKind::Slicer(_)) => crate::ribbon::model::Context::Slicer,
             Some(zcel_core::DrawingKind::Timeline(_)) => crate::ribbon::model::Context::Timeline,
             _ => return,
@@ -2016,7 +2101,7 @@ impl Workbook {
                     control.kind,
                     Kind::Combo { .. } | Kind::Spin { .. } | Kind::TextField { .. }
                 ) && half == Half::Main
-                    && TYPED.contains(&control.id)
+                    && is_typed(control.id)
                 {
                     if state.enabled && !frame.facts.modal {
                         let value = state.value.clone().unwrap_or_default();
@@ -2038,6 +2123,18 @@ impl Workbook {
                     if state.enabled && !frame.facts.modal {
                         self.close_menu(cx);
                         self.open_theme_gallery(gallery, window, cx);
+                    }
+                    return;
+                }
+                // So is the Shapes gallery, and the palette of Shape Fill.
+                if menu.is_some()
+                    && let Some(gallery) = super::shape_tools::gallery_of(control.id)
+                {
+                    if state.enabled && !frame.facts.modal {
+                        self.close_menu(cx);
+                        self.ribbon_ran(cx);
+                        window.focus(&self.focus, cx);
+                        window.dispatch_action(gallery, cx);
                     }
                     return;
                 }
@@ -2494,7 +2591,7 @@ impl Workbook {
         // The arrow of a box that is typed in opens its list.
         let item = c.item;
         let lists = matches!(control.kind, Kind::Combo { .. } | Kind::Spin { .. });
-        let arrow = (lists && TYPED.contains(&control.id) && c.state.enabled).then(|| {
+        let arrow = (lists && is_typed(control.id) && c.state.enabled).then(|| {
             div()
                 .absolute()
                 .top_0()
@@ -2644,7 +2741,7 @@ impl Workbook {
             (None, false) => "".into(),
         };
         let disabled = !c.state.enabled;
-        let typed = TYPED.contains(&control.id);
+        let typed = is_typed(control.id);
         let typing = self.typing_in(control.id);
         // While it is typed in, the box reads what is typed.
         let role = match self.ribbon_text().filter(|_| typing) {
@@ -3228,15 +3325,28 @@ impl Workbook {
             .items_center()
             .justify_center()
             .bg(colors::bg1())
-            .border_color(colors::stroke1())
+            .border_1()
+            .border_color(colors::stroke_control())
             .text_color(colors::fg2())
             .cursor_pointer()
             .hover(|d| d.bg(colors::bg1_hover()))
             .child(controls::glyph(glyph, CHEVRON));
+        // Excel's is a box with a line all round it, as high as the
+        // band. The one at the right stands on a strip a pixel wider,
+        // so that at a fractional scale no sliver of the groups shows
+        // between it and the end of their window.
         Some(if forward {
-            el.right_0().border_l_1()
+            div()
+                .id("ribbon-scroll-end")
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(px(frame.room() - SCROLL_ARROW_W))
+                .w(px(SCROLL_ARROW_W + 1.))
+                .bg(colors::bg1())
+                .child(el.left_0())
         } else {
-            el.left_0().border_r_1()
+            el.left_0()
         })
     }
 

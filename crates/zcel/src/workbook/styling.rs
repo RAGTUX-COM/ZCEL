@@ -10,7 +10,7 @@ use zcel_core::{
     VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, Workbook, primary, rich, tokens};
+use super::{CELL_PAD, CONTEXT, Workbook, colors, primary, rich, tokens};
 use crate::state::metrics::{self, FontMetrics};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle};
 
@@ -589,10 +589,7 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     }
     match (style.font_color, ground_color(style)) {
         (Some(c), _) => el = el.text_color(color(c)),
-        // Automatic text on a fill of the file's own stays readable
-        // whatever the window's colours: dark on light fills, light on
-        // dark ones.
-        (None, Some(fill)) => el = el.text_color(contrast_text(fill)),
+        (None, Some(fill)) => el = el.text_color(automatic_text(fill)),
         (None, None) => {}
     }
     el
@@ -607,8 +604,13 @@ pub(super) fn ground_color(style: &CellStyle) -> Option<Color> {
     }
 }
 
-/// Dark or light text for `fill`, by its luminance.
-pub(super) fn contrast_text(fill: Color) -> Rgba {
+/// Automatic text on a `fill`: black on every one, as Excel's. In a
+/// contrast theme, whose automatic text may be light, dark or light by
+/// the fill's luminance.
+pub(super) fn automatic_text(fill: Color) -> Rgba {
+    if !super::theme::current().contrast {
+        return colors::cell_text();
+    }
     let v = fill.to_rgb();
     let (r, g, b) = (
         f32::from(((v >> 16) & 0xff) as u8),

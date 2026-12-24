@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use zcel_core::{CellStyle, Color, ConditionalRule, StylePatch};
+use zcel_core::{CellStyle, Color, ConditionalRule};
 
 #[derive(Debug, Default)]
 pub(crate) struct ColorMarks {
@@ -52,18 +52,10 @@ impl ColorMarks {
         style
     }
 
-    /// `patch` with its colours as the writer is given them.
-    pub(crate) fn patch(&mut self, patch: &StylePatch) -> StylePatch {
-        let mut patch = *patch;
-        patch.map_colors(&mut |c| self.mark(c));
-        patch
-    }
-
-    /// `rule` with the colours of its format, its scale and its bars as
-    /// the writer is given them.
+    /// `rule` with the colours of its scale and its bars as the writer is
+    /// given them; its format is written apart.
     pub(crate) fn rule(&mut self, rule: &ConditionalRule) -> ConditionalRule {
         let mut rule = rule.clone();
-        rule.format = self.patch(&rule.format);
         rule.rule.map_colors(&mut |c| self.mark(c));
         rule
     }

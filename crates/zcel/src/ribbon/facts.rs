@@ -15,7 +15,7 @@ use crate::state::{
     GridState, PivotDesign, PivotStyleOption, SlicerMeasure, SparklinePoint, TableOption,
     ThemeChoice,
 };
-use crate::workbook::ribbon_actions::{CalcMode, FocusCell, PageFacts, WindowFacts};
+use crate::workbook::ribbon_actions::{self as ra, CalcMode, FocusCell, PageFacts, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -48,6 +48,18 @@ pub struct Facts {
     pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
+    /// How many are selected, and whether they can be made a group or
+    /// taken apart.
+    pub objects_selected: usize,
+    pub can_group: bool,
+    pub can_ungroup: bool,
+    /// The height and the width of the selected object, as the Size boxes
+    /// show them.
+    pub object_size: Option<(SharedString, SharedString)>,
+    /// A text box is waited for: the next drag on the sheet draws it.
+    pub draws_text_box: bool,
+    /// The Selection pane is open in the dock.
+    pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
     /// The selected slicer, if one is.
@@ -89,6 +101,7 @@ pub struct Facts {
     pub split: bool,
     pub gridlines: bool,
     pub headings: bool,
+    pub right_to_left: bool,
     /// The formula bar is in the window. The view knows it, not the state.
     pub formula_bar: bool,
     /// Whether View > Ruler is ticked.
@@ -234,6 +247,8 @@ pub struct ChartFacts {
     pub secondary: bool,
     /// What each of Quick Layout's layouts for its kind shows.
     pub layouts: Vec<SharedString>,
+    /// It is of a kind Excel 2016 brought.
+    pub newer: bool,
 }
 
 impl ChartFacts {
@@ -249,6 +264,10 @@ impl ChartFacts {
                 )
             }),
             secondary: chart.has_secondary_axis(),
+            newer: chart
+                .plots
+                .iter()
+                .any(|p| matches!(p.kind, PlotKind::Extended(_))),
             layouts: (1..=chart.layout_count())
                 .map(|n| chart.layout_shows(n).join(", ").into())
                 .collect(),
@@ -436,6 +455,40 @@ impl Facts {
             .name();
         let size = state.book.default_font().points_of(style.font_size);
 
+        // The Font group shows the text of a selected shape.
+        let (font, size) = match state.shape_look() {
+            Some(look) => {
+                style.bold = look.bold;
+                style.italic = look.italic;
+                style.underline = match look.underline {
+                    zcel_core::shape::text::Underline::None => Underline::None,
+                    _ => Underline::Single,
+                };
+                let theme = &state.book.theme().fonts;
+                let font = match look.family.as_deref() {
+                    None | Some("+mn-lt") => theme.minor.clone(),
+                    Some("+mj-lt") => theme.major.clone(),
+                    Some(name) => name.to_owned(),
+                };
+                (font, look.size as f32)
+            }
+            None => (font.to_string(), size),
+        };
+        if let Some((across, down)) = state.shape_lay() {
+            use zcel_core::shape::text::{TextAlign, TextAnchor};
+            style.h_align = match across {
+                TextAlign::Left => HAlign::Left,
+                TextAlign::Center => HAlign::Center,
+                TextAlign::Right => HAlign::Right,
+                _ => HAlign::General,
+            };
+            style.v_align = match down {
+                TextAnchor::Top => VAlign::Top,
+                TextAnchor::Middle => VAlign::Center,
+                TextAnchor::Bottom => VAlign::Bottom,
+            };
+        }
+
         let drawing = state.selected_drawing().map(|d| &d.kind);
         let table = state.active_table().map(|t| {
             let on = |option| state.table_option(option) == Some(true);
@@ -467,9 +520,10 @@ impl Facts {
         match drawing {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
+            Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
-            Some(DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -483,14 +537,16 @@ impl Facts {
             }
         }
 
-        let (mut charts, mut pictures, mut slicers, mut timelines) = (0, 0, 0, 0);
+        let (mut charts, mut pictures, mut shapes) = (0, 0, 0);
+        let (mut slicers, mut timelines) = (0, 0);
         for d in state.drawings() {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
+                DrawingKind::Shape(_) => shapes += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Timeline(_) => timelines += 1,
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -499,6 +555,7 @@ impl Facts {
             pivots: state.book.pivot_tables().len(),
             charts,
             pictures,
+            shapes,
             slicers,
             timelines,
             sparklines: state
@@ -524,6 +581,14 @@ impl Facts {
             contexts,
             objects,
             drawing: drawing.is_some(),
+            objects_selected: state.selected_drawings().len(),
+            can_group: state.can_group(),
+            can_ungroup: state.can_ungroup(),
+            object_size: state
+                .object_size()
+                .map(|(w, h)| (ra::inches(h).into(), ra::inches(w).into())),
+            draws_text_box: false,
+            selection_open: false,
             chart: match drawing {
                 Some(DrawingKind::Chart(chart)) => Some(ChartFacts::read(chart)),
                 _ => None,
@@ -564,6 +629,7 @@ impl Facts {
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
             headings: state.show_headings(),
+            right_to_left: state.right_to_left(),
             formula_bar: true,
             ruler: state.show_rulers(),
             // The workbook's: `Workbook::header_facts`.
@@ -835,6 +901,11 @@ pub fn headings(f: &Facts) -> ControlState {
     idle(f).toggled(f.headings)
 }
 
+/// Whether the sheet runs from right to left.
+pub fn right_to_left(f: &Facts) -> ControlState {
+    idle(f).toggled(f.right_to_left)
+}
+
 pub fn formula_bar(f: &Facts) -> ControlState {
     idle(f).toggled(f.formula_bar)
 }
@@ -910,6 +981,33 @@ pub fn protect_workbook(f: &Facts) -> ControlState {
 /// A command on the selected picture, chart or other drawing.
 pub fn drawing(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.drawing)
+}
+
+/// A command on the selected shape.
+pub fn shape(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::Shape))
+}
+
+pub fn group(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && (f.can_group || f.can_ungroup))
+}
+
+pub fn selection_pane(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.selection_open)
+}
+
+pub fn drawing_text_box(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.draws_text_box)
+}
+
+pub fn object_height(f: &Facts) -> ControlState {
+    let size = f.object_size.as_ref().map(|(h, _)| h.clone());
+    drawing(f).value(size.unwrap_or_default())
+}
+
+pub fn object_width(f: &Facts) -> ControlState {
+    let size = f.object_size.as_ref().map(|(_, w)| w.clone());
+    drawing(f).value(size.unwrap_or_default())
 }
 
 /// A command on the selected slicer.
@@ -1126,12 +1224,16 @@ pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
 }
 
-/// A command on the selected chart that zcel has none of for the kinds
-/// Excel 2016 brought: Quick Layout, whose layouts there are none of, and
-/// Switch Row/Column, which Excel greys for them too.
-pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+/// Quick Layout, for the kinds that have layouts.
+pub fn chart_with_layouts(f: &Facts) -> ControlState {
     let laid_out = f.chart.as_ref().is_none_or(|c| !c.layouts.is_empty());
     ControlState::enabled(chart(f).enabled && laid_out)
+}
+
+/// Switch Row/Column, which Excel greys for the kinds it brought in 2016.
+pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+    let newer = f.chart.as_ref().is_some_and(|c| c.newer);
+    ControlState::enabled(chart(f).enabled && !newer)
 }
 
 /// A command on the sparkline group of the selection.
@@ -1305,12 +1407,12 @@ mod tests {
             "chart_design.data.switch_row_column",
         ];
         assert!(older.iter().all(|id| shown(id, &facts).enabled));
-        // The kinds of 2016 have neither.
+        // The kinds of 2016 have layouts alone.
         state
             .insert_chart(zcel_core::chart::ChartForm::Funnel)
             .unwrap();
         let facts = Facts::read(&state);
-        assert!(older.iter().all(|id| !shown(id, &facts).enabled));
+        assert_eq!(older.map(|id| shown(id, &facts).enabled), [true, false]);
         assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
 
         state.select_drawing(None);

@@ -32,7 +32,11 @@ impl GridState {
         }
         let mut cache = self.conditional.borrow_mut();
         let key = (self.revision, self.sheet);
-        if cache.key != Some(key) || cache.looks.len() >= MAX_LOOKS {
+        if cache.looks.len() >= MAX_LOOKS {
+            // What the rules worked out of their ranges stays.
+            cache.looks.clear();
+        }
+        if cache.key != Some(key) {
             *cache = LookCache {
                 key: Some(key),
                 eval: Some(self.book.conditional_eval(self.sheet)),
@@ -45,6 +49,18 @@ impl GridState {
             .entry(at)
             .or_insert_with(|| self.book.conditional_look(eval, at))
             .clone()
+    }
+
+    /// The colour of a cell's text whose style gives `own` and the section
+    /// of whose number format gives `format`.
+    pub fn text_color(
+        &self,
+        at: CellRef,
+        own: Option<zcel_core::Color>,
+        format: Option<zcel_core::Color>,
+    ) -> Option<zcel_core::Color> {
+        let ruled = || self.conditional_look(at).is_some_and(|l| l.colors_text());
+        format.filter(|_| !ruled()).or(own)
     }
 
     /// The current sheet's conditional formats, highest priority first.
@@ -94,6 +110,12 @@ impl GridState {
                 return false;
             };
             let mut replaced = ConditionalRule::new(existing.ranges, rule, format);
+            // What the dialog does not show of the format stays, unless
+            // the format is cleared.
+            if replaced.rule.has_format() && (!format.is_empty() || existing.format.is_empty()) {
+                replaced.number_format = existing.number_format;
+                replaced.kept = existing.kept;
+            }
             replaced.stop_if_true = stop_if_true && replaced.rule.has_format();
             match book.replace_conditional_rule(sheet, index, replaced) {
                 Ok(()) => true,
@@ -190,6 +212,50 @@ mod tests {
             value: n.into(),
             second: None,
         }
+    }
+
+    /// Excel's order, read off its PDF.
+    #[test]
+    fn a_sections_colour_goes_between_a_rules_and_the_cells() {
+        let mut s = state();
+        s.set_cell(at("A1"), "7").unwrap();
+        let (blue, section) = (Color::rgb(0x0000FF), Color::rgb(0xFF0000));
+        assert_eq!(s.text_color(at("A1"), Some(blue), None), Some(blue));
+        assert_eq!(
+            s.text_color(at("A1"), Some(blue), Some(section)),
+            Some(section)
+        );
+        s.add_conditional_rule(over("5"), red(), false).unwrap();
+        assert_eq!(
+            s.text_color(at("A1"), Some(blue), Some(section)),
+            Some(section),
+            "a rule that sets no text colour"
+        );
+        let green = StylePatch {
+            font_color: Some(Some(Color::rgb(0x00FF00))),
+            ..StylePatch::default()
+        };
+        s.add_conditional_rule(over("5"), green, false).unwrap();
+        let own = s.style_at(at("A1")).font_color;
+        assert_eq!(own, Some(Color::rgb(0x00FF00)));
+        assert_eq!(s.text_color(at("A1"), own, Some(section)), own);
+    }
+
+    /// Excel lets them change where the sheet allows formatting cells.
+    #[test]
+    fn a_protected_sheet_that_allows_formatting_allows_rules() {
+        let mut s = state();
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        let _ = s.add_conditional_rule(over("5"), red(), false);
+        assert!(s.conditional_rules().is_empty());
+        s.unprotect_sheet("").unwrap();
+        let allow = zcel_core::SheetProtection {
+            format_cells: true,
+            ..zcel_core::SheetProtection::default()
+        };
+        s.protect_sheet(allow, "");
+        s.add_conditional_rule(over("5"), red(), false).unwrap();
+        assert_eq!(s.conditional_rules().len(), 1);
     }
 
     #[test]

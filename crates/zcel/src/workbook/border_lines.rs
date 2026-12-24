@@ -116,6 +116,17 @@ pub(super) fn paint_slant(
     }
 }
 
+/// The side of a cell as drawn that its `side` in the file is: on a
+/// right-to-left sheet a cell's left border is at its right, where the
+/// column before it is, as Excel 365 draws it.
+pub(super) fn seen(side: Side, right_to_left: bool) -> Side {
+    match (side, right_to_left) {
+        (Side::Left, true) => Side::Right,
+        (Side::Right, true) => Side::Left,
+        _ => side,
+    }
+}
+
 /// `border` on `side` of a cell `w` by `h` whose corner is `x` from the
 /// left of what it is drawn in and at its top.
 pub(super) fn side_line(border: Border, side: Side, x: f32, (w, h): (f32, f32)) -> AnyElement {
@@ -165,6 +176,7 @@ impl Workbook {
     /// (like spilled text) so they can sit on the gridlines they replace,
     /// and the diagonals across cells.
     pub(super) fn border_lines(&self, row: u32, cols: &[u32]) -> Vec<AnyElement> {
+        let rtl = self.state.right_to_left();
         let mut lines = Vec::new();
         let h = self.state.row_height(row);
         for &col in cols {
@@ -172,7 +184,7 @@ impl Workbook {
             if borders.is_empty() {
                 continue;
             }
-            let x = self.state.header_width() + self.state.col_offset(col);
+            let x = self.state.header_width() + self.state.col_left(col);
             let w = self.state.col_width(col);
             if let Some(d) = borders.diagonal {
                 let color = d
@@ -203,9 +215,9 @@ impl Workbook {
                 );
             }
             let sides = Side::ALL.into_iter();
-            lines.extend(
-                sides.filter_map(|side| Some(side_line(borders.get(side)?, side, x, (w, h)))),
-            );
+            lines.extend(sides.filter_map(|side| {
+                Some(side_line(borders.get(side)?, seen(side, rtl), x, (w, h)))
+            }));
         }
         lines
     }

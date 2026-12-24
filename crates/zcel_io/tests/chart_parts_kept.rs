@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use zcel_core::chart::{Chart, LegendPos};
-use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
+use zcel_core::{Anchor, Book, DrawingId, DrawingKind, Follows, Marker, SheetId};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -263,4 +263,60 @@ fn a_chart_moved_to_another_sheet_keeps_its_part() {
     let again = zcel_io::load(&file).unwrap().book;
     let to = again.sheet_by_name("Sheet1").unwrap();
     assert_eq!(again.drawings(to).count(), 1);
+}
+
+/// The place and the size of the shape that stands in for the first
+/// chart of `drawing` where the chart is not known.
+fn stand_in(drawing: &str) -> ([i64; 2], [i64; 2]) {
+    let shape = drawing.split_once("<mc:Fallback>").unwrap().1;
+    let pair = |tag: &str, keys: [&str; 2]| {
+        let rest = shape.split_once(tag).unwrap().1;
+        let rest = rest.split_once('>').unwrap().0;
+        keys.map(|key| {
+            let value = rest.split_once(&format!("{key}=\"")).unwrap().1;
+            value.split_once('"').unwrap().0.parse().unwrap()
+        })
+    };
+    (pair("<a:off ", ["x", "y"]), pair("<a:ext ", ["cx", "cy"]))
+}
+
+#[test]
+fn the_shape_for_older_programs_goes_with_its_chart() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("moved.xlsx");
+    let mut book = zcel_io::load(&fixture("chart-ex.xlsx")).unwrap().book;
+    let sheet = book.sheet_by_name("Waterfall").unwrap();
+    let id = chart(&book, sheet).0;
+    let to = Anchor::TwoCell {
+        from: Marker::new(1, 9525, 2, 0),
+        to: Marker::new(3, 0, 6, 19050),
+        follows: Follows::MoveAndSize,
+        size: None,
+    };
+    assert!(book.set_drawing_anchor(sheet, id, to));
+    zcel_io::save_as(&book, sheet, &file, Some(&fixture("chart-ex.xlsx"))).unwrap();
+    // Columns of 64 pixels, 9525 to the pixel, and rows of the points the
+    // sheet has, 12700 to the point.
+    let of = |path: &Path| stand_in(&part(path, "xl/drawings/drawing1.xml"));
+    let place = |points: f32| {
+        let row = |n: f32| (f64::from(points * n) * 12700.).round() as i64;
+        ([65 * 9525, row(2.)], [127 * 9525, row(4.) + 19050])
+    };
+    assert_eq!(of(&file), place(book.row_points(sheet, 0)));
+
+    // One made in zcel has it from the start.
+    let made = dir.path().join("made.xlsx");
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..4 {
+        book.set_input(sheet, zcel_core::CellRef::new(row, 0), "5")
+            .unwrap();
+    }
+    let cell = zcel_core::CellRef::new(0, 0);
+    let range = zcel_core::CellRange::single(cell);
+    let funnel = book.chart_from_range(sheet, range, zcel_core::chart::ChartType::Funnel);
+    let kind = DrawingKind::Chart(funnel.unwrap().into());
+    book.add_drawing(sheet, to, kind, None).unwrap();
+    zcel_io::save_as(&book, sheet, &made, None).unwrap();
+    assert_eq!(of(&made), place(15.));
 }
