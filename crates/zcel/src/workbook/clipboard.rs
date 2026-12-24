@@ -166,12 +166,12 @@ impl Workbook {
                     clip.id.to_string(),
                 ));
                 cx.set_global(SharedClip(clip.clone()));
-                Held::Cells(Box::new(clip.clone()), cx.entity_id())
+                Held::Cells(Arc::new(clip.clone()), cx.entity_id())
             }
             // Text selected in the entry: plain text.
             None => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                Held::Text(text)
+                Held::Text(text.into())
             }
         };
         office_clipboard::keep(held, cx);

@@ -33,13 +33,14 @@ const PREVIEW_LINES: usize = 3;
 const PREVIEW_CHARS: usize = 120;
 const PICTURE_H: f32 = 56.;
 
-/// What was copied.
+/// What was copied. Cloning one shares it: a copy may be large, and the
+/// pane reads the list with every frame.
 #[derive(Clone)]
 pub(super) enum Held {
     /// Cells, and the window they are of.
-    Cells(Box<Clip>, EntityId),
+    Cells(Arc<Clip>, EntityId),
     /// Text chosen in an entry.
-    Text(String),
+    Text(SharedString),
     Picture(Arc<Image>),
 }
 
@@ -457,13 +458,13 @@ mod tests {
     fn the_last_twenty_four_are_kept() {
         let mut copies = Copies::default();
         for n in 0..30 {
-            copies.add(Held::Text(n.to_string()));
+            copies.add(Held::Text(n.to_string().into()));
         }
         assert_eq!(copies.items.len(), MOST);
         assert_eq!(copies.items[0].1.preview(), "29");
         assert_eq!(copies.items[MOST - 1].1.preview(), "6");
         // One past the weight is kept alone.
-        copies.add(Held::Text("x".repeat(MOST_WEIGHT + 1)));
+        copies.add(Held::Text("x".repeat(MOST_WEIGHT + 1).into()));
         assert_eq!(copies.items.len(), 1);
     }
 }
