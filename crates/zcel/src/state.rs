@@ -94,6 +94,7 @@ mod protection;
 mod rich;
 mod shift;
 mod sparklines;
+mod table_styles;
 mod tables;
 mod theme;
 use drawings::DrawingStep;
@@ -274,6 +275,8 @@ enum FormatStep {
     Names(zcel_core::StylesSnapshot),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
+    /// The book's own table styles, and the styles its tables were in.
+    TableStyles(Box<zcel_core::TableStylesSnapshot>),
     /// The steps of a command made of several, the first to be reversed
     /// first.
     Several(Vec<FormatStep>),
@@ -296,7 +299,7 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) => true,
+            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -326,6 +329,7 @@ impl FormatStep {
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
+            Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
                 let restored = steps.into_iter().map(|s| s.restore(book, sheet));
                 let mut back: Vec<Self> = restored.collect();

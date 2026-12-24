@@ -1,7 +1,8 @@
 //! The book's theme, and what a change of it does: every colour a theme
 //! colour resolved to becomes that colour of the new theme, in cells,
 //! styles, conditional formats, tables, sparklines and sheet tabs, and
-//! the theme's fonts go where the old theme's were.
+//! the theme's fonts go where the old theme's were. What only equals a
+//! theme colour or is called as a theme font is the cell's own, and stays.
 
 use std::collections::BTreeMap;
 
@@ -11,8 +12,7 @@ use super::table_styles::TableLooks;
 use super::{Book, SheetId};
 use crate::theme::{Retheme, Theme, ThemeColors, ThemeFonts};
 use crate::{
-    Border, CellStyle, Color, ConditionalRule, DefaultFont, Gradient, GradientFill, Rule,
-    StylePatch,
+    Border, CellStyle, Color, ConditionalRule, DefaultFont, Gradient, GradientFill, StylePatch,
 };
 
 /// A book's theme and everything a change of theme touched, as it was,
@@ -53,17 +53,8 @@ impl Retheme<'_> {
     /// A cell's style in the new theme.
     pub(super) fn style(&self, style: &mut CellStyle) {
         style.font_family = style.font_family.map(|f| self.family(f));
-        self.option(&mut style.font_color);
-        self.option(&mut style.fill);
-        self.option(&mut style.fill_background);
+        style.map_colors(&mut |c| self.color(c));
         style.gradient = style.gradient.map(|g| self.gradient(g));
-        let b = &mut style.borders;
-        for side in [&mut b.left, &mut b.right, &mut b.top, &mut b.bottom] {
-            self.border(side);
-        }
-        if let Some(diagonal) = &mut b.diagonal {
-            self.option(&mut diagonal.border.color);
-        }
     }
 
     /// A change of style in the new theme.
@@ -71,28 +62,9 @@ impl Retheme<'_> {
         if let Some(Some(family)) = &mut patch.font_family {
             *family = self.family(*family);
         }
-        let colors = [
-            &mut patch.font_color,
-            &mut patch.fill,
-            &mut patch.fill_background,
-        ];
-        for color in colors.into_iter().flatten() {
-            self.option(color);
-        }
+        patch.map_colors(&mut |c| self.color(c));
         if let Some(Some(gradient)) = &mut patch.gradient {
             *gradient = self.gradient(*gradient);
-        }
-        let sides = [
-            &mut patch.left,
-            &mut patch.right,
-            &mut patch.top,
-            &mut patch.bottom,
-        ];
-        for side in sides.into_iter().flatten() {
-            self.border(side);
-        }
-        if let Some(Some(diagonal)) = &mut patch.diagonal {
-            self.option(&mut diagonal.border.color);
         }
     }
 
@@ -100,25 +72,7 @@ impl Retheme<'_> {
     /// colours of its scale or its bars.
     fn rule(&self, rule: &mut ConditionalRule) {
         self.patch(&mut rule.format);
-        match &mut rule.rule {
-            Rule::ColorScale(points) => {
-                for point in points {
-                    point.color = self.color(point.color);
-                }
-            }
-            Rule::DataBar(bar) => {
-                bar.color = self.color(bar.color);
-                for color in [
-                    &mut bar.negative_color,
-                    &mut bar.border_color,
-                    &mut bar.negative_border_color,
-                    &mut bar.axis_color,
-                ] {
-                    self.option(color);
-                }
-            }
-            _ => {}
-        }
+        rule.rule.map_colors(&mut |c| self.color(c));
     }
 }
 
@@ -149,6 +103,13 @@ impl Book {
         self.table_looks.theme = theme.colors.colors.to_vec();
         for style in &mut self.table_looks.custom {
             for (_, _, format) in &mut style.elements {
+                change.patch(&mut format.patch);
+                change.border(&mut format.vertical);
+                change.border(&mut format.horizontal);
+            }
+            // What was read moves with it: the file's text names the
+            // theme, and is still the element's format.
+            for (_, format, _) in &mut style.kept.formats {
                 change.patch(&mut format.patch);
                 change.border(&mut format.vertical);
                 change.border(&mut format.horizontal);
@@ -274,7 +235,7 @@ fn accents(colors: &ThemeColors) -> [u32; 6] {
 mod tests {
     use super::*;
     use crate::theme::{COLOR_SETS, FONT_SETS, THEMES};
-    use crate::{CellRange, CellRef, FontFamily, ScalePoint, Threshold};
+    use crate::{CellRange, CellRef, FontFamily, Rule, ScalePoint, ThemeFont, Threshold};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -296,10 +257,17 @@ mod tests {
         let fill = StylePatch {
             fill: Some(Some(accent)),
             font_color: Some(Some(Color::rgb(0xFF0000))),
-            font_family: Some(Some(FontFamily::named("Calibri Light"))),
+            font_family: Some(Some(FontFamily::themed(ThemeFont::Major, "Calibri Light"))),
             ..StylePatch::default()
         };
         book.set_style(sheet, one("A1"), fill);
+        // The heading font by its name, and a colour that an accent is.
+        let by_hand = StylePatch {
+            fill: Some(Some(Color::rgb(0x4472C4))),
+            font_family: Some(Some(FontFamily::named("Calibri Light"))),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, one("A3"), by_hand);
         let own = StylePatch {
             font_family: Some(Some(FontFamily::named("Georgia"))),
             left: Some(Some(Border {
@@ -351,8 +319,14 @@ mod tests {
         assert_eq!(a1.font_color, Some(Color::rgb(0xFF0000)));
         // The heading font of the one theme is the other's.
         assert_eq!(a1.font_family.unwrap().name(), "Trebuchet MS");
+        assert_eq!(a1.font_family.unwrap().theme(), Some(ThemeFont::Major));
         let a2 = book.style_at(sheet, at("A2"));
         assert_eq!(a2.font_family.unwrap().name(), "Georgia");
+        // What only looked like the theme's is the cell's own, and stays.
+        let a3 = book.style_at(sheet, at("A3"));
+        assert_eq!(a3, before.style_at(sheet, at("A3")));
+        assert_eq!(a3.fill, Some(Color::rgb(0x4472C4)));
+        assert_eq!(a3.font_family.unwrap().name(), "Calibri Light");
         let left = a2.borders.left.unwrap().color.unwrap();
         assert_eq!(left.to_rgb(), crate::style::tint_rgb(0x54A021, -0.25));
         assert_eq!(left.theme(), Some((5, -0.25)));

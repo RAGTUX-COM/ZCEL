@@ -241,7 +241,7 @@ impl Book {
             .collect();
         let mut table = Table::new(sheet, &self.fresh_table_name(), range, columns);
         table.style = Some(TableStyleInfo {
-            name: "TableStyleMedium2".to_owned(),
+            name: self.default_table_style().to_owned(),
             first_column: false,
             last_column: false,
             row_stripes: true,
