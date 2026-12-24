@@ -5954,13 +5954,29 @@ found") come back from zcel's save with nothing dropped, and
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
   file's code page, no shared strings, and narrower references.
-- **L** `.ods`. Still read through calamine, as cells, formulas, merges
-  and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
-  Found 2026-12-24: a file of a kilobyte whose one cell is repeated over
-  32 million takes minutes to open (in a debug build), and one with a value in A1 and
-  another in XFD1048576 is refused as of an unknown format, since
-  calamine keeps every cell between them. A reader of zcel's own is to
-  keep repeats as runs and bound what they come to.
+- **L** ~~`.ods`.~~ Done 2026-12-24: `binary/ods.rs` and `binary/ods/`
+  turn an OpenDocument spreadsheet into the `.xlsx` package that says the
+  same, as the readers of the two formats above do: values, formulas and
+  names out of OpenFormula, array formulas, merges, widths, heights and
+  hidden rows, columns and sheets, styles and number formats, conditional
+  formats, validation, filters and database ranges, notes, links,
+  protection, views, page settings, properties, pictures and charts.
+  Tests: `twins.rs` finds four workbooks Excel saved as `.ods` alike to
+  what Excel makes of them when it opens them again; `ods.rs` reads
+  LibreOffice's files of the same four, files made for one thing each and
+  files made to do harm. Decided: where a file is LibreOffice's and Excel
+  does less with it than Excel could, zcel does more (names of several
+  areas, titles to print, functions Excel knows by another name, frozen
+  panes and the active sheet from `settings.xml`). Excel calls a file that
+  goes past its grid damaged; zcel clips it and says so. What is only
+  repeated is kept as runs and written out up to about three million cells
+  (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
+  six seconds; past that zcel says that cells were left out. Left: links
+  to other files (the values stay), shapes, text boxes and form controls,
+  PivotTables, tracked changes, what-if tables
+  (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
+  protection, files with a password to open; saving as `.ods` is an item
+  of 0.4-K.
 
 ### 0.4-C. Everyday editing
 
