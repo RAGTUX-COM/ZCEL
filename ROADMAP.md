@@ -4605,8 +4605,8 @@ within a pixel at 100%, in light and dark.
   function library and Arrange All, which Excel also leaves enabled
   during an entry; a Create Sparklines dialog for Sparklines with one
   cell selected (zcel says what to select in the status bar).
-- **M** Folding: groups collapse in Excel's order as the window narrows,
-  and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
+- **M** ~~Folding: groups collapse in Excel's order as the window narrows,
+  and the ribbon collapses to its tabs (Ctrl+F1).~~ Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
   has none to measure (its Ribbon Display Options offer Full-screen
   mode, Show tabs only and Always show Ribbon; `docs/design.md`, 3.4),
@@ -4629,9 +4629,43 @@ within a pixel at 100%, in light and dark.
   scrolls under an arrow at each end that has more, and the keyboard
   brings the part it is on into view
   (`a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows`).
-  Left: the arrows beside Excel's (theirs were not measured);
-  Full-screen mode looked at on a real window; Excel's three dots at
-  the top in that mode (a thin line stands for them).
+  Done 2026-12-24 (branch `f1/ribbon-folding`). Excel was measured
+  again on all 14 tabs, from the screen's width (2,187 px at 175%) down
+  to 200 px, with `tools/excel_ribbon/rows.ps1`; `steps.py` and the new
+  `tables.py` reduce the sweep to `ribbon/steps.rs`,
+  `ribbon/fold/measured.rs` and the tables of `docs/design-ribbon.md`,
+  "Folding, as measured". Excel's ribbon had not changed where the two
+  sweeps overlap, but for a new Auto Refresh in PivotTable Analyze's
+  Data group (shown disabled). What the wider and narrower sweep and
+  the groups added since the first one brought: Home's Cell Styles
+  gallery shows five and four columns in a wide window; Data's Outline
+  has Excel's three forms; Formulas' Function Library has Excel's
+  separator and keeps AutoSum large with the last two lists on two
+  rows; a tab with measured steps does nothing past them, so the groups
+  Excel never folds (Home's Styles, Page Layout's Page Setup, Formulas'
+  Calculation, Insert's Charts and the others each table names) stay
+  open and the band scrolls, where zcel folded them before; the arrow
+  that scrolls is Excel's box, 24 px wide with a line round it, as high
+  as the band (measured: `docs/design-ribbon.md`); the band keeps 29 px
+  for Ribbon Display Options, as Excel's does, which with the margins is
+  the 50 px of the window Excel has beside its groups once its Copilot
+  card (67 px, which zcel has not) is taken off. Insert's Controls, Page
+  Layout's Themes, the Function Library, Data's Forecast and Outline,
+  View's Workbook Views, PivotTable Analyze's PivotTable and Actions and
+  Chart Design's Location are now held to Excel's widths with the 46
+  groups before them: 55 groups within 6 px (Sparkline's Style within
+  16), each of 159 steps within 30 px of the window width where Excel
+  took it (`ribbon/fold/tests.rs`, without a window). Looked at in a
+  debug build at 175% beside Excel's captures, each of the 14 tabs at
+  1,900, 1,500, 1,200, 900 and 600 px in light, Home also at 700 and
+  500 px and in Full-screen mode. Left: Excel's three dots at the top in
+  Full-screen mode (a thin line stands for them; seeing Excel's means
+  changing the user's Ribbon Display Options, which a probe may not);
+  the squeeze of a group's spare padding just before Excel's band
+  scrolls; Excel's "Column left" arrow, assumed the mirror of the right
+  one; and that at the same window width zcel folds later than this
+  machine's Excel by the 67 px of the Copilot card and by the width of
+  the groups it leaves out (Add-ins, Filters, Symbols and so on).
 - **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.~~ Done 2026-12-14: the rules
   are Excel's, tried in Excel with the mouse and through COM

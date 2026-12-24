@@ -58,8 +58,13 @@ pub(super) const EDGE_H: f32 = 4.;
 const CARD_X: f32 = tokens::SPACE_8;
 /// The card's padding above and below the groups.
 const BODY_PAD: f32 = tokens::SPACE_2;
-/// The room the Ribbon Display Options button takes of the card.
-const OPTIONS_ROOM: f32 = 24.;
+/// The room the Ribbon Display Options button takes of the card: in
+/// Excel the groups' band ends 29 px before the card does (its band ends
+/// 110.9 px before the window's outer edge, of which 7 are the window's
+/// unseen border, 8 the margin, 59 the Copilot card and 8 the gap before
+/// it). With the margins and the slack that makes 50 px of the window's
+/// width beside the groups, as Excel has without its Copilot card.
+const OPTIONS_ROOM: f32 = 29.;
 const OPTIONS_W: f32 = 20.;
 /// Excel takes a fold step when the groups come this near the room's end.
 const FOLD_SLACK: f32 = 36. / 7.;
@@ -3002,15 +3007,28 @@ impl Workbook {
             .items_center()
             .justify_center()
             .bg(colors::bg1())
-            .border_color(colors::stroke1())
+            .border_1()
+            .border_color(colors::stroke_control())
             .text_color(colors::fg2())
             .cursor_pointer()
             .hover(|d| d.bg(colors::bg1_hover()))
             .child(controls::glyph(glyph, CHEVRON));
+        // Excel's is a box with a line all round it, as high as the
+        // band. The one at the right stands on a strip a pixel wider,
+        // so that at a fractional scale no sliver of the groups shows
+        // between it and the end of their window.
         Some(if forward {
-            el.right_0().border_l_1()
+            div()
+                .id("ribbon-scroll-end")
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(px(frame.room() - SCROLL_ARROW_W))
+                .w(px(SCROLL_ARROW_W + 1.))
+                .bg(colors::bg1())
+                .child(el.left_0())
         } else {
-            el.left_0().border_r_1()
+            el.left_0()
         })
     }
 

@@ -412,6 +412,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The ribbon folds by measurements of Excel taken again on
+  2026-12-24, wider and narrower than before. In a wide window Home's
+  Cell Styles gallery shows five and four columns and Data > Outline
+  shows Show Detail and Hide Detail with their names. Formulas >
+  Function Library keeps AutoSum large when its lists become small, as
+  Excel does. The groups Excel never folds (Home's Styles, Page
+  Layout's Page Setup, Formulas' Calculation and others) stay open in a
+  narrow window, and the band scrolls under an arrow drawn as Excel's:
+  a box with a line round it, as high as the band.
+- PivotTable Analyze > Data shows Auto Refresh, which Excel added in
+  December 2026, disabled: zcel refreshes a PivotTable when asked or
+  when the workbook opens.
 - Rows nobody sized are as tall as Excel makes them in the workbook's
   font, for every font whose file is installed: Arial, Trebuchet MS,
   Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI

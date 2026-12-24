@@ -1,4 +1,4 @@
-param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10, [string]$Only = "")
+param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10, [string]$Only = "", [int]$From = 1500, [int]$To = 330)
 # Like fold2.ps1, with each control's position: starts its own Excel and,
 # for each tab (the contextual ones provoked by selecting a table, a
 # PivotTable, a chart, a picture and a sparkline), narrows the window
@@ -6,8 +6,12 @@ param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10,
 # or resizes it records each group and each control with its place in its
 # group (x and y from the group's top-left corner) and its size, in
 # physical pixels. The rows of each template in
-# crates/zcel/src/ribbon/content.rs are read from this. Closes only that
-# Excel. Sends no keys.
+# crates/zcel/src/ribbon/content.rs are read from this. An "O" line is a
+# child of the band that is no group: the button that scrolls it. -From
+# and -To are the window's widths in points (1640 is a screen 3840 px
+# wide at 175%; under about 225 Excel takes its ribbon away). Closes only
+# that Excel, by the process id of its own window, and puts its window
+# back where it was first. Sends no keys.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $ErrorActionPreference = "Stop"
@@ -29,8 +33,11 @@ $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $true
 $wb = $xl.Workbooks.Add()
 $hwnd = $xl.Hwnd
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
+Add-Type -Namespace Zr -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
+$xpid = 0; [void][Zr.U]::GetWindowThreadProcessId([IntPtr]$hwnd, [ref]$xpid)
+$proc = Get-Process -Id $xpid
 "excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
+$was = @($xl.WindowState, $xl.Left, $xl.Top, $xl.Width, $xl.Height)
 try {
   $root = $A::FromHandle([IntPtr]$hwnd)
   $ws = $wb.Worksheets.Item(1)
@@ -61,7 +68,7 @@ try {
   foreach ($p in $plan) {
     $nm = $p[0]
     if ($Only -and $nm -notlike $Only) { continue }
-    $xl.Width = 1500; Start-Sleep 1
+    $xl.Width = $From; Start-Sleep 1
     switch ($p[1]) {
       "cells" { $ws.Activate(); $ws.Range("E10").Select() }
       "table" { $ws.Activate(); $ws.Range("A2").Select() }
@@ -79,7 +86,7 @@ try {
     Start-Sleep 1.5
     $w = New-Object System.IO.StreamWriter("$Out\" + ($nm -replace ' ','_') + "-" + $p[1] + ".txt")
     $prev = ""
-    for ($pts = 1500; $pts -ge 330; $pts -= $Step) {
+    for ($pts = $From; $pts -ge $To; $pts -= $Step) {
       $xl.Width = $pts
       Start-Sleep -Milliseconds 500
       $low = ByName $root "Lower Ribbon"
@@ -88,6 +95,7 @@ try {
       $og = (Kids $low) | Select-Object -First 1
       $lines = @()
       $sig = ""
+      foreach ($o in ((Kids $low) | Select-Object -Skip 1)) { $oc = $o.Current; $or = $oc.BoundingRectangle; $lines += "O~" + $oc.LocalizedControlType + "~" + $oc.Name + "~" + $oc.ClassName + "~" + [int]($or.X - $lr.X) + "~" + [int]$or.Width + "~" + [int]$or.Height }
       foreach ($grp in (Kids $og)) {
         $gc = $grp.Current
         $gr = $gc.BoundingRectangle
@@ -109,6 +117,7 @@ try {
     $w.Close()
   }
 } finally {
+  try { $xl.WindowState = -4143; $xl.Left = $was[1]; $xl.Top = $was[2]; $xl.Width = $was[3]; $xl.Height = $was[4]; $xl.WindowState = $was[0] } catch {}
   $wb.Saved = $true
   $xl.DisplayAlerts = $false
   try { $xl.Quit() } catch {}
