@@ -365,6 +365,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable whose data had a heading renamed or gained a column is
+  refreshed as in Excel: the field whose heading went comes off the
+  table and the new column is a new field, where zcel refused. Headings
+  used twice are numbered ("Amount2"), and the totals row of a table is
+  no longer read as a record.
+- A PivotTable's "Difference From" and the like go on comparing with the
+  item chosen after the field is sorted or its items are moved, and
+  become plain values when that item goes with other data, as in Excel.
+- A PivotTable no longer grows or moves over the blank cells of a table.
 - A screen reader can open a gallery of the ribbon in full: the button
   that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,

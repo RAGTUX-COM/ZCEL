@@ -1132,8 +1132,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and calculated items, in the classic layout too (without dragging
   fields in the grid); the tables of 322 files Excel for Windows made
   are compared cell for cell. A table of an external source is shown and
-  kept but refused a refresh. A heading used twice in the data is
-  kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  kept but refused a refresh. Two tables reading one cache whose
+  data's headings change have a cache each when next refreshed, where
+  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,

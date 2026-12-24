@@ -323,10 +323,7 @@ impl Book {
         let Some(name) = pivot.fields.get(field).map(|f| f.name.as_str()) else {
             return Vec::new();
         };
-        let Some(col) = (source.start.col..=source.end.col).find(|col| {
-            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
-                .eq_ignore_ascii_case(name)
-        }) else {
+        let Some(col) = self.pivot_column(sheet, source, name) else {
             return Vec::new();
         };
         (source.start.row + 1..=source.end.row)
@@ -348,10 +345,7 @@ impl Book {
         let pivot = self.pivots.get(index)?;
         let (sheet, source) = self.pivot_source(pivot)?;
         let name = pivot.fields.get(field)?.name.as_str();
-        let col = (source.start.col..=source.end.col).find(|col| {
-            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
-                .eq_ignore_ascii_case(name)
-        })?;
+        let col = self.pivot_column(sheet, source, name)?;
         (source.start.row + 1..=source.end.row)
             .map(|row| CellRef::new(row, col))
             .find(|at| matches!(self.get(sheet, *at), Some(CellValue::Number(_))))
@@ -373,10 +367,7 @@ impl Book {
         let Some(name) = pivot.fields.get(field).map(|f| f.name.as_str()) else {
             return FieldKind::Items;
         };
-        let Some(col) = (source.start.col..=source.end.col).find(|col| {
-            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
-                .eq_ignore_ascii_case(name)
-        }) else {
+        let Some(col) = self.pivot_column(sheet, source, name) else {
             return FieldKind::Items;
         };
         let mut kind = None;

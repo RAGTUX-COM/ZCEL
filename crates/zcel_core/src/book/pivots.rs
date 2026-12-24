@@ -445,6 +445,12 @@ impl DataField {
             self.base_item = base_item;
         }
     }
+
+    /// Shows the summaries with no calculation, compared with nothing.
+    pub(super) fn show_as_they_are(&mut self) {
+        self.set_show_as(ShowAs::Normal, 0, BaseItem::default());
+        (self.base_field, self.base_item) = (0, BaseItem::default());
+    }
 }
 
 /// What Excel's "Show Values As" does to a value field's summaries.
@@ -1773,7 +1779,10 @@ impl Book {
                 .iter()
                 .find(|t| t.name.eq_ignore_ascii_case(name))
             {
-                return Some((table.sheet, table.range));
+                // Its records end where its totals begin.
+                let mut range = table.range;
+                range.end.row -= table.totals_rows.min(range.end.row - range.start.row);
+                return Some((table.sheet, range));
             }
             return self.name_target(on, name);
         }
@@ -1784,6 +1793,38 @@ impl Book {
         Some((sheet, source.range?))
     }
 
+    /// The headings of the data at `source` as its fields' names: one met
+    /// again, whatever its case, takes the first number from 2 that makes
+    /// it another ("Amount2"), as Excel names them.
+    pub(super) fn pivot_headings(&self, sheet: SheetId, source: CellRange) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        let mut taken: HashSet<String> = HashSet::new();
+        for col in source.start.col..=source.end.col {
+            let heading = item_text(self.get(sheet, CellRef::new(source.start.row, col)));
+            let mut name = heading.clone();
+            let mut n = 2;
+            while !taken.insert(name.to_lowercase()) {
+                name = format!("{heading}{n}");
+                n += 1;
+            }
+            names.push(name);
+        }
+        names
+    }
+
+    /// The column of the data at `source` that field `name` reads.
+    pub(super) fn pivot_column(
+        &self,
+        sheet: SheetId,
+        source: CellRange,
+        name: &str,
+    ) -> Option<u32> {
+        self.pivot_headings(sheet, source)
+            .iter()
+            .position(|h| h.eq_ignore_ascii_case(name))
+            .map(|at| source.start.col + at as u32)
+    }
+
     /// What a pivot table shows, worked out from its source as it is now.
     pub fn pivot_output(&self, index: usize) -> Result<PivotOutput, PivotError> {
         let pivot = self.pivots.get(index).ok_or(PivotError::NoSuchTable)?;
@@ -1792,9 +1833,7 @@ impl Book {
         }
         let (source_sheet, source) = self.pivot_source(pivot).ok_or(PivotError::NoSource)?;
         // Each field's column in the source, by its header.
-        let headers: Vec<String> = (source.start.col..=source.end.col)
-            .map(|col| item_text(self.get(source_sheet, CellRef::new(source.start.row, col))))
-            .collect();
+        let headers = self.pivot_headings(source_sheet, source);
         // A field grouping another's values reads that one's column.
         let source_of = |field: usize| -> usize {
             match pivot.fields.get(field).and_then(|f| f.group.as_ref()) {
@@ -2340,7 +2379,12 @@ impl Book {
                     value,
                     sum: &|r: &[String], c: &[String]| summed(r, c, data),
                     items: &|f: usize| shown_items(f, &r, &c),
-                    base_items: &|f: usize| items.get(f).cloned().unwrap_or_default(),
+                    // A base item is named by its place among the items as
+                    // they were when it was, before this refresh sorts them.
+                    base_items: &|f: usize| match pivot.fields.get(f) {
+                        Some(field) if !field.items.is_empty() => field.items.clone(),
+                        _ => items.get(f).cloned().unwrap_or_default(),
+                    },
                 },
             )
         };
@@ -2986,17 +3030,22 @@ impl Book {
         &mut self,
         index: usize,
     ) -> Result<Vec<(SheetId, CellRef, CellInput)>, PivotError> {
+        let before = self.pivots.get(index).ok_or(PivotError::NoSuchTable)?;
+        let (before, looks) = (before.clone(), self.follow_source_columns(index));
         // Groups of dates and numbers follow the data's first and last.
-        let ungrouped = self.pivots.get(index).cloned();
+        let ungrouped = self.pivots[index].clone();
         self.renew_pivot_groups(index);
-        let output = match (self.pivot_output(index), ungrouped) {
-            (Ok(output), _) => output,
-            (Err(e), before) => {
-                if let Some(before) = before {
-                    self.pivots[index] = before;
-                }
-                return Err(e);
+        self.pivots[index].follow_base_items(&ungrouped);
+        let refuse = |book: &mut Self, e: PivotError| {
+            match looks.clone() {
+                Some(looks) => drop(book.restore_pivots(looks)),
+                None => book.pivots[index] = before.clone(),
             }
+            Err(e)
+        };
+        let output = match self.pivot_output(index) {
+            Ok(output) => output,
+            Err(e) => return refuse(self, e),
         };
         let (sheet, old, old_page) = {
             let pivot = &self.pivots[index];
@@ -3025,10 +3074,15 @@ impl Book {
                             .enumerate()
                             .filter(|(i, p)| *i != index && p.sheet == sheet)
                             .find_map(|(_, p)| p.range.intersection(&area))
+                            .or_else(|| {
+                                // Nor a list's blank cells.
+                                let mut lists = self.tables_on(sheet);
+                                lists.find_map(|t| t.range.intersection(&area))
+                            })
                     })
             });
         if let Some(range) = blocked {
-            return Err(PivotError::WouldOverwrite(range));
+            return refuse(self, PivotError::WouldOverwrite(range));
         }
         let mut written: BTreeMap<CellRef, String> = BTreeMap::new();
         for area in [Some(old), old_page].into_iter().flatten() {
@@ -3060,6 +3114,7 @@ impl Book {
             self.set_format(sheet, range, format);
         }
         let pivot = &mut self.pivots[index];
+        let unsorted = pivot.clone();
         pivot.range = output.range;
         pivot.header_rows = output.header_rows;
         pivot.label_cols = output.label_cols;
@@ -3086,6 +3141,7 @@ impl Book {
             }
             field.items = items;
         }
+        pivot.follow_base_items(&unsorted);
         pivot.refreshed = true;
         self.lay_pivot_formats(index, old);
         self.frame_empty_pivot(index);
@@ -3116,6 +3172,7 @@ impl Book {
     pub(super) fn settle_pivot(&mut self, index: usize, before: &PivotTable) {
         if let Some(pivot) = self.pivots.get_mut(index) {
             pivot.follow_values(&before.data, &before.fields);
+            pivot.follow_base_items(before);
             pivot.follow_formats(before);
             if *pivot != *before {
                 // A change of layout alone (the form, subtotals, grand
@@ -4097,11 +4154,9 @@ mod tests {
         book.set_input(sheet, at("E5"), "").unwrap();
 
         book.set_input(data, at("D1"), "Sales").unwrap();
-        assert_eq!(
-            book.refresh_pivot(index),
-            Err(PivotError::MissingField("Amount".to_owned()))
-        );
-        book.set_input(data, at("D1"), "Amount").unwrap();
+        // A heading that went takes its field off the table, as in Excel.
+        book.refresh_pivot(index).unwrap();
+        assert!(book.pivot_tables()[index].data.is_empty());
         book.arrange_pivot(index, |p| p.unsupported = Some("it is classic"));
         assert!(matches!(
             book.refresh_pivot(index),
