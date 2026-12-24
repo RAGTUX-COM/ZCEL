@@ -25,22 +25,26 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// A file of the test's own.
+/// A file of the test's own: the tests of a run each have a thread.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("zcel-integration-{}", std::process::id()));
+    let thread = format!("{:?}", std::thread::current().id());
+    let thread: String = thread.chars().filter(char::is_ascii_digit).collect();
+    let dir =
+        std::env::temp_dir().join(format!("zcel-integration-{}-{thread}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }
 
-/// A book in a headless window wide enough for every group, the grid
-/// with the keyboard and every contextual tab shown.
+/// A book in a headless window, the grid with the keyboard and every
+/// contextual tab shown. The window is small, to be drawn quickly: the
+/// commands are run by their actions, not by a click.
 fn open(cx: &mut TestAppContext, book: Book) -> (Entity<Workbook>, &mut VisualTestContext) {
     cx.update(|cx| {
         cx.bind_keys(key_bindings());
         super::draw_prompts(cx);
     });
     let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
-    vcx.simulate_resize(size(px(2400.), px(900.)));
+    vcx.simulate_resize(size(px(800.), px(500.)));
     vcx.update(|window, cx| {
         let focus = wb.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -51,6 +55,7 @@ fn open(cx: &mut TestAppContext, book: Book) -> (Entity<Workbook>, &mut VisualTe
             Selection::PivotTable,
             Selection::Chart,
             Selection::Picture,
+            Selection::Shape,
             Selection::Slicer,
             Selection::Sparkline,
         ];
@@ -189,6 +194,24 @@ fn plain(mut parts: BTreeMap<String, String>) -> BTreeMap<String, String> {
     parts
 }
 
+/// The parts without the sheets' views, which hold the selection a step
+/// leaves: undo and redo each put their own.
+fn without_views(mut parts: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    for (name, text) in &mut parts {
+        if name.starts_with("xl/worksheets/sheet")
+            && let (Some(from), Some(to)) = (text.find("<sheetViews>"), text.find("</sheetViews>"))
+        {
+            text.replace_range(from..to, "");
+        } else if name == "xl/workbook.xml"
+            && let Some(from) = text.find("<bookViews>")
+            && let Some(to) = text.find("</bookViews>")
+        {
+            text.replace_range(from..to, "");
+        }
+    }
+    parts
+}
+
 /// The parts of the last save ([`saved`]) read back and saved again.
 fn resaved() -> BTreeMap<String, String> {
     let (file, out) = (scratch("saved.xlsx"), scratch("resaved.xlsx"));
@@ -293,6 +316,9 @@ fn leaves(name: &str) -> bool {
         "OpenFolder",
         "CheckForUpdates",
         "OpenHyperlink",
+        // The sweep's own.
+        "Undo",
+        "Redo",
     ]
     .iter()
     .any(|s| name.ends_with(&format!("::{s}")))
@@ -348,6 +374,9 @@ fn put_away(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, key: &str) -> bo
     }
     for _ in 0..5 {
         vcx.simulate_keystrokes("escape");
+        if !wb.read_with(vcx, |wb, _| wb.is_modal()) {
+            break;
+        }
     }
     wb.update(vcx, |wb, cx| wb.close_menu(cx));
     vcx.run_until_parked();
@@ -376,6 +405,12 @@ struct Found {
     changed: Vec<String>,
     /// The file saved after it, read and saved again, is another file.
     not_reopened: Vec<String>,
+    /// Done again after its undo, it did not come to the same.
+    not_redone: Vec<String>,
+    /// The book changed and does not say it holds something to save.
+    not_said: Vec<String>,
+    /// It did nothing and said why.
+    refused: Vec<String>,
     ran: usize,
 }
 
@@ -394,13 +429,17 @@ fn skip() -> Vec<String> {
 }
 
 /// Runs every command, answers what it opens with `key`, undoes what it
-/// did and compares a save with one from before.
+/// did and compares a save with one from before. A long list of one
+/// action (the functions, the fonts) is tried `most` times over, not
+/// each time. `thorough`, it saves after a command that says it changed nothing too.
 fn sweep(
     wb: &Entity<Workbook>,
     vcx: &mut VisualTestContext,
     source: Option<&Path>,
     key: &str,
     setup: &dyn Fn(&mut Workbook),
+    most: usize,
+    thorough: bool,
 ) -> Found {
     let mut found = Found::default();
     let verbose = std::env::var_os("ZCEL_SWEEP_VERBOSE").is_some();
@@ -441,15 +480,28 @@ fn sweep(
         cx.notify();
     });
     vcx.run_until_parked();
+    // A history of the test's own, which no command's undo may reach.
+    if wb.read_with(vcx, |wb, _| {
+        !wb.state.is_final() && wb.state.editor().is_none()
+    }) {
+        wb.update(vcx, |wb, _| {
+            wb.state.select(CellRef::new(200, 200), false);
+            for text in ["1", "2", "3", "4", "5"] {
+                wb.state.type_text(text);
+                assert!(wb.state.commit());
+            }
+        });
+    }
+    wb.update(vcx, |wb, cx| {
+        setup(wb);
+        cx.notify();
+    });
+    vcx.run_until_parked();
     let mut before = saved(wb, vcx, source);
-    let count = commands(wb, vcx).len();
+    let start = wb.read_with(vcx, |wb, _| wb.state.book.clone());
+    let list = commands(wb, vcx);
+    let mut spent = [std::time::Duration::ZERO; 4];
     let (only, skip) = (only(), skip());
-    // A long list of one action (the functions, the fonts) is tried a
-    // few times over, not each time.
-    let most: usize = std::env::var("ZCEL_SWEEP_MOST")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(8);
     let mut times: BTreeMap<String, usize> = BTreeMap::new();
     // `ZCEL_SWEEP_FILES=dir` keeps a save after every command that
     // changed the book, for Excel to open; `ZCEL_SWEEP_FILES=1` only
@@ -460,13 +512,7 @@ fn sweep(
     if let Some(dir) = &keep {
         std::fs::create_dir_all(dir).unwrap();
     }
-    for index in 0..count {
-        // Read again each time: the facts move with what ran before.
-        let mut list = commands(wb, vcx);
-        if index >= list.len() {
-            break;
-        }
-        let command = list.swap_remove(index);
+    for (index, command) in list.into_iter().enumerate() {
         let name = format!("{} [{}]", command.place, command.action.name());
         if only.as_ref().is_some_and(|o| !name.contains(o.as_str()))
             || skip.iter().any(|s| name.contains(s.as_str()))
@@ -482,6 +528,10 @@ fn sweep(
             eprintln!("sweep: {name}");
         }
         let base = undo_len(wb, vcx);
+        let revision = wb.update(vcx, |wb, _| {
+            wb.notice = None;
+            wb.state.revision()
+        });
         let started = std::time::Instant::now();
         run(wb, vcx, command.action);
         if started.elapsed().as_secs_f32() > 1.5 {
@@ -492,10 +542,24 @@ fn sweep(
             found.slow.push(line);
         }
         found.ran += 1;
+        spent[0] += started.elapsed();
+        let clock = std::time::Instant::now();
         if put_away(wb, vcx, key) {
             found.stayed.push(name.clone());
         }
+        spent[1] += clock.elapsed();
+        let (moved, said) = wb.read_with(vcx, |wb, _| {
+            let said = wb.notice.as_ref().map(|n| n.text.to_string());
+            (wb.state.revision() != revision, said)
+        });
         let steps = undo_len(wb, vcx).saturating_sub(base);
+        if let Some(said) = said.filter(|_| steps == 0) {
+            if verbose {
+                eprintln!("SAID {name}: {said}");
+            }
+            found.refused.push(format!("{name}: {said}"));
+        }
+        let mut done = None;
         if steps > 0 {
             let made = saved(wb, vcx, source);
             let parts: Vec<String> = difference(&before, &made)
@@ -507,6 +571,7 @@ fn sweep(
                 eprintln!("CHANGED {line}");
             }
             found.changed.push(line);
+            done = Some(made);
         }
         if steps > 0 && check_files {
             let made = parts_of(&scratch("saved.xlsx"));
@@ -539,20 +604,44 @@ fn sweep(
         for _ in 0..steps {
             run(wb, vcx, Box::new(Undo));
         }
-        if undo_len(wb, vcx) > base {
+        let left = undo_len(wb, vcx);
+        if left != base {
             found
                 .not_restored
-                .push(format!("{name}: undo did not take the step off"));
+                .push(format!("{name}: {left} steps after undo, {base} before it"));
+        }
+        if let Some(made) = done {
+            for _ in 0..steps {
+                run(wb, vcx, Box::new(Redo));
+            }
+            let diff = difference(&without_views(made), &without_views(saved(wb, vcx, source)));
+            if !diff.is_empty() {
+                let line = format!("{name} ({steps} steps):\n    {}", diff.join("\n    "));
+                if verbose {
+                    eprintln!("REDO {line}");
+                }
+                found.not_redone.push(line);
+            }
+            for _ in 0..steps {
+                run(wb, vcx, Box::new(Undo));
+            }
         }
         // A command may have moved the view; the next starts where the
         // first did.
+        let clock = std::time::Instant::now();
         wb.update(vcx, |wb, cx| {
             setup(wb);
             cx.notify();
         });
         vcx.run_until_parked();
+        spent[2] += clock.elapsed();
+        if !(thorough || moved || steps > 0) {
+            continue;
+        }
+        let clock = std::time::Instant::now();
         let after = saved(wb, vcx, source);
         let diff = difference(&before, &after);
+        spent[3] += clock.elapsed();
         if !diff.is_empty() {
             let line = format!("{name} ({steps} steps):\n    {}", diff.join("\n    "));
             if verbose {
@@ -569,8 +658,21 @@ fn sweep(
                 }
                 found.unrecorded.push(line);
             }
-            before = after;
+            if !moved {
+                found.not_said.push(name.clone());
+            }
+            // The next starts from the same book.
+            wb.update(vcx, |wb, cx| {
+                wb.state.book = start.clone();
+                setup(wb);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            before = saved(wb, vcx, source);
         }
+    }
+    if verbose {
+        eprintln!("running, putting away, setting up, saving: {spent:.1?}");
     }
     found
 }
@@ -583,6 +685,8 @@ fn report(what: &str, found: &Found) {
         ("DIALOG STAYED", &found.stayed),
         ("DISABLED BUT RAN", &found.off_but_ran),
         ("SLOW", &found.slow),
+        ("NOT THE SAME WHEN REDONE", &found.not_redone),
+        ("CHANGED BUT NOT SAID TO BE", &found.not_said),
         (
             "NOT THE SAME FILE WHEN READ AND SAVED AGAIN",
             &found.not_reopened,
@@ -600,23 +704,10 @@ fn load(name: &str) -> (Book, PathBuf) {
     (zcel_io::load(&path).unwrap().book, path)
 }
 
-/// The exploring sweep: prints what it finds and fails on nothing, for
-/// reading. `ZCEL_SWEEP_BOOK` names a fixture, `ZCEL_SWEEP_KEY` the
-/// answer to dialogs, `ZCEL_SWEEP_STATE` the state.
-#[gpui::test]
-#[ignore = "an exploring run, read by a person"]
-fn explore(cx: &mut TestAppContext) {
-    let name = std::env::var("ZCEL_SWEEP_BOOK").unwrap_or_default();
-    let key = std::env::var("ZCEL_SWEEP_KEY").unwrap_or_default();
-    let state = std::env::var("ZCEL_SWEEP_STATE").unwrap_or_default();
-    let (book, source) = if name.is_empty() {
-        (made_book(), None)
-    } else {
-        let (book, path) = load(&name);
-        (book, Some(path))
-    };
-    let (wb, vcx) = open(cx, book);
-    let setup: Box<dyn Fn(&mut Workbook)> = match state.as_str() {
+/// What puts the workbook in the state called `state` before every
+/// command.
+fn in_state(state: &str) -> Box<dyn Fn(&mut Workbook)> {
+    match state {
         "" => Box::new(|_| ()),
         "grouped" => Box::new(|wb| {
             if !wb.state.is_grouped() {
@@ -643,11 +734,181 @@ fn explore(cx: &mut TestAppContext) {
                 wb.state.type_text("abc");
             }
         }),
+        // B1:C2 waits to be pasted.
+        "copied" => Box::new(|wb| {
+            let active = wb.state.active();
+            wb.state.select(CellRef::new(0, 1), false);
+            wb.state.select(CellRef::new(1, 2), true);
+            wb.state.copy(false);
+            wb.state.select(active, false);
+        }),
+        "cut" => Box::new(|wb| {
+            let active = wb.state.active();
+            wb.state.select(CellRef::new(12, 1), false);
+            wb.state.select(CellRef::new(13, 2), true);
+            wb.state.copy(true);
+            wb.state.select(active, false);
+        }),
+        "manual" => Box::new(|wb| {
+            let mut calc = wb.state.book.calc_settings();
+            if calc.automatic {
+                calc.automatic = false;
+                wb.state.set_calc_settings(calc);
+            }
+        }),
+        "frozen" => Box::new(|wb| {
+            if !wb.ribbon_facts_for_tests().frozen {
+                wb.state.freeze_top_row().unwrap();
+            }
+        }),
         "layout" => Box::new(|wb| wb.state.set_view_mode(SheetViewMode::PageLayout)),
         "breaks" => Box::new(|wb| wb.state.set_view_mode(SheetViewMode::PageBreakPreview)),
         other => panic!("no state {other:?}"),
+    }
+}
+
+/// Commands that change the document and are no step to undo, as in
+/// Excel: how a sheet is shown, how it prints, when the book calculates.
+const NO_STEP: &[&str] = &[
+    "AddToPrintArea",
+    "FitPages",
+    "InsertHeaderFooter",
+    "InsertPageBreak",
+    "SetCalculation",
+    "SetMargins",
+    "SetPageOrientation",
+    "SetPaper",
+    "SetPrintArea",
+    "ToggleFormulas",
+    "ToggleGridlines",
+    "ToggleHeadings",
+    "TogglePrintGridlines",
+    "TogglePrintHeadings",
+    "ToggleRightToLeft",
+    "ViewPageBreakPreview",
+    "ViewPageLayout",
+];
+
+/// Those that clear the history as well, once their dialog is answered.
+const CLEARS_HISTORY: &[&str] = &["DeleteSheet", "ProtectSheet", "ProtectWorkbook"];
+
+/// Runs each command once on `book` in `state`, answering its
+/// dialog with `key`, and fails on whatever [`Found`] lists that is not
+/// a change in `no_step`. The commands that changed the book in a step
+/// are returned.
+fn check(
+    cx: &mut TestAppContext,
+    (book, source): (Book, Option<PathBuf>),
+    state: &str,
+    key: &str,
+    no_step: &[&[&str]],
+) -> Vec<String> {
+    let (wb, vcx) = open(cx, book);
+    let mut found = sweep(
+        &wb,
+        vcx,
+        source.as_deref(),
+        key,
+        &*in_state(state),
+        1,
+        false,
+    );
+    let by_design = |line: &String| {
+        no_step
+            .iter()
+            .flat_map(|list| list.iter())
+            .any(|name| line.contains(&format!("[zcel::{name}]")))
     };
-    let found = sweep(&wb, vcx, source.as_deref(), &key, &*setup);
+    found.unrecorded.retain(|line| !by_design(line));
+    found.not_restored.retain(|line| !by_design(line));
+    found.slow.clear();
+    assert!(found.ran > 300, "only {} commands ran", found.ran);
+    let wrong = [
+        &found.not_restored,
+        &found.unrecorded,
+        &found.stayed,
+        &found.off_but_ran,
+        &found.not_redone,
+        &found.not_said,
+    ];
+    if wrong.iter().any(|list| !list.is_empty()) {
+        report(state, &found);
+        panic!("what is listed above");
+    }
+    found.changed
+}
+
+#[gpui::test]
+fn every_command_is_undone_whole(cx: &mut TestAppContext) {
+    let no_step = [NO_STEP, CLEARS_HISTORY];
+    let changed = check(cx, (made_book(), None), "", "enter", &no_step);
+    assert!(changed.len() > 100, "{} changed the book", changed.len());
+}
+
+#[gpui::test]
+fn every_command_on_grouped_sheets_is_undone_whole(cx: &mut TestAppContext) {
+    check(
+        cx,
+        (made_book(), None),
+        "grouped",
+        "enter",
+        &[NO_STEP, CLEARS_HISTORY],
+    );
+}
+
+/// On a protected sheet only what Excel leaves on changes the workbook:
+/// the other sheets, the panes and how the sheet prints.
+#[gpui::test]
+fn a_protected_sheet_is_changed_by_no_command(cx: &mut TestAppContext) {
+    let changed = check(
+        cx,
+        (made_book(), None),
+        "protected",
+        "enter",
+        &[NO_STEP, CLEARS_HISTORY],
+    );
+    for line in &changed {
+        let own = ["InsertSheet", "HideSheet", "DuplicateSheet", "Freeze"];
+        assert!(own.iter().any(|name| line.contains(name)), "{line}");
+    }
+}
+
+/// A workbook marked as final takes only the panes.
+#[gpui::test]
+fn a_final_workbook_is_changed_by_no_command(cx: &mut TestAppContext) {
+    let changed = check(cx, (made_book(), None), "final", "enter", &[]);
+    for line in &changed {
+        assert!(line.contains("::Freeze"), "{line}");
+    }
+}
+
+#[gpui::test]
+fn every_command_with_calculation_off_is_undone_whole(cx: &mut TestAppContext) {
+    check(cx, (made_book(), None), "manual", "", &[NO_STEP]);
+}
+
+/// The exploring sweep: prints what it finds and fails on nothing, for
+/// reading. `ZCEL_SWEEP_BOOK` names a fixture, `ZCEL_SWEEP_KEY` the
+/// answer to dialogs, `ZCEL_SWEEP_STATE` the state.
+#[gpui::test]
+#[ignore = "an exploring run, read by a person"]
+fn explore(cx: &mut TestAppContext) {
+    let name = std::env::var("ZCEL_SWEEP_BOOK").unwrap_or_default();
+    let key = std::env::var("ZCEL_SWEEP_KEY").unwrap_or_default();
+    let state = std::env::var("ZCEL_SWEEP_STATE").unwrap_or_default();
+    let (book, source) = if name.is_empty() {
+        (made_book(), None)
+    } else {
+        let (book, path) = load(&name);
+        (book, Some(path))
+    };
+    let (wb, vcx) = open(cx, book);
+    let setup = in_state(&state);
+    let most = std::env::var("ZCEL_SWEEP_MOST")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8);
+    let found = sweep(&wb, vcx, source.as_deref(), &key, &*setup, most, true);
     report(&format!("{name} {state} {key}"), &found);
 }
 
