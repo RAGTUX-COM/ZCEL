@@ -1241,8 +1241,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   labels, ranges and colours edited. Their own options (which points are
   totals, the bins, how quartiles are counted, how a treemap names its
   groups) are drawn and kept from a file and cannot be set in zcel. They
-  have no Chart Styles gallery or Switch Row/Column (Excel greys that too), and Change Chart Type makes them of the first column of numbers (a box and
-  whisker chart of all). A map chart shows a frame saying what it is.
+  have no Chart Styles gallery or Switch Row/Column (Excel greys that
+  too), and Change Chart Type makes them of the first column of numbers
+  (a box and whisker chart of all). A map chart shows a frame saying what it is.
   Only a series' plain colour, its text and its lines are drawn of a look
   set by hand. A chart written by zcel names its cells where Excel's
   reads them through hidden names; Excel opens both. Programs that do not
