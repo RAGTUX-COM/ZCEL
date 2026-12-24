@@ -149,6 +149,7 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
         let Some(doc) = Doc::parse(&xml) else {
             continue;
         };
+        let chart = package::local(&doc.root.name) == "chartsheet";
         for child in doc
             .children_named("customSheetViews")
             .flat_map(|c| children(&c.xml))
@@ -168,7 +169,11 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
             let mut shown = layout::custom_view(&doc);
             shown.other = others(&doc.root, &SHEET_ATTRIBUTES);
             if view.print {
-                let mut setup = print::read_sheet(&doc);
+                let mut setup = if chart {
+                    print::read_chart_view(&doc)
+                } else {
+                    print::read_sheet(&doc)
+                };
                 setup.fit_to_page = on(&doc.root, "fitToPage", false);
                 setup.print_area = ranges("PrintArea").unwrap_or_default();
                 for r in ranges("PrintTitles").unwrap_or_default() {
