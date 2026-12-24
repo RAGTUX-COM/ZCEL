@@ -75,6 +75,22 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "review.comments.next_comment",               // ReviewNextComment
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
+    // Table Design stays in a group with everything on it greyed.
+    "table_design.properties.table_name", // as Resize Table beside it
+    "table_design.properties.resize_table", // TableResize
+    "table_design.tools.summarize_with_pivottable", // TableSummarizeWithPivot
+    "table_design.tools.remove_duplicates", // RemoveDuplicates
+    "table_design.tools.convert_to_range", // TableConvertToRange
+    "table_design.tools.insert_slicer",   // SlicerInsert
+    "table_design.table_style_options.header_row", // TableStyleHeaderRow
+    // The other style options, as Header Row reads.
+    "table_design.table_style_options.total_row",
+    "table_design.table_style_options.banded_rows",
+    "table_design.table_style_options.first_column",
+    "table_design.table_style_options.last_column",
+    "table_design.table_style_options.banded_columns",
+    "table_design.table_style_options.filter_button",
+    "table_design.table_styles.quick_styles", // TableStylesGalleryExcel
     // Excel takes the PivotTable tabs away in a group, and what is on
     // them reads off.
     "pivot_analyze.pivottable.pivottable_name", // PivotTableName
@@ -222,6 +238,10 @@ mod tests {
             "zcel::InsertTable",
             "zcel::GoalSeek",
             "zcel::FlashFill",
+            // Only Table Design runs these, which Excel greys whole.
+            "zcel::InsertPivotTable",
+            "zcel::ToggleTotalRow",
+            "zcel::ConvertToRange",
         ] {
             assert!(names.contains(&name), "{name} is not among {names:?}");
         }
