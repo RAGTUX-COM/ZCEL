@@ -6560,9 +6560,9 @@ and every chart element Excel can add can be added.
   (`make-chart-sheets.ps1`) keep every byte when nothing changed and take
   a chart, tab colour or page changed, and that a new one is written as
   Excel writes it; Excel 365 opens `chart-sheets-made` and
-  `chart-sheets-changed` (`write_files_for_excel`) without repair, the
-  second ten times in a row after one run in which it had shown a
-  dialog that did not come back. Left:
+  `chart-sheets-changed` (`write_files_for_excel`) without repair. A
+  dialog that comes up now and then as it opens one is "Please wait for
+  printer connection", Excel asking Windows for the printer. Left:
   a zoom other than to fit, and pictures and shapes on a chart sheet.
 - **M** ~~Radar, bubble, stock and surface (contour and wireframe) drawn
   and made. Done as for the kinds above.~~ Done 2026-12-23: radars
