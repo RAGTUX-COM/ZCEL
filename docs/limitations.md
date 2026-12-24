@@ -41,7 +41,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Enable automatic percent entry") is missing.
 - **Circular references.** Excel works an array out an element at a time,
   so `=ROWS(A1:A3+0)` or `=INDEX(A1:A5+0,3)` typed in A1 is not circular
-  there; zcel makes the whole array first and calls it circular. On a
+  there; zcel makes the whole array first and calls it circular, and the same
+  goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
 - **Mark as Final.** The bar that says a workbook is marked as final is
   under the formula bar and not under the ribbon.

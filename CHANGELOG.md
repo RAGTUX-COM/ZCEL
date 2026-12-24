@@ -550,6 +550,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- With iterative calculation on, every calculation takes circular
+  references through their iterations again, F9 among them, as in Excel;
+  before, only a change to a cell they read did. Iterations end when
+  numbers change by less than the maximum change, and at once for
+  text, as Excel's do.
+- An array that spills over cells its own formula reads by way of other
+  cells is reported as a circular reference.
+- Arrays each sized by what the one before spills are all worked out,
+  however long the chain; from the ninth on they could show old values.
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as
