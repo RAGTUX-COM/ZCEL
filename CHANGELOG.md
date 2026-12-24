@@ -760,6 +760,9 @@ ordinary code changes meet the optimised build before a tag.
   of formulas and charts, and Excel refused the file. Numbers are written
   as Excel writes them. The result of a formula is saved with all its
   digits, where it had fifteen.
+- Excel opens a workbook that is to hold no personal information and has
+  notes by several people: with their names taken out, the file listed
+  "Author" once for each of them, which Excel refuses.
 - The look or number format given to a whole column, a whole row or the
   whole sheet is saved for all of it, as Excel saves it, and cells filled
   in there later have it: it was saved cell by cell as far as the sheet

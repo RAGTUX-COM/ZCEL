@@ -28,11 +28,35 @@ pub(super) fn without_people(content_type: &str, xml: &str) -> Option<String> {
     let mut doc;
     if is(".comments") {
         doc = Doc::parse(xml)?;
-        each(&mut doc, "authors", |author, inner| {
+        // Excel refuses a list that has a name twice, so all who are now
+        // no one are the first of them.
+        let mut kept = Vec::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
+        let Some(list) = doc
+            .children
+            .iter_mut()
+            .find(|c| local(&c.name) == "authors")
+        else {
+            return Some(doc.to_xml());
+        };
+        let tag = Tag::parse(&list.xml)?;
+        for (i, author) in children(&list.xml).into_iter().enumerate() {
+            let (author, inner) = split_element(&author.xml)?;
             // A thread's note is by the thread's id.
             let by = inner_text(&author.to_xml(inner));
             let by = if by.starts_with("tc=") { inner } else { NO_ONE };
-            Some(author.to_xml(by))
+            let author = author.to_xml(by);
+            let place = kept.iter().position(|a| *a == author);
+            places.insert(i.to_string(), place.unwrap_or(kept.len()));
+            if place.is_none() {
+                kept.push(author);
+            }
+        }
+        list.xml = tag.to_xml(&kept.concat());
+        each(&mut doc, "commentList", |comment, inner| {
+            let place = places.get(&comment.get("authorId")?)?;
+            comment.set("authorId", place.to_string());
+            Some(comment.to_xml(inner))
         });
     } else if is(".threadedcomments") {
         doc = Doc::parse(xml)?;
@@ -190,6 +214,17 @@ mod tests {
             out.as_deref(),
             Some(
                 "<comments><authors><author>Author</author><author>tc={1}</author></authors><commentList/></comments>"
+            )
+        );
+        // Several people are the same no one, who is listed once.
+        let out = without_people(
+            comments,
+            "<comments><authors><author>Author</author><author>tc={1}</author><author>Ann</author><author/></authors><commentList><comment ref=\"A1\" authorId=\"2\"><text/></comment><comment ref=\"A2\" authorId=\"1\"><text/></comment><comment ref=\"A3\" authorId=\"3\"><text/></comment></commentList></comments>",
+        );
+        assert_eq!(
+            out.as_deref(),
+            Some(
+                "<comments><authors><author>Author</author><author>tc={1}</author></authors><commentList><comment ref=\"A1\" authorId=\"0\"><text/></comment><comment ref=\"A2\" authorId=\"1\"><text/></comment><comment ref=\"A3\" authorId=\"0\"><text/></comment></commentList></comments>"
             )
         );
         let threads = "application/vnd.ms-excel.threadedcomments+xml";
