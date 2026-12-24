@@ -178,10 +178,19 @@ impl Clip {
 
     /// About how many bytes the copy takes.
     pub fn weight(&self) -> usize {
-        // A cell is held as its input and its value, each with its place
-        // and a string.
-        let own = self.text.len() + self.cells.len() * 96;
-        own + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
+        // A cell is held as its input and as its value, each its place and
+        // a string, whose text has room of its own.
+        const HELD: usize = std::mem::size_of::<(CellRef, String)>() + 16;
+        let strings = |cells: &[(CellRef, String)]| -> usize {
+            cells.iter().map(|(_, text)| HELD + text.len()).sum()
+        };
+        // What few cells have, at about what one takes.
+        let rare = self.rich.len() + self.kept.len() + self.notes.len() + self.links.len();
+        self.text.len()
+            + strings(&self.cells)
+            + strings(&self.values)
+            + rare * 512
+            + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
 
     /// The copy with rows and columns swapped.

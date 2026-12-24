@@ -7583,6 +7583,18 @@ under "Not planned" with its reason.
   `zcel_core/tests/circular_oracle.rs`); a number typed into a percentage
   gets its sign (`state/autocorrect.rs`); and a workbook marked as final
   has Calculate Now and Save disabled and says Read-Only in the title bar.
+- Reviewed 2026-12-24 (branch `04k/backstage-review`), all of the
+  backstage items above and the Office Clipboard. What was wrong is in the
+  changelog. What was decided: removing personal information, and the
+  parts of what was deleted, is done to the finished package
+  (`zcel_io/src/package/privacy.rs`), so that every save goes through it;
+  a command Excel runs on a group runs on every sheet of it
+  (`over_group`), and one it greys is refused; a window restored from a
+  recovery copy takes the copy over (`Workbook::keep_recovered`). Runs of
+  entries over two sheets, with iterations, are held against Excel by
+  `tools/oracle/windows/circular-runs.ps1`, and
+  `nothing_on_the_ribbon_changes_a_final_workbook` tries every kind of
+  command on a final workbook.
 - **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
   backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
   and taken off in `zcel/src/state/final_mark.rs`, with a bar above the

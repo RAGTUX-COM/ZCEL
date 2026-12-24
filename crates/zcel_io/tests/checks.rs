@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use zcel_core::{
-    Anchor, Book, CellRange, CellRef, Color, DrawingKind, Follows, Marker, Picture, SheetId,
-    StylePatch,
+    Anchor, Book, CellRange, CellRef, Color, DrawingKind, Follows, InspectItem, Marker, Picture,
+    SheetId, StylePatch,
 };
 
 const WORDS: &str = "Sales \"up\" & <rising>";
@@ -192,4 +192,89 @@ fn write_for_excel() {
         &dir.join("excess-full.xlsx"),
         &dir.join("excess-cleared.xlsx"),
     );
+}
+
+/// Every workbook under the fixtures through the four checkers: none
+/// panics, and none takes long.
+#[test]
+fn the_checkers_get_through_every_fixture() {
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")];
+    let (mut checked, mut slow) = (0, Vec::new());
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let Ok(loaded) = zcel_io::load(&path) else {
+                continue;
+            };
+            let mut book = loaded.book;
+            let parts = zcel_io::package_parts(&path, None);
+            let start = std::time::Instant::now();
+            for item in InspectItem::ALL {
+                book.inspect(item, &parts);
+            }
+            book.compatibility_issues();
+            book.accessibility();
+            for sheet in book.sheet_ids() {
+                let found = book.excess_formatting(sheet);
+                book.clear_excess(sheet, &found);
+                let left = book.excess_formatting(sheet);
+                assert!(left.is_empty(), "{}: {left:?}", path.display());
+            }
+            let took = start.elapsed();
+            if took.as_secs() >= 20 {
+                slow.push(format!("{} took {took:?}", path.display()));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked} workbooks");
+    assert!(slow.is_empty(), "{slow:?}");
+}
+
+/// Check Performance on millions of empty cells with formatting. Slow
+/// unless built for release:
+/// `cargo test --release -p zcel_io --test checks -- --ignored millions`
+#[test]
+#[ignore = "slow in a debug build"]
+fn millions_of_formatted_empty_cells_are_cleared() {
+    let fill = StylePatch {
+        fill: Some(Some(Color::rgb(0xFF_FF00))),
+        ..StylePatch::default()
+    };
+    let area = |r0, c0, r1, c1| CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
+    let one: Vec<CellRange> = vec![area(0, 0, 39_999, 98)];
+    let blocks = (0..100).map(|n| area(n * 1000, 0, n * 1000 + 899, 39));
+    let stripes = (0..20_000).map(|n| area(n * 2, 0, n * 2, 99));
+    let cells = (0..200_000).map(|n| area(n * 2, n % 50, n * 2, n % 50));
+    let cases: [(&str, Vec<CellRange>); 4] = [
+        ("one block", one),
+        ("blocks", blocks.collect()),
+        ("stripes", stripes.collect()),
+        ("cells", cells.collect()),
+    ];
+    for (name, ranges) in cases {
+        let mut book = Book::new();
+        let sheet = first(&book);
+        for range in &ranges {
+            book.set_style(sheet, *range, fill.clone());
+        }
+        for row in (0..40_000).step_by(100) {
+            book.set_input(sheet, CellRef::new(row, 5), "1").unwrap();
+        }
+        let start = std::time::Instant::now();
+        let found = book.excess_formatting(sheet);
+        let listed = start.elapsed();
+        book.clear_excess(sheet, &found);
+        let cleared = start.elapsed();
+        assert!(book.excess_formatting(sheet).is_empty(), "{name}");
+        println!(
+            "{name}: {} found in {listed:?}, cleared by {cleared:?}",
+            found.len()
+        );
+        assert!(cleared.as_secs() < 10, "{name}: {cleared:?}");
+    }
 }

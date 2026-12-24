@@ -586,9 +586,18 @@ ordinary code changes meet the optimised build before a tag.
 - Removing hidden rows and columns with Inspect Document while sheets are
   grouped takes from each sheet its own; it deleted the rows hidden on
   one sheet from the others of the group too.
+- While sheets are grouped, merging cells, showing gridlines, headings,
+  zeros and formulas, page breaks, the page setup, the fill handle, the
+  Format Painter, the default column width and Replace All go to every
+  sheet of the group; they went to the one shown. The commands Excel
+  greys then and zcel did not (the Table Design and Sparkline tabs, Checkbox, Show
+  Comments, Allow Edit Ranges, the outline's details, filter menus) are
+  off, and no chart, picture or slicer can be selected, moved or deleted.
 - A workbook marked as final keeps its gridlines, headings, zeros,
   outline symbols, Show Formulas and view, and Delete Cells no longer
   moves the cells beside or below there.
+- The Office Clipboard counts all a copy holds towards its limit of
+  memory; long texts counted for a third of what they take.
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as

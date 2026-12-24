@@ -33,6 +33,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet are carried on to the next row; what Excel does with others was
   measured only for a range from a fixed first cell, which it does not
   carry on either.
+- **Find while sheets are grouped** looks on the sheet shown, or in the
+  whole workbook; Excel looks on the sheets of the group. Replace All
+  replaces on all of them.
 - **Entries while sheets are grouped** are not given a list's format or
   formulas, and addresses in them do not become links; what Excel does
   there was not measured.
