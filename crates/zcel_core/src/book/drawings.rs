@@ -315,6 +315,8 @@ pub struct Drawing {
     pub description: Option<String>,
     /// Hidden in the Selection Pane: neither shown nor printed.
     pub hidden: bool,
+    /// Marked as decorative: there is nothing in it to describe.
+    pub decorative: bool,
     pub anchor: Anchor,
     pub kind: DrawingKind,
     /// The anchor element this was read from, as the file wrote it, and
@@ -326,6 +328,10 @@ pub struct Drawing {
     /// which a save writes along with it; `None` for a drawing that is
     /// where its file has it, or that names nothing.
     pub carried: Option<Arc<Carried>>,
+    /// For a chart moved here from another sheet: that sheet's number in
+    /// the file and the anchor element it had there, whose part a save
+    /// brings along.
+    pub moved_from: Option<(u32, Arc<str>)>,
 }
 
 /// The parts of a file a copied drawing takes with it: a chart's part with
@@ -362,6 +368,23 @@ pub struct CarriedPart {
     pub content_type: Option<String>,
     pub bytes: Arc<[u8]>,
     pub rels: Vec<CarriedRel>,
+}
+
+/// Whether an anchor element says of its object, in the first properties
+/// in it, that it is decorative.
+pub fn marked_decorative(xml: &str) -> bool {
+    let own = xml.find("cNvPr ").map_or("", |at| {
+        let rest = &xml[at..];
+        let tag = rest.find('>').unwrap_or(rest.len());
+        if rest[..tag].ends_with('/') {
+            return "";
+        }
+        &rest[..rest.find("cNvPr>").unwrap_or(rest.len())]
+    });
+    own.find(":decorative ").is_some_and(|at| {
+        let tag = own[at..].split('>').next().unwrap_or_default();
+        tag.contains("val=\"1\"") || tag.contains("val=\"true\"")
+    })
 }
 
 /// A drawing as a file has it: what [`Book::load_drawings`] takes.
@@ -456,10 +479,12 @@ impl Book {
                     name,
                     description,
                     hidden: hides(&xml),
+                    decorative: marked_decorative(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
                     carried: None,
+                    moved_from: None,
                 }
             })
             .collect();
@@ -491,10 +516,12 @@ impl Book {
                 name: format!("{word} 0"),
                 description,
                 hidden: false,
+                decorative: false,
                 anchor,
                 kind,
                 source: None,
                 carried: None,
+                moved_from: None,
             },
         )
     }
@@ -580,6 +607,57 @@ impl Book {
         };
         kind.with_formulas(&qualified)
             .unwrap_or_else(|| kind.clone())
+    }
+
+    /// Gives the drawing `to`, just made from what `from` shows on another
+    /// sheet, what else belongs to it: its alternative text, the part the
+    /// file has of it and, between worksheets, its name, as Excel's Move
+    /// Chart does.
+    pub fn carry_drawing(&mut self, from: (SheetId, DrawingId), to: (SheetId, DrawingId)) {
+        let Some(old) = self.drawing(from.0, from.1).cloned() else {
+            return;
+        };
+        // A copy from another book has its part with it.
+        let copy = old.source.clone().filter(|_| old.carried.is_some());
+        let moved_from = old.moved_from.filter(|_| copy.is_none()).or_else(|| {
+            if copy.is_some() {
+                return None;
+            }
+            let (xml, _) = old.source?;
+            Some((self.drawings_file_sheet(from.0)?, xml))
+        });
+        let named = !self.is_chart_sheet(from.0) && !self.is_chart_sheet(to.0);
+        if let Some(new) = self.drawing_mut(to.0, to.1) {
+            new.description = old.description;
+            new.decorative = old.decorative;
+            new.moved_from = moved_from;
+            new.hidden = old.hidden;
+            if copy.is_some() {
+                (new.source, new.carried) = (copy, old.carried);
+            }
+            if named {
+                new.name = old.name;
+            }
+        }
+    }
+
+    /// Sets a drawing's alternative text, or marks it as decorative,
+    /// which has none. Says whether that changed it.
+    pub fn set_alt_text(
+        &mut self,
+        sheet: SheetId,
+        id: DrawingId,
+        text: Option<String>,
+        decorative: bool,
+    ) -> bool {
+        let text = text.filter(|t| !t.is_empty() && !decorative);
+        match self.drawing_mut(sheet, id) {
+            Some(d) if d.description != text || d.decorative != decorative => {
+                (d.description, d.decorative) = (text, decorative);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Moves or resizes a drawing. Says whether it was there.

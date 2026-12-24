@@ -30,6 +30,19 @@ pub struct CopiedDrawing {
     size: (f32, f32),
 }
 
+impl CopiedDrawing {
+    /// What it takes in memory, about, in bytes.
+    pub fn weight(&self) -> usize {
+        let picture = match &self.drawing.kind {
+            DrawingKind::Picture(picture) => picture.bytes.len(),
+            _ => 0,
+        };
+        let element = self.drawing.source.as_ref().map_or(0, |(xml, _)| xml.len());
+        let parts = self.drawing.carried.iter().flat_map(|c| &c.parts);
+        picture + element + parts.map(|p| p.bytes.len()).sum::<usize>()
+    }
+}
+
 impl GridState {
     /// Whether what Copy takes is the selected drawing, not cells: one is
     /// selected, nothing is being typed, and it is of a kind that can be
@@ -112,6 +125,8 @@ impl GridState {
                 (drawing.source, drawing.carried) = (None, None);
             }
             drawing.kind = copied.alone.clone();
+            // The sheet of another file.
+            drawing.moved_from = None;
         } else if copied.sheet != self.sheet && self.book.contains_sheet(copied.sheet) {
             drawing.kind = self.book.naming_sheet(copied.sheet, &drawing.kind);
         }

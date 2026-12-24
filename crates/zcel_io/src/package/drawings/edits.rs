@@ -145,10 +145,12 @@ pub fn new_shape(new: &NewShape<'_>) -> Drawing {
         name: new.name.clone(),
         description: None,
         hidden: false,
+        decorative: false,
         anchor: new.anchor,
         kind: DrawingKind::Other("sp".into()),
         source: None,
         carried: None,
+        moved_from: None,
     };
     let (open, corners, close, _) = anchor_parts(&drawing);
     // Excel says nothing of a shape that moves and sizes with cells.
@@ -579,10 +581,12 @@ pub fn grouped(
         name: name.to_owned(),
         description: None,
         hidden: false,
+        decorative: false,
         anchor,
         kind: DrawingKind::Other("grpSp".into()),
         source: None,
         carried: None,
+        moved_from: None,
     };
     let (open, corners, close, _) = anchor_parts(&group);
     let open = open.replace(r#" editAs="twoCell""#, "");
@@ -902,10 +906,12 @@ pub fn ungrouped(
             name,
             description,
             hidden: member.hidden,
+            decorative: zcel_core::marked_decorative(&xml),
             anchor: read,
             kind,
             source: Some((xml.into(), read)),
             carried,
+            moved_from: None,
         });
     }
     Some(out)

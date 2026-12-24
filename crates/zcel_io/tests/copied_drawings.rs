@@ -197,6 +197,51 @@ fn assert_same(now: &DrawingKind, had: &DrawingKind, file: &str) {
     }
 }
 
+/// A copy changed since leaves the chart it is of as it was, on its sheet
+/// and moved on to another.
+#[test]
+fn a_changed_copy_leaves_its_chart_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture("corpus/charts.xlsx");
+    let package = std::fs::read(&source).unwrap();
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let first = book.sheet_ids()[0];
+    let is_chart = |d: &&Drawing| matches!(d.kind, DrawingKind::Chart(_));
+    let old = book.drawings(first).find(is_chart).unwrap().clone();
+    let copy = zcel_io::copied_drawing(&book, first, &old, Some(&package)).unwrap();
+    let DrawingKind::Chart(chart) = &copy.kind else {
+        unreachable!()
+    };
+    let mut chart = zcel_core::chart::Chart::clone(chart);
+    chart.set_title("A copy");
+    let id = book.paste_drawing(first, copy).unwrap();
+    book.set_chart(first, id, chart.clone());
+    // As Move Chart does it.
+    let sheet = book.add_sheet(None, None).unwrap();
+    let kind = DrawingKind::Chart(std::sync::Arc::new(chart));
+    let moved = book.add_drawing(sheet, below(2), kind, None).unwrap();
+    book.carry_drawing((first, id), (sheet, moved));
+
+    let out = dir.path().join("book.xlsx");
+    zcel_io::save_as(&book, first, &out, Some(&source)).unwrap();
+    assert_whole(&parts(&out));
+    let back = zcel_io::load(&out).unwrap().book;
+    let titles = |sheet| -> Vec<String> {
+        let charts = back.drawings(sheet).filter_map(|d| match &d.kind {
+            DrawingKind::Chart(chart) => Some(chart.title_input()),
+            _ => None,
+        });
+        charts.collect()
+    };
+    let DrawingKind::Chart(old) = &old.kind else {
+        unreachable!()
+    };
+    let here = titles(back.sheet_ids()[0]);
+    assert_eq!(here[0], old.title_input());
+    assert_eq!(here.last().unwrap(), "A copy");
+    assert_eq!(titles(*back.sheet_ids().last().unwrap()), ["A copy"]);
+}
+
 /// Without its file a picture and a chart are written from what the book
 /// holds of them.
 #[test]

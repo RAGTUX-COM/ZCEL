@@ -1618,7 +1618,7 @@ mod tests {
                 let (_, chart) = wb.state.selected_chart().unwrap();
                 let data = wb.state.book.chart_data(home, &chart);
                 assert_eq!(data.plots[0][0].name, "Rent");
-                assert_eq!(data.plots[0][0].values, [None, Some(3.), Some(8.)]);
+                assert_eq!(data.plots[0][0].values, [Some(0.), Some(3.), Some(8.)]);
             });
         });
     }

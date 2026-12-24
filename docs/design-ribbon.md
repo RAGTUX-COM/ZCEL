@@ -746,8 +746,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then O
-  runs nothing (the Office Clipboard is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, S P
+  runs nothing (Recommended PivotTables is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -1372,7 +1372,7 @@ KeyTip H.
 | 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
 | 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
 | 4 |  | Format Painter | toggle | small | H, F P | `FormatPainter`; pressed while formats are held | yes | `paint_brush` 16, filled |
-| 5 |  | Office Clipboard... | launcher | small | H, F O | missing | disabled | `launcher` (ours, 16) |
+| 5 |  | Office Clipboard... | launcher | small | H, F O | `office_clipboard::OfficeClipboard` | yes | `launcher` (ours, 16) |
 | 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |
 | 7 |  | Font Size | combo | small | H, F S | menu `Font Size` of `styling::menu_items()`; value: the size | yes | none (field) |
 | 8 |  | Increase Font Size | button | small | H, F G | `styling::IncreaseFontSize` | yes | `font_increase` 20→16 |
@@ -1579,8 +1579,8 @@ KeyTip R.
 | 1 | Proofing | Spelling... | button | large | R, S | missing | left out | `text_grammar_checkmark` 24→32/20→16 |
 | 2 |  | Thesaurus... | button | large | R, E | missing | left out | `book_open` 32/16 |
 | 3 |  | Workbook Statistics | button | large | R, B | `statistics::WorkbookStatistics` | yes | `data_bar_vertical` 32/16 |
-| 4 | Performance | Check Performance | button | large | R, K | missing | left out | compose: table + top_speed |
-| 5 | Accessibility | Check Accessibility | split | large | R, A | missing | left out | `accessibility_checkmark` 32/20→16 |
+| 4 | Performance | Check Performance | toggle | large | R, K | `performance_pane::CheckPerformance` | yes | compose: table + top_speed |
+| 5 | Accessibility | Check Accessibility | toggle | large | R, A | `access_pane::CheckAccessibility`; Excel's is a split button | yes | `accessibility_checkmark` 32/20→16 |
 | 6 | Language | Translate | button | large | R, L | out of scope (online translator) | left out | n/a |
 | 7 | Changes | Show Changes | toggle | large | R, G | out of scope (cloud co-authoring) | left out | n/a |
 | 8 | Comments | New Comment | button | large | R, C | `notes::NewComment` | yes | `comment_add` 32/16 |
@@ -1743,7 +1743,7 @@ KeyTip J A. Shown while the selection is a chart.
 | 13 |  | Text Outline | split | small | J A, T O | missing | left out | draw our own |
 | 14 |  | Text Effects | dropdown | small | J A, T X | missing | left out | `text_effects` 20→16 |
 | 15 |  | Format Text Effects... | launcher | small | J A, G | missing | left out | `launcher` (ours, 16) |
-| 16 | Accessibility | Alt Text | toggle | large | J A, A T | `shape_tools::EditAltText`, a dialog in place of Excel's pane | yes | `image_alt_text` 24→32/16, filled |
+| 16 | Accessibility | Alt Text | toggle | large | J A, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 17 | Arrange | Bring Forward | split | large | J A, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 18 |  | Send Backward | split | large | J A, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 19 |  | Selection Pane... | toggle | large | J A, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
@@ -1774,7 +1774,7 @@ KeyTip J P. Shown while the selection is a picture.
 | 12 |  | Picture Effects | dropdown | small | J P, F | missing | left out | `image_shadow` 20→16 |
 | 13 |  | Picture Layout | dropdown | small | J P, C | missing | left out | draw our own |
 | 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
-| 15 | Accessibility | Alt Text | toggle | large | J P, A T | `shape_tools::EditAltText`, a dialog in place of Excel's pane | yes | `image_alt_text` 24→32/16, filled |
+| 15 | Accessibility | Alt Text | toggle | large | J P, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 17 |  | Send Backward | split | large | J P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 18 |  | Selection Pane... | toggle | large | J P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
@@ -1806,7 +1806,7 @@ group.
 | 11 |  | Text Outline | split | small | J D, T O | missing | left out | draw our own |
 | 12 |  | Text Effects | dropdown | small | J D, T X | missing | left out | `text_effects` 20→16 |
 | 13 |  | Format Text Effects... | launcher | small | J D, G | missing | left out | `launcher` (ours, 16) |
-| 14 | Accessibility | Alt Text | toggle | large | J D, A T | `shape_tools::EditAltText`, a dialog in place of Excel's pane | yes | `image_alt_text` 24→32/16, filled |
+| 14 | Accessibility | Alt Text | toggle | large | J D, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 16 |  | Send Backward | split | large | J D, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 17 |  | Selection Pane... | toggle | large | J D, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |

@@ -175,7 +175,30 @@ fn no_menu(_: &Facts) -> Vec<MenuItem> {
     Vec::new()
 }
 
-/// The Arrange group of Page Layout, Chart Format and Picture Format,
+/// The Accessibility group of the tabs of a selected object.
+macro_rules! alt_text {
+    ($tab:literal) => {
+        Group {
+            id: concat!($tab, ".accessibility"),
+            label: "Accessibility",
+            keytip: "ZC",
+            icon: fluent("image_alt_text"),
+            controls: &[toggle(
+                concat!($tab, ".accessibility.alt_text"),
+                "Alt Text",
+                "AT",
+                fluent("image_alt_text"),
+                act!(ra::AltText),
+            )
+            .with(st::alt_text)
+            .says("Describe the object for people who cannot see it.")],
+            launcher: None,
+            templates: &[Template(&[Large("alt_text")])],
+        }
+    };
+}
+
+/// The Arrange group of Page Layout and the tabs of a selected object,
 /// whose controls differ only in their ids.
 macro_rules! arrange {
     ($tab:literal) => {
@@ -285,30 +308,6 @@ macro_rules! arrange {
                     ],
                 )]),
             ],
-        }
-    };
-}
-
-/// The Accessibility group of the tabs of a selected object. Excel's button
-/// is a toggle, for its pane; zcel's opens a dialog.
-macro_rules! alt_text {
-    ($tab:literal) => {
-        Group {
-            id: concat!($tab, ".accessibility"),
-            label: "Accessibility",
-            keytip: "",
-            icon: fluent("image_alt_text"),
-            controls: &[toggle(
-                concat!($tab, ".accessibility.alt_text"),
-                "Alt Text",
-                "AT",
-                fluent("image_alt_text"),
-                act!(ra::EditAltText),
-            )
-            .with(st::drawing)
-            .says("Describe the object for people who do not see it.")],
-            launcher: None,
-            templates: &[Template(&[Large("alt_text")])],
         }
     };
 }

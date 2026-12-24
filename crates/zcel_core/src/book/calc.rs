@@ -107,6 +107,7 @@ impl Book {
     /// what depends on them.
     fn recalculate_manually(&mut self, changed: &[Addr]) {
         for &cell in changed {
+            self.calc.circular.remove(&cell);
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
                 let result = f.evaluate(self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
@@ -326,7 +327,10 @@ impl Book {
                             .reads_of(cell)
                             .iter()
                             .any(|(s, r)| *s == cell.sheet && r.contains(cell.at));
-                        if reads_itself && !self.settings.iterative {
+                        if reads_itself
+                            && !self.settings.iterative
+                            && self.uses_values_in(cell, CellRange::single(cell.at))
+                        {
                             // A reference it built points back at itself: a cycle
                             // of one, shown as 0 like any other.
                             self.calc.spills.clear(cell);
@@ -396,55 +400,27 @@ impl Book {
             if waiting.is_empty() {
                 break;
             }
-            // What still waits sits on a reference cycle, or downstream of one.
-            // Settle the cycles nothing else feeds, then carry on from them.
-            let cycles = source_cycles(&waiting, &edges);
-            for mut cycle in cycles {
-                // Links by which a formula only asks where a cell is do
-                // not make a circle: what is left is looked at again.
-                if let Some(freed) = self.take_off_positions(&cycle, &mut waiting, &mut edges) {
-                    ready.extend(freed);
-                    continue;
-                }
-                // A data table whose formulas read its own results is not
-                // a circular reference: as in Excel it is worked out from
-                // the results as they stand, and the formulas then read
-                // the new ones. Without the table the rest is no cycle,
-                // or is settled as one in its turn.
-                let tables: Vec<Addr> = cycle
-                    .iter()
-                    .filter(|c| self.is_data_table_anchor(**c))
-                    .filter(|c| self.cell(**c).is_none_or(|c| c.formula().is_none()))
-                    .copied()
-                    .collect();
-                if !tables.is_empty() {
-                    for &cell in &tables {
-                        self.compute_data_table_when_due(cell);
-                    }
-                    cycle = tables;
-                } else if self.settings.iterative {
-                    self.iterate_cycle(&cycle);
-                } else {
-                    for &cell in &cycle {
-                        self.calc.spills.clear(cell);
-                        self.set_result(cell, CellValue::Number(0.));
-                        self.calc.circular.insert(cell);
-                    }
-                }
-                // Every member settles before any reader is released, so no
-                // member is computed again from the others' new values.
-                for cell in &cycle {
-                    waiting.remove(cell);
-                    done.insert(*cell);
-                }
-                for cell in &cycle {
-                    for f in edges.remove(cell).unwrap_or_default() {
-                        if let Some(n) = waiting.get_mut(&f) {
-                            *n = n.saturating_sub(1);
-                            if *n == 0 {
-                                waiting.remove(&f);
-                                ready.push(f);
-                            }
+            // What still waits sits on a circle of references, or downstream
+            // of one. Settle the circles nothing else feeds, then carry on
+            // from them.
+            let mut unsettled = self.unsettled(&waiting);
+            let mut settled = Vec::new();
+            for mut cycle in source_cycles(&waiting, &edges) {
+                // One settled before may have needed cells of this one.
+                cycle.retain(|c| unsettled.contains(*c));
+                settled.extend(self.settle(&cycle, &mut unsettled, &edges));
+            }
+            for cell in &settled {
+                waiting.remove(cell);
+                done.insert(*cell);
+            }
+            for cell in &settled {
+                for f in edges.remove(cell).unwrap_or_default() {
+                    if let Some(n) = waiting.get_mut(&f) {
+                        *n = n.saturating_sub(1);
+                        if *n == 0 {
+                            waiting.remove(&f);
+                            ready.push(f);
                         }
                     }
                 }
@@ -454,7 +430,7 @@ impl Book {
 
     /// [`Book::compute_data_table`], or puts it off until a calculation is
     /// asked for when data tables wait for that.
-    fn compute_data_table_when_due(&mut self, anchor: Addr) {
+    pub(super) fn compute_data_table_when_due(&mut self, anchor: Addr) {
         if self.settings.tables_on_request && !self.calc.tables_now {
             self.calc.pending.insert(anchor);
         } else {
@@ -523,7 +499,7 @@ impl Book {
     /// Computes the formulas of a cycle round and round, in cell order,
     /// until no value moves by more than the allowed change or the
     /// iterations run out, as Excel's iterative calculation does.
-    fn iterate_cycle(&mut self, cycle: &[Addr]) {
+    pub(super) fn iterate_cycle(&mut self, cycle: &[Addr]) {
         let mut cells: Vec<Addr> = cycle.to_vec();
         cells.sort_unstable();
         // Remembered as a cycle, to be recomputed if iteration is turned off.
@@ -557,7 +533,7 @@ impl Book {
         }
     }
 
-    fn set_result(&mut self, addr: Addr, value: CellValue) {
+    pub(super) fn set_result(&mut self, addr: Addr, value: CellValue) {
         // Leaving an unchanged result alone keeps a row shared with a
         // clone of the book (see `cells.rs`) from being copied.
         let same = match (self.cell(addr).and_then(Cell::formula), &value) {
@@ -585,7 +561,7 @@ impl Book {
 /// and are not fed by any other waiting cell: `edges` maps a cell to the
 /// formulas reading it. Each group is one strongly connected part of the
 /// graph.
-fn source_cycles(
+pub(super) fn source_cycles(
     waiting: &FastMap<Addr, usize>,
     edges: &FastMap<Addr, Vec<Addr>>,
 ) -> Vec<Vec<Addr>> {
@@ -697,7 +673,7 @@ pub(super) struct Calc {
     /// Formulas waiting to be calculated while calculation is manual.
     pending: BTreeSet<Addr>,
     /// Formulas found on a reference cycle by the last calculation.
-    circular: BTreeSet<Addr>,
+    pub(super) circular: BTreeSet<Addr>,
     /// Formula → the references it resolved at run time.
     reads: HashMap<Addr, Vec<(SheetId, CellRange)>>,
     /// The formulas reading each cell through a resolved reference,

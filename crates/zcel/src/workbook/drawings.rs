@@ -18,7 +18,7 @@ use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, on_press};
 use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
@@ -367,11 +367,14 @@ impl Workbook {
                 DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
-            let frame = div().id(("drawing", u64::from(id.0)));
             let is_selected = selected.contains(&id);
             let alone = is_selected && selected.len() == 1;
-            let mut frame = drawing_access(&drawing, is_selected)
-                .apply(frame)
+            let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
+                this.update(cx, |s| s.select_drawing(Some(id)));
+            });
+            let frame =
+                drawing_access(&drawing, is_selected).apply(div().id(("drawing", u64::from(id.0))));
+            let mut frame = on_press(frame, cx, press)
                 .absolute()
                 .left(px(rect.x - left))
                 .top(px(rect.y - top))
@@ -455,7 +458,10 @@ impl Workbook {
         let frame = if self.state.is_control(id) {
             self.control_access(drawing, frame, cx)
         } else {
-            drawing_access(drawing, selected).apply(frame)
+            let press: super::a11y_shell::Press = Rc::new(move |this, _, cx| {
+                this.update(cx, |s| s.select_drawing(Some(id)));
+            });
+            on_press(drawing_access(drawing, selected).apply(frame), cx, press)
         };
         let frame = frame
             .absolute()
@@ -536,7 +542,7 @@ impl Workbook {
                     MenuItem::action("Send to Back", SendToBack),
                     MenuItem::action("Send Backward", super::shape_tools::SendBackward),
                     MenuItem::separator(),
-                    MenuItem::action("Edit Alt Text\u{2026}", super::shape_tools::EditAltText),
+                    MenuItem::action("View Alt Text\u{2026}", super::access_pane::AltText),
                     MenuItem::separator(),
                     MenuItem::action("Delete", DeleteDrawing),
                 ])
@@ -773,16 +779,22 @@ fn clipped((left, top, right, bottom): (f32, f32, f32, f32)) -> Div {
 fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
     let role = match &drawing.kind {
         DrawingKind::Picture(_) => Role::Image,
-        DrawingKind::Chart(_) => Role::Figure,
-        _ => Role::GraphicsObject,
+        _ => Role::Group,
     };
-    let access = Access::new(role, drawing.name.clone())
+    // Its alternative text, or what it is.
+    let what = match (&drawing.description, &drawing.kind) {
+        (Some(text), _) if !text.is_empty() => text.clone(),
+        (_, DrawingKind::Chart(chart)) => match chart.title_input() {
+            title if title.is_empty() => "Chart".to_owned(),
+            title => format!("Chart: {title}"),
+        },
+        (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
+        _ => "Shape".to_owned(),
+    };
+    Access::new(role, drawing.name.clone())
+        .description(what)
         .selected(selected)
-        .current(selected);
-    match &drawing.description {
-        Some(description) => access.description(description.clone()),
-        None => access,
-    }
+        .current(selected)
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.

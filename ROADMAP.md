@@ -1082,7 +1082,8 @@ it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
 rewrites, formulas have a tree each rather than one per filled column,
-and .xls and .ods still go through calamine's dense grid.
+and .xls and .ods still go through calamine's dense grid (.xls no longer
+does, see 0.4-B).
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5790,21 +5791,70 @@ found") come back from zcel's save with nothing dropped, and
   `[DBNum4]` when it is set through `NumberFormat`, so the fixture has
   no `[DBNum4]`; the fixture holds five formats, not every format of the
   locale lists; the numerals are drawn as Western digits until 0.4-J.
-- **L** Password to open: workbooks encrypted with Agile encryption (an
+- **L** ~~Password to open: workbooks encrypted with Agile encryption (an
   OLE compound file holding the encrypted package, AES with SHA-512)
   open after asking for the password, and Save with a password writes
   them, through RustCrypto's crates (MIT or Apache; the report names the
   dependency). Standard (Office 2007) encryption is read too. Done when
   books Excel encrypted open in zcel, zcel's open in Excel with the same
-  password, and a wrong password is refused with Excel's message.
-- **XL** Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
+  password, and a wrong password is refused with Excel's message.~~ Done
+  2026-12-24: `zcel_io/src/encryption.rs` opens and writes the files
+  (`load_with_password`, `SaveOptions::password`), with the `aes`, `cbc`,
+  `hmac`, `sha1` and `sha2` crates for the ciphers and hashes and `cfb`
+  for the compound file. It checks the HMAC before it unpacks anything,
+  tells a wrong password from a damaged file, and writes the algorithms
+  and spin count Excel 365 does. The app asks for the password when it
+  opens such a file, and File > Info > Encrypt with Password sets,
+  changes or (left empty) removes it (`workbook/encryption.rs`);
+  recovery copies are encrypted under the same password. The password is
+  wiped from memory when the last window lets go of it. Tests: books
+  Excel encrypted with ASCII, Japanese, one-character and 255-character
+  passwords and one of many segments
+  (`tools/oracle/windows/make-encrypted.ps1`) in
+  `zcel_io/tests/encryption.rs`; the same script with `-Check` had Excel
+  365 open zcel's files with those passwords and refuse a wrong one;
+  `encryption/tests.rs` in both crates. Left: certificates, rights
+  management, the password to modify; an `.xls` file with a password
+  opens (see the `.xls` item) but none is written.
+- Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
   formatting, widths and heights, merges, notes, hyperlinks,
   conditional formats, validation, names and print settings first;
-  charts and pictures after. Split before starting into **L** `.xlsb`
-  (BIFF12 records mirror the xlsx parts), **L** `.xls` (BIFF8 in a
-  compound file; shares the compound-file reader with the item above)
-  and **L** `.ods`. Done for each when a corpus Excel saved in that
-  format loads into the same book as its `.xlsx` twin.
+  charts and pictures after. Done for each when a corpus Excel saved in
+  that format loads into the same book as its `.xlsx` twin. Three items:
+- **L** ~~`.xlsb` (BIFF12 records mirror the xlsx parts).~~ Done
+  2026-12-24: `zcel_io/src/binary/` turns the workbook into the `.xlsx`
+  package that says the same, which the package readers then read and a
+  save as `.xlsx` saves into, so charts, pictures, shapes, themes and
+  macros come along. Tests: `zcel_io/tests/twins.rs` loads four workbooks
+  Excel saved both ways (`tools/oracle/windows/make-other-formats.ps1`:
+  looks, rules and page settings, formulas, a chart and a picture) and
+  finds the books alike in every part zcel writes, as they were for 92
+  more, Excel's own resaves of the corpus, but for what is left;
+  `binary/` holds unit tests of the tokens and one of damaged files.
+  Left: PivotTables and slicers, connections, drawing form controls
+  (they are only in the VML, which a save keeps), custom views, a remembered
+  sort, checkboxes in cells, phonetic guides, the accounts of protected
+  ranges.
+- **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
+  with the item above).~~ Done 2026-12-24 but for drawings and tables:
+  `binary/xls.rs` turns the records into the same `.xlsx` package,
+  through the readers of `.xlsb` where the two formats say a thing alike,
+  with the newer records Excel puts beside the old ones (theme colours,
+  colour scales, icon sets, filters by colour, notes on styles).
+  `encryption/legacy.rs` opens files with a password (RC4, by the `rc4`
+  and `md-5` crates) and those Excel encrypts itself because their
+  structure is protected; `binary/summary.rs` reads the document
+  properties. Tests: `zcel_io/tests/twins.rs` compares four workbooks
+  with the `.xlsx` Excel saved after it opened the `.xls`, since the older
+  format holds less than the book it was saved from; the corpus' 92
+  resaves were alike too, but for what is left. Unit tests cover the
+  ciphers, the properties and damaged files. Left: charts, pictures,
+  shapes and controls, tables (their cells stay), PivotTables, macros,
+  connections, custom views and phonetic guides, all but the last two of
+  which the message on opening names when the file has them; files older
+  than Excel 97, which calamine still reads as cells and formulas.
+- **L** `.ods`. Still read through calamine, as cells, formulas, merges
+  and names. `make-other-formats.ps1` makes `.ods` twins to test it with.
 
 ### 0.4-C. Everyday editing
 
@@ -5932,7 +5982,7 @@ Names groups runs; none is shown disabled.
   Left, each wanting something zcel lacks or another lane's work:
   one-step Bring Forward and Send Backward (the model has to-front and
   to-back only; the drawings lane's), Change Data Source (the pivots
-  lane's), the Office Clipboard launcher,
+  lane's),
   Margins > Last Custom Setting, the Scale box's arrows, Accounting's
   other currencies (their format codes could not be read through
   `ExecuteMso`, which does not run gallery items), and the grid drawing
@@ -6254,10 +6304,13 @@ Names groups runs; none is shown disabled.
   several areas, references in charts to cells pasted over, moving a cut
   cell's conditional formats with it, the Insert Options button, and the question's
   "don't show again".
-- **M** Office Clipboard: the pane of the last 24 items copied in zcel,
+- **M** ~~Office Clipboard: the pane of the last 24 items copied in zcel,
   pasted from it, Paste All, Clear All. After F2's task panes. Done when
   copying several ranges and pasting each from the pane gives the cells
-  each copy gave.
+  each copy gave.~~ Done 2026-12-24: `workbook/office_clipboard.rs`, held
+  by its tests (`each_copy_is_pasted_again_as_it_was`,
+  `all_are_pasted_one_under_the_other_in_one_step`). The items are in
+  memory only. What differs is in `docs/limitations.md`.
 
 ### 0.4-D. Data tools and what-if
 
@@ -7403,10 +7456,27 @@ under "Not planned" with its reason.
   `zcel_io/tests/workbook_statistics.rs`, against what Excel's dialog
   said of every visible sheet of the corpus and of the oracle's fixtures
   (`tools/oracle/windows/workbook-statistics.ps1`).
-- **M** Check Accessibility: Excel's rules, the pane with fixes, alt text
-  edited for every object. After F2's panes.
-- **M** Check Performance: the cells formatted past the used range found
-  and cleared, as Excel's pane does.
+- **M** ~~Check Accessibility: Excel's rules, the pane with fixes, alt text
+  edited for every object. After F2's panes.~~ Done 2026-12-24: the rules
+  are in `zcel_core/src/book/accessibility.rs`, each as Excel's checker
+  answered for a workbook of cases, which that module's tests hold. The
+  pane and the Alt Text pane are in `workbook/access_pane.rs`; a fix is
+  one undo step. `zcel_io/tests/checks.rs` holds the text and the mark of
+  decorative objects through a save, in objects the file had and in new
+  ones. Left: the Accessibility item of the status bar.
+- **M** ~~Check Performance: the cells formatted past the used range found
+  and cleared, as Excel's pane does.~~ Done 2026-12-24:
+  `zcel_core/src/book/excess.rs` finds and clears what Excel's pane did in
+  the cases measured, held by its tests and by
+  `cleared_formatting_is_not_in_the_file`; the pane is
+  `workbook/performance_pane.rs`. Clearing is one undo step here, though
+  not in Excel.
+- Decided 2026-12-24, with those: circular references follow what a
+  formula reads as it is worked out (`book/value_reads.rs`, against
+  `tools/oracle/windows/circular.ps1`'s answers in
+  `zcel_core/tests/circular_oracle.rs`); a number typed into a percentage
+  gets its sign (`state/autocorrect.rs`); and a workbook marked as final
+  has Calculate Now and Save disabled and says Read-Only in the title bar.
 - **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
   backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
   and taken off in `zcel/src/state/final_mark.rs`, with a bar above the

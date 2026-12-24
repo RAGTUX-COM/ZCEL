@@ -316,11 +316,10 @@ impl Carrier<'_, '_, '_> {
         let id = match held {
             Some(held) => {
                 let name = held.part(dir_of(self.part));
-                if chart.is_some() {
-                    self.out.replaced.insert(name.clone(), part.bytes.to_vec());
-                }
                 if let Some(chart) = chart {
-                    write_styles(self.zip, &name, chart, &mut self.out);
+                    let was = text(self.zip, &name);
+                    self.out.replaced.insert(name.clone(), part.bytes.to_vec());
+                    write_styles(self.zip, &name, chart, was.as_deref(), &mut self.out);
                 }
                 held.id
             }

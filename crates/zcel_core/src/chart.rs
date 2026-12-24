@@ -24,6 +24,7 @@ mod radar;
 pub mod styles;
 mod surface;
 mod switch;
+mod thin;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use elements::{
@@ -723,7 +724,7 @@ impl Book {
         text: &str,
     ) -> Option<Vec<(SheetId, CellRange)>> {
         let text = text.trim().trim_start_matches('=');
-        let expr = formula::parse_with(text, &|n| self.sheet_by_name(n)).ok()?;
+        let expr = formula::parse_with(text, &|n| self.worksheet_by_name(n)).ok()?;
         let mut out = Vec::new();
         self.collect_chart_ranges(sheet, &expr, &mut out, 0)?;
         Some(out)
@@ -761,6 +762,36 @@ impl Book {
         sheet: SheetId,
         source: &Source,
         visible_only: bool,
+    ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
+        self.chart_cells(sheet, source, visible_only, |value| match value {
+            CellValue::Number(n) => Some(*n),
+            _ => None,
+        })
+    }
+
+    /// [`Book::chart_source`] for what a chart plots: words (those of a
+    /// formula that gives none too) and errors stand at zero and `TRUE` at
+    /// one, as in Excel; only a blank cell and `#N/A` leave a gap.
+    pub fn chart_values(
+        &self,
+        sheet: SheetId,
+        source: &Source,
+        visible_only: bool,
+    ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
+        self.chart_cells(sheet, source, visible_only, |value| match value {
+            CellValue::Number(n) => Some(*n),
+            CellValue::Bool(b) => Some(f64::from(u8::from(*b))),
+            CellValue::Error(crate::CellError::NA) => None,
+            CellValue::Text(_) | CellValue::Error(_) => Some(0.),
+        })
+    }
+
+    fn chart_cells(
+        &self,
+        sheet: SheetId,
+        source: &Source,
+        visible_only: bool,
+        number: impl Fn(&CellValue) -> Option<f64>,
     ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
         let ranges = source
             .formula
@@ -801,10 +832,7 @@ impl Book {
                         continue;
                     }
                     let at = crate::CellRef::new(row, col);
-                    let number = match self.get(s, at) {
-                        Some(CellValue::Number(n)) => Some(*n),
-                        _ => None,
-                    };
+                    let number = self.get(s, at).and_then(&number);
                     if format.is_none() && number.is_some() {
                         format = self.format_at(s, at).cloned();
                     }
@@ -889,7 +917,13 @@ impl Book {
                         );
                         let (values, format) = series.values.as_ref().map_or_else(
                             || (Vec::new(), None),
-                            |s| self.chart_source(sheet, s, chart.visible_only),
+                            |s| match &plot.kind {
+                                // The newer kinds take numbers alone.
+                                PlotKind::Extended(_) => {
+                                    self.chart_source(sheet, s, chart.visible_only)
+                                }
+                                _ => self.chart_values(sheet, s, chart.visible_only),
+                            },
                         );
                         if value_format.is_none() {
                             value_format = format.clone();
@@ -1119,12 +1153,25 @@ fn nice_step(raw: f64) -> f64 {
         }
 }
 
+/// The largest number an axis is made for: its steps go on beyond it.
+const MOST: f64 = 1e307;
+
 /// [`nice_scale`], with `room` left beyond the values as a share of what
 /// they span, which is none on a radar chart or a surface, and `most`
 /// steps between where the values with their room start and end.
 fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64, most: u32) -> (f64, f64, f64) {
+    // Held where what the axis spans, and its room, is still a number: a
+    // cell can hold 9.99E+307 and another its opposite.
+    let held = |v: f64| v.clamp(-MOST, MOST);
+    let bound = |v: Option<f64>| v.filter(|v| !v.is_nan()).map(held);
+    let opts = &AxisOptions {
+        min: bound(opts.min),
+        max: bound(opts.max),
+        major_unit: opts.major_unit.filter(|u| u.is_finite()).map(held),
+        ..AxisOptions::default()
+    };
     let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() && lo <= hi {
-        (lo, hi)
+        (held(lo), held(hi))
     } else {
         (0., 1.)
     };
@@ -1163,10 +1210,18 @@ fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64, most: u32) -> (f6
     let span = if span > 0. { span } else { top - bottom };
     let step = opts
         .major_unit
-        .filter(|u| *u > 0.)
+        // One too small to count in is as none.
+        .filter(|u| *u > 0. && span / *u < 1e12)
         .unwrap_or_else(|| nice_step(span / f64::from(most.max(1))));
     // Whole steps, clear of the dust multiplying leaves.
-    let clean = |v: f64| (v * 1e12).round() / 1e12;
+    let places = (3. - step.log10().floor()).max(12.);
+    let clean = |v: f64| {
+        let power = 10f64.powf(places);
+        match v * power {
+            scaled if scaled.is_finite() && power.is_finite() => scaled.round() / power,
+            _ => v,
+        }
+    };
     let start = opts
         .min
         .unwrap_or_else(|| clean((bottom / step + 1e-9).floor() * step));
@@ -1189,7 +1244,9 @@ fn steps((start, end, step): (f64, f64, f64)) -> Vec<f64> {
 /// own number format, or the data's (`data`).
 fn axis_label(axis: &AxisOptions, data: Option<&NumberFormat>, step: f64, v: f64) -> String {
     // Clear of the dust that adding steps leaves.
-    let v = (v / step).round() * step;
+    let v = Some((v / step).round() * step)
+        .filter(|v| v.is_finite())
+        .unwrap_or(v);
     let own = axis
         .format
         .as_deref()
@@ -1235,7 +1292,7 @@ pub fn layout(
     }
     if extended::of(chart).is_some() {
         extended::layout(chart, data, (w, h), measure, &mut marks);
-        return marks;
+        return thin::thinned(marks);
     }
     let series_count: usize = data.plots.iter().map(Vec::len).sum();
     // A small chart has its margins in proportion.
@@ -1274,7 +1331,7 @@ pub fn layout(
         _ => cartesian,
     };
     draw(chart, data, (left, top, right, bottom), measure, &mut marks);
-    marks
+    thin::thinned(marks)
 }
 
 /// The title of axis `n` ([`Chart::axes`]) as drawn:
@@ -2482,14 +2539,34 @@ mod tests {
         assert_eq!(data.plots[0][0].name, "North");
         assert_eq!(data.plots[0][0].categories, ["Jan", "Feb", "Mar"]);
         assert_eq!(data.plots[0][1].values, [Some(30.), Some(-5.), Some(20.)]);
-        // An edit shows; text is no value; a hidden row is left out.
+        // An edit shows; text is at zero; a hidden row is left out.
         book.set_input(S, "B3".parse().unwrap(), "45").unwrap();
         book.set_input(S, "C4".parse().unwrap(), "n/a").unwrap();
         book.set_row_hidden(S, 1, true);
         let data = book.chart_data(S, &chart);
         assert_eq!(data.plots[0][0].values, [Some(45.), Some(50.)]);
-        assert_eq!(data.plots[0][1].values, [Some(-5.), None]);
+        assert_eq!(data.plots[0][1].values, [Some(-5.), Some(0.)]);
         assert_eq!(data.plots[0][0].categories, ["Feb", "Mar"]);
+    }
+
+    /// Where Excel 365 put the points of a column and a line chart of
+    /// these cells (`Point.Top`).
+    #[test]
+    fn only_a_blank_and_a_missing_value_leave_a_gap() {
+        let mut book = Book::new();
+        let cells = ["10", "=\"\"", "text", "=1/0", "=NA()", "TRUE", "", "30"];
+        for (row, text) in cells.iter().enumerate() {
+            book.set_input(S, crate::CellRef::new(row as u32, 0), text)
+                .unwrap();
+        }
+        let source = Source::reading("Sheet1!$A$1:$A$8");
+        let (points, _) = book.chart_values(S, &source, true);
+        let values: Vec<Option<f64>> = points.into_iter().map(|(n, _)| n).collect();
+        let zero = Some(0.);
+        assert_eq!(
+            values,
+            [Some(10.), zero, zero, zero, None, Some(1.), None, Some(30.)]
+        );
     }
 
     #[test]
@@ -2593,6 +2670,13 @@ mod tests {
         assert_eq!(nice_scale(95., 100., &auto), (92., 101., 1.));
         assert_eq!(nice_scale(7., 7., &auto), (0., 8., 1.));
         assert_eq!(nice_scale(f64::INFINITY, 0., &auto), (0., 1.2, 0.2));
+        // Numbers at the ends of what a cell holds have an axis too.
+        for (lo, hi) in [(-9.99e307, 9.99e307), (1e300, 9.99e307), (0., 6.6e-34)] {
+            let (start, end, step) = nice_scale(lo, hi, &auto);
+            assert!(start.is_finite() && end.is_finite() && step > 0.);
+            assert!((2..=20).contains(&steps((start, end, step)).len()));
+            assert!(end >= hi.min(MOST) && start <= lo.max(-MOST));
+        }
         let set = AxisOptions {
             min: Some(5.),
             max: Some(45.),

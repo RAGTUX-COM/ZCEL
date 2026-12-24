@@ -1117,6 +1117,10 @@ impl Workbook {
         facts.focus_cell = self.focus_cell;
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
+        facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
         facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
@@ -1211,6 +1215,10 @@ impl Workbook {
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
+        facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
         facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);

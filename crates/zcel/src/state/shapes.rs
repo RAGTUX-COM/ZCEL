@@ -494,11 +494,6 @@ impl GridState {
         !name.is_empty() && self.describe(id, |d| d.name = name)
     }
 
-    pub fn set_alt_text(&mut self, id: DrawingId, text: &str) -> bool {
-        let text = Some(text.trim().to_owned()).filter(|t| !t.is_empty());
-        self.describe(id, |d| d.description = text)
-    }
-
     /// Shows a drawing or hides it. A form control's visibility is not the
     /// drawing's to say (docs/limitations.md).
     pub fn show_drawing(&mut self, id: DrawingId, shown: bool) -> bool {

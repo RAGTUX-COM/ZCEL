@@ -12,6 +12,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::access_pane::{AltText, CheckAccessibility};
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
 pub use super::arrange::{
     ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
@@ -57,10 +58,12 @@ pub use super::navigation::ToggleNavigation;
 pub use super::notes::{
     ConvertToComments, DeleteComment, DeleteNote, EditNote, NewComment, ShowAllNotes, ToggleNote,
 };
+pub use super::office_clipboard::OfficeClipboard;
 pub use super::options::OpenOptions;
 pub use super::outline::{
     AutoOutline, ClearOutline, GroupLines, HideDetail, OutlineSettings, ShowDetail, UngroupLines,
 };
+pub use super::performance_pane::CheckPerformance;
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,
@@ -85,9 +88,9 @@ pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, Unpro
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::shape_tools::{
-    ApplyShapeFill, ApplyShapeOutline, BringForward, ChangeShapeGallery, DrawTextBox, EditAltText,
-    SendBackward, ShapeFillGallery, ShapeStylesGallery, ShapesGallery, TypeShapeHeight,
-    TypeShapeWidth, align_menu, group_menu, inches, outline_menu, rotate_menu,
+    ApplyShapeFill, ApplyShapeOutline, BringForward, ChangeShapeGallery, DrawTextBox, SendBackward,
+    ShapeFillGallery, ShapeStylesGallery, ShapesGallery, TypeShapeHeight, TypeShapeWidth,
+    align_menu, group_menu, inches, outline_menu, rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};

@@ -15,6 +15,7 @@ use zcel_io::{FontBook, raster};
 
 use super::Workbook;
 use super::document::Notice;
+use super::office_clipboard::{self, Held};
 use super::templates::Source;
 use crate::state::{CopiedDrawing, Rect};
 
@@ -103,6 +104,8 @@ impl Workbook {
             None => marker(id),
         });
         let from = cx.entity().downgrade();
+        let held = Held::Drawing(Arc::new(copied.clone()), from.clone(), image.clone());
+        office_clipboard::keep(held, cx);
         cx.set_global(SharedDrawing {
             copied,
             image,
@@ -139,14 +142,19 @@ impl Workbook {
         }
         let copied = shared.copied.clone();
         let from = shared.from.clone();
-        let here = from == cx.entity().downgrade()
-            || from
-                .upgrade()
-                .is_some_and(|other| self.shares_book_with(other.read(cx)));
+        let here = self.is_of(&from, cx);
         self.update(cx, |s| {
             s.paste_drawing(&copied, here);
         });
         true
+    }
+
+    /// Whether window `from` is this one, or another of the same book.
+    pub(super) fn is_of(&self, from: &gpui::WeakEntity<Self>, cx: &Context<Self>) -> bool {
+        *from == cx.entity().downgrade()
+            || from
+                .upgrade()
+                .is_some_and(|other| self.shares_book_with(other.read(cx)))
     }
 
     /// Ctrl+D with a drawing selected: a copy a step from it. Says whether

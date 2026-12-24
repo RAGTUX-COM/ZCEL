@@ -13,12 +13,11 @@ use zcel_core::shape::gallery::{GALLERY, GalleryShape, TEXT_BOX};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Affine, Segment};
 use zcel_core::shape::{Object, Place};
-use zcel_core::{Color, Drawing, DrawingId, DrawingKind, TextBuffer};
+use zcel_core::{Color, Drawing, DrawingId, DrawingKind};
 use zcel_io::shapes::{ShapeEdit, ThemeStyle};
 
 use super::document::Notice;
 use super::shape_text::Typing;
-use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Drag, EditCell, WordLeft, WordRight, Workbook};
 use super::{SelectDown, SelectLeft, SelectRight, SelectUp};
 use super::{colors, dialog, tokens, widgets};
@@ -39,7 +38,6 @@ actions!(
         ApplyShapeOutline,
         DrawTextBox,
         EditShapeText,
-        EditAltText,
         /// Type in the Size boxes of the ribbon.
         TypeShapeHeight,
         TypeShapeWidth,
@@ -155,7 +153,6 @@ const CELL_EXTRA: f32 = 4. + 2.;
 const STYLE_CELL: (f32, f32) = (46., 30.);
 const STYLE_COLUMNS: usize = 7;
 const LIST_H: f32 = 460.;
-const ALT_W: f32 = 420.;
 /// The handle that turns a shape: how far it is over the shape, and its
 /// side and that of the handles that change the shape's form.
 const TURN_UP: f32 = 22.;
@@ -177,7 +174,6 @@ enum Popup {
     Styles,
     Fill,
     Outline,
-    AltText(DrawingId, TextBuffer),
 }
 
 /// What of the making and changing of shapes is going on in a window.
@@ -227,20 +223,6 @@ impl ShapeTools {
 
     pub(super) fn is_modal(&self) -> bool {
         self.popup.is_some()
-    }
-
-    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
-        match &mut self.popup {
-            Some(Popup::AltText(_, text)) => Some(text),
-            _ => None,
-        }
-    }
-
-    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
-        match &self.popup {
-            Some(Popup::AltText(_, text)) => Some(text),
-            _ => None,
-        }
     }
 
     /// Drawing `id` as a drag shows it, with a number no other look of it
@@ -712,7 +694,6 @@ impl Workbook {
                     t.type_in_shape(id, None, w, cx);
                 }
             },
-            EditAltText => |t, _, w, cx| t.open_alt_text(w, cx),
             BringForward => |t, _, _, cx| t.update(cx, |s| { s.step_drawings(true); }),
             SendBackward => |t, _, _, cx| t.update(cx, |s| { s.step_drawings(false); }),
             GroupDrawings => |t, _, _, cx| t.group_drawings(cx),
@@ -804,29 +785,10 @@ impl Workbook {
         cx.notify();
     }
 
-    fn open_alt_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(drawing) = self.state.selected_drawing() {
-            let mut text = TextBuffer::new(drawing.description.clone().unwrap_or_default());
-            text.select_all();
-            self.open_shapes(Popup::AltText(drawing.id, text), window, cx);
-        }
-    }
-
     fn close_shapes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shape_tools.popup = None;
         window.focus(&self.focus, cx);
         cx.notify();
-    }
-
-    fn save_alt_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Popup::AltText(id, text)) = self.shape_tools.popup.take() else {
-            return;
-        };
-        self.close_shapes(window, cx);
-        let text = text.text().to_owned();
-        self.update(cx, |s| {
-            s.set_alt_text(id, &text);
-        });
     }
 
     /// The next drag on the sheet draws `shape`; Enter puts one at the
@@ -1294,10 +1256,6 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let popup = self.shape_tools.popup.as_ref()?;
-        if let Popup::AltText(_, text) = popup {
-            let text = text.text().to_owned();
-            return Some(self.render_alt_text(&text, window, cx));
-        }
         let scroll = self.shape_tools.scroll.clone();
         let (title, width, body, extra) = match popup {
             Popup::Shapes { change } => {
@@ -1342,7 +1300,6 @@ impl Workbook {
                     Some(div().flex().gap_2().child(none).child(more)),
                 )
             }
-            Popup::AltText(..) => return None,
         };
         let list = div()
             .id("shape-gallery")
@@ -1376,39 +1333,6 @@ impl Workbook {
                     this.close_shapes(window, cx);
                 })),
         )
-    }
-
-    fn render_alt_text(
-        &self,
-        text: &str,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        const NAME: &str = "&Description:";
-        let target = TextTarget::AltText;
-        let field = self.dialog_field(target, NAME, text, true, false, window, cx, |_, _, _| {});
-        let buttons = dialog::buttons([
-            dialog::default_button("OK", cx, Self::save_alt_text),
-            dialog::button("Cancel", cx, Self::close_shapes),
-        ]);
-        let top = self.bar_height() + 24.;
-        let panel = dialog::panel("Alt Text", ALT_W, top, window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.shape_tools.focus)
-            .child(div().mb_2().child(
-                "How would you describe this object and its context to someone who is blind \
-                 or low vision?",
-            ))
-            .child(dialog::label(NAME))
-            .child(field)
-            .child(div().mt_3().child(buttons))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                this.save_alt_text(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                this.close_shapes(window, cx);
-            }));
-        self.text_keys(panel, target, cx)
     }
 
     fn pick_shape(
