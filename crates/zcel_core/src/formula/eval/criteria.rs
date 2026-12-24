@@ -328,7 +328,7 @@ impl Criterion {
 
 /// The number a criterion or the text in a cell reads as, which is how
 /// arithmetic reads it: `Jan 49` is 1949 where typing it gives 2049.
-pub(super) fn text_as_number(text: &str) -> Option<f64> {
+pub(crate) fn text_as_number(text: &str) -> Option<f64> {
     number_from_text(text, Place::Operand, DateSystem::From1900)
 }
 

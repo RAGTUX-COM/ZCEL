@@ -20,7 +20,6 @@ pub const LOCKED: &str = "The cell you're trying to change is on a protected she
                           the sheet (Sheet > Unprotect Sheet) to change it.";
 const FORMAT: &str = "Formatting cells isn't allowed on this protected sheet.";
 const MERGE: &str = "Cells can't be merged or unmerged on a protected sheet.";
-const CONDITIONAL: &str = "Conditional formatting can't be changed on a protected sheet.";
 const INSERT_ROWS: &str = "Rows can't be inserted on this protected sheet.";
 const INSERT_COLUMNS: &str = "Columns can't be inserted on this protected sheet.";
 const DELETE_ROWS: &str = "Rows with locked cells can't be deleted on a protected sheet.";
@@ -97,10 +96,8 @@ impl GridState {
                 if layers.merges() != self.book.merges(sheet) {
                     return Some(MERGE);
                 }
-                if layers.conditional() != self.book.conditional_rules(sheet) {
-                    return Some(CONDITIONAL);
-                }
             }
+            // Conditional formats go by it too, as in Excel.
             if !p.format_cells {
                 return Some(FORMAT);
             }

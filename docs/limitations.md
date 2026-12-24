@@ -231,13 +231,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   may round a time that ends in exactly half a second to the other
   second. Every known difference is in
   `crates/zcel_core/src/entry/oracle/known.txt`.
-- **Fraction number formats by built-in id** (12, 13, 69, 70) show as
-  General. Typing into a Text-format cell does not store the entry as
-  text. A format's text section (`"ID "@`, the fourth section of an
-  accounting format) is not applied to text: a cell with text shows it
-  as it is. The system's long date and time (`[$-F800]`, `[$-F400]`)
-  show in the English (United States) patterns, whatever the computer's
-  settings.
+- **Number formats.** Typing into a Text-format cell does not store the
+  entry as text. The system's long date and time (`[$-F800]`,
+  `[$-F400]`) show in the English (United States) patterns, whatever the
+  computer's settings. Some of what Excel shows for codes that make
+  little sense is not followed: a span of time beside a date (`d
+  [h]:mm`), a fraction over a fixed denominator with no whole part and a
+  large number (`#/2`, which Excel gives up on), digits after a fraction
+  (`# ?/?" of "0`), a comma in scientific notation (`0,0E+0`) and the
+  names of days beside months after `B2`.
 
 ## Formulas and calculation
 
@@ -567,8 +569,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   whose end rows or columns were cut following them); a range cut into
   from two sides at once, and references of several areas joined by a
   space or a comma, were not asked of Excel. References in charts to
-  cells pasted over are left as they are, and the conditional formats of
-  the cells cut stay where they were, where Excel moves them along. The
+  cells pasted over are left as they are. The
   question before dragged cells replace others is zcel's own
   box with Excel's words, OK and Cancel; Excel's "don't show again" has no
   counterpart, and the fill handle and a paste do not ask, as in Excel.
@@ -641,7 +642,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   column and the grey of a resolved thread's mark were drawn by eye, not
   measured. The soft shadow round a spilled array runs along its sides
   and not round its corners.
-- **Conditional formatting.** A bar's shortest and longest
+- **Conditional formatting.** A rule's number format, and a pattern or
+  gradient in its fill, are kept and saved; the number format shows, the
+  pattern and gradient do not, and the dialog sets neither. When cells
+  that a rule's formula reads are deleted, each cell still reading one
+  goes on doing so, where Excel gives every cell of the rule `#REF!`; a
+  rule reading across inserted lines is split at every line where that
+  changes its formula, where Excel splits it once. A rule changed that
+  way stays in its place in the list, where Excel puts it last. A bar's
+  shortest and longest
   lengths are kept but not editable (Excel's dialog lacks them too). Bars
   "as the sheet reads" always grow left to right, as zcel draws no sheet
   right to left. Percentile ends of a bar with an automatic axis are drawn

@@ -483,13 +483,11 @@ impl GridState {
             lines(&rows, occupied(&|at| at.row)),
             lines(&cols, occupied(&|at| at.col)),
         );
-        let (book, sheet) = (&self.book, self.sheet);
+        let shown = &*self;
         let text = delimited::write(
             rows.iter().map(|&row| {
-                cols.iter().map(move |&col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                cols.iter()
+                    .map(move |&col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -522,12 +520,11 @@ impl GridState {
             .map(|(at, _)| at.col)
             .max()
             .unwrap_or(source.start.col);
+        let shown = &*self;
         let text = delimited::write(
             (source.start.row..=last_row).map(|row| {
-                (source.start.col..=last_col).map(move |col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
+                (source.start.col..=last_col)
+                    .map(move |col| shown.display(CellRef::new(row, col)).unwrap_or_default())
             }),
             '\t',
             "\n",
@@ -1017,8 +1014,9 @@ impl GridState {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
         if moving && clip.follow && landed {
-            // Conditional formats that read the cells go on reading them.
-            let rules = self.book.move_conditional_references(
+            // Conditional formats go with the cells, and those that read
+            // them go on reading them.
+            let rules = self.book.move_conditional_formats(
                 clip.sheet.expect("moving"),
                 clip.source,
                 sheet,

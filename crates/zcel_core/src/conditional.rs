@@ -14,8 +14,9 @@
 //! `$B1>100` on `A1:D9` reads column B of each cell's own row.
 
 use std::fmt;
+use std::sync::Arc;
 
-use crate::{CellRange, CellRef, Color, StylePatch, column_name};
+use crate::{CellRange, CellRef, Color, NumberFormat, StylePatch, column_name};
 
 /// How a cell's value is compared in a [`Rule::CellIs`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -861,12 +862,28 @@ pub struct ConditionalRule {
     /// What the rule sets on matching cells. Scales, bars and icon sets
     /// draw instead and leave this empty.
     pub format: StylePatch,
+    /// The number format the rule gives matching cells, if it sets one.
+    pub number_format: Option<NumberFormat>,
     /// Keep the rules after this one from applying where it matches.
     pub stop_if_true: bool,
     /// The rule is a pivot table's conditional format (`pivot="1"`),
     /// which the table names by this (the priority the file gave it) and
     /// whose ranges it sets when it is refreshed.
     pub pivot: Option<u32>,
+    /// What the file said of the format.
+    pub kept: Option<KeptFormat>,
+}
+
+/// A conditional format's format as a file wrote it, which may hold what
+/// the model does not (a gradient fill, alignment): a save gives it back
+/// until the format is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KeptFormat {
+    /// What the model read from it.
+    pub format: StylePatch,
+    pub number_format: Option<NumberFormat>,
+    /// The file's text of it.
+    pub text: Arc<str>,
 }
 
 impl ConditionalRule {
@@ -877,7 +894,17 @@ impl ConditionalRule {
             format,
             stop_if_true: false,
             pivot: None,
+            number_format: None,
+            kept: None,
         }
+    }
+
+    /// The file's text of the rule's format, while that is the one read
+    /// from it.
+    pub fn kept_format(&self) -> Option<&str> {
+        let kept = self.kept.as_ref()?;
+        let same = kept.format == self.format && kept.number_format == self.number_format;
+        same.then_some(&*kept.text)
     }
 
     /// The cell the rule's formulas are written for: the top-left corner
@@ -909,6 +936,8 @@ pub(crate) fn anchor_of(ranges: &[CellRange]) -> CellRef {
 pub struct ConditionalLook {
     /// Laid over the cell's own style.
     pub style: StylePatch,
+    /// The number format the cell shows in instead of its own.
+    pub number_format: Option<NumberFormat>,
     pub bar: Option<BarLook>,
     pub icon: Option<IconLook>,
     /// A bar or icon set asks for the value not to be shown.
@@ -916,6 +945,13 @@ pub struct ConditionalLook {
 }
 
 impl ConditionalLook {
+    /// Whether it colours the cell's text: then the colour of the number
+    /// format's section (`[Red]`), which goes before the cell's own font
+    /// colour, does not show, as in Excel.
+    pub fn colors_text(&self) -> bool {
+        matches!(self.style.font_color, Some(Some(_)))
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -977,9 +1013,12 @@ pub(crate) fn fill_missing(into: &mut StylePatch, from: &StylePatch) {
     fill(&mut into.underline, from.underline);
     fill(&mut into.strikethrough, from.strikethrough);
     fill(&mut into.font_color, from.font_color);
-    fill(&mut into.fill, from.fill);
-    fill(&mut into.fill_pattern, from.fill_pattern);
-    fill(&mut into.fill_background, from.fill_background);
+    // A fill comes whole: not one's colour in another's pattern.
+    if (into.fill, into.fill_pattern) == (None, None) {
+        into.fill = from.fill;
+        into.fill_pattern = from.fill_pattern;
+        into.fill_background = from.fill_background;
+    }
     fill(&mut into.h_align, from.h_align);
     fill(&mut into.v_align, from.v_align);
     fill(&mut into.left, from.left);

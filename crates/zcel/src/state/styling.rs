@@ -35,11 +35,6 @@ impl FormatLayers {
         &self.merges
     }
 
-    /// The conditional formats these layers hold.
-    pub(super) fn conditional(&self) -> &[ConditionalRule] {
-        &self.conditional
-    }
-
     pub(super) fn capture(book: &Book, sheet: SheetId) -> Self {
         Self {
             numbers: book.format_layers(sheet).to_vec(),

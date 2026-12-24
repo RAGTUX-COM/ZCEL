@@ -873,9 +873,18 @@ impl GridState {
         self.book.kept_formula(self.sheet, at)
     }
 
-    /// What a cell shows, with numbers in its format.
+    /// What a cell shows, its value in the number format it shows in.
     pub fn display(&self, at: CellRef) -> Option<String> {
-        self.book.display(self.sheet, at)
+        self.book
+            .shown_in(self.sheet, at, self.shown_format(at).as_ref())
+    }
+
+    /// The number format a cell shows in: one its conditional formats
+    /// give it, else its own.
+    pub fn shown_format(&self, at: CellRef) -> Option<NumberFormat> {
+        self.conditional_look(at)
+            .and_then(|look| look.number_format)
+            .or_else(|| self.format_at(at).cloned())
     }
 
     /// How a cell shows a value other than a number: error values in the
@@ -1970,7 +1979,9 @@ impl GridState {
     /// The height to store for a row whose wrapped text needs `content`
     /// pixels: none when the default height holds it.
     fn fitted_setting(&self, default: f32, content: Option<f32>) -> Option<RowHeight> {
-        let height = content?.round();
+        let height = content?
+            .round()
+            .min(self.points_to_pixels(sizes::MAX_FITTED_POINTS));
         (height > default).then(|| RowHeight::fitted(self.pixels_to_points(height)))
     }
 
@@ -4467,6 +4478,15 @@ mod tests {
         assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(30.)));
         assert_eq!(s.revision(), revision, "fitting is not a change");
         assert_eq!(s.undo.len(), depth, "nor an undo step");
+        // No row grows past the tallest Excel has.
+        let mut tall = state();
+        tall.set_cell(at("A1"), "a").unwrap();
+        tall.set_style(StylePatch {
+            wrap: Some(true),
+            ..StylePatch::default()
+        });
+        tall.fit_wrapped_rows(|_, _, _| 9000.);
+        assert_eq!(tall.row_height_setting(0), Some(RowHeight::fitted(409.5)));
 
         // Unwrapping lets the rows go back; a row someone resized stays.
         s.select(at("A2"), false);

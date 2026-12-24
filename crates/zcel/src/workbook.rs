@@ -2078,19 +2078,15 @@ impl Workbook {
         }
         let room = self.state.col_width(cell.col) - crate::state::CELL_CHROME;
         let system = self.state.book.date_system();
-        // What the number format adds beyond the text: a `*x` fill and a
-        // `[Red]`-style colour.
-        let rendered = match value {
-            CellValue::Number(n) => self.state.format_at(cell).map(|f| f.render(*n, system)),
-            _ => None,
-        };
+        let format = self.state.shown_format(cell);
+        let rendered = self.rendered(cell, value, format.as_ref());
         let text = match value {
             // A number that does not fit shows as `###`, unless the cell
             // shrinks its text to fit instead.
             CellValue::Number(n) if !style.shrink => {
-                fit_number(*n, self.state.format_at(cell), system, &style, room, window)
+                fit_number(*n, format.as_ref(), system, &style, room, window)
             }
-            CellValue::Number(n) => match self.state.format_at(cell) {
+            CellValue::Number(n) => match &format {
                 Some(format) => format.format_in(*n, system),
                 None => format_general(*n),
             },
@@ -2100,18 +2096,14 @@ impl Workbook {
             .as_ref()
             .filter(|r| r.text == text)
             .and_then(|r| r.fill);
-        let format_color = rendered.as_ref().and_then(|r| r.color);
+        let style = self.inked(cell, style, rendered.as_ref());
         let wraps = style.wraps() && matches!(value, CellValue::Text(_));
         let shrunk = (style.shrink && !wraps)
             .then(|| styling::shrunk_font_size(window, &text, &style, room))
             .flatten();
         let cell = styling::styled_text(styling::aligned(base, &style, value), &style)
             .overflow_hidden()
-            .when_some(shrunk, |d, size| d.text_size(px(size)))
-            .when_some(
-                format_color.filter(|_| style.font_color.is_none()),
-                |d, c| d.text_color(styling::color(c)),
-            );
+            .when_some(shrunk, |d, size| d.text_size(px(size)));
         if let Some((at, fill_char)) = fill
             && !wraps
         {
@@ -2176,12 +2168,48 @@ impl Workbook {
             // Shown empty, though not an empty cell to its neighbours.
             return Some(Cow::Owned(CellValue::Text(String::new())));
         }
-        match value {
-            CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
-                Some(Cow::Owned(CellValue::Text(format_general(*n))))
+        Some(match (value, self.state.shown_format(cell)) {
+            (CellValue::Number(n), Some(f)) if f.is_text() => {
+                Cow::Owned(CellValue::Text(format_general(*n)))
             }
-            _ => Some(Cow::Borrowed(value)),
+            // Text shows inside its format's text section.
+            (CellValue::Text(t), Some(f)) => match f.render_text(t) {
+                Some(rendered) => Cow::Owned(CellValue::Text(rendered.text)),
+                None => Cow::Borrowed(value),
+            },
+            _ => Cow::Borrowed(value),
+        })
+    }
+
+    /// What the number format a cell shows in makes of its value, for what
+    /// it adds beyond the text: a `*x` fill and a `[Red]`-style colour.
+    /// `shown` is the value as [`Self::shown_value`] gives it.
+    pub(crate) fn rendered(
+        &self,
+        cell: CellRef,
+        shown: &CellValue,
+        format: Option<&NumberFormat>,
+    ) -> Option<zcel_core::Rendered> {
+        match (shown, self.state.value(cell)?) {
+            (CellValue::Number(n), _) => Some(format?.render(*n, self.state.book.date_system())),
+            (CellValue::Text(_), CellValue::Text(t)) if !self.state.show_formulas() => {
+                format?.render_text(t)
+            }
+            _ => None,
         }
+    }
+
+    /// `style` with the text in the colour of its number format's section,
+    /// where that shows.
+    pub(crate) fn inked(
+        &self,
+        cell: CellRef,
+        mut style: CellStyle,
+        rendered: Option<&zcel_core::Rendered>,
+    ) -> CellStyle {
+        let section = rendered.and_then(|r| r.color);
+        style.font_color = self.state.text_color(cell, style.font_color, section);
+        style
     }
 
     /// What a cell drawn over its neighbours shows, its home `home_width`
@@ -2197,7 +2225,7 @@ impl Workbook {
         match value {
             CellValue::Number(n) => fit_number(
                 *n,
-                self.state.format_at(cell),
+                self.state.shown_format(cell).as_ref(),
                 self.state.book.date_system(),
                 style,
                 home_width - crate::state::CELL_CHROME,
@@ -2450,6 +2478,11 @@ impl Workbook {
                     let text_of = self
                         .shown_value(cell)
                         .map(|value| self.spilled_text(cell, &value, &style, spill.home.1, window));
+                    let format = self.state.shown_format(cell);
+                    let rendered = self
+                        .shown_value(cell)
+                        .and_then(|value| self.rendered(cell, &value, format.as_ref()));
+                    let style = self.inked(cell, style, rendered.as_ref());
                     let x = spill.home.0 + styling::text_x(&style, spill.home.1, spill.text_width);
                     let text = div()
                         .absolute()

@@ -23,6 +23,7 @@ mod dbcs;
 mod distributions;
 mod dynamic;
 mod engineering;
+mod equal_counts;
 mod ets;
 mod financial;
 mod fold;
@@ -44,7 +45,8 @@ mod thai;
 mod xml;
 mod xpath;
 
-pub(crate) use criteria::wildcard_span;
+pub(crate) use criteria::{text_as_number, wildcard_span};
+pub(crate) use equal_counts::EqualCounts;
 pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
@@ -1865,7 +1867,12 @@ impl Eval<'_> {
             "LEN" => Value::Number(text(0)?.chars().count() as f64),
             "UPPER" => Value::Text(text(0)?.to_uppercase()),
             "LOWER" => Value::Text(text(0)?.to_lowercase()),
-            "TRIM" => Value::Text(text(0)?.split_whitespace().collect::<Vec<_>>().join(" ")),
+            // Spaces only: tabs and no-break spaces stay, as in Excel.
+            "TRIM" => {
+                let text = text(0)?;
+                let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+                Value::Text(words.join(" "))
+            }
             "CONCAT" | "CONCATENATE" => {
                 let mut out = String::new();
                 for arg in &Self::split_union(args) {
@@ -2374,6 +2381,8 @@ mod tests {
             ("LEN(\"héllo\")", "5"),
             ("UPPER(\"abc\")", "ABC"),
             ("TRIM(\"  a   b \")", "a b"),
+            // Only spaces, not tabs or non-breaking ones, as in Excel.
+            ("LEN(TRIM(\"\t a \u{a0}\"))", "5"),
             ("CONCAT(A1:A4, \"!\")", "12xTRUE!"),
             ("ISBLANK(Z9)", "TRUE"),
             ("ISNUMBER(A1)", "TRUE"),
