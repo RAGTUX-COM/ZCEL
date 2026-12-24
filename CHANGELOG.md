@@ -600,6 +600,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Undoing a command given to grouped sheets (deleting cells, cutting and
+  pasting) takes back that command only, not steps made before it.
 - With calculation set to Manual, undoing deleted rows or columns brings
   every formula back with the value it showed; some came back as 0.
 - The commands of Table Design are disabled while sheets are grouped, as
