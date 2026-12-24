@@ -57,6 +57,7 @@ fn open(cx: &mut TestAppContext, book: Book) -> (Entity<Workbook>, &mut VisualTe
             Selection::Picture,
             Selection::Shape,
             Selection::Slicer,
+            Selection::Timeline,
             Selection::Sparkline,
         ];
         cx.notify();
