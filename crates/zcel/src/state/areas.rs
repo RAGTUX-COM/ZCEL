@@ -857,7 +857,7 @@ pub(crate) mod tests {
     #[test]
     fn commands_for_one_area_refuse_several_in_excels_words() {
         let mut s = GridState::new(Book::new());
-        for cell in ["A1", "A2", "C1", "C2"] {
+        for cell in ["A1", "A2", "A3", "C1", "C2", "C3"] {
             s.set_cell(at(cell), "5").unwrap();
         }
         selecting(&mut s, "A1:A2,C1:C2");
@@ -877,7 +877,10 @@ pub(crate) mod tests {
         assert!(s.insert_sparklines(zcel_core::SparklineKind::Line).is_err());
         assert!(s.insert_pivot_table().is_err());
         // A chart is made of areas that close up into a block of
-        // numbers, as Excel makes it.
+        // numbers, as Excel makes it; as many rows as columns are charted
+        // by rows, where each series would read cells that are apart.
+        assert!(s.insert_chart(zcel_core::chart::ChartType::Column).is_err());
+        selecting(&mut s, "A1:A3,C1:C3");
         assert!(s.insert_chart(zcel_core::chart::ChartType::Column).is_ok());
         s.undo();
         selecting(&mut s, "A1:A2,C2:C3");
