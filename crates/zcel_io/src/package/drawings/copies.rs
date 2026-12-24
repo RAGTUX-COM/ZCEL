@@ -64,6 +64,7 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
             &from.part,
             &mut carried.parts,
             &mut done,
+            super::MOST_LINKS,
         )?;
         carried.rels.push(rel);
     }
@@ -71,14 +72,17 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
 }
 
 /// A relationship of `owner` with the part it names, and what that names
-/// in turn, added to `parts`. `done` has the parts added, by name.
+/// in turn, added to `parts`. `done` has the parts added, by name; a chain
+/// of more than `links` of them is not carried.
 fn carry_rel(
     sources: &mut Sources<'_>,
     rel: &super::super::Rel,
     owner: &str,
     parts: &mut Vec<CarriedPart>,
     done: &mut HashMap<String, usize>,
+    links: usize,
 ) -> Option<CarriedRel> {
+    let links = links.checked_sub(1)?;
     let target = if rel.external {
         CarriedTarget::External(rel.target.clone())
     } else {
@@ -100,7 +104,7 @@ fn carry_rel(
                     .and_then(Rels::parse)
                     .map_or_else(Vec::new, |r| r.all());
                 for rel in rels {
-                    let rel = carry_rel(sources, &rel, &name, parts, done)?;
+                    let rel = carry_rel(sources, &rel, &name, parts, done, links)?;
                     parts[at].rels.push(rel);
                 }
                 at
@@ -112,6 +116,18 @@ fn carry_rel(
         kind: rel.kind.clone(),
         target,
     })
+}
+
+/// Whether the part `rel` names can be carried; for the tests.
+#[cfg(test)]
+pub(super) fn carried(
+    sources: &mut Sources<'_>,
+    rel: &super::super::Rel,
+    owner: &str,
+    parts: &mut Vec<CarriedPart>,
+) -> bool {
+    let mut done = HashMap::new();
+    carry_rel(sources, rel, owner, parts, &mut done, super::MOST_LINKS).is_some()
 }
 
 /// `xml` declaring the namespaces that `root`, which it was in, declares.

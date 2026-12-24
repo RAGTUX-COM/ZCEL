@@ -705,6 +705,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A chart, drawing, shape, note or theme in a file made to do harm, with
+  elements nested hundreds of thousands deep, or parts that name each
+  other in a chain without end, ended zcel. Past 128 levels, far more than
+  Excel writes, the part is taken for one zcel cannot read; it stays in
+  the file.
 - A formula an .xlsx file shares between cells, whose references run past
   the last column or row when shifted, wraps around to the other side of
   the sheet as Excel has it.

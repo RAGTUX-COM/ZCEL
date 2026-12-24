@@ -858,6 +858,21 @@ mod tests {
         )
     }
 
+    /// As many groups in one another as are read at all, on the stack a
+    /// test has, and more.
+    #[test]
+    fn groups_nested_without_end_are_not_read() {
+        let nested = |depth: usize| {
+            format!(
+                "{}<xdr:sp><xdr:spPr/></xdr:sp>{}",
+                "<xdr:grpSp>".repeat(depth),
+                "</xdr:grpSp>".repeat(depth)
+            )
+        };
+        assert!(read(&nested(300_000), &mut |_| None).is_none());
+        assert!(read(&nested(super::super::MAX_NESTING - 3), &mut |_| None).is_some());
+    }
+
     fn read_shape(xml: &str) -> Shape {
         match read(xml, &mut |_| None).unwrap().kind {
             ObjectKind::Shape(shape) => *shape,

@@ -5949,6 +5949,14 @@ found") come back from zcel's save with nothing dropped, and
   formulas come out of a fixed room, and data tables no larger than
   their sheet are worked out. `binary.rs` holds tests that change bytes
   and rearrange whole records of the fixtures.
+- **S** ~~A chart part nested without end overflows the stack.~~ Done
+  2026-12-24: `charts::Node::parse` and the drawings' `Element::parse`
+  read no part nested past `package::MAX_NESTING` (128), so what walks or
+  drops their trees is bounded too; `.ods` parts and metafile regions had
+  such a limit already. The text of notes is read without recursion, an
+  anchor's wrappers and the chains of parts a copy follows have limits of
+  their own. Tests beside each, with parts deeper than the stack: the
+  chart one overflowed it before.
 - **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with
