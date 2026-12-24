@@ -425,6 +425,16 @@ impl GridState {
         Ok(())
     }
 
+    /// Puts `chart`, one recommended for the selection, beside it. One
+    /// undoable step.
+    pub fn insert_made_chart(&mut self, chart: Chart) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
+        self.place_chart(chart);
+        Ok(())
+    }
+
     /// Several areas are charted as the block they close up into, as
     /// Excel charts them; ones that make no block, or whose series would
     /// read cells that are apart, are refused (`docs/limitations.md`).
