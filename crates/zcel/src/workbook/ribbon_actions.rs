@@ -5,6 +5,7 @@
 
 use gpui::{Menu, MenuItem};
 
+pub use super::{ClearNotes, FormatAccounting, FormatComma};
 use super::{
     FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent, FormatScientific,
     FormatTime,
@@ -12,6 +13,10 @@ use super::{
 use crate::state::PivotDesign;
 
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
+pub use super::arrange::{
+    ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
+    ViewSideBySide, WindowFacts, switch_menu,
+};
 pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::cell_styles::CellStyles;
@@ -39,6 +44,7 @@ pub use super::insert_chart::{
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::{DefineName, NameManager};
+pub use super::navigation::ToggleNavigation;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
 pub use super::options::OpenOptions;
 pub use super::outline::{
@@ -52,7 +58,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
-pub use super::series_dialog::{FillLeft, FillSeries, FillUp};
+pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
 pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
@@ -64,8 +70,9 @@ pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::status::ZoomActual;
 pub use super::styling::{
-    AlignCenter, AlignLeft, AlignRight, ClearFormatting, DecreaseFontSize, FillYellow,
-    FontColorRed, IncreaseFontSize, ToggleBold, ToggleItalic, ToggleUnderline, ToggleWrap,
+    AlignBottom, AlignCenter, AlignLeft, AlignMiddle, AlignRight, AlignTop, ClearFormatting,
+    DecreaseFontSize, DecreaseIndent, FillYellow, FontColorRed, IncreaseFontSize, IncreaseIndent,
+    ToggleBold, ToggleDoubleUnderline, ToggleItalic, ToggleLocked, ToggleUnderline, ToggleWrap,
 };
 pub use super::subtotal::SubtotalDialog;
 pub use super::tables::{
@@ -191,10 +198,6 @@ pub fn print_area_menu() -> Vec<MenuItem> {
 
 pub fn page_breaks_menu() -> Vec<MenuItem> {
     submenu(super::print::menu_items(), "Page Breaks")
-}
-
-pub fn window_menu() -> Vec<MenuItem> {
-    super::windows::window_menu().items
 }
 
 /// The Tab Color submenu of a sheet tab's menu.

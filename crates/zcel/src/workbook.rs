@@ -295,6 +295,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 mod a11y;
 mod a11y_shell;
 mod advanced_filter;
+mod arrange;
 mod autosum;
 mod backstage;
 mod border_lines;
@@ -346,6 +347,7 @@ mod more_colors;
 mod motion;
 mod name_box;
 mod names;
+mod navigation;
 mod notes;
 mod options;
 mod outline;
@@ -399,6 +401,8 @@ mod views;
 mod watch_window;
 mod what_if;
 mod widgets;
+#[cfg(windows)]
+mod window_place;
 mod windows;
 mod zoom_dialog;
 
@@ -408,6 +412,7 @@ use text_input::Surface;
 use theme::colors;
 use tokens::TokenStyle;
 
+pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -592,6 +597,7 @@ actions!(
         Cancel,
         EditCell,
         AddToSelection,
+        ExtendSelection,
         Backspace,
         Delete,
         PageUp,
@@ -636,6 +642,9 @@ actions!(
         FormatNumber,
         FormatCurrency,
         FormatPercent,
+        FormatComma,
+        FormatAccounting,
+        ClearNotes,
         FormatScientific,
         FormatDate,
         FormatTime,
@@ -807,6 +816,10 @@ pub struct Workbook {
     /// The editing dialog open, if any (`forms.rs`).
     forms: forms::FormsUi,
     focus_cell: focus_cell::FocusCell,
+    /// What the ribbon shows of the other windows (`arrange.rs`).
+    window_facts: arrange::WindowFacts,
+    /// Where the last frame was scrolled and zoomed to.
+    scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -848,6 +861,12 @@ impl Focusable for Workbook {
         self.focus.clone()
     }
 }
+
+/// The number formats Excel's Comma Style and Accounting Number Format
+/// buttons give a cell (its `Comma` and `Currency` styles' formats, with
+/// the dollar an English Excel has).
+const COMMA_STYLE: &str = r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#;
+const ACCOUNTING_STYLE: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)"#;
 
 impl Workbook {
     pub fn new(
@@ -945,6 +964,8 @@ impl Workbook {
             traced_from: None,
             forms: forms::FormsUi::new(cx),
             focus_cell: focus_cell::FocusCell::shared(cx),
+            window_facts: arrange::WindowFacts::default(),
+            scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -2413,15 +2434,24 @@ impl Workbook {
         // border, and so has the active cell; the cells a Ctrl+drag is
         // taking out are outlined as it goes.
         let several = self.state.several_areas();
-        let area_look = (colors::grid_selection(), panes::Outline::Area);
+        // Excel's line round an area is the gridline there with the
+        // selection's fill over it (`#AFAFAF` on a white sheet); the
+        // active cell's is the selection's green.
+        let area_look = (
+            colors::selected_over(colors::grid_line()),
+            panes::Outline::Area,
+        );
+        let active_look = (colors::grid_selection(), panes::Outline::Area);
         let areas: Vec<_> = if several && frame.is_some() {
             let active = self.state.active();
             let active = self
                 .state
                 .merge_at(active)
                 .unwrap_or(CellRange::single(active));
-            let all = self.state.areas().into_iter().chain([active]);
-            all.map(|area| (Some(area), area_look)).collect()
+            let all = self.state.areas().into_iter();
+            all.map(|area| (Some(area), area_look))
+                .chain([(Some(active), active_look)])
+                .collect()
         } else {
             Vec::new()
         };
@@ -3172,6 +3202,7 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.settle_title_bar(window, cx);
+        self.settle_desk(window, cx);
         self.settle_shell();
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
@@ -3386,6 +3417,11 @@ impl Workbook {
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
             FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatComma => |s| s.set_number_format(NumberFormat::new(COMMA_STYLE)),
+            FormatAccounting => |s| s.set_number_format(NumberFormat::new(ACCOUNTING_STYLE)),
+            ClearNotes => |s| {
+                let _ = s.clear_notes();
+            },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
             FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
@@ -3415,6 +3451,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
                 this.update(cx, GridState::toggle_adding);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
+                this.update(cx, GridState::toggle_extending);
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
@@ -3635,6 +3674,7 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3642,6 +3682,7 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
         let root = self.go_to_actions(root, cx);
@@ -3833,6 +3874,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("escape", Cancel, ctx),
         KeyBinding::new("f2", EditCell, ctx),
         KeyBinding::new("shift-f8", AddToSelection, ctx),
+        KeyBinding::new("f8", ExtendSelection, ctx),
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("pageup", PageUp, ctx),

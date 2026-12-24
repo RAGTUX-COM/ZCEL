@@ -91,6 +91,11 @@ const MAX_INSERTED: f32 = 640.;
 /// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
 /// inches.
 pub(super) const CHART_SIZE: (f32, f32) = (480., 288.);
+/// What Insert Chart says of several areas it cannot chart: ones that
+/// do not close up into a block, or whose series would read cells that
+/// are apart (`docs/limitations.md`).
+const SEVERAL_AREAS_CHART: &str = "zcel charts several areas when they line up as one block of \
+     rows and columns, and each series reads cells side by side";
 
 impl GridState {
     /// The current sheet's drawings, back to front.
@@ -371,6 +376,16 @@ impl GridState {
         }
     }
 
+    /// The areas a chart made now draws: every area selected, or what
+    /// [`GridState::chart_scope`] gives for one.
+    pub fn chart_areas(&self) -> Vec<CellRange> {
+        if self.several_areas() {
+            self.areas()
+        } else {
+            vec![self.chart_scope()]
+        }
+    }
+
     /// Puts a chart of `choice` drawing the selection on the sheet, to the
     /// right of the cells it draws, and selects it. One undoable step.
     pub fn insert_chart(&mut self, choice: impl Into<ChartChoice>) -> Result<(), &'static str> {
@@ -410,23 +425,25 @@ impl GridState {
         Ok(())
     }
 
-    /// Excel draws a series from each of several areas; zcel's charts read
-    /// one block of cells (`docs/limitations.md`).
+    /// Several areas are charted as the block they close up into, as
+    /// Excel charts them; ones that make no block, or whose series would
+    /// read cells that are apart, are refused (`docs/limitations.md`).
     pub(super) fn one_area_to_chart(&self) -> Result<(), &'static str> {
-        match self.several_areas() {
-            true => Err("zcel charts one area of cells: select the data as one range"),
+        match self.several_areas() && self.chart_of_scope(ChartType::Column).is_none() {
+            true => Err(SEVERAL_AREAS_CHART),
             false => Ok(()),
         }
     }
 
     pub(super) fn chart_of_scope(&self, choice: impl Into<ChartChoice>) -> Option<Chart> {
         self.book
-            .chart_from_range(self.sheet, self.chart_scope(), choice)
+            .chart_from_areas(self.sheet, &self.chart_areas(), choice)
     }
 
     /// Puts `chart`, made of the selection, beside it and selects it.
     fn place_chart(&mut self, chart: Chart) {
-        let scope = self.chart_scope();
+        let areas = self.chart_areas();
+        let scope = areas.iter().skip(1).fold(areas[0], |all, a| all.union(a));
         // Drawn as the first style of its kind draws it, which it is
         // written in.
         let chart = zcel_io::chart_in_its_style(&chart, &self.book, self.sheet);

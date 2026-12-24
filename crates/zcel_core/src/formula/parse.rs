@@ -827,29 +827,28 @@ fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
 
-/// Whether `s` reads as a cell reference in either notation: `B2` or
-/// `$B$2` on the sheet, or an R1C1 form such as `R`, `C3` or `R2C3`.
-/// Defined names cannot look like either.
+/// Whether `s` reads as a cell reference in either notation, as Excel
+/// has it when it refuses a defined name: `B2` or `$B$2` on the sheet;
+/// `R`, `C` or `RC` alone; or anything that starts with a row or a
+/// column the sheet has counted in R1C1's way (`R2`, `C3`, `R2C3`, and
+/// `R2X` or `C3PO` too). A row or column past the sheet's last is none,
+/// so `R1048577` and `C0` are names.
 pub(crate) fn looks_like_reference(s: &str) -> bool {
     if RefText::parse(s).is_some() {
         return true;
     }
-    let digits = |s: &str| s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let upper = s.to_ascii_uppercase();
-    let rest = match upper.strip_prefix('R') {
-        Some(after_r) => {
-            let rest = &after_r[after_r.len() - digits(after_r)..];
-            match rest.strip_prefix('C') {
-                Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
-                None => rest,
-            }
-        }
-        None => match upper.strip_prefix('C') {
-            Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
-            None => return false,
-        },
+    if matches!(upper.as_str(), "R" | "C" | "RC") {
+        return true;
+    }
+    let line = |letter: char, most: u32| {
+        upper.strip_prefix(letter).is_some_and(|rest| {
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            let number = rest[..digits].trim_start_matches('0');
+            number.len() <= 7 && number.parse().is_ok_and(|n: u32| (1..=most).contains(&n))
+        })
     };
-    rest.is_empty()
+    line('R', crate::MAX_ROWS) || line('C', crate::MAX_COLS)
 }
 
 /// A sheet name as written in a formula: bare when it reads as a plain
@@ -3274,11 +3273,49 @@ mod tests {
             "RC",
             "r1c1",
             "R2C",
+            // Excel's `Names.Add` refuses these too.
+            "R1048576",
+            "R01",
+            "R001048576",
+            "R1C16385",
+            "R1C0",
+            "R2C3X",
+            "R2X",
+            "C2X",
+            "R1_",
+            "C1R1",
+            "RC16385",
+            "C1048576",
         ] {
             assert!(looks_like_reference(s), "{s}");
         }
         for s in [
-            "Sales", "XFE1", "A0", "RX", "R1C1D", "CR", "Rate", "_A1", "A1.5",
+            "Sales",
+            "XFE1",
+            "A0",
+            "RX",
+            "CR",
+            "Rate",
+            "_A1",
+            "A1.5",
+            // And takes these.
+            "R1048577",
+            "R1048577C1",
+            "R01048577",
+            "R1048576000",
+            "R0",
+            "C0",
+            "R00",
+            "RC0",
+            "R0C1",
+            "C0R0",
+            "C16385X",
+            "C1048577",
+            "C99999999",
+            "R1048577R",
+            "R_1",
+            "XFD1048577",
+            "A1048577",
         ] {
             assert!(!looks_like_reference(s), "{s}");
         }

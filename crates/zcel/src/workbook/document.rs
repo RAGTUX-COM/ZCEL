@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task, Window,
-    WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
+    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, Pixels, PromptLevel, Task,
+    Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
 use std::sync::Arc;
 use zcel_core::Book;
@@ -15,6 +15,7 @@ use zcel_core::Book;
 use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
+use super::arrange::bring_forward;
 use super::{Workbook, recent};
 use crate::state::GridState;
 
@@ -94,19 +95,25 @@ fn window_options(cx: &App) -> WindowOptions {
 
 /// Opens a window for `book`, which came from `path` if it was loaded.
 pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
-    open_window_with(cx, move |cx| {
+    open_window_with(cx, None, move |cx| {
         let mut wb = Workbook::new(book, path, notice, cx);
         wb.file_modified = wb.path.as_deref().and_then(modified);
         wb
     });
 }
 
-/// Opens a window for the workbook `make` builds.
+/// Opens a window for the workbook `make` builds, at `bounds` or in the
+/// middle of the screen.
 pub(super) fn open_window_with(
     cx: &mut App,
+    bounds: Option<Bounds<Pixels>>,
     make: impl FnOnce(&mut Context<Workbook>) -> Workbook + 'static,
 ) {
-    let opened = cx.open_window(window_options(cx), |window, cx| {
+    let mut options = window_options(cx);
+    if let Some(bounds) = bounds {
+        options.window_bounds = Some(WindowBounds::Windowed(bounds));
+    }
+    let opened = cx.open_window(options, |window, cx| {
         let view = cx.new(|cx| {
             // Redraw in the other colours when the system switches modes
             // or contrast themes, and move as it asks.
@@ -221,8 +228,8 @@ fn open_file(
     reuse: Option<WindowHandle<Workbook>>,
 ) -> Option<WindowHandle<Workbook>> {
     if let Some(handle) = window_with_file(cx, &path) {
+        bring_forward(handle, cx);
         let _ = handle.update(cx, |wb, window, cx| {
-            window.activate_window();
             if wb.is_dirty() && wb.loading.is_none() {
                 wb.offer_reopen(window, cx);
             }
@@ -254,9 +261,7 @@ pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
         .find(|h| h.read(cx).is_ok_and(|wb| wb.is_pristine()));
     if paths.is_empty() {
         match pristine {
-            Some(handle) => {
-                let _ = handle.update(cx, |_, window, _| window.activate_window());
-            }
+            Some(handle) => bring_forward(handle, cx),
             None => open_window(cx, Book::new(), None, None),
         }
         return;
@@ -271,7 +276,7 @@ pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
         last = handle.or(last);
     }
     if let Some(handle) = last {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        bring_forward(handle, cx);
     }
 }
 
@@ -309,7 +314,7 @@ pub fn quit(cx: &mut App) {
             continue;
         };
         if handle.read(cx).is_ok_and(|wb| wb.closing) {
-            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            bring_forward(handle, cx);
             return;
         }
     }
@@ -318,8 +323,9 @@ pub fn quit(cx: &mut App) {
             continue;
         };
         if handle.read(cx).is_ok_and(|wb| wb.is_dirty()) {
+            // The question is asked of a window that can be seen.
+            bring_forward(handle, cx);
             let _ = handle.update(cx, |wb, window, cx| {
-                window.activate_window();
                 // Another window on the same book closes at once; the
                 // question waits for the last.
                 if wb.confirm_close(AfterClose::ContinueQuit, window, cx) {
@@ -580,6 +586,7 @@ impl Workbook {
                         // the window had.
                         let locale = wb.state.formula_locale();
                         wb.state = GridState::new(book);
+                        wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original
@@ -778,8 +785,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let name = file_name(&path);
-        self.state.store_views();
-        let book = self.state.book.clone();
+        let book = self.book_to_save(cx);
         let sheet = self.state.sheet();
         let source = self.path.clone();
         let revision = self.state.revision();

@@ -1380,27 +1380,27 @@ KeyTip H.
 | 9 |  | Decrease Font Size | button | small | H, F K | `styling::DecreaseFontSize` | yes | `font_decrease` 20→16 |
 | 10 |  | Bold | toggle | small | H, 1 | `styling::ToggleBold` | yes | `text_bold` 16, filled |
 | 11 |  | Italic | toggle | small | H, 2 | `styling::ToggleItalic` | yes | `text_italic` 16, filled |
-| 12 |  | Underline | split | small | H, 3 | `styling::ToggleUnderline`; menu: Underline, Double Underline (missing) | yes | `text_underline` 16 |
+| 12 |  | Underline | split | small | H, 3 | `styling::ToggleUnderline`; menu: Underline, Double Underline (`styling::ToggleDoubleUnderline`) | yes | `text_underline` 16 |
 | 13 |  | Borders | split | small | H, B | menu `Borders` of `styling::menu_items()`; main half repeats the last border chosen (Bottom Border, missing, until one is) | yes | `border_bottom` 20→16 |
 | 14 |  | Fill Color | split | small | H, H | main half `styling::FillYellow` (the last fill chosen); menu `Fill Color` | yes | `color_fill` 16; accent: `color_fill_accent` in the colour |
 | 15 |  | Font Color | split | small | H, F C | main half `styling::FontColorRed` (the last colour chosen); menu `Font Color` | yes | `text_color` 16; accent: `text_color_accent` in the colour |
 | 16 |  | Format Cell Font | launcher | small | H, F N | `FormatCellsOn { page: Font }` (new, see piece R2) | yes | `launcher` (ours, 16) |
-| 17 | Alignment | Top Align | toggle | small | H, A T | missing | disabled | `align_top` 16, filled |
-| 18 |  | Middle Align | toggle | small | H, A M | missing | disabled | `align_center_vertical` 16, filled |
-| 19 |  | Bottom Align | toggle (on) | small | H, A B | missing | disabled | `align_bottom` 16, filled |
+| 17 | Alignment | Top Align | toggle | small | H, A T | `styling::AlignTop` | yes | `align_top` 16, filled |
+| 18 |  | Middle Align | toggle | small | H, A M | `styling::AlignMiddle` | yes | `align_center_vertical` 16, filled |
+| 19 |  | Bottom Align | toggle (on) | small | H, A B | `styling::AlignBottom` | yes | `align_bottom` 16, filled |
 | 20 |  | Orientation | dropdown | small | H, F Q | missing | disabled | `text_direction_rotate_315_right` 16 |
 | 21 |  | Align Left | toggle | small | H, A L | `styling::AlignLeft` | yes | `text_align_left` 16, filled |
 | 22 |  | Center | toggle | small | H, A C | `styling::AlignCenter` | yes | `text_align_center` 16, filled |
 | 23 |  | Align Right | toggle | small | H, A R | `styling::AlignRight` | yes | `text_align_right` 16, filled |
-| 24 |  | Decrease Indent | button | small | H, 5 | missing | disabled | `text_indent_decrease` 16 |
-| 25 |  | Increase Indent | button | small | H, 6 | missing | disabled | `text_indent_increase` 16 |
+| 24 |  | Decrease Indent | button | small | H, 5 | `styling::DecreaseIndent` | yes | `text_indent_decrease` 16 |
+| 25 |  | Increase Indent | button | small | H, 6 | `styling::IncreaseIndent` | yes | `text_indent_increase` 16 |
 | 26 |  | Wrap Text | toggle | small | H, W | `styling::ToggleWrap` | yes | `text_wrap` 16, filled |
 | 27 |  | Merge & Center | split | small | H, M | `merges::MergeAndCenter`; menu `merges::menu_items()` | yes | `table_cells_merge` 16 |
 | 28 |  | Format Cell Alignment | launcher | small | H, F A | `FormatCellsOn { page: Alignment }` | yes | `launcher` (ours, 16) |
 | 29 | Number | Number Format | combo | small | H, N | `FormatGeneral` ... `FormatTime` (toolbar's list); More Number Formats: `FormatCells` | yes | none (field) |
-| 30 |  | Accounting Number Format | split | small | H, A N | missing | disabled | `money` 16 |
+| 30 |  | Accounting Number Format | split | small | H, A N | `FormatAccounting`; menu: $ English (United States), More Accounting Formats (`FormatCells`); Excel's other currencies missing | yes | `money` 16 |
 | 31 |  | Percent Style | button | small | H, P | `FormatPercent` | yes | `text_percent` 16 |
-| 32 |  | Comma Style | button | small | H, K | missing | disabled | `comma` 20→16 |
+| 32 |  | Comma Style | button | small | H, K | `FormatComma` | yes | `comma` 20→16 |
 | 33 |  | Increase Decimal | button | small | H, 0 | `IncreaseDecimal` | yes | `decimal_arrow_right` 20→16 |
 | 34 |  | Decrease Decimal | button | small | H, 9 | `DecreaseDecimal` | yes | `decimal_arrow_left` 20→16 |
 | 35 |  | Format Cell Number | launcher | small | H, F M | `format_cells::FormatCells` | yes | `launcher` (ours, 16) |
@@ -1409,10 +1409,10 @@ KeyTip H.
 | 38 |  | Cell Styles | gallery | inline | H, J | `cell_styles::CellStyles` | yes | `color` 32/16, when folded to a button |
 | 39 | Cells | Insert | split | large | H, I | `InsertLines`; menu: Insert Cells (`InsertLines`), Insert Sheet Rows (`InsertRows`), Insert Sheet Columns (`InsertColumns`), Insert Sheet (`InsertSheet`) | yes | `table_cell_add` 24→32/16 |
 | 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
-| 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Format Cells (`FormatCells`); AutoFit, Default Width, Move or Copy, Lock Cell missing | yes | `table_settings` 28→32/16 |
+| 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Lock Cell (`styling::ToggleLocked`), Format Cells (`FormatCells`); AutoFit, Default Width, Move or Copy missing | yes | `table_settings` 28→32/16 |
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
-| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`); Across Worksheets, Justify, Flash Fill missing | yes | `arrow_down` 16 |
-| 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
+| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Series (`FillSeries`), Justify (`FillJustify`); Across Worksheets, Flash Fill missing | yes | `arrow_down` 16 |
+| 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
@@ -1611,7 +1611,7 @@ KeyTip W.
 | 7 |  | Page Break Preview | toggle | large | W, I | missing | disabled | `document_page_break` 24→32/20→16, filled |
 | 8 |  | Page Layout | toggle | large | W, P | missing | disabled | `document_one_page` 32/16, filled |
 | 9 |  | Custom Views... | button | large | W, C | `OpenCustomViews` | yes | compose: table + eye |
-| 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
+| 10 | Show | Navigation | toggle | large | W, K | `ToggleNavigation` | yes | `panel_left` 32/16, filled |
 | 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
 | 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
 | 13 |  | Formula Bar | checkbox (on) | small | W, V F | `ToggleFormulaBar` | yes | none (check box) |
@@ -1622,15 +1622,15 @@ KeyTip W.
 | 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
 | 19 |  | Zoom to Selection | toggle | large | W, G | `ZoomToSelection` | yes | `zoom_fit` 24→32/16, filled |
 | 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
-| 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
+| 21 |  | Arrange All | button | large | W, A | `arrange::ArrangeAll` | yes | compose: window_multiple |
 | 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |
 | 23 |  | Split | toggle | small | W, S | `split::SplitPanes`, or `split::RemoveSplit` while split; toggled while split | yes | `split_horizontal` 16, filled |
-| 24 |  | Hide | button | small | W, H | missing | disabled | `eye_off` 16 |
-| 25 |  | Unhide... | button | small | W, U | missing | disabled | `eye` 16 |
-| 26 |  | View Side by Side | toggle | small | W, B | missing | disabled | compose: window_multiple + split_vertical |
-| 27 |  | Synchronous Scrolling | toggle | small | W, V S | missing | disabled | draw our own |
-| 28 |  | Reset Window Position | button | small | W, T | missing | disabled | draw our own |
-| 29 |  | Switch Windows | dropdown | large | W, W | menu: the windows of `windows::window_menu()` | yes | `window_multiple` 24→32/16 |
+| 24 |  | Hide | button | small | W, H | `arrange::HideWindow` | yes | `eye_off` 16 |
+| 25 |  | Unhide... | button | small | W, U | `arrange::UnhideWindow` | yes | `eye` 16 |
+| 26 |  | View Side by Side | toggle | small | W, B | `arrange::ViewSideBySide` | yes | compose: window_multiple + split_vertical |
+| 27 |  | Synchronous Scrolling | toggle | small | W, V S | `arrange::SynchronousScrolling` | yes | draw our own |
+| 28 |  | Reset Window Position | button | small | W, T | `arrange::ResetWindowPosition` | yes | draw our own |
+| 29 |  | Switch Windows | dropdown | large | W, W | menu: the open windows (`arrange::switch_menu`) | yes | `window_multiple` 24→32/16 |
 | 30 | Macros | Macros | split | large | W, M | missing | left out | compose: document + play |
 
 ### Table Design (contextual)

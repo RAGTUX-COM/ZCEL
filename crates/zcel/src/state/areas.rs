@@ -44,6 +44,9 @@ pub(super) struct Areas {
     removing: Option<(CellRef, CellRef)>,
     /// Set while a command runs once for each area.
     spreading: bool,
+    /// F8's mode, "Extend Selection": every move of the selection
+    /// extends it, as with Shift held.
+    extending: bool,
 }
 
 /// `range` without `cut`: up to four pieces, the rows above and below
@@ -312,7 +315,31 @@ impl GridState {
         if self.editor.is_some() {
             return;
         }
+        self.areas.extending = false;
         self.areas.adding = Adding::Armed;
+    }
+
+    /// F8: turns "Extend Selection" on, in which the arrows, the other
+    /// moves and a click extend the selection as they do with Shift
+    /// held, or off again. Escape ends it too, and it ends Shift+F8's
+    /// mode as that ends it.
+    pub fn toggle_extending(&mut self) {
+        if self.editor.is_some() {
+            return;
+        }
+        self.areas.extending = !self.areas.extending;
+        self.areas.adding = Adding::Off;
+    }
+
+    /// Whether F8's mode is on, which the status bar says.
+    pub fn extending_selection(&self) -> bool {
+        self.areas.extending
+    }
+
+    /// Whether a move of the selection extends it: Shift is held, or
+    /// F8's mode is on and no cell is being edited.
+    pub(super) fn extends(&self, extend: bool) -> bool {
+        extend || (self.areas.extending && self.editor.is_none())
     }
 
     /// Whether Shift+F8's mode is on, which the status bar says.
@@ -322,7 +349,8 @@ impl GridState {
 
     /// Ends Shift+F8's mode. Returns whether it was on.
     pub(super) fn stop_adding(&mut self) -> bool {
-        std::mem::take(&mut self.areas.adding) != Adding::Off
+        let extending = std::mem::take(&mut self.areas.extending);
+        std::mem::take(&mut self.areas.adding) != Adding::Off || extending
     }
 
     /// What a selection made anew does to the other areas: drops them,
@@ -470,7 +498,7 @@ impl GridState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use zcel_core::Book;
 
@@ -838,10 +866,23 @@ mod tests {
         assert_eq!(s.subtotal_list(), Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.duplicates_list(), Err(MULTIPLE_SELECTIONS));
         assert!(s.text_to_columns_source().is_err());
+        assert_eq!(s.advanced_filter_ranges(), Err(MULTIPLE_SELECTIONS));
+        let consolidation = zcel_core::Consolidation {
+            sources: vec!["Sheet1!$E$1:$E$2".into()],
+            ..Default::default()
+        };
+        let refused = s.consolidate(&consolidation, "Book");
+        assert_eq!(refused, Err(MULTIPLE_SELECTIONS.to_owned()));
         assert!(s.make_data_table("A1", "").is_err());
         assert!(s.insert_sparklines(zcel_core::SparklineKind::Line).is_err());
         assert!(s.insert_pivot_table().is_err());
+        // A chart is made of areas that close up into a block of
+        // numbers, as Excel makes it.
+        assert!(s.insert_chart(zcel_core::chart::ChartType::Column).is_ok());
+        s.undo();
+        selecting(&mut s, "A1:A2,C2:C3");
         assert!(s.insert_chart(zcel_core::chart::ChartType::Column).is_err());
+        selecting(&mut s, "A1:A2,C1:C2");
         s.toggle_format_painter(false);
         assert_eq!(s.take_refusal().as_deref(), Some(MULTIPLE_SELECTIONS));
         assert!(s.format_painter().is_none());
@@ -1007,5 +1048,108 @@ mod tests {
             wrong.len(),
             wrong.join("\n")
         );
+    }
+
+    #[test]
+    fn undo_and_redo_select_the_areas_a_step_was_made_from() {
+        // As Excel's Undo and Redo did after Bold on A1:A2,C1:C2 and a
+        // click elsewhere: both left A1:A2,C1:C2 selected.
+        let mut s = GridState::new(Book::new());
+        selecting(&mut s, "A1:A2,C1:C2");
+        s.set_style(zcel_core::StylePatch {
+            bold: Some(true),
+            ..Default::default()
+        });
+        s.select(at("E5"), false);
+        s.undo();
+        assert_eq!(shown(&s), "A1:A2,C1:C2");
+        assert_eq!(s.active(), at("C1"));
+        s.select(at("E5"), false);
+        s.redo();
+        assert_eq!(shown(&s), "A1:A2,C1:C2");
+        // A step made for the active cell alone too.
+        selecting(&mut s, "B4,D4:D5,F4");
+        s.type_text("7");
+        s.confirm(true);
+        s.select(at("A9"), false);
+        s.undo();
+        assert_eq!(shown(&s), "B4,D4:D5,F4");
+        assert_eq!(s.active(), at("F4"));
+        // A step made from one area leaves one selected.
+        s.select(at("A9"), false);
+        s.type_text("1");
+        s.confirm(true);
+        selecting(&mut s, "A1,C1");
+        s.undo();
+        assert_eq!(shown(&s), "A9");
+    }
+
+    #[test]
+    fn each_sheet_keeps_its_areas_and_the_book_is_told_them() {
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let second = book.add_sheet(None, None).unwrap();
+        let mut s = GridState::new(book);
+        selecting(&mut s, "B2:B3,D2:E3,G1");
+        s.switch_sheet(second);
+        assert_eq!(shown(&s), "A1");
+        s.switch_sheet(first);
+        assert_eq!(shown(&s), "B2:B3,D2:E3,G1");
+        s.store_views();
+        assert_eq!(s.book.selection_areas(first), ranges("B2:B3,D2:E3,G1"));
+        assert!(s.book.selection_areas(second).is_empty());
+        // A book that has them opens with them selected.
+        let mut book = s.book.clone();
+        book.set_sheet_view(
+            first,
+            Some(zcel_core::SheetView {
+                active: at("E3"),
+                selection: range("D2:E3"),
+                top_left: at("A1"),
+            }),
+        );
+        let opened = GridState::new(book);
+        assert_eq!(shown(&opened), "B2:B3,D2:E3,G1");
+        assert_eq!(opened.active(), at("E3"));
+        assert_eq!(opened.selection(), range("D2:E3"));
+    }
+
+    #[test]
+    fn f8_extends_the_selection_until_f8_or_escape() {
+        use super::super::Direction;
+        let mut s = GridState::new(Book::new());
+        s.select(at("B2"), false);
+        s.toggle_extending();
+        assert!(s.extending_selection());
+        assert_eq!(s.mode_label(), "Extend Selection");
+        s.arrow(Direction::Right, false);
+        s.arrow(Direction::Down, false);
+        assert_eq!(shown(&s), "B2:C3");
+        // A click extends to the cell, as Shift+click does.
+        s.click(at("E6"), false);
+        assert_eq!(shown(&s), "B2:E6");
+        assert_eq!(s.active(), at("B2"));
+        s.home(false);
+        assert_eq!(shown(&s), "A2:B6");
+        s.toggle_extending();
+        assert!(!s.extending_selection());
+        s.arrow(Direction::Right, false);
+        assert_eq!(shown(&s), "C2");
+        // Escape ends it, and Shift+F8 takes over from it.
+        s.toggle_extending();
+        s.cancel();
+        assert!(!s.extending_selection());
+        s.toggle_extending();
+        s.toggle_adding();
+        assert!(!s.extending_selection() && s.adding_to_selection());
+        s.toggle_extending();
+        assert!(s.extending_selection() && !s.adding_to_selection());
+        assert_eq!(s.mode_label(), "Extend Selection");
+        // The other areas stay while the last is extended.
+        s.cancel();
+        selecting(&mut s, "A1,C1");
+        s.toggle_extending();
+        s.arrow(Direction::Down, false);
+        assert_eq!(shown(&s), "A1,C1:C2");
     }
 }

@@ -42,6 +42,7 @@ mod cells;
 mod chart_sheets;
 mod conditional;
 mod consolidate;
+mod contents;
 mod copies;
 mod create_names;
 mod custom_views;
@@ -105,6 +106,7 @@ pub use chart_sheets::CHART_SHEET_SIZE;
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
+pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -522,6 +524,9 @@ struct SheetData {
     tab_color: Option<crate::Color>,
     /// Where it was left, when known (see `views.rs`).
     view: Option<SheetView>,
+    /// Every area selected where it was left, in the order selected,
+    /// when they were several (else empty).
+    view_areas: Vec<crate::CellRange>,
 }
 
 /// The number formats of a sheet's cells, kept to give them back.
@@ -748,6 +753,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
@@ -861,6 +867,7 @@ impl Book {
                 drawings_from: None,
                 tab_color: None,
                 view: None,
+                view_areas: Vec::new(),
             },
         );
         Ok(id)
@@ -974,6 +981,7 @@ impl Book {
         self.rename_sheet_in_pivots(&old, name);
         self.rename_sheet_in_conditional(&old, Some(name));
         self.rename_sheet_in_kept(&old, Some(name));
+        self.rename_sheet_in_consolidations(&old, name);
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }

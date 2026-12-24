@@ -264,9 +264,9 @@ impl Workbook {
         if let Some((_, chart)) = self.state.selected_chart() {
             return Some((*chart).clone());
         }
-        self.state.book.chart_from_range(
+        self.state.book.chart_from_areas(
             self.state.sheet(),
-            self.state.chart_scope(),
+            &self.state.chart_areas(),
             ChartType::Column,
         )
     }
@@ -333,7 +333,7 @@ impl Workbook {
         let (book, sheet) = (&self.state.book, self.state.sheet());
         let chart = match choosing.page {
             Page::Type(_) if self.state.selected_chart().is_none() => {
-                book.chart_from_range(sheet, self.state.chart_scope(), choosing.form)?
+                book.chart_from_areas(sheet, &self.state.chart_areas(), choosing.form)?
             }
             _ => {
                 let chart = self.chart_to_change()?;

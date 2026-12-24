@@ -109,8 +109,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
   listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do. Results are rounded to the 15
-  digits a cell shows, where Excel keeps the digits beyond them.
+  of those before them, as Excel's do.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -332,6 +331,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
+- **Ranges between a spill or brackets and a cell.** `=SUM(E1#:E5)` and
+  `=SUM(E4:(E6))` are refused when typed; Excel takes both.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **Shared formulas.** A formula shares its parsed form with the copies
@@ -365,19 +366,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
-- **Several areas selected.** Insert Chart draws one area and says so
-  for several, where Excel draws a series from each. AutoSum, notes,
-  error checking's menu, the sparkline commands, Clear Outline and Auto
-  Outline work on the area with the active cell alone. A copy of
-  several areas is pasted once at the selection's first cell, not
-  repeated over a larger selection. Undo puts back the cells of every
-  area but leaves only the last area selected. While a formula is
-  typed, Ctrl+click points at a cell as a plain click does and does not
-  add a comma and a second reference. Go To and the Name Box select
-  one area: a name or reference of several (`A1,C3`) is not gone to.
-  F8 (Extend Selection) is not there. A selection of several areas is
-  not written to the file: a saved sheet reopens with the last area
-  selected.
+- **Several areas selected.** Insert Chart charts areas that close up
+  into one block of rows and columns (`A1:A5,C1:C5`), as Excel does, and
+  refuses the rest: areas that make no block, which Excel charts in
+  ways of its own, and a block whose series would read cells that are
+  apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
+  areas into each series. Notes, error checking's menu, the sparkline
+  commands, Clear Outline and Auto Outline work on the area with the
+  active cell alone. While a formula is typed, Ctrl+click points at a
+  cell as a plain click does and does not add a comma and a second
+  reference. Go To and the Name Box select one area: a name or reference
+  of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
+  until F8 or Escape; whether Excel ends it at other moments was not
+  checked. The line round each area is Excel's grey, but Excel also
+  leaves a white line inside it on every side, and draws the active
+  cell's green line a pixel inside the cell.
+- **Indent, Comma Style and Accounting.** Increase Indent and Decrease
+  Indent give every cell selected the active cell's indent and one step
+  more or fewer; Excel steps each cell from its own. Comma Style and
+  Accounting Number Format set the number format alone, where Excel
+  gives the cell its `Comma` or `Currency` style; Accounting's list
+  offers the dollar and not Excel's other currencies.
+- **Fill > Justify.** A line may break a word earlier or later than
+  Excel's when it comes within a few pixels of the selection's width:
+  zcel measures the text with its own shaping, in the font of the first
+  text alone, and leaves three pixels of the width free where Excel's
+  margin is known only to lie between two and four. Excel keeps a line
+  to 255 characters; zcel does not. Rich text comes out plain. Fill >
+  Across Worksheets is not there: it needs several sheets selected.
 - **Format Painter.** The pointer over the sheet is a crosshair, not
   Excel's brush. Only cells selected with the mouse are painted; Excel
   also paints a selection made with the keyboard. Data validation is
@@ -517,17 +533,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   data rows, by Delete Cells is refused, and structured references to
   table columns deleted that way are not rewritten to `#REF!`. An editable
   range all of whose cells are deleted is dropped.
+- **Navigation pane.** A row has no menu (Excel's renames, deletes and
+  hides), and a name whose range a formula works out, as with `OFFSET`,
+  is not listed. A sheet lists its first 300 things and says how many
+  more there are; the search finds those too. A hidden sheet is listed
+  but has to be unhidden before it can be gone to.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
-  after an outside change replaces the book in both.
+  after an outside change replaces the book in both. Rows inserted or
+  deleted in one window do not move the frozen rows of the other, and
+  undoing them in the other gives it the panes the first had frozen.
+  Excel saves the view of every window and which are hidden; zcel saves
+  the first window's, and opens one window for a file with several.
+- **Window commands.** Arrange All, Hide, Unhide and View Side by Side
+  work on Windows only: GPUI, the toolkit zcel is drawn with, has no way
+  to move or hide a window, and zcel asks the system itself only there.
+  Hiding the last window opens an empty workbook, where Excel leaves a
+  window without one.
 - **Title bar.** zcel draws its own. On Windows the snap layouts over
   Maximize rest on the hit test Windows asks, which is answered, though
   the flyout itself was not watched appearing. The window's top edge
   resizes it within a few pixels of the top, across the caption buttons
   too, but its top corners only at the window's very corner pixel (GPUI's
   hit test); the side edges, outside the window, take their corners as
-  Windows does. A window opened with New Window opens where the first
-  one is, not cascaded below it. While a dialog or a question is open
+  Windows does. While a dialog or a question is open
   the title bar does not drag the window or act on its buttons, as
   Excel's does not, and a screen reader's press on them, on the ribbon
   or on the status bar waits too. The macOS and Linux title bars were written from
@@ -628,7 +657,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   While a cell is edited zcel leaves
   Cut, Copy, Paste, the font commands, Clear, Find & Select, Format and
   Switch Windows enabled, as Excel does; Excel also leaves AutoSum, the
-  function library and Arrange All, which zcel lacks, and Clear All in
+  function library and Arrange All, and Clear All in
   Clear's menu, which zcel disables since it does nothing during an
   entry. Borders' command half applies the border last chosen from its
   menu, and is disabled until one is; Excel's applies Bottom Border,

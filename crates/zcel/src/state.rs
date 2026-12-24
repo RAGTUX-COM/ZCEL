@@ -11,6 +11,7 @@ pub use chart_design::ChartPlace;
 mod fill;
 mod format_painter;
 mod functions;
+mod justify;
 mod series;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
@@ -18,6 +19,7 @@ pub use series::SeriesRequest;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
@@ -59,12 +61,14 @@ mod create_names;
 #[cfg(test)]
 mod cut_over;
 mod names;
+mod navigation;
 #[cfg(test)]
 mod sort_keys;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
+pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
 mod hidden;
@@ -116,6 +120,7 @@ pub use formula_aids::Completion;
 
 pub use areas::{MULTIPLE_SELECTIONS, OVERLAPPING_SELECTIONS};
 pub use error_checks::ErrorFix;
+pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
@@ -424,12 +429,15 @@ enum LinesStep {
 }
 
 /// Where the user is on a sheet: selection and scroll position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct View {
     sheet: SheetId,
     active: CellRef,
     anchor: CellRef,
     extent: CellRef,
+    /// The areas selected besides the one `anchor` and `extent` give,
+    /// with where that one stands among them, when several are.
+    areas: Option<Rc<(Vec<CellRange>, usize)>>,
     /// The scroll position, of the bottom-right pane when split.
     origin: CellRef,
     split: Option<Split>,
@@ -655,6 +663,14 @@ impl GridState {
             .into_iter()
             .filter_map(|s| {
                 let v = book.sheet_view(s)?;
+                // The other areas the file has selected, and where the
+                // view's own stands among them.
+                let mut others = book.selection_areas(s).to_vec();
+                let slot = others.iter().position(|a| *a == v.selection);
+                let areas = slot.map(|slot| {
+                    others.remove(slot);
+                    Rc::new((others, slot))
+                });
                 Some((
                     s,
                     View {
@@ -662,6 +678,7 @@ impl GridState {
                         active: v.active,
                         anchor: v.selection.start,
                         extent: v.selection.end,
+                        areas,
                         origin: v.top_left,
                         split: None,
                         pane: zcel_core::PaneId::BottomRight,
@@ -674,6 +691,7 @@ impl GridState {
             active: a1,
             anchor: a1,
             extent: a1,
+            areas: None,
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -727,6 +745,9 @@ impl GridState {
             unlock_asked: None,
             unlock_then: None,
         };
+        if let Some(areas) = &start.areas {
+            state.keep_areas(areas.as_ref().clone());
+        }
         state.take_zoom();
         state.take_file_splits();
         state.origin = state.clamp_origin(state.origin);
@@ -746,7 +767,7 @@ impl GridState {
             if sheet == self.sheet {
                 self.split = self.split_from_file(sheet, &file, self.origin);
                 self.active_pane = file.active;
-            } else if let Some(view) = self.views.get(&sheet).copied() {
+            } else if let Some(view) = self.views.get(&sheet).cloned() {
                 self.zoom = self.zoom_of(sheet);
                 let split = self.split_from_file(sheet, &file, view.origin);
                 self.take_zoom();
@@ -776,6 +797,13 @@ impl GridState {
                     top_left: v.origin,
                 }),
             );
+            let mut areas = Vec::new();
+            if let Some(held) = &v.areas {
+                let (others, slot) = held.as_ref();
+                areas.clone_from(others);
+                areas.insert((*slot).min(areas.len()), CellRange::new(v.anchor, v.extent));
+            }
+            self.book.set_selection_areas(sheet, areas);
             // The bars are in the pixels of the sheet's own zoom.
             self.zoom = self.zoom_of(sheet);
             let split = v.split.map(|s| self.split_to_file(sheet, &s, v.pane));
@@ -850,6 +878,7 @@ impl GridState {
             active: self.active,
             anchor: self.anchor,
             extent: self.extent,
+            areas: self.several_areas().then(|| Rc::new(self.held_areas())),
             origin: split.map_or(self.origin, |s| CellRef::new(s.rows[1], s.cols[1])),
             split,
             pane: self.active_pane,
@@ -866,6 +895,9 @@ impl GridState {
         self.active = view.active;
         self.anchor = view.anchor;
         self.extent = view.extent;
+        if let Some(areas) = &view.areas {
+            self.keep_areas(areas.as_ref().clone());
+        }
         if keep_panes {
             self.origin = self.clamp_origin(self.origin);
         } else {
@@ -899,11 +931,12 @@ impl GridState {
         }
         self.views.insert(self.sheet, self.view());
         let a1 = CellRef::new(0, 0);
-        let view = self.views.get(&sheet).copied().unwrap_or(View {
+        let view = self.views.get(&sheet).cloned().unwrap_or(View {
             sheet,
             active: a1,
             anchor: a1,
             extent: a1,
+            areas: None,
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -997,7 +1030,7 @@ impl GridState {
         self.book
             .set_sheet_visibility(gone, zcel_core::SheetVisibility::Hidden)?;
         let next = self.neighbour_tab(gone);
-        self.views.insert(gone, view);
+        self.views.insert(gone, view.clone());
         self.leave_sheet(gone, next);
         self.record_sheet(
             SheetStep::Visibility(gone, zcel_core::SheetVisibility::Visible),
@@ -1332,6 +1365,8 @@ impl GridState {
         match &self.editor {
             // Shift+F8's mode, as Excel's status bar names it.
             None if self.adding_to_selection() => "Add or Remove Selection",
+            // F8's mode likewise.
+            None if self.extending_selection() => "Extend Selection",
             None => "Ready",
             Some(e) if e.point.is_some() => "Point",
             Some(e) if e.kind == EditKind::Enter => "Enter",
@@ -2131,6 +2166,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let extend = self.extends(extend);
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2155,6 +2191,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let extend = self.extends(extend);
         let kept = if extend {
             Some(self.held_areas())
         } else {
@@ -2192,6 +2229,7 @@ impl GridState {
             self.refused(Resume::Select(cell, extend));
             return;
         }
+        let extend = self.extends(extend);
         let previous = self.extent;
         // A selection made anew drops the other areas, but in Shift+F8's
         // mode; one extended keeps them.
@@ -2295,6 +2333,7 @@ impl GridState {
     /// Arrow keys. While typing a formula they point at a reference; in
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
+        let extend = self.extends(extend);
         let before = (self.anchor, self.extent, self.active, self.origin);
         let nudging = self.drawing.is_some() && self.editor.is_none();
         self.arrow_unchecked(dir, extend);
@@ -2423,6 +2462,7 @@ impl GridState {
         if self.select_limit().is_some() {
             return;
         }
+        let extend = self.extends(extend);
         let from = if extend { self.extent } else { self.active };
         let mut to = self.book.jump(self.sheet, from, dir);
         // Landing on a hidden line, settle on the nearest visible one in
@@ -2440,6 +2480,7 @@ impl GridState {
         }
         let rows = i64::from(self.visible_rows()) * if down { 1 } else { -1 };
         self.origin = self.clamp_origin(self.step(self.origin, rows, 0));
+        let extend = self.extends(extend);
         let from = if extend { self.extent } else { self.active };
         self.select(self.step(from, rows, 0), extend);
     }
@@ -2461,6 +2502,7 @@ impl GridState {
                     self.limited_home();
                     return;
                 }
+                let extend = self.extends(extend);
                 let from = if extend { self.extent } else { self.active };
                 self.select(CellRef::new(from.row, 0), extend);
             }
@@ -2875,11 +2917,12 @@ impl GridState {
             return;
         }
         self.views.insert(self.sheet, self.view());
-        let mut view = self.views.get(&sheet).copied().unwrap_or(View {
+        let mut view = self.views.get(&sheet).cloned().unwrap_or(View {
             sheet,
             active: cell,
             anchor: cell,
             extent: cell,
+            areas: None,
             origin: CellRef::new(0, 0),
             split: None,
             pane: zcel_core::PaneId::BottomRight,
@@ -2887,6 +2930,7 @@ impl GridState {
         view.active = cell;
         view.anchor = cell;
         view.extent = cell;
+        view.areas = None;
         self.restore(view);
     }
 
@@ -3112,7 +3156,7 @@ impl GridState {
                 if view.sheet != self.sheet {
                     self.views.insert(self.sheet, self.view());
                 }
-                self.restore(view);
+                self.restore(view.clone());
                 self.scroll_into_view(view.active);
             }
             return Change {
@@ -3185,7 +3229,7 @@ impl GridState {
         if view.sheet != self.sheet {
             self.views.insert(self.sheet, self.view());
         }
-        self.restore(view);
+        self.restore(view.clone());
         self.clip = None;
         if !went {
             self.scroll_into_view(view.active);

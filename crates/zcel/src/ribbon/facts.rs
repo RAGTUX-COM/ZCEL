@@ -7,12 +7,12 @@ use zcel_core::chart::{
     AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
     PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
-use crate::workbook::ribbon_actions::FocusCell;
+use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -30,6 +30,7 @@ pub struct Facts {
     pub italic: bool,
     pub underline: bool,
     pub align: HAlign,
+    pub v_align: VAlign,
     pub wrap: bool,
     /// The active cell is part of a merged cell.
     pub merged: bool,
@@ -81,6 +82,10 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Navigation pane is.
+    pub navigation_open: bool,
+    /// The other windows, as the view last saw them.
+    pub windows: WindowFacts,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -371,6 +376,7 @@ impl Facts {
             italic: style.italic,
             underline: style.underline != Underline::None,
             align: style.h_align,
+            v_align: style.v_align,
             wrap: style.wrap,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
@@ -410,6 +416,8 @@ impl Facts {
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            navigation_open: false,
+            windows: WindowFacts::default(),
             modal: false,
             names: state.names_to_use().into_iter().map(Into::into).collect(),
         }
@@ -504,6 +512,18 @@ pub fn align_right(f: &Facts) -> ControlState {
     idle(f).toggled(f.align == HAlign::Right)
 }
 
+pub fn align_top(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Top)
+}
+
+pub fn align_middle(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Center)
+}
+
+pub fn align_bottom(f: &Facts) -> ControlState {
+    idle(f).toggled(f.v_align == VAlign::Bottom)
+}
+
 pub fn wrap(f: &Facts) -> ControlState {
     idle(f).toggled(f.wrap)
 }
@@ -567,6 +587,29 @@ pub fn reapply_filter(f: &Facts) -> ControlState {
 
 pub fn filter(f: &Facts) -> ControlState {
     idle(f).toggled(f.filtered)
+}
+
+/// Arrange All and Hide: where zcel can move and hide its windows.
+pub fn place_windows(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place)
+}
+
+pub fn unhide_window(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.can_place && f.windows.hidden)
+}
+
+/// View Side by Side, which takes two windows.
+pub fn side_by_side(f: &Facts) -> ControlState {
+    let two = f.windows.shown.len() > 1;
+    ControlState::enabled(f.idle() && f.windows.can_place && two).toggled(f.windows.paired)
+}
+
+pub fn scroll_together(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired).toggled(f.windows.scrolls)
+}
+
+pub fn reset_position(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.windows.paired)
 }
 
 pub fn split(f: &Facts) -> ControlState {
@@ -651,6 +694,11 @@ pub fn show_comments(f: &Facts) -> ControlState {
 /// Formulas > Watch Window: on while the Watch Window is open.
 pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
+}
+
+/// View > Navigation: on while the Navigation pane is open.
+pub fn navigation(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.navigation_open)
 }
 
 /// A command on the selected chart.
