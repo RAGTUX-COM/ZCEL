@@ -414,6 +414,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a solution that zcel can run out of tries before. The texts of
   Excel's Goal Seek messages are written from memory, not read from
   Excel.
+- **Solver** makes no Limits, Feasibility, Linearity or Population
+  report, and does not stop at each trial solution: Show Iteration
+  Results is kept in the file and disabled in the dialog. A run that
+  comes to its time or iteration limit ends there, where Excel asks
+  whether to go on. Of 44 models Excel solved, zcel ends all with the
+  same result or one as good, and one of them with "Solver found a
+  solution" where Excel says it has converged. Evolutionary draws other
+  random numbers than Excel's, so that its solutions differ from
+  Excel's in the last places and, for a hard model, may be others. A
+  model of more than 200 variables is solved, which Excel's add-in
+  refuses. The dialogs and messages follow Excel's documentation and
+  were not read from its windows, nor was the Sensitivity report.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
   365 (header rows, labels, totals, empty cells, several column fields,

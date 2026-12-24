@@ -7939,12 +7939,28 @@ under "Not planned" with its reason.
   table. An add-in shipped with Excel and off by default; offered the
   same way. Done when each tool's output matches Excel's for the same
   input (random numbers excepted).
-- **XL** Solver: the model (objective, variables, constraints, integer
+- **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's
   hidden names as Excel keeps it. Split before starting: **L** the model
   and Simplex LP, **L** GRG Nonlinear, **M** Evolutionary and reports.
-  Done when Excel's Solver models in the corpus solve to its answers.
+  Done when Excel's Solver models in the corpus solve to its answers.~~
+  Done 2026-12-24 but for what is left below. The model is read from and
+  written to the hidden names in `zcel_core/src/book/solver.rs`, the
+  engines are in `zcel_core/src/solver/`, own code without a dependency,
+  the reports in `book/solver/report.rs` and Save Model's cells in
+  `book/solver/cells.rs`; the dialogs are in
+  `zcel/src/workbook/solver.rs`. `tests/solver_oracle.rs` holds 44 models
+  to what Excel's add-in answered (`tools/oracle/windows/make-solver.ps1`)
+  and `zcel_io/tests/solver.rs` a file of Excel's to a round trip, whose
+  result Excel's add-in read and solved. The last nine of the 44 were
+  added when the engines were done and none was changed for them: all
+  reach Excel's optimum and one ends with another message. Left: the
+  Limits, Feasibility, Linearity and Population reports; Show Iteration
+  Results; the question at a limit; the dialogs, their access keys and
+  the Sensitivity report read from Excel, whose add-in shows them only on
+  the desktop; names Excel leaves out of a file, of which only
+  `solver_neg` was measured.
 - **L** Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
   corpus without repair.
 - **L** Saving as `.ods`. Done when Excel opens zcel's `.ods` of the

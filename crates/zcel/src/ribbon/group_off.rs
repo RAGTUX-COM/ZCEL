@@ -71,6 +71,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "data.data_tools.consolidate",                // Consolidate
     "data.forecast.what_if_analysis",             // WhatIfAnalysisMenu
     "data.forecast.forecast_sheet",               // read off the ribbon
+    "data.analyze.solver",                        // as the What-If Analysis tools
     "data.outline.group",                         // OutlineGroupMenu
     "data.outline.ungroup",                       // OutlineUngroupMenu
     "data.outline.show_detail",                   // as the group's dialog
@@ -257,6 +258,7 @@ mod tests {
             "zcel::ToggleFilter",
             "zcel::InsertTable",
             "zcel::GoalSeek",
+            "zcel::OpenSolver",
             "zcel::FlashFill",
             // On two tabs, off on both.
             "zcel::DrawTextBox",

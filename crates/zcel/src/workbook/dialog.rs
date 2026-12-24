@@ -2289,6 +2289,10 @@ mod tests {
                 vec![Act(Box::new(crate::workbook::scenarios::ScenarioManager))],
             ),
             (
+                "Solver Parameters",
+                vec![Act(Box::new(crate::workbook::solver::OpenSolver))],
+            ),
+            (
                 "Series",
                 vec![Act(Box::new(crate::workbook::series_dialog::FillSeries))],
             ),

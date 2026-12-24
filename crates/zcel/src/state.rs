@@ -18,12 +18,14 @@ mod group;
 mod justify;
 mod scenarios;
 mod series;
+mod solver;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
 pub use group::FillAcross;
 pub(crate) use notes::comment_author;
 pub use scenarios::cells_reference;
 pub use series::SeriesRequest;
+pub use solver::solver_reference;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

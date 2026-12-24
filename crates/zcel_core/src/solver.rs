@@ -326,7 +326,8 @@ struct Search<'a> {
     progress: SolverProgress,
     /// Why the search has to end, once it has to.
     ended: Option<SolverResult>,
-    asked: Instant,
+    /// When [`Model::go_on`] was last asked.
+    asked: Option<Instant>,
 }
 
 impl<'a> Search<'a> {
@@ -363,7 +364,7 @@ impl<'a> Search<'a> {
             started: now,
             progress: SolverProgress::default(),
             ended: None,
-            asked: now,
+            asked: None,
         }
     }
 
@@ -393,10 +394,11 @@ impl<'a> Search<'a> {
     /// Asks, a few times a second, whether to go on, and minds the time.
     fn look_up(&mut self) {
         let now = Instant::now();
-        if self.ended.is_some() || now.duration_since(self.asked) < Duration::from_millis(50) {
+        let lately = |asked| now.duration_since(asked) < Duration::from_millis(50);
+        if self.ended.is_some() || self.asked.is_some_and(lately) {
             return;
         }
-        self.asked = now;
+        self.asked = Some(now);
         if !self.model.go_on(self.progress) {
             self.ended = Some(SolverResult::Stopped);
         } else if self

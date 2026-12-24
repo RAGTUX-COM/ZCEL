@@ -1458,7 +1458,7 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 444 controls: 341 run a zcel command, 75 are missing
+Counts over the 445 controls: 342 run a zcel command, 75 are missing
 (17 shown disabled, 58 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
@@ -1685,6 +1685,7 @@ KeyTip A.
 | 32 |  | Show Detail | button | small | A, J | `outline::ShowDetail` | yes | `add_square` 16 |
 | 33 |  | Hide Detail | button | small | A, H | `outline::HideDetail` | yes | `subtract_square` 16 |
 | 34 |  | Group and Outline Settings | launcher | small | A, L | `outline::OutlineSettings` | yes | `launcher` (ours, 16) |
+| 35 | Analyze | Solver | button | small | A, S V | `solver::OpenSolver`. Excel has the group when its Solver add-in is loaded, which was not measured: the KeyTip is ours | yes | `calculator` 16 |
 
 ### Review
 

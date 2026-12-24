@@ -396,5 +396,23 @@ pub const DATA: Tab = Tab {
                 ]),
             ],
         },
+        // Excel's Solver add-in puts this group on the tab.
+        Group {
+            id: "data.analyze",
+            label: "Analyze",
+            keytip: "ZA",
+            icon: fluent("calculator"),
+            controls: &[button(
+                "data.analyze.solver",
+                "Solver",
+                "SV",
+                fluent("calculator"),
+                act!(ra::OpenSolver),
+            )
+            .with(st::data_tool)
+            .says("Find the values of some cells that make a formula largest, smallest or a given number, within constraints.")],
+            launcher: None,
+            templates: &[Template(&[Stack(3, &[Lab("solver")])])],
+        },
     ],
 };
