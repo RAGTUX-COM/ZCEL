@@ -117,6 +117,7 @@ try {
     }
     $wb.Sheets(1).Activate()
     $file = "$Out\chart-ex.xlsx"
+    $wb.RemovePersonalInformation = $true
     $wb.SaveAs($file, 51)
     $wb.Close($false)
     # What only the parts can be given, by the variant it is for.
