@@ -122,8 +122,8 @@ pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
-    IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,
-    ThresholdKind, TimePeriod,
+    IconLook, IconSet, IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, TextMatch,
+    Threshold, ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
 pub use flash_fill::flash_fill;

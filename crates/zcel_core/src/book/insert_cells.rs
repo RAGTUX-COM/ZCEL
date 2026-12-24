@@ -123,9 +123,24 @@ struct Shift {
     /// The band's lines across the axis.
     lanes: (u32, u32),
     inserted: Inserted,
+    /// Whole rows or columns, rather than cells in some lanes.
+    whole: bool,
 }
 
 impl Shift {
+    /// Inserting or deleting whole lines.
+    fn of_lines(edit: &LineEdit) -> Self {
+        Self {
+            axis: edit.axis,
+            insert: edit.insert,
+            at: edit.start,
+            n: edit.count,
+            lanes: (0, edit.axis.other().size() - 1),
+            inserted: Inserted::Grow,
+            whole: true,
+        }
+    }
+
     fn along(&self, r: CellRange) -> (u32, u32) {
         (self.axis.of(r.start), self.axis.of(r.end))
     }
@@ -170,7 +185,7 @@ impl Shift {
     fn lines(&self, lo: u32, hi: u32) -> Vec<((u32, u32), i64)> {
         let (at, n, last) = (self.at, self.n, self.last());
         let mut out = Vec::new();
-        if hi < at {
+        if hi < at && !self.grows(hi) {
             out.push(((lo, hi), 0));
         } else if self.insert {
             let n64 = i64::from(n);
@@ -182,7 +197,7 @@ impl Shift {
                 out.push(((lo, stay), 0));
             }
             let from = lo.max(at) + n;
-            if from <= last {
+            if from <= last && hi >= at {
                 out.push(((from, (hi + n).min(last)), n64));
             }
         } else {
@@ -199,6 +214,13 @@ impl Shift {
         out
     }
 
+    /// Whether a block ending at line `hi`, just before the band, takes in
+    /// the lines inserted: whole new lines are formatted as the one before
+    /// them, its rules too.
+    fn grows(&self, hi: u32) -> bool {
+        self.whole && self.insert && hi + 1 == self.at
+    }
+
     /// The parts of `r` after the shift, each with how far its cells moved
     /// along the axis. Outside the lanes a range stays; one across their
     /// edge is split there, except that when deleting all of its cells in
@@ -209,7 +231,7 @@ impl Shift {
         let (a0, a1) = self.along(r);
         let (c0, c1) = self.across(r);
         let (l0, l1) = self.lanes;
-        if c1 < l0 || c0 > l1 || a1 < self.at {
+        if c1 < l0 || c0 > l1 || (a1 < self.at && !self.grows(a1)) {
             return vec![(r, 0)];
         }
         let inner = (c0.max(l0), c1.min(l1));
@@ -259,7 +281,11 @@ impl Shift {
     /// `src` with its references to the sheet (as `on_sheet` tells them)
     /// following the cells.
     fn formula(&self, src: &str, on_sheet: &dyn Fn(Option<&str>) -> bool) -> String {
-        formula::shift_cells_references(src, &self.edit(), on_sheet, self.lanes)
+        if self.whole {
+            formula::adjust_references(src, &self.edit(), on_sheet)
+        } else {
+            formula::shift_cells_references(src, &self.edit(), on_sheet, self.lanes)
+        }
     }
 
     /// A rule's cells and formulas (written for `anchor`) after the shift,
@@ -297,13 +323,20 @@ impl Shift {
                 across_cuts.push(i64::from(self.lanes.1) + 1 - e);
             }
         }
-        // (where it is now, the cell its formulas are read from)
-        let mut parts: Vec<(CellRange, CellRef)> = Vec::new();
+        // (where it is now, the cell its formulas are read from, and where
+        // that cell is now)
+        let mut parts: Vec<(CellRange, CellRef, CellRef)> = Vec::new();
         for r in ranges {
             if self.kept_whole(*r) {
                 // The cells moving in take the rule as it reads.
-                parts.push((*r, r.start));
+                parts.push((*r, r.start, r.start));
                 continue;
+            }
+            // Whole columns stay whole when rows go in at their top, the
+            // new cells reading as the first ones did.
+            if self.whole && self.insert && self.at == 0 && self.along(*r) == (0, self.last()) {
+                let part = self.rect((0, self.n - 1), self.across(*r));
+                parts.push((part, r.start, self.axis.with(r.start, self.n)));
             }
             for (piece, d) in self.area(*r, true) {
                 let (a0, a1) = self.along(piece);
@@ -322,7 +355,7 @@ impl Shift {
                     for &ac in &acrosses {
                         let part = self.rect(al, ac);
                         let was = (i64::from(al.0) - d) as u32;
-                        parts.push((part, self.axis.with(part.start, was)));
+                        parts.push((part, self.axis.with(part.start, was), part.start));
                     }
                 }
             }
@@ -330,10 +363,11 @@ impl Shift {
         // Groups of parts whose formulas agree: ranges, and formulas
         // written for the first part's corner.
         let mut groups: Vec<(Vec<CellRange>, CellRef, Vec<String>)> = Vec::new();
-        for (part, was) in parts {
+        for (part, was, now) in parts {
             let here: Vec<String> = formulas
                 .iter()
                 .map(|f| self.formula(&shifted(f, anchor, was), on_sheet))
+                .map(|f| shifted(&f, now, part.start))
                 .collect();
             let same = groups.iter_mut().find(|(_, corner, fs)| {
                 fs.iter()
@@ -390,7 +424,7 @@ fn cut(lo: u32, hi: u32, cuts: &[i64], d: i64) -> Vec<(u32, u32)> {
 }
 
 /// `ranges` with neighbours that make a rectangle together joined.
-fn coalesce(mut ranges: Vec<CellRange>) -> Vec<CellRange> {
+pub(super) fn coalesce(mut ranges: Vec<CellRange>) -> Vec<CellRange> {
     loop {
         let mut joined = None;
         'find: for i in 0..ranges.len() {
@@ -427,6 +461,7 @@ impl ShiftCells {
             n: along(self.band.end) - along(self.band.start) + 1,
             lanes: (across(self.band.start), across(self.band.end)),
             inserted: self.inserted,
+            whole: false,
         }
     }
 
@@ -465,6 +500,37 @@ impl ShiftCells {
     pub fn moved_formula(&self, src: &str, on_sheet: &dyn Fn(Option<&str>) -> bool) -> String {
         self.shift().formula(src, on_sheet)
     }
+}
+
+/// `rule` after whole lines of its sheet are inserted or deleted: the
+/// rules it becomes, none when its cells are all gone. As Excel has it, new
+/// lines take the rules of the line before them, and cells whose formulas
+/// no longer read alike become rules of their own.
+pub(super) fn conditional_after_lines(
+    rule: ConditionalRule,
+    edit: &LineEdit,
+    on_sheet: &dyn Fn(Option<&str>) -> bool,
+) -> Vec<ConditionalRule> {
+    conditional_after(&Shift::of_lines(edit), &rule, on_sheet).unwrap_or_else(|| vec![rule])
+}
+
+/// The rules `rule` becomes, or `None` when it stays as it is.
+fn conditional_after(
+    s: &Shift,
+    rule: &ConditionalRule,
+    on_sheet: &dyn Fn(Option<&str>) -> bool,
+) -> Option<Vec<ConditionalRule>> {
+    let formulas: Vec<String> = rule.rule.formulas().into_iter().cloned().collect();
+    let parts = s.rule(&rule.ranges, rule.anchor(), &formulas, on_sheet)?;
+    let parts = parts.into_iter().map(|(ranges, fs)| {
+        let mut part = rule.clone();
+        part.ranges = ranges;
+        for (f, new) in part.rule.formulas_mut().into_iter().zip(fs) {
+            *f = new;
+        }
+        part
+    });
+    Some(parts.collect())
 }
 
 impl Book {
@@ -600,19 +666,12 @@ impl Book {
         let mut changed = false;
         let mut conditional = Vec::new();
         for rule in self.conditional_rules(sheet) {
-            let formulas: Vec<String> = rule.rule.formulas().into_iter().cloned().collect();
-            let Some(parts) = s.rule(&rule.ranges, rule.anchor(), &formulas, &on_sheet) else {
-                conditional.push(rule.clone());
-                continue;
-            };
-            changed = true;
-            for (ranges, fs) in parts {
-                let mut part = rule.clone();
-                part.ranges = ranges;
-                for (f, new) in part.rule.formulas_mut().into_iter().zip(fs) {
-                    *f = new;
+            match conditional_after(&s, rule, &on_sheet) {
+                Some(parts) => {
+                    changed = true;
+                    conditional.extend(parts);
                 }
-                conditional.push(part);
+                None => conditional.push(rule.clone()),
             }
         }
         plan.conditional = changed.then_some(conditional);
@@ -873,7 +932,7 @@ fn shifted(text: &str, from: CellRef, to: CellRef) -> String {
     if (dr, dc) == (0, 0) {
         text.to_owned()
     } else {
-        formula::shift_references(text, dr, dc)
+        formula::shift_references_wrapping(text, dr, dc)
     }
 }
 

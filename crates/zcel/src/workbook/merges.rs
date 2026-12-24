@@ -336,16 +336,14 @@ impl Workbook {
             (_, Some(value)) => {
                 let room = w - crate::state::CELL_CHROME;
                 let system = self.state.book.date_system();
+                let format = self.state.shown_format(anchor);
+                let rendered = self.rendered(anchor, value, format.as_ref());
+                let style = self.inked(anchor, style, rendered.as_ref());
                 let text = match value {
-                    CellValue::Number(n) if !style.shrink => fit_number(
-                        *n,
-                        self.state.format_at(anchor),
-                        system,
-                        &style,
-                        room,
-                        window,
-                    ),
-                    CellValue::Number(n) => match self.state.format_at(anchor) {
+                    CellValue::Number(n) if !style.shrink => {
+                        fit_number(*n, format.as_ref(), system, &style, room, window)
+                    }
+                    CellValue::Number(n) => match &format {
                         Some(format) => format.format_in(*n, system),
                         None => zcel_core::format_general(*n),
                     },

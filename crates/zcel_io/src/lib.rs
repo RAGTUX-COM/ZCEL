@@ -1668,6 +1668,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // The colours the writer is given, each as a value of its own, so the
     // package can name by theme again those the book names so.
     let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
+    let mut rule_formats = styles::RuleFormats::default();
     // The formats in a named style or with a gradient fill, which the
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
@@ -1795,7 +1796,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             ));
         }
         validation::write(book, sheet, worksheet)?;
-        conditional::write_conditional_formats(book, sheet, worksheet, &mut colors.borrow_mut())?;
+        conditional::write_conditional_formats(
+            book,
+            sheet,
+            worksheet,
+            &mut colors.borrow_mut(),
+            &mut rule_formats,
+        )?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.
@@ -1981,6 +1988,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let bytes = ignored_errors::with_ignored_errors(bytes, book)?;
     let bytes = watches::with_watches(bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, colors.borrow().stands())?;
+    let bytes = rule_formats.apply(&bytes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     let bytes = patched(&bytes, |name, xml| {

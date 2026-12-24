@@ -147,6 +147,14 @@ fn names_of_every_language_agree_with_excel() {
     agree("names", include_str!("oracle/names.txt"), |_, _| false, 0);
 }
 
+/// Fractions, scientific notation, spans of time, minutes among other
+/// parts, conditions, the system's date and time, and points and literals
+/// in odd places.
+#[test]
+fn edges_of_codes_agree_with_excel() {
+    agree("edges", include_str!("oracle/edges.txt"), |_, _| false, 0);
+}
+
 /// A calendar zcel does not know shows Gregorian dates with the names of
 /// the tag's language, as every tag did before calendars were read.
 #[test]

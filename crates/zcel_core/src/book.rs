@@ -1906,6 +1906,25 @@ impl Book {
         })
     }
 
+    /// What a cell shows on its sheet, under `format`: [`Self::display`]
+    /// with text in the format's text section.
+    pub fn shown_in(
+        &self,
+        sheet: SheetId,
+        at: CellRef,
+        format: Option<&NumberFormat>,
+    ) -> Option<String> {
+        if self.hides_zero(sheet, at) {
+            return Some(String::new());
+        }
+        Some(match (self.get(sheet, at)?, format) {
+            (CellValue::Number(n), Some(format)) => format.format_in(*n, self.date_system),
+            (CellValue::Number(n), None) => crate::entry::general_shown(*n),
+            (CellValue::Text(t), Some(format)) => format.format_text(t),
+            (other, _) => other.to_string(),
+        })
+    }
+
     /// Applies `format` to every cell in `range`, including empty cells and
     /// cells filled later. Applying General shows plain numbers, even in
     /// cells typed as `12%`.

@@ -160,7 +160,7 @@ fn checkbox_colors(style: &CellStyle) -> (Hsla, Hsla) {
     let fill = styling::ground_color(style);
     let ink = match (style.font_color, fill) {
         (Some(c), _) => styling::color(c).into(),
-        (None, Some(fill)) => styling::contrast_text(fill).into(),
+        (None, Some(fill)) => styling::automatic_text(fill).into(),
         (None, None) => colors::cell_text().into(),
     };
     let ground = fill.map_or_else(|| colors::cell_bg().into(), |c| styling::color(c).into());

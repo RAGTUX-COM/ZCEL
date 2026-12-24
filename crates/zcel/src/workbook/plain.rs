@@ -236,11 +236,9 @@ impl Workbook {
                 }
                 let room = width - CELL_CHROME;
                 let system = self.state.book.date_system();
-                let format = self.state.format_at(cell);
-                let rendered = match value {
-                    CellValue::Number(n) => format.map(|f| f.render(*n, system)),
-                    _ => None,
-                };
+                let format = self.state.shown_format(cell);
+                let format = format.as_ref();
+                let rendered = self.rendered(cell, value, format);
                 let text = match value {
                     CellValue::Number(n) => fit_number(*n, format, system, &style, room, window),
                     other => self.state.value_text(other),
@@ -259,12 +257,11 @@ impl Workbook {
                 {
                     return None;
                 }
-                let color = match (style.font_color, styling::ground_color(&style)) {
+                let section = rendered.and_then(|r| r.color);
+                let ink = self.state.text_color(cell, style.font_color, section);
+                let color = match (ink, styling::ground_color(&style)) {
                     (Some(c), _) => Some(styling::color(c).into()),
-                    (None, fill) => rendered
-                        .and_then(|r| r.color)
-                        .map(|c| styling::color(c).into())
-                        .or_else(|| fill.map(|f| styling::contrast_text(f).into())),
+                    (None, fill) => fill.map(|f| styling::automatic_text(f).into()),
                 };
                 let align = match (style.h_align, value) {
                     (HAlign::Left | HAlign::Justify | HAlign::Fill, _)

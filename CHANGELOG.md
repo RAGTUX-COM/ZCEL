@@ -569,12 +569,51 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
-<<<<<<< HEAD
+- Cells with Excel's own fraction formats, Up to one digit and Up to two
+  digits, keep them: a workbook opened with them showed decimals and was
+  saved without the format.
+- Text shows inside its format's text section in cells and on paper, as
+  in Excel: `abc` under `"ID "@` is ID abc, in the section's colour, and
+  `;;;` hides it.
+- More number formats show what Excel shows: `.00` (which lost its
+  decimals), fractions with zeros, thousands separators or a percent
+  sign (`0 0/0`, `#,##0 ?/?`, `# ?/?%`), minutes after seconds or a day,
+  `[h]` alone for negative and very large numbers, times within half a
+  second of the next hour, the day's name just before midnight,
+  `[$-F800]` with no date after it, quoted text before an exponent, the
+  sign of a negative number that shows only text, and conditions that
+  take all numbers below one.
+- Conditional formats follow Excel where they did not: ROW() and COLUMN()
+  in a rule's formula are the cell's; duplicate values are those COUNTIF
+  finds equal (1 and the text "1", any case, wildcards); rules for
+  blanks take text of spaces and leave errors out; standard deviations
+  include the limit; dates typed as text fall in their periods; a
+  colour scale whose thresholds are out of order puts them in order;
+  a rule's number format shows; and references of a rule run round the
+  edge of the sheet.
+- Inserting or deleting rows or columns inside the range of a rule or a
+  data validation whose formula reads other rows gives each cell the
+  formula Excel gives it, splitting the rule where it must.
+- Text in the automatic colour is black on a dark fill too, as Excel
+  shows it, and the colour of a number format's section (`[Red]`) goes
+  before the cell's font colour, on screen and on paper, in merged cells
+  and in text running over its neighbours as well.
+- Cutting cells moves their conditional formats with them, which stayed
+  behind reading the wrong cells, and filling carries them along. A copy
+  beside the rule it came from joins it, so a colour scale filled down
+  stays one scale.
+- Conditional formats can be changed on a protected sheet that allows
+  formatting cells, as in Excel, and those a file gives for whole
+  columns written short (`A:C`) are read.
+- Rows fitted to their text are no taller than Excel allows, 409.5
+  points.
+- Saving keeps all of a conditional format: number format, patterns and
+  gradients, bold or a fill turned off were dropped.
+- TRIM takes only spaces off, not tabs and non-breaking spaces.
 - In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as
   Excel's dialogs do.
-=======
 - The list of a validated cell opens under the cell whatever is above the
   sheet; it stood too high by the height of the ribbon and the title bar.
 - A file read again after another program changed it (or in place of an
@@ -583,7 +622,6 @@ ordinary code changes meet the optimised build before a tag.
 - A drawing whose anchor was made one of another kind (to a cell and a
   size, or to a place on the sheet) is saved with that anchor; the file
   kept the old one.
->>>>>>> 04g/drawings-2
 - Circular references are those Excel reports. A formula is circular when
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give
@@ -591,7 +629,8 @@ ordinary code changes meet the optimised build before a tag.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone
-  comes back as the number, without what the section adds.
+  comes back as the number, without what the section adds, and a cell
+  shows it so too.
 - A PivotTable in the tabular form shows its style as Excel does: the
   labels of outer fields are set apart down their column, and a subtotal
   is filled from its own label.
