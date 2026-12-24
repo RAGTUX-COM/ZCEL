@@ -551,6 +551,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Custom XML data removed before a crash stays removed when the workbook
+  is recovered and saved.
+- A recovered workbook keeps its recovery copy until its changes are
+  saved or given up; it was deleted as soon as it was opened, and no new
+  one was written before the next change. Changes made while a file is
+  being saved reach the next recovery copy, and one still being written
+  as the workbook is saved or closed no longer comes back at the next
+  start.
 - Options > General has Excel's User name: who new workbooks, notes and
   comments are by. It was always the name of the Windows account.
 - With iterative calculation on, every calculation takes circular
