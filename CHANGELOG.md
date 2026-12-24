@@ -638,6 +638,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Saving a sheet with whole columns or rows merged no longer writes a
+  blank cell for each place in them, which took over a gigabyte of memory
+  for one column. The merged range alone is written, as Excel does.
 - A sheet with many data tables is calculated much faster: they are
   worked out in one copy of the workbook instead of one for each.
 - An encrypted workbook that was damaged, or whose integrity check is

@@ -62,8 +62,9 @@ pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
-    Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
-    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetViewMode, SheetVisibility, formula,
+    Axis, Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem,
+    KeptFormula, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetViewMode, SheetVisibility,
+    formula,
 };
 
 #[derive(Debug)]
@@ -1819,12 +1820,14 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
         }
-        for (col, style) in book.col_styles(sheet) {
+        let merged = merges::line_styles(book, sheet, Axis::Cols);
+        for (col, style) in book.col_styles(sheet).chain(merged) {
             let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_column_format(col as u16, &format)?;
         }
-        for (row, style) in book.row_styles(sheet) {
+        let merged = merges::line_styles(book, sheet, Axis::Rows);
+        for (row, style) in book.row_styles(sheet).chain(merged) {
             let style = colors.borrow_mut().style(&style);
             let format = marks.borrow_mut().format(None, &style, &base);
             worksheet.set_row_format(row, &format)?;
@@ -1864,7 +1867,6 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             // Frozen columns are below MAX_COLS, so they fit in a u16.
             worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
         }
-        merges::write_merges(book, sheet, worksheet)?;
         // Notes, and for each thread the placeholder note Excel pairs it
         // with, signed with the thread's id; `package::threads` writes the
         // threads themselves.
@@ -2037,6 +2039,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         .filter_map(|(index, &s)| Some((index, scenarios::element(book.scenarios(s)?)?)))
         .collect();
     let bytes = package::with_sheet_element(&bytes, "scenarios", &scenarios)?;
+    let merged: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, merges::element(book, s)?)))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "mergeCells", &merged)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
