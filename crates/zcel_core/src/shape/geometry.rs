@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use super::mark::{Affine, Segment};
+use super::mark::{Affine, Point, Segment};
 
 const PRESETS: &str = include_str!("presets.txt");
 
@@ -71,7 +71,22 @@ pub struct Definition {
     /// The left, top, right and bottom of the rectangle text goes in.
     pub text: Option<[String; 4]>,
     pub sites: Vec<Site>,
+    /// The points that are dragged to change the adjustments.
+    pub grips: Vec<Grip>,
     pub paths: Vec<PathDef>,
+}
+
+/// A point dragged to change one adjustment or two.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grip {
+    /// The adjustment that moves it across, or away from the middle, and
+    /// the least and the most it may be.
+    pub first: Option<[String; 3]>,
+    /// The one that moves it down, or round the middle.
+    pub second: Option<[String; 3]>,
+    /// Whether it goes round the shape's middle.
+    pub polar: bool,
+    pub at: [String; 2],
 }
 
 /// A shape's geometry: a preset by name with the adjustments the file
@@ -178,7 +193,16 @@ fn read_preset(body: &str) -> Definition {
                 Command::Cubic([at(1), at(2), at(3), at(4), at(5), at(6)]),
             ),
             "Z" => push(&mut out, Command::Close),
-            // Adjustment handles, which nothing drags yet.
+            "h" => {
+                let way =
+                    |i: usize| (words.get(i) != Some(&"-")).then(|| [at(i), at(i + 1), at(i + 2)]);
+                out.grips.push(Grip {
+                    first: way(2),
+                    second: way(5),
+                    polar: words.get(1) == Some(&"pol"),
+                    at: [at(8), at(9)],
+                });
+            }
             _ => {}
         }
     }
@@ -235,6 +259,10 @@ impl Values {
                 .or_else(|| part("hd", h))
                 .unwrap_or(0.),
         }
+    }
+
+    fn at(&self, [x, y]: &[String; 2]) -> Point {
+        (self.get(x), self.get(y))
     }
 
     fn work_out(&self, op: &str, args: &[String]) -> f64 {
@@ -304,6 +332,99 @@ impl Geometry {
         definition.outline(w, h, adjusts)
     }
 
+    /// Its definition, with the adjustments given.
+    fn definition(&self) -> Option<(&Definition, &[(String, f64)])> {
+        match self {
+            Self::Preset { name, adjusts } => Some((presets().get(name.as_str())?, adjusts)),
+            Self::Custom(definition) => Some((definition, &[])),
+        }
+    }
+
+    /// Where the points that are dragged to change the shape are, in one
+    /// `w` by `h`.
+    pub fn grips(&self, w: f64, h: f64) -> Vec<Point> {
+        self.definition().map_or_else(Vec::new, |(d, adjusts)| {
+            let values = d.values(w, h, adjusts);
+            d.grips.iter().map(|g| values.at(&g.at)).collect()
+        })
+    }
+
+    /// The adjustments that bring grip `index` as near `to` as it goes, all
+    /// of the shape's.
+    pub fn pull(&self, (w, h): Point, index: usize, to: Point) -> Option<Vec<(String, f64)>> {
+        let (definition, adjusts) = self.definition()?;
+        let grip = definition.grips.get(index)?;
+        let values = definition.values(w, h, adjusts);
+        let mut now: Vec<(String, f64)> = definition
+            .adjusts
+            .iter()
+            .map(|(name, _)| (name.clone(), values.get(name)))
+            .collect();
+        let center = (w / 2., h / 2.);
+        let far = |p: Point| (p.0 - center.0).hypot(p.1 - center.1);
+        let limits = |now: &[(String, f64)], way: &[String; 3]| {
+            let values = definition.values(w, h, now);
+            let (least, most) = (values.get(&way[1]), values.get(&way[2]));
+            (least, most.max(least))
+        };
+        // Which way of the grip an adjustment moves it: across, down, or
+        // away from the middle.
+        let solve =
+            |now: &mut Vec<(String, f64)>, way: &[String; 3], along: &dyn Fn(Point) -> f64| {
+                let (least, most) = limits(now, way);
+                let Some(place) = now.iter().position(|(n, _)| *n == way[0]) else {
+                    return;
+                };
+                let off = |now: &mut Vec<(String, f64)>, value: f64| {
+                    now[place].1 = value;
+                    along(definition.values(w, h, now).at(&grip.at)) - along(to)
+                };
+                let mut value = now[place].1.clamp(least, most);
+                for _ in 0..12 {
+                    let gap = off(now, value);
+                    // Toward the side there is room on, or the slope is lost
+                    // at a limit.
+                    let step = if value + 500. > most { -500. } else { 500. };
+                    let slope = (off(now, value + step) - gap) / step;
+                    if slope.abs() < 1e-12 || gap.abs() < 1e-6 {
+                        break;
+                    }
+                    value = (value - gap / slope).clamp(least, most);
+                }
+                now[place].1 = value.round();
+            };
+        if grip.polar {
+            if let Some(way) = &grip.second
+                && let Some(place) = now.iter().position(|(n, _)| *n == way[0])
+            {
+                let (least, most) = limits(&now, way);
+                let turn = (to.1 - center.1).atan2(to.0 - center.0).to_degrees();
+                let turn = turn.rem_euclid(360.) * DEGREE;
+                // Some count their angles from below zero.
+                let turn = if turn > most && turn - 360. * DEGREE >= least {
+                    turn - 360. * DEGREE
+                } else {
+                    turn
+                };
+                now[place].1 = turn.clamp(least, most).round();
+            }
+            if let Some(way) = &grip.first {
+                solve(&mut now, way, &far);
+            }
+        } else {
+            if let Some(way) = &grip.first {
+                solve(&mut now, way, &|p| p.0);
+            }
+            if let Some(way) = &grip.second {
+                solve(&mut now, way, &|p| p.1);
+            }
+        }
+        // One that hangs on others in a way not followed here stays.
+        let gap = |p: Point| (p.0 - to.0).hypot(p.1 - to.1);
+        let reached = definition.values(w, h, &now).at(&grip.at);
+        (gap(reached) <= gap(values.at(&grip.at)) + 0.01).then_some(now)
+    }
+
     /// Whether the geometry is the plain rectangle.
     pub fn is_rect(&self) -> bool {
         matches!(self, Self::Preset { name, .. } if name == "rect")
@@ -311,7 +432,7 @@ impl Geometry {
 }
 
 impl Definition {
-    fn outline(&self, w: f64, h: f64, adjusts: &[(String, f64)]) -> Outline {
+    fn values(&self, w: f64, h: f64, adjusts: &[(String, f64)]) -> Values {
         let mut values = Values {
             w,
             h,
@@ -338,6 +459,11 @@ impl Definition {
             let value = values.work_out(&guide.op, &guide.args);
             values.named.insert(guide.name.clone(), value);
         }
+        values
+    }
+
+    fn outline(&self, w: f64, h: f64, adjusts: &[(String, f64)]) -> Outline {
+        let values = self.values(w, h, adjusts);
         let text = self.text.as_ref().map_or([0., 0., w, h], |t| {
             [
                 values.get(&t[0]),
@@ -480,6 +606,44 @@ mod tests {
     }
 
     #[test]
+    fn a_grip_follows_the_pointer() {
+        let set = |name: &str, adjusts: Vec<(String, f64)>| Geometry::Preset {
+            name: name.into(),
+            adjusts,
+        };
+        let size = (1000., 600.);
+        let far = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1);
+        let (mut grips, mut stuck) = (0, 0);
+        for name in preset_names() {
+            let shape = set(name, Vec::new());
+            for (index, from) in shape.grips(size.0, size.1).into_iter().enumerate() {
+                for by in [(30., 20.), (-30., -20.)] {
+                    let to = (from.0 + by.0, from.1 + by.1);
+                    let Some(adjusts) = shape.pull(size, index, to) else {
+                        stuck += 1;
+                        continue;
+                    };
+                    let now = set(name, adjusts).grips(size.0, size.1)[index];
+                    assert!(
+                        far(now, to) <= far(from, to) + 0.1,
+                        "{name} {index}: {from:?} pulled to {to:?} went to {now:?}"
+                    );
+                }
+                grips += 1;
+            }
+        }
+        assert!(grips > 200 && stuck < 12, "{grips}, {stuck}");
+        // A corner rounded by 150 of the shorter side's 600.
+        let round = set("roundRect", Vec::new()).pull(size, 0, (150., 80.));
+        assert_eq!(round, Some(vec![("adj".into(), 25_000.)]));
+        // No further than half of it.
+        let round = set("roundRect", Vec::new()).pull(size, 0, (700., 0.));
+        assert_eq!(round, Some(vec![("adj".into(), 50_000.)]));
+        let slice = set("pie", Vec::new()).pull((600., 600.), 0, (300., 600.));
+        assert_eq!(slice.unwrap()[0], ("adj1".into(), 5_400_000.));
+    }
+
+    #[test]
     fn every_preset_of_the_standard_is_read_and_drawn() {
         let names = preset_names();
         assert_eq!(names.len(), 187);
@@ -535,6 +699,7 @@ mod tests {
     fn a_path_in_a_space_of_its_own_is_stretched_to_the_shape() {
         let number = |n: &str| n.to_owned();
         let custom = Geometry::Custom(Arc::new(Definition {
+            grips: Vec::new(),
             paths: vec![PathDef {
                 width: Some(10.),
                 height: Some(20.),

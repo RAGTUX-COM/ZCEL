@@ -175,8 +175,7 @@ fn no_menu(_: &Facts) -> Vec<MenuItem> {
     Vec::new()
 }
 
-/// The Arrange group of Page Layout, Chart Format and Picture Format,
-/// whose controls differ only in their ids.
+/// The Accessibility group of the tabs of a selected object.
 macro_rules! alt_text {
     ($tab:literal) => {
         Group {
@@ -192,13 +191,15 @@ macro_rules! alt_text {
                 act!(ra::AltText),
             )
             .with(st::alt_text)
-            .says("Describe the picture or chart for people who cannot see it.")],
+            .says("Describe the object for people who cannot see it.")],
             launcher: None,
             templates: &[Template(&[Large("alt_text")])],
         }
     };
 }
 
+/// The Arrange group of Page Layout and the tabs of a selected object,
+/// whose controls differ only in their ids.
 macro_rules! arrange {
     ($tab:literal) => {
         Group {
@@ -212,63 +213,67 @@ macro_rules! arrange {
                     "Bring Forward",
                     "AF",
                     fluent("arrow_up"),
-                    Run::Missing,
+                    act!(ra::BringForward),
                     |_| {
                         vec![
-                            ra::missing_item("Bring Forward"),
+                            MenuItem::action("Bring Forward", ra::BringForward),
                             MenuItem::action("Bring to Front", ra::BringToFront),
                         ]
                     },
                 )
                 .with(st::drawing)
-                .says("Bring the selected picture or chart in front of the others."),
+                .says("Bring the selected object in front of the next one, or of them all."),
                 split(
                     concat!($tab, ".arrange.send_backward"),
                     "Send Backward",
                     "AE",
                     fluent("arrow_down"),
-                    Run::Missing,
+                    act!(ra::SendBackward),
                     |_| {
                         vec![
-                            ra::missing_item("Send Backward"),
+                            MenuItem::action("Send Backward", ra::SendBackward),
                             MenuItem::action("Send to Back", ra::SendToBack),
                         ]
                     },
                 )
                 .with(st::drawing)
-                .says("Send the selected picture or chart behind the others."),
+                .says("Send the selected object behind the one before it, or behind them all."),
                 toggle(
                     concat!($tab, ".arrange.selection_pane"),
                     "Selection Pane...",
                     "AP",
                     fluent("panel_right"),
-                    Run::Missing,
+                    act!(ra::ToggleSelectionPane),
                 )
-                .missing(),
+                .with(st::selection_pane)
+                .says("List the objects of the sheet, to name, order and hide them."),
                 dropdown(
                     concat!($tab, ".arrange.align"),
                     "Align",
                     "AA",
                     fluent("align_left"),
-                    no_menu,
+                    |f| ra::align_menu(f.objects_selected),
                 )
-                .missing(),
+                .with(st::drawing)
+                .says("Line the selected objects up with each other, or space them evenly."),
                 dropdown(
                     concat!($tab, ".arrange.group"),
                     "Group",
                     "AG",
                     fluent("group"),
-                    no_menu,
+                    |f| ra::group_menu(f.can_group, f.can_ungroup),
                 )
-                .missing(),
+                .with(st::group)
+                .says("Make the selected objects one, or take a group apart."),
                 dropdown(
                     concat!($tab, ".arrange.rotate"),
                     "Rotate",
                     "AY",
                     fluent("arrow_rotate_clockwise"),
-                    no_menu,
+                    |_| ra::rotate_menu(),
                 )
-                .missing(),
+                .with(st::shape)
+                .says("Turn the selected shape or mirror it."),
             ],
             launcher: None,
             templates: &[
@@ -307,15 +312,62 @@ macro_rules! arrange {
     };
 }
 
+/// The Size group of the same tabs.
+macro_rules! size {
+    ($tab:literal) => {
+        Group {
+            id: concat!($tab, ".size"),
+            label: "Size",
+            keytip: "ZZ",
+            icon: fluent("resize_image"),
+            controls: &[
+                new(
+                    concat!($tab, ".size.shape_height"),
+                    "Shape Height",
+                    "H",
+                    Kind::Spin { width: 416. / 7. },
+                    Icon::None,
+                    act!(ra::TypeShapeHeight),
+                )
+                .drawn("Height")
+                .with(st::object_height)
+                .says("Make the object as high as you type: in inches, or with cm or pt."),
+                new(
+                    concat!($tab, ".size.shape_width"),
+                    "Shape Width",
+                    "W",
+                    Kind::Spin { width: 416. / 7. },
+                    Icon::None,
+                    act!(ra::TypeShapeWidth),
+                )
+                .drawn("Width")
+                .with(st::object_width)
+                .says("Make the object as wide as you type: in inches, or with cm or pt."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Stack(2, &[Lab("shape_height"), Lab("shape_width")])]),
+                Template(&[Stack(
+                    2,
+                    &[Field("shape_height", 0), Field("shape_width", 0)],
+                )]),
+            ],
+        }
+    };
+}
+
 mod chart;
 mod data;
 mod formulas;
+mod header_footer;
 mod home;
 mod insert;
 mod page_layout;
 mod picture;
 mod pivot;
 mod review;
+mod shape;
+mod slicer;
 mod sparkline;
 mod table;
 mod view;
@@ -335,7 +387,10 @@ pub static TABS: &[Tab] = &[
     chart::CHART_DESIGN,
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
+    shape::SHAPE_FORMAT,
+    slicer::SLICER,
     sparkline::SPARKLINE,
+    header_footer::HEADER_FOOTER,
 ];
 
 /// The tab with this id.

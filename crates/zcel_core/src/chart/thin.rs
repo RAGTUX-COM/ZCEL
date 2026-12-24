@@ -152,7 +152,12 @@ fn cells(mark: &Mark, runs: &mut Vec<(i32, std::ops::Range<i32>)>) {
                 }));
             }
             cuts.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-            runs.extend(cuts.chunks_exact(2).map(|c| (c[0].0, span(c[0].1, c[1].1))));
+            runs.extend(
+                cuts.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|[a, b]| (a.0, span(a.1, b.1))),
+            );
             if runs.is_empty() {
                 let (left, right) = ends(|p| p.0);
                 let middle = (left + right) / 2.;

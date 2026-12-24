@@ -804,10 +804,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   recent files, and it has no suggestions before something is typed.
   Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
   keep no history of their own, and the sheet's is not theirs.
-- **Views.** Page Layout view is not built; its buttons are shown
-  disabled, and Ruler, which belongs to it, is greyed. A sheet a file
-  has in Page Layout view is shown in the normal view and saved in
-  Page Layout view again. In Page Break Preview the automatic breaks
+- **Page Layout view.** A page holds the rows and columns zcel's
+  pagination gives it, which can be a column or a row more than Excel
+  fits for a given printer. Rows and columns to repeat at the top and
+  left (Print Titles) are not repeated on the later pages of the view,
+  and the print area is not marked, as in Excel's view. A drawing, a
+  merged cell or a chart that lies across two pages is drawn stretched
+  over the gap between them, where Excel draws it in two parts. While a
+  header or footer is typed its font and colour codes show as codes
+  (`&"Arial,Bold"`, `&K`), and Excel's formatting of selected header
+  text with the Home tab is not there. Picture and Format Picture of
+  the Header & Footer tab are disabled: a header's picture is kept in
+  the file and printed by Excel, and zcel neither shows nor places it.
+  The ready-made headers and footers are Excel's without the ones that
+  name the user. A click on another ribbon tab ends the typing, where
+  Excel keeps the header open. The rulers measure in centimetres
+  unless the system's region is the United States, Liberia or Myanmar;
+  a measurement unit chosen apart from the region is not read. A
+  margin is dragged on the ruler only, not on the page, and the header
+  and footer margins are set in Page Setup. Whether the white space is
+  hidden and whether the rulers show belong to the window and are not
+  saved (`showWhiteSpace`, `showRuler`). A click in a margin or
+  between two pages selects the nearest cell.
+- **Views.** In Page Break Preview the automatic breaks
   are where zcel's pagination puts them, which can be a column or a
   row from where Excel puts them for a given printer; a break dragged
   to the edge of the window scrolls the sheet only as the pointer
@@ -1267,13 +1286,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
-- **Shapes** are drawn as they are in the file, and can be moved, sized,
-  reordered and deleted, not made, turned or retyped. Shadows, glows,
-  reflections, bevels and soft edges are not drawn; WordArt bent along a
+- **Shapes** are made from the gallery, typed in and changed: colour,
+  line, theme style, form, size and turn. The Font and Alignment
+  groups change the whole text of a shape, not the letters selected.
+  There are no
+  gradient, picture or texture fills to choose, no effects, no WordArt
+  styles, no Format Shape pane, no Edit Points and no scribble or curve
+  drawn by hand. A connector is not joined to the shapes at its ends. Shadows,
+  glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG, EMF or WMF is left empty. A selected shape
-  that is turned has its handles on the box around it, not turned with it.
+  picture fill that is an SVG, EMF or WMF is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
@@ -1283,9 +1306,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   button's macro does not run, as no macro does. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show as a
   dashed outline.
-- **Pictures.** No cropping, rotation or effects. EMF and WMF pictures show as a dashed outline. Linked (not
-  embedded) pictures are reported but not shown. Charts and shapes cannot
-  be copied, and a pasted picture comes in at its natural size.
+- **Arranging objects.** Charts and form controls cannot be put in a
+  group, a group's members are not selected or changed inside it, and
+  there is no Regroup. Pictures are not turned or flipped. Align has no
+  Snap to Grid or Snap to Shape. The Selection pane does not hide form
+  controls. Several objects selected are moved, sized, aligned, ordered,
+  formatted, grouped and deleted together, but only the last one selected
+  is copied.
+- **Pictures.** No cropping, rotation or effects.
+  EMF and WMF pictures show as a dashed outline. Linked (not
+  embedded) pictures are reported but not shown. A picture pasted from
+  another application comes in at its natural size.
+- **Copying drawings.** Charts, shapes and pictures are copied within and
+  between workbooks open in the same zcel; form controls, slicers and
+  timelines are not copied. Another application is given an image, not a
+  drawing it can edit, and what Excel puts on the clipboard comes into
+  zcel as an image too. A chart pasted in another workbook holds the
+  values it showed, where Excel links it to the first workbook, and is
+  written afresh (dropping formatting zcel does not model); a shape linked
+  to a cell keeps the cell's text there and is linked to nothing. Paste
+  Special offers nothing for a drawing.
 - **Sparklines.** Insert > Sparklines has Options…, Excel's 36 styles,
   Group and Ungroup, Edit Data for a group and for one sparkline, and
   both Clears. zcel selects one range at a time, so sparklines Excel
@@ -1339,10 +1379,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   values keep their field's order, where Excel leaves them in one that
   follows no rule; labels do not sort by custom lists; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
-  wrote (AutoShow) is kept and not followed. There are no slicers or pivot
-  charts, and a table is refreshed by command or when its file opens, not
+  wrote (AutoShow) is kept and not followed. There are no timelines
+  or pivot charts, and a table is refreshed by command or when its file opens, not
   as its data changes. Typing into a
   pivot table is refused.
+- Slicers: those of tables and PivotTables are drawn, filter and are
+  saved. Those of a data model (an OLAP source) are kept in the file and
+  shown as a frame with their name, as timelines are. A slicer style of
+  the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
+  are not copied, by themselves or with their sheet, where Excel copies
+  both. A slicer whose table has no filter buttons turns them on when it
+  is clicked; Excel filters without them. Position and layout, and the
+  lock against moving, have no dialog: a locked slicer read from a file
+  stays put. A slicer that filters no PivotTable any more keeps its items
+  while the workbook is open, and is saved only if the file already had
+  it. The lengths on the Slicer tab are in inches on every system.
 - Formatting Excel applied to parts of a pivot table (its formats,
   conditional formats and pivot chart formats) is kept through
   rearranging and refreshing, and goes with a field or value field taken

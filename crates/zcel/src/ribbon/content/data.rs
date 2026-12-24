@@ -379,6 +379,12 @@ pub const DATA: Tab = Tab {
                     Large("group"),
                     Large("ungroup"),
                     Large("subtotal"),
+                    Stack(3, &[Lab("show_detail"), Lab("hide_detail")]),
+                ]),
+                Template(&[
+                    Large("group"),
+                    Large("ungroup"),
+                    Large("subtotal"),
                     Stack(3, &[Ico("show_detail"), Ico("hide_detail")]),
                 ]),
                 Template(&[

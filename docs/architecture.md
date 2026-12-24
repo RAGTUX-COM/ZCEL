@@ -433,3 +433,18 @@ text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
 prints frame timings (`workbook/frames.rs`).
+
+Everything is placed by four functions of `GridState`: `row_offset` and
+`col_offset` (where a line starts in the cell area) and `row_span` and
+`col_span` (the pixels between two lines). Page Layout view is the same
+grid with space in those four: `state/page_layout.rs` lays the sheet's
+rows and columns out in pages (`PageAxis`, one per axis, from the paper,
+margins, print scale and breaks) and adds the margins of a page and the
+gap before it to the span that crosses its first line. Drawing,
+hit-testing, selection, scrolling, drags, drawings and the accessibility
+frames therefore need nothing of their own in that view. What is not
+cells is drawn round them: the paper under the cells and the headers and
+footers over them (`workbook/page_layout.rs`), and the rulers outside the
+headers (`workbook/rulers.rs`). A new layer that places things by adding
+up sizes itself, and not through the four, will be wrong in Page Layout
+view.

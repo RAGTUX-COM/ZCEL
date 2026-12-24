@@ -316,6 +316,7 @@ fn geometry(look: &Node) -> Option<Geometry> {
             .map(|r| ["l", "t", "r", "b"].map(|k| r.attr(k)))
             .and_then(|[l, t, r, b]| Some([l?, t?, r?, b?].map(str::to_owned))),
         sites,
+        grips: Vec::new(),
         paths,
     })))
 }
@@ -396,7 +397,8 @@ fn gradient(node: &Node) -> Option<Gradient> {
 
 fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
     let blip = node.child("blip")?;
-    let picture = images(blip.attr("embed")?)?;
+    let rel = blip.attr("embed")?;
+    let picture = images(rel)?;
     let sides = |of: Option<&Node>| {
         ["l", "t", "r", "b"].map(|k| of.and_then(|r| share_of(r, k)).unwrap_or(0.))
     };
@@ -415,6 +417,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
     };
     Some(PictureFill {
         picture,
+        rel: rel.into(),
         crop: sides(node.child("srcRect")),
         lay,
         alpha: blip

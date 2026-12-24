@@ -192,6 +192,8 @@ pub struct Theme {
     pub grid_selection: u32,
     /// Black at 22%, drawn over the selected cells.
     pub grid_selection_fill: u32,
+    /// The handles that change a shape's form.
+    pub shape_grip: u32,
     pub grid_line: u32,
     /// The line between headers and cells.
     pub grid_header_line: u32,
@@ -279,6 +281,7 @@ impl Theme {
         caption_hover: opaque(0xFEFEFE),
         grid_selection: GRID_SELECTION,
         grid_selection_fill: 0x00000038,
+        shape_grip: opaque(0xFFC000),
         grid_line: GREY_88,
         grid_header_line: opaque(0xABABAB),
         grid_header_text: opaque(0x444444),
@@ -349,6 +352,7 @@ impl Theme {
         caption_hover: opaque(0x282828),
         grid_selection: GRID_SELECTION,
         grid_selection_fill: 0x00000038,
+        shape_grip: opaque(0xFFC000),
         grid_line: GREY_88,
         grid_header_line: GREY_60,
         grid_header_text: opaque(0xDADADA),
@@ -439,6 +443,7 @@ impl Theme {
             grid_selection: c.highlight,
             // The highlight at 30%.
             grid_selection_fill: (c.highlight & 0xffff_ff00) | 0x4d,
+            shape_grip: c.highlight,
             grid_line: text,
             grid_header_line: text,
             grid_header_text: text,
@@ -613,6 +618,7 @@ pub mod colors {
         caption_hover,
         grid_selection,
         grid_selection_fill,
+        shape_grip,
         grid_line,
         grid_header_line,
         grid_header_text,

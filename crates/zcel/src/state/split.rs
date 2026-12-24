@@ -203,7 +203,7 @@ impl GridState {
     /// left. Frozen panes are unfrozen first. Each pane starts where the
     /// view was.
     pub fn split_view(&mut self) {
-        if self.split.is_some() {
+        if self.split.is_some() || self.in_page_layout() {
             return;
         }
         if !self.frozen().is_none() {

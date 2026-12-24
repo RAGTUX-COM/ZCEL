@@ -7,3 +7,4 @@
 # path elsewhere; the share shows its colon as U+F022.
 /C:/
 /C/
+__pycache__/

@@ -73,6 +73,57 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Shapes and text boxes are made: Insert > Shapes is a gallery of Excel's
+  157 shapes, drawn by a drag (Shift for a square or a level line), by a
+  click, or with Enter at the active cell. Text is typed in a shape as it
+  will stay; the handles size it, turn it and change its form, turned with
+  it; the Shape Format tab has the theme's styles, fill, outline with
+  weights, dashes and arrows, Change Shape and the size in inches. The
+  Font and Alignment groups work on a selected shape.
+- Several objects are selected with Shift or Ctrl and a click, and moved,
+  sized, lined up, spaced, grouped and ungrouped, turned, flipped and put
+  a step forward or backward together. The Selection pane lists the
+  objects of the sheet, front to back, to select, name, order, hide and
+  show them.
+- Charts, shapes and pictures are copied, cut and pasted, on their sheet,
+  on another and in another workbook, with all that their file says of
+  them; Ctrl+D and dragging with Ctrl held duplicate one. Each is one step
+  to undo, and other applications are given an image of it.
+- Tab and Shift+Tab go round the drawings of a sheet once one is selected,
+  and screen readers are told the name and the alternative text of charts
+  and pictures.
+- Page Layout view (View > Page Layout, and the button in the status
+  bar). The sheet is drawn as the sheets of paper it prints on, each
+  with its margins, at the paper's size for the print scale, with empty
+  pages after the last that say "Click to add data". Cells are selected,
+  typed in and scrolled as in the normal view. A header or footer is
+  typed in place: a click in one of its three sections opens it, as
+  does Insert > Header & Footer (which used to open Page Setup), with
+  the Header & Footer tab for the page number, the number of pages, the
+  date, the time, the file's path and name and the sheet's name, the
+  ready-made headers and footers, Go to Header and Go to Footer, and
+  the options for a different first page, different odd and even pages,
+  scaling with the document and aligning with the margins. Rulers
+  across the top and down the left measure the page of the active cell
+  in inches or centimetres, by the system's region, and a margin is
+  dragged where it ends on a ruler; View > Ruler hides them. A click
+  between two pages hides the white space round them, and another
+  shows it again. Frozen panes are unfrozen on the way in, after
+  asking, as in Excel. The view starts at 100%, keeps a zoom of its
+  own and is saved in the file.
+- Slicers. Insert > Slicer, Insert Slicer on Table Design and on
+  PivotTable Analyze put buttons on the sheet that filter a table by a
+  column, or PivotTables by a field. A click chooses one item, Ctrl+click
+  adds or takes one, Shift+click and a drag choose a run, and the header
+  has Multi-Select (Alt+S) and Clear Filter (Alt+C); items the other
+  filters leave no data for are dimmed and come last. A slicer is moved
+  and sized as a picture is, and Enter takes the keyboard into it. The
+  Slicer tab has its caption, Slicer Settings (its name, the order of
+  its items, those with no data), Report Connections (one slicer for
+  several PivotTables), Excel's fourteen styles, the columns and size of
+  its buttons, and its own size. Every choice is one step to undo.
+  Slicers in Excel's files are drawn and work, and those made or changed
+  in zcel are slicers in Excel.
 - Workbooks encrypted with a password open once it is typed, and File >
   Info > Encrypt with Password sets, changes or removes a workbook's
   password. The files are encrypted as Excel 365 encrypts them, and
@@ -445,6 +496,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The ribbon folds by measurements of Excel taken again on
+  2026-12-24, wider and narrower than before. In a wide window Home's
+  Cell Styles gallery shows five and four columns and Data > Outline
+  shows Show Detail and Hide Detail with their names. Formulas >
+  Function Library keeps AutoSum large when its lists become small, as
+  Excel does. The groups Excel never folds (Home's Styles, Page
+  Layout's Page Setup, Formulas' Calculation and others) stay open in a
+  narrow window, and the band scrolls under an arrow drawn as Excel's:
+  a box with a line round it, as high as the band.
+- PivotTable Analyze > Data shows Auto Refresh, which Excel added in
+  December 2026, disabled: zcel refreshes a PivotTable when asked or
+  when the workbook opens.
 - A number typed into a cell formatted as a percentage gets its `%` as
   it is typed, as in Excel: `9` is 9%. It used to be 900%.
 - In a workbook marked as final, Calculate Now, Calculate Sheet and Save
@@ -506,6 +569,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+<<<<<<< HEAD
+- In Move or Copy, Alt+B reaches the "Before sheet" list (it pressed
+  OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
+- Go To, Add Watch and Options stay open on a click outside them, as
+  Excel's dialogs do.
+=======
+- The list of a validated cell opens under the cell whatever is above the
+  sheet; it stood too high by the height of the ribbon and the title bar.
+- A file read again after another program changed it (or in place of an
+  empty workbook) no longer shows charts, sparklines, page breaks and
+  found cells worked out for the workbook before it.
+- A drawing whose anchor was made one of another kind (to a cell and a
+  size, or to a place on the sheet) is saved with that anchor; the file
+  kept the old one.
+>>>>>>> 04g/drawings-2
 - Circular references are those Excel reports. A formula is circular when
   working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
   `=SUMIFS(...)` down a column it also adds from, and the like now give

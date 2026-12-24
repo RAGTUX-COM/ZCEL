@@ -32,6 +32,7 @@ use crate::ribbon::keytips::{self, KeyTips, Legacy, LegacyOutcome, Level};
 use crate::ribbon::model::{Control, ControlState, Form, Group, Icon, Kind, Run, Tab};
 use crate::ribbon::tabs::Tabs;
 use crate::ribbon::typing;
+use crate::state::SlicerMeasure;
 use crate::workbook::tokens::{self, TokenStyle, TypeStyle};
 use zcel_core::{FontFamily, FontSize, NumberFormat, TextBuffer};
 
@@ -58,8 +59,13 @@ pub(super) const EDGE_H: f32 = 4.;
 const CARD_X: f32 = tokens::SPACE_8;
 /// The card's padding above and below the groups.
 const BODY_PAD: f32 = tokens::SPACE_2;
-/// The room the Ribbon Display Options button takes of the card.
-const OPTIONS_ROOM: f32 = 24.;
+/// The room the Ribbon Display Options button takes of the card. In an
+/// Excel started with no workbook, which shows no Copilot card, the
+/// groups' band ends 42.9 px before the window's outer edge: 7 of the
+/// window's unseen border, 8 of margin and 28 of this room. With the
+/// margins and the slack that is 49 px of the window's width beside the
+/// groups, in Excel and here.
+const OPTIONS_ROOM: f32 = 28.;
 const OPTIONS_W: f32 = 20.;
 /// Excel takes a fold step when the groups come this near the room's end.
 const FOLD_SLACK: f32 = 36. / 7.;
@@ -120,7 +126,43 @@ const SIZE_BOX: &str = "home.font.font_size";
 const FORMAT_BOX: &str = "home.number.number_format";
 /// Scale to Fit's Scale, typed in as a percentage.
 const SCALE_BOX: &str = "page_layout.scale_to_fit.scale";
-const TYPED: [&str; 4] = [FONT_BOX, SIZE_BOX, FORMAT_BOX, SCALE_BOX];
+/// The boxes of the Slicer tab: its caption, and its measures, which
+/// have arrows to step them.
+const SLICER_CAPTION: &str = "slicer.slicer.slicer_caption";
+const SLICER_SPINS: [(&str, SlicerMeasure); 5] = [
+    ("slicer.buttons.columns", SlicerMeasure::Columns),
+    ("slicer.buttons.height", SlicerMeasure::ButtonHeight),
+    ("slicer.buttons.width", SlicerMeasure::ButtonWidth),
+    ("slicer.size.shape_height", SlicerMeasure::Height),
+    ("slicer.size.shape_width", SlicerMeasure::Width),
+];
+const TYPED: [&str; 10] = [
+    FONT_BOX,
+    SIZE_BOX,
+    FORMAT_BOX,
+    SCALE_BOX,
+    SLICER_CAPTION,
+    SLICER_SPINS[0].0,
+    SLICER_SPINS[1].0,
+    SLICER_SPINS[2].0,
+    SLICER_SPINS[3].0,
+    SLICER_SPINS[4].0,
+];
+const SLICER_STYLES_BOX: &str = "slicer.slicer_styles.quick_styles";
+
+/// The boxes of the Size group, on the tab of each kind of object.
+const HEIGHT_BOX: &str = ".size.shape_height";
+const WIDTH_BOX: &str = ".size.shape_width";
+
+/// Whether the box of the control `id` is one to type in.
+fn is_typed(id: &str) -> bool {
+    TYPED.contains(&id) || id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX)
+}
+
+/// The measure of the selected slicer the box `id` sets.
+fn slicer_spin(id: &str) -> Option<SlicerMeasure> {
+    SLICER_SPINS.iter().find(|(at, _)| *at == id).map(|s| s.1)
+}
 const FIELD_CONTEXT: &str = "RibbonField";
 /// The split buttons whose main half repeats what was last chosen from
 /// their menu: the two colours, then Borders.
@@ -231,7 +273,9 @@ impl RibbonUi {
                         "pivot" => Some(C::PivotTable),
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
+                        "shape" => Some(C::Shape),
                         "sparkline" => Some(C::Sparkline),
+                        "header_footer" => Some(C::HeaderFooter),
                         _ => None,
                     })
                     .collect()
@@ -468,6 +512,8 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
+                "shape_format.shape_styles.shape_fill" => wb.last_shape_color(false),
+                "shape_format.shape_styles.shape_outline" => wb.last_shape_color(true),
                 _ => zcel_core::Color::rgb(0xFF0000),
             });
         let accent = if state.enabled {
@@ -950,6 +996,64 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Puts the keyboard in a box of the Size group, on its tab.
+    pub(super) fn type_shape_size(
+        &mut self,
+        height: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((w, h)) = self.state.object_size() else {
+            return;
+        };
+        use zcel_core::DrawingKind::{Chart, Picture, Shape};
+        let kind = self.state.selected_drawing().map(|d| &d.kind);
+        let (tab, high, wide) = match kind {
+            _ if self.is_modal() => return,
+            Some(Shape(_)) => (
+                "shape_format",
+                "shape_format.size.shape_height",
+                "shape_format.size.shape_width",
+            ),
+            Some(Picture(_)) => (
+                "picture_format",
+                "picture_format.size.shape_height",
+                "picture_format.size.shape_width",
+            ),
+            Some(Chart(_)) => (
+                "chart_format",
+                "chart_format.size.shape_height",
+                "chart_format.size.shape_width",
+            ),
+            _ => return,
+        };
+        self.select_tab(tab);
+        let (id, side) = if height { (high, h) } else { (wide, w) };
+        self.ribbon_type(id, &super::shape_tools::inches(side), window, cx);
+    }
+
+    /// Shows the Slicer tab and starts typing in its box `id`, opening
+    /// the group it is in when that is folded.
+    pub(super) fn type_in_slicer_box(
+        &mut self,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.selected_slicer().is_none() {
+            return;
+        }
+        self.ribbon.display.show();
+        self.select_tab("slicer");
+        let frame = self.ribbon_frame(window, cx);
+        let folded = frame.tab.groups.iter().zip(&frame.layout.groups);
+        self.ribbon.folded = folded
+            .filter(|(_, l)| l.stage == Stage::Folded)
+            .find(|(g, _)| g.controls.iter().any(|c| c.id == id))
+            .map(|(g, _)| g.id);
+        self.ribbon_press(Item::Control(id), Half::Main, window, cx);
+    }
+
     /// Whether the box of the control `id` is being typed in.
     fn typing_in(&self, id: &str) -> bool {
         self.ribbon.typing.as_ref().is_some_and(|(at, _)| *at == id)
@@ -989,6 +1093,36 @@ impl Workbook {
                 // A size Excel refuses changes nothing.
                 if let Some(points) = typing::font_size(typed) {
                     self.update(cx, |s| s.set_font_size(Some(FontSize::from_points(points))));
+                }
+            }
+            SLICER_CAPTION => {
+                let caption = typed.to_owned();
+                if let Some((slicer, _)) = self.state.selected_slicer() {
+                    self.update(cx, |s| s.change_slicer(slicer, |s| s.caption = caption));
+                }
+            }
+            _ if slicer_spin(id).is_some() => {
+                if let (Some(what), Some((slicer, _))) =
+                    (slicer_spin(id), self.state.selected_slicer())
+                {
+                    self.refusable(cx, |s| {
+                        let value = what.parse(typed)?;
+                        s.set_slicer_measure(slicer, what, value);
+                        Ok::<(), String>(())
+                    });
+                }
+            }
+            _ if id.ends_with(HEIGHT_BOX) || id.ends_with(WIDTH_BOX) => {
+                // What is no length changes nothing.
+                if let Some(length) = super::shape_tools::typed_length(typed) {
+                    let (w, h) = if id.ends_with(WIDTH_BOX) {
+                        (Some(length), None)
+                    } else {
+                        (None, Some(length))
+                    };
+                    self.update(cx, |s| {
+                        s.size_drawings(w, h);
+                    });
                 }
             }
             SCALE_BOX => {
@@ -1055,6 +1189,12 @@ impl Workbook {
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
+        facts.header_footer = self.header_facts();
+        if facts.header_footer.is_some() {
+            facts
+                .contexts
+                .push(crate::ribbon::model::Context::HeaderFooter);
+        }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
@@ -1062,6 +1202,8 @@ impl Workbook {
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
@@ -1146,6 +1288,12 @@ impl Workbook {
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
+        facts.header_footer = self.header_facts();
+        if facts.header_footer.is_some() {
+            facts
+                .contexts
+                .push(crate::ribbon::model::Context::HeaderFooter);
+        }
         for context in &self.ribbon.forced {
             if !facts.contexts.contains(context) {
                 facts.contexts.push(*context);
@@ -1158,6 +1306,8 @@ impl Workbook {
         facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
+        facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
         facts
     }
@@ -1818,10 +1968,19 @@ impl Workbook {
 
     /// The selected chart or picture was double-clicked: the first of
     /// its contextual tabs is selected (`ribbon/tabs.rs`).
+    /// A header or footer was clicked into: its tab is selected.
+    pub(super) fn ribbon_opened_header(&mut self) {
+        self.ribbon
+            .tabs
+            .activate(crate::ribbon::model::Context::HeaderFooter);
+    }
+
     pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
+            Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
+            Some(zcel_core::DrawingKind::Slicer(_)) => crate::ribbon::model::Context::Slicer,
             _ => return,
         };
         self.ribbon.tabs.activate(context);
@@ -1908,9 +2067,11 @@ impl Workbook {
                 let state = control.state_in(&frame.facts);
                 let under = (found.rect.x, found.rect.y + found.rect.h);
                 // The text of a box is typed in; its arrow opens the list.
-                if matches!(control.kind, Kind::Combo { .. } | Kind::Spin { .. })
-                    && half == Half::Main
-                    && TYPED.contains(&control.id)
+                if matches!(
+                    control.kind,
+                    Kind::Combo { .. } | Kind::Spin { .. } | Kind::TextField { .. }
+                ) && half == Half::Main
+                    && is_typed(control.id)
                 {
                     if state.enabled && !frame.facts.modal {
                         let value = state.value.clone().unwrap_or_default();
@@ -1932,6 +2093,18 @@ impl Workbook {
                     if state.enabled && !frame.facts.modal {
                         self.close_menu(cx);
                         self.open_theme_gallery(gallery, window, cx);
+                    }
+                    return;
+                }
+                // So is the Shapes gallery, and the palette of Shape Fill.
+                if menu.is_some()
+                    && let Some(gallery) = super::shape_tools::gallery_of(control.id)
+                {
+                    if state.enabled && !frame.facts.modal {
+                        self.close_menu(cx);
+                        self.ribbon_ran(cx);
+                        window.focus(&self.focus, cx);
+                        window.dispatch_action(gallery, cx);
                     }
                     return;
                 }
@@ -2112,6 +2285,28 @@ impl Workbook {
                     }
                 };
                 row(at, styles.len()).map(preview).collect()
+            }
+            SLICER_STYLES_BOX => {
+                if self.state.selected_slicer().is_none() {
+                    return Vec::new();
+                }
+                let at = self.slicer_style_at();
+                row(at, zcel_core::SLICER_STYLES.len())
+                    .map(|i| {
+                        let name = zcel_core::SLICER_STYLES[i];
+                        GalleryPreview {
+                            name: super::slicer_dialogs::slicer_style_label(name).into(),
+                            selected: at == Some(i),
+                            picture: self.slicer_style_swatch(name, (40., 50.)),
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.pick_slicer_style(i, cx);
+                            }),
+                            style: None,
+                        }
+                    })
+                    .collect()
             }
             SPARKLINE_STYLES_BOX => {
                 let count = zcel_core::SPARKLINE_STYLES.len();
@@ -2319,6 +2514,10 @@ impl Workbook {
                 Kind::Spin { width } | Kind::TextField { width } => width,
                 _ => r.w,
             };
+            let field = match slicer_spin(control.id) {
+                Some(what) => self.slicer_spin_el(c, what, field, cx),
+                None => field,
+            };
             return div()
                 .absolute()
                 .left(px(r.x))
@@ -2332,9 +2531,15 @@ impl Workbook {
                 .child(field.w(px(width)).h_full())
                 .into_any_element();
         }
+        if let Some(what) = slicer_spin(control.id) {
+            return c
+                .at(self.slicer_spin_el(c, what, field, cx))
+                .into_any_element();
+        }
         // The arrow of a box that is typed in opens its list.
         let item = c.item;
-        let arrow = (TYPED.contains(&control.id) && c.state.enabled).then(|| {
+        let lists = matches!(control.kind, Kind::Combo { .. } | Kind::Spin { .. });
+        let arrow = (lists && is_typed(control.id) && c.state.enabled).then(|| {
             div()
                 .absolute()
                 .top_0()
@@ -2484,7 +2689,7 @@ impl Workbook {
             (None, false) => "".into(),
         };
         let disabled = !c.state.enabled;
-        let typed = TYPED.contains(&control.id);
+        let typed = is_typed(control.id);
         let typing = self.typing_in(control.id);
         // While it is typed in, the box reads what is typed.
         let role = match self.ribbon_text().filter(|_| typing) {
@@ -2502,15 +2707,19 @@ impl Workbook {
             presser(c.item, Half::Main),
             cx,
         );
-        let el = if typed {
+        let el = if typed && matches!(control.kind, Kind::Combo { .. }) {
             on_expand(el, c.menu_open, cx, presser(c.item, Half::Arrow))
         } else {
             el
         };
         match control.kind {
-            Kind::Combo { .. } | Kind::Spin { .. } if typing => {
+            Kind::Combo { .. } | Kind::Spin { .. } | Kind::TextField { .. } if typing => {
                 self.typing_box_el(c, el, window, cx)
             }
+            Kind::Spin { .. } if slicer_spin(control.id).is_some() => controls::focus_ring(
+                controls::text_field(el, false, disabled).child(c.text(shown)),
+                c.current,
+            ),
             Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
                 el,
                 c.text(shown),
@@ -2532,6 +2741,49 @@ impl Workbook {
                 .when(!disabled, |d| d.cursor_pointer())
                 .child(div().flex_1().flex().justify_center().child(c.text(shown)))
                 .child(div().mr(px(tokens::SPACE_4)).child(chevron(c.icon_color))),
+        }
+    }
+
+    /// A box of the Slicer tab with the arrows that step it.
+    fn slicer_spin_el(
+        &self,
+        c: &Drawn,
+        what: SlicerMeasure,
+        field: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let half = |up: bool, cx: &mut Context<Self>| {
+            let name = if up { "More" } else { "Less" };
+            let press: Press = Rc::new(move |this: &mut Workbook, _, cx| {
+                this.step_slicer_measure(what, up, cx);
+            });
+            let el = Access::new(Role::Button, name)
+                .disabled(!c.state.enabled)
+                .apply(div().id(name));
+            let by_pointer = press.clone();
+            on_press(el, cx, press).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    by_pointer(this, window, cx);
+                }),
+            )
+        };
+        let arrows = controls::spin_arrows(half(true, cx), half(false, cx), !c.state.enabled);
+        field
+            .relative()
+            .pr_0()
+            .child(div().absolute().top_0().right_0().h_full().child(arrows))
+    }
+
+    /// One step of a measure of the selected slicer, up or down.
+    fn step_slicer_measure(&mut self, what: SlicerMeasure, up: bool, cx: &mut Context<Self>) {
+        self.ribbon.typing = None;
+        if let Some((id, _)) = self.state.selected_slicer()
+            && let Some(value) = self.state.slicer_measure(id, what)
+        {
+            let to = what.step(value, up);
+            self.update(cx, |s| s.set_slicer_measure(id, what, to));
         }
     }
 
@@ -2569,6 +2821,9 @@ impl Workbook {
                 this.ribbon_press(item, Half::Arrow, window, cx);
             }));
         let el = self.text_field(el, TextTarget::Ribbon, cx);
+        if c.control.id == SLICER_CAPTION || slicer_spin(c.control.id).is_some() {
+            return controls::text_field(el, true, false).child(value);
+        }
         controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW).cursor_text()
     }
 
@@ -3010,15 +3265,28 @@ impl Workbook {
             .items_center()
             .justify_center()
             .bg(colors::bg1())
-            .border_color(colors::stroke1())
+            .border_1()
+            .border_color(colors::stroke_control())
             .text_color(colors::fg2())
             .cursor_pointer()
             .hover(|d| d.bg(colors::bg1_hover()))
             .child(controls::glyph(glyph, CHEVRON));
+        // Excel's is a box with a line all round it, as high as the
+        // band. The one at the right stands on a strip a pixel wider,
+        // so that at a fractional scale no sliver of the groups shows
+        // between it and the end of their window.
         Some(if forward {
-            el.right_0().border_l_1()
+            div()
+                .id("ribbon-scroll-end")
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(px(frame.room() - SCROLL_ARROW_W))
+                .w(px(SCROLL_ARROW_W + 1.))
+                .bg(colors::bg1())
+                .child(el.left_0())
         } else {
-            el.left_0().border_r_1()
+            el.left_0()
         })
     }
 

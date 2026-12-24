@@ -542,7 +542,7 @@ pub const HOME: Tab = Tab {
                     "Cell Styles",
                     "J",
                     Kind::Gallery {
-                        columns: &[3, 2],
+                        columns: &[5, 4, 3, 2],
                         item: 740. / 7.,
                     },
                     fluent("color"),
@@ -561,6 +561,16 @@ pub const HOME: Tab = Tab {
                     Large("conditional_formatting"),
                     Large("format_as_table"),
                     Gallery("cell_styles", 1),
+                ]),
+                Template(&[
+                    Large("conditional_formatting"),
+                    Large("format_as_table"),
+                    Gallery("cell_styles", 2),
+                ]),
+                Template(&[
+                    Large("conditional_formatting"),
+                    Large("format_as_table"),
+                    Gallery("cell_styles", 3),
                 ]),
                 Template(&[
                     Large("conditional_formatting"),
