@@ -7162,6 +7162,7 @@ dependencies = [
  "zcel_core",
  "zcel_io",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

@@ -218,7 +218,7 @@ pub(super) struct RibbonUi {
     /// it: its main half then does the same again.
     last: Vec<(&'static str, Box<dyn Action>)>,
     /// Contexts shown whatever is selected (`ZCEL_RIBBON_CONTEXTS`).
-    forced: Vec<crate::ribbon::model::Context>,
+    pub(super) forced: Vec<crate::ribbon::model::Context>,
     /// The ribbon's top-left corner in the window, from the last frame:
     /// its menus and popups open from there, whatever is drawn above it.
     origin: Rc<Cell<Point<Pixels>>>,
