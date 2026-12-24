@@ -705,6 +705,11 @@ impl Calc {
         std::mem::take(&mut self.pending)
     }
 
+    /// Puts formulas among those that wait for a calculation.
+    pub fn wait_for(&mut self, formulas: impl IntoIterator<Item = Addr>) {
+        self.pending.extend(formulas);
+    }
+
     pub fn is_array(&self, formula: Addr) -> bool {
         self.arrays.contains(&formula)
     }

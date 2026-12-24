@@ -600,6 +600,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- With calculation set to Manual, undoing deleted rows or columns brings
+  every formula back with the value it showed; some came back as 0.
+- The commands of Table Design are disabled while sheets are grouped, as
+  in Excel.
 - Cells with Excel's own fraction formats, Up to one digit and Up to two
   digits, keep them: a workbook opened with them showed decimals and was
   saved without the format.
