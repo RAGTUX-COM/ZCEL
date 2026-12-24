@@ -16,7 +16,7 @@ use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
 use super::arrange::bring_forward;
-use super::{Workbook, recent, templates};
+use super::{Workbook, recent, styling, templates};
 use crate::state::GridState;
 
 /// How often a window looks at its file for changes made elsewhere.
@@ -426,6 +426,15 @@ impl Workbook {
             .map_or_else(|| self.unsaved_name(), file_name)
     }
 
+    /// What the title says after the name while sheets are grouped.
+    pub(super) fn group_title(&self) -> &'static str {
+        if self.state.is_grouped() {
+            super::sheet_group::GROUP_TITLE
+        } else {
+            ""
+        }
+    }
+
     pub(super) fn window_title(&self) -> String {
         // macOS shows a dot in the close button for an edited document.
         let edited = if self.is_dirty() && !cfg!(target_os = "macos") {
@@ -438,8 +447,9 @@ impl Workbook {
         } else {
             ""
         };
+        let group = self.group_title();
         format!(
-            "{}{}{read_only}{edited}",
+            "{}{}{group}{read_only}{edited}",
             self.display_name(),
             self.window_number()
         )
@@ -668,6 +678,15 @@ impl Workbook {
                             wb.saved_revision = wb.state.revision();
                         } else {
                             wb.notice = load_notice(&path, &report);
+                            // Pivot tables set to be are refreshed, which
+                            // leaves the book as saved.
+                            let kept = wb.state.refresh_pivots_on_open();
+                            wb.state.fit_pivots(|text, style| {
+                                styling::styled_text_width(window, text, style)
+                            });
+                            if !kept.is_empty() && wb.notice.is_none() {
+                                wb.notice = Some(Notice::warning(kept.join(" ")));
+                            }
                             wb.file_modified = modified(&path);
                             wb.path = Some(path.clone());
                             wb.template = None;

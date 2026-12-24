@@ -338,15 +338,7 @@ pub const FORMULAS: Tab = Tab {
                     "Calculation Options",
                     "X",
                     fluent("calculator"),
-                    |_| {
-                        vec![
-                            ra::missing_item("Automatic"),
-                            ra::missing_item("Automatic Except for Data Tables"),
-                            ra::missing_item("Manual"),
-                            MenuItem::separator(),
-                            MenuItem::action("Calculation Options\u{2026}", ra::CalculationOptions),
-                        ]
-                    },
+                    |f| ra::calculation_menu(f.calculation),
                 )
                 .says("Choose when formulas are worked out."),
                 button(

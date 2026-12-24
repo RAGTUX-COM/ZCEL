@@ -61,6 +61,13 @@ impl GridState {
         }
     }
 
+    /// Whether an entry on `sheet` may bring more with it: not on a
+    /// protected sheet, nor while sheets are grouped, each of which would
+    /// need its own.
+    fn alone_and_free(&self, sheet: SheetId) -> bool {
+        self.book.active_protection(sheet).is_none() && !self.is_grouped()
+    }
+
     /// Gives the cell `at`, about to take `text`, the format of the list
     /// it goes on, and returns the formats as they were for the step that
     /// undoes the entry. As in Excel, only a plain number takes the
@@ -72,7 +79,7 @@ impl GridState {
         at: CellRef,
         text: &mut String,
     ) -> Option<FormatLayers> {
-        if !self.autocorrect.extend || self.book.active_protection(sheet).is_some() {
+        if !self.autocorrect.extend || !self.alone_and_free(sheet) {
             return None;
         }
         let from = self.book.format_to_extend(sheet, at)?;
@@ -106,7 +113,7 @@ impl GridState {
     /// are carried on in its row, as part of the entry's undo step.
     pub(super) fn extend_formulas(&mut self, sheet: SheetId, at: CellRef) {
         if !self.autocorrect.extend
-            || self.book.active_protection(sheet).is_some()
+            || !self.alone_and_free(sheet)
             || !self.book.is_occupied(sheet, at)
         {
             return;
@@ -137,7 +144,7 @@ impl GridState {
     /// text, as in Excel.
     pub(super) fn link_typed_address(&mut self, sheet: SheetId, at: CellRef, text: &str) {
         if !self.autocorrect.links
-            || self.book.active_protection(sheet).is_some()
+            || !self.alone_and_free(sheet)
             || self.book.hyperlink_at(sheet, at).is_some()
         {
             return;
@@ -291,6 +298,20 @@ mod tests {
             assert_eq!(s.format_at(at("A6")).map(|f| f.code()), format, "{text}");
             assert!(s.style_at(at("A6")).bold);
         }
+    }
+
+    #[test]
+    fn an_entry_in_grouped_sheets_brings_nothing_with_it() {
+        let mut s = list();
+        let first = s.sheet();
+        s.add_sheet();
+        let second = s.sheet();
+        s.ctrl_click_sheet(first);
+        assert!(s.is_grouped());
+        typed(&mut s, "A6", "teh");
+        assert_eq!(s.book.input(first, at("A6")).as_deref(), Some("the"));
+        assert_eq!(s.book.input(second, at("A6")).as_deref(), Some("the"));
+        assert_eq!(s.book.input(first, at("B6")), None);
     }
 
     #[test]

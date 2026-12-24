@@ -30,7 +30,10 @@ fn position_name(pos: LabelPos) -> &'static str {
 /// The labels a series of `kind` shows, a place the kind has none of
 /// left to the kind.
 fn labels(kind: &PlotKind, s: &Series) -> Option<DataLabels> {
-    if matches!(kind, PlotKind::Surface { .. } | PlotKind::Other(_)) {
+    if matches!(
+        kind,
+        PlotKind::Surface { .. } | PlotKind::Extended(_) | PlotKind::Other(_)
+    ) {
         return None;
     }
     let mut labels = s.labels()?.clone();

@@ -433,7 +433,12 @@ impl Workbook {
 
     /// The file's name and what the bar says of its state.
     fn title_text(&self) -> String {
-        let name = format!("{}{}", self.display_name(), self.window_number());
+        let name = format!(
+            "{}{}{}",
+            self.display_name(),
+            self.window_number(),
+            self.group_title()
+        );
         match saved_state(self.path.is_some(), self.is_dirty(), self.saving) {
             Some(state) => format!("{name}  \u{2022}  {state}"),
             None => name,

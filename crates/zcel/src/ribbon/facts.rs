@@ -7,12 +7,14 @@ use zcel_core::chart::{
     AxisPart, Chart, ChartElement, DataTable, ErrorChoice, LabelChoice, LabelPos, LegendPos,
     PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
-use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline, VAlign};
+use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
-use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption, ThemeChoice};
-use crate::workbook::ribbon_actions::{FocusCell, WindowFacts};
+use crate::state::{
+    GridState, PivotDesign, PivotStyleOption, SparklinePoint, TableOption, ThemeChoice,
+};
+use crate::workbook::ribbon_actions::{CalcMode, FocusCell, PageFacts, WindowFacts};
 
 /// The facts of a frame.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +34,8 @@ pub struct Facts {
     pub align: HAlign,
     pub v_align: VAlign,
     pub wrap: bool,
+    /// How the active cell's text is turned.
+    pub rotation: Rotation,
     /// The active cell is part of a merged cell.
     pub merged: bool,
     /// What the number format box calls the active cell's format.
@@ -64,6 +68,8 @@ pub struct Facts {
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
     pub pivot_headers: bool,
+    /// Its Row Headers, Column Headers, Banded Rows and Banded Columns.
+    pub pivot_style: [bool; 4],
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -105,6 +111,14 @@ pub struct Facts {
     pub modal: bool,
     /// The names Use in Formula lists.
     pub names: Vec<SharedString>,
+    /// How the sheet prints, for Page Layout.
+    pub page: PageFacts,
+    /// How the workbook calculates.
+    pub calculation: CalcMode,
+    /// Every note of the workbook is kept in sight.
+    pub all_notes_shown: bool,
+    /// Whether sheets are grouped, which Fill > Across Worksheets needs.
+    pub grouped: bool,
 }
 
 /// A table's name and the options of its Table Style Options group.
@@ -250,6 +264,13 @@ fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
     let all = themes.chain(colors).chain(fonts);
     all.filter(|c| state.theme_is(*c)).collect()
 }
+
+const PIVOT_STYLE_OPTIONS: [PivotStyleOption; 4] = [
+    PivotStyleOption::RowHeaders,
+    PivotStyleOption::ColumnHeaders,
+    PivotStyleOption::BandedRows,
+    PivotStyleOption::BandedColumns,
+];
 
 /// Every layout choice of the PivotTable Design tab's menus.
 const PIVOT_DESIGNS: [PivotDesign; 14] = {
@@ -403,6 +424,7 @@ impl Facts {
             align: style.h_align,
             v_align: style.v_align,
             wrap: style.wrap,
+            rotation: style.rotation,
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
             contexts,
@@ -430,6 +452,7 @@ impl Facts {
             pivot_headers: state
                 .active_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
+            pivot_style: PIVOT_STYLE_OPTIONS.map(|o| state.pivot_style_option(o) == Some(true)),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
                 let start = table.range.start;
@@ -459,6 +482,10 @@ impl Facts {
             windows: WindowFacts::default(),
             modal: false,
             names: state.names_to_use().into_iter().map(Into::into).collect(),
+            page: PageFacts::read(state.page_setup()),
+            calculation: CalcMode::of(&state.calc_settings()),
+            all_notes_shown: state.all_notes_shown(),
+            grouped: state.is_grouped(),
         }
     }
 
@@ -577,6 +604,31 @@ pub fn number_format(f: &Facts) -> ControlState {
 
 pub fn gridlines(f: &Facts) -> ControlState {
     idle(f).toggled(f.gridlines)
+}
+
+/// Whether the gridlines print, and the headings.
+pub fn print_gridlines(f: &Facts) -> ControlState {
+    idle(f).toggled(f.page.gridlines)
+}
+
+pub fn print_headings(f: &Facts) -> ControlState {
+    idle(f).toggled(f.page.headings)
+}
+
+/// Scale to Fit's Width and Height boxes.
+pub fn fit_wide(f: &Facts) -> ControlState {
+    idle(f).value(PageFacts::fit_label(f.page.wide))
+}
+
+pub fn fit_tall(f: &Facts) -> ControlState {
+    idle(f).value(PageFacts::fit_label(f.page.tall))
+}
+
+/// Scale to Fit's Scale, which Excel greys while the sheet is fitted to
+/// pages.
+pub fn print_scale(f: &Facts) -> ControlState {
+    let fitted = f.page.wide.is_some() || f.page.tall.is_some();
+    ControlState::enabled(f.idle() && !fitted).value(format!("{}%", f.page.scale))
 }
 
 pub fn painter(f: &Facts) -> ControlState {
@@ -719,6 +771,22 @@ pub fn filter_buttons(f: &Facts) -> ControlState {
 /// A command on the PivotTable of the active cell.
 pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn pivot_row_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[0])
+}
+
+pub fn pivot_column_headers(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[1])
+}
+
+pub fn pivot_banded_rows(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[2])
+}
+
+pub fn pivot_banded_columns(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.pivot_style[3])
 }
 
 pub fn pivot_name(f: &Facts) -> ControlState {

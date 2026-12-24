@@ -321,6 +321,9 @@ impl EdgeEdits {
 
 /// The most steps Excel indents a cell by.
 const MAX_INDENT: u8 = 250;
+/// The most blocks of cells indented alike that Increase and Decrease
+/// Indent step one by one.
+const INDENT_PIECES: usize = 4096;
 
 impl GridState {
     /// How a cell on the current sheet looks: its own style over its
@@ -355,6 +358,21 @@ impl GridState {
         });
     }
 
+    /// Changes the sheet's layers with `f`, whatever is selected, as one
+    /// undoable step.
+    fn restyle_all(&mut self, f: impl FnOnce(&mut Book, SheetId)) {
+        if !self.commit() {
+            return;
+        }
+        let previous = FormatLayers::capture(&self.book, self.sheet);
+        f(&mut self.book, self.sheet);
+        self.revision += 1;
+        self.push_change(Change {
+            formats: Some(super::FormatStep::Layers(previous)),
+            ..Change::at(self.view())
+        });
+    }
+
     /// Changes the sheet's layers or conditional formats with `f`, given
     /// the selection, as one undoable step if `f` says it changed them.
     /// Returns what `f` said.
@@ -384,7 +402,11 @@ impl GridState {
         if patch.is_empty() || !self.commit() {
             return;
         }
-        // Every area selected takes it, as in Excel.
+        // Every sheet of a group and every area selected takes it, as
+        // in Excel.
+        if self.over_group(|s| s.set_style(patch)) {
+            return;
+        }
         if self.over_areas(|s| s.set_style(patch)) {
             return;
         }
@@ -476,20 +498,85 @@ impl GridState {
     }
 
     /// Top, Middle or Bottom Align: puts the selection's contents there.
-    /// Pressed again it stays, as Excel's does.
+    /// Pressed while the active cell is so aligned, Top and Middle put
+    /// them back at the bottom, as Excel's buttons do.
     pub fn align_vertical(&mut self, align: zcel_core::VAlign) {
+        let align = if self.own_style(self.active).v_align == align {
+            zcel_core::VAlign::Bottom
+        } else {
+            align
+        };
         self.set_style(StylePatch {
             v_align: Some(align),
             ..StylePatch::default()
         });
     }
 
+    /// An item of Home > Orientation: turns the selection's text so, or
+    /// level again when the active cell's is already turned so.
+    pub fn toggle_rotation(&mut self, rotation: zcel_core::Rotation) {
+        let rotation = if self.own_style(self.active).rotation == rotation {
+            zcel_core::Rotation::None
+        } else {
+            rotation
+        };
+        self.set_style(StylePatch {
+            rotation: Some(rotation),
+            ..StylePatch::default()
+        });
+    }
+
+    /// The Borders button's own half before a border is chosen from its
+    /// list: a thin line under the selection, each area's by itself.
+    pub fn set_bottom_border(&mut self, border: Border) {
+        self.set_edges(&EdgeEdits {
+            bottom: Some(Some(border)),
+            ..EdgeEdits::default()
+        });
+    }
+
     /// Increase Indent (`by` 1) and Decrease Indent (-1), as Excel's
-    /// buttons did: a step more or fewer, between none and 250, and for
-    /// more the contents put at the left, but for cells aligned right or
-    /// distributed, which are indented from where they are. The active
-    /// cell's indent and alignment decide for the whole selection.
+    /// buttons did: every cell selected a step more or fewer than it
+    /// has, between none and 250, and nothing at all when a cell among
+    /// them is at the end already. For more, the contents are put at the
+    /// left, unless every cell is aligned right or every cell is
+    /// distributed: those are indented from where they are.
     pub fn change_indent(&mut self, by: i8) {
+        if !self.commit() || self.over_group(|s| s.change_indent(by)) {
+            return;
+        }
+        let key = |s: &CellStyle| (s.h_align, s.indent);
+        let mut pieces = Vec::new();
+        for area in self.areas() {
+            match self.book.style_pieces(self.sheet, area, INDENT_PIECES, key) {
+                Some(found) => pieces.extend(found),
+                None => return self.change_indent_as_active(by),
+            }
+        }
+        let end = if by > 0 { MAX_INDENT } else { 0 };
+        if pieces.iter().any(|(_, (_, indent))| *indent == end) {
+            return;
+        }
+        let all = |align| pieces.iter().all(|(_, (a, _))| *a == align);
+        let stays = all(HAlign::Left) || all(HAlign::Right) || all(HAlign::Distributed);
+        let h_align = (by > 0 && !stays).then_some(HAlign::Left);
+        self.restyle_all(|book, sheet| {
+            for (range, (_, indent)) in &pieces {
+                let indent = if by > 0 { indent + 1 } else { indent - 1 };
+                let patch = StylePatch {
+                    indent: Some(indent),
+                    h_align,
+                    ..StylePatch::default()
+                };
+                book.set_style(sheet, *range, patch);
+            }
+        });
+    }
+
+    /// [`GridState::change_indent`] for a selection whose cells differ in
+    /// too many places to step each: all take the active cell's indent
+    /// and a step.
+    fn change_indent_as_active(&mut self, by: i8) {
         let style = self.own_style(self.active);
         let indent = if by > 0 {
             style.indent.saturating_add(1).min(MAX_INDENT)
@@ -656,6 +743,9 @@ impl GridState {
         }
         let edits = *edits;
         // Each area selected is outlined and ruled by itself, as in Excel.
+        if self.over_group(|s| s.set_edges(&edits)) {
+            return;
+        }
         if self.over_areas(|s| s.set_edges(&edits)) {
             return;
         }
@@ -714,7 +804,7 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
-        if self.over_areas(Self::clear_formatting) {
+        if self.over_group(Self::clear_formatting) || self.over_areas(Self::clear_formatting) {
             return;
         }
         self.restyle(|book, sheet, range| {
@@ -1011,14 +1101,17 @@ mod tests {
         let mut s = GridState::new(Book::new());
         let a1 = CellRef::new(0, 0);
         s.align_vertical(VAlign::Top);
+        assert_eq!(s.style_at(a1).v_align, VAlign::Top);
         s.align_vertical(VAlign::Top);
         assert_eq!(
             s.style_at(a1).v_align,
-            VAlign::Top,
-            "pressed again it stays"
+            VAlign::Bottom,
+            "pressed again it lets go"
         );
         s.align_vertical(VAlign::Center);
         assert_eq!(s.style_at(a1).v_align, VAlign::Center);
+        s.align_vertical(VAlign::Center);
+        assert_eq!(s.style_at(a1).v_align, VAlign::Bottom);
         s.align_vertical(VAlign::Bottom);
         assert_eq!(s.style_at(a1).v_align, VAlign::Bottom);
 
@@ -1085,5 +1178,137 @@ mod tests {
         assert!(s.style_at(s.active()).unlocked);
         s.toggle_locked();
         assert!(!s.style_at(s.active()).unlocked);
+    }
+    /// Each cell's alignment and indent, as `Left/2`.
+    fn indents(s: &GridState, cells: &[&str]) -> String {
+        let one = |cell: &&str| {
+            let style = s.style_at(at(cell));
+            format!("{:?}/{}", style.h_align, style.indent)
+        };
+        cells.iter().map(one).collect::<Vec<_>>().join(" ")
+    }
+
+    fn lay(s: &mut GridState, cell: &str, h_align: HAlign, indent: u8) {
+        s.select(at(cell), false);
+        s.set_style(StylePatch {
+            h_align: Some(h_align),
+            indent: Some(indent),
+            ..StylePatch::default()
+        });
+    }
+
+    #[test]
+    fn indent_steps_each_cell_from_its_own_as_excel_does() {
+        // Each case as `ExecuteMso("IndentIncreaseExcel")` and
+        // `IndentDecreaseExcel` left Excel's cells.
+        let mut s = GridState::new(Book::new());
+        // Two cells at the right: each a step more, still at the right;
+        // fewer until one has none, and then nothing.
+        lay(&mut s, "E2", HAlign::Right, 4);
+        lay(&mut s, "E3", HAlign::Right, 0);
+        s.select(at("E2"), false);
+        s.select(at("E3"), true);
+        s.change_indent(1);
+        assert_eq!(indents(&s, &["E2", "E3"]), "Right/5 Right/1");
+        s.change_indent(-1);
+        assert_eq!(indents(&s, &["E2", "E3"]), "Right/4 Right/0");
+        s.change_indent(-1);
+        assert_eq!(indents(&s, &["E2", "E3"]), "Right/4 Right/0");
+
+        // Cells aligned differently all go to the left.
+        let cells = ["G1", "G2", "G3", "G4"];
+        lay(&mut s, "G1", HAlign::Left, 2);
+        lay(&mut s, "G2", HAlign::Center, 0);
+        lay(&mut s, "G3", HAlign::Right, 1);
+        s.select(at("G1"), false);
+        s.select(at("G4"), true);
+        s.change_indent(-1);
+        assert_eq!(
+            indents(&s, &cells),
+            "Left/2 Center/0 Right/1 General/0",
+            "a cell has none to give"
+        );
+        s.change_indent(1);
+        assert_eq!(indents(&s, &cells), "Left/3 Left/1 Left/2 Left/1");
+        s.undo();
+        assert_eq!(
+            indents(&s, &cells),
+            "Left/2 Center/0 Right/1 General/0",
+            "one step"
+        );
+
+        // A cell at Excel's most holds the others back.
+        lay(&mut s, "I1", HAlign::Left, 250);
+        lay(&mut s, "I2", HAlign::Left, 249);
+        s.select(at("I1"), false);
+        s.select(at("I3"), true);
+        s.change_indent(1);
+        assert_eq!(
+            indents(&s, &["I1", "I2", "I3"]),
+            "Left/250 Left/249 General/0"
+        );
+
+        // Several areas, and distributed cells, which stay distributed.
+        lay(&mut s, "M1", HAlign::Left, 1);
+        lay(&mut s, "O1", HAlign::Left, 3);
+        s.select(at("M1"), false);
+        s.add_area(at("O1"));
+        s.change_indent(1);
+        assert_eq!(indents(&s, &["M1", "O1"]), "Left/2 Left/4");
+        lay(&mut s, "Q1", HAlign::Distributed, 0);
+        lay(&mut s, "Q2", HAlign::Distributed, 2);
+        s.select(at("Q1"), false);
+        s.select(at("Q2"), true);
+        s.change_indent(1);
+        assert_eq!(indents(&s, &["Q1", "Q2"]), "Distributed/1 Distributed/3");
+    }
+
+    #[test]
+    fn orientation_turns_the_text_and_lets_go_when_chosen_again() {
+        use zcel_core::Rotation;
+        // As Excel's five items did through `ExecuteMso`.
+        let mut s = GridState::new(Book::new());
+        let turn = |s: &GridState| s.style_at(s.active()).rotation;
+        for rotation in [
+            Rotation::Degrees(45),
+            Rotation::Degrees(-45),
+            Rotation::Stacked,
+            Rotation::Degrees(90),
+            Rotation::Degrees(-90),
+        ] {
+            s.toggle_rotation(rotation);
+            assert_eq!(turn(&s), rotation);
+            s.toggle_rotation(rotation);
+            assert_eq!(turn(&s), Rotation::None, "{rotation:?} again");
+        }
+        s.toggle_rotation(Rotation::Degrees(90));
+        s.toggle_rotation(Rotation::Degrees(-45));
+        assert_eq!(
+            turn(&s),
+            Rotation::Degrees(-45),
+            "one takes another's place"
+        );
+        // The active cell decides for all the cells selected.
+        s.select(at("A2"), true);
+        s.toggle_rotation(Rotation::Degrees(-45));
+        assert_eq!(s.style_at(at("A2")).rotation, Rotation::None);
+        assert_eq!(s.style_at(at("A1")).rotation, Rotation::None);
+    }
+
+    #[test]
+    fn the_borders_button_rules_under_the_selection() {
+        let mut s = GridState::new(Book::new());
+        s.select(at("C3"), false);
+        s.select(at("D4"), true);
+        s.set_bottom_border(Border::thin());
+        let bottom = |s: &GridState, cell: &str| s.style_at(at(cell)).borders.bottom;
+        assert_eq!(bottom(&s, "C3"), None);
+        assert_eq!(bottom(&s, "C4"), Some(Border::thin()));
+        assert_eq!(bottom(&s, "D4"), Some(Border::thin()));
+        s.set_bottom_border(Border::thin());
+        assert_eq!(bottom(&s, "C4"), Some(Border::thin()), "again it stays");
+        s.undo();
+        s.undo();
+        assert_eq!(bottom(&s, "C4"), None);
     }
 }

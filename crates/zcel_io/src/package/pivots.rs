@@ -41,6 +41,11 @@ const CACHE_TYPE: &str =
 const MAIN_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const ZCEL_NS: &str = "https://zcel.org/2026/spreadsheet";
+/// zcel's extension of a `pivotCacheDefinition`.
+const REFRESH_EXT: &str = "{B7C6E3A4-5D0E-4F0B-9E57-2A1C8D94F6E1}";
+/// The extension of a `pivotTableDefinition` of Excel 2010.
+const TABLE_EXT: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
 /// The extension of a `pivotField` holding Excel 2010's settings.
 const FIELD_EXT: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 /// The extension of a `dataField` holding the calculations Excel 2010
@@ -218,11 +223,14 @@ fn read_table_in(
     pivot.grand_total_caption = def.attr("grandTotalCaption").map(str::to_owned);
     pivot.row_header_caption = def.attr("rowHeaderCaption").map(str::to_owned);
     pivot.col_header_caption = def.attr("colHeaderCaption").map(str::to_owned);
-    // The classic layout puts drop zones in the grid and heads it
-    // differently, which zcel does not lay out.
-    if flag(def, "gridDropZones", false) {
-        pivot.unsupported = Some("it is in the classic layout");
-    }
+    // Drop zones in the grid, which are the classic layout.
+    pivot.classic = flag(def, "gridDropZones", false);
+    pivot.values_row = !def
+        .at(&["extLst"])
+        .into_iter()
+        .flat_map(|e| e.all("ext"))
+        .filter_map(|e| e.child("pivotTableDefinition"))
+        .any(|d| flag(d, "hideValuesRow", false));
     // What new fields would repeat, for a field that does not say.
     let fill_down_default = def
         .at(&["extLst"])
@@ -237,6 +245,7 @@ fn read_table_in(
     let cache = cache.as_ref().and_then(|c| c.child("pivotCacheDefinition"));
     let mut shared: Vec<Vec<String>> = Vec::new();
     if let Some(cache) = cache {
+        pivot.refresh_on_open = refresh_asked(cache);
         if let Some(source) = cache.at(&["cacheSource", "worksheetSource"]) {
             pivot.source = PivotSource {
                 sheet: source.attr("sheet").map(str::to_owned),
@@ -619,6 +628,42 @@ fn cache_list(pivot: &PivotTable, index: usize, fresh: bool) -> Vec<String> {
     list
 }
 
+/// `pivot` with every value its hand-made groups' base field will list in
+/// one of the groups: a value new in the data is in a group of its own
+/// name, as Excel puts it. A cache whose groups leave out a value is one
+/// Excel refuses to open.
+fn with_whole_groups(mut pivot: PivotTable) -> PivotTable {
+    if !pivot.refreshed {
+        return pivot;
+    }
+    for index in 0..pivot.fields.len() {
+        let Some(FieldGroup {
+            base,
+            by: GroupBy::Items(_),
+        }) = pivot.fields[index].group
+        else {
+            continue;
+        };
+        let values = cache_list(&pivot, base, true);
+        let field = &mut pivot.fields[index];
+        let Some(FieldGroup {
+            by: GroupBy::Items(of),
+            ..
+        }) = &mut field.group
+        else {
+            continue;
+        };
+        for value in values.into_iter().skip(of.len()) {
+            let place = field.cache_items.iter().position(|i| *i == value);
+            of.push(place.unwrap_or(field.cache_items.len()));
+            if place.is_none() {
+                field.cache_items.push(value);
+            }
+        }
+    }
+    pivot
+}
+
 /// The items a `pivotField` written afresh lists, in order: the field's
 /// own (or, when it has none yet, the cache's), and the item a filter is
 /// set to.
@@ -875,18 +920,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             }
         })
         .collect();
-    let style = pivot.style.name.as_deref().map_or_else(String::new, |name| {
-        let b = |v: bool| u8::from(v);
-        format!(
-            r#"<pivotTableStyleInfo name="{}" showRowHeaders="{}" showColHeaders="{}" showRowStripes="{}" showColStripes="{}" showLastColumn="{}"/>"#,
-            escape(name),
-            b(pivot.style.row_headers),
-            b(pivot.style.col_headers),
-            b(pivot.style.row_stripes),
-            b(pivot.style.col_stripes),
-            b(pivot.style.last_column)
-        )
-    });
+    let style = style_xml(&pivot.style);
     let grand = |key: &str, on: bool| {
         if on {
             String::new()
@@ -914,7 +948,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         col_grand = grand("colGrandTotals", pivot.col_grand_totals),
         range = pivot.range,
         first_header_row = first_header_row(pivot),
-        first_data_row = if bare && !pivot.filters.is_empty() {
+        first_data_row = if bare && !pivot.filters.is_empty() && !pivot.classic {
             0
         } else {
             pivot.header_rows.max(1)
@@ -966,7 +1000,14 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
 /// Labels", 0 where a table has none, or nothing but filters.
 fn first_header_row(pivot: &PivotTable) -> u32 {
     let bare = pivot.rows.is_empty() && pivot.cols.is_empty() && pivot.data.is_empty();
-    if bare && !pivot.filters.is_empty() {
+    // Several value fields alone, without the row over them.
+    let spread = pivot.cols.is_empty() && pivot.values_shown() && !pivot.data_on_rows;
+    if bare && !pivot.filters.is_empty() && !pivot.classic {
+        0
+    } else if pivot.classic && pivot.header_rows == 2 && pivot.col_dims().is_empty() {
+        // Under the value field's name, which is on a row of its own.
+        2
+    } else if spread && pivot.header_rows == 1 {
         0
     } else if bare || pivot.show_headers || pivot.header_rows > pivot.col_dims().len() as u32 {
         1
@@ -1011,13 +1052,64 @@ fn cache_xml(pivot: &PivotTable, dates: &HashMap<usize, Vec<f64>>) -> String {
     let fields: String = (0..pivot.fields.len())
         .map(|i| cache_field_xml(pivot, i, dates))
         .collect();
-    format!(
+    let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <pivotCacheDefinition xmlns="{MAIN_NS}" xmlns:r="{R_NS}" refreshOnLoad="1" refreshedBy="zcel" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="0"><cacheSource type="worksheet"><worksheetSource{}/></cacheSource><cacheFields count="{}">{fields}</cacheFields>{}</pivotCacheDefinition>"#,
         source_attrs(&pivot.source),
         pivot.fields.len(),
         calculated_items_xml(pivot, true).unwrap_or_default()
-    )
+    );
+    with_refresh_asked(&xml, pivot.refresh_on_open)
+}
+
+/// A cache definition zcel wrote, which Excel is to refresh on opening the
+/// file for its records are behind (`refreshOnLoad`), saying in an
+/// extension of zcel's whether that is also what the tables ask for
+/// (`asked`: Refresh data when opening the file). Excel passes the
+/// extension over.
+fn with_refresh_asked(xml: &str, asked: bool) -> String {
+    let Some(mut doc) = Doc::parse(xml) else {
+        return xml.to_owned();
+    };
+    let list = doc.children.iter().position(|c| local(&c.name) == "extLst");
+    let mut exts: Vec<String> = Vec::new();
+    if let Some(at) = list {
+        let old = doc.children.remove(at);
+        let kept = children(&old.xml).into_iter().map(|c| c.xml);
+        exts.extend(kept.filter(|e| !e.contains(REFRESH_EXT)));
+    }
+    if !asked {
+        exts.push(format!(
+            r#"<ext uri="{REFRESH_EXT}" xmlns:zcel="{ZCEL_NS}"><zcel:pivotCacheDefinition refreshOnLoad="0"/></ext>"#
+        ));
+    }
+    if !exts.is_empty() {
+        doc.children.push(Child {
+            name: "extLst".to_owned(),
+            xml: format!("<extLst>{}</extLst>", exts.concat()),
+        });
+    }
+    doc.to_xml()
+}
+
+/// A cache definition with the extension `ext` before its others.
+fn with_ext(xml: &str, ext: &str) -> String {
+    match xml.contains("<extLst>") {
+        true => xml.replacen("<extLst>", &format!("<extLst>{ext}"), 1),
+        false => xml.replace(
+            "</pivotCacheDefinition>",
+            &format!("<extLst>{ext}</extLst></pivotCacheDefinition>"),
+        ),
+    }
+}
+
+/// Whether the tables of a cache are refreshed when the file opens.
+fn refresh_asked(cache: &Node) -> bool {
+    let own = cache.child("extLst").into_iter().flat_map(|e| e.all("ext"));
+    let denied = own
+        .filter_map(|e| e.child("pivotCacheDefinition"))
+        .any(|d| !flag(d, "refreshOnLoad", true));
+    flag(cache, "refreshOnLoad", false) && !denied
 }
 
 /// The order of a cache definition's children.
@@ -1426,16 +1518,17 @@ fn refreshed_cache(xml: &str, pivot: &PivotTable) -> Option<String> {
             })
             .collect();
     }
-    Some(doc.to_xml())
+    Some(with_refresh_asked(&doc.to_xml(), pivot.refresh_on_open))
 }
 
 /// The layout attributes of a table definition: name, value, default.
-fn table_flags(pivot: &PivotTable) -> [(&'static str, bool, bool); 4] {
+fn table_flags(pivot: &PivotTable) -> [(&'static str, bool, bool); 5] {
     [
         ("compact", pivot.compact, true),
         ("compactData", pivot.compact_data, true),
         ("outline", pivot.outline, false),
         ("outlineData", pivot.outline_data, false),
+        ("gridDropZones", pivot.classic, false),
     ]
 }
 
@@ -1754,6 +1847,9 @@ const FIELD_ATTR_ORDER: &[&str] = &[
     "varPSubtotal",
 ];
 
+/// The attributes of an `item` in the schema's order.
+const ITEM_ATTR_ORDER: &[&str] = &["n", "t", "h", "s", "sd", "f", "m", "c", "x", "d", "e"];
+
 /// The attributes of a field's `item` that zcel writes.
 const ITEM_KEYS: &[&str] = &["n", "h", "sd", "x", "t"];
 
@@ -1810,7 +1906,14 @@ fn field_kept(ours: &str, theirs: &str) -> Option<String> {
                             .iter()
                             .find(|i| i.get("x") == t.get("x") && i.get("t") == t.get("t"));
                         Some(match same {
-                            Some(same) => with_other_attrs(t, same, ITEM_KEYS).to_xml(""),
+                            Some(same) => {
+                                let mut t = with_other_attrs(t, same, ITEM_KEYS);
+                                t.attrs.sort_by_key(|(key, _)| {
+                                    let at = ITEM_ATTR_ORDER.iter().position(|k| *k == local(key));
+                                    at.unwrap_or(ITEM_ATTR_ORDER.len())
+                                });
+                                t.to_xml("")
+                            }
                             None => item.xml,
                         })
                     })
@@ -1875,7 +1978,10 @@ fn field_kept(ours: &str, theirs: &str) -> Option<String> {
 /// keeping what the file's says that zcel does not model: the root's
 /// other attributes and namespaces, each field's own settings
 /// ([`field_kept`]) and the table's extensions.
-fn table_kept(ours: &str, theirs: &str) -> Option<String> {
+///
+/// `places` says where each field is among the file's, where that is not
+/// at its own place: a table given other data has other fields.
+fn table_kept(ours: &str, theirs: &str, places: Option<&[Option<usize>]>) -> Option<String> {
     let mut doc = Doc::parse(ours)?;
     let their_doc = Doc::parse(theirs)?;
     let mut root = their_doc.root.clone();
@@ -1900,9 +2006,14 @@ fn table_kept(ours: &str, theirs: &str) -> Option<String> {
         let fields: Vec<String> = children(&child.xml)
             .into_iter()
             .enumerate()
-            .map(|(i, field)| match their_fields.get(i) {
-                Some(theirs) => field_kept(&field.xml, &theirs.xml),
-                None => Some(field.xml),
+            .map(|(i, field)| {
+                match places
+                    .map_or(Some(i), |p| p.get(i).copied().flatten())
+                    .and_then(|i| their_fields.get(i))
+                {
+                    Some(theirs) => field_kept(&field.xml, &theirs.xml),
+                    None => Some(field.xml),
+                }
             })
             .collect::<Option<_>>()?;
         child.xml = tag.to_xml(&fields.concat());
@@ -2301,7 +2412,65 @@ fn sorted_table(book: &Book, xml: &str, pivot: &PivotTable, fresh: bool) -> Stri
         None => Vec::new(),
     };
     let today = book.today_for_pivots(pivot);
-    pivot_filters::with_sorting(xml, pivot, &lists, today).unwrap_or_else(|| xml.to_owned())
+    let xml =
+        pivot_filters::with_sorting(xml, pivot, &lists, today).unwrap_or_else(|| xml.to_owned());
+    with_values_row(&xml, pivot.values_row).unwrap_or(xml)
+}
+
+/// A definition saying whether the row "Values" is shown (`shown`), in its
+/// extension of Excel 2010. `None` when it says so already.
+fn with_values_row(xml: &str, shown: bool) -> Option<String> {
+    let mut doc = Doc::parse(xml)?;
+    let hide = |tag: &mut Tag| {
+        if shown {
+            tag.remove("hideValuesRow");
+        } else {
+            tag.set("hideValuesRow", "1");
+        }
+    };
+    let list = doc.children.iter_mut().find(|c| local(&c.name) == "extLst");
+    if let Some(list) = list {
+        let (list_tag, inner) = split_element(&list.xml)?;
+        let mut exts: Vec<String> = Vec::new();
+        let mut found = false;
+        for ext in children(&list.xml) {
+            let (ext_tag, _) = split_element(&ext.xml)?;
+            let is = ext_tag.get("uri").as_deref() == Some(TABLE_EXT);
+            let Some(child) = children(&ext.xml).into_iter().next().filter(|_| is) else {
+                exts.push(ext.xml);
+                continue;
+            };
+            found = true;
+            let (mut tag, within) = split_element(&child.xml)?;
+            if (tag.get("hideValuesRow").as_deref() == Some("1")) != shown {
+                return None;
+            }
+            hide(&mut tag);
+            exts.push(ext_tag.to_xml(&tag.to_xml(within)));
+        }
+        if !found {
+            if shown {
+                return None;
+            }
+            exts = vec![hide_values_row_ext(), inner.to_owned()];
+        }
+        list.xml = list_tag.to_xml(&exts.concat());
+        return Some(doc.to_xml());
+    }
+    if shown {
+        return None;
+    }
+    doc.children.push(Child {
+        name: "extLst".to_owned(),
+        xml: format!("<extLst>{}</extLst>", hide_values_row_ext()),
+    });
+    Some(doc.to_xml())
+}
+
+fn hide_values_row_ext() -> String {
+    format!(
+        r#"<ext uri="{TABLE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotTableDefinition hideValuesRow="1"/></ext>"#
+    )
 }
 
 /// A definition written afresh (`ours`) with the formats the table keeps
@@ -2313,6 +2482,7 @@ fn with_format_lists(
     theirs: &str,
     pivot: &PivotTable,
     written: &HashMap<u32, u32>,
+    fresh: bool,
 ) -> Option<String> {
     if pivot.formats.is_empty() {
         return None;
@@ -2322,7 +2492,7 @@ fn with_format_lists(
         if !on_an_axis(pivot, f) {
             return Vec::new();
         }
-        let list = cache_list(pivot, f, false);
+        let list = cache_list(pivot, f, fresh);
         let order = field_items(pivot, f, &list);
         if order.iter().all(|i| list.contains(i)) {
             order
@@ -2468,6 +2638,134 @@ fn with_data_formats(xml: &str, pivot: &PivotTable) -> Option<String> {
     changed.then(|| doc.to_xml())
 }
 
+/// A table's style and its options, as Excel writes them: with no name
+/// for None. Nothing for a table that says nothing of either.
+fn style_xml(style: &PivotStyleInfo) -> String {
+    if *style == PivotStyleInfo::default() {
+        return String::new();
+    }
+    let name = style
+        .name
+        .as_deref()
+        .map_or_else(String::new, |name| format!(r#" name="{}""#, escape(name)));
+    let b = |v: bool| u8::from(v);
+    format!(
+        r#"<pivotTableStyleInfo{name} showRowHeaders="{}" showColHeaders="{}" showRowStripes="{}" showColStripes="{}" showLastColumn="{}"/>"#,
+        b(style.row_headers),
+        b(style.col_headers),
+        b(style.row_stripes),
+        b(style.col_stripes),
+        b(style.last_column)
+    )
+}
+
+/// A table definition with `pivot`'s style in place of its own.
+fn restyled_table(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let mut doc = Doc::parse(xml)?;
+    let place = |name: &str| TABLE_ORDER.iter().position(|n| *n == local(name));
+    let at = place("pivotTableStyleInfo");
+    doc.children.retain(|c| place(&c.name) != at);
+    let style = style_xml(&pivot.style);
+    let before = doc
+        .children
+        .iter()
+        .position(|c| place(&c.name) > at)
+        .unwrap_or(doc.children.len());
+    doc.children
+        .splice(before..before, children(&format!("<s>{style}</s>")));
+    Some(doc.to_xml())
+}
+
+/// A table definition whose cells are elsewhere, as they were: its
+/// location alone is another.
+fn moved_table(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let mut doc = Doc::parse(xml)?;
+    for child in &mut doc.children {
+        if local(&child.name) == "location" {
+            let (mut tag, inner) = split_element(&child.xml)?;
+            tag.set("ref", pivot.range.to_string());
+            child.xml = tag.to_xml(inner);
+        }
+    }
+    Some(doc.to_xml())
+}
+
+/// The extension of a cache definition that numbers it for the slicers
+/// and timelines of its tables, if it has one.
+fn slicers_id(cache: &Doc) -> Option<String> {
+    let list = cache.child("extLst")?;
+    let exts = children(&list.xml).into_iter().map(|c| c.xml);
+    exts.into_iter().find(|x| x.contains("pivotCacheId"))
+}
+
+/// A slicer's or timeline's cache with the tables it filters named as they
+/// are now: `renamed` gives each table's sheet id and name in the file and
+/// as saved. `None` when nothing changes.
+fn slicer_tables(xml: &str, renamed: &[[(u32, String); 2]]) -> Option<String> {
+    let mut doc = Doc::parse(xml)?;
+    let mut changed = false;
+    for child in &mut doc.children {
+        if local(&child.name) != "pivotTables" {
+            continue;
+        }
+        let (tag, _) = split_element(&child.xml)?;
+        let mut tables = String::new();
+        for table in children(&child.xml) {
+            let (mut t, inner) = split_element(&table.xml)?;
+            let is = |was: &(u32, String)| {
+                t.get("tabId").and_then(|v| v.parse().ok()) == Some(was.0)
+                    && t.get("name").as_deref() == Some(was.1.as_str())
+            };
+            if let Some([_, (tab, name)]) = renamed.iter().find(|[was, _]| is(was)) {
+                t.set("tabId", tab.to_string());
+                t.set("name", name.clone());
+                changed = true;
+            }
+            tables.push_str(&t.to_xml(inner));
+        }
+        child.xml = tag.to_xml(&tables);
+    }
+    changed.then(|| doc.to_xml())
+}
+
+/// Where each field of `pivot` is among those the cache definition
+/// `cache` lists, by name.
+fn field_places(pivot: &PivotTable, cache: &str) -> Vec<Option<usize>> {
+    let names: Vec<String> = Node::parse(cache)
+        .as_ref()
+        .and_then(|root| root.at(&["pivotCacheDefinition", "cacheFields"]))
+        .into_iter()
+        .flat_map(|f| f.all("cacheField"))
+        .map(|f| f.attr("name").unwrap_or_default().to_owned())
+        .collect();
+    let place = |f: &PivotField| names.iter().position(|n| n.eq_ignore_ascii_case(&f.name));
+    pivot.fields.iter().map(place).collect()
+}
+
+/// The values of each field of pivot table `index` that others group as
+/// dates, from the data, each once.
+fn grouped_dates(book: &Book, index: usize, pivot: &PivotTable) -> HashMap<usize, Vec<f64>> {
+    let mut dates: HashMap<usize, Vec<f64>> = HashMap::new();
+    for f in &pivot.fields {
+        if let Some(FieldGroup {
+            base,
+            by: GroupBy::Dates { .. },
+        }) = &f.group
+        {
+            let mut list: Vec<f64> = Vec::new();
+            for value in book.pivot_field_values(index, *base) {
+                if let zcel_core::CellValue::Number(n) = value
+                    && !list.contains(&n)
+                {
+                    list.push(n);
+                }
+            }
+            dates.insert(*base, list);
+        }
+    }
+    dates
+}
+
 /// What [`listed_in_records`] makes of a cache: its definition, its
 /// records, and the values it now lists for each field it listed.
 type Listed = (String, String, Vec<(usize, Vec<String>)>);
@@ -2595,7 +2893,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     let pivots: Vec<PivotTable> = book
         .pivot_tables()
         .iter()
-        .map(|p| with_format_ids(p, &mut formats))
+        .map(|p| with_whole_groups(with_format_ids(p, &mut formats)))
         .collect();
     let formats_moved = |p: &PivotTable| {
         book.pivot_tables()
@@ -2638,6 +2936,8 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     };
     let untouched = pivots.iter().all(|p| {
         !p.refreshed
+            && !p.moved
+            && !p.restyled
             && !formats_moved(p)
             && !rules_moved(p)
             && p.part
@@ -2681,6 +2981,50 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         name
     };
 
+    // Slicers and timelines name the tables they filter by their sheet
+    // and name.
+    let mut renamed: Vec<[(u32, String); 2]> = Vec::new();
+    for entry in &entries {
+        let rels = text(&mut zip, &rels_part(&entry.part)).and_then(|x| Rels::parse(&x));
+        for rel in rels.iter().flat_map(Rels::all) {
+            if !rel.kind.ends_with("/pivotTable") {
+                continue;
+            }
+            let part = rel.part(dir_of(&entry.part));
+            let Some(pivot) = pivots.iter().find(|p| p.part.as_deref() == Some(&*part)) else {
+                continue;
+            };
+            let on = sheets.iter().position(|s| *s == pivot.sheet);
+            let name = text(&mut zip, &part)
+                .and_then(|x| Doc::parse(&x))
+                .and_then(|d| d.root.get("name"));
+            if let (Some(now), Some(name)) = (on.and_then(|i| entries.get(i)), name) {
+                let (was, now) = ((entry.sheet_id, name), (now.sheet_id, pivot.name.clone()));
+                if was != now {
+                    renamed.push([was, now]);
+                }
+            }
+        }
+    }
+    if !renamed.is_empty() {
+        let names: Vec<String> = taken
+            .iter()
+            .filter(|n| {
+                (n.starts_with("xl/slicerCaches/") || n.starts_with("xl/timelineCaches/"))
+                    && n.ends_with(".xml")
+            })
+            .cloned()
+            .collect();
+        for name in names {
+            if let Some(new) = text(&mut zip, &name).and_then(|x| slicer_tables(&x, &renamed)) {
+                replaced.insert(name, new.into_bytes());
+            }
+        }
+    }
+    // The part of a table no longer on any sheet goes; one moved to
+    // another sheet is listed there instead.
+    // The caches tables given other data read before.
+    let mut left: HashSet<String> = HashSet::new();
     for (entry, &sheet) in entries.iter().zip(&sheets) {
         let rels_name = rels_part(&entry.part);
         let rels_xml = text(&mut zip, &rels_name);
@@ -2702,10 +3046,13 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                 continue;
             }
             sheet_rels.remove(|r| r.id == rel.id);
+            changed = true;
+            if kept.contains(part.as_str()) {
+                continue;
+            }
             types.remove_part(&part);
             removed.insert(rels_part(&part));
             removed.insert(part);
-            changed = true;
         }
         let written = &priorities[&sheet];
         for (index, pivot) in pivots.iter().enumerate().filter(|(_, p)| p.sheet == sheet) {
@@ -2713,14 +3060,33 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                 .part
                 .as_ref()
                 .filter(|part| in_file.contains(part) && !removed.contains(*part));
+            if let Some(part) = existing {
+                let listed = sheet_rels.all().iter().any(|r| {
+                    r.kind.ends_with("/pivotTable") && r.part(dir_of(&entry.part)) == *part
+                });
+                if !listed {
+                    let rid = sheet_rels.fresh_id();
+                    let file = part.rsplit('/').next().unwrap_or(part);
+                    sheet_rels.add(&rid, TABLE_REL, &format!("../pivotTables/{file}"));
+                    changed = true;
+                }
+            }
             match existing {
                 Some(part) if !pivot.refreshed => {
                     // Untouched but for the ids of its formats and the
                     // priorities of its rules.
                     let old = required(&mut zip, part)?;
                     let mut new = None;
+                    if pivot.moved {
+                        new = moved_table(&old, pivot);
+                    }
+                    if pivot.restyled {
+                        let xml = new.as_deref().unwrap_or(&old);
+                        new = restyled_table(xml, pivot).or(new);
+                    }
                     if formats_moved(pivot) {
-                        new = with_data_formats(&old, pivot);
+                        let xml = new.as_deref().unwrap_or(&old);
+                        new = with_data_formats(xml, pivot).or(new);
                     }
                     if rules_moved(pivot)
                         && let Some(xml) =
@@ -2731,6 +3097,53 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     if let Some(new) = new {
                         replaced.insert(part.clone(), new.into_bytes());
                     }
+                }
+                Some(part) if pivot.cache_part.is_none() => {
+                    // A table given other data: a cache of its own, and
+                    // its definition over the file's.
+                    let old = required(&mut zip, part)?;
+                    let table_rels = rels_part(part);
+                    let old_part = text(&mut zip, &table_rels)
+                        .and_then(|x| Rels::parse(&x))
+                        .and_then(|r| {
+                            let all = r.all();
+                            let rel = all
+                                .iter()
+                                .find(|r| r.kind.ends_with("/pivotCacheDefinition"));
+                            rel.map(|r| r.part(dir_of(part)))
+                        });
+                    let old_cache = old_part
+                        .as_deref()
+                        .and_then(|p| text(&mut zip, p))
+                        .unwrap_or_default();
+                    // What slicers know the cache by goes with the last
+                    // table to read it.
+                    let shared = pivots.iter().any(|p| p.cache_part == old_part);
+                    let places = field_places(pivot, &old_cache);
+                    let cache_part = fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
+                    let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                    let rid = workbook_rels.fresh_id();
+                    let file = cache_part.rsplit('/').next().unwrap_or(&cache_part);
+                    workbook_rels.add(&rid, CACHE_REL, &format!("pivotCache/{file}"));
+                    let mut rels = Rels::empty();
+                    rels.add("rId1", CACHE_REL, &format!("../pivotCache/{file}"));
+                    replaced.insert(table_rels, rels.to_xml().into_bytes());
+                    types.add_override(&cache_part, CACHE_TYPE);
+                    let dates = grouped_dates(book, index, pivot);
+                    let mut xml = cache_xml(pivot, &dates);
+                    if !shared
+                        && let Some(ext) = Doc::parse(&old_cache).and_then(|d| slicers_id(&d))
+                    {
+                        xml = with_ext(&xml, &ext);
+                    }
+                    added.push((cache_part.clone(), xml.into_bytes()));
+                    caches.push((cache_id, rid, cache_part));
+                    let ours = table_xml(pivot, cache_id, true);
+                    let ours = table_kept(&ours, &old, Some(&places)).unwrap_or(ours);
+                    let new = with_format_lists(&ours, &old, pivot, written, true).unwrap_or(ours);
+                    let new = sorted_table(book, &new, pivot, true);
+                    replaced.insert(part.clone(), new.into_bytes());
+                    left.extend(old_part);
                 }
                 Some(part) => {
                     let old = required(&mut zip, part)?;
@@ -2765,9 +3178,14 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     });
                     let new = if pivot.rearranged {
                         let ours = table_xml(&pivot, cache_id, false);
-                        let ours = table_kept(&ours, &old).unwrap_or(ours);
-                        Some(with_format_lists(&ours, &old, &pivot, written).unwrap_or(ours))
+                        let ours = table_kept(&ours, &old, None).unwrap_or(ours);
+                        Some(with_format_lists(&ours, &old, &pivot, written, false).unwrap_or(ours))
                     } else {
+                        let old = if pivot.restyled {
+                            restyled_table(&old, &pivot).unwrap_or(old)
+                        } else {
+                            old
+                        };
                         patched_table(&old, &pivot)
                             .map(|new| with_data_formats(&new, &pivot).unwrap_or(new))
                             .map(|new| pivot_formats::with_priorities(&new, written).unwrap_or(new))
@@ -2797,26 +3215,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     caches.push((cache_id, rid, cache_part.clone()));
                     types.add_override(&cache_part, CACHE_TYPE);
                     types.add_override(&part, TABLE_TYPE);
-                    // The values of each field grouped as dates, from the
-                    // data, each once.
-                    let mut dates: HashMap<usize, Vec<f64>> = HashMap::new();
-                    for f in &pivot.fields {
-                        if let Some(FieldGroup {
-                            base,
-                            by: GroupBy::Dates { .. },
-                        }) = &f.group
-                        {
-                            let mut list: Vec<f64> = Vec::new();
-                            for value in book.pivot_field_values(index, *base) {
-                                if let zcel_core::CellValue::Number(n) = value
-                                    && !list.contains(&n)
-                                {
-                                    list.push(n);
-                                }
-                            }
-                            dates.insert(*base, list);
-                        }
-                    }
+                    let dates = grouped_dates(book, index, pivot);
                     added.push((cache_part.clone(), cache_xml(pivot, &dates).into_bytes()));
                     let table = table_xml(pivot, cache_id, true);
                     let table = sorted_table(book, &table, pivot, true);
@@ -2863,11 +3262,12 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                 && text(&mut zip, r)
                     .is_some_and(|x| x.contains(part.rsplit('/').next().unwrap_or(part)))
         });
-        if !read_by_removed {
+        if !read_by_removed && !left.contains(part) {
             return true;
         }
         let other_reader = in_file.iter().any(|table| {
             !removed.contains(table)
+                && !replaced.contains_key(&rels_part(table))
                 && text(&mut zip, &rels_part(table))
                     .is_some_and(|x| x.contains(part.rsplit('/').next().unwrap_or(part)))
         });
@@ -3204,12 +3604,18 @@ mod tests {
         assert_eq!(read.row_dims(), [PivotDim::Values, PivotDim::Field(0)]);
         assert_eq!(read.col_dims(), [PivotDim::Field(2)]);
         let classic = TABLE.replace(r#"dataCaption="Values""#, r#"gridDropZones="1""#);
-        assert!(
-            read_table(&classic, Some(CACHE), sheet())
-                .unwrap()
-                .unsupported
-                .is_some()
-        );
+        let read = read_table(&classic, Some(CACHE), sheet()).unwrap();
+        assert!(read.classic && read.unsupported.is_none());
+        // The row "Values" is hidden by an extension alone.
+        let mut hidden = read_table(TABLE, Some(CACHE), sheet()).unwrap();
+        assert!(hidden.values_row && !hidden.classic);
+        assert_eq!(with_values_row(TABLE, true), None);
+        let xml = with_values_row(TABLE, false).unwrap();
+        hidden.values_row = false;
+        assert_eq!(read_table(&xml, Some(CACHE), sheet()).unwrap(), hidden);
+        assert_eq!(with_values_row(&xml, false), None);
+        let shown = with_values_row(&xml, true).unwrap();
+        assert!(read_table(&shown, Some(CACHE), sheet()).unwrap().values_row);
         // Grouped fields are read, with their groups as their items.
         let grouped = CACHE.replace(
             r#"<cacheField name="Units" numFmtId="0"><sharedItems/>"#,

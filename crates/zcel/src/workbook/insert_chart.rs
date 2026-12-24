@@ -93,7 +93,7 @@ pub enum Page {
 }
 
 /// The types in the order of Excel's list, with its names for them.
-const PAGES: [(Page, &str); 10] = [
+const PAGES: [(Page, &str); 16] = [
     (Page::Type(ChartType::Column), "Column"),
     (Page::Type(ChartType::Line), "Line"),
     (Page::Type(ChartType::Pie), "Pie"),
@@ -103,6 +103,12 @@ const PAGES: [(Page, &str); 10] = [
     (Page::Type(ChartType::Stock), "Stock"),
     (Page::Type(ChartType::Surface), "Surface"),
     (Page::Type(ChartType::Radar), "Radar"),
+    (Page::Type(ChartType::Treemap), "Treemap"),
+    (Page::Type(ChartType::Sunburst), "Sunburst"),
+    (Page::Type(ChartType::Histogram), "Histogram"),
+    (Page::Type(ChartType::BoxWhisker), "Box & Whisker"),
+    (Page::Type(ChartType::Waterfall), "Waterfall"),
+    (Page::Type(ChartType::Funnel), "Funnel"),
     (Page::Combo, "Combo"),
 ];
 
@@ -671,7 +677,7 @@ mod tests {
             .skip_while(|a| !(a.role == Role::ListBox && a.label == "Chart Types"))
             .filter(|a| a.role == Role::ListBoxOption)
             .map(|a| a.label.as_str())
-            .take(10)
+            .take(16)
             .collect();
         assert_eq!(
             types,
@@ -685,6 +691,12 @@ mod tests {
                 "Stock",
                 "Surface",
                 "Radar",
+                "Treemap",
+                "Sunburst",
+                "Histogram",
+                "Box & Whisker",
+                "Waterfall",
+                "Funnel",
                 "Combo"
             ]
         );

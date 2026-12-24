@@ -6,12 +6,14 @@
 //! percent), line, area, pie and doughnut, scatter and bubble, radar,
 //! stock and surface (seen from above), and combinations of those over a
 //! category axis, with their data labels, trendlines, error bars, drop
-//! and high-low lines, up/down bars and a secondary value axis. A chart
-//! of another kind is laid out as a frame saying so.
+//! and high-low lines, up/down bars and a secondary value axis; and the
+//! kinds Excel 2016 brought, waterfall to sunburst ([`Extended`]). A
+//! chart of another kind is laid out as a frame saying so.
 
 mod decor;
 mod edit;
 mod elements;
+mod extended;
 mod fit;
 mod forms;
 mod layouts;
@@ -27,6 +29,7 @@ pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use elements::{
     ChartElement, ChartPart, ErrorChoice, LabelChoice, PlotLine, TitlePlace, TrendChoice,
 };
+pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 
@@ -98,6 +101,8 @@ pub enum PlotKind {
     Surface {
         wireframe: bool,
     },
+    /// One of the kinds Excel 2016 brought.
+    Extended(Extended),
     /// A kind zcel does not draw, by its element's name.
     Other(String),
 }
@@ -448,6 +453,10 @@ pub struct AxisOptions {
     pub format: Option<String>,
     /// The axis runs the other way (`orientation="maxMin"`).
     pub reversed: bool,
+    /// How far apart the bars along a category axis are, in widths of a
+    /// bar, where the axis says so (the [`Extended`] kinds) and it is not
+    /// what Excel gives the kind.
+    pub gap: Option<f32>,
 }
 
 /// Where an axis has a mark at each step.
@@ -644,6 +653,9 @@ pub const OFFICE_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x
 pub struct SeriesData {
     pub name: String,
     pub categories: Vec<String>,
+    /// Every level of the categories of an [`Extended`] kind, the
+    /// outermost first; empty for the other kinds.
+    pub levels: Vec<Vec<String>>,
     /// The categories as numbers, for scatter plots.
     pub xs: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
@@ -658,6 +670,10 @@ pub struct SeriesData {
 
 /// What custom error bars read for each point: minus, then plus.
 pub type ErrorValues = (Vec<Option<f64>>, Vec<Option<f64>>);
+
+/// One level of categories: the column or row it is in, and what
+/// [`Book::chart_source`] reads there.
+type ChartLevel = (u32, Vec<(Option<f64>, String)>);
 
 /// What a chart's series read, plot by plot and series by series.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -772,6 +788,46 @@ impl Book {
         (items, format)
     }
 
+    /// The levels of a series' categories, each a column beside the
+    /// others (or a row, where the values run along one), with where it
+    /// is: none when the categories are not one block of cells.
+    fn chart_levels(&self, sheet: SheetId, series: &Series, visible_only: bool) -> Vec<ChartLevel> {
+        let block = |source: &Option<Source>| -> Option<(SheetId, CellRange)> {
+            let formula = source.as_ref()?.formula.as_deref()?;
+            match self.chart_ranges(sheet, formula)?.as_slice() {
+                [one] => Some(*one),
+                _ => None,
+            }
+        };
+        let Some((of, cells)) = block(&series.categories) else {
+            return Vec::new();
+        };
+        let along_row = block(&series.values).is_some_and(|(_, r)| r.rows() == 1 && r.cols() > 1);
+        let lines = match along_row {
+            true => cells.start.row..=cells.end.row,
+            false => cells.start.col..=cells.end.col,
+        };
+        lines
+            // Excel's own limit is far below this.
+            .take(256)
+            .map(|line| {
+                let mut range = cells;
+                if along_row {
+                    (range.start.row, range.end.row) = (line, line);
+                } else {
+                    (range.start.col, range.end.col) = (line, line);
+                }
+                let at = format!(
+                    "{}!{}",
+                    formula::quote_sheet_name(self.sheet_name(of)),
+                    crate::print::absolute_range(range)
+                );
+                let source = Source::reading(at);
+                (line, self.chart_source(sheet, &source, visible_only).0)
+            })
+            .collect()
+    }
+
     /// The data of a chart on `sheet`, read from the cells as they are.
     pub fn chart_data(&self, sheet: SheetId, chart: &Chart) -> ChartData {
         let text = |source: &Source| -> String {
@@ -791,9 +847,18 @@ impl Book {
                 plot.series
                     .iter()
                     .map(|series| {
+                        let levels = match &plot.kind {
+                            PlotKind::Extended(_) => {
+                                self.chart_levels(sheet, series, chart.visible_only)
+                            }
+                            _ => Vec::new(),
+                        };
                         let (cats, _) = series.categories.as_ref().map_or_else(
                             || (Vec::new(), None),
-                            |s| self.chart_source(sheet, s, chart.visible_only),
+                            |s| match levels.last() {
+                                Some((_, inner)) if levels.len() > 1 => (inner.clone(), None),
+                                _ => self.chart_source(sheet, s, chart.visible_only),
+                            },
                         );
                         let (values, format) = series.values.as_ref().map_or_else(
                             || (Vec::new(), None),
@@ -846,6 +911,13 @@ impl Book {
                                 cats.iter().map(|(n, _)| *n).collect()
                             },
                             categories: cats.into_iter().map(|(_, t)| t).collect(),
+                            levels: match &plot.kind {
+                                PlotKind::Extended(_) => levels
+                                    .into_iter()
+                                    .map(|(_, level)| level.into_iter().map(|(_, t)| t).collect())
+                                    .collect(),
+                                _ => Vec::new(),
+                            },
                             values: values.into_iter().map(|(n, _)| n).collect(),
                             sizes: numbers(&series.sizes),
                             format,
@@ -912,6 +984,17 @@ pub enum Mark {
         bold: bool,
         color: u32,
         align: Align,
+    },
+    /// One line of text turned `degrees` clockwise about its middle, which
+    /// is at (`x`, `y`).
+    Turned {
+        x: f32,
+        y: f32,
+        text: String,
+        size: f32,
+        bold: bool,
+        color: u32,
+        degrees: f32,
     },
 }
 
@@ -993,6 +1076,22 @@ fn steps_along(length: f32) -> u32 {
     ((length * 0.75 / 30.).max(0.) as u32).clamp(1, 10)
 }
 
+/// The smallest of 1, 2 and 5 times a power of ten that is `raw` or more.
+fn nice_step(raw: f64) -> f64 {
+    let power = 10f64.powf(raw.log10().floor());
+    let unit = raw / power * (1. - 1e-9);
+    power
+        * if unit <= 1. {
+            1.
+        } else if unit <= 2. {
+            2.
+        } else if unit <= 5. {
+            5.
+        } else {
+            10.
+        }
+}
+
 /// [`nice_scale`], with `room` left beyond the values as a share of what
 /// they span, which is none on a radar chart or a surface, and `most`
 /// steps between where the values with their room start and end.
@@ -1035,22 +1134,10 @@ fn axis_scale(lo: f64, hi: f64, opts: &AxisOptions, room: f64, most: u32) -> (f6
     };
     let span = opts.max.unwrap_or(top) - opts.min.unwrap_or(bottom);
     let span = if span > 0. { span } else { top - bottom };
-    let step = opts.major_unit.filter(|u| *u > 0.).unwrap_or_else(|| {
-        // The smallest of 1, 2 and 5 times a power of ten to fit.
-        let raw = span / f64::from(most.max(1));
-        let power = 10f64.powf(raw.log10().floor());
-        let unit = raw / power * (1. - 1e-9);
-        power
-            * if unit <= 1. {
-                1.
-            } else if unit <= 2. {
-                2.
-            } else if unit <= 5. {
-                5.
-            } else {
-                10.
-            }
-    });
+    let step = opts
+        .major_unit
+        .filter(|u| *u > 0.)
+        .unwrap_or_else(|| nice_step(span / f64::from(most.max(1))));
     // Whole steps, clear of the dust multiplying leaves.
     let clean = |v: f64| (v * 1e12).round() / 1e12;
     let start = opts
@@ -1117,6 +1204,10 @@ pub fn layout(
         );
         let y = (h - look.legend.line()) / 2.;
         marks.push(look.legend.mark(w / 2., y, &what, Align::Center));
+        return marks;
+    }
+    if extended::of(chart).is_some() {
+        extended::layout(chart, data, (w, h), measure, &mut marks);
         return marks;
     }
     let series_count: usize = data.plots.iter().map(Vec::len).sum();
@@ -1580,36 +1671,46 @@ fn cartesian(
         ((value_title, 1), (category_title, 0))
     };
     let mut plot_top = t;
-    if let (Some(title), n) = side_title {
-        // Set level above the axis: text is not turned on its side.
+    // The titles beside the plot, each with where its middle is across and
+    // how it is turned: upwards unless the file has it otherwise. They and
+    // those above and below are set once the plot has its place, being in
+    // the middle of it.
+    let mut beside_titles: Vec<(String, usize, f32, f32)> = Vec::new();
+    let mut level_titles: Vec<(String, usize, f32)> = Vec::new();
+    let turned = |title: &str, n: usize| {
         let look = &looks[n].title;
-        marks.push(look.mark(l, t, &title, Align::Start));
-        plot_top += look.line() + 4.;
+        let turn = look.turn.unwrap_or(-90.);
+        let flat = (look.width(title, measure), look.size * 1.22);
+        (look::Lettering::turned_box(flat, turn).0 + 4., turn)
+    };
+    if let (Some(title), n) = side_title {
+        let (wide, turn) = turned(&title, n);
+        beside_titles.push((title, n, l + MARGIN - SIDE + wide / 2., turn));
+        l += wide + SIDE;
     }
     let secondary_shown = two_axes && !chart.secondary_value_axis.deleted;
     // The secondary category axis, facing the primary one.
     let far_categories = two_axes && !scatter && !chart.secondary_category_axis.deleted;
-    if two_axes && let Some(title) = axis_title(chart, data, 2) {
-        let look = &looks[2].title;
-        marks.push(look.mark(r, t, &title, Align::End));
-        if plot_top == t {
-            plot_top += look.line() + 4.;
-        }
+    let far_values = axis_title(chart, data, 2).filter(|_| two_axes);
+    let far_names = axis_title(chart, data, 3).filter(|_| far_categories);
+    let (far_title, top_title) = if horizontal {
+        ((far_names, 3), (far_values, 2))
+    } else {
+        ((far_values, 2), (far_names, 3))
+    };
+    if let (Some(title), n) = far_title {
+        let (wide, turn) = turned(&title, n);
+        beside_titles.push((title, n, r - wide / 2., turn));
+        r -= wide + SIDE;
     }
-    if far_categories
-        && !horizontal
-        && let Some(title) = axis_title(chart, data, 3)
-    {
-        let look = &looks[3].title;
-        marks.push(look.mark((l + r) / 2., t, &title, Align::Center));
-        if plot_top == t {
-            plot_top += look.line() + 4.;
-        }
+    if let (Some(title), n) = top_title {
+        let line = looks[n].title.line();
+        level_titles.push((title, n, t));
+        plot_top += line + 4.;
     }
     if let (Some(title), n) = foot_title {
         let look = &looks[n].title;
-        let middle = (l + r) / 2.;
-        marks.push(look.mark(middle, b - look.line(), &title, Align::Center));
+        level_titles.push((title, n, b - look.line()));
         b -= look.size * 1.24 + 12.;
     }
     let (foot_deleted, side_deleted) = if horizontal {
@@ -1702,6 +1803,14 @@ fn cartesian(
     }
     if r - l < 8. || b - plot_top < 8. {
         return;
+    }
+    for (title, n, x, turn) in &beside_titles {
+        let middle = (plot_top + b) / 2.;
+        marks.push(looks[*n].title.about(*x, middle, title, *turn));
+    }
+    for (title, n, y) in &level_titles {
+        let middle = (l + r) / 2.;
+        marks.push(looks[*n].title.mark(middle, *y, title, Align::Center));
     }
     // A scatter plot's x axis is a second value axis.
     let x_scale = scatter.then(|| {
@@ -2147,6 +2256,7 @@ fn cartesian(
             PlotKind::Pie { .. }
             | PlotKind::Radar { .. }
             | PlotKind::Surface { .. }
+            | PlotKind::Extended(_)
             | PlotKind::Other(_) => {}
         }
         // Over the series, as Excel draws them.
@@ -2734,6 +2844,46 @@ mod tests {
             |m| matches!(m, Mark::Line { points, color: 0xA6A6A6, .. } if points.len() == 2),
         );
         assert!(leaders.count() >= 2);
+    }
+
+    #[test]
+    fn titles_beside_the_plot_are_turned_and_in_its_middle() {
+        // As Excel draws them on a chart of 480 by 288 points.
+        let book = book();
+        let mut chart = chart(columns());
+        chart.value_axis.title = Some(Source::text("Values here"));
+        chart.category_axis.title = Some(Source::text("Items along"));
+        let placed = |chart: &Chart| {
+            let data = book.chart_data(S, chart);
+            let marks = layout(chart, &data, (640., 384.), &measure);
+            let turned = marks.iter().find_map(|m| match m {
+                Mark::Turned {
+                    x,
+                    y,
+                    text,
+                    degrees,
+                    ..
+                } => Some((*x, *y, text.clone(), *degrees)),
+                _ => None,
+            });
+            let columns = rects(&marks, 0x4472C4);
+            (turned, columns[0].0)
+        };
+        let (title, with) = placed(&chart);
+        let (x, y, text, degrees) = title.unwrap();
+        assert_eq!((text.as_str(), degrees), ("Values here", -90.));
+        assert!((x - 26.2).abs() < 1.5, "{x}");
+        assert!(y > 120. && y < 200., "{y}");
+        chart.value_axis.title = None;
+        let (none, without) = placed(&chart);
+        assert!(none.is_none());
+        assert!(with - without > 20., "{with} {without}");
+        // Level where the file has it so.
+        chart.value_axis.title = Some(Source::text("Values here"));
+        let mut look = chart.look().clone();
+        look.axes[1].title.turn = Some(0.);
+        chart.painted = look::Painted::new(look);
+        assert!(placed(&chart).0.is_none());
     }
 
     /// A series is painted as its file says until its colour changes.
