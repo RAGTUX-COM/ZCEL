@@ -224,6 +224,10 @@ pub struct Evaluation {
     /// Whether the result can change with nothing it refers to changing
     /// (NOW, RAND, OFFSET, INDIRECT), so it is recalculated on every change.
     pub volatile: bool,
+    /// Whether zcel could not tell what Excel gives somewhere on the way
+    /// (the season FORECAST.ETS finds by itself, at times), where it has
+    /// `#N/A`.
+    pub declined: bool,
     /// References worked out while evaluating, by OFFSET, INDIRECT and
     /// spill references, which the formula's text does not show.
     pub reads: Vec<(SheetId, CellRange)>,
@@ -420,6 +424,8 @@ struct Eval<'a> {
     /// How many defined names are being evaluated inside one another.
     depth: Cell<u8>,
     volatile: Cell<bool>,
+    /// See [`Evaluation::declined`].
+    declined: Cell<bool>,
     /// Whether any value so far was an array.
     arrays: Cell<bool>,
     /// References resolved at run time, by OFFSET, INDIRECT and `A1#`.
@@ -451,6 +457,7 @@ impl<'a> Eval<'a> {
             origin,
             depth: Cell::new(0),
             volatile: Cell::new(false),
+            declined: Cell::new(false),
             arrays: Cell::new(false),
             reads: RefCell::new(Vec::new()),
             locals: RefCell::new(Vec::new()),
@@ -515,6 +522,7 @@ impl<'a> Eval<'a> {
             spill,
             arrays: self.arrays.get(),
             volatile: self.volatile.get(),
+            declined: self.declined.get(),
             reads,
         }
     }

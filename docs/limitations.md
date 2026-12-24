@@ -310,7 +310,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   182 to 184 days over fewer than six dates, and more than 345 days), and
   for more than 10,000 points with the season to be found. For a series
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
-  differ from Excel's by rounding.
+  differ from Excel's by rounding. A formula zcel gives `#N/A` for in a
+  file Excel saved is kept with the value Excel stored, as one zcel cannot
+  read is: it is shown and saved, and is not worked out again when its
+  data change, until it is entered again or Excel opens the file.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives

@@ -128,6 +128,7 @@ pub use filter::{
 };
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use kept::FileResult;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -2807,7 +2808,13 @@ impl CellSource for Book {
     }
 
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
-        self.calc.spills.active_area(Addr { sheet, at })
+        let addr = Addr { sheet, at };
+        self.calc.spills.active_area(addr).or_else(|| {
+            // A formula kept from a file covers the cells it spilled into
+            // there, whose values are kept with it.
+            let kept = self.cell(addr)?.kept()?;
+            kept.array.filter(|_| kept.dynamic)
+        })
     }
 
     fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {

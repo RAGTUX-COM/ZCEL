@@ -75,6 +75,9 @@ ordinary code changes meet the optimised build before a tag.
   FORECAST.ETS.STAT: exponential smoothing with a trend and a season, with
   Excel's numbers. Where zcel is not sure of the season Excel would find
   by itself they give `#N/A`; giving the season's length gets the forecast.
+  In a file Excel saved such a cell keeps the forecast Excel worked out,
+  shown and saved again, and `A1#` reads the cells of a spilled one. The
+  four functions have their names in the other formula languages.
 - Clicking a PivotTable's value while typing a formula writes
   GETPIVOTDATA, which finds the value wherever a refresh puts it, rather
   than a reference. Generate GetPivotData, under PivotTable Options in

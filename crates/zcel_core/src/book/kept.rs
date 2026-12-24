@@ -4,6 +4,9 @@
 //! pasted or copied, as Excel rewrites the same formulas. zcel's parser
 //! rejects them, so their references are found token by token in text
 //! that is otherwise left as written (see `formula::rewrite_tokens`).
+//!
+//! A formula the parser accepts is kept too when working it out needs
+//! something zcel declines to answer (see [`Book::keep_declined`]).
 
 use super::{Addr, Book, Cell, Content, KeptFormula};
 use crate::{
@@ -56,7 +59,55 @@ fn offset_range(range: CellRange, rows: i64, cols: i64) -> Option<CellRange> {
     Some(CellRange::new(at(range.start)?, at(range.end)?))
 }
 
+/// What a file holds for a formula that zcel may decline to work out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileResult {
+    pub sheet: SheetId,
+    pub at: CellRef,
+    /// The formula as the file had it, with the value stored for it.
+    pub kept: KeptFormula,
+    /// What typing the values stored in the other cells of its array
+    /// takes.
+    pub spilled: Vec<(CellRef, String)>,
+}
+
 impl Book {
+    /// After filling a book from a file, keeps those of `results` whose
+    /// formulas zcel declined to answer, FORECAST.ETS where it cannot tell
+    /// the season Excel finds for one, with the values the file stored, as
+    /// it keeps formulas it cannot parse: `#N/A` over them would lose
+    /// what Excel had worked out, for the reader and for the next save.
+    /// Returns how many it kept.
+    pub fn keep_declined(&mut self, mut results: Vec<FileResult>) -> usize {
+        let mut count = 0;
+        // Formulas reading one that is kept are worked out again from its
+        // value, and may be declined only then.
+        loop {
+            let (declined, rest): (Vec<_>, Vec<_>) = results.into_iter().partition(|r| {
+                let addr = Addr {
+                    sheet: r.sheet,
+                    at: r.at,
+                };
+                self.calc.is_declined(addr) && self.get(r.sheet, r.at) != Some(&r.kept.value)
+            });
+            if declined.is_empty() {
+                return count;
+            }
+            count += declined.len();
+            let mut edits = Vec::new();
+            for r in declined {
+                edits.push((r.sheet, r.at, CellInput::Kept(r.kept)));
+                edits.extend(
+                    r.spilled
+                        .into_iter()
+                        .map(|(at, text)| (r.sheet, at, CellInput::Typed(text))),
+                );
+            }
+            self.apply_inputs(&edits);
+            results = rest;
+        }
+    }
+
     /// Every cell holding a kept formula, in sheet and cell order.
     pub(super) fn kept_cells(&self) -> Vec<Addr> {
         if !self.has_kept {

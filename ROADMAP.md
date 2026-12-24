@@ -5397,7 +5397,10 @@ need has its API in `zcel_core`, tested without a window.
   `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
   formulas). Left, and `#N/A` until then because a forecast that differs
   from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
-  answers and the test that zcel never gives another:
+  answers and the test that zcel never gives another. A file's value for
+  a formula that meets either is kept, shown and saved
+  (`Book::keep_declined`, `book/kept.rs`; `zcel_io/tests/forecast_ets.rs`
+  over a book Excel made):
   - **The season Excel finds**, where it is not clear. It works like
     the published AUTOPERIOD: the residual of the least-squares line,
     its ends faded over a tenth of the length by a cosine, gives a

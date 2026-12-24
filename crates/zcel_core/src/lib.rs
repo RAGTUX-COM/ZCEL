@@ -52,6 +52,7 @@ pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, Workbo
 
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
+pub use book::FileResult;
 pub use book::ThemeSnapshot;
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,

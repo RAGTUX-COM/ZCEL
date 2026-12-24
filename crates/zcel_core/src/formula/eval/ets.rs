@@ -9,7 +9,9 @@
 //! Two things are known only in part, and give `#N/A` rather than a
 //! number that may differ from Excel's: the season Excel detects, which
 //! [`detect`] answers only where the answer is clear, and a timeline
-//! without a constant step ([`Axis::new`]).
+//! without a constant step ([`Axis::new`]). The evaluation is marked
+//! declined then, so a file's own value for the formula is kept (see
+//! [`crate::Book::keep_declined`]).
 
 use super::distributions::normal_inv;
 use super::{Arg, Eval, Result, Value};
@@ -855,10 +857,17 @@ impl Eval<'_> {
         if dates.len() < 2 {
             return Err(CellError::Num);
         }
-        let axis = Axis::new(&dates)?;
+        // `#N/A` from these two is zcel's own, not Excel's.
+        let declined = |e: CellError| {
+            if e == CellError::NA {
+                self.declined.set(true);
+            }
+            e
+        };
+        let axis = Axis::new(&dates).map_err(declined)?;
         let values = axis.fill(&values, completion == 1.);
         let season = match season as usize {
-            1 => detect(&values).ok_or(CellError::NA)?,
+            1 => detect(&values).ok_or_else(|| declined(CellError::NA))?,
             m => m,
         };
         Ok(Series {
