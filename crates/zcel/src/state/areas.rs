@@ -844,7 +844,7 @@ mod tests {
             ..Default::default()
         };
         let refused = s.consolidate(&consolidation, "Book");
-        assert_eq!(refused.as_deref(), Err(MULTIPLE_SELECTIONS));
+        assert_eq!(refused, Err(MULTIPLE_SELECTIONS.to_owned()));
         assert!(s.make_data_table("A1", "").is_err());
         assert!(s.insert_sparklines(zcel_core::SparklineKind::Line).is_err());
         assert!(s.insert_pivot_table().is_err());
