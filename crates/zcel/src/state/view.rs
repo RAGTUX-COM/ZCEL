@@ -32,10 +32,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        let mut sheets = self.grouped_sheets();
-        if sheets.is_empty() {
-            sheets.push(self.sheet);
-        }
+        let sheets = self.shown_together();
         let mut changed = false;
         for sheet in sheets {
             if self.book.view_mode(sheet) == mode || self.book.is_chart_sheet(sheet) {
@@ -72,6 +69,16 @@ impl GridState {
         }
     }
 
+    /// The sheet shown and those grouped with it, which Excel shows one
+    /// way.
+    fn shown_together(&self) -> Vec<SheetId> {
+        let mut sheets = self.grouped_sheets();
+        if sheets.is_empty() {
+            sheets.push(self.sheet);
+        }
+        sheets
+    }
+
     /// Whether the current sheet draws gridlines between its cells.
     pub fn show_gridlines(&self) -> bool {
         self.book.show_gridlines(self.sheet)
@@ -82,7 +89,9 @@ impl GridState {
             return;
         }
         let show = !self.show_gridlines();
-        self.book.set_show_gridlines(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_gridlines(sheet, show);
+        }
         self.revision += 1;
     }
 
@@ -97,7 +106,9 @@ impl GridState {
             return;
         }
         let show = !self.show_formulas();
-        self.book.set_show_formulas(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_formulas(sheet, show);
+        }
         self.revision += 1;
         // Every column is another width now.
         self.resizes += 1;
@@ -122,7 +133,9 @@ impl GridState {
             return;
         }
         let show = !self.show_headings();
-        self.book.set_show_headings(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_headings(sheet, show);
+        }
         self.revision += 1;
     }
 
@@ -136,7 +149,9 @@ impl GridState {
             return;
         }
         let show = !self.show_zeros();
-        self.book.set_show_zeros(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_zeros(sheet, show);
+        }
         self.revision += 1;
     }
 }
