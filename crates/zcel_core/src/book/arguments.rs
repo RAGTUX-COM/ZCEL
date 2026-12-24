@@ -73,7 +73,7 @@ impl Book {
         if text.is_empty() || text.contains('"') {
             return None;
         }
-        let words = match formula::parse_with(text, &|name| self.sheet_by_name(name)) {
+        let words = match formula::parse_with(text, &|name| self.worksheet_by_name(name)) {
             Ok(expr) => self.unknown_names(sheet, &expr),
             // A formula half written is not words.
             Err(_) => text
@@ -94,7 +94,7 @@ impl Book {
     }
 
     fn evaluate_text(&self, sheet: SheetId, at: CellRef, src: &str) -> Option<Evaluation> {
-        let mut expr = formula::parse_with(src, &|name| self.sheet_by_name(name)).ok()?;
+        let mut expr = formula::parse_with(src, &|name| self.worksheet_by_name(name)).ok()?;
         // A whole column would be a million values to write a few of.
         match &mut expr {
             Expr::Range(r) | Expr::SheetRef(_, r) => {

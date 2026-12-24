@@ -697,7 +697,7 @@ impl Book {
         text: &str,
     ) -> Option<Vec<(SheetId, CellRange)>> {
         let text = text.trim().trim_start_matches('=');
-        let expr = formula::parse_with(text, &|n| self.sheet_by_name(n)).ok()?;
+        let expr = formula::parse_with(text, &|n| self.worksheet_by_name(n)).ok()?;
         let mut out = Vec::new();
         self.collect_chart_ranges(sheet, &expr, &mut out, 0)?;
         Some(out)

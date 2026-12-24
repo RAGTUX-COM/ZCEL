@@ -211,7 +211,8 @@ impl Book {
                     if !formula::may_be_copy(from_src, src) || text.as_deref() != Some(src) {
                         continue;
                     }
-                    let Some(tree) = SharedTree::new(from_src, &|name| self.sheet_by_name(name))
+                    let Some(tree) =
+                        SharedTree::new(from_src, &|name| self.worksheet_by_name(name))
                     else {
                         continue;
                     };
@@ -431,7 +432,7 @@ pub(super) mod tests {
                     let input = cell.input();
                     let src = input.strip_prefix('=').expect("a formula");
                     let parsed =
-                        formula::parse_with(src, &|n| self.shared.sheet_by_name(n)).unwrap();
+                        formula::parse_with(src, &|n| self.shared.worksheet_by_name(n)).unwrap();
                     assert_eq!(*f.expr(), parsed, "{context}: {at} {src}");
                     let deps = self.shared.dependencies(data.id, Some(at), &parsed);
                     assert_eq!(*f.deps(data.id), deps, "{context}: what {at} reads");

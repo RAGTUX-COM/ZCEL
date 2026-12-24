@@ -198,7 +198,7 @@ impl Book {
         validation: DataValidation,
     ) -> Result<(), ValidationError> {
         for f in validation.formulas() {
-            formula::parse_with(f, &|n| self.sheet_by_name(n))
+            formula::parse_with(f, &|n| self.worksheet_by_name(n))
                 .map_err(|e| ValidationError::Formula(e.to_string()))?;
         }
         for range in ranges {
@@ -458,7 +458,7 @@ impl Book {
 
     fn items(&self, sheet: SheetId, at: CellRef, rule: &ValidationRule) -> Vec<String> {
         let src = rule.formula_for(&rule.validation.formula1, at);
-        let Ok(expr) = formula::parse_with(&src, &|n| self.sheet_by_name(n)) else {
+        let Ok(expr) = formula::parse_with(&src, &|n| self.worksheet_by_name(n)) else {
             return Vec::new();
         };
         let target = match &expr {
@@ -500,7 +500,7 @@ impl Book {
         f: &str,
     ) -> CellValue {
         let src = rule.formula_for(f, at);
-        match formula::parse_with(&src, &|n| self.sheet_by_name(n)) {
+        match formula::parse_with(&src, &|n| self.worksheet_by_name(n)) {
             Ok(expr) => formula::evaluate(&expr, self, sheet),
             Err(_) => CellValue::Error(crate::CellError::Name),
         }

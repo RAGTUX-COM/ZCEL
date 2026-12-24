@@ -443,6 +443,9 @@ ordinary code changes meet the optimised build before a tag.
   charts of many thousands of names no longer hold the window up.
 - Charts draw words, `""` and errors among their values at zero and
   `TRUE` at one, as Excel does; only blank cells and `#N/A` are gaps.
+- A formula, a name or a validation rule that refers to a chart sheet is
+  refused, as in Excel. zcel took it for a sheet of blank cells and saved
+  a workbook Excel could not open.
 
 ## [0.2.0] - 2026-12-15
 

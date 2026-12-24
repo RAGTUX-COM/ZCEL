@@ -529,7 +529,7 @@ impl Frame {
             others: Vec::new(),
             name: None,
         };
-        let lookup = |name: &str| book.sheet_by_name(name);
+        let lookup = |name: &str| book.worksheet_by_name(name);
         let Ok((expr, spans)) = formula::parse_spanned(&text, &lookup) else {
             return Some(whole());
         };
