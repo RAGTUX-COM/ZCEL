@@ -8,7 +8,7 @@ use std::sync::Arc;
 use zcel_core::{Book, Picture};
 use zip::ZipArchive;
 
-use super::drawings::{IMAGE_REL, relative};
+use super::drawings::{IMAGE_REL, image_in, relative};
 use super::{
     CONTENT_TYPES, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, bytes_of,
     entry_names, escape, local, malformed, merge_children, parse_part, rels_part, required,
@@ -26,11 +26,7 @@ pub(crate) fn read(archive: &Archive, sheet: &str, id: &str) -> Option<Arc<Pictu
     let rels = Rels::parse(&archive.read_entry(&rels_part(&part))?)?;
     let rel = rels.by_id(id).filter(|r| !r.external)?;
     let name = rel.part(folder(&part));
-    let bytes = archive.stream(&name, |r| {
-        let mut bytes = Vec::new();
-        r.read_to_end(&mut bytes).ok().map(|_| bytes)
-    })??;
-    Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
+    image_in(archive, &name)
 }
 
 fn folder(part: &str) -> &str {

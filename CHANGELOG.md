@@ -73,6 +73,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- SmartArt is shown and printed as Excel last drew it, and can be moved,
+  sized, copied and deleted. Its text and layout cannot be changed yet.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on

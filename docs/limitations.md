@@ -1351,6 +1351,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
+- **SmartArt** is shown from the drawing the program that saved it left in
+  the file. It cannot be made, and its text, layout and colours cannot be
+  changed. When it is sized zcel does not lay it out anew, as Excel does: the
+  shapes keep their size, or shrink together where they no longer fit. Its
+  text is made smaller where a stand-in for a font this computer lacks is
+  too wide for the words to fit. Excel's "[Text]" in empty shapes is not
+  shown. A
+  diagram saved without that drawing shows as an outline with its name.
 - **Linked pictures and backgrounds.** A picture linked to a file is read
   from this computer's drives (mapped ones among them) when the workbook is
   opened, and not again until it is opened anew. One on a server

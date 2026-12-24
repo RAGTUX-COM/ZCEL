@@ -430,7 +430,10 @@ pub(super) fn objects(
                         clip: region.clip,
                     });
                 }
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Control(_)
+                | DrawingKind::Other(_) => {}
             }
         }
     }

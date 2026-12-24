@@ -104,13 +104,7 @@ pub(crate) fn read(
             let name = rel.part(dir_of(&part));
             images
                 .entry(name.clone())
-                .or_insert_with(|| {
-                    let bytes = archive.stream(&name, |r| {
-                        let mut bytes = Vec::new();
-                        r.read_to_end(&mut bytes).ok().map(|_| bytes)
-                    })??;
-                    Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
-                })
+                .or_insert_with(|| image_in(archive, &name))
                 .clone()
         };
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
@@ -154,6 +148,16 @@ pub(crate) fn read(
                 .and_then(|x| styles::style_id(&x));
             Some(Arc::new(chart))
         };
+        // The drawing of a diagram is named by its data, which the frame
+        // names, as a relationship of this part.
+        let diagram_part = |rid: &str| -> Option<(String, String)> {
+            let rels = part_rels.as_ref()?;
+            let data = rels.by_id(rid).filter(|r| !r.external)?;
+            let id = diagram_drawing(&archive.read_entry(&data.part(dir_of(&part)))?)?;
+            let drawn = rels.by_id(&id).filter(|r| !r.external)?;
+            let name = drawn.part(dir_of(&part));
+            Some((archive.read_entry(&name)?.to_string(), name))
+        };
         let drawings: Vec<LoadedDrawing> = doc
             .children
             .iter()
@@ -175,6 +179,25 @@ pub(crate) fn read(
                     description = alt;
                     kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
                 }
+                if let DrawingKind::Other(what) = &kind
+                    && &**what == "graphicFrame"
+                    && let Some(rid) = diagram_data(&child.xml)
+                {
+                    kind = diagram_part(&rid)
+                        .and_then(|(xml, name)| {
+                            let rels = archive
+                                .read_entry(&rels_part(&name))
+                                .and_then(|x| Rels::parse(&x));
+                            super::shapes::read_diagram(&xml, &mut |rid| {
+                                let rel = rels.as_ref()?.by_id(rid).filter(|r| !r.external)?;
+                                image_in(archive, &rel.part(dir_of(&name)))
+                            })
+                        })
+                        .map_or_else(
+                            || DrawingKind::Other("diagram".into()),
+                            |object| DrawingKind::Diagram(Arc::new(object)),
+                        );
+                }
                 LoadedDrawing {
                     name,
                     description,
@@ -189,6 +212,37 @@ pub(crate) fn read(
         }
     }
     Some(out)
+}
+
+/// The image in the part `name`.
+pub(super) fn image_in(archive: &Archive, name: &str) -> Option<Arc<Picture>> {
+    let bytes = archive.stream(name, |r| {
+        let mut bytes = Vec::new();
+        r.read_to_end(&mut bytes).ok().map(|_| bytes)
+    })??;
+    Picture::from_bytes(bytes, name.rsplit('.').next()).map(Arc::new)
+}
+
+/// The relationship of a SmartArt diagram's data, when a frame holds one.
+fn diagram_data(xml: &str) -> Option<String> {
+    let at = xml.find("relIds ")?;
+    let start = xml[..at].rfind('<')?;
+    let end = xml[at..].find('>')? + at;
+    let tag = Tag::parse(&xml[start..=end])?;
+    let mut attrs = tag.attrs.iter();
+    let (_, id) = attrs.find(|(key, _)| local(key) == "dm")?;
+    Some(id.clone())
+}
+
+/// The relationship of the drawing part of a diagram, from its data.
+fn diagram_drawing(data: &str) -> Option<String> {
+    let data = Doc::parse(data)?;
+    let list = data.children.iter().find(|c| local(&c.name) == "extLst")?;
+    children(&list.xml)
+        .iter()
+        .flat_map(|ext| children(&ext.xml))
+        .filter(|c| local(&c.name) == "dataModelExt")
+        .find_map(|c| Tag::parse(&c.xml)?.get("relId"))
 }
 
 /// Whether a relationship is to a chart, of either sort.

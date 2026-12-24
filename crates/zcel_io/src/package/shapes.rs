@@ -87,6 +87,83 @@ pub(super) fn read(anchor: &str, images: Images<'_>) -> Option<Object> {
     (!matches!(object.kind, ObjectKind::Unknown(_))).then_some(object)
 }
 
+/// The shapes of a SmartArt diagram, from the drawing part Office saves
+/// with one (`dsp:drawing`).
+pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
+    let root = Node::parse(xml)?;
+    let tree = root.at(&["drawing", "spTree"])?;
+    let mut members = Vec::new();
+    for child in &tree.children {
+        if let Some(room) = child.child("txXfrm") {
+            members.push(with_text_apart(object(child, images), place(room)));
+        } else {
+            member(child, images, &mut members);
+        }
+    }
+    let object = Object {
+        name: String::new(),
+        hidden: false,
+        place: Place::default(),
+        kind: ObjectKind::Group {
+            space: [0.; 4],
+            fill: None,
+            members,
+        },
+    };
+    object.is_drawn().then_some(object)
+}
+
+/// A shape of a diagram, whose text has a place of its own, `room`: turned
+/// and flipped with the shape, in whose plane it lies.
+fn with_text_apart(mut object: Object, room: Place) -> Object {
+    let own = object.place;
+    let level = Place {
+        turn: 0.,
+        flip_h: false,
+        flip_v: false,
+        ..own
+    };
+    let ObjectKind::Shape(shape) = &mut object.kind else {
+        return object;
+    };
+    // A rectangle's text has all of it already; another form has a smaller
+    // place for text within its box.
+    let square = matches!(&shape.geometry, Geometry::Preset { name, .. } if name == "rect");
+    if room == level && square {
+        return object;
+    }
+    let Some(text) = shape.text.take() else {
+        return object;
+    };
+    let words = Object {
+        name: String::new(),
+        hidden: false,
+        place: room,
+        kind: ObjectKind::Shape(Box::new(Shape {
+            fill: Some(Fill::None),
+            line: LineLook {
+                fill: Some(Fill::None),
+                ..LineLook::default()
+            },
+            // Its text takes the style's font and colour.
+            style: shape.style.clone(),
+            text: Some(text),
+            ..Shape::default()
+        })),
+    };
+    object.place = level;
+    Object {
+        name: String::new(),
+        hidden: object.hidden,
+        place: own,
+        kind: ObjectKind::Group {
+            space: [own.x, own.y, own.w, own.h],
+            fill: None,
+            members: vec![object, words],
+        },
+    }
+}
+
 fn number(node: &Node, key: &str) -> Option<f64> {
     node.attr(key)?.trim().parse().ok()
 }

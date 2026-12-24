@@ -3,7 +3,7 @@
 # points, and its effects. Then the cells that hold pictures.
 #
 #   ZCEL_ORACLE_DIR=<dir> cargo test -p zcel_io --test pictures -- --ignored write_files_for_excel
-#   pwsh tools/oracle/windows/check-pictures.ps1 <dir>\made-pictures.xlsx
+#   pwsh tools/oracle/windows/check-pictures.ps1 <dir>\made-pictures.xlsx   (and made-smartart.xlsx)
 param([Parameter(Mandatory)][string] $File)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
@@ -14,6 +14,11 @@ try {
     foreach ($s in $wb.Worksheets) {
         foreach ($p in $s.Shapes) {
             if (-not $p.Name.StartsWith('made')) { continue }
+            if ($p.HasSmartArt) {
+                $said = foreach ($n in $p.SmartArt.AllNodes) { $n.TextFrame2.TextRange.Text }
+                '{0}!{1}: a diagram, {2}: {3}' -f $s.Name, $p.Name, $p.SmartArt.Layout.Name, ($said -join ', ')
+                continue
+            }
             $f = $p.PictureFormat
             $w = $f.Crop.PictureWidth; $h = $f.Crop.PictureHeight
             $share = ($f.CropLeft, $f.CropTop, $f.CropRight, $f.CropBottom)

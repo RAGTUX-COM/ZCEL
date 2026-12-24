@@ -340,7 +340,7 @@ impl Workbook {
                         .plain_picture()
                         .is_none()
                 }
-                DrawingKind::Control(_) => true,
+                DrawingKind::Control(_) | DrawingKind::Diagram(_) => true,
                 _ => false,
             };
             if drawing.hidden {
@@ -401,7 +401,10 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
-                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
+                DrawingKind::Shape(_)
+                | DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
+                | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             let is_selected = selected.contains(&id);
@@ -1252,8 +1255,10 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
+        DrawingKind::Diagram(_) => "SmartArt",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
+            "diagram" => "SmartArt",
             "control" => "Form control",
             _ => "Shape",
         },

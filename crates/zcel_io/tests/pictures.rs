@@ -605,6 +605,96 @@ fn a_linked_picture_shows_the_file_beside_the_workbook() {
 }
 
 /// An image of one pixel.
+/// The words a diagram shows, and where, in pixels.
+fn words(book: &Book, drawing: &Drawing, size: (f64, f64)) -> Vec<(String, f64, f64)> {
+    let fonts = zcel_io::FontBook::system();
+    let marks = book.drawing_marks(book.first_sheet(), drawing, size, fonts);
+    let of = |mark: &zcel_core::shape::mark::Mark| match mark {
+        zcel_core::shape::mark::Mark::Text { text, place, .. } => {
+            let at = place.apply((0., 0.));
+            Some((text.trim().to_owned(), at.0, at.1))
+        }
+        _ => None,
+    };
+    marks.unwrap().iter().filter_map(of).collect()
+}
+
+#[test]
+fn smartart_shows_the_drawing_excel_saved() {
+    let (mut book, bytes) = load("smartart.xlsx");
+    let sheet = book.first_sheet();
+    assert_eq!(book.drawings(sheet).count(), 6);
+    let box_of = (310. / 0.75, 220. / 0.75);
+    for drawing in book.drawings(sheet) {
+        let DrawingKind::Diagram(object) = &drawing.kind else {
+            panic!("{}: {:?}", drawing.name, drawing.kind);
+        };
+        assert!(object.is_drawn());
+        let marks = book.drawing_marks(sheet, drawing, box_of, zcel_io::FontBook::system());
+        let mut marks = marks.unwrap();
+        // The bounds of text are only roughly known.
+        marks.retain(|m| !matches!(m, zcel_core::shape::mark::Mark::Text { .. }));
+        let [l, t, r, b] = zcel_core::shape::mark::bounds(&marks).unwrap();
+        // A line's half and a shadow reach out a little.
+        assert!(
+            l > -12. && t > -12. && r < box_of.0 + 12. && b < box_of.1 + 12.,
+            "{}: {:?}",
+            drawing.name,
+            [l, t, r, b]
+        );
+    }
+    let list = named(&book, sheet, "default");
+    let said: Vec<String> = words(&book, &list, box_of)
+        .into_iter()
+        .map(|w| w.0)
+        .collect();
+    assert_eq!(said, ["One", "Two", "Three", "Four", "Five"]);
+    // Whatever font stands in for the theme's, no word is broken, and text
+    // is in the place the diagram gives it, not in the triangle's middle.
+    let pyramid = named(&book, sheet, "pyramid1");
+    let top = words(&book, &pyramid, box_of);
+    assert_eq!(top[0].0, "Few");
+    let summer = words(&book, &named(&book, sheet, "cycle2"), box_of);
+    assert!(summer.iter().any(|w| w.0 == "Summer"), "{summer:?}");
+
+    // All its parts are saved as they were.
+    book.apply(&[(sheet, "A40".parse().unwrap(), "x".into())]);
+    let (again, saved) = again(&book, Some(&bytes));
+    for name in names(&bytes).iter().filter(|n| n.contains("diagrams/")) {
+        assert_eq!(part(&saved, name), part(&bytes, name), "{name}");
+    }
+    let (now, before) = (&again, &book);
+    let kinds = |book: &Book| -> Vec<DrawingKind> {
+        book.drawings(book.first_sheet())
+            .map(|d| d.kind.clone())
+            .collect()
+    };
+    assert_eq!(kinds(now), kinds(before));
+}
+
+#[test]
+fn a_copied_diagram_takes_its_drawing_along() {
+    let (mut book, bytes) = load("smartart.xlsx");
+    let sheet = book.first_sheet();
+    let cycle = named(&book, sheet, "cycle2");
+    let copy = zcel_io::copied_drawing(&book, sheet, &cycle, Some(&bytes)).unwrap();
+    let other = book.add_sheet(Some("Other"), None).unwrap();
+    book.paste_drawing(other, copy.clone());
+    book.paste_drawing(sheet, copy);
+    let (first, saved) = again(&book, Some(&bytes));
+    let (second, _) = again(&first, Some(&saved));
+    for book in [&first, &second] {
+        let other = book.sheet_by_name("Other").unwrap();
+        assert_eq!(book.drawings(other).next().unwrap().kind, cycle.kind);
+        let here: Vec<&Drawing> = book.drawings(book.first_sheet()).collect();
+        assert_eq!(here.len(), 7);
+        assert!(
+            here.iter()
+                .all(|d| matches!(d.kind, DrawingKind::Diagram(_)))
+        );
+    }
+}
+
 fn tiny_png() -> Vec<u8> {
     zcel_io::raster::Raster {
         width: 1,
@@ -678,5 +768,19 @@ fn write_files_for_excel() {
         (cells, at("D1"), CellInput::Typed("=A1=A2".into())),
     ]);
     let to = out.join("made-pictures.xlsx");
+    zcel_io::save_as(&book, sheet, &to, Some(&source)).unwrap();
+
+    // A diagram copied to its own sheet and to another.
+    let source = fixture("smartart.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let cycle = named(&book, sheet, "cycle2");
+    let package = std::fs::read(&source).unwrap();
+    let mut copy = zcel_io::copied_drawing(&book, sheet, &cycle, Some(&package)).unwrap();
+    copy.name = "made cycle2".into();
+    let other = book.add_sheet(Some("Other"), None).unwrap();
+    book.paste_drawing(other, copy.clone());
+    book.paste_drawing(sheet, copy);
+    let to = out.join("made-smartart.xlsx");
     zcel_io::save_as(&book, sheet, &to, Some(&source)).unwrap();
 }

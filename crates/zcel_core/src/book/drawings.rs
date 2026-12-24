@@ -283,6 +283,9 @@ pub enum DrawingKind {
     Shape(Arc<Object>),
     /// A form control.
     Control(Arc<Control>),
+    /// A SmartArt diagram: the shapes the program that saved it drew, a
+    /// group in EMU from the corner of the diagram's box.
+    Diagram(Arc<Object>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
@@ -322,7 +325,7 @@ impl DrawingKind {
     /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
     pub fn has_marks(&self) -> bool {
         match self {
-            Self::Shape(_) | Self::Control(_) => true,
+            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) => true,
             Self::Picture(object) => object.plain_picture().is_none(),
             _ => false,
         }
@@ -343,7 +346,7 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_) | Self::Slicer(_) | Self::Other(_) => None,
+            Self::Picture(_) | Self::Slicer(_) | Self::Diagram(_) | Self::Other(_) => None,
         }
     }
 
@@ -354,6 +357,7 @@ impl DrawingKind {
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
+            (Self::Diagram(a), Self::Diagram(b)) => Arc::ptr_eq(a, b),
             (Self::Other(a), Self::Other(b)) => a == b,
             _ => false,
         }
@@ -569,6 +573,7 @@ impl Book {
             DrawingKind::Picture(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
+            DrawingKind::Diagram(_) => "Diagram",
             DrawingKind::Shape(_) | DrawingKind::Other(_) => "Shape",
             DrawingKind::Control(control) => control.kind.name(),
         };

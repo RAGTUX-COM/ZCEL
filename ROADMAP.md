@@ -7011,8 +7011,14 @@ dashed outline.
   read by `zcel_io/src/linked.rs`, which refuses servers and the web. Tests:
   `zcel_io/tests/pictures.rs`, `linked` and `workbook::background`. Left:
   Insert > Pictures' Link to File, and the link in Excel's Edit Links.
-- **S** SmartArt shown from the drawing Excel saves with it. Needs
-  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
+- ~~**S** SmartArt shown from the drawing Excel saves with it. Needs
+  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.~~
+  Done 2026-12-24: `DrawingKind::Diagram`, read by `read_diagram` in
+  `zcel_io/src/package/shapes.rs` and drawn, printed, moved, copied and
+  saved with the parts it names. The fixture is six layouts Excel made
+  (`tools/oracle/windows/make-smartart.ps1`); tests in
+  `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
+  shows as an outline, and one inside a group is not drawn.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
 - **S** Symbol: the dialog of a font's characters by subset, with

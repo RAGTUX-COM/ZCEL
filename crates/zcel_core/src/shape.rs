@@ -362,6 +362,56 @@ impl Object {
         out
     }
 
+    /// A diagram, a group whose members are placed in EMU from the corner
+    /// of its box, for a box of `size` pixels: as large as they say, or
+    /// smaller where they would reach out of the box.
+    ///
+    /// Excel gives a diagram's text a size its longest word fits its place
+    /// in. A font that stands in for one this computer lacks can be wider,
+    /// so all of the text is made smaller until the words fit again.
+    pub fn in_box(&self, size: (f64, f64), scene: &Scene<'_>) -> Self {
+        let mut out = self.clone();
+        let ObjectKind::Group { space, members, .. } = &mut out.kind else {
+            return out;
+        };
+        let (w, h) = (size.0 * EMU, size.1 * EMU);
+        let far = |end: &dyn Fn(&Place) -> f64| {
+            let ends = members.iter().map(|m| end(&m.place));
+            ends.fold(0., f64::max)
+        };
+        let over = (far(&|p| p.x + p.w) / w.max(1.)).max(far(&|p| p.y + p.h) / h.max(1.));
+        // Rounding to the pixels of the cells is no reason to shrink.
+        let over = if over > 1.02 { over } else { 1. };
+        *space = [0., 0., w * over, h * over];
+
+        let mut share: f64 = 1.;
+        for member in members.iter() {
+            member.visit(&mut |o| {
+                if let ObjectKind::Shape(shape) = &o.kind {
+                    share = share.min(shape.words_fit(o.place.w / over, scene));
+                }
+            });
+        }
+        if share < 1. {
+            members.iter_mut().for_each(|m| m.scale_text(share));
+        }
+        out
+    }
+
+    fn scale_text(&mut self, by: f64) {
+        match &mut self.kind {
+            ObjectKind::Shape(shape) => {
+                if let Some(text) = &mut shape.text {
+                    text.font_scale *= by;
+                }
+            }
+            ObjectKind::Group { members, .. } => {
+                members.iter_mut().for_each(|m| m.scale_text(by));
+            }
+            ObjectKind::Unknown(_) => {}
+        }
+    }
+
     /// Whether anything of it is drawn, in it or its members.
     pub fn is_drawn(&self) -> bool {
         !self.hidden
@@ -599,16 +649,7 @@ impl Shape {
             (None, None) => None,
         };
         let Some(body) = body else { return };
-        let look = Look {
-            measure: scene.measure,
-            colors: scene.colors,
-            major: &scene.theme.major,
-            minor: &scene.theme.minor,
-            family: style.filter(|s| s.heading).map(|_| "+mj-lt"),
-            text: style
-                .and_then(|s| s.text.as_ref())
-                .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
-        };
+        let look = self.look(scene);
         let mut rect = outline.text.map(|v| v / EMU);
         // Text is never mirrored. A flip across leaves it level, so the
         // rest of what the plane does is a turn.
@@ -630,6 +671,44 @@ impl Shape {
             }
         }
         out.extend(text::draw(&body, rect, level, &look));
+    }
+
+    /// What its text is drawn with.
+    fn look<'a>(&self, scene: &Scene<'a>) -> Look<'a> {
+        let style = self.style.as_ref();
+        let resolve = |c: &ShapeColor| c.resolve(scene.colors, Rgba::BLACK);
+        Look {
+            measure: scene.measure,
+            colors: scene.colors,
+            major: &scene.theme.major,
+            minor: &scene.theme.minor,
+            family: style.filter(|s| s.heading).map(|_| "+mj-lt"),
+            text: style
+                .and_then(|s| s.text.as_ref())
+                .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
+        }
+    }
+
+    /// The share of its size at which each word of its text fits between
+    /// the sides of a shape `width` EMU wide; 1 when they all do.
+    fn words_fit(&self, width: f64, scene: &Scene<'_>) -> f64 {
+        let Some(body) = self.text.as_ref().filter(|b| b.wrap) else {
+            return 1.;
+        };
+        let room = (width - (body.insets[0] + body.insets[2]) as f64) / EMU;
+        let look = self.look(scene);
+        let runs = body.paragraphs.iter().flat_map(|p| &p.runs);
+        let widths = runs.flat_map(|run| {
+            let words = run.text.split_whitespace();
+            words.map(|word| text::word_width(word, &run.look, body.font_scale, &look))
+        });
+        let widest = widths.fold(0., f64::max);
+        if widest > room && room > 0. {
+            // A little less, for a measure that rounds.
+            room / widest * 0.99
+        } else {
+            1.
+        }
     }
 
     /// The line with everything decided, if there is one.

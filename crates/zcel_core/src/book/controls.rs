@@ -9,6 +9,7 @@ use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
+use crate::shape::Scene;
 use crate::shape::mark::Mark;
 use crate::{
     Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId,
@@ -388,6 +389,10 @@ impl Book {
         match &drawing.kind {
             DrawingKind::Shape(object) | DrawingKind::Picture(object) => {
                 Some(self.shape_marks(sheet, object, size, measure))
+            }
+            DrawingKind::Diagram(object) => {
+                let draw = |scene: &Scene<'_>| object.in_box(size, scene).draw(size, scene);
+                Some(self.with_scene(sheet, measure, draw))
             }
             DrawingKind::Control(control) => {
                 let now = self.control(sheet, drawing.id);
