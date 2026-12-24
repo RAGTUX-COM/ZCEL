@@ -72,6 +72,9 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "BASE" => (2, Some(3)),
         "SERIESSUM" => (4, Some(4)),
         "FORECAST" | "FORECAST.LINEAR" => (3, Some(3)),
+        "FORECAST.ETS" | "FORECAST.ETS.STAT" => (3, Some(6)),
+        "FORECAST.ETS.CONFINT" => (3, Some(7)),
+        "FORECAST.ETS.SEASONALITY" => (2, Some(4)),
         "TREND" | "GROWTH" | "LINEST" | "LOGEST" => (1, Some(4)),
         "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
         | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => (3, Some(3)),

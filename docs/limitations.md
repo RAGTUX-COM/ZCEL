@@ -108,8 +108,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   memory where Excel does not tell its wording to a program.
 - **Consolidate** takes ranges of the open workbook only: Browse is
   disabled, and a source in another file is kept in the file but not
-  listed. The rows and the column put in for links do not take the look
-  of those before them, as Excel's do.
+  listed.
+- **Scenarios** are merged from sheets of the same workbook only, and
+  the Scenario PivotTable report is disabled. A scenario's cells follow
+  inserted and deleted rows and columns, but not a cell that is cut to
+  another place or shifted by Insert Cells. In the summary, text that a
+  cell keeps as text through the Text format stays text, where Excel
+  types it anew and may make a number of it.
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
@@ -261,8 +266,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
   XLOOKUP's binary modes) over unsorted data with empty cells among it,
   where zcel searches the filled cells and Excel may land elsewhere.
-  Database criteria under a heading the table lacks (computed criteria)
-  are ignored.
+  The database functions are checked against 638 more. Excel refuses to
+  enter one whose first argument is not a reference; zcel takes the
+  formula and gives `#VALUE!`.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
@@ -291,9 +297,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is what Excel 365 in English gives; an Excel that computes them, if
   there is one, was not available to compare with. BAHTTEXT is computed.
 - **FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
-  FORECAST.ETS.STAT** are not there (`#NAME?`). Excel does not document
-  how it chooses the smoothing parameters, and zcel does not ship a
-  forecast that differs from Excel's; the roadmap records what is known.
+  FORECAST.ETS.STAT** give Excel's numbers when the seasonality is given
+  (0 for none, or a length). Excel does not document how it finds a
+  season itself (seasonality 1 or left out, and always
+  FORECAST.ETS.SEASONALITY); zcel knows its answer only for series with a
+  clear one and gives `#N/A` for the others, half to four fifths of the
+  made series tried, rather than a forecast that may differ from Excel's.
+  Give the length to get the forecast. `#N/A` too for a timeline whose
+  dates do not follow one constant step (a step missing here and there is
+  fine), for steps of four months and of two years or more, for steps in
+  days that Excel at times counts by the calendar (30, 31, 90 to 92 and
+  182 to 184 days over fewer than six dates, and more than 345 days), and
+  for more than 10,000 points with the season to be found. For a series
+  that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
+  differ from Excel's by rounding.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables: a table with fields only
   across the top, or with no field at all, is not refreshed and gives
@@ -768,8 +785,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     and both limits are disabled until iterative calculation is on.
   - *Protect Sheet, Protect Workbook, Allow Edit Ranges.* The password
     is typed again in the same dialog, where Excel asks in Confirm
-    Password. Protect worksheet and contents of locked cells, Edit
-    scenarios, Structure and Windows are fixed. Permissions, Paste
+    Password. Protect worksheet and contents of locked cells,
+    Structure and Windows are fixed. Permissions, Paste
     permissions and Apply are disabled; each change to the ranges is
     made at once, and Cancel does not take it back (Undo does).
   - *Create Table.* The table's name is not asked. Renaming a table and

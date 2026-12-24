@@ -5386,35 +5386,33 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
-  Not done 2026-12-14; studied, and nothing shipped, because a forecast
-  that differs from Excel's is worse than `#NAME?`. What Excel was found
-  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
-  the seasonality argument 1 means detect and 0 none. Without
-  seasonality the level starts at the first value and the trend at the
-  least-squares slope of the values over their positions (for seven
-  points or more; a shorter series starts from another slope, which for
-  six points is that of the series with a seventh point put on the line
-  from the first value, and for four and five was not worked out). From
-  the second point, with e = y - (level + trend): level becomes level +
-  trend + alpha e, trend becomes trend + beta e. The forecast h steps
-  on is level + h trend; a target inside the history lies on that same
-  line run backwards, one between two steps is interpolated, one before
-  the first date is `#NUM!`. RMSE is the root of the squared errors over
-  the count of points (the first, with no error, counted), MAE the same
-  of the absolute errors, MASE that over the mean absolute step of the
-  values. With these, forecasts and both errors agree to all digits for
-  the short series tried once Excel's alpha and beta are given. Left:
-  how Excel chooses alpha, beta and gamma. They are not a minimum over a
-  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
-  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
-  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
-  seasonality), which looks like a few halvings between bounds from
-  fixed starts, and the search has to be reproduced step for step for
-  any digit to agree. Also left: the seasonal recursion and its start,
-  the detection of the season, the interval, SMAPE, the errors Excel
-  reported for a twenty-point series under detection (they did not
-  agree with the above though the trend did), and the handling of
-  dates, repeats and gaps.
+  Done 2026-12-23 but for two things, so the item stays open. The four
+  functions are in `formula/eval/ets.rs`, whose comments say how Excel
+  was found to work: a fixed list of 25 parameter pairs (39 triples with
+  a season) judged on one-step errors and on a forecast of the points
+  held back, the start of the level, trend and season, the trend given
+  up when it wanders, the interval, the eight statistics, missing points,
+  repeated dates and steps counted by the calendar. With a season given
+  or none they agree with Excel to nine digits on
+  `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
+  formulas). Left, and `#N/A` until then because a forecast that differs
+  from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
+  answers and the test that zcel never gives another:
+  - **The season Excel finds**, where it is not clear. It works like
+    the published AUTOPERIOD: the residual of the least-squares line,
+    its ends faded over a tenth of the length by a cosine, gives a
+    periodogram; frequencies above its mean are hints; a hint of period
+    p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
+    from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
+    fitted there rise and fall against the trend of the lags around and
+    the peak is above 0.45. When none is kept, the strongest frequency
+    counts if it is more than 2-3/n times the second. Not known: which of
+    several hints is kept, which lags the trend is taken over, and a
+    second way back for periods of six or more. A rule with these guesses
+    agreed on nine series in ten.
+  - **Timelines without a constant step.** Excel takes the commonest
+    step, or the shortest when none is that of more than half, and puts
+    dates on it; how was not worked out.
 - **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
@@ -6185,7 +6183,7 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.~~ Done 2026-12-23: `zcel_core/src/book/advanced_filter.rs`
-  plans the edits, held by 77 cases run in Excel
+  plans the edits, held by 91 cases run in Excel
   (`tests/fixtures/advanced-filter.txt`), and `book/batch.rs` makes them
   as one step. The dialog is `workbook/advanced_filter.rs`, with its
   ranges pointed at on the grid; Clear and Reapply (Ctrl+Alt+L) are in
@@ -6193,8 +6191,14 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `Criteria` and `Extract` are the sheet's names in zcel and
   `_xlnm.Criteria` and `_xlnm.Extract` in files
   (`zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. The database functions (DSUM and the others) still
-  ignore computed criteria.
+  read from Excel. The database functions (DSUM and the others) read
+  their criteria with the same code since 2026-12-23
+  (`formula/eval/list_criteria.rs`), held by 638 formulas run in Excel
+  (`function-cases/database.txt`): computed criteria are evaluated for
+  each record, bare text that reads as a number is that number, an error
+  picks out the cells with that error, and a field must be a heading as it
+  is written. In a computed criterion a reference whose row moves with the
+  record sees the list's records only, and is `#REF!` past them.
 - **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
   search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
@@ -6216,27 +6220,37 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
   same, and where zcel cannot it fills nothing rather than guessing.
-- **M** Scenario Manager: scenarios read and written (`scenarios` is
+- **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
   Done when Excel's scenarios round-trip, showing one sets Excel's
-  values, and the summary sheet has Excel's cells.
+  values, and the summary sheet has Excel's cells.~~ Done 2026-12-23
+  but for the PivotTable report: `zcel_core/src/book/scenarios.rs`
+  keeps them with the sheet and plans showing one; the shown cells and
+  the summary sheet (values, number formats, fills and lines) are held
+  to Excel's in `tests/fixtures/scenarios.txt`
+  (`tools/oracle/windows/make-scenarios.ps1`). `zcel_io/src/scenarios.rs`
+  reads and writes them, the dialogs are `workbook/scenarios.rs`, and
+  Protect Sheet's "Edit scenarios" is live. The dialogs' texts
+  are from memory, not read from Excel. Left: the Scenario
+  PivotTable report (its choice is greyed), which needs a pivot cache of
+  the type `scenario`; merging from another open workbook; and following
+  a changing cell that is cut or shifted by Insert Cells, as Excel does.
 - **M** ~~Consolidate: Sum and the other ten functions over references
   by position or by top-row and left-column labels, Create Links to
   Source Data (formulas in an outline), the references kept in
   `dataConsolidate`. Needs Group and Outline for the links. Done when
   `Range.Consolidate` with each option gives the same cells.~~ Done
   2026-12-23: `zcel_core/src/book/consolidate.rs` plans the edits, held
-  by 115 cases run in Excel (`tests/fixtures/consolidate.txt`), and
+  by 125 cases run in Excel (`tests/fixtures/consolidate.txt`), and
   `book/batch.rs` makes them as one step. The dialog is
   `workbook/consolidate.rs` over `state/consolidate.rs`, its ranges
   pointed at on the grid. The choices are kept per sheet and written as
   `dataConsolidate` (`zcel_io/src/consolidate.rs`,
   `zcel_io/tests/structure.rs`). The dialog's texts are from memory, not
-  read from Excel. Left: sources in other workbooks (Browse is
-  disabled), and the rows and column put in for links taking the look of
-  those before them, as Excel's do: the cases leave that out, and Excel's
-  giving nothing when an error is a label in two sources.
+  read from Excel. The rows and column put in for links take the look of
+  those before them, and an error is a label of its own each time it is
+  met. Left: sources in other workbooks (Browse is disabled).
 - **M** Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line

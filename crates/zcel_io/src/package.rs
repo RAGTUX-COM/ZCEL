@@ -85,6 +85,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "hyperlinks",
     "customSheetViews",
     "cellWatches",
+    "scenarios",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting, x14

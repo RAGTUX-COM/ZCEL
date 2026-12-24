@@ -2,12 +2,12 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 514 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 518 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
 - [Date & Time](#date--time) (28)
 - [Math & Trig](#math--trig) (83)
-- [Statistical](#statistical) (107)
+- [Statistical](#statistical) (111)
 - [Lookup & Reference](#lookup--reference) (40)
 - [Database](#database) (12)
 - [Text](#text) (53)
@@ -237,6 +237,10 @@ zcel evaluates the 514 worksheet functions below, grouped by category as Excel's
 | `FISHER` | x | The Fisher transformation. |
 | `FISHERINV` | y | The inverse of the Fisher transformation. |
 | `FORECAST` | x, known\_ys, known\_xs | A value predicted on a linear trend. |
+| `FORECAST.ETS` | target\_date, values, timeline, [seasonality], [data\_completion], [aggregation] | A value predicted by exponential smoothing with a trend and a season. |
+| `FORECAST.ETS.CONFINT` | target\_date, values, timeline, [confidence\_level], [seasonality], [data\_completion], [aggregation] | How far a value predicted by FORECAST.ETS may be off at a confidence. |
+| `FORECAST.ETS.SEASONALITY` | values, timeline, [data\_completion], [aggregation] | The length of the repeating pattern FORECAST.ETS finds in a series. |
+| `FORECAST.ETS.STAT` | values, timeline, statistic\_type, [seasonality], [data\_completion], [aggregation] | A statistic of the smoothing FORECAST.ETS fits to a series. |
 | `FORECAST.LINEAR` | x, known\_ys, known\_xs | A value predicted on a linear trend. |
 | `FREQUENCY` | data\_array, bins\_array | Counts how many values fall in each bin. |
 | `GAMMA` | number | The gamma function. |
