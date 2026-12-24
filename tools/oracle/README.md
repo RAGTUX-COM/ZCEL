@@ -173,6 +173,7 @@ pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles
 pwsh tools/oracle/windows/make-cf-shown.ps1            # Excel makes cf-shown.xlsx: conditional formats of every kind and, on its Shown sheet, what each cell shows under them
 pwsh tools/oracle/windows/make-new-rules.ps1           # Excel's New Formatting Rule dialog makes new-rules.xlsx, OK pressed on four rule types; -Log lists its controls
 pwsh tools/oracle/windows/make-themes.ps1               # measures every installed theme, colour set and font pair into tools/themes/themes.tsv (then `python tools/themes/generate.py`), and makes theme-src.xlsx, theme-facet.xlsx and theme-parts.xlsx with -Out
+pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)

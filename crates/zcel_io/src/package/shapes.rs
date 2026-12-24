@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use zcel_core::Picture;
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
 use zcel_core::shape::effect::{Effects, Reflection, Shadow, Tone};
 use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, PathFill, Site};
@@ -20,6 +19,7 @@ use zcel_core::shape::{
     Dash, Fill, Gradient, GradientWay, LineLook, Object, ObjectKind, PictureFill, PictureLay,
     Place, Shape, ShapeStyle, ShapeTheme,
 };
+use zcel_core::{EffectLooks, Picture};
 
 use crate::charts::Node;
 
@@ -44,34 +44,38 @@ pub(crate) fn theme(xml: &str) -> Option<ShapeTheme> {
     if let Some(font) = font("minorFont") {
         out.minor = font;
     }
-    let looks = elements.child("fmtScheme");
-    let mut none = |_: &str| None;
-    let mut fills = |name: &str| -> Vec<Fill> {
-        looks
-            .and_then(|l| l.child(name))
-            .map(|l| {
-                l.children
-                    .iter()
-                    .filter_map(|f| fill(f, &mut none))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (inside, backgrounds) = (fills("fillStyleLst"), fills("bgFillStyleLst"));
-    if !inside.is_empty() {
-        out.fills = inside;
-    }
-    if !backgrounds.is_empty() {
-        out.backgrounds = backgrounds;
-    }
-    let lines: Vec<LineLook> = looks
-        .and_then(|l| l.child("lnStyleLst"))
-        .map(|l| l.all("ln").map(line).collect())
-        .unwrap_or_default();
-    if !lines.is_empty() {
-        out.lines = lines;
+    if let Some(looks) = elements.child("fmtScheme").map(looks_of) {
+        out.take(looks);
     }
     Some(out)
+}
+
+/// The lines and fills of the `a:fmtScheme` element `xml`.
+pub(crate) fn effect_looks(xml: &str) -> Option<EffectLooks> {
+    Some(looks_of(Node::parse(xml)?.child("fmtScheme")?))
+}
+
+fn looks_of(scheme: &Node) -> EffectLooks {
+    let mut none = |_: &str| None;
+    let mut fills = |name: &str| -> Vec<Fill> {
+        let list = scheme.child(name).map_or(&[][..], |l| &l.children);
+        let fills = list.iter().map(|f| {
+            // A picture dyed in the colour asked for is drawn as that
+            // colour; styles count it like any other.
+            fill(f, &mut none).unwrap_or(Fill::Solid(ShapeColor {
+                base: ColorBase::Asked,
+                changes: Vec::new(),
+            }))
+        });
+        fills.collect()
+    };
+    let (fills, backgrounds) = (fills("fillStyleLst"), fills("bgFillStyleLst"));
+    let lines = scheme.child("lnStyleLst");
+    EffectLooks {
+        lines: lines.map_or_else(Vec::new, |l| l.all("ln").map(line).collect()),
+        fills,
+        backgrounds,
+    }
 }
 
 /// The object an anchor holds, from the anchor's XML; `None` when it is

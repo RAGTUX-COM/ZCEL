@@ -1198,20 +1198,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Layout list what is installed with Excel: the themes it fetches
   online (Banded to Wood Type) are not there. A theme's picture has a
   band of the theme's dark colour where Excel has a picture of the
-  theme's own. Effects, Browse for Themes and Save Current Theme
-  (`.thmx` files) are missing. Colours and fonts made with Customize
-  Colors and Customize Fonts are kept in the workbook's theme and
-  listed under Custom while the workbook is in them: Excel keeps each
-  as a file of the user's and lists it in every workbook, zcel has the
-  one the workbook is in and drops it when a built-in set is chosen. A
-  colour is chosen there from the palette of the other dialogs, not
-  from Excel's theme colours. The Font box of the Home tab lists the
-  theme's two fonts first, without Excel's headings Theme Fonts and
-  All Fonts and without the fonts drawn in themselves.
+  theme's own. The pictures some themes fill shapes and backgrounds with
+  are Microsoft's and are not in zcel: Integral, Ion, Ion Boardroom and
+  Organic have a plain fill of the shape's colour there, and the Effects
+  gallery is without Grunge Texture, which is such a picture. The pictures
+  in a theme file a person opens are kept and written into the workbook,
+  but zcel draws the plain colour for them. The shadows, glows and bevels
+  of a set of effects are written and not drawn, so sets that differ in
+  those alone look alike in zcel.
+  Colours, fonts and themes made in zcel are kept in its configuration
+  folder (`themes/Theme Colors`, `themes/Theme Fonts` and `themes`), as
+  files Excel can read, not in Office's own folder: neither program lists
+  the other's. A theme file is written without the preview picture Excel
+  puts in. Workbooks in a set that is edited or deleted keep it as it was,
+  as in Excel. A colour is chosen in Create New Theme Colors from the
+  palette of the other dialogs, not from Excel's theme colours. The Font
+  box of the Home tab lists the theme's two fonts first, without Excel's
+  headings Theme Fonts and All Fonts and without the fonts drawn in
+  themselves. Only the pointer tries a theme on the sheet; the arrow keys
+  move over the gallery without it.
   Charts already there are not restyled by a new theme.
-  Saved, the theme part has the theme's name, colours and two fonts as
-  Excel writes them, and for the rest (the effects, the fonts of other
-  scripts, `panose` numbers) what the file had.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and
@@ -1278,6 +1284,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   choices for French, Spanish and other languages are not there.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
+- Insert > Symbol. A symbol put in a text box or shape is in the text's
+  own font, as such a text has one font in zcel, so a character of
+  Wingdings is a letter there; in a formula too, as in Excel, whose
+  formulas have one font. A character past U+FFFF is listed, and its code
+  has five digits or six. The names are those of Unicode 17.0, so a
+  character Excel's own list is older or newer than may be called
+  otherwise. Which character Excel inserts for each of the special
+  characters and for those of a font of symbols was not compared: zcel
+  inserts Unicode's for the first, and the font's own code for the second.
 
 ## Charts, drawings and pivot tables
 

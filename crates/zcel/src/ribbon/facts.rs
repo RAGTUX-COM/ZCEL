@@ -122,7 +122,7 @@ pub struct Facts {
     pub workbook_protected: bool,
     /// The workbook is marked as final.
     pub is_final: bool,
-    /// The built-in theme, colours and fonts the workbook is in, those
+    /// The built-in theme, colours, fonts and effects the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
     /// The theme's heading font and its body font.
@@ -376,14 +376,15 @@ pub struct SparklineFacts {
     pub markers: bool,
 }
 
-/// The places in the Themes, Colors and Fonts lists of what the
+/// The places in the Themes, Colors, Fonts and Effects lists of what the
 /// workbook's theme is in.
 fn theme_choices(state: &GridState) -> Vec<ThemeChoice> {
     use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
     let themes = (0..THEMES.len()).map(ThemeChoice::Theme);
     let colors = (0..COLOR_SETS.len()).map(ThemeChoice::Colors);
     let fonts = (0..FONT_SETS.len()).map(ThemeChoice::Fonts);
-    let all = themes.chain(colors).chain(fonts);
+    let effects = (0..zcel_io::themes::EFFECT_LABELS.len()).map(ThemeChoice::Effects);
+    let all = themes.chain(colors).chain(fonts).chain(effects);
     all.filter(|c| state.theme_is(*c)).collect()
 }
 

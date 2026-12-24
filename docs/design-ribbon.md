@@ -1460,8 +1460,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 444 controls: 353 run a zcel command, 63 are missing
-(19 shown disabled, 44 left out with their groups), and 28 are out of
+Counts over the 444 controls: 355 run a zcel command, 61 are missing
+(19 shown disabled, 42 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1574,8 +1574,8 @@ KeyTip N.
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
-| 36 | Symbols | Equation | split | large | N, E | missing | left out | `math_formula` 32/16 |
-| 37 |  | Symbol... | button | large | N, U | missing | left out | `math_symbols` 32/16 |
+| 36 | Symbols | Equation | split | large | N, E | missing | disabled | `math_formula` 32/16 |
+| 37 |  | Symbol... | button | large | N, U | `symbol::InsertSymbol`; in an entry too, as in Excel | yes | `math_symbols` 32/16 |
 
 ### Page Layout
 
@@ -1583,10 +1583,10 @@ KeyTip P.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Themes | Themes | dropdown | large | P, T H | menu: Excel's installed themes by name, the workbook's ticked (`book_themes::ApplyTheme`); a list, not a gallery of pictures | yes | `paint_brush` 32/16 |
-| 2 |  | Colors | dropdown | small | P, T C | menu: Excel's colour sets by name (`book_themes::ApplyTheme`); Customize Colors missing | yes | `color` 16 |
-| 3 |  | Fonts | dropdown | small | P, T F | menu: Excel's font pairs by name and fonts (`book_themes::ApplyTheme`); Customize Fonts missing | yes | `text_font` 16 |
-| 4 |  | Effects | dropdown | small | P, T E | missing | disabled | `shapes` 16 |
+| 1 | Themes | Themes | dropdown | large | P, T H | gallery: Excel's installed themes and the person's own, Browse for Themes, Save Current Theme (`book_themes.rs`) | yes | `paint_brush` 32/16 |
+| 2 |  | Colors | dropdown | small | P, T C | gallery: Excel's colour sets and the person's own, Customize Colors (`book_themes.rs`) | yes | `color` 16 |
+| 3 |  | Fonts | dropdown | small | P, T F | gallery: Excel's font pairs and the person's own, Customize Fonts (`book_themes.rs`) | yes | `text_font` 16 |
+| 4 |  | Effects | dropdown | small | P, T E | gallery: Excel's sets of effects but Grunge Texture (`book_themes.rs`) | yes | `shapes` 16 |
 | 5 | Page Setup | Margins | dropdown | large | P, M | menu `commands::margins_menu()`: Normal, Wide, Narrow (`commands::SetMargins`), Custom Margins (`PageSetupOn { page: Margins }`); Last Custom Setting missing | yes | `document_margins` 24→32/20→16 |
 | 6 |  | Orientation | dropdown | large | P, O | menu: Portrait, Landscape (`commands::SetPageOrientation`) | yes | `orientation` 24→32/20→16 |
 | 7 |  | Size | dropdown | large | P, S Z | menu `commands::paper_menu()`: twelve common papers (`commands::SetPaper`), More Paper Sizes (`PageSetupOn { page: Page }`); Excel lists the printer's papers | yes | `document_one_page` 32/16 |

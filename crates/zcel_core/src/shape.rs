@@ -151,6 +151,26 @@ pub struct ShapeTheme {
     pub backgrounds: Vec<Fill>,
 }
 
+impl ShapeTheme {
+    /// Takes the lines and fills of a theme's effects, those there are.
+    pub fn take(&mut self, looks: crate::EffectLooks) {
+        let crate::EffectLooks {
+            lines,
+            fills,
+            backgrounds,
+        } = looks;
+        if !lines.is_empty() {
+            self.lines = lines;
+        }
+        if !fills.is_empty() {
+            self.fills = fills;
+        }
+        if !backgrounds.is_empty() {
+            self.backgrounds = backgrounds;
+        }
+    }
+}
+
 impl Default for ShapeTheme {
     /// The Office theme's, plainly: solid fills, and lines of 1, 1.5 and 2
     /// points.

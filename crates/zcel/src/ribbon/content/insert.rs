@@ -1,5 +1,4 @@
-//! The Insert tab. Left out: Symbols (zcel has
-//! none of their commands), Forms, Icons, 3D Models and Maps (online
+//! The Insert tab. Left out: Forms, Icons, 3D Models and Maps (online
 //! services).
 
 use zcel_core::chart::{ChartForm, ChartType};
@@ -494,6 +493,37 @@ pub const INSERT: Tab = Tab {
                     Large("header_footer"),
                     Stack(3, &[Ico("wordart"), Ico("signature_line"), Ico("object")]),
                 ]),
+            ],
+        },
+        Group {
+            id: "insert.symbols",
+            label: "Symbols",
+            keytip: "ZS",
+            icon: fluent("math_symbols"),
+            controls: &[
+                split(
+                    "insert.symbols.equation",
+                    "Equation",
+                    "E",
+                    fluent("math_formula"),
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+                button(
+                    "insert.symbols.symbol",
+                    "Symbol...",
+                    "U",
+                    fluent("math_symbols"),
+                    act!(ra::InsertSymbol),
+                )
+                .with(st::always)
+                .says("Put in a character that is not on the keyboard."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("equation"), Large("symbol")]),
+                Template(&[Stack(2, &[Lab("equation"), Lab("symbol")])]),
             ],
         },
     ],

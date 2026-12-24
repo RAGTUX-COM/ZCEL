@@ -29,8 +29,9 @@ and their files can rely on.
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
     AutoCorrect dialog),
-    `spelling-off` and `spelling-language` (Options > Proofing) and
-    `recent-functions` (Recently Used's functions) among them;
+    `spelling-off` and `spelling-language` (Options > Proofing),
+    `recent-functions` (Recently Used's functions) and `recent-symbols`
+    (the symbols inserted last) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
     `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
@@ -106,6 +107,25 @@ ordinary code changes meet the optimised build before a tag.
   a PDF: crops, crops to a shape, turns, borders, recolours, light,
   transparency, shadows, reflections, glows and soft edges. The effects of
   shapes are drawn too.
+- Insert > Symbol: the characters of a font by subset, with each one's
+  Unicode name and its code in Unicode or ASCII, the symbols used last,
+  and the special characters (dashes, spaces, quotes, marks of
+  direction). Insert puts the character at the caret of the cell or text
+  box being edited, or starts editing the active cell, as in Excel, and
+  the dialog stays open for more. The names are the Unicode Character
+  Database's.
+- Page Layout > Effects gives the workbook one of Excel's sets of effects:
+  the fills and lines of shapes in a theme style. A theme chosen from the
+  Themes gallery now brings its effects too, with its fonts for other
+  scripts and the rest of what Excel writes for it.
+- Browse for Themes takes the theme of an Office theme file (`.thmx`) or
+  of another workbook, document or presentation, its pictures included,
+  and Save Current Theme writes the workbook's as a `.thmx` file. Themes,
+  colours and fonts a person made are kept beside zcel's settings and
+  listed under Custom in every workbook, with Apply, Edit and Delete on
+  their menu.
+- Pointing at a theme, colours, fonts or effects in their gallery shows
+  the sheet in them, until the pointer leaves or one is chosen.
 - Spelling (Review > Spelling, F7) checks the text of cells, notes, text
   boxes and shapes, the titles of charts and their axes, and the header
   and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore
@@ -274,8 +294,7 @@ ordinary code changes meet the optimised build before a tag.
   its swatches, each pair of fonts in the fonts themselves, with the
   workbook's own marked. Customize Colors and Customize Fonts make
   colours and fonts of the workbook's own (Create New Theme Colors,
-  Create New Theme Fonts), kept in its theme, listed under Custom and
-  undone in one step.
+  Create New Theme Fonts), kept in its theme and undone in one step.
 - The Font box of the Home tab and the Font page of Format Cells list
   the theme's two fonts first ("Calibri Light (Headings)", "Calibri
   (Body)"): a cell given one follows the theme when its fonts change.

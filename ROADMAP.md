@@ -7088,9 +7088,21 @@ dashed outline.
   shows as an outline, and one inside a group is not drawn.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
-- **S** Symbol: the dialog of a font's characters by subset, with
+- **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
-  inserts is the character Excel inserts.
+  inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
+  Symbol lists the characters of a font sixteen to a row, by Unicode
+  block, with name and code, the symbols used last and Excel's 27
+  special characters (`workbook/symbol.rs`, `symbol/chart.rs`; the fonts'
+  characters and the names in `zcel_io/src/characters.rs`, from the
+  Unicode Character Database 17.0). Measured in Excel 365: the dialog's
+  lists, boxes and first recent symbols, and that Insert starts editing
+  the cell with the symbol after what it holds and leaves the dialog
+  open. Compared by inserting it in Excel: the euro sign alone. Left: a
+  comparison of the special characters and of a font of symbols
+  (Wingdings), which zcel inserts as the character of the font's own
+  code in that font; a font for a symbol in a text box; Equation, beside
+  it on the ribbon, is 0.4-K.
 
 ### 0.4-H. Charts
 
@@ -7649,11 +7661,11 @@ Themes galleries apply what Excel's do.
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
   being in the model (changed the same day: see the next item).
-- **M** Themes, the rest: the Effects gallery and the rest of the theme
+- **M** Themes, the rest: ~~the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
-  cannot be done without Excel's theme files); ~~Customize Colors and
-  Customize Fonts~~; saving and opening `.thmx`; the 19 themes Excel's
+  cannot be done without Excel's theme files)~~; ~~Customize Colors and
+  Customize Fonts~~; ~~saving and opening `.thmx`~~; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
   to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
   the font the theme happens to use stays~~; ~~the default row height, which
@@ -7771,6 +7783,44 @@ Themes galleries apply what Excel's do.
   box says a theme font by its plain name until one is chosen from the
   list; the Theme Fonts of the Home tab are the first two items of its
   menu, without Excel's headings "Theme Fonts" and "All Fonts".
+  Done 2026-12-24, the effects, the theme files and the sets a person
+  keeps: what Excel writes into the theme part for each of its 15 sets
+  of effects, 26 font pairs and 11 installed themes was measured
+  (`tools/oracle/windows/make-theme-effects.ps1`, then
+  `tools/themes/parts.py` into `zcel_io/src/theme/parts.tsv`). A set of
+  effects changes the `a:fmtScheme` alone, its name and its content; a
+  font pair changes the `a:fontScheme` with the fonts of other scripts; a
+  theme replaces the whole part, `panose`, `a:objectDefaults` and the
+  theme family included; `a:extraClrSchemeLst` was empty in every one.
+  zcel does the same: `a_theme_applied_writes_the_whole_part_excel_writes`
+  (`zcel_io/tests/themes.rs`) finds the part of a workbook given Facet
+  equal to Excel's, character for character. The model has a theme's
+  effects (`ThemeEffects` in `zcel_core/src/theme.rs`), and shapes in a
+  theme style are drawn in their fills and lines (`EffectLooks`). Page
+  Layout > Effects is a gallery of 14 sets, each drawn in itself. Browse
+  for Themes reads a `.thmx` file or any Office document with a theme,
+  its pictures too (`zcel_io/src/package/themes.rs`), and Save Current
+  Theme writes one. Excel keeps a custom colour set as an `a:clrScheme`
+  and a font pair as an `a:fontScheme` in a file named as the set, in
+  `Document Themes` of the user's templates; zcel writes the same files
+  into its own configuration folder and lists them under Custom in every
+  workbook, with Apply, Edit and Delete (`book_themes/kept.rs`). Pointing
+  at a cell of a gallery shows the sheet in it
+  (`GridState::preview_theme`), which no save, recovery copy or other
+  window sees. Checked in Excel 365
+  (`make-theme-effects.ps1 -Check` over `write_files_for_excel` of
+  `themes.rs`): a workbook in each of the 11 themes and 14 sets of
+  effects opens with no repair in the theme's colours and fonts, and
+  Excel's `ApplyTheme`, `ThemeColorScheme.Load` and
+  `ThemeFontScheme.Load` take zcel's `.thmx`, colour and font files.
+  Decisions: the measured format schemes are data Excel writes into every
+  file, kept as text, without the pictures of Integral, Ion, Ion
+  Boardroom, Organic and Grunge Texture, which are Microsoft's: a plain
+  fill stands in for each, and Grunge Texture is left out; zcel never
+  writes into Office's folders. Left: the themes Excel fetches online;
+  the pictures of a theme's fills, and its shadows, glows and bevels,
+  drawn; charts restyled by a new theme; the Normal style, changed from
+  Cell Styles; the eight fonts Office fetches on demand.
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the

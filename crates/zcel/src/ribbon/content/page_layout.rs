@@ -23,7 +23,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     ra::themes_menu,
                 )
                 .with(st::data_tool)
-                .says("Give the workbook another theme: its colors and its fonts."),
+                .says("Give the workbook another theme: its colors, its fonts and its effects."),
                 dropdown(
                     "page_layout.themes.colors",
                     "Colors",
@@ -47,9 +47,10 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Effects",
                     "TE",
                     fluent("shapes"),
-                    no_menu,
+                    ra::effects_menu,
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Change the fills and lines that shapes in a theme style have."),
             ],
             launcher: None,
             templates: &[

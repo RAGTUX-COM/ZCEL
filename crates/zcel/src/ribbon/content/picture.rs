@@ -187,7 +187,7 @@ pub const PICTURE_FORMAT: Tab = Tab {
                     "Picture Effects",
                     "F",
                     fluent("image_shadow"),
-                    |_| ra::effects_menu(),
+                    |_| ra::picture_effects_menu(),
                 )
                 .with(st::picture)
                 .says("Give the picture a shadow, a reflection, a glow or soft edges."),

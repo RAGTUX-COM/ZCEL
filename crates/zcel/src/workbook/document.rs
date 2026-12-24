@@ -404,7 +404,7 @@ fn with_default_extension(path: PathBuf) -> PathBuf {
 
 impl Workbook {
     pub(super) fn is_dirty(&self) -> bool {
-        self.state.revision() != self.saved_revision
+        self.state.kept_revision() != self.saved_revision
     }
 
     /// A fresh untitled window nobody has typed into, which Open may reuse.
@@ -1088,7 +1088,7 @@ impl Workbook {
                 },
                 Ok(1) => this
                     .update(cx, |wb, _| {
-                        wb.saved_revision = wb.state.revision();
+                        wb.saved_revision = wb.state.kept_revision();
                         wb.clear_recovery();
                     })
                     .is_ok(),
