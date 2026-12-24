@@ -584,13 +584,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   hides), and a name whose range a formula works out, as with `OFFSET`,
   is not listed. A sheet lists its first 300 things and says how many
   more there are; the search finds those too. A hidden sheet is listed
-  but has to be unhidden before it can be gone to.
+  but has to be unhidden before it can be gone to. A sheet of more than
+  20,000 cells is read behind the pane, which shows what the sheet had
+  until that is done.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
-  after an outside change replaces the book in both. Rows inserted or
-  deleted in one window do not move the frozen rows of the other, and
-  undoing them in the other gives it the panes the first had frozen.
-  Excel saves the view of every window and which are hidden; zcel saves
+  after an outside change replaces the book in both. Excel saves the view of every window and which are hidden; zcel saves
   the first window's, and opens one window for a file with several.
 - **Window commands.** Arrange All, Hide, Unhide and View Side by Side
   work on Windows only: GPUI, the toolkit zcel is drawn with, has no way

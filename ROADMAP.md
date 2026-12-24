@@ -6312,6 +6312,8 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
+  Reviewed 2026-12-23: a view has every area selected, and chart sheets
+  have the views of the workbook, landscape unless they say otherwise.
 - **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6325,7 +6327,10 @@ right to left, zeros and headings) shows as the file has it.
   (`Book::look_as`), and New Window starts at A1 and 100% with none of
   the first one's, a step below it, as Excel's does. Decided: hiding the
   last window opens an empty workbook, since zcel has no window without
-  one; a file has the view of the first window. Left: macOS and Linux,
+  one; a file has the view of the first window. Reviewed 2026-12-23:
+  rows and columns inserted, deleted or put back move the frozen panes
+  of every window, and Synchronous Scrolling keeps two windows as far
+  apart as they were, both as Excel does. Left: macOS and Linux,
   where GPUI cannot move or hide a window and the commands are disabled;
   a file with the views of several windows, or a hidden one.
 - **M** ~~Navigation pane: a task pane listing sheets with their tables,
@@ -6337,7 +6342,9 @@ right to left, zeros and headings) shows as the file has it.
   also lists the blocks of cells that are in no table or name. Decided:
   a sheet draws at most 300 things and says how many more there are,
   which the search finds, so that a sheet of thousands of blocks does
-  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  not slow the window. Reviewed 2026-12-23: a sheet of more than 20,000
+  cells is read behind the pane, not between two frames. Left: Excel's
+  menu on a row (Rename, Delete,
   Hide), names whose range a formula works out (`OFFSET`), which Excel
   lists. What a click, the menu and the search do in Excel's pane could
   not be tried: it is a web page that takes no input from another

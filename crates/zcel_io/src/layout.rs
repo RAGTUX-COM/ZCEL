@@ -800,6 +800,7 @@ pub(crate) fn custom_view(doc: &Doc) -> SheetCustomView {
     let read = sheet_layout(tag.to_xml(&inner).as_bytes(), &[], &[]);
     SheetCustomView {
         view: read.view.unwrap_or_default(),
+        areas: read.view_areas,
         frozen: read.frozen,
         frozen_from: CellRef::new(
             if read.frozen.rows > 0 { from.row } else { 0 },
