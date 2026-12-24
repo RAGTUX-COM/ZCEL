@@ -2,7 +2,7 @@
 //! one undo step that restyles every sheet.
 
 use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
-use zcel_core::{Theme, ThemeSnapshot};
+use zcel_core::{FontFamily, Theme, ThemeColors, ThemeFont, ThemeFonts, ThemeSnapshot};
 
 use super::{Change, FormatStep, GridState};
 
@@ -51,6 +51,50 @@ impl GridState {
         if let Some(theme) = theme {
             self.apply_theme(theme);
         }
+    }
+
+    /// Gives the workbook's theme colours of its own, called `name`: what
+    /// Customize Colors saves. They are kept in the book's theme.
+    pub fn apply_custom_colors(&mut self, name: &str, colors: [u32; 12]) {
+        let colors = ThemeColors {
+            name: name.to_owned(),
+            colors,
+        };
+        self.apply_theme(Theme {
+            colors,
+            ..self.book.theme().clone()
+        });
+    }
+
+    /// Gives the workbook's theme a heading and a body font of its own,
+    /// called `name`: what Customize Fonts saves.
+    pub fn apply_custom_fonts(&mut self, name: &str, major: &str, minor: &str) {
+        let fonts = ThemeFonts {
+            name: name.to_owned(),
+            major: major.to_owned(),
+            minor: minor.to_owned(),
+        };
+        self.apply_theme(Theme {
+            fonts,
+            ..self.book.theme().clone()
+        });
+    }
+
+    /// The theme's heading or body font, as a cell names it: a cell in
+    /// it follows the theme's fonts when they change.
+    pub fn theme_font(&self, which: ThemeFont) -> FontFamily {
+        let fonts = &self.book.theme().fonts;
+        let name = match which {
+            ThemeFont::Major => &fonts.major,
+            ThemeFont::Minor => &fonts.minor,
+        };
+        FontFamily::themed(which, name)
+    }
+
+    /// Puts the selection, or the characters selected in an entry, in the
+    /// theme's heading or body font: the Theme Fonts of a font list.
+    pub fn set_theme_font(&mut self, which: ThemeFont) {
+        self.set_font_family(Some(self.theme_font(which)));
     }
 
     /// Gives the workbook `theme`.
@@ -146,5 +190,71 @@ mod tests {
         assert!(state.theme_is(blue) && !state.theme_is(arial));
         state.undo();
         assert!(!state.theme_is(blue));
+    }
+
+    #[test]
+    fn colours_and_fonts_of_the_books_own_are_kept_in_its_theme() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let cell = CellRef::new(0, 0);
+        let accent = StylePatch {
+            fill: Some(Some(Color::themed(4, 0., 0x4472C4))),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, CellRange::single(cell), accent);
+        let mut state = GridState::new(book);
+        let mut colors = state.book.theme().colors.colors;
+        colors[4] = 0x112233;
+        state.apply_custom_colors("Custom 1", colors);
+        let theme = state.book.theme().clone();
+        assert_eq!(theme.colors.name, "Custom 1");
+        assert!(theme.colors.preset().is_none());
+        // The rest of the theme stays, and what names the colour follows.
+        assert_eq!(theme.fonts, Theme::office_2013().fonts);
+        let fill = state.book.style_at(sheet, cell).fill.unwrap();
+        assert_eq!((fill.to_rgb(), fill.theme()), (0x112233, Some((4, 0.))));
+        assert!((0..COLOR_SETS.len()).all(|i| !state.theme_is(ThemeChoice::Colors(i))));
+
+        state.apply_custom_fonts("Mine", "Georgia", "Verdana");
+        let fonts = &state.book.theme().fonts;
+        assert_eq!(
+            (
+                fonts.name.as_str(),
+                fonts.major.as_str(),
+                fonts.minor.as_str()
+            ),
+            ("Mine", "Georgia", "Verdana")
+        );
+        assert_eq!(state.book.default_font().family.name(), "Verdana");
+        assert_eq!(state.book.theme().colors.name, "Custom 1");
+        state.undo();
+        state.undo();
+        assert_eq!(*state.book.theme(), Theme::office_2013());
+        let fill = state.book.style_at(sheet, cell).fill.unwrap();
+        assert_eq!(fill.to_rgb(), 0x4472C4);
+    }
+
+    #[test]
+    fn a_cell_given_a_theme_font_follows_the_themes_fonts() {
+        let mut state = GridState::new(Book::new());
+        let sheet = state.sheet();
+        state.set_theme_font(ThemeFont::Major);
+        let family = |state: &GridState| {
+            let style = state.book.style_at(sheet, state.active());
+            style.font_family.unwrap()
+        };
+        assert_eq!(family(&state).name(), "Calibri Light");
+        assert_eq!(family(&state).theme(), Some(ThemeFont::Major));
+        let fonts: Vec<_> = FONT_SETS.iter().map(|s| s.label).collect();
+        state.apply_theme_choice(ThemeChoice::Fonts(place(&fonts, "Arial")));
+        assert_eq!(family(&state).name(), "Arial");
+        assert_eq!(family(&state).theme(), Some(ThemeFont::Major));
+        // The body font by the theme is not the body font by its name.
+        state.set_theme_font(ThemeFont::Minor);
+        assert_eq!(
+            family(&state),
+            FontFamily::themed(ThemeFont::Minor, "Arial")
+        );
+        assert_ne!(family(&state), FontFamily::named("Arial"));
     }
 }

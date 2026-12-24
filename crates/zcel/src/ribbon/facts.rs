@@ -95,6 +95,8 @@ pub struct Facts {
     /// The built-in theme, colours and fonts the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
+    /// The theme's heading font and its body font.
+    pub theme_fonts: (String, String),
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -475,6 +477,10 @@ impl Facts {
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             theme: theme_choices(state),
+            theme_fonts: {
+                let fonts = &state.book.theme().fonts;
+                (fonts.major.clone(), fonts.minor.clone())
+            },
             field_list_open: false,
             comments_open: false,
             watch_open: false,

@@ -213,6 +213,12 @@ pub(super) fn shown_family(style: &CellStyle) -> SharedString {
     FONTS.with_borrow_mut(|fonts| fonts.shown(named_family(style)))
 }
 
+/// The family text in the font called `name` is drawn in: itself when it
+/// is installed.
+pub(super) fn shown_name(name: &str) -> SharedString {
+    FONTS.with_borrow_mut(|fonts| fonts.shown(FontFamily::named(name)))
+}
+
 /// The metrics of the font the book's default font is drawn in, which
 /// the grid's columns and rows are sized by.
 pub(super) fn book_font_metrics() -> FontMetrics {
@@ -262,6 +268,10 @@ actions!(
         ClearFormatting,
         ToggleWrap,
         FontDefault,
+        /// The theme's heading font and its body font, as the theme
+        /// names them.
+        FontThemeHeadings,
+        FontThemeBody,
         FontArial,
         FontCalibri,
         FontCourierNew,
@@ -360,6 +370,8 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
         ClearFormatting => |s| s.clear_formatting(),
         ToggleWrap => |s| s.toggle_wrap(),
         FontDefault => |s| s.set_font_family(None),
+        FontThemeHeadings => |s| s.set_theme_font(zcel_core::ThemeFont::Major),
+        FontThemeBody => |s| s.set_theme_font(zcel_core::ThemeFont::Minor),
         FontArial => |s| s.set_font_family(family("Arial")),
         FontCalibri => |s| s.set_font_family(family("Calibri")),
         FontCourierNew => |s| s.set_font_family(family("Courier New")),
