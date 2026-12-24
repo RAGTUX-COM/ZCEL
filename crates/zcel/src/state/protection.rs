@@ -93,10 +93,10 @@ impl GridState {
             return Some(DATA_TOOL);
         }
         if let Some(step) = &change.formats {
-            if let Some(layers) = step.layers() {
-                if layers.merges() != self.book.merges(sheet) {
-                    return Some(MERGE);
-                }
+            if let Some(layers) = step.layers()
+                && layers.merges() != self.book.merges(sheet)
+            {
+                return Some(MERGE);
             }
             // Conditional formats go by it too, as in Excel.
             if !p.format_cells {

@@ -489,7 +489,7 @@ impl Workbook {
         let sample = zcel_core::CellStyle {
             fill: None,
             gradient: None,
-            ..d.style.clone()
+            ..d.style
         };
         let preview = div()
             .h(px(PREVIEW_H))
