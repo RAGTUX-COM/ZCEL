@@ -1453,7 +1453,7 @@ KeyTip N.
 | 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
 | 26 |  | Win/Loss | button | large | N, S W | `drawings::WinLossSparklines` | yes | draw our own |
 | 27 | Filters | Slicer... | button | large | N, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
-| 28 |  | Timeline | button | large | N, S T | missing | disabled | `calendar_clock` 32/16 |
+| 28 |  | Timeline | button | large | N, S T | `timelines::InsertTimeline` | yes | `calendar_clock` 32/16 |
 | 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 31 | Text | Text Box | toggle | large | N, X | missing | disabled | `textbox` 32/16, filled |
@@ -1679,7 +1679,7 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | 9 |  | Ungroup... | button | small | J T, U | `pivot_dialogs::PivotUngroup` | yes | `group_dismiss` 20→16 |
 | 10 |  | Group Field | button | small | J T, R | missing | disabled | `group_list` 20→16 |
 | 11 | Filter | Insert Slicer... | button | large | J T, S F | `slicers::InsertSlicer` | yes | `slicer` (ours, 32/16) |
-| 12 |  | Insert Timeline... | button | large | J T, S T | missing | disabled | `calendar_clock` 32/16 |
+| 12 |  | Insert Timeline... | button | large | J T, S T | `timelines::InsertTimeline` | yes | `calendar_clock` 32/16 |
 | 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
 | 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
 | 15 |  | Change Data Source... | split | large | J T, I | `pivot_manage::ChangePivotSource` | yes | compose: database + arrow_swap |
@@ -1813,6 +1813,30 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 14 | Size | Shape Height | spin | small | J O, H | typed in or stepped | yes | none (field) |
 | 15 |  | Shape Width | spin | small | J O, W | typed in or stepped | yes | none (field) |
 | 16 |  | Size and Properties... | launcher | small | J O, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Timeline (contextual)
+
+KeyTip J L. Shown while the selection is a timeline. Read with UI
+Automation from Excel's tab, narrowed 20 points at a time.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Timeline | Timeline Caption | textbox | small | J L, T | the selected timeline's caption, typed in | yes | none (field) |
+| 2 |  | Report Connections... | button | large | J L, I | `slicers::ReportConnections` | yes | `table_settings` 28→32/16 |
+| 3 | Timeline Styles | Quick Styles | gallery | inline | J L, Q | `timelines::TimelineStyles` | yes | none (gallery of previews) |
+| 4 | Arrange | Bring Forward | split | large | J L, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
+| 5 |  | Send Backward | split | large | J L, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
+| 6 |  | Selection Pane... | toggle | large | J L, A P | missing | disabled | `panel_right` 32/16, filled |
+| 7 |  | Align | dropdown | large | J L, A A | missing | disabled | `align_left` 32/16 |
+| 8 |  | Group | dropdown | large | J L, A G | missing | disabled | `group` 24→32/20→16 |
+| 9 |  | Rotate | dropdown | large | J L, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 10 | Size | Shape Height | spin | small | J L, H | typed in or stepped | yes | none (field) |
+| 11 |  | Shape Width | spin | small | J L, W | typed in or stepped | yes | none (field) |
+| 12 |  | Size and Properties... | launcher | small | J L, S Z | missing | left out | `launcher` (ours, 16) |
+| 13 | Show | Header | checkbox | small | J L, S H | `timelines::ToggleTimelineHeader` | yes | none (check box) |
+| 14 |  | Selection Label | checkbox | small | J L, S S | `timelines::ToggleTimelineLabel` | yes | none (check box) |
+| 15 |  | Scrollbar | checkbox | small | J L, S B | `timelines::ToggleTimelineScrollbar` | yes | none (check box) |
+| 16 |  | Time Level | checkbox | small | J L, S L | `timelines::ToggleTimelineLevel` | yes | none (check box) |
 
 ### Sparkline (contextual)
 

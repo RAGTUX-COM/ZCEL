@@ -46,6 +46,7 @@ fn full_facts() -> Facts {
             Context::Chart,
             Context::Picture,
             Context::Slicer,
+            Context::Timeline,
             Context::Sparkline,
             Context::HeaderFooter,
         ],
@@ -58,6 +59,7 @@ fn full_facts() -> Facts {
             of_pivot: true,
             ..Default::default()
         }),
+        timeline: Some(Default::default()),
         sparkline: Some(crate::ribbon::facts::SparklineFacts {
             kind: zcel_core::SparklineKind::Line,
             high: false,
@@ -491,6 +493,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),
         ("Slicer (contextual)", "slicer"),
+        ("Timeline (contextual)", "timeline"),
         ("Sparkline (contextual)", "sparkline"),
         ("Header & Footer (contextual)", "header_footer"),
     ];

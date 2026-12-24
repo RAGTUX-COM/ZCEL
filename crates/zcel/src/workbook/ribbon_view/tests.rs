@@ -1159,6 +1159,7 @@ fn draw_everything(cx: &mut TestAppContext) {
             C::Sparkline,
             C::HeaderFooter,
             C::Slicer,
+            C::Timeline,
         ];
         cx.notify();
     });

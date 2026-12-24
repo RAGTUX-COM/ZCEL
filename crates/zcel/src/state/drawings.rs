@@ -332,6 +332,12 @@ impl GridState {
             }
             return true;
         }
+        if self.book.timeline(self.sheet, id).is_some() {
+            if let Err(e) = self.remove_timeline(id) {
+                self.refuse(&e);
+            }
+            return true;
+        }
         let before = DrawingStep::capture(self);
         self.book.remove_drawing(self.sheet, id);
         self.drawing = None;

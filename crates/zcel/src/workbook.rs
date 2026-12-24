@@ -60,6 +60,9 @@ enum Drag {
     /// Dragging over a slicer's items, or by its scroll bar.
     Slicer(slicers::SlicerRun),
     SlicerScroll(slicers::SlicerScroll),
+    /// Dragging over a timeline's periods, or by its scroll bar.
+    Timeline(timelines::TimelineRun),
+    TimelineScroll(timelines::TimelineScroll),
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
     /// Dragging a sheet tab; `target` is the tab position it would land
@@ -449,6 +452,8 @@ mod text_import;
 mod text_input;
 mod text_to_columns;
 mod theme;
+mod timeline_dialogs;
+mod timelines;
 mod title_bar;
 mod tokens;
 mod tracing;
@@ -1525,6 +1530,7 @@ impl Workbook {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
+            Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => cx.notify(),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
@@ -1674,6 +1680,7 @@ impl Workbook {
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx)
             || self.drag_slicer(event.position, cx)
+            || self.drag_timeline(event.position, cx)
             || self.drag_note(event.position, cx)
         {
             return;

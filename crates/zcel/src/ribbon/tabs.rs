@@ -32,6 +32,7 @@ pub struct Objects {
     pub charts: usize,
     pub pictures: usize,
     pub slicers: usize,
+    pub timelines: usize,
     pub sparklines: usize,
 }
 
@@ -43,6 +44,7 @@ impl Objects {
             Context::Chart => self.charts,
             Context::Picture => self.pictures,
             Context::Slicer => self.slicers,
+            Context::Timeline => self.timelines,
             Context::Sparkline => self.sparklines,
             // Nothing of the sheet's: typing in a header brings the tab.
             Context::HeaderFooter => 0,
@@ -50,12 +52,13 @@ impl Objects {
     }
 }
 
-const CONTEXTS: [Context; 6] = [
+const CONTEXTS: [Context; 7] = [
     Context::Table,
     Context::PivotTable,
     Context::Chart,
     Context::Picture,
     Context::Slicer,
+    Context::Timeline,
     Context::Sparkline,
 ];
 
@@ -157,6 +160,7 @@ mod tests {
         charts: 0,
         pictures: 0,
         slicers: 0,
+        timelines: 0,
         sparklines: 0,
     };
     const ONE_TABLE: Objects = Objects { tables: 1, ..NONE };

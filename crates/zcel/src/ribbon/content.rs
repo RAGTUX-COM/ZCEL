@@ -320,6 +320,7 @@ mod review;
 mod slicer;
 mod sparkline;
 mod table;
+mod timeline;
 mod view;
 
 /// Every tab, main tabs first, in the order they stand on the strip.
@@ -338,6 +339,7 @@ pub static TABS: &[Tab] = &[
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
     slicer::SLICER,
+    timeline::TIMELINE,
     sparkline::SPARKLINE,
     header_footer::HEADER_FOOTER,
 ];

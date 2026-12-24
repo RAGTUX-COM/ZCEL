@@ -7089,8 +7089,26 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   want of the keyboard: items and fields shown under names of their own,
   times, days, hours, blank and TRUE items and groups by hand (Excel
   accepts what zcel writes for the names, times and days).
-- **M** Timelines: drawn, filtering by years, quarters, months or days.
-  After slicers. Done as for slicers.
+- **M** ~~Timelines: drawn, filtering by years, quarters, months or days.
+  After slicers. Done as for slicers.~~ Done 2026-12-24
+  (`zcel_core/src/book/timelines.rs` and `timeline_look.rs`,
+  `zcel_io/src/package/timelines.rs`, `state/timelines.rs`,
+  `workbook/timelines.rs`, `workbook/timeline_dialogs.rs`): a timeline
+  has no filter of its own, it shows and sets its field's date filter in
+  every connected PivotTable, as Excel's does, so either side follows the
+  other in one undo step. Two files Excel made
+  (`tools/oracle/windows/make-slicers.ps1`) are read with the days Excel
+  reports, and those zcel writes, changed and new, were opened in Excel,
+  which reported the same days and the same PivotTables (`-Read`);
+  `zcel_io/tests/timelines.rs` holds it. The layout and the colours were
+  measured in Excel's window. Opening a file with a frame zcel keeps and
+  does not draw (a slicer of a data model, a diagram) says so again.
+  Decisions: Enter goes into a timeline, Left and Right choose the period
+  beside, Shift grows the run, Alt+C clears and Tab goes round, since
+  Excel's own keys could not be read; the grips at the ends of the run
+  show under the pointer. Left: the workbook's own timeline styles, drawn
+  as the first built-in one; copying a timeline by itself or with its
+  sheet; timelines of a data model.
 - **M** Recommended PivotTables. Done when the first recommendation for
   a set of sources is Excel's.
 - **M** ~~Refresh on open, and refreshing the classic layout. Done when

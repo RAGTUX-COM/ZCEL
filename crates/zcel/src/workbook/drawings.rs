@@ -66,6 +66,8 @@ pub(super) struct DrawingUi {
     /// Where the Chart Elements button's menu opens: beside it, as last
     /// drawn.
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
+    /// Where the selected timeline is in the window, as last drawn.
+    pub(super) timeline_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
 }
 
 impl DrawingUi {
@@ -89,6 +91,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         super::checkboxes::menu_item(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::action("Slicer…", super::slicers::InsertSlicer),
+        MenuItem::action("Timeline…", super::timelines::InsertTimeline),
         MenuItem::submenu(gpui::Menu {
             disabled: false,
             name: "Sparklines".into(),
@@ -342,10 +345,8 @@ impl Workbook {
                     Some(self.chart_element(id, chart, size, zoom, window))
                 }
                 DrawingKind::Slicer(_) => self.slicer_element(id, rect, cx),
-                DrawingKind::Timeline(_)
-                | DrawingKind::Shape(_)
-                | DrawingKind::Control(_)
-                | DrawingKind::Other(_) => None,
+                DrawingKind::Timeline(_) => self.timeline_element(id, rect, cx),
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
             // Named as Excel names it, with its alternative text, or what
@@ -362,10 +363,12 @@ impl Workbook {
                 },
                 (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
                 (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
+                (_, DrawingKind::Timeline(_)) => "Timeline".to_owned(),
                 (_, _) => "Shape".to_owned(),
             };
             let name = match &drawing.kind {
                 DrawingKind::Slicer(slicer) => slicer.caption.clone(),
+                DrawingKind::Timeline(timeline) => timeline.caption.clone(),
                 _ => drawing.name.clone(),
             };
             let access = Access::new(role, name)
@@ -487,6 +490,11 @@ impl Workbook {
         self.update(cx, |s| s.select_drawing(Some(id)));
         if let Some((_, slicer)) = self.state.selected_slicer() {
             let items = self.slicer_menu(&slicer);
+            self.open_menu(items, position, cx);
+            return;
+        }
+        if let Some((_, timeline)) = self.state.selected_timeline() {
+            let items = self.timeline_menu(&timeline);
             self.open_menu(items, position, cx);
             return;
         }
