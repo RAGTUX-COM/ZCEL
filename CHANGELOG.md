@@ -73,6 +73,23 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Shapes, text boxes, connectors and groups are drawn, on the sheet, in
+  Print Preview, on paper and in PDFs: all of Excel's preset shapes and
+  freeforms, with their solid, gradient, pattern and picture fills,
+  dashed, compound and arrow-headed lines, turned and flipped, and their
+  text with its fonts, alignment, bullets, columns and direction. A shape
+  is picked up where it is drawn, and moved, sized, put in front or behind
+  and deleted. One linked to a cell shows the cell and follows it.
+- Form controls are drawn and work: check boxes, option buttons, list and
+  combo boxes, spin buttons, scroll bars, group boxes, labels and buttons
+  (which run no macro). A press changes the control and its linked cell,
+  and the control follows the cell. Ctrl+click or a right press selects
+  one, to move, size or delete it; its menu has Format Control, for its
+  range, linked cell, limits, look, positioning and printing.
+- Insert > Checkbox makes the selected cells checkboxes: TRUE and FALSE
+  show as a ticked and an empty box, on the sheet and in print. Space
+  ticks or unticks the selected ones, a click on a box that one, and
+  Delete unticks them, then takes them away.
 - Page Break Preview (View > Page Break Preview, and the button in the
   status bar). The sheet is drawn as the pages it prints on: what does
   not print is grey, each page has its number behind its cells, the
