@@ -7015,21 +7015,21 @@ dashed outline.
   repository. In eleven of the fifteen every such mean of zcel's agrees
   within 24 of 255 with one no more than three dots away; in the worst,
   the one of text, 1.4 in a thousand do not. Files PowerPoint and Word
-  wrote were compared with Excel by eye only, and are not kept. Decisions: of a file
-  of both kinds the EMF+ records are played, as in Excel, if zcel knows
-  all of them, and else the EMF ones; an EMF+-only file is played as far
-  as it is known; shapes filled by `FillRgn` are drawn, as GDI does and
-  Excel does not; inverting and blending over the bare page reckons with
-  white, where Excel shows grey; axis-aligned fills end on whole pixels.
-  Damaged files are held by tests that cut and change every file of the
-  corpus and by crafted ones, and a picture is given up after a set number
-  of pixels painted. `encoding_rs`, in the graph already, is now a
-  dependency of `zcel_io`, for text in code pages. Tests:
-  `zcel_io/tests/metafiles.rs`, `metafile::{dib,player}`. Left:
-  EMF+ hatch, texture and path gradient brushes, cardinal curves, image
-  effects and custom line caps (arrow heads drawn that way fall back to
-  the EMF records); square dash ends lie half a pen's width early; turned
-  or flipped pictures (with picture formatting).
+  wrote were compared with Excel by eye only, and are not kept. Decisions:
+  of a file of both kinds the EMF+ records are played, as in Excel, if
+  zcel knows all of them, and else the EMF ones; an EMF+-only file is
+  played as far as it is known; shapes filled by `FillRgn` are drawn, as
+  GDI does and Excel does not; inverting and blending over the bare page
+  reckons with white, where Excel shows grey; axis-aligned fills end on
+  whole pixels. Damaged files are held by tests that cut and change every
+  file of the corpus and by crafted ones, and a picture is given up after
+  a set number of pixels painted. `encoding_rs`, in the graph already, is
+  now a dependency of `zcel_io`, for text in code pages. Tests:
+  `zcel_io/tests/metafiles.rs`, `metafile::{dib,player}`. Left: EMF+
+  hatch, texture and path gradient brushes, cardinal curves, image effects
+  and custom line caps (arrow heads drawn that way fall back to the EMF
+  records); square dash ends lie half a pen's width early; turned or
+  flipped pictures (with picture formatting).
 - **M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
   and printed. Done when Excel's in-cell pictures round-trip and show.

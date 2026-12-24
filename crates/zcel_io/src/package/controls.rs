@@ -16,7 +16,9 @@ use zcel_core::control::{Checked, Control, ControlKind, Picks};
 use zcel_core::shape::Fill;
 use zcel_core::shape::color::ColorBase;
 use zcel_core::shape::text::{TextAlign, TextAnchor, TextBody};
-use zcel_core::{Anchor, Book, Drawing, DrawingId, DrawingKind, EMU_PER_PIXEL, Follows, SheetId};
+use zcel_core::{
+    Anchor, Book, Drawing, DrawingId, DrawingKind, EMU_PER_PIXEL, Follows, LoadedDrawing, SheetId,
+};
 
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, Zip,
@@ -218,6 +220,23 @@ fn read_props(props: &Doc) -> Option<Control> {
         shaded: !yes("noThreeD") && !yes("noThreeD2"),
         ..plain
     })
+}
+
+/// The numbers of the shapes on each sheet that show the picture their
+/// object left.
+pub(crate) fn previewed(
+    drawings: &HashMap<String, Vec<LoadedDrawing>>,
+) -> HashMap<String, HashSet<u32>> {
+    let shown = |of: &[LoadedDrawing]| {
+        of.iter()
+            .filter(|d| matches!(d.kind, DrawingKind::Embedded(_)))
+            .filter_map(|d| stands_for(&d.xml))
+            .collect()
+    };
+    drawings
+        .iter()
+        .map(|(sheet, of)| (sheet.clone(), shown(of)))
+        .collect()
 }
 
 /// The number of the shape a drawing's element stands in for.

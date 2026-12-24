@@ -1386,10 +1386,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   through points, a line cap of their own, a picture effect or text drawn
   as a string; then the GDI ones are. A file with GDI+ records only draws
   a hatch or path gradient as one colour and such curves as straight
-  lines, and leaves out line caps and effects. Printed ones
-  are images of 300 dots to the inch, so their text cannot be searched.
-  Text in a font the computer does not have is set in another. Flood
-  fills and colour profiles are not played. What cannot be read shows as a dashed frame.
+  lines, and leaves out line caps and effects. Printed ones are images of
+  300 dots to the inch, so their text cannot be searched. Text in a font
+  the computer does not have is set in another. Flood fills and colour
+  profiles are not played. What cannot be read shows as a dashed frame.
 - **Embedded objects** (Insert > Object) show the picture their program
   left and are kept in the file, but cannot be opened, made or copied.
 - **Copying drawings.** Charts, shapes and pictures are copied within and

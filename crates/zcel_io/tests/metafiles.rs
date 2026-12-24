@@ -368,7 +368,10 @@ fn temp(extension: &str) -> PathBuf {
 #[test]
 fn an_embedded_object_shows_its_picture_and_is_kept() {
     let from = folder().join("embedded.xlsx");
-    let mut book = zcel_io::load(&from).unwrap().book;
+    let loaded = zcel_io::load(&from).unwrap();
+    // It is shown, so nothing says otherwise.
+    assert_eq!(loaded.report.summary(), None);
+    let mut book = loaded.book;
     let sheet = book.sheet_ids()[0];
     let object = book.drawings(sheet).next().unwrap().clone();
     let DrawingKind::Embedded(picture) = &object.kind else {

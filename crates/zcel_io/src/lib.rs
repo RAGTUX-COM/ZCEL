@@ -1245,6 +1245,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         None => report.unreadable("pivot tables"),
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
+    let mut previewed = HashMap::new();
     match package::drawings::read(&archive) {
         Some(drawings) => {
             // A picture linked to a file elsewhere has no image to show.
@@ -1286,6 +1287,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 .flatten()
                 .filter(|d| matches!(d.kind, zcel_core::DrawingKind::Control(_)))
                 .count();
+            previewed = package::controls::previewed(&drawings);
             for (name, drawings) in drawings {
                 if let Some(sheet) = sheet_named(&name) {
                     book.load_drawings(sheet, drawings);
@@ -1444,6 +1446,7 @@ fn read_package(bytes: Vec<u8>) -> Result<Loaded, Error> {
         drawn_charts,
         read_pivots,
         drawn_controls,
+        &previewed,
         &mut report,
     );
     archive.check()?;
