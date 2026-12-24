@@ -84,7 +84,14 @@ impl Workbook {
     }
 
     fn open_advanced_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let [list, criteria, copy_to] = self.state.advanced_filter_ranges().map(|range| {
+        let ranges = match self.state.advanced_filter_ranges() {
+            Ok(ranges) => ranges,
+            Err(e) => {
+                self.notice = Some(Notice::error(e));
+                return cx.notify();
+            }
+        };
+        let [list, criteria, copy_to] = ranges.map(|range| {
             TextBuffer::new(range.map_or_else(String::new, |r| self.absolute_reference(r, false)))
         });
         let mut form = AdvancedForm {

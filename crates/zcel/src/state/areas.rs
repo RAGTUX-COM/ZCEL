@@ -838,6 +838,13 @@ mod tests {
         assert_eq!(s.subtotal_list(), Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.duplicates_list(), Err(MULTIPLE_SELECTIONS));
         assert!(s.text_to_columns_source().is_err());
+        assert_eq!(s.advanced_filter_ranges(), Err(MULTIPLE_SELECTIONS));
+        let consolidation = zcel_core::Consolidation {
+            sources: vec!["Sheet1!$E$1:$E$2".into()],
+            ..Default::default()
+        };
+        let refused = s.consolidate(&consolidation, "Book");
+        assert_eq!(refused.as_deref(), Err(MULTIPLE_SELECTIONS));
         assert!(s.make_data_table("A1", "").is_err());
         assert!(s.insert_sparklines(zcel_core::SparklineKind::Line).is_err());
         assert!(s.insert_pivot_table().is_err());
