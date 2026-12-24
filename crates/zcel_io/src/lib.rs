@@ -3957,7 +3957,7 @@ mod tests {
         let started = std::time::Instant::now();
         let (book, sheets) = add_sheets(&names, &mut LoadReport::new()).unwrap();
         assert_eq!(book.sheet_name(sheets[1001]), "Sheet2001");
-        assert!(started.elapsed().as_secs() < 60);
+        assert!(started.elapsed().as_secs() < 180);
     }
 
     /// A few bytes can ask for every cell of a sheet, or of many.

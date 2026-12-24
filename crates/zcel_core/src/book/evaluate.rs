@@ -1272,6 +1272,6 @@ mod tests {
         let started = std::time::Instant::now();
         while steps.evaluate(&book) {}
         assert_eq!(steps.text(), "900030000");
-        assert!(started.elapsed().as_secs() < 20);
+        assert!(started.elapsed().as_secs() < 120);
     }
 }

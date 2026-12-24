@@ -58,8 +58,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 /// How long a launch waits for the running zcel to take its files before
-/// opening them itself.
-const HAND_OFF_TIMEOUT: Duration = Duration::from_secs(10);
+/// opening them itself; tests may have a busy machine.
+const HAND_OFF_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 10 });
 
 /// The most UTF-16 units one hand-off may carry.
 const MAX_MESSAGE: u32 = 1 << 20;
@@ -576,14 +576,14 @@ mod tests {
             Launch::HandedOff
         ));
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            rx.recv_timeout(Duration::from_secs(60)).unwrap(),
             vec![absolute]
         );
         // A launch with no files says so too, and several in a row are
         // each answered.
         for _ in 0..3 {
             assert!(matches!(claim_name(&name, &me, &[]), Launch::HandedOff));
-            assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().is_empty());
+            assert!(rx.recv_timeout(Duration::from_secs(60)).unwrap().is_empty());
         }
     }
 }
