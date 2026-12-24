@@ -653,7 +653,7 @@ pub const OFFICE_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x
 pub struct SeriesData {
     pub name: String,
     pub categories: Vec<String>,
-    /// Every level of the categories of a treemap or a sunburst, the
+    /// Every level of the categories of an [`Extended`] kind, the
     /// outermost first; empty for the other kinds.
     pub levels: Vec<Vec<String>>,
     /// The categories as numbers, for scatter plots.
@@ -912,7 +912,7 @@ impl Book {
                             },
                             categories: cats.into_iter().map(|(_, t)| t).collect(),
                             levels: match &plot.kind {
-                                PlotKind::Extended(kind) if kind.is_hierarchy() => levels
+                                PlotKind::Extended(_) => levels
                                     .into_iter()
                                     .map(|(_, level)| level.into_iter().map(|(_, t)| t).collect())
                                     .collect(),

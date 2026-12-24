@@ -465,9 +465,11 @@ pub(super) struct Bin {
 pub(super) fn binned(data: &SeriesData, options: &Bins, pareto: bool) -> Vec<Bin> {
     let mut out: Vec<Bin> = Vec::new();
     if options.by_category {
+        // Sorted by the outermost level where there are several.
+        let names = data.levels.first().unwrap_or(&data.categories);
         for (n, value) in data.values.iter().enumerate() {
             let Some(value) = value else { continue };
-            let name = data.categories.get(n).cloned().unwrap_or_default();
+            let name = names.get(n).cloned().unwrap_or_default();
             match out.iter_mut().find(|b| b.name == name) {
                 Some(bin) => bin.value += value,
                 None => out.push(Bin {

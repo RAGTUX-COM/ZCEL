@@ -486,6 +486,40 @@ fn new_charts_are_written_as_excel_writes_them() {
     }
 }
 
+/// Leading columns of words are all categories, as Excel takes them: bars
+/// are named by the last, and a Pareto chart sums by the first.
+#[test]
+fn every_leading_column_of_words_is_a_category() {
+    let book = sales();
+    let s = book.first_sheet();
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(4, 2));
+    for form in FORMS {
+        let chart = book.chart_from_range(s, range, form).unwrap();
+        let [series] = chart.plots[0].series.as_slice() else {
+            panic!("{form:?}: {:?}", chart.plots[0].series)
+        };
+        assert_eq!(formula(&series.values), Some("Sheet1!$C$2:$C$5"));
+        if form != ChartForm::Histogram {
+            assert_eq!(formula(&series.categories), Some("Sheet1!$A$2:$B$5"));
+        }
+    }
+    let texts = |form| -> Vec<String> {
+        let chart = book.chart_from_range(s, range, form).unwrap();
+        let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size * 0.507;
+        chart::layout(&chart, &book.chart_data(s, &chart), (480., 288.), &measure)
+            .into_iter()
+            .filter_map(|m| match m {
+                Mark::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    let has = |texts: &[String], what: &str| texts.iter().any(|t| t == what);
+    let (pareto, waterfall) = (texts(ChartForm::Pareto), texts(ChartForm::Waterfall));
+    assert!(has(&pareto, "North") && !has(&pareto, "Oslo"));
+    assert!(has(&waterfall, "Oslo") && !has(&waterfall, "North"));
+}
+
 /// A chart made one of these kinds, or one of these made another, moves
 /// to a part of the other sort and leaves none behind.
 #[test]

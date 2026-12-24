@@ -947,12 +947,13 @@ impl Book {
         };
         let kind = form.chart_type();
         // The columns of words before the last one are the outer levels
-        // of a treemap or a sunburst.
+        // of a treemap or a sunburst; the other kinds of 2016 take them
+        // too.
         let mut outer = None;
         let inner: Vec<CellRange>;
         let mut areas = areas;
-        if let (&[area], PlotKind::Extended(e)) = (areas, form.plot_kind())
-            && e.is_hierarchy()
+        if let &[area] = areas
+            && form.is_extended()
         {
             let levels = self.leading_words(sheet, area);
             if levels > 1 {
