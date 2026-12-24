@@ -110,6 +110,7 @@ fn new_part(made: &Doc) -> String {
     out.push(format!(
         r#"<sheetViews><sheetView{selected} workbookViewId="0" zoomToFit="1"/></sheetViews>"#
     ));
+    out.extend(custom_views(None, made));
     for name in PRINT {
         match name {
             "pageSetup" => out.push(page_setup(made.child(name).map(|c| c.xml.clone()))),
@@ -155,6 +156,12 @@ pub(super) fn merged(orig: &Doc, made: &Doc) -> String {
             vec![format!("<sheetViews>{views}</sheetViews>")],
         );
     }
+    replace.insert(
+        "customSheetViews",
+        custom_views(orig.child("customSheetViews"), made)
+            .into_iter()
+            .collect(),
+    );
     // How it prints stays word for word unless it was changed.
     if crate::print::read_chart_sheet(orig) != crate::print::read_chart_sheet(made) {
         for (name, elements) in crate::print::merge_elements(orig, made) {
@@ -167,6 +174,43 @@ pub(super) fn merged(orig: &Doc, made: &Doc) -> String {
     }
     let body = merge_children(&orig.children, &replace, CHART_SHEET_ORDER);
     format!("{}{}", orig.prolog, orig.root.to_xml(&body.concat()))
+}
+
+/// The custom views of the worksheet `made` for a chart sheet, as a chart
+/// sheet has them: those the file's `orig` has word for word, and of the
+/// others whether the sheet shows and how it prints. A view of the file
+/// that is no longer the book's is left out, for Excel finds a file at
+/// fault whose sheet has a view the workbook has not.
+fn custom_views(orig: Option<&Child>, made: &Doc) -> Option<String> {
+    let kept: Vec<(Option<String>, String)> = orig
+        .map(|views| children(&views.xml))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| (Tag::parse(&v.xml).and_then(|t| t.get("guid")), v.xml))
+        .collect();
+    let views: String = children(&made.child("customSheetViews")?.xml)
+        .iter()
+        .filter_map(|view| {
+            let (mut tag, _) = split_element(&view.xml)?;
+            let id = tag.get("guid");
+            if let Some((_, xml)) = kept.iter().find(|(of, _)| *of == id) {
+                return Some(xml.clone());
+            }
+            tag.attrs
+                .retain(|(k, _)| ["guid", "state"].contains(&k.as_str()));
+            tag.set("zoomToFit", "1");
+            let print: String = children(&view.xml)
+                .into_iter()
+                .filter(|c| PRINT.contains(&local(&c.name)))
+                .map(|c| match local(&c.name) {
+                    "pageSetup" => page_setup(Some(c.xml)),
+                    _ => c.xml,
+                })
+                .collect();
+            Some(tag.to_xml(&print))
+        })
+        .collect();
+    (!views.is_empty()).then(|| format!("<customSheetViews>{views}</customSheetViews>"))
 }
 
 /// The page setup `xml` of a worksheet with its orientation said: where a

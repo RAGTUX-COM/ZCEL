@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use zcel_core::{
     Borders, CellStyle, FillPattern, HAlign, NamedStyle, NumberFormat, ReadingOrder, Rotation,
-    Script, Side, StyleName, StylePart, StyleParts, Underline, VAlign, format_general,
+    Script, Side, StyleName, StylePart, StyleParts, ThemeFont, Underline, VAlign, format_general,
 };
 
 use super::{Palette, STYLES_ORDER, color_xml, gradient_xml, looks, parse};
@@ -322,6 +322,11 @@ impl Parts {
                 name.set("val", escape(family.name()));
                 out.push_str(&name.to_xml(""));
                 out.push_str(r#"<family val="2"/>"#);
+                out.push_str(match family.theme() {
+                    Some(ThemeFont::Major) => r#"<scheme val="major"/>"#,
+                    Some(ThemeFont::Minor) => r#"<scheme val="minor"/>"#,
+                    None => "",
+                });
             }
             None => {
                 for name in ["name", "family", "charset", "scheme"] {

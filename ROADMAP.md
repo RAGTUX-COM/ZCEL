@@ -6432,6 +6432,8 @@ right to left, zeros and headings) shows as the file has it.
   adding and deleting are each a step to undo. Of a protected sheet the
   hidden rows, columns and filter stay, and of a protected workbook the
   sheets it shows, and zcel says so; that was not compared with Excel.
+  Reviewed 2026-12-23: a view has every area selected, and chart sheets
+  have the views of the workbook, landscape unless they say otherwise.
 - **M** ~~Window commands: Arrange All (tiled, horizontal, vertical,
   cascade), Hide and Unhide a window, View Side by Side with
   Synchronous Scrolling, Reset Window Position, on each platform's
@@ -6445,7 +6447,10 @@ right to left, zeros and headings) shows as the file has it.
   (`Book::look_as`), and New Window starts at A1 and 100% with none of
   the first one's, a step below it, as Excel's does. Decided: hiding the
   last window opens an empty workbook, since zcel has no window without
-  one; a file has the view of the first window. Left: macOS and Linux,
+  one; a file has the view of the first window. Reviewed 2026-12-23:
+  rows and columns inserted, deleted or put back move the frozen panes
+  of every window, and Synchronous Scrolling keeps two windows as far
+  apart as they were, both as Excel does. Left: macOS and Linux,
   where GPUI cannot move or hide a window and the commands are disabled;
   a file with the views of several windows, or a hidden one.
 - **M** ~~Navigation pane: a task pane listing sheets with their tables,
@@ -6457,7 +6462,9 @@ right to left, zeros and headings) shows as the file has it.
   also lists the blocks of cells that are in no table or name. Decided:
   a sheet draws at most 300 things and says how many more there are,
   which the search finds, so that a sheet of thousands of blocks does
-  not slow the window. Left: Excel's menu on a row (Rename, Delete,
+  not slow the window. Reviewed 2026-12-23: a sheet of more than 20,000
+  cells is read behind the pane, not between two frames. Left: Excel's
+  menu on a row (Rename, Delete,
   Hide), names whose range a formula works out (`OFFSET`), which Excel
   lists. What a click, the menu and the search do in Excel's pane could
   not be tried: it is a web page that takes no input from another
@@ -6907,20 +6914,88 @@ Themes galleries apply what Excel's do.
   Decisions: the lists are menus of names with the current one ticked,
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
-  being in the model.
+  being in the model (changed the same day: see the next item).
 - **M** Themes, the rest: the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
   cannot be done without Excel's theme files); Customize Colors and
   Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
-  to measure; the `scheme` flag on fonts, so that a cell set by hand to
-  the font the theme happens to use stays; the default row height, which
+  to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
+  the font the theme happens to use stays~~; the default row height, which
   Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
   zcel leaves; galleries with colour swatches and font samples.
-- **M** Custom table and PivotTable styles: New Table Style, Modify,
+  Done 2026-12-23, the references: a font remembers the theme font a
+  file named it by (`FontFamily::themed`, `ThemeFont` in
+  `zcel_core/src/style.rs`, as `Color::themed` does for colours), read
+  from and written as the font's `scheme`, the default font's too, and
+  a new theme moves those fonts and no font by its name
+  (`Retheme::family`). A save gives the writer each colour as a value of
+  its own (`zcel_io/src/color_marks.rs`) in place of the map keyed by
+  rgb, so a theme colour, another that shows the same and the same
+  colour by value each come back as they were; colour filters name
+  their theme colour themselves. Checked against Excel
+  (`tools/oracle/windows/make-theme-refs.ps1`): `theme-refs.xlsx` saved
+  by zcel, into the file and as a new one, is read by Excel with the
+  `ThemeColor`, `TintAndShade` and `ThemeFont` of every cell, rule and
+  tab as it wrote them, with no repair, and given Facet by zcel is
+  Excel's `theme-refs-facet.xlsx`
+  (`what_names_the_theme_is_told_from_what_equals_it` in
+  `zcel_io/tests/excel_oracle.rs`; `color_marks` tests; `book/theme.rs`
+  tests). Left: the font lists have no Theme Fonts section, so nothing
+  but a file or a cell style gives a cell a theme font; the runs of
+  rich text keep their `scheme` as text of the file and are not moved
+  by a theme; a colour written by a step after the writer that is not
+  a colour filter's (none known) would be read as the theme colour
+  standing at its value.
+- **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
-  writes them.
+  writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
+  workbook's styles are a model that can be changed
+  (`zcel_core/src/book/table_style_edit.rs`: add, change with a rename
+  that its tables and PivotTables follow, delete, the default of each
+  kind, all undone with `Book::swap_table_styles`), each style for
+  tables, PivotTables or both, as a file says. The file's `tableStyles`
+  is written from the model (`with_table_styles` in
+  `zcel_io/src/tables.rs`) in place of the copy of the file's own that
+  the save carried: sorted by name, elements in Excel's order, their
+  formats appended to the `dxfs`, with `defaultTableStyle` and
+  `defaultPivotStyle`. The Table Style gallery has New Table Style and a
+  menu on each style (Apply, Modify, Duplicate, Delete, Set As Default;
+  `zcel/src/workbook/table_styles.rs`, `state/table_styles.rs`); a new
+  table is in the default style. Measured over COM
+  (`tools/oracle/windows/make-table-styles.ps1`): what `TableStyles.Add`,
+  `Duplicate` and `Delete` do, the names Excel refuses, what a deleted
+  style's tables and a deleted default become. Checked against Excel:
+  `table-styles.xlsx` saved by zcel has Excel's `tableStyles` element
+  for element, and Excel reads the styles, their elements' formats, the
+  defaults and the table's style from zcel's save of it, from a new
+  file and from one whose styles zcel renamed, added and deleted, with
+  no repair (`the_workbooks_own_table_styles_are_read_and_written_as_excel_writes_them`
+  and `table_styles_made_in_zcel_are_written_and_deleted_ones_are_gone`
+  in `zcel_io/tests/excel_oracle.rs`). An element's format is saved as
+  the file's own text of it (`TableStyleKept`, `kept_format`) until that
+  element is changed, and a style's other attributes (Excel's
+  `xr9:uid`) with it, so nothing an earlier save carried is dropped:
+  `table-style-formats.xlsx`
+  (`tools/oracle/windows/make-table-style-formats.ps1`: pattern fills by
+  value and by theme, a gradient, a struck-through font in a tinted
+  theme colour, six kinds of line with both inner ones, stripes two to
+  four wide, for a table and for a PivotTable) saved into the file and
+  as a new one has each `tableStyle` and `dxf` to the letter, and Excel
+  reports every property of it as from its own file, with no repair
+  (`a_table_styles_formats_are_saved_as_the_file_had_them`); a stripe
+  with a size and an empty format opens in Excel too. An element takes
+  no number format in Excel's object model. Left: the PivotTable gallery's
+  New PivotTable Style and menu (the model and the file are ready:
+  `Book::pivot_style_names`, `new_table_style_name(true)`,
+  `set_default_table_style(name, true)`), and a new PivotTable taking
+  `Book::default_pivot_style`; the dialog's words and refusals, which
+  are from memory; pattern and gradient fills of an element, which are
+  kept and neither drawn nor made; setting
+  the lines between an element's cells; the ribbon's strip of styles
+  shows the built-in ones and has no menu, which the gallery under it
+  (Table Design > Table Styles, with a cell of a table selected) has.
 
 ### 0.4-K. Less often met
 

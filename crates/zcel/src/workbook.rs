@@ -392,6 +392,7 @@ mod subtotal;
 mod system;
 #[cfg(target_os = "windows")]
 mod system_menu;
+mod table_styles;
 mod tables;
 mod tabs;
 mod task_pane;
@@ -803,6 +804,7 @@ pub struct Workbook {
     conditional: conditional::ConditionalUi,
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
+    table_styles: table_styles::TableStylesUi,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
@@ -961,6 +963,7 @@ impl Workbook {
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
+            table_styles: table_styles::TableStylesUi::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
@@ -1012,6 +1015,7 @@ impl Workbook {
             || (self.print_ui.is_modal()
                 && (self.print_ui.dialog.is_some() || !self.backstage_open()))
             || self.tables.is_modal()
+            || self.table_styles.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
@@ -3712,6 +3716,7 @@ impl Workbook {
         let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
+        let root = self.table_styles_actions(root, cx);
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.view_actions(root, cx);
@@ -3796,6 +3801,9 @@ impl Workbook {
         // Under Format Cells, which the Style dialog opens.
         entering(over, "motion: cell_styles", DIALOG, || {
             dialog::scope(|| self.render_cell_styles(window, cx))
+        });
+        entering(over, "motion: table_style", DIALOG, || {
+            dialog::scope(|| self.render_table_style_popup(window, cx))
         });
         entering(over, "motion: format_cells", DIALOG, || {
             dialog::scope(|| self.render_format_cells(window, cx))

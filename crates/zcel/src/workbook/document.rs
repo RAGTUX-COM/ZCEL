@@ -599,7 +599,11 @@ impl Workbook {
                         // The loaded book keeps the formula language
                         // the window had.
                         let locale = wb.state.formula_locale();
+                        let revision = wb.state.revision();
                         wb.state = GridState::new(book);
+                        if wb.siblings.is_some() {
+                            wb.state.count_on_from(revision);
+                        }
                         wb.task_panes.nav.forget();
                         wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
@@ -621,6 +625,7 @@ impl Workbook {
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);
+                        wb.sync_siblings(cx);
                     }
                     Err(e) => {
                         wb.restoring = None;
@@ -846,7 +851,7 @@ impl Workbook {
                         wb.path = Some(path.clone());
                         wb.saved_revision = revision;
                         if let Some(notes) = saved_notes {
-                            wb.state.book.remember_saved_notes(notes);
+                            wb.remember_saved_notes(&notes, cx);
                         }
                         wb.clear_recovery();
                         recent::remember(&path, cx);
