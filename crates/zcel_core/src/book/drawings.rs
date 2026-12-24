@@ -97,6 +97,14 @@ impl Anchor {
         }
     }
 
+    /// How large the file says the drawing is, in EMU.
+    pub fn size(&self) -> Option<(i64, i64)> {
+        match self {
+            Self::TwoCell { size, .. } => size.filter(|(w, h)| *w > 0 && *h > 0),
+            Self::OneCell { size, .. } | Self::Absolute { size, .. } => Some(*size),
+        }
+    }
+
     fn shift(&mut self, edit: &LineEdit) {
         match self {
             Self::TwoCell {
@@ -266,7 +274,8 @@ impl Picture {
 /// What a drawing is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawingKind {
-    Picture(Arc<Picture>),
+    /// A picture: the shape its image fills (see [`Object::picture`]).
+    Picture(Arc<Object>),
     Chart(Arc<Chart>),
     /// Buttons that filter a table or PivotTables (see `slicers.rs`).
     Slicer(Arc<super::slicers::Slicer>),
@@ -280,6 +289,53 @@ pub enum DrawingKind {
 }
 
 impl DrawingKind {
+    /// `picture` as it is, with nothing done to it.
+    pub fn picture(picture: Arc<Picture>) -> Self {
+        Self::Picture(Arc::new(Object::of_picture(picture)))
+    }
+
+    /// The image of a picture.
+    pub fn image(&self) -> Option<&Arc<Picture>> {
+        match self {
+            Self::Picture(object) => object.picture().map(|fill| &fill.picture),
+            _ => None,
+        }
+    }
+
+    /// What a shape or a picture is drawn from.
+    pub fn object(&self) -> Option<&Arc<Object>> {
+        match self {
+            Self::Shape(object) | Self::Picture(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    /// The image of a picture that is drawn as its image alone, stretched
+    /// to the drawing's box.
+    pub fn plain_picture(&self) -> Option<&Arc<Picture>> {
+        match self {
+            Self::Picture(object) => object.plain_picture(),
+            _ => None,
+        }
+    }
+
+    /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
+    pub fn has_marks(&self) -> bool {
+        match self {
+            Self::Shape(_) | Self::Control(_) => true,
+            Self::Picture(object) => object.plain_picture().is_none(),
+            _ => false,
+        }
+    }
+
+    /// The same, to change.
+    pub fn object_mut(&mut self) -> Option<&mut Object> {
+        match self {
+            Self::Shape(object) | Self::Picture(object) => Some(Arc::make_mut(object)),
+            _ => None,
+        }
+    }
+
     /// The same drawing with its formulas put through `rewrite`, or `None`
     /// when none of them changes.
     fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
@@ -1061,7 +1117,7 @@ mod tests {
     }
 
     fn picture() -> DrawingKind {
-        DrawingKind::Picture(Arc::new(Picture::from_bytes(png(), None).unwrap()))
+        DrawingKind::picture(Arc::new(Picture::from_bytes(png(), None).unwrap()))
     }
 
     fn two_cell(from: (u32, u32), to: (u32, u32)) -> Anchor {

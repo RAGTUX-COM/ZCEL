@@ -143,6 +143,7 @@ mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
 pub mod page_layout;
+pub mod pictures;
 mod shapes;
 mod shortcuts;
 mod stats;

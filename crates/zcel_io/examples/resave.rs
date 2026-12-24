@@ -167,7 +167,7 @@ fn main() -> ExitCode {
                     from: Marker::new(cell.col, 0, cell.row, 0),
                     size: (i64::from(w) * px, i64::from(h) * px),
                 };
-                book.add_drawing(sheet, anchor, DrawingKind::Picture(picture.into()), None);
+                book.add_drawing(sheet, anchor, DrawingKind::picture(picture.into()), None);
                 Ok(())
             }),
             "insertrows" => rest.split_once(':').map_or(Ok(()), |(sheet, row)| {

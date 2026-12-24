@@ -355,7 +355,7 @@ pub(super) fn objects(
             };
             // A line across or down has a box with no height or width, and
             // a turned shape reaches out of its box.
-            if let DrawingKind::Shape(_) | DrawingKind::Control(_) = &drawing.kind {
+            if drawing.kind.has_marks() {
                 let clip = Rect {
                     w: (room.0 - region.clip.x).max(region.clip.w),
                     h: (room.1 - region.clip.y).max(region.clip.h),
@@ -392,11 +392,13 @@ pub(super) fn objects(
                 continue;
             }
             match &drawing.kind {
-                DrawingKind::Picture(picture) => items.push(Item::Image {
-                    rect,
-                    picture: Arc::clone(picture),
-                    clip: region.clip,
-                }),
+                DrawingKind::Picture(object) => {
+                    items.extend(object.plain_picture().map(|picture| Item::Image {
+                        rect,
+                        picture: Arc::clone(picture),
+                        clip: region.clip,
+                    }));
+                }
                 DrawingKind::Chart(c) => {
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
@@ -474,7 +476,7 @@ mod tests {
                 from: Marker::new(2, 0, 2, 0),
                 size: (96 * EMU_PER_PIXEL, 48 * EMU_PER_PIXEL),
             },
-            DrawingKind::Picture(picture()),
+            DrawingKind::picture(picture()),
             None,
         );
         let pages = pages(&book);
@@ -512,7 +514,7 @@ mod tests {
                 follows: Follows::MoveAndSize,
                 size: None,
             },
-            DrawingKind::Picture(picture()),
+            DrawingKind::picture(picture()),
             None,
         );
         let pages = pages(&book);

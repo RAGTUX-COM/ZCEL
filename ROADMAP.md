@@ -6916,11 +6916,24 @@ dashed outline.
   `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
-- **M** Picture formatting: crop (with aspect ratios and to a shape),
+- **M** ~~Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, Reset, Compress, border and the common effects. Done
   when Excel reads back zcel's crop and rotation as set. (Alt text for
   charts, pictures and shapes, and the Size boxes, came with shapes on
-  2026-12-24.)
+  2026-12-24.)~~ Done 2026-12-24: a picture is a shape filled with its
+  image (`DrawingKind::Picture` holds an `Object`), so it is drawn, turned
+  and edited by the code of shapes; what its colours are put through and
+  its effects are `zcel_core/src/shape/effect.rs`, drawn by
+  `zcel_io/src/raster/effects.rs` with the blurs measured on Excel's own
+  PDFs. The looks of Excel's galleries are the elements it writes
+  (`package/drawings/looks.txt`). The state is `state/pictures.rs`, the
+  galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
+  `zcel_io/tests/pictures.rs` holds the elements to Excel's;
+  `check-pictures.ps1` has Excel read back crops, turns, light, recolours
+  and every picture style from a file zcel wrote. Decided: Corrections
+  write `a:lum`, where Excel's menu writes the image again. Left: Remove
+  Background, Artistic Effects, sharpen and soften, saturation and tone,
+  bevels and depth, the Format Picture pane.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same

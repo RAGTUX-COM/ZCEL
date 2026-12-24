@@ -10,17 +10,23 @@ use std::sync::Arc;
 use zcel_core::Picture;
 use zcel_core::print::{Font, Rect};
 use zcel_core::shape::color::Rgba;
+use zcel_core::shape::effect::Tint;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bounds};
 
 use super::fonts::FontBook;
 use super::images::{Data, Image};
 use super::{FaceUse, num, rgb};
 
+/// A picture and what its colours are put through.
+type Tinted = (Arc<Picture>, Arc<[Tint]>);
+
 /// What the pages of a document draw besides text, each kept once.
 #[derive(Default)]
 pub(super) struct Resources {
     /// Drawn as `/Im0` on.
     pub(super) pictures: Vec<Arc<Picture>>,
+    /// Pictures whose colours are changed, with what they are after it.
+    tinted: Vec<(Tinted, Arc<Picture>)>,
     /// Drawn as `/Sh0` on.
     pub(super) painted: Vec<Image>,
     /// Opacities in thousandths, set by `/GS500` and the like.
@@ -37,6 +43,26 @@ impl Resources {
                 self.pictures.len() - 1
             }
         }
+    }
+
+    /// The number of `picture` with its colours put through `tints`.
+    fn tinted(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>) -> usize {
+        if tints.is_empty() {
+            return self.picture(picture);
+        }
+        let made = self
+            .tinted
+            .iter()
+            .find(|((p, t), _)| Arc::ptr_eq(p, picture) && t == tints)
+            .map(|(_, made)| made.clone());
+        let made = made.unwrap_or_else(|| {
+            let made =
+                crate::raster::tinted(picture, tints).map_or_else(|| picture.clone(), Arc::new);
+            self.tinted
+                .push(((picture.clone(), tints.clone()), made.clone()));
+            made
+        });
+        self.picture(&made)
     }
 
     /// Sets the opacity of what follows, if it is not whole.
@@ -148,6 +174,14 @@ pub(super) fn draw(
                 resources.alpha(out, color.alpha);
                 set_text(out, (text, font, *color, *spacing), *place, fonts, used);
             }
+            // PDF has no blur: what an effect makes goes in as an image.
+            Mark::Layer { .. } => {
+                let per_pixel = (f64::from(k) * 200. / 72.).max(1.);
+                let mark = std::slice::from_ref(mark);
+                if let Some(raster) = crate::raster::draw(mark, per_pixel, None, fonts) {
+                    placed(out, &raster, resources);
+                }
+            }
         }
         out.push_str("Q\n");
     }
@@ -243,6 +277,7 @@ fn painted(
         to_image,
         tiled: false,
         alpha,
+        tints,
     } = paint
     {
         let Some(from_image) = to_image.inverse() else {
@@ -253,7 +288,7 @@ fn painted(
             .then(Affine::translate(0., 1.))
             .then(from_image);
         resources.alpha(out, *alpha);
-        let index = resources.picture(picture);
+        let index = resources.tinted(picture, tints);
         let _ = write!(out, "{} cm /Im{index} Do ", matrix(&place));
         return;
     }
@@ -268,9 +303,13 @@ fn painted(
         Paint::Pattern { .. } => f64::from(scale) / 0.75,
         _ => (f64::from(scale) * 200. / 72.).max(1.),
     };
-    let Some(raster) = crate::raster::draw(&[cover], per_pixel, None, fonts) else {
-        return;
-    };
+    if let Some(raster) = crate::raster::draw(&[cover], per_pixel, None, fonts) {
+        placed(out, &raster, resources);
+    }
+}
+
+/// Puts an image of marks where they are.
+fn placed(out: &mut String, raster: &crate::raster::Raster, resources: &mut Resources) {
     let mut samples = Vec::with_capacity(raster.rgba.len() / 4 * 3);
     let mut alpha = Vec::with_capacity(raster.rgba.len() / 4);
     for pixel in raster.rgba.as_chunks::<4>().0 {

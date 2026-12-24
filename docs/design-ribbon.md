@@ -1462,8 +1462,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 408 controls: 305 run a zcel command, 78 are missing
-(21 shown disabled, 57 left out with their groups), and 25 are out of
+Counts over the 408 controls: 315 run a zcel command, 68 are missing
+(25 shown disabled, 43 left out with their groups), and 25 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1612,7 +1612,7 @@ KeyTip P.
 | 25 |  | Selection Pane... | toggle | large | P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
 | 26 |  | Align | dropdown | large | P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
 | 27 |  | Group | dropdown | large | P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
-| 28 |  | Rotate | dropdown | large | P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 28 |  | Rotate | dropdown | large | P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 
 ### Formulas
 
@@ -1870,7 +1870,7 @@ KeyTip J A. Shown while the selection is a chart.
 | 19 |  | Selection Pane... | toggle | large | J A, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
 | 20 |  | Align | dropdown | large | J A, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
 | 21 |  | Group | dropdown | large | J A, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
-| 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 23 | Size | Shape Height | spin | small | J A, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 24 |  | Shape Width | spin | small | J A, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J A, S Z | missing | left out | `launcher` (ours, 16) |
@@ -1881,19 +1881,19 @@ KeyTip J P. Shown while the selection is a picture.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Adjust | Place in Cell | button | large | J P, P | missing | left out | compose: image + table_cell_center |
-| 2 |  | Remove Background | toggle | large | J P, E 1 | missing | left out | `image_edit` 24→32/16, filled |
-| 3 |  | Corrections | dropdown | large | J P, R | missing | left out | compose: image + brightness_high |
-| 4 |  | Color | dropdown | large | J P, I | missing | left out | `color` 32/16 |
-| 5 |  | Artistic Effects | dropdown | large | J P, X | missing | left out | `image_sparkle` 24→32/16 |
-| 6 |  | Transparency | dropdown | large | J P, T | missing | left out | compose: image + circle_half_fill |
-| 7 |  | Compress Pictures... | button | small | J P, M | missing | left out | `resize_image` 20→16 |
-| 8 |  | Change Picture | dropdown | small | J P, E 2 | missing | left out | `image_arrow_forward` 20→16 |
-| 9 |  | Reset Picture | split | small | J P, Q | missing | left out | `image_arrow_counterclockwise` 20→16 |
-| 10 | Picture Styles | Quick Styles | gallery | inline | J P, K | missing | left out | none (gallery of previews) |
-| 11 |  | Picture Border | split | small | J P, S O | missing | left out | `image_border` 16 |
-| 12 |  | Picture Effects | dropdown | small | J P, F | missing | left out | `image_shadow` 20→16 |
-| 13 |  | Picture Layout | dropdown | small | J P, C | missing | left out | draw our own |
+| 1 | Adjust | Place in Cell | button | large | J P, P | missing | disabled | compose: image + table_cell_center |
+| 2 |  | Remove Background | toggle | large | J P, E 1 | missing | disabled | `image_edit` 24→32/16, filled |
+| 3 |  | Corrections | dropdown | large | J P, R | `picture_tools::PictureCorrections` (a gallery of brightness and contrast); sharpen and soften missing | yes | compose: image + brightness_high |
+| 4 |  | Color | dropdown | large | J P, I | `picture_tools::PictureColors` (a gallery of recolours, Set Transparent Color); saturation and tone missing | yes | `color` 32/16 |
+| 5 |  | Artistic Effects | dropdown | large | J P, X | missing | disabled | `image_sparkle` 24→32/16 |
+| 6 |  | Transparency | dropdown | large | J P, T | `picture_tools::PictureTransparency` (a gallery) | yes | compose: image + circle_half_fill |
+| 7 |  | Compress Pictures... | button | small | J P, M | `picture_tools::CompressPictures` | yes | `resize_image` 20→16 |
+| 8 |  | Change Picture | dropdown | small | J P, E 2 | menu: This Device (`picture_tools::ChangePictureFromFile`), From Clipboard (`ChangePictureFromClipboard`); From Stock Images, Online Sources and Icons missing | yes | `image_arrow_forward` 20→16 |
+| 9 |  | Reset Picture | split | small | J P, Q | `picture_tools::ResetPicture`; menu: Reset Picture, Reset Picture & Size (`ResetPictureAndSize`) | yes | `image_arrow_counterclockwise` 20→16 |
+| 10 | Picture Styles | Quick Styles | gallery | inline | J P, K | drawn as previews on the picture, `picture_tools::PictureStylesGallery` | yes | none (gallery of previews) |
+| 11 |  | Picture Border | split | small | J P, S O | `shape_tools::ApplyShapeOutline`; menu: Outline Colors (`ShapeOutlineGallery`), Weight and Dashes (`SetShapeLine`); Sketched missing | yes | `image_border` 16 |
+| 12 |  | Picture Effects | dropdown | small | J P, F | menu: Shadow, Reflection, Glow, Soft Edges (galleries of `picture_tools`); Preset, Bevel, 3-D Rotation missing | yes | `image_shadow` 20→16 |
+| 13 |  | Picture Layout | dropdown | small | J P, C | missing | disabled | draw our own |
 | 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
 | 15 | Accessibility | Alt Text | toggle | large | J P, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
@@ -1901,8 +1901,8 @@ KeyTip J P. Shown while the selection is a picture.
 | 18 |  | Selection Pane... | toggle | large | J P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
 | 19 |  | Align | dropdown | large | J P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
 | 20 |  | Group | dropdown | large | J P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
-| 21 |  | Rotate | dropdown | large | J P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
-| 22 | Size | Crop | split | large | J P, V | missing | left out | `crop` 32/16 |
+| 21 |  | Rotate | dropdown | large | J P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal | yes | `arrow_rotate_clockwise` 32/16 |
+| 22 | Size | Crop | split | large | J P, V | `picture_tools::CropPicture`, on while a picture is cropped by hand; menu: Crop, Crop to Shape (`shape_tools::ChangeShapeGallery`), Aspect Ratio (`CropRatio`), Fill (`CropFill`), Fit (`CropFit`) | yes | `crop` 32/16 |
 | 23 |  | Shape Height | spin | small | J P, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 24 |  | Shape Width | spin | small | J P, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 25 |  | Size and Properties... | launcher | small | J P, S Z | missing | left out | `launcher` (ours, 16) |
@@ -1933,7 +1933,7 @@ group.
 | 17 |  | Selection Pane... | toggle | large | J D, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
 | 18 |  | Align | dropdown | large | J D, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
 | 19 |  | Group | dropdown | large | J D, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
-| 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 21 | Size | Shape Height | spin | small | J D, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 23 |  | Size and Properties... | launcher | small | J D, S Z | missing | left out | `launcher` (ours, 16) |
@@ -1954,7 +1954,7 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 7 |  | Selection Pane... | toggle | large | J O, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
 | 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
 | 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
-| 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
+| 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 11 | Buttons | Columns | spin | small | J O, C | typed in or stepped | yes | none (field) |
 | 12 |  | Height | spin | small | J O, G | typed in or stepped | yes | none (field) |
 | 13 |  | Width | spin | small | J O, D | typed in or stepped; widens the slicer | yes | none (field) |

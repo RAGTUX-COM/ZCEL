@@ -69,6 +69,11 @@ pub use super::page_layout::{
     SetHeaderPreset, ToggleHeaderOption, ToggleRuler, ViewPageLayout, header_preset_name,
 };
 pub use super::performance_pane::CheckPerformance;
+pub use super::picture_tools::{
+    CompressPictures, CropPicture, PictureColors, PictureCorrections, PictureStylesGallery,
+    PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu, effects_menu,
+    reset_menu,
+};
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotGroupField, PivotUngroup,
     PivotValueSettings,

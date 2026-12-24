@@ -13,9 +13,15 @@ use tiny_skia::{
 use zcel_core::Picture;
 use zcel_core::print::Font;
 use zcel_core::shape::color::Rgba;
+use zcel_core::shape::effect::Tint;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bounds};
 
 use crate::pdf::FontBook;
+
+pub use smaller::{picture_color, smaller_picture};
+
+mod effects;
+mod smaller;
 
 /// The longest side of an image drawn, in pixels: a shape larger on screen
 /// is drawn smaller and stretched.
@@ -107,6 +113,9 @@ pub fn draw(
     })
 }
 
+/// A picture and what its colours are put through.
+type Tinted = (Arc<Picture>, Arc<[Tint]>);
+
 /// A picture as straight RGBA samples.
 struct Samples {
     width: u32,
@@ -119,8 +128,8 @@ struct Canvas<'a> {
     /// From the marks' pixels to the image's.
     to_image: Affine,
     scale: f64,
-    /// Pictures decoded, each once.
-    pictures: Vec<(Arc<Picture>, Option<Samples>)>,
+    /// Pictures decoded and put through their tints, each once.
+    pictures: Vec<(Tinted, Option<Samples>)>,
     fonts: &'a FontBook,
 }
 
@@ -233,6 +242,11 @@ impl Canvas<'_> {
                 place,
                 clip,
             } => self.text(text, font, *color, *spacing, *place, clip.as_ref()),
+            Mark::Layer { marks, effect } => {
+                if let Some(drawn) = draw(marks, self.scale, None, self.fonts) {
+                    self.effect(drawn, effect);
+                }
+            }
         }
     }
 
@@ -252,7 +266,7 @@ impl Canvas<'_> {
             return;
         };
         let samples = match paint {
-            Paint::Picture { picture, .. } => match self.picture(picture) {
+            Paint::Picture { picture, tints, .. } => match self.picture(picture, tints) {
                 Some(index) => Some(index),
                 None => return,
             },
@@ -292,15 +306,17 @@ impl Canvas<'_> {
 
     /// The place of a picture's samples in the list, decoding it if it is
     /// new.
-    fn picture(&mut self, picture: &Arc<Picture>) -> Option<usize> {
+    fn picture(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>) -> Option<usize> {
         let index = match self
             .pictures
             .iter()
-            .position(|(p, _)| Arc::ptr_eq(p, picture))
+            .position(|((p, t), _)| Arc::ptr_eq(p, picture) && t == tints)
         {
             Some(index) => index,
             None => {
-                self.pictures.push((picture.clone(), decode(picture)));
+                let samples = decode(picture, tints);
+                self.pictures
+                    .push(((picture.clone(), tints.clone()), samples));
                 self.pictures.len() - 1
             }
         };
@@ -444,9 +460,28 @@ fn over(pixel: &mut [u8], color: [f32; 4], cover: u8) {
     pixel[..3].iter_mut().for_each(|p| *p = (*p).min(most));
 }
 
-/// A picture's samples; an SVG or a metafile has none.
-fn decode(picture: &Picture) -> Option<Samples> {
-    let image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+/// `picture` with its colours put through `tints`, as a PNG.
+pub(crate) fn tinted(picture: &Picture, tints: &[Tint]) -> Option<Picture> {
+    let samples = decode(picture, tints)?;
+    let png = Raster {
+        width: samples.width,
+        height: samples.height,
+        rect: [0.; 4],
+        rgba: samples.rgba,
+    }
+    .png()?;
+    Picture::from_bytes(png, None)
+}
+
+/// A picture's samples, put through `tints`; an SVG or a metafile has
+/// none.
+fn decode(picture: &Picture, tints: &[Tint]) -> Option<Samples> {
+    let mut image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    if !tints.is_empty() {
+        for pixel in image.pixels_mut() {
+            pixel.0 = tints.iter().fold(pixel.0, |p, tint| tint.apply(p));
+        }
+    }
     let (width, height) = image.dimensions();
     (width > 0 && height > 0).then(|| Samples {
         width,
@@ -590,6 +625,7 @@ mod tests {
             to_image: Affine::translate(-10., -10.).then(Affine::scale(0.2, 0.1)),
             tiled,
             alpha: 1.,
+            tints: Arc::new([]),
         };
         let fonts = FontBook::with_database(fontdb::Database::new());
         let once = draw(&[square(paint(false))], 1., None, &fonts).unwrap();

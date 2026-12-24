@@ -60,6 +60,7 @@ pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with}
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
+pub use raster::{picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,

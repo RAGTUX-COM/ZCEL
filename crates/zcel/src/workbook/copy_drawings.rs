@@ -195,7 +195,7 @@ impl Workbook {
                     false => size,
                 },
             }),
-            DrawingKind::Shape(_) => {
+            DrawingKind::Shape(_) | DrawingKind::Picture(_) => {
                 let size = (f64::from(size.0), f64::from(size.1));
                 let marks = self.state.book.drawing_marks(
                     self.state.sheet(),

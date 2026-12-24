@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use zcel_core::Picture;
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
+use zcel_core::shape::effect::{Effects, Reflection, Shadow, Tone};
 use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, PathFill, Site};
 use zcel_core::shape::line::{Compound, Head, HeadKind};
 use zcel_core::shape::mark::{Cap, Join};
@@ -217,8 +218,16 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
             .attr("textlink")
             .filter(|f| !f.is_empty())
             .map(str::to_owned),
+        effects: look
+            .and_then(|p| p.child("effectLst"))
+            .map(effects)
+            .unwrap_or_default(),
+        behind: None,
+        is_picture: node.name == "pic",
+        tilt: look.and_then(tilt).unwrap_or(0.),
     };
-    if node.name == "pic" {
+    if out.is_picture {
+        out.behind = out.fill.take();
         // A picture that cannot be read is not drawn at all.
         out.fill = Some(Fill::Picture(picture_fill(
             node.child("blipFill")?,
@@ -226,6 +235,100 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
         )?));
     }
     Some(out)
+}
+
+/// How far a camera looking straight on is turned about the way it looks,
+/// as the shape shows then: the other way. Any other camera sees the shape
+/// in perspective, which is not drawn.
+fn tilt(look: &Node) -> Option<f64> {
+    let camera = look.at(&["scene3d", "camera"])?;
+    let rot = camera.child("rot")?;
+    let level = |key: &str| number(rot, key).unwrap_or(0.) == 0.;
+    (camera.attr("prst") == Some("orthographicFront") && level("lat") && level("lon"))
+        .then(|| degrees(rot, "rev").map(|v| -v))
+        .flatten()
+}
+
+/// The effects drawn; the others are only kept in the file.
+fn effects(list: &Node) -> Effects {
+    let length = |of: &Node, key: &str| number(of, key).unwrap_or(0.);
+    let scale = |of: &Node| ["sx", "sy"].map(|k| share_of(of, k).unwrap_or(1.)).into();
+    let skew = |of: &Node| ["kx", "ky"].map(|k| degrees(of, k).unwrap_or(0.)).into();
+    let fixed = |of: &Node| {
+        let word = of.attr("algn").unwrap_or("b");
+        let across = match word {
+            "l" | "tl" | "bl" => 0.,
+            "r" | "tr" | "br" => 1.,
+            _ => 0.5,
+        };
+        let down = match word {
+            "t" | "tl" | "tr" => 0.,
+            "b" | "bl" | "br" => 1.,
+            _ => 0.5,
+        };
+        (across, down)
+    };
+    let shadow = |name: &str| {
+        let of = list.child(name)?;
+        Some(Shadow {
+            color: of.children.iter().find_map(color)?,
+            blur: length(of, "blurRad"),
+            distance: length(of, "dist"),
+            way: degrees(of, "dir").unwrap_or(0.),
+            scale: scale(of),
+            skew: skew(of),
+            fixed: fixed(of),
+            turns: flag(of, "rotWithShape").unwrap_or(true),
+        })
+    };
+    let share = |of: &Node, key: &str, default: f64| share_of(of, key).unwrap_or(default);
+    Effects {
+        shadow: shadow("outerShdw"),
+        inner: shadow("innerShdw"),
+        glow: list
+            .child("glow")
+            .and_then(|g| Some((length(g, "rad"), g.children.iter().find_map(color)?))),
+        soft: list.child("softEdge").map(|s| length(s, "rad")),
+        reflection: list.child("reflection").map(|r| Reflection {
+            blur: length(r, "blurRad"),
+            distance: length(r, "dist"),
+            way: degrees(r, "dir").unwrap_or(0.),
+            from: (share(r, "stA", 1.), share(r, "stPos", 0.)),
+            to: (share(r, "endA", 0.), share(r, "endPos", 1.)),
+            scale: scale(r),
+            skew: skew(r),
+            fixed: fixed(r),
+            turns: flag(r, "rotWithShape").unwrap_or(true),
+        }),
+    }
+}
+
+/// What a picture's colours are put through.
+fn tones(blip: &Node) -> Vec<Tone> {
+    let mut out = Vec::new();
+    for child in &blip.children {
+        let mut colors = child.children.iter().filter_map(color);
+        out.extend(match child.name.as_str() {
+            "lum" => Some(Tone::Light {
+                bright: share_of(child, "bright").unwrap_or(0.),
+                contrast: share_of(child, "contrast").unwrap_or(0.),
+            }),
+            "grayscl" => Some(Tone::Gray),
+            "biLevel" => Some(Tone::TwoLevel(share_of(child, "thresh").unwrap_or(0.5))),
+            "duotone" => colors
+                .next()
+                .zip(colors.next())
+                .map(|(dark, light)| Tone::Duotone(dark, light)),
+            "clrChange" => {
+                let of = |name: &str| child.child(name)?.children.iter().find_map(color);
+                of("clrFrom")
+                    .zip(of("clrTo"))
+                    .map(|(from, to)| Tone::Instead { from, to })
+            }
+            _ => None,
+        });
+    }
+    out
 }
 
 fn geometry(look: &Node) -> Option<Geometry> {
@@ -424,6 +527,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
             .child("alphaModFix")
             .and_then(|a| share_of(a, "amt"))
             .unwrap_or(1.) as f32,
+        tones: tones(blip),
     })
 }
 

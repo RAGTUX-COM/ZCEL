@@ -1327,10 +1327,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no effects, no WordArt
-  styles, no Format Shape pane, no Edit Points and no scribble or curve
-  drawn by hand. A connector is not joined to the shapes at its ends. Shadows,
-  glows, reflections, bevels and soft edges are not drawn; WordArt bent along a
+  gradient, picture or texture fills to choose, no effects to choose, no
+  WordArt styles, no Format Shape pane, no Edit Points and no scribble or
+  curve drawn by hand. A connector is not joined to the shapes at its ends.
+  Bevels and shapes turned in depth are drawn flat, and the effects of the
+  letters in a shape are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
   charts, SmartArt and form controls inside a group are not drawn. A
   picture fill that is an SVG, EMF or WMF is left empty.
@@ -1345,12 +1346,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   dashed outline.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
-  there is no Regroup. Pictures are not turned or flipped. Align has no
+  there is no Regroup. Align has no
   Snap to Grid or Snap to Shape. The Selection pane does not hide form
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
-- **Pictures.** No cropping, rotation or effects.
+- **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
+  Preset, Bevel and 3-D Rotation effects, Sketched borders and the Format
+  Picture pane are not there, nor are sharpen and soften, saturation and
+  tone; what a file has of them is kept. Bevels and pictures turned in
+  depth are drawn flat, so five of the picture styles look plainer than in
+  Excel. Corrections are written as the brightness and contrast of the
+  picture (`a:lum`), which Excel shows and changes in its Format Picture
+  pane, where Excel's own menu writes the image again with the change made.
+  Cropping by hand pulls one side or corner at a time (no Ctrl for two).
+  SVG, EMF and WMF pictures are shown as they are: a crop or an effect set
+  on one is kept and not drawn, and Compress Pictures leaves them and GIFs
+  alone. Compress Pictures measures pictures on other sheets by the size
+  their file gave. A shadow, a glow or a soft edge is a picture of 200 dots
+  an inch in a PDF.
   EMF and WMF pictures show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. A picture pasted from
   another application comes in at its natural size.

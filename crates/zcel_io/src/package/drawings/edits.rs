@@ -10,6 +10,10 @@ use zcel_core::shape::{Fill, Object, ObjectKind, Place};
 use super::tree::{Element, Item};
 use super::*;
 
+pub use super::looks::{
+    Look, glows, look as look_called, picture_styles, reflections, shadows, soft_edges,
+};
+
 /// A change to a shape. The looks are given to every shape of a group.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShapeEdit {
@@ -40,6 +44,50 @@ pub enum ShapeEdit {
     Letters(LetterEdit),
     Align(TextAlign),
     Anchor(TextAnchor),
+    /// How much is cut off a picture on the left, at the top, on the right
+    /// and at the bottom, as shares of the image; below 0 it is given room.
+    Crop([f64; 4]),
+    Recolor(Recolor),
+    /// How much lighter a picture is, and with how much more contrast:
+    /// shares from -1 to 1.
+    Light {
+        bright: f64,
+        contrast: f64,
+    },
+    /// The colour of a picture that is clear.
+    Clear(Option<u32>),
+    /// How much shows through a picture, as a share.
+    Transparency(f64),
+    /// A picture style, or an effect in the place of one of its kind.
+    Look(Look),
+    /// None of a kind of effect.
+    NoEffect(EffectKind),
+    /// Takes off a picture what was done to it, but for its size, its crop
+    /// and how it is turned.
+    Reset,
+}
+
+/// What Color > Recolor makes of a picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Recolor {
+    None,
+    Grayscale,
+    Sepia,
+    Washout,
+    /// White from a share of white's light on, black below it.
+    BlackAndWhite(f64),
+    /// From black to a colour of the theme, by its number.
+    Dark(u8),
+    /// From a colour of the theme to white.
+    Light(u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectKind {
+    Shadow,
+    Reflection,
+    Glow,
+    SoftEdges,
 }
 
 /// A change to the look of a shape's text.
@@ -130,6 +178,25 @@ const SHAPE: &[&[&str]] = &[
     &["spPr"],
     &["style"],
     &["txBody"],
+];
+
+const PICTURE: &[&[&str]] = &[&["nvPicPr"], &["blipFill"], &["spPr"], &["style"]];
+const IMAGE_FILL: &[&[&str]] = &[&["blip"], &["srcRect"], &["tile", "stretch"]];
+/// What is done to an image, each in one of its ways.
+const BLIP: &[&[&str]] = &[
+    &["clrChange"],
+    &["grayscl", "biLevel", "duotone"],
+    &["lum"],
+    &["alphaModFix"],
+    &["extLst"],
+];
+const EFFECTS: &[&[&str]] = &[
+    &["blur"],
+    &["fillOverlay"],
+    &["glow"],
+    &["innerShdw", "outerShdw", "prstShdw"],
+    &["reflection"],
+    &["softEdge"],
 ];
 
 /// Whether a preset is a line, which joins two points and has no inside.
@@ -232,7 +299,8 @@ pub fn new_shape(new: &NewShape<'_>) -> Drawing {
 /// `drawing`, a shape or a group of them, with `edits` made in turn; `None`
 /// for a drawing they cannot be made to.
 pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
-    let (DrawingKind::Shape(object), Some((xml, was))) = (&drawing.kind, &drawing.source) else {
+    let drawing = &with_element(drawing)?;
+    let (Some(object), Some((xml, was))) = (drawing.kind.object(), &drawing.source) else {
         return None;
     };
     let mut root = Element::parse(&with_links(xml, object))?;
@@ -245,9 +313,119 @@ pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
     let mut object = super::super::shapes::read(&xml, &mut |id| image_of(object, id))?;
     object.hidden = drawing.hidden;
     object.name.clone_from(&drawing.name);
+    let kind = match &drawing.kind {
+        DrawingKind::Picture(_) => {
+            object.picture()?;
+            object.name.clear();
+            DrawingKind::Picture(Arc::new(object))
+        }
+        _ => DrawingKind::Shape(Arc::new(object)),
+    };
     Some(Drawing {
-        kind: DrawingKind::Shape(Arc::new(object)),
+        kind,
         source: Some((xml.into(), *was)),
+        ..drawing.clone()
+    })
+}
+
+/// `drawing` with an element to change. A picture put in since the file
+/// was opened has none until then.
+fn with_element(drawing: &Drawing) -> Option<Drawing> {
+    let mut out = drawing.clone();
+    if let (DrawingKind::Picture(_), None) = (&drawing.kind, &drawing.source) {
+        let picture = drawing.kind.image()?;
+        out.source = Some((picture_xml(drawing, "rId1", 2).into(), drawing.anchor));
+        out.carried = Some(Arc::new(carrying(picture)));
+    }
+    Some(out)
+}
+
+/// What an element naming only `picture`, as `rId1`, carries.
+fn carrying(picture: &Picture) -> Carried {
+    Carried {
+        rels: vec![CarriedRel {
+            id: "rId1".to_owned(),
+            kind: IMAGE_REL.to_owned(),
+            target: CarriedTarget::Part(0),
+        }],
+        parts: vec![CarriedPart {
+            name: format!("xl/media/image1.{}", picture.format.extension()),
+            content_type: Some(picture.format.mime().to_owned()),
+            bytes: picture.bytes.clone(),
+            rels: Vec::new(),
+        }],
+    }
+}
+
+/// `drawing`, a picture on `sheet` of `book`, showing `picture` instead,
+/// with all else as it was. `package` is the file the book was read from.
+pub fn with_image(
+    book: &Book,
+    sheet: zcel_core::SheetId,
+    drawing: &Drawing,
+    package: Option<&[u8]>,
+    picture: Arc<Picture>,
+) -> Option<Drawing> {
+    drawing.kind.image()?;
+    // What its element names comes along, but for the image.
+    let copy = with_element(&copies::copied(book, sheet, drawing, package)?)?;
+    let (Some((xml, was)), Some(carried)) = (&copy.source, &copy.carried) else {
+        return None;
+    };
+    let mut root = Element::parse(xml)?;
+    for object in objects(&mut root) {
+        let blip = blip(object);
+        // The image a link or an effect of Excel's would make again, and
+        // the drawing the old image was made from.
+        blip.tag.attrs.retain(|(key, _)| local(key) != "link");
+        blip.tag.attrs.retain(|(key, _)| local(key) != "embed");
+        blip.tag.set("xmlns:r", R_NS);
+        blip.tag.set("r:embed", "zcelImage");
+        if let Some(list) = blip.child_mut("extLst") {
+            list.items.retain(|item| {
+                item.element()
+                    .is_none_or(|ext| relationship_ids(&ext.to_xml()).is_empty())
+            });
+            if list.items.is_empty() {
+                blip.remove(&["extLst"]);
+            }
+        }
+    }
+    let xml = root.to_xml();
+    let named = relationship_ids(&xml);
+    let mut rels: Vec<CarriedRel> = carried
+        .rels
+        .iter()
+        .filter(|r| named.contains(&r.id))
+        .cloned()
+        .collect();
+    let mut parts = carried.parts.clone();
+    let CarriedPart {
+        name,
+        content_type,
+        bytes,
+        ..
+    } = carrying(&picture).parts.remove(0);
+    rels.push(CarriedRel {
+        id: "zcelImage".to_owned(),
+        kind: IMAGE_REL.to_owned(),
+        target: CarriedTarget::Part(parts.len()),
+    });
+    parts.push(CarriedPart {
+        name,
+        content_type,
+        bytes,
+        rels: Vec::new(),
+    });
+    let mut object =
+        super::super::shapes::read(&xml, &mut |id| (id == "zcelImage").then(|| picture.clone()))?;
+    object.picture()?;
+    object.hidden = drawing.hidden;
+    object.name.clear();
+    Some(Drawing {
+        kind: DrawingKind::Picture(Arc::new(object)),
+        source: Some((xml.into(), *was)),
+        carried: Some(Arc::new(Carried { rels, parts })),
         ..drawing.clone()
     })
 }
@@ -305,12 +483,24 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
         return;
     }
     let is_shape = object.name() == "sp";
+    let is_picture = object.name() == "pic";
     match edit {
         ShapeEdit::Fill(color) if is_shape => {
             look(object).put(paint(color.as_ref()), LOOK);
         }
         ShapeEdit::Line(color) => {
             line(object).put(paint(color.as_ref()), LINE);
+        }
+        // A picture has no style its line could take a colour from.
+        ShapeEdit::LineWidth(_) | ShapeEdit::LineDash(_)
+            if is_picture
+                && !line(object).items.iter().any(|item| {
+                    let paint = item.element().map(Element::name);
+                    paint.is_some_and(|name| name != "noFill" && FILLS.contains(&name))
+                }) =>
+        {
+            line(object).put(paint(Some(&ShapeColor::theme(1))), LINE);
+            change(object, edit);
         }
         ShapeEdit::LineWidth(points) => {
             let width = (points * EMU_PER_POINT).round() as i64;
@@ -326,7 +516,7 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
             }
         }
         ShapeEdit::Style(style) => restyle(object, style),
-        ShapeEdit::Geometry(name) if is_shape => {
+        ShapeEdit::Geometry(name) if is_shape || is_picture => {
             let geometry = Element::new("a:prstGeom")
                 .with("prst", escape(name))
                 .holding(Element::new("a:avLst"));
@@ -400,8 +590,177 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
                 .tag
                 .set("anchor", word);
         }
+        ShapeEdit::Look(look) => put_look(object, look),
+        ShapeEdit::NoEffect(kind) => {
+            let names: &[&str] = match kind {
+                EffectKind::Shadow => &["innerShdw", "outerShdw", "prstShdw"],
+                EffectKind::Reflection => &["reflection"],
+                EffectKind::Glow => &["glow"],
+                EffectKind::SoftEdges => &["softEdge"],
+            };
+            if let Some(list) = look(object).child_mut("effectLst") {
+                list.remove(names);
+            }
+        }
+        _ if is_picture => change_picture(object, edit),
         _ => {}
     }
+}
+
+fn change_picture(object: &mut Element, edit: &ShapeEdit) {
+    let share = |v: f64| ((v * 100_000.).round() as i64).to_string();
+    match edit {
+        ShapeEdit::Crop(sides) => {
+            let fill = object.child_or("xdr:blipFill", PICTURE);
+            fill.remove(&["srcRect"]);
+            let mut crop = Element::new("a:srcRect");
+            for (key, side) in ["l", "t", "r", "b"].iter().zip(sides) {
+                let side = share(*side);
+                if side != "0" {
+                    crop.tag.set(key, side);
+                }
+            }
+            if !crop.tag.attrs.is_empty() {
+                fill.put(crop, IMAGE_FILL);
+            }
+        }
+        ShapeEdit::Recolor(to) => {
+            let blip = blip(object);
+            blip.remove(BLIP[1]);
+            // What washes a picture out is its light.
+            if blip.child_mut("lum").is_some_and(|l| {
+                l.tag.get("bright").as_deref() == Some("70000")
+                    && l.tag.get("contrast").as_deref() == Some("-70000")
+            }) {
+                blip.remove(&["lum"]);
+            }
+            let color = |tag: &str, of: &str, changes: [(&str, &str); 2]| {
+                let [first, second] = changes.map(|(name, by)| Element::new(name).with("val", by));
+                Element::new(tag)
+                    .with("val", of)
+                    .holding(first)
+                    .holding(second)
+            };
+            let preset = |name: &str| Element::new("a:prstClr").with("val", name);
+            let theme = |index: u8| THEME.get(usize::from(index)).copied().unwrap_or("tx1");
+            let new = match *to {
+                Recolor::None => return,
+                Recolor::Grayscale => Element::new("a:grayscl"),
+                Recolor::BlackAndWhite(at) => Element::new("a:biLevel").with("thresh", share(at)),
+                Recolor::Washout => Element::new("a:lum")
+                    .with("bright", "70000")
+                    .with("contrast", "-70000"),
+                Recolor::Sepia => {
+                    let changes = [("a:tint", "50000"), ("a:satMod", "180000")];
+                    Element::new("a:duotone")
+                        .holding(preset("black"))
+                        .holding(color("a:srgbClr", "D9C3A5", changes))
+                }
+                Recolor::Dark(index) => {
+                    let changes = [("a:tint", "45000"), ("a:satMod", "400000")];
+                    Element::new("a:duotone")
+                        .holding(preset("black"))
+                        .holding(color("a:schemeClr", theme(index), changes))
+                }
+                Recolor::Light(index) => {
+                    let changes = [("a:shade", "45000"), ("a:satMod", "135000")];
+                    Element::new("a:duotone")
+                        .holding(color("a:schemeClr", theme(index), changes))
+                        .holding(preset("white"))
+                }
+            };
+            blip.put(new, BLIP);
+        }
+        ShapeEdit::Light { bright, contrast } => {
+            let blip = blip(object);
+            blip.remove(&["lum"]);
+            let mut light = Element::new("a:lum");
+            for (key, by) in [("bright", bright), ("contrast", contrast)] {
+                if share(*by) != "0" {
+                    light.tag.set(key, share(*by));
+                }
+            }
+            if !light.tag.attrs.is_empty() {
+                blip.put(light, BLIP);
+            }
+        }
+        ShapeEdit::Clear(color) => {
+            let blip = blip(object);
+            blip.remove(&["clrChange"]);
+            if let Some(rgb) = color {
+                let color = || Element::new("a:srgbClr").with("val", format!("{rgb:06X}"));
+                let clear = color().holding(Element::new("a:alpha").with("val", "0"));
+                let change = Element::new("a:clrChange")
+                    .holding(Element::new("a:clrFrom").holding(color()))
+                    .holding(Element::new("a:clrTo").holding(clear));
+                blip.put(change, BLIP);
+            }
+        }
+        ShapeEdit::Transparency(by) => {
+            let blip = blip(object);
+            blip.remove(&["alphaModFix"]);
+            if *by > 0. {
+                blip.put(
+                    Element::new("a:alphaModFix").with("amt", share(1. - by)),
+                    BLIP,
+                );
+            }
+        }
+        ShapeEdit::Reset => {
+            object.remove(&["style"]);
+            let image = blip(object);
+            image
+                .items
+                .retain(|item| item.element().is_some_and(|e| e.name() == "extLst"));
+            let props = look(object);
+            props
+                .items
+                .retain(|item| item.element().is_some_and(|e| e.name() == "xfrm"));
+            let geometry = Element::new("a:prstGeom")
+                .with("prst", "rect")
+                .holding(Element::new("a:avLst"));
+            props.put(geometry, LOOK);
+        }
+        _ => {}
+    }
+}
+
+/// Gives an object what a look sets: a picture style in the place of all
+/// that is said of its looks, an effect in the place of one of its kind.
+fn put_look(object: &mut Element, new: &Look) {
+    let Some(set) = Element::parse(&format!("<set>{}</set>", new.xml)) else {
+        return;
+    };
+    let props = look(object);
+    let elements: Vec<Element> = set
+        .items
+        .iter()
+        .filter_map(Item::element)
+        .cloned()
+        .collect();
+    let is_effect = |e: &Element| EFFECTS.iter().any(|names| names.contains(&e.name()));
+    if elements.iter().all(is_effect) {
+        props.remove(&["effectDag"]);
+        let list = props.child_or("a:effectLst", LOOK);
+        for element in elements {
+            list.put(element, EFFECTS);
+        }
+        return;
+    }
+    props.items.retain(|item| {
+        item.element()
+            .is_some_and(|e| matches!(e.name(), "xfrm" | "extLst"))
+    });
+    for element in elements {
+        props.put(element, LOOK);
+    }
+}
+
+/// A picture's `blip`, which names its image.
+fn blip(object: &mut Element) -> &mut Element {
+    object
+        .child_or("xdr:blipFill", PICTURE)
+        .child_or("a:blip", IMAGE_FILL)
 }
 
 const EMU_PER_POINT: f64 = 12_700.;
@@ -618,30 +977,18 @@ pub fn grouped(
                 });
                 (with_links(xml, object), member.carried.clone())
             }
-            (DrawingKind::Picture(picture), source) => {
-                let xml = match source {
-                    Some((xml, _)) if in_file || member.carried.is_some() => xml.to_string(),
-                    _ => picture_xml(member, "rId1", 2),
+            (DrawingKind::Picture(object), source) => {
+                let picture = member.kind.image()?;
+                let (xml, id) = match (source, object.picture()) {
+                    (Some((xml, _)), Some(fill)) if in_file || member.carried.is_some() => {
+                        (xml.to_string(), &*fill.rel)
+                    }
+                    (Some((xml, _)), _) => (rebound(xml, "rId1")?, "rId1"),
+                    _ => (picture_xml(member, "rId1", 2), "rId1"),
                 };
-                let carried = member.carried.clone().unwrap_or_else(|| {
-                    let part = CarriedPart {
-                        name: format!("xl/media/image1.{}", picture.format.extension()),
-                        content_type: Some(picture.format.mime().to_owned()),
-                        bytes: picture.bytes.clone(),
-                        rels: Vec::new(),
-                    };
-                    Arc::new(Carried {
-                        rels: vec![CarriedRel {
-                            id: "rId1".to_owned(),
-                            kind: IMAGE_REL.to_owned(),
-                            target: CarriedTarget::Part(0),
-                        }],
-                        parts: vec![part],
-                    })
-                });
-                if let Some(id) = embedded(&xml) {
-                    images.insert(format!("{}{id}", prefix(number)), picture.clone());
-                }
+                let carried = member.carried.clone();
+                let carried = carried.unwrap_or_else(|| Arc::new(carrying(picture)));
+                images.insert(format!("{}{id}", prefix(number)), picture.clone());
                 (xml, Some(carried))
             }
             _ => return None,
@@ -764,6 +1111,54 @@ fn set_box(object: &mut Element, [x, y, w, h]: [i64; 4], sideways: bool) {
             part.tag.set(key, value.to_string());
         }
     }
+}
+
+/// `xml`, the element of a picture, naming its image as `rid` and nothing
+/// else of the drawing part it was in.
+pub(super) fn rebound(xml: &str, rid: &str) -> Option<String> {
+    fn alone(of: &mut Element) {
+        for item in &mut of.items {
+            if let Some(child) = item.element_mut() {
+                alone(child);
+            }
+        }
+        of.items.retain(|item| {
+            item.element().is_none_or(|e| {
+                e.name() == "blip" || !e.tag.attrs.iter().any(|(k, _)| k.starts_with("r:"))
+            })
+        });
+        // An extension with nothing left in it.
+        if of.name() == "extLst" {
+            of.items.retain(|item| {
+                item.element().is_none_or(|ext| {
+                    ext.items.iter().any(|i| {
+                        i.element()
+                            .is_none_or(|e| e.name() != "imgProps" || !e.items.is_empty())
+                    })
+                })
+            });
+        }
+    }
+    let mut root = Element::parse(xml)?;
+    alone(&mut root);
+    let mut ways = objects(&mut root);
+    if ways.is_empty() || ways.iter().any(|o| o.name() != "pic") {
+        return None;
+    }
+    for object in &mut ways {
+        let blip = blip(object);
+        blip.tag
+            .attrs
+            .retain(|(key, _)| !matches!(local(key), "embed" | "link"));
+        blip.tag.set("xmlns:r", R_NS);
+        blip.tag.set("r:embed", rid);
+    }
+    for (key, url) in [("xmlns:xdr", XDR_NS), ("xmlns:a", A_NS)] {
+        if !root.tag.has(key) {
+            root.tag.set(key, url);
+        }
+    }
+    Some(root.to_xml())
 }
 
 /// The members of the group `drawing`, back to front, each where it shows

@@ -386,7 +386,9 @@ impl Book {
         measure: &dyn Measure,
     ) -> Option<Vec<Mark>> {
         match &drawing.kind {
-            DrawingKind::Shape(object) => Some(self.shape_marks(sheet, object, size, measure)),
+            DrawingKind::Shape(object) | DrawingKind::Picture(object) => {
+                Some(self.shape_marks(sheet, object, size, measure))
+            }
             DrawingKind::Control(control) => {
                 let now = self.control(sheet, drawing.id);
                 let control = now.as_ref().unwrap_or(control);

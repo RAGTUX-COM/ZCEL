@@ -134,6 +134,8 @@ pub struct Facts {
     /// panes are.
     pub accessibility_open: bool,
     pub alt_text_open: bool,
+    /// A picture is being cropped by hand.
+    pub cropping: bool,
     pub performance_open: bool,
     /// So is the Clipboard pane.
     pub clipboard_open: bool,
@@ -615,6 +617,7 @@ impl Facts {
             watch_open: false,
             accessibility_open: false,
             alt_text_open: false,
+            cropping: false,
             performance_open: false,
             clipboard_open: false,
             navigation_open: false,
@@ -949,6 +952,21 @@ pub fn drawing(f: &Facts) -> ControlState {
 /// A command on the selected shape.
 pub fn shape(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Shape))
+}
+
+/// Rotate, for what turns: a shape or a picture.
+pub fn turned(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && (f.has(Context::Shape) || f.has(Context::Picture)))
+}
+
+/// A command on the selected picture.
+pub fn picture(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::Picture))
+}
+
+/// Crop: on while a picture is being cropped by hand.
+pub fn crop(f: &Facts) -> ControlState {
+    picture(f).toggled(f.cropping)
 }
 
 pub fn group(f: &Facts) -> ControlState {

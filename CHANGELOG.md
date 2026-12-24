@@ -73,6 +73,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pictures are cropped, turned and given looks, on the Picture Format tab.
+  Crop shows the whole image with black handles to pull; its menu crops to
+  a shape, to eleven proportions, and with Fill and Fit to the picture's
+  box. Excel's 28 picture styles, its borders, shadows, reflections, glows
+  and soft edges, brightness and contrast, recolours, a transparent colour
+  and transparency each show in a gallery on the picture itself. Change
+  Picture shows another image in the look of the first, Reset Picture takes
+  the look off (and with Size the crop and the turn), and Compress Pictures
+  takes out what is cropped off and the pixels nobody sees. Pictures have
+  the handle that turns shapes, and Rotate and Flip work on them. Each
+  change is one undo step, and Excel reads it back as set.
+- What Excel files do to pictures is drawn, in the window, in print and in
+  a PDF: crops, crops to a shape, turns, borders, recolours, light,
+  transparency, shadows, reflections, glows and soft edges. The effects of
+  shapes are drawn too.
 - Right-to-left sheets. A sheet saved from right to left opens that
   way, and Page Layout > Sheet Right-to-Left turns the current sheet
   (zcel shows the command always; Excel only when a right-to-left

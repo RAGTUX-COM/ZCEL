@@ -272,8 +272,8 @@ macro_rules! arrange {
                     fluent("arrow_rotate_clockwise"),
                     |_| ra::rotate_menu(),
                 )
-                .with(st::shape)
-                .says("Turn the selected shape or mirror it."),
+                .with(st::turned)
+                .says("Turn the selected shapes and pictures, or mirror them."),
             ],
             launcher: None,
             templates: &[
@@ -312,6 +312,23 @@ macro_rules! arrange {
     };
 }
 
+/// A box of the Size group.
+macro_rules! size_box {
+    ($tab:literal, $id:literal, $label:literal, $tip:literal, $short:literal, $run:expr, $state:expr, $says:literal) => {
+        new(
+            concat!($tab, ".size.", $id),
+            $label,
+            $tip,
+            Kind::Spin { width: 416. / 7. },
+            Icon::None,
+            act!($run),
+        )
+        .drawn($short)
+        .with($state)
+        .says($says)
+    };
+}
+
 /// The Size group of the same tabs.
 macro_rules! size {
     ($tab:literal) => {
@@ -321,28 +338,26 @@ macro_rules! size {
             keytip: "ZZ",
             icon: fluent("resize_image"),
             controls: &[
-                new(
-                    concat!($tab, ".size.shape_height"),
+                size_box!(
+                    $tab,
+                    "shape_height",
                     "Shape Height",
                     "H",
-                    Kind::Spin { width: 416. / 7. },
-                    Icon::None,
-                    act!(ra::TypeShapeHeight),
-                )
-                .drawn("Height")
-                .with(st::object_height)
-                .says("Make the object as high as you type: in inches, or with cm or pt."),
-                new(
-                    concat!($tab, ".size.shape_width"),
+                    "Height",
+                    ra::TypeShapeHeight,
+                    st::object_height,
+                    "Make the object as high as you type: in inches, or with cm or pt."
+                ),
+                size_box!(
+                    $tab,
+                    "shape_width",
                     "Shape Width",
                     "W",
-                    Kind::Spin { width: 416. / 7. },
-                    Icon::None,
-                    act!(ra::TypeShapeWidth),
-                )
-                .drawn("Width")
-                .with(st::object_width)
-                .says("Make the object as wide as you type: in inches, or with cm or pt."),
+                    "Width",
+                    ra::TypeShapeWidth,
+                    st::object_width,
+                    "Make the object as wide as you type: in inches, or with cm or pt."
+                ),
             ],
             launcher: None,
             templates: &[

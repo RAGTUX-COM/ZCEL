@@ -376,7 +376,7 @@ fn shapes_are_grouped_and_ungrouped() {
     })
     .unwrap();
     assert_eq!(boxes, [a, b, c]);
-    assert!(matches!(&parts[2].kind, DrawingKind::Picture(p) if p.bytes.len() > 10));
+    assert!(parts[2].kind.image().is_some_and(|p| p.bytes.len() > 10));
     assert_eq!(
         shape(object(&parts[0])).text.as_ref().unwrap().plain(),
         "in it"

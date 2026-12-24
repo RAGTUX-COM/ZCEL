@@ -51,7 +51,8 @@ fn beyond_the_grid(book: &Book) -> Vec<String> {
     for sheet in book.sheet_ids() {
         for drawing in book.drawings(sheet) {
             let kind = match &drawing.kind {
-                DrawingKind::Picture(p) => {
+                DrawingKind::Picture(object) => {
+                    let p = &object.picture().unwrap().picture;
                     format!("picture {:?} {} bytes", p.format, p.bytes.len())
                 }
                 DrawingKind::Chart(c) => format!("chart {:?}", c),
