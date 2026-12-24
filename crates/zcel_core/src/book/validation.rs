@@ -279,6 +279,102 @@ impl Book {
         }
     }
 
+    /// The text `f` of a rule on sheet `on` after cells were cut from the
+    /// first place and pasted over the second.
+    pub(super) fn formula_after_cut(
+        &self,
+        f: &str,
+        on: SheetId,
+        (from, source): (SheetId, CellRange),
+        (to, dest): (SheetId, CellRange),
+    ) -> String {
+        let names = |prefix: Option<&str>, sheet: SheetId| match prefix {
+            None => on == sheet,
+            Some(name) => self.sheet_by_name(name) == Some(sheet),
+        };
+        formula::move_references_onto(
+            f,
+            &|p| names(p, from),
+            source,
+            offset(source.start, dest.start),
+            (to != on).then(|| self.sheet_name(to)),
+            None,
+            &|p| names(p, to),
+            dest,
+        )
+    }
+
+    /// Moves the rules of the cells cut from `source` on `from` to `dest`
+    /// on `to`, in place of the rules there, and rewrites every rule that
+    /// reads cells cut or pasted over, as Excel does: as written for the
+    /// rule's first cell. A rule that moves goes on reading the cells it
+    /// did, wherever it goes.
+    pub fn move_validations(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+    ) {
+        let by = offset(source.start, dest.start);
+        let mut moving = self.validations_in(from, source);
+        self.clear_validation(from, source);
+        self.clear_validation(to, dest);
+        for sheet in self.sheet_ids() {
+            let mut rules = self.validations(sheet).to_vec();
+            let mut changed = false;
+            for rule in &mut rules {
+                let firsts = || rule.ranges.iter().map(|r| r.start);
+                let corner = CellRef::new(
+                    firsts().map(|c| c.row).min().unwrap_or(rule.anchor.row),
+                    firsts().map(|c| c.col).min().unwrap_or(rule.anchor.col),
+                );
+                let was = rule.anchored_at(corner);
+                let mut now = was.clone();
+                for f in now.validation.formulas_mut() {
+                    *f = self.formula_after_cut(f, sheet, (from, source), (to, dest));
+                }
+                if now != was {
+                    *rule = now;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.set_validations(sheet, rules);
+            }
+        }
+        // The rule's own text, on another sheet naming the one it left.
+        let stay = (from != to).then(|| self.sheet_name(from).to_owned());
+        for rule in &mut moving {
+            let on = |prefix: Option<&str>, sheet: SheetId| match prefix {
+                None => from == sheet,
+                Some(name) => self.sheet_by_name(name) == Some(sheet),
+            };
+            for f in rule.validation.formulas_mut() {
+                *f = formula::move_references_onto(
+                    f,
+                    &|p| on(p, from),
+                    source,
+                    by,
+                    None,
+                    stay.as_deref(),
+                    &|p| on(p, to),
+                    dest,
+                );
+            }
+            rule.anchor = rule.anchor.offset(by.0, by.1);
+        }
+        if let Some(grid) = self.grid_mut(to) {
+            for mut rule in moving {
+                let landed = rule.ranges.iter();
+                rule.ranges = landed.filter_map(|r| moved_into(r, by, &dest)).collect();
+                if !rule.ranges.is_empty() {
+                    add_rule(&mut grid.validations, rule);
+                }
+            }
+        }
+    }
+
     /// Every sheet's rules, to put back with [`Book::restore_validations`].
     pub fn validation_snapshot(&self) -> ValidationSnapshot {
         ValidationSnapshot(

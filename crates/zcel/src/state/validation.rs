@@ -288,6 +288,15 @@ impl GridState {
             return;
         }
         if clip.cut
+            && clip.follow
+            && let Some(source_sheet) = clip.sheet
+        {
+            self.book
+                .move_validations(source_sheet, clip.source, self.sheet, dest);
+            self.record_validation(before, undo_len);
+            return;
+        }
+        if clip.cut
             && let Some(source_sheet) = clip.sheet
         {
             self.book.clear_validation(source_sheet, clip.source);

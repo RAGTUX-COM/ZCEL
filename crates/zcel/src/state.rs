@@ -168,6 +168,8 @@ struct Change {
     names: Vec<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
+    /// Sheets' conditional formats a cut rewrote, to put back.
+    rules: Vec<(SheetId, Vec<zcel_core::ConditionalRule>)>,
     /// Hyperlinks, to put back.
     links: Option<LinkStep>,
     /// Notes, to put back.
@@ -216,6 +218,7 @@ impl Change {
             data: None,
             names: Vec::new(),
             validation: None,
+            rules: Vec::new(),
             links: None,
             notes: None,
             drawings: None,
@@ -3151,9 +3154,18 @@ impl GridState {
             .map(|step| self.revert_name(step))
             .collect();
         let edits = self.book.apply_inputs(&change.edits);
+        // Read before the layers go back, which hold a sheet's
+        // conditional formats too.
+        let rules = change.rules.iter();
+        let rules = rules
+            .map(|(sheet, _)| (*sheet, self.book.conditional_rules(*sheet).to_vec()))
+            .collect();
         let formats = change
             .formats
             .map(|step| step.restore(&mut self.book, sheet));
+        for (sheet, before) in change.rules {
+            self.book.set_conditional_rules(sheet, before);
+        }
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));
@@ -3210,6 +3222,7 @@ impl GridState {
             data,
             names,
             validation,
+            rules,
             links,
             notes,
             drawings,

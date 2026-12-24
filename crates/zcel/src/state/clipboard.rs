@@ -670,6 +670,11 @@ impl GridState {
                     first.drawings = first.drawings.or(step.drawings);
                     first.size = first.size.or(step.size);
                     first.data_tables = first.data_tables.or(step.data_tables);
+                    for (sheet, had) in step.rules {
+                        if !first.rules.iter().any(|(s, _)| *s == sheet) {
+                            first.rules.push((sheet, had));
+                        }
+                    }
                     for (sheet, had) in step.watches {
                         if !first.watches.iter().any(|(s, _)| *s == sheet) {
                             first.watches.push((sheet, had));
@@ -970,6 +975,18 @@ impl GridState {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
         if moving && clip.follow && landed {
+            // Conditional formats that read the cells go on reading them.
+            let rules = self.book.move_conditional_references(
+                clip.sheet.expect("moving"),
+                clip.source,
+                sheet,
+                dest,
+            );
+            if !rules.is_empty()
+                && let Some(change) = self.undo.last_mut()
+            {
+                change.rules = rules;
+            }
             for (name, scope, definition) in self.moved_names(&clip, dest) {
                 // Moved references always make a valid definition.
                 let _ = self.define_name(&name, scope, &definition);
@@ -1515,7 +1532,11 @@ impl GridState {
         };
         let (on_source, on_dest) = (named(source_sheet), named(self.sheet));
         let dest_name = self.book.sheet_name(self.sheet);
-        let names = self.book.names().iter().filter(|n| !n.is_opaque());
+        // A relative name reads cells by their place from the cell using
+        // it, not the cells cut: Excel leaves it.
+        let names = self.book.names().iter().filter(|n| {
+            !n.is_opaque() && !zcel_core::formula::has_relative_references(n.formula())
+        });
         names
             .filter_map(|n| {
                 let moved = move_references_onto(

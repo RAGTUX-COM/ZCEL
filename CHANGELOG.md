@@ -180,6 +180,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Conditional formats and data validation that read cells cut and pasted
+  elsewhere go on reading them where they are now, on another sheet too,
+  and say `#REF!` for cells pasted over. A cut leaves names with relative
+  references as they are.
 - With a hundred steps to undo, a command made of several steps (cells
   inserted with the names that move, a paste with its validation) is
   still taken back by one Undo.

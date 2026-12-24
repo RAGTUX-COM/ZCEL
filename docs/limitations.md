@@ -400,9 +400,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   wholly pasted over, a range cut into from its end made shorter, a range
   whose end rows or columns were cut following them); a range cut into
   from two sides at once, and references of several areas joined by a
-  space or a comma, were not asked of Excel. References in conditional
-  formats, data validation and charts to cells pasted over are left as
-  they are. The question before dragged cells replace others is zcel's own
+  space or a comma, were not asked of Excel. References in charts to
+  cells pasted over are left as they are, and the conditional formats of
+  the cells cut stay where they were, where Excel moves them along. The
+  question before dragged cells replace others is zcel's own
   box with Excel's words, OK and Cancel; Excel's "don't show again" has no
   counterpart, and the fill handle and a paste do not ask, as in Excel.
 - **Rich text.** While a cell is edited its runs are drawn in the cell,

@@ -180,3 +180,104 @@ fn a_cut_pasted_over_cells_leaves_the_references_excel_leaves() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(cases > 25, "{cases} cases");
 }
+
+/// A name without `$` stands for cells by their place from the cell that
+/// uses it, and a cut leaves it as it is.
+#[test]
+fn a_cut_leaves_relative_names() {
+    let mut s = GridState::new(Book::new());
+    fill(&mut s, "1");
+    pick(&mut s, "A1");
+    s.define_name("rel_name", None, "Sheet1!A1").unwrap();
+    s.define_name("abs_name", None, "Sheet1!$A$1").unwrap();
+    cut(&mut s, "A1:A3", "B1", |_| {});
+    let formula = |name| s.book.name_formula(name, None);
+    assert_eq!(formula("rel_name"), Some("Sheet1!A1"));
+    assert_eq!(formula("abs_name"), Some("Sheet1!$B$1"));
+}
+
+/// Conditional formats and validation that read cells cut or pasted over,
+/// as `Range.Cut` left them in Excel, here and on another sheet, with the
+/// rules of the cells cut themselves.
+#[test]
+fn a_cut_rewrites_conditional_formats_and_validation() {
+    use zcel_core::{DataValidation, Rule, StylePatch, ValidationKind};
+    let rule = |s: &mut GridState, cells: &str, formula: &str| {
+        pick(s, cells);
+        s.add_conditional_rule(
+            Rule::Expression(formula.into()),
+            StylePatch {
+                bold: Some(true),
+                ..StylePatch::default()
+            },
+            false,
+        )
+        .unwrap();
+        s.set_validation(DataValidation {
+            formula1: formula.into(),
+            ..DataValidation::new(ValidationKind::Custom)
+        })
+        .unwrap();
+    };
+    // What the cell's validation says, and the conditional format on it.
+    let reads = |s: &GridState, cell: &str| -> (String, String) {
+        let sheet = s.sheet();
+        let format = s.book.conditional_rules(sheet).iter();
+        let format = format.filter(|r| r.contains(at(cell)));
+        let format = format.map(|r| r.rule.formulas()[0].clone()).collect();
+        let held = s.book.validation_at(sheet, at(cell));
+        let held = held.map(|v| v.validation_for(at(cell)).formula1);
+        (format, held.unwrap_or_default())
+    };
+    let both = |f: &str| (f.to_owned(), f.to_owned());
+    let cases = [
+        ("H1", "A1>0", "B1>0"),
+        ("I1", "B1>0", "#REF!>0"),
+        ("J1:J3", "A1>0", "B1>0"),
+        ("K1:K3", "$A$1>0", "$B$1>0"),
+        ("N1", "SUM($A$1:$A$5)>0", "SUM($A$1:$A$5)>0"),
+    ];
+    let mut s = GridState::new(Book::new());
+    fill(&mut s, "1");
+    for (cells, formula, _) in cases {
+        rule(&mut s, cells, formula);
+    }
+    cut(&mut s, "A1", "B1", |_| {});
+    let first = |cells: &str| cells.split(':').next().unwrap().to_owned();
+    for (cells, formula, after) in cases {
+        assert_eq!(reads(&s, &first(cells)), both(after), "{cells} {formula}");
+    }
+    s.undo();
+    for (cells, formula, _) in cases {
+        assert_eq!(reads(&s, &first(cells)), both(formula), "{cells}, undone");
+    }
+    assert_eq!(s.input(at("A1")).as_deref(), Some("1"), "in the same step");
+    s.redo();
+    for (cells, _, after) in cases {
+        assert_eq!(reads(&s, &first(cells)), both(after), "{cells}, redone");
+    }
+
+    // To another sheet, whose name the rules left behind take up.
+    let mut s = GridState::new(Book::new());
+    fill(&mut s, "1");
+    let here = s.sheet();
+    rule(&mut s, "H1", "$A$1>0");
+    s.add_sheet();
+    let there = s.sheet();
+    s.switch_sheet(here);
+    cut(&mut s, "A1:A3", "B1", |s| s.switch_sheet(there));
+    s.switch_sheet(here);
+    assert_eq!(reads(&s, "H1"), both("Sheet2!$B$1>0"));
+    s.undo();
+    s.switch_sheet(here);
+    assert_eq!(reads(&s, "H1"), both("$A$1>0"));
+
+    // The validation of a cell that is cut reads what it did.
+    let mut s = GridState::new(Book::new());
+    fill(&mut s, "1");
+    rule(&mut s, "A1:A3", "B1>$A$2");
+    cut(&mut s, "A2", "F7", |_| {});
+    assert_eq!(reads(&s, "F7").1, "B2>$F$7");
+    assert_eq!(reads(&s, "A3").1, "B3>$F$7");
+    assert_eq!(reads(&s, "A2").1, "");
+}
