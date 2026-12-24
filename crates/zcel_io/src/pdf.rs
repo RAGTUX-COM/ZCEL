@@ -12,6 +12,7 @@
 
 mod fonts;
 mod images;
+mod line_tables;
 mod shapes;
 mod subset;
 
@@ -21,6 +22,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 pub use fonts::FontBook;
+pub use line_tables::LineTables;
 use zcel_core::print::{
     HeaderContext, Item, PageLayout, PageSetup, PrintWhat, layout_page, paginate, part_context,
     print_job,

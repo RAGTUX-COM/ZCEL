@@ -481,8 +481,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   does nothing, as in Excel, which drops it. Three things Excel shows are
   not followed: `bbbb bb` under a `[DBNum]` tag, where Excel loses and
   doubles characters; the short names of days in the Taiwan calendar for
-  en-SG and es-CU, which Excel alone has in English; and a text value
-  under a format's text section in TEXT, which zcel returns unchanged.
+  en-SG and es-CU, which Excel alone has in English.
   The names are those Excel 365 showed on Windows 11 with English (United
   States) settings; a language id Windows does not know shows English.
   The Locale and Calendar type lists of Format Cells are not built.
@@ -661,10 +660,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   screen and of the zoom. A default column is therefore 64 logical
   pixels at every scale, where Excel's is 68.6 at 175% and 68 at 200%
   (6% wider), and zoomed sheets differ from Excel's by a pixel here and
-  there. Row heights follow the font's own metrics: Excel's hinted fonts
-  come out a pixel or two taller or shorter (Arial above 32 points,
-  Aptos Narrow above 22, Times New Roman, Courier New, Segoe UI,
-  Verdana, Georgia), and Excel gives a row whose tallest font is not the
+  there. Row heights follow Excel's rule over the font's own tables
+  where the font's file is found; the fonts Office downloads when a
+  workbook names them (Aptos among them) and fonts that are not
+  installed are measured as the system draws them, and may come out a
+  pixel or two taller or shorter than Excel's (Aptos Narrow above 22
+  points). Excel gives a row whose tallest font is not the
   book's default a pixel or two more than zcel does. A Calibri 8 row
   at 100% is 15 pixels where Excel's is 14 (Excel draws the smallest
   sizes, 7 to 11 pixels to the em, a pixel off its own rule). The
@@ -1062,21 +1063,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Themes.** Office Theme offers Excel's Use system setting, White and
   Black; Colorful and Dark Gray are not offered, and the dark-cells
   option of Excel's Black theme is not there, so the sheet stays white.
-- **Workbook themes.** Themes, Colors and Fonts of Page Layout are
-  lists of names, not Excel's galleries of pictures, and list what is
-  installed with Excel: the themes it fetches online (Banded to Wood
-  Type) are not there. Effects, Customize Colors, Customize Fonts and
-  `.thmx` files are missing. The font lists have no Theme Fonts
-  section: a font chosen by name is the cell's own, as one from Excel's
-  All Fonts is, and only a file or a cell style puts a cell in the
-  theme's heading font. Rows keep
-  their height, where Excel fits the default height to the new font.
-  Charts already there, shapes, and characters of a cell with a font of
-  their own are not restyled.
+- **Workbook themes.** The Themes, Colors and Fonts galleries of Page
+  Layout list what is installed with Excel: the themes it fetches
+  online (Banded to Wood Type) are not there. A theme's picture has a
+  band of the theme's dark colour where Excel has a picture of the
+  theme's own. Effects, Browse for Themes and Save Current Theme
+  (`.thmx` files) are missing. Colours and fonts made with Customize
+  Colors and Customize Fonts are kept in the workbook's theme and
+  listed under Custom while the workbook is in them: Excel keeps each
+  as a file of the user's and lists it in every workbook, zcel has the
+  one the workbook is in and drops it when a built-in set is chosen. A
+  colour is chosen there from the palette of the other dialogs, not
+  from Excel's theme colours. The Font box of the Home tab lists the
+  theme's two fonts first, without Excel's headings Theme Fonts and
+  All Fonts and without the fonts drawn in themselves.
+  Charts already there are not restyled by a new theme.
   Saved, the theme part has the theme's name, colours and two fonts as
   Excel writes them, and for the rest (the effects, the fonts of other
-  scripts, `panose` numbers) what the file had. The characters of a cell with a font of their own
-  keep the theme font a file named, and are not moved by a new theme.
+  scripts, `panose` numbers) what the file had.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and

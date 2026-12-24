@@ -150,8 +150,20 @@ pub fn missing_item(name: &'static str) -> MenuItem {
     }
 }
 
-pub fn font_menu() -> Vec<MenuItem> {
-    submenu(super::styling::menu_items(), "Font")
+/// The Font list: the theme's two fonts first, as Excel's Theme Fonts,
+/// which give a cell the heading or the body font whatever it becomes.
+pub fn font_menu(facts: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    let (major, minor) = &facts.theme_fonts;
+    let mut items = vec![
+        MenuItem::action(
+            format!("{major} (Headings)"),
+            super::styling::FontThemeHeadings,
+        ),
+        MenuItem::action(format!("{minor} (Body)"), super::styling::FontThemeBody),
+        MenuItem::separator(),
+    ];
+    items.extend(submenu(super::styling::menu_items(), "Font"));
+    items
 }
 
 pub fn font_size_menu() -> Vec<MenuItem> {

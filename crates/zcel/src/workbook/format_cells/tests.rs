@@ -971,3 +971,38 @@ fn the_arrows_turn_the_pages_from_the_tab_strip(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("space");
     assert!(dialog(&wb, vcx, |d| d.style.unlocked));
 }
+
+#[gpui::test]
+fn the_font_list_starts_with_the_themes_fonts_which_a_cell_takes_by_reference(
+    cx: &mut TestAppContext,
+) {
+    use zcel_core::ThemeFont;
+    let (wb, vcx) = open(cx);
+    turn(&wb, vcx, Tab::Font);
+    // As Excel lists them, before the fonts by name.
+    assert!(find("Calibri Light (Headings)").is_some());
+    assert!(find("Calibri (Body)").is_some());
+    let family = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        dialog(wb, vcx, |d| d.style.font_family)
+    };
+    wb.update(vcx, |wb, cx| {
+        wb.edit_format_cells(cx, |d| d.choose_font(Field::Family, 0));
+    });
+    let heading = FontFamily::themed(ThemeFont::Major, "Calibri Light");
+    assert_eq!(family(&wb, vcx), Some(heading));
+    // The font by its name is the cell's own, though it is the same font.
+    wb.update(vcx, |wb, cx| {
+        wb.edit_format_cells(cx, |d| d.set_family("Calibri Light"));
+    });
+    assert_eq!(family(&wb, vcx), Some(FontFamily::named("Calibri Light")));
+    // The body font is the book's own, and no font of the cell's.
+    wb.update(vcx, |wb, cx| {
+        wb.edit_format_cells(cx, |d| d.choose_font(Field::Family, 1));
+    });
+    assert_eq!(family(&wb, vcx), None);
+    // Typed as the list says it, it is the theme's font too.
+    wb.update(vcx, |wb, cx| {
+        wb.edit_format_cells(cx, |d| d.set_family("calibri light (headings)"));
+    });
+    assert_eq!(family(&wb, vcx), Some(heading));
+}

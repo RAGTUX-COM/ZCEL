@@ -14,13 +14,20 @@ pub const PX_PER_POINT: f32 = 96. / 72.;
 
 /// What Excel needs to know of a font, as shares of its em: how far it
 /// rises above and falls below the baseline (the `OS/2` table's Windows
-/// ascent and descent, which GDI and DirectWrite report), and the advance
-/// of its widest digit.
+/// ascent and descent, which GDI reports), the room GDI asks for between
+/// two lines of it (its external leading), and the advance of its widest
+/// digit. `device` is the font's `VDMX` table for square pixels: at a
+/// size listed there, GDI gives the ascent and descent the table says
+/// and not the design ones scaled.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontMetrics {
     pub ascent: f32,
     pub descent: f32,
+    pub leading: f32,
     pub digit: f32,
+    /// Pixels to the em, then the highest and the lowest pixel row of
+    /// the font at that size (`yMax`, and `yMin`, which is negative).
+    pub device: &'static [(u16, i16, i16)],
 }
 
 impl FontMetrics {
@@ -30,8 +37,36 @@ impl FontMetrics {
     pub const CALIBRI: Self = Self {
         ascent: 1950. / 2048.,
         descent: 550. / 2048.,
+        leading: 0.,
         digit: 1038. / 2048.,
+        device: &[],
     };
+
+    /// The metrics of a font from its own tables, in its design units:
+    /// `win` is the `OS/2` table's Windows ascent and descent, `hhea`
+    /// the `hhea` table's ascender, descender (negative) and line gap.
+    /// The external leading is GDI's: what of the line gap the Windows
+    /// ascent and descent do not already hold. `digit` is the share of
+    /// the em its widest digit advances by.
+    pub fn from_tables(
+        units_per_em: u16,
+        win: (u16, u16),
+        hhea: (i16, i16, i16),
+        device: &'static [(u16, i16, i16)],
+        digit: f32,
+    ) -> Self {
+        let units = f32::from(units_per_em.max(1));
+        let (win_ascent, win_descent) = (f32::from(win.0), f32::from(win.1));
+        let (ascender, descender, gap) = (f32::from(hhea.0), f32::from(hhea.1), f32::from(hhea.2));
+        let held = (win_ascent + win_descent) - (ascender - descender);
+        Self {
+            ascent: win_ascent / units,
+            descent: win_descent / units,
+            leading: (gap - held).max(0.) / units,
+            digit,
+            device,
+        }
+    }
 }
 
 /// A size in points as pixels at 100 %, unrounded: 11 points are 14.67.
@@ -45,21 +80,31 @@ fn round(value: f32) -> f32 {
 }
 
 /// The height in pixels of a row of text in a font of `points`, on a
-/// screen of `px_per_point`: Excel's rule, which is the font's em or its
-/// ascent, whichever is taller, then its descent, then a pixel for the
-/// gridline, each in whole pixels of the font at its whole-pixel size.
-/// Calibri 11 at 100 % is 15 + 4 + 1 = 20 pixels, Excel's 15 points.
+/// screen of `px_per_point`: Excel's rule, found from 790 rows measured
+/// in Excel 365 (`tools/themes/row-heights.tsv` and
+/// `row-heights-by-size.tsv`), in whole pixels of the font at its
+/// whole-pixel size, as GDI gives them.
 ///
-/// Excel takes the ascent and descent from GDI, which hints some fonts
-/// (Arial, Times New Roman, Courier New, Segoe UI) to other values at
-/// some sizes than their design metrics give, so for those this is a
-/// pixel or two off at some sizes; for Calibri it is exact at every size
-/// measured.
+/// Above the baseline the row keeps the em or the ascent, whichever is
+/// taller, with the font's external leading less a pixel shared out: the
+/// smaller half over the em, the larger over the ascent. Below it keeps
+/// the descent and as much again as the top is taller than the em. Then
+/// a pixel for the gridline. Calibri 11 at 100 % has no leading and an
+/// ascent under its em: 15 + 4 + 1 = 20 pixels, Excel's 15 points.
+///
+/// GDI's ascent and descent are the font's `VDMX` row for the size where
+/// it has one, and its Windows ascent and descent scaled and rounded
+/// where it has none.
 pub fn row_px(font: FontMetrics, points: f32, px_per_point: f32) -> f32 {
     let em = round(points * px_per_point).max(1.);
-    let ascent = round(font.ascent * em);
-    let descent = round(font.descent * em);
-    em.max(ascent) + descent + 1.
+    let listed = font.device.iter().find(|row| f32::from(row.0) == em);
+    let (ascent, descent) = match listed {
+        Some((_, highest, lowest)) => (f32::from(*highest), -f32::from(*lowest)),
+        None => (round(font.ascent * em), round(font.descent * em)),
+    };
+    let leading = (round(font.leading * em) - 1.).max(0.);
+    let top = (em + (leading / 2.).floor()).max(ascent + (leading / 2.).ceil());
+    2. * top - em + descent + 1.
 }
 
 /// The width in pixels of the widest digit of a font of `points` at
@@ -198,22 +243,30 @@ mod tests {
     const ARIAL: FontMetrics = FontMetrics {
         ascent: 1854. / 2048.,
         descent: 434. / 2048.,
+        leading: 0.,
         digit: 1139. / 2048.,
+        device: &[],
     };
     const TAHOMA: FontMetrics = FontMetrics {
         ascent: 2049. / 2048.,
         descent: 423. / 2048.,
+        leading: 0.,
         digit: 1118. / 2048.,
+        device: &[],
     };
     const CAMBRIA: FontMetrics = FontMetrics {
         ascent: 1946. / 2048.,
         descent: 455. / 2048.,
+        leading: 0.,
         digit: 1134. / 2048.,
+        device: &[],
     };
     const CONSOLAS: FontMetrics = FontMetrics {
         ascent: 1884. / 2048.,
         descent: 514. / 2048.,
+        leading: 0.,
         digit: 1126. / 2048.,
+        device: &[],
     };
 
     /// Font sizes in points, and beside them the height in device pixels
@@ -259,19 +312,122 @@ mod tests {
         assert_eq!(rows(TAHOMA), TAHOMA_ROWS);
         assert_eq!(rows(CONSOLAS), CONSOLAS_ROWS);
         assert_eq!(rows(CAMBRIA), CAMBRIA_ROWS);
-        // Arial is hinted, and GDI's ascent and descent for it are not
-        // its design metrics at every size: within a pixel up to 32
-        // points, and Excel's rows are up to five pixels taller above.
-        let arial: Vec<f32> = rows(ARIAL)
-            .iter()
-            .zip(ARIAL_ROWS)
-            .map(|(ours, excel)| excel - ours)
-            .collect();
-        assert!(
-            arial[..22].iter().all(|d| (0. ..=1.).contains(d)),
-            "{arial:?}"
+        // Arial is hinted, and GDI's ascent and descent for it are its
+        // table's, not its design metrics at every size.
+        let fonts = listed_fonts();
+        let arial = fonts.iter().find(|(name, _)| name == "Arial").unwrap().1;
+        assert_eq!(rows(arial), ARIAL_ROWS);
+    }
+
+    /// A font's tables as `tools/themes/font-lines.tsv` lists them.
+    fn listed_fonts() -> Vec<(String, FontMetrics)> {
+        let lines = include_str!("../../../../tools/themes/font-lines.tsv").lines();
+        let fonts = lines.skip(1).map(|line| {
+            let cells: Vec<&str> = line.split('\t').collect();
+            let n = |i: usize| cells[i].parse::<i32>().unwrap();
+            let device = cells.get(7).copied().unwrap_or_default();
+            let device = device.split(',').filter(|row| !row.is_empty()).map(|row| {
+                let row: Vec<i16> = row.split(':').map(|v| v.parse().unwrap()).collect();
+                (u16::try_from(row[0]).unwrap(), row[1], row[2])
+            });
+            let device: &'static [(u16, i16, i16)] = Vec::leak(device.collect());
+            let unsigned = |i| u16::try_from(n(i)).unwrap();
+            let signed = |i| i16::try_from(n(i)).unwrap();
+            let metrics = FontMetrics::from_tables(
+                unsigned(1),
+                (unsigned(2), unsigned(3)),
+                (signed(4), signed(5), signed(6)),
+                device,
+                0.5,
+            );
+            (cells[0].to_owned(), metrics)
+        });
+        fonts.collect()
+    }
+
+    /// The rows measured in Excel: a font, its size in points and the
+    /// height in pixels of a row nobody resized, on the 168 dpi screen.
+    fn measured_rows() -> Vec<(String, f32, f32)> {
+        let by_theme = include_str!("../../../../tools/themes/row-heights.tsv");
+        let by_size = include_str!("../../../../tools/themes/row-heights-by-size.tsv");
+        let mut rows = Vec::new();
+        for line in by_theme.lines().chain(by_size.lines()) {
+            let cells: Vec<&str> = line.split('\t').collect();
+            let (font, size, height) = match cells[0] {
+                "theme" | "fonts" => (cells[2], cells[3], cells[5]),
+                "size" => (cells[1], cells[2], cells[3]),
+                _ => continue,
+            };
+            let height: f32 = height.parse().unwrap();
+            rows.push((
+                font.to_owned(),
+                size.parse().unwrap(),
+                (height * MEASURED).round(),
+            ));
+        }
+        rows
+    }
+
+    #[test]
+    fn a_row_of_every_measured_font_is_as_tall_as_excel_makes_it() {
+        let fonts = listed_fonts();
+        let mut checked = 0;
+        let mut unlisted = std::collections::BTreeSet::new();
+        for (font, size, excel) in measured_rows() {
+            let Some((_, metrics)) = fonts.iter().find(|(name, _)| *name == font) else {
+                unlisted.insert(font);
+                continue;
+            };
+            assert_eq!(
+                row_px(*metrics, size, MEASURED),
+                excel,
+                "{font} {size}: {metrics:?}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 790);
+        // Office downloads these when a book names them; their tables
+        // were not there to be read.
+        assert_eq!(
+            unlisted.into_iter().collect::<Vec<_>>(),
+            [
+                "Aptos",
+                "Aptos Light",
+                "Aptos Narrow",
+                "Arial Nova Light",
+                "Neue Haas Grotesk Text Pro",
+                "Raleway",
+                "Trade Gothic Next Light",
+                "Univers Condensed Light",
+            ]
         );
-        assert!(arial.iter().all(|d| (0. ..=5.).contains(d)), "{arial:?}");
+    }
+
+    #[test]
+    fn a_font_hinted_for_a_size_is_as_tall_as_its_table_says_there() {
+        let fonts = listed_fonts();
+        let font = |name: &str| fonts.iter().find(|(n, _)| n == name).unwrap().1;
+        let scaled = |font: FontMetrics| FontMetrics {
+            device: &[],
+            ..font
+        };
+        // Trebuchet MS 11, 26 pixels to the em: its design ascent and
+        // descent scaled are 24 and 6, its table says 26 and 7.
+        let trebuchet = font("Trebuchet MS");
+        assert_eq!(row_px(trebuchet, 11., MEASURED), 34.);
+        assert_eq!(row_px(scaled(trebuchet), 11., MEASURED), 33.);
+        // Gill Sans MT rises over its em there, 27 pixels and 8 under:
+        // the row is a pixel taller above and so a pixel taller below.
+        assert_eq!(row_px(font("Gill Sans MT"), 11., MEASURED), 37.);
+        // Arial 36, 84 pixels to the em, has three pixels of leading, of
+        // which the row keeps two: one over the em and so one under the
+        // descent, which its table makes 19.
+        let arial = font("Arial");
+        assert!(arial.leading > 0.);
+        assert_eq!(row_px(arial, 36., MEASURED), 106.);
+        assert_eq!(row_px(scaled(arial), 36., MEASURED), 105.);
+        // Tahoma's table is for another character set, and is not used.
+        assert!(font("Tahoma").device.is_empty());
     }
 
     #[test]
