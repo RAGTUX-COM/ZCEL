@@ -109,7 +109,8 @@ fn a_pane_is_named_by_a_word() {
         PaneId::from_word("formatchartarea"),
         Some(PaneId::FormatChart)
     );
-    assert_eq!(PaneId::from_word("clipboard"), None);
+    assert_eq!(PaneId::from_word("clipboard"), Some(PaneId::Clipboard));
+    assert_eq!(PaneId::from_word("ribbon"), None);
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {

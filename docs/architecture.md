@@ -84,8 +84,19 @@ does not model and what was not understood, so the user is told once.
   (`formula_input` in `lib.rs`). Cells are written through
   `Book::apply_inputs` (constants through `Book::load_value`,
   `book/load.rs`), then the file's calculation settings are applied.
-- **xls, xlsb, ods** are read through `calamine::open_workbook_auto`
-  (`read_other`) and are read-only.
+- **xlsb** is turned into the xlsx package that says the same and read as
+  one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
+  through the shared pieces of `binary/model.rs`, and
+  `binary/formula.rs` writes formula tokens as text. The other parts
+  (drawings, charts, media, themes, macros) are copied, so a save as
+  .xlsx keeps them: `open_source` converts the file again to save into.
+- **xls** goes the same way: `binary/xls.rs` reads the records of the
+  `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
+  readers, and writes the rest as XML itself. `encryption/legacy.rs`
+  decrypts the stream first where it is encrypted.
+- **ods**, and .xls files older than Excel 97, are read through
+  `calamine::open_workbook_auto` (`read_other`). All of these are
+  read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 
@@ -275,11 +286,16 @@ cells, and every recalculation seeds them.
 
 ### Circular references and iteration
 
-When Kahn's algorithm stalls, what still waits is on a cycle or
-downstream of one. Links by which a formula only asks where a reference is
-(`ROW(1:3)`, `ISFORMULA(A1)`) are first taken off
-(`book/value_reads.rs`), since no value goes round through them. `source_cycles` finds the strongly connected groups
-not fed by other waiting cells (Tarjan's algorithm). Without iteration,
+When Kahn's algorithm stalls, what still waits is on a circle of
+references or downstream of one. `source_cycles` finds the strongly
+connected groups not fed by other waiting cells (Tarjan's algorithm).
+References are not reads, though: `=IF(FALSE,A1,5)` in A1 never looks at
+A1, and Excel calls no circle there. So `Book::settle`
+(`book/value_reads.rs`) runs the formulas of such a group against a
+`CellSource` that notes the first read to meet a cell not worked out yet
+(`formula::Watch`), runs each again once what it met is done, and what is
+left waiting on itself is a true cycle. `tests/circular_oracle.rs` holds
+the outcome against Excel's. Without iteration,
 each cell on such a cycle shows 0 and is recorded in `Calc.circular`
 (reported by `Book::circular_references`). With iteration on, the cycle
 is evaluated round and round in cell order until no value moves by more
@@ -339,7 +355,7 @@ spilled value. An evaluation returns `Evaluation::spill: Option<Spilled>`
 and `Book::place` puts it on the sheet:
 
 - if the formula reads cells inside its own spill area, the anchor shows
-  `#CIRC!`;
+  0 and is a circular reference;
 - the spill is blocked, and the anchor shows `#SPILL!`, when it would run
   off the sheet, overlap another active spill, cover an occupied cell or
   cover a merged cell;

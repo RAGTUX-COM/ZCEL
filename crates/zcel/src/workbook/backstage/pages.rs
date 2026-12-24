@@ -13,6 +13,7 @@ use super::super::chrome::icon;
 use super::super::compatibility::CheckCompatibility;
 use super::super::dialog::{self, Extra};
 use super::super::dialog_keys::Kind;
+use super::super::encryption::EncryptWithPassword;
 use super::super::inspect::InspectDocument;
 use super::super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
 use super::super::tokens::{self, TokenStyle};
@@ -509,6 +510,20 @@ impl Workbook {
                 |this, window, cx| this.mark_as_final(window, cx),
             )],
         );
+        let password_block = Self::info_block(
+            "Encrypt with Password",
+            if self.is_encrypted() {
+                "A password is required to open this workbook."
+            } else {
+                "This workbook opens without a password."
+            }
+            .to_owned(),
+            vec![dialog::button(
+                "Encrypt with Password\u{2026}",
+                cx,
+                run(|| Box::new(EncryptWithPassword)),
+            )],
+        );
         let inspect_block = Self::info_block(
             "Inspect Workbook",
             self.inspection_text(),
@@ -551,6 +566,7 @@ impl Workbook {
                             .child(sheet_block)
                             .child(book_block)
                             .child(final_block)
+                            .child(password_block)
                             .child(inspect_block),
                     )
                     .child(properties),

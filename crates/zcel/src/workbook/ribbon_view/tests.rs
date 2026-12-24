@@ -146,10 +146,6 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
         Some(Toggled::True)
     );
 
-    // A command zcel lacks is there, disabled, and says why.
-    let lacking = find(Role::Button, "Office Clipboard");
-    assert!(lacking.disabled);
-    assert_eq!(lacking.description.as_deref(), Some(MISSING));
     // The Format Painter is a toggle that runs.
     let painter = find(Role::Button, "Format Painter");
     assert!(!painter.disabled);
@@ -179,6 +175,12 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert!(find(Role::Button, "Format Cell Font").description.is_some());
     let options = find(Role::Button, "Ribbon Display Options");
     assert_eq!(options.popup, Some(HasPopup::Menu));
+
+    // A command zcel lacks is there, disabled, and says why.
+    vcx.simulate_keystrokes("f10 n");
+    let lacking = find(Role::Button, "Recommended PivotTables");
+    assert!(lacking.disabled);
+    assert_eq!(lacking.description.as_deref(), Some(MISSING));
 }
 
 #[gpui::test]
@@ -768,6 +770,17 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
     // H selects Home (it is selected already) and shows its commands'.
     vcx.simulate_keystrokes("n");
     assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    // A command zcel lacks has its badge, dimmed.
+    let badge = |keys: &'static str, vcx: &mut VisualTestContext| {
+        wb.update_in(vcx, |wb, window, cx| {
+            let badges = wb.key_tip_badges(window, cx).into_iter();
+            badges.map(|(k, _, on)| (k, on)).find(|(k, _)| *k == keys)
+        })
+    };
+    assert_eq!(badge("SP", vcx), Some(("SP", false)));
+    // The keys of a disabled command do nothing.
+    vcx.simulate_keystrokes("s p");
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     vcx.simulate_keystrokes("escape h");
     assert_eq!(all(Role::TabPanel)[0].label, "Home");
     let shown = badges(&wb, vcx);
@@ -775,16 +788,7 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
         assert!(shown.contains(&keys), "{keys} of {shown:?}");
     }
     assert!(!shown.contains(&"F"), "the tabs' badges are gone");
-    // A command zcel lacks has its badge, dimmed.
-    let lacking = wb.update_in(vcx, |wb, window, cx| {
-        wb.key_tip_badges(window, cx)
-            .into_iter()
-            .find(|(keys, _, _)| *keys == "FO")
-    });
-    assert_eq!(
-        lacking,
-        Some(("FO", Item::Launcher("home.clipboard"), false))
-    );
+    assert_eq!(badge("FO", vcx), Some(("FO", true)));
 
     // F narrows to the KeyTips that begin with it; Escape brings the
     // rest back, then the tabs', then gives the grid the keyboard.
@@ -792,10 +796,7 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
     let shown = badges(&wb, vcx);
     assert!(shown.iter().all(|keys| keys.starts_with('F')), "{shown:?}");
     assert!(shown.len() > 3);
-    // The keys of a disabled command do nothing.
-    vcx.simulate_keystrokes("o");
-    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
-    vcx.simulate_keystrokes("f escape");
+    vcx.simulate_keystrokes("escape");
     assert!(badges(&wb, vcx).contains(&"V"));
     vcx.simulate_keystrokes("escape");
     assert!(badges(&wb, vcx).contains(&"F"));

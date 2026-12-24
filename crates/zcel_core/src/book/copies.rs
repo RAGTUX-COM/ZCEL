@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::{Addr, Book, Content, Formula};
-use crate::formula::{self, Evaluation, Expr, SharedTree};
+use crate::formula::{self, CellSource, Evaluation, Expr, SharedTree};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// A formula that is a copy of its neighbour's, as filling a column
@@ -138,12 +138,17 @@ impl<'a> FormulaOf<'a> {
 
     /// Evaluates the formula in `at` on `sheet`; a copy from its shared
     /// tree.
-    pub(super) fn evaluate(self, book: &Book, sheet: SheetId, at: CellRef) -> Evaluation {
+    pub(super) fn evaluate(
+        self,
+        cells: &dyn CellSource,
+        sheet: SheetId,
+        at: CellRef,
+    ) -> Evaluation {
         match self {
-            Self::Own(f) => formula::evaluate_cell(&f.expr, book, sheet, at),
+            Self::Own(f) => formula::evaluate_cell(&f.expr, cells, sheet, at),
             Self::Copy(c) => {
                 let (rows, cols) = c.offset;
-                formula::evaluate_copy(&c.tree, (rows.into(), cols.into()), book, sheet, at)
+                formula::evaluate_copy(&c.tree, (rows.into(), cols.into()), cells, sheet, at)
             }
         }
     }

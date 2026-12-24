@@ -483,7 +483,13 @@ fn sheet_layout(
                             .and_then(|i| i.parse().ok())
                             .unwrap_or(0);
                         let range = areas.get(id).or(areas.first()).copied();
-                        if let Some(active) = active.or(range.map(|r| r.start)) {
+                        // One that says nothing is A1, as the active
+                        // pane's own; not some other pane's cell.
+                        let unsaid = pane_active
+                            .as_ref()
+                            .filter(|_| for_active_pane)
+                            .map(|_| CellRef::new(0, 0));
+                        if let Some(active) = active.or(range.map(|r| r.start)).or(unsaid) {
                             selected = Some((active, range.unwrap_or(CellRange::single(active))));
                             layout.view_areas = if areas.len() > 1 { areas } else { Vec::new() };
                         }
@@ -1095,6 +1101,11 @@ mod tests {
         let view = split.view.unwrap();
         assert_eq!(view.top_left, "F20".parse().unwrap());
         assert_eq!(view.active, "G22".parse().unwrap());
+        // Excel leaves out a pane's A1.
+        let unsaid = layout(
+            r#"<sheetView><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection activeCell="C1" sqref="C1"/><selection pane="bottomLeft"/></sheetView>"#,
+        );
+        assert_eq!(unsaid.view.unwrap().active, "A1".parse().unwrap());
         let frozen =
             layout(r#"<sheetView><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView>"#);
         assert_eq!(frozen.split, None);

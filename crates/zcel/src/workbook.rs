@@ -315,6 +315,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod access_pane;
 mod advanced_filter;
 mod arrange;
 mod autocorrect;
@@ -350,6 +351,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod encryption;
 mod error_checking;
 mod evaluate;
 mod filter;
@@ -381,10 +383,12 @@ mod name_box;
 mod names;
 mod navigation;
 mod notes;
+mod office_clipboard;
 mod options;
 mod outline;
 mod outline_bar;
 mod panes;
+mod performance_pane;
 mod pivot_dialogs;
 mod pivot_drill;
 mod pivot_fields;
@@ -776,6 +780,10 @@ pub struct Workbook {
     /// A recovery copy being read: the file its changes belong to, and
     /// the copy to remove once read.
     restoring: Option<(Option<PathBuf>, PathBuf)>,
+    /// The passwords that open the workbook, and what one is being asked
+    /// for (see `encryption.rs`).
+    keys: encryption::Keys,
+    asked: Option<encryption::Asked>,
     notice: Option<Notice>,
     /// A save-changes prompt is open.
     closing: bool,
@@ -966,6 +974,8 @@ impl Workbook {
             autosaved_revision: 0,
             autosave: None,
             restoring: None,
+            keys: Default::default(),
+            asked: None,
             notice,
             closing: false,
             title: String::new(),
@@ -3752,7 +3762,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
-                this.save(false, window, cx).detach();
+                if !this.final_and_saved() {
+                    this.save(false, window, cx).detach();
+                }
             }))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();
@@ -3855,6 +3867,9 @@ impl Workbook {
         let root = self.options_actions(root, cx);
         let root = self.task_pane_actions(root, cx);
         let root = self.watch_window_actions(root, cx);
+        let root = self.access_actions(root, cx);
+        let root = self.office_clipboard_actions(root, cx);
+        let root = self.performance_actions(root, cx);
         let root = self.navigation_actions(root, cx);
         let root = self.table_actions(root, cx);
         let root = self.cell_styles_actions(root, cx);
