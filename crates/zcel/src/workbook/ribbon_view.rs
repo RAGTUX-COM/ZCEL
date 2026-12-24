@@ -1062,6 +1062,10 @@ impl Workbook {
         facts.focus_cell = self.focus_cell;
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
+        facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.windows = self.window_facts.clone();
         let mut menus = Vec::new();
@@ -1154,6 +1158,10 @@ impl Workbook {
         }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
+        facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
+        facts.alt_text_open = self.task_pane_open(super::task_pane::PaneId::AltText);
+        facts.performance_open = self.task_pane_open(super::task_pane::PaneId::Performance);
+        facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.windows = self.window_facts.clone();
         facts

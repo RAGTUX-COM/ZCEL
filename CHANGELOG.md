@@ -73,6 +73,23 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Workbooks encrypted with a password open once it is typed, and File >
+  Info > Encrypt with Password sets, changes or removes a workbook's
+  password. The files are encrypted as Excel 365 encrypts them, and
+  autosaved copies of such a workbook are encrypted too.
+- `.xlsb` workbooks are read in full, where only their cells, formulas,
+  names and merges were: formats and styles, widths and heights, notes,
+  hyperlinks, tables, conditional formats, validation, filters,
+  protection, print settings, sparklines, charts, pictures and macros.
+  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  left out, which the message on opening says.
+- `.xls` workbooks (Excel 97 to 2003) are read with their formats and
+  styles, widths and heights, notes, hyperlinks, conditional formats,
+  validation, filters, protection, names, print settings and document
+  properties, where only their cells, formulas, names and merges were.
+  Those with a password to open, or a protected structure, open too.
+  Charts, pictures, shapes, tables, PivotTables and macros are still left
+  out, which the message on opening says.
 - Page Layout > Themes, Colors and Fonts are galleries: each theme as a
   picture in its colours and heading font, each colour set as a row of
   its swatches, each pair of fonts in the fonts themselves, with the
@@ -410,6 +427,22 @@ ordinary code changes meet the optimised build before a tag.
 - Show Formulas draws every column twice as wide, as Excel does, and
   gives the widths back when it is switched off.
 
+- Review > Check Accessibility: a pane of what makes the workbook hard
+  to read for some people, by Excel's rules: text that is hard to tell
+  from its background, negative numbers told by red alone, pictures and
+  charts without alternative text, tables without a header, merged cells
+  and default sheet names. Each is shown on its sheet with what puts it
+  right.
+- Alternative text can be read and changed for every picture, chart and
+  shape, or the object marked as decorative: in a pane, from the object's
+  menu and the Alt Text button of its Format tab.
+- Review > Check Performance finds formatting on empty cells away from
+  the data, sheet by sheet, and clears it from a sheet or from all. One
+  undo brings it back.
+- The Office Clipboard, from the corner button of Home > Clipboard: a
+  pane of the last 24 things copied in zcel, to paste any of them again,
+  or all, one under the other. They are kept in memory only.
+
 ### Changed
 
 - The ribbon folds by measurements of Excel taken again on
@@ -424,6 +457,10 @@ ordinary code changes meet the optimised build before a tag.
 - PivotTable Analyze > Data shows Auto Refresh, which Excel added in
   December 2026, disabled: zcel refreshes a PivotTable when asked or
   when the workbook opens.
+- A number typed into a cell formatted as a percentage gets its `%` as
+  it is typed, as in Excel: `9` is 9%. It used to be 900%.
+- In a workbook marked as final, Calculate Now, Calculate Sheet and Save
+  are disabled, and the title bar says Read-Only.
 - Rows nobody sized are as tall as Excel makes them in the workbook's
   font, for every font whose file is installed: Arial, Trebuchet MS,
   Verdana, Gill Sans MT, Franklin Gothic Book, Century Gothic, Segoe UI
@@ -485,6 +522,10 @@ ordinary code changes meet the optimised build before a tag.
   OK); in New Formatting Rule, Alt+S reaches "Select a Rule Type".
 - Go To, Add Watch and Options stay open on a click outside them, as
   Excel's dialogs do.
+- Circular references are those Excel reports. A formula is circular when
+  working it out reads its own result, so `=IF(TRUE,1,A1)` in A1,
+  `=SUMIFS(...)` down a column it also adds from, and the like now give
+  their values.
 - TEXT shows text inside the format's text section, as Excel does:
   `=TEXT("abc","""ID ""@")` is ID abc, and under `0;-0;0;"none"` every
   text is none. A number under a format that is a text section alone
@@ -602,6 +643,32 @@ ordinary code changes meet the optimised build before a tag.
 - At zooms where a row or a column is no whole number of the screen's
   pixels, the headings and some cells' contents drifted away from the
   gridlines down and across the sheet.
+- Charts of numbers near the ends of what a cell holds, or with a unit
+  far too small for their axis, are drawn instead of closing zcel, and
+  numbers smaller than a trillionth have an axis. Lines and
+  columns of a hundred thousand points are drawn with the marks their
+  size can show, and treemaps, sunbursts, Paretos and box and whisker
+  charts of many thousands of names no longer hold the window up.
+- Charts draw words, `""` and errors among their values at zero and
+  `TRUE` at one, as Excel does; only blank cells and `#N/A` are gaps.
+- A formula, a name or a validation rule that refers to a chart sheet is
+  refused, as in Excel. zcel took it for a sheet of blank cells and saved
+  a workbook Excel could not open.
+- A chart title typed over keeps the size, colour and font it had.
+- Waterfalls, treemaps and the other kinds of 2016 keep the chart style
+  Excel gave them when the workbook is saved, and an edit in zcel leaves
+  what it did not touch as it was in the file.
+- A chart moved with Move Chart keeps its name between worksheets, its
+  alternative text and everything the file says of it that zcel does not
+  show, and so does a copied chart sheet. A copied chart given other
+  colours before the first save has them in the file.
+- With a chart sheet among the grouped sheets, what is typed or
+  formatted goes to the worksheets of the group, as in Excel; it was
+  refused.
+- Screen readers are told of the charts, pictures and shapes on a sheet:
+  their names, what they are, and which one is selected.
+- Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
+  and the other kinds of 2016. The first listed layouts that did nothing.
 
 ## [0.2.0] - 2026-12-15
 

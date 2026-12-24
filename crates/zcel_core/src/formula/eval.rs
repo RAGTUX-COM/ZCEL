@@ -85,6 +85,11 @@ pub trait CellSource {
         None
     }
 
+    /// The same, or the chart sheet of that name, for SHEET.
+    fn tab_by_name(&self, name: &str) -> Option<SheetId> {
+        self.sheet_by_name(name)
+    }
+
     /// Whether the cell holds a formula, for ISFORMULA.
     fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         let _ = (sheet, at);
@@ -210,6 +215,34 @@ pub trait CellSource {
     fn lookup_cache(&self) -> Option<&LookupCache> {
         None
     }
+
+    /// Who wants to know which cells the formula uses the values of, when
+    /// it is run to find that out.
+    fn watch(&self) -> Option<&dyn Watch> {
+        None
+    }
+}
+
+/// Follows which cells a formula uses the values of. Every read of a
+/// [`CellSource`] that has one is noted by itself; what reads without
+/// asking for cells, or asks for more than Excel looks at, says here what
+/// it is about to use.
+pub trait Watch {
+    /// Whether using a value of `range` would be noted.
+    fn waits_in(&self, sheet: SheetId, range: CellRange) -> bool;
+
+    /// The values of `range` are used.
+    fn uses(&self, sheet: SheetId, range: CellRange);
+
+    /// The values of `cells` are used, whatever they turn out to be.
+    fn uses_cells(&self, sheet: SheetId, cells: &[CellRef]);
+
+    /// Calls `f` for each cell of `range` that is not empty, which uses
+    /// no value.
+    fn filled(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(CellRef));
+
+    /// Stops noting reads, or goes on again.
+    fn pause(&self, paused: bool);
 }
 
 /// A formula's result together with what evaluating it found out.
@@ -832,11 +865,17 @@ impl Eval<'_> {
                 "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" | "TRIMRANGE" => self
                     .reference_call(name, args)
                     .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
-                // A LET whose calculation is a reference stays one.
-                "LET" => match self.call(name, args) {
-                    Ok(v) => Arg::Value(v),
-                    Err(e) => Arg::Value(Value::Error(e)),
-                },
+                "LET" => self
+                    .let_call(args)
+                    .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
+                "IFS" | "SWITCH" => {
+                    let choice = if name == "IFS" {
+                        self.ifs_choice(args)
+                    } else {
+                        self.switch_choice(args)
+                    };
+                    choice.map_or_else(|e| Arg::Value(Value::Error(e)), |e| self.arg(e))
+                }
                 // An array condition or index chooses value by value, giving
                 // an array rather than a reference.
                 "IF" => match self.value(&args[0]) {
@@ -1018,6 +1057,66 @@ impl Eval<'_> {
         })
     }
 
+    /// The value IFS picks: that of the first condition to hold.
+    fn ifs_choice<'e>(&self, args: &'e [Expr]) -> Result<&'e Expr> {
+        let (pairs, []) = args.as_chunks::<2>() else {
+            return Err(CellError::Value);
+        };
+        for (i, [condition, value]) in pairs.iter().enumerate() {
+            if self.value(condition).to_bool()? {
+                // Excel works out every condition, which shows only in
+                // what a formula waits for.
+                if self.cells.watch().is_some() {
+                    for [condition, _] in &pairs[i + 1..] {
+                        self.value(condition);
+                    }
+                }
+                return Ok(value);
+            }
+        }
+        Err(CellError::NA)
+    }
+
+    /// The result SWITCH picks: that of the first value its subject is, or
+    /// the one for none.
+    fn switch_choice<'e>(&self, args: &'e [Expr]) -> Result<&'e Expr> {
+        let subject = self.value(&args[0]).check()?;
+        let (cases, default) = args[1..].as_chunks::<2>();
+        for [value, result] in cases {
+            let value = self.value(value).check()?;
+            if compare(&subject, &value).is_eq() {
+                return Ok(result);
+            }
+        }
+        default.first().ok_or(CellError::NA)
+    }
+
+    /// LET(name1, value1, ..., calculation): each value may use the names
+    /// before it, the calculation all of them. A calculation that is a
+    /// reference stays one.
+    fn let_call(&self, args: &[Expr]) -> Result<Arg> {
+        if args.len().is_multiple_of(2) {
+            return Err(CellError::Value);
+        }
+        let depth = self.locals.borrow().len();
+        let mut bound = Ok(());
+        for pair in args[..args.len() - 1].chunks(2) {
+            let Expr::Name(name) = &pair[0] else {
+                bound = Err(CellError::Value);
+                break;
+            };
+            let value = self.arg(&pair[1]);
+            self.locals.borrow_mut().push(Local {
+                name: name.clone(),
+                arg: value,
+                omitted: false,
+            });
+        }
+        let result = bound.map(|()| self.arg(&args[args.len() - 1]));
+        self.locals.borrow_mut().truncate(depth);
+        result
+    }
+
     fn call(&self, name: &str, args: &[Expr]) -> Result<Value> {
         // Lazy functions evaluate only the arguments they need.
         match name {
@@ -1047,28 +1146,8 @@ impl Eval<'_> {
                 }
                 return Ok(if caught(&v) { self.value(&args[1]) } else { v });
             }
-            "IFS" => {
-                let (pairs, []) = args.as_chunks::<2>() else {
-                    return Err(CellError::Value);
-                };
-                for [condition, value] in pairs {
-                    if self.value(condition).to_bool()? {
-                        return Ok(self.value(value));
-                    }
-                }
-                return Err(CellError::NA);
-            }
-            "SWITCH" => {
-                let subject = self.value(&args[0]).check()?;
-                let (cases, default) = args[1..].as_chunks::<2>();
-                for [value, result] in cases {
-                    let value = self.value(value).check()?;
-                    if compare(&subject, &value).is_eq() {
-                        return Ok(self.value(result));
-                    }
-                }
-                return default.first().map(|e| self.value(e)).ok_or(CellError::NA);
-            }
+            "IFS" => return Ok(self.value(self.ifs_choice(args)?)),
+            "SWITCH" => return Ok(self.value(self.switch_choice(args)?)),
             "CHOOSE" => {
                 let index = self.value(&args[0]);
                 if let Value::Array(_) = index {
@@ -1076,33 +1155,7 @@ impl Eval<'_> {
                 }
                 return Ok(self.value(self.choice(&index, args)?));
             }
-            // LET(name1, value1, ..., calculation): each value may use the
-            // names before it, the calculation all of them.
-            "LET" => {
-                if args.len().is_multiple_of(2) {
-                    return Err(CellError::Value);
-                }
-                let depth = self.locals.borrow().len();
-                let mut bound = Ok(());
-                for pair in args[..args.len() - 1].chunks(2) {
-                    let Expr::Name(name) = &pair[0] else {
-                        bound = Err(CellError::Value);
-                        break;
-                    };
-                    let value = self.arg(&pair[1]);
-                    self.locals.borrow_mut().push(Local {
-                        name: name.clone(),
-                        arg: value,
-                        omitted: false,
-                    });
-                }
-                let result = match bound {
-                    Ok(()) => Ok(self.deref(self.arg(&args[args.len() - 1]))),
-                    Err(e) => Err(e),
-                };
-                self.locals.borrow_mut().truncate(depth);
-                return result;
-            }
+            "LET" => return Ok(self.deref(self.let_call(args)?)),
             "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" | "TRIMRANGE" => {
                 return Ok(self.deref(self.reference_call(name, args)?));
             }
@@ -1195,7 +1248,7 @@ impl Eval<'_> {
                         Arg::Union(areas) => areas.first().map(|a| a.0).ok_or(CellError::NA)?,
                         Arg::Value(Value::Error(e)) => return Err(e),
                         Arg::Value(Value::Text(name)) => {
-                            self.cells.sheet_by_name(&name).ok_or(CellError::NA)?
+                            self.cells.tab_by_name(&name).ok_or(CellError::NA)?
                         }
                         Arg::Value(_) => return Err(CellError::NA),
                     },

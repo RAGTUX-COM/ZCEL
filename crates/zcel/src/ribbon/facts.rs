@@ -96,6 +96,8 @@ pub struct Facts {
     pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
+    /// The workbook is marked as final.
+    pub is_final: bool,
     /// The built-in theme, colours and fonts the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
@@ -108,6 +110,13 @@ pub struct Facts {
     pub comments_open: bool,
     /// The Watch Window is open in the dock.
     pub watch_open: bool,
+    /// The Accessibility Assistant, Alt Text and Workbook Performance
+    /// panes are.
+    pub accessibility_open: bool,
+    pub alt_text_open: bool,
+    pub performance_open: bool,
+    /// So is the Clipboard pane.
+    pub clipboard_open: bool,
     /// The Navigation pane is.
     pub navigation_open: bool,
     /// The other windows, as the view last saw them.
@@ -482,6 +491,7 @@ impl Facts {
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
+            is_final: state.is_final(),
             theme: theme_choices(state),
             theme_fonts: {
                 let fonts = &state.book.theme().fonts;
@@ -490,6 +500,10 @@ impl Facts {
             field_list_open: false,
             comments_open: false,
             watch_open: false,
+            accessibility_open: false,
+            alt_text_open: false,
+            performance_open: false,
+            clipboard_open: false,
             navigation_open: false,
             windows: WindowFacts::default(),
             modal: false,
@@ -535,6 +549,12 @@ pub fn idle(f: &Facts) -> ControlState {
 /// A command that runs while a cell is edited too: the clipboard's.
 pub fn always(f: &Facts) -> ControlState {
     ControlState::enabled(!f.modal)
+}
+
+/// Calculate Now and Calculate Sheet, which Excel greys in a workbook
+/// marked as final.
+pub fn calculates(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.is_final)
 }
 
 /// A data tool over any cells, which Excel greys on a protected sheet.
@@ -846,6 +866,27 @@ pub fn watch_window(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.watch_open)
 }
 
+/// Review > Check Accessibility: on while the assistant is open.
+pub fn check_accessibility(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.accessibility_open)
+}
+
+/// Review > Check Performance: on while its pane is open.
+pub fn check_performance(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.performance_open)
+}
+
+/// Home > Clipboard's launcher: on while the pane is open. It pastes
+/// into an entry too, so an open one does not disable it.
+pub fn office_clipboard(f: &Facts) -> ControlState {
+    always(f).toggled(f.clipboard_open)
+}
+
+/// Alt Text of a picture or chart: on while its pane is open.
+pub fn alt_text(f: &Facts) -> ControlState {
+    drawing(f).toggled(f.alt_text_open)
+}
+
 /// View > Navigation: on while the Navigation pane is open.
 pub fn navigation(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.navigation_open)
@@ -854,6 +895,14 @@ pub fn navigation(f: &Facts) -> ControlState {
 /// A command on the selected chart.
 pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
+}
+
+/// A command on the selected chart that zcel has none of for the kinds
+/// Excel 2016 brought: Quick Layout, whose layouts there are none of, and
+/// Switch Row/Column, which Excel greys for them too.
+pub fn chart_of_before_2016(f: &Facts) -> ControlState {
+    let laid_out = f.chart.as_ref().is_none_or(|c| !c.layouts.is_empty());
+    ControlState::enabled(chart(f).enabled && laid_out)
 }
 
 /// A command on the sparkline group of the selection.
@@ -1022,6 +1071,18 @@ mod tests {
         assert!(facts.drawing);
         assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
         assert!(shown("chart_format.arrange.bring_forward", &facts).enabled);
+        let older = [
+            "chart_design.chart_layouts.quick_layout",
+            "chart_design.data.switch_row_column",
+        ];
+        assert!(older.iter().all(|id| shown(id, &facts).enabled));
+        // The kinds of 2016 have neither.
+        state
+            .insert_chart(zcel_core::chart::ChartForm::Funnel)
+            .unwrap();
+        let facts = Facts::read(&state);
+        assert!(older.iter().all(|id| !shown(id, &facts).enabled));
+        assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
 
         state.select_drawing(None);
         assert_eq!(Facts::read(&state).contexts(), [Context::Table]);

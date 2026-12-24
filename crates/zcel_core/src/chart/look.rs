@@ -229,16 +229,20 @@ impl Lettering {
         measure(&self.cased(text), self.size, self.bold)
     }
 
-    /// The widest of `texts`.
+    /// The widest of `texts`: of very many, of those with the most
+    /// letters, for measuring takes time.
     pub(super) fn widest<'a>(
         &self,
         texts: impl IntoIterator<Item = &'a String>,
         measure: &dyn Fn(&str, f32, bool) -> f32,
     ) -> f32 {
-        texts
-            .into_iter()
-            .map(|t| self.width(t, measure))
-            .fold(0., f32::max)
+        let mut texts: Vec<&String> = texts.into_iter().collect();
+        if texts.len() > 1000 {
+            texts.select_nth_unstable_by_key(200, |t| std::cmp::Reverse(t.len()));
+            texts.truncate(200);
+        }
+        let widths = texts.into_iter().map(|t| self.width(t, measure));
+        widths.fold(0., f32::max)
     }
 
     /// `text` with its top at `y`.

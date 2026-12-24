@@ -122,7 +122,7 @@ impl Eval<'_> {
                 Arg::Value(_) => return Err(CellError::Value),
             },
         };
-        let value: Value = self.cells.value(sheet, at).into();
+        let value = || -> Value { self.cells.value(sheet, at).into() };
         Ok(match kind.as_str() {
             "address" => {
                 let mut text = String::new();
@@ -137,12 +137,12 @@ impl Eval<'_> {
             }
             "col" => Value::Number(f64::from(at.col) + 1.),
             "row" => Value::Number(f64::from(at.row) + 1.),
-            "contents" => match value {
+            "contents" => match value() {
                 Value::Blank => Value::Number(0.),
                 v => v,
             },
             "type" => Value::Text(
-                match value {
+                match value() {
                     Value::Blank => "b",
                     Value::Text(_) => "l",
                     _ => "v",
@@ -156,12 +156,14 @@ impl Eval<'_> {
             // text has none. Justified and distributed text count as
             // left-aligned, and only Fill has the backslash.
             "prefix" => Value::Text(
-                match (value, self.cells.h_align(sheet, at)) {
-                    _ if self.cells.is_formula(sheet, at) => "",
-                    (Value::Text(_), HAlign::Right) => "\"",
-                    (Value::Text(_), HAlign::Center | HAlign::CenterAcross) => "^",
-                    (Value::Text(_), HAlign::Fill) => "\\",
-                    (Value::Text(_), _) => "'",
+                match (
+                    (!self.cells.is_formula(sheet, at)).then(value),
+                    self.cells.h_align(sheet, at),
+                ) {
+                    (Some(Value::Text(_)), HAlign::Right) => "\"",
+                    (Some(Value::Text(_)), HAlign::Center | HAlign::CenterAcross) => "^",
+                    (Some(Value::Text(_)), HAlign::Fill) => "\\",
+                    (Some(Value::Text(_)), _) => "'",
                     _ => "",
                 }
                 .to_owned(),

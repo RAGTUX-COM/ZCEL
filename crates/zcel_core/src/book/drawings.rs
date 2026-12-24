@@ -313,6 +313,8 @@ pub struct Drawing {
     pub name: String,
     /// Alternative text.
     pub description: Option<String>,
+    /// Marked as decorative: there is nothing in it to describe.
+    pub decorative: bool,
     pub anchor: Anchor,
     pub kind: DrawingKind,
     /// The anchor element this was read from, as the file wrote it, and
@@ -320,6 +322,27 @@ pub struct Drawing {
     /// element back as it was, moved if the anchor changed, so what zcel
     /// does not model in it is kept.
     pub source: Option<(Arc<str>, Anchor)>,
+    /// For a chart moved here from another sheet: that sheet's number in
+    /// the file and the anchor element it had there, whose part a save
+    /// brings along.
+    pub moved_from: Option<(u32, Arc<str>)>,
+}
+
+/// Whether an anchor element says of its object, in the first properties
+/// in it, that it is decorative.
+pub fn marked_decorative(xml: &str) -> bool {
+    let own = xml.find("cNvPr ").map_or("", |at| {
+        let rest = &xml[at..];
+        let tag = rest.find('>').unwrap_or(rest.len());
+        if rest[..tag].ends_with('/') {
+            return "";
+        }
+        &rest[..rest.find("cNvPr>").unwrap_or(rest.len())]
+    });
+    own.find(":decorative ").is_some_and(|at| {
+        let tag = own[at..].split('>').next().unwrap_or_default();
+        tag.contains("val=\"1\"") || tag.contains("val=\"true\"")
+    })
 }
 
 /// A drawing as a file has it: what [`Book::load_drawings`] takes.
@@ -397,9 +420,11 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
+                    decorative: marked_decorative(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
+                    moved_from: None,
                 }
             })
             .collect();
@@ -436,12 +461,56 @@ impl Book {
             id,
             name: format!("{word} {number}"),
             description,
+            decorative: false,
             anchor,
             kind,
             source: None,
+            moved_from: None,
         });
         self.next_drawing += 1;
         Some(id)
+    }
+
+    /// Gives the drawing `to`, just made from what `from` shows on another
+    /// sheet, what else belongs to it: its alternative text, the part the
+    /// file has of it and, between worksheets, its name, as Excel's Move
+    /// Chart does.
+    pub fn carry_drawing(&mut self, from: (SheetId, DrawingId), to: (SheetId, DrawingId)) {
+        let Some(old) = self.drawing(from.0, from.1).cloned() else {
+            return;
+        };
+        let moved_from = old.moved_from.or_else(|| {
+            let (xml, _) = old.source?;
+            Some((self.drawings_file_sheet(from.0)?, xml))
+        });
+        let named = !self.is_chart_sheet(from.0) && !self.is_chart_sheet(to.0);
+        if let Some(new) = self.drawing_mut(to.0, to.1) {
+            new.description = old.description;
+            new.decorative = old.decorative;
+            new.moved_from = moved_from;
+            if named {
+                new.name = old.name;
+            }
+        }
+    }
+
+    /// Sets a drawing's alternative text, or marks it as decorative,
+    /// which has none. Says whether that changed it.
+    pub fn set_alt_text(
+        &mut self,
+        sheet: SheetId,
+        id: DrawingId,
+        text: Option<String>,
+        decorative: bool,
+    ) -> bool {
+        let text = text.filter(|t| !t.is_empty() && !decorative);
+        match self.drawing_mut(sheet, id) {
+            Some(d) if d.description != text || d.decorative != decorative => {
+                (d.description, d.decorative) = (text, decorative);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Moves or resizes a drawing. Says whether it was there.

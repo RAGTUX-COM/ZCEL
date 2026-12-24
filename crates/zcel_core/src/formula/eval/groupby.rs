@@ -769,6 +769,11 @@ impl Eval<'_> {
             .filter(|_| rows.len() >= MIN_CACHED_ROWS);
         match (cache, source(row_area), source(col_area)) {
             (Some(cache), Some(row), Some(col)) => {
+                if let Some(watch) = self.cells.watch() {
+                    for (sheet, range) in [row, col].into_iter().flatten() {
+                        watch.uses(sheet, range);
+                    }
+                }
                 cache
                     .groups()
                     .grouping(GroupSource { row, col }, rows, build)

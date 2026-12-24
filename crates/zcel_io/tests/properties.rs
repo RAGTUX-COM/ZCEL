@@ -256,11 +256,11 @@ fn what_the_inspector_removes_is_not_saved() {
         "<Relationship Id=\"rId90\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml\" \
          Target=\"../customXml/item1.xml\"/>",
     );
-    assert_eq!(zcel_io::package_parts(&source).custom_xml, 1);
+    assert_eq!(zcel_io::package_parts(&source, None).custom_xml, 1);
     let mut book = zcel_io::load(&source).unwrap().book;
     let kept = dir.path().join("inspect-kept.xlsx");
     zcel_io::save_as(&book, book.first_sheet(), &kept, Some(&source)).unwrap();
-    assert_eq!(zcel_io::package_parts(&kept).custom_xml, 1);
+    assert_eq!(zcel_io::package_parts(&kept, None).custom_xml, 1);
 
     book.set_properties(DocProperties {
         remove_personal: true,
@@ -271,7 +271,7 @@ fn what_the_inspector_removes_is_not_saved() {
     let path = dir.path().join("inspect-removed.xlsx");
     zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
     keep(&path);
-    assert_eq!(zcel_io::package_parts(&path).custom_xml, 0);
+    assert_eq!(zcel_io::package_parts(&path, None).custom_xml, 0);
     let rels = part(&path, "xl/_rels/workbook.xml.rels").unwrap();
     assert!(!rels.contains("customXml"), "{rels}");
     let again = zcel_io::load(&path).unwrap().book.properties().clone();

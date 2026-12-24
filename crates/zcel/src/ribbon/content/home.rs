@@ -64,9 +64,10 @@ pub const HOME: Tab = Tab {
                     "home.clipboard.launcher",
                     "Office Clipboard...",
                     "FO",
-                    Run::Missing,
+                    act!(ra::OfficeClipboard),
                 )
-                .missing(),
+                .with(st::office_clipboard)
+                .says("Show the pane of the last things copied, to paste any of them."),
             ),
             templates: &[
                 Template(&[

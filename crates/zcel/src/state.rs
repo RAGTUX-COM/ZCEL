@@ -77,6 +77,7 @@ use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
 
 mod edit_ranges;
+mod excess;
 mod hidden;
 mod inspect;
 mod links;
@@ -136,7 +137,7 @@ mod tracing;
 mod watches;
 mod what_if;
 mod zoom;
-pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
+pub use clipboard::{Clip, Operation, PasteItem, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use break_preview::{BreakGrip, BreakSegment, PageLabel};
@@ -288,6 +289,9 @@ enum FormatStep {
     Numbers(Vec<zcel_core::SheetFormats>),
     /// The book's named styles, and the sheets a change of them touched.
     Names(zcel_core::StylesSnapshot),
+    /// How a sheet's cells and rows looked before formatting nothing needs
+    /// was taken off.
+    Looks(Box<zcel_core::SheetLooks>),
     /// The book's theme, and everything a change of it restyled.
     Theme(Box<zcel_core::ThemeSnapshot>),
     /// The book's own table styles, and the styles its tables were in.
@@ -314,7 +318,11 @@ impl FormatStep {
 
     fn beyond_the_sheet(&self) -> bool {
         match self {
-            Self::Numbers(_) | Self::Names(_) | Self::Theme(_) | Self::TableStyles(_) => true,
+            Self::Numbers(_)
+            | Self::Names(_)
+            | Self::Looks(_)
+            | Self::Theme(_)
+            | Self::TableStyles(_) => true,
             Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
             _ => false,
         }
@@ -343,6 +351,7 @@ impl FormatStep {
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Looks(was) => Self::Looks(Box::new(book.swap_looks(*was))),
             Self::Theme(was) => Self::Theme(Box::new(book.swap_theme(*was))),
             Self::TableStyles(was) => Self::TableStyles(Box::new(book.swap_table_styles(*was))),
             Self::Several(steps) => {
@@ -1146,7 +1155,7 @@ impl GridState {
         if self.refuse_structure() {
             return;
         }
-        if !self.commit() || self.over_group(|s| s.set_tab_color(color)) {
+        if !self.commit() || self.over_tabs(|s| s.set_tab_color(color)) {
             return;
         }
         let before = self.book.tab_color(self.sheet);
@@ -1480,9 +1489,10 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// F9: computes what waits while calculation is manual.
+    /// F9: computes what waits while calculation is manual. As in Excel,
+    /// nothing is calculated on request in a workbook marked as final.
     pub fn calculate_now(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_now();
@@ -1491,7 +1501,7 @@ impl GridState {
 
     /// Shift+F9: computes what waits on the sheet shown.
     pub fn calculate_sheet(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_sheet(self.sheet);
@@ -1500,7 +1510,7 @@ impl GridState {
 
     /// Ctrl+Alt+F9: recomputes every formula.
     pub fn calculate_all(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.is_final() {
             return;
         }
         self.book.calculate_all();
@@ -2828,7 +2838,9 @@ impl GridState {
         }
         match &mut self.editor {
             Some(e) => {
-                e.buffer.insert(text);
+                if !e.steps_over_percent(text) {
+                    e.buffer.insert(text);
+                }
                 e.point = None;
             }
             None => {
@@ -2843,6 +2855,7 @@ impl GridState {
                 self.scroll_into_view(self.active);
             }
         }
+        self.enter_percent(text);
         self.autocomplete_from_column();
     }
 
@@ -2991,7 +3004,7 @@ impl GridState {
         if changes {
             let refusals = self.refusal_count();
             // A list hands its format on before the entry is read in it.
-            let mut typed = text.clone();
+            let mut typed = self.percent_fraction(sheet, at, &text);
             let formats = (!text.is_empty())
                 .then(|| self.extend_format(sheet, at, &mut typed))
                 .flatten();
@@ -3325,6 +3338,12 @@ impl GridState {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Counts a change to the workbook that is no edit of the book and no
+    /// undo step: its password.
+    pub fn mark_changed(&mut self) {
+        self.revision += 1;
     }
 
     /// Whether there is a change to revert, which the Undo button shows.

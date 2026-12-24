@@ -8,7 +8,7 @@ use super::array::{Area, Array};
 use super::criteria::{Criterion, Glob, glob, glob_match_folded, glob_prefix, has_wildcards};
 use super::fold::{FoldedText, cmp_text};
 use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex, fewest};
-use super::{Arg, Eval, Result, Value, compare};
+use super::{Arg, Eval, Result, Value, Watch, compare};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// How a lookup picks its match among the values of a row or column.
@@ -305,6 +305,9 @@ impl Eval<'_> {
         let cache = self.cells.lookup_cache()?;
         if u64::from(range.rows()) * u64::from(range.cols()) < MIN_INDEXED_CELLS {
             return None;
+        }
+        if let Some(watch) = self.cells.watch() {
+            watch.uses(sheet, range);
         }
         cache.index(sheet, range, || RangeIndex::build(self.cells, sheet, range))
     }
@@ -655,6 +658,66 @@ impl Eval<'_> {
 
     /// SUMIF, SUMIFS, COUNTIF, COUNTIFS, AVERAGEIF and AVERAGEIFS.
     pub(super) fn conditional(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        let Some(watch) = self.cells.watch() else {
+            return self.conditional_over(name, args, None);
+        };
+        // Its reads are more than Excel's, and are told beforehand.
+        let result = self.conditional_over(name, args, Some(watch));
+        watch.pause(false);
+        result
+    }
+
+    /// Tells `watch` what a conditional aggregate uses in Excel when it
+    /// waits for cells its criteria look at: of the cells filled in the
+    /// range that is summed (or, counting, in any), each criterion's of
+    /// those that pass the ones before it, and then the summed cells that
+    /// pass them all.
+    fn watch_conditional(
+        &self,
+        watch: &dyn Watch,
+        criteria: &[(SheetId, CellRange, Criterion)],
+        values: Option<(SheetId, CellRange)>,
+    ) {
+        let (rows, cols) = (criteria[0].1.rows(), criteria[0].1.cols());
+        let mut left: Vec<(u32, u32)> = Vec::new();
+        let mut fill = |sheet: SheetId, r: CellRange| {
+            watch.filled(sheet, r, &mut |at| {
+                let (dr, dc) = (at.row - r.start.row, at.col - r.start.col);
+                if dr < rows && dc < cols {
+                    left.push((dr, dc));
+                }
+            });
+        };
+        match values {
+            Some((sheet, r)) => fill(sheet, r),
+            None => criteria.iter().for_each(|(sheet, r, _)| fill(*sheet, *r)),
+        }
+        left.sort_unstable();
+        left.dedup();
+        let cells = |r: &CellRange, left: &[(u32, u32)]| -> Vec<CellRef> {
+            left.iter()
+                .map(|(dr, dc)| CellRef::new(r.start.row + dr, r.start.col + dc))
+                .collect()
+        };
+        for (sheet, r, c) in criteria {
+            watch.uses_cells(*sheet, &cells(r, &left));
+            left.retain(|(dr, dc)| {
+                let at = CellRef::new(r.start.row + dr, r.start.col + dc);
+                c.matches(self.cells.value(*sheet, at))
+            });
+        }
+        if let Some((sheet, r)) = values {
+            watch.uses_cells(sheet, &cells(&r, &left));
+        }
+        watch.pause(true);
+    }
+
+    fn conditional_over(
+        &self,
+        name: &str,
+        args: &[Arg],
+        watch: Option<&dyn Watch>,
+    ) -> Result<Value> {
         let ifs = name.ends_with('S');
         // (range, criterion) pairs, and the range whose numbers are used.
         let (pairs, values): (&[Arg], Option<&Arg>) = match name {
@@ -674,6 +737,20 @@ impl Eval<'_> {
         let (rows, cols) = shape(&criteria[0].1);
         if criteria.iter().any(|(_, r, _)| shape(r) != (rows, cols)) {
             return Err(CellError::Value);
+        }
+        // With no criterion waiting, only the summed cells are told, below.
+        if let Some(watch) = watch
+            && criteria.iter().any(|(s, r, _)| watch.waits_in(*s, *r))
+        {
+            let values = match values {
+                None => None,
+                Some(arg) => {
+                    let (sheet, r) = self.range_arg(arg)?;
+                    let end = r.start.offset(i64::from(rows) - 1, i64::from(cols) - 1);
+                    Some((sheet, CellRange::new(r.start, end)))
+                }
+            };
+            self.watch_conditional(watch, &criteria, values);
         }
         // Whether every criterion but the one at `skip` holds at a position.
         let holds_but = |skip: Option<usize>, dr: u32, dc: u32| {
@@ -761,6 +838,25 @@ impl Eval<'_> {
             r.start,
             r.start.offset(i64::from(rows) - 1, i64::from(cols) - 1),
         );
+        if let Some(watch) = watch
+            && watch.waits_in(sheet, r)
+        {
+            let mut used: Vec<CellRef> = Vec::new();
+            match &picked {
+                Some((i, positions)) => used.extend(positions.iter().filter_map(|&p| {
+                    let (dr, dc) = split(p);
+                    let at = CellRef::new(r.start.row + dr, r.start.col + dc);
+                    (r.contains(at) && holds_but(Some(*i), dr, dc)).then_some(at)
+                })),
+                None => watch.filled(sheet, r, &mut |at| {
+                    if holds(at.row - r.start.row, at.col - r.start.col) {
+                        used.push(at);
+                    }
+                }),
+            }
+            watch.uses_cells(sheet, &used);
+            watch.pause(true);
+        }
         let (mut sum, mut count, mut error) = (0., 0u32, None);
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut add = |v: &CellValue| match v {

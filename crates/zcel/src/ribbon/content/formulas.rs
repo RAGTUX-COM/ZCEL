@@ -351,6 +351,7 @@ pub const FORMULAS: Tab = Tab {
                     fluent("calculator_arrow_clockwise"),
                     act!(ra::CalculateNow),
                 )
+                .with(st::calculates)
                 .says("Work out every formula that is out of date."),
                 button(
                     "formulas.calculation.calculate_sheet",
@@ -359,6 +360,7 @@ pub const FORMULAS: Tab = Tab {
                     zcel("calculate_sheet"),
                     act!(ra::CalculateSheet),
                 )
+                .with(st::calculates)
                 .says("Work out the formulas of this sheet."),
             ],
             launcher: None,

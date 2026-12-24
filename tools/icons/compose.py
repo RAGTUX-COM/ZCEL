@@ -31,6 +31,7 @@ ICONS = {
     "calculate_sheet": ("calculator", "document", (16,)),
     "custom_views": ("table", "eye", (32, 16)),
     "data_validation": ("table", "checkmark", (32, 16)),
+    "check_performance": ("table", "top_speed", (32, 16)),
     "protect_sheet": ("document", "lock_closed", (32, 16)),
     "protect_workbook": ("book", "lock_closed", (32, 16)),
     "allow_edit_ranges": ("table", "lock_open", (32, 16)),

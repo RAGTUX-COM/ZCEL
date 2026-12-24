@@ -65,6 +65,8 @@ pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
 pub use book::ThemeSnapshot;
+pub use book::marked_decorative;
+pub use book::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
 pub use book::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -97,6 +99,7 @@ pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{DataTableEdit, MakeDataTableError};
 pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
+pub use book::{Excess, ExcessCells, SheetLooks};
 pub use book::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{InspectItem, NO_ONE, PackageParts};

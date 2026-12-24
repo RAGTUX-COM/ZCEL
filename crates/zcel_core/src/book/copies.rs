@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::{Addr, Book, Content, Formula};
-use crate::formula::{self, Evaluation, Expr, SharedTree};
+use crate::formula::{self, CellSource, Evaluation, Expr, SharedTree};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// A formula that is a copy of its neighbour's, as filling a column
@@ -138,12 +138,17 @@ impl<'a> FormulaOf<'a> {
 
     /// Evaluates the formula in `at` on `sheet`; a copy from its shared
     /// tree.
-    pub(super) fn evaluate(self, book: &Book, sheet: SheetId, at: CellRef) -> Evaluation {
+    pub(super) fn evaluate(
+        self,
+        cells: &dyn CellSource,
+        sheet: SheetId,
+        at: CellRef,
+    ) -> Evaluation {
         match self {
-            Self::Own(f) => formula::evaluate_cell(&f.expr, book, sheet, at),
+            Self::Own(f) => formula::evaluate_cell(&f.expr, cells, sheet, at),
             Self::Copy(c) => {
                 let (rows, cols) = c.offset;
-                formula::evaluate_copy(&c.tree, (rows.into(), cols.into()), book, sheet, at)
+                formula::evaluate_copy(&c.tree, (rows.into(), cols.into()), cells, sheet, at)
             }
         }
     }
@@ -211,7 +216,8 @@ impl Book {
                     if !formula::may_be_copy(from_src, src) || text.as_deref() != Some(src) {
                         continue;
                     }
-                    let Some(tree) = SharedTree::new(from_src, &|name| self.sheet_by_name(name))
+                    let Some(tree) =
+                        SharedTree::new(from_src, &|name| self.worksheet_by_name(name))
                     else {
                         continue;
                     };
@@ -431,7 +437,7 @@ pub(super) mod tests {
                     let input = cell.input();
                     let src = input.strip_prefix('=').expect("a formula");
                     let parsed =
-                        formula::parse_with(src, &|n| self.shared.sheet_by_name(n)).unwrap();
+                        formula::parse_with(src, &|n| self.shared.worksheet_by_name(n)).unwrap();
                     assert_eq!(*f.expr(), parsed, "{context}: {at} {src}");
                     let deps = self.shared.dependencies(data.id, Some(at), &parsed);
                     assert_eq!(*f.deps(data.id), deps, "{context}: what {at} reads");

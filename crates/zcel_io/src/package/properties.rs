@@ -18,6 +18,7 @@ use super::{
 };
 use crate::Error;
 use crate::archive::Archive;
+use crate::encryption::{self, Password};
 
 const PACKAGE_RELS: &str = "_rels/.rels";
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
@@ -158,8 +159,14 @@ fn set_private(workbook: &mut Doc, private: bool) {
 }
 
 /// How many parts of each kind a book does not hold the package at
-/// `path` has, by their names.
-pub fn package_parts(path: &std::path::Path) -> zcel_core::PackageParts {
+/// `path` has, by their names. An encrypted one takes its `password`.
+pub fn package_parts(
+    path: &std::path::Path,
+    password: Option<&Password>,
+) -> zcel_core::PackageParts {
+    if let Some(bytes) = encryption::compound_file(path) {
+        return package_parts_in(&bytes, password);
+    }
     std::fs::File::open(path)
         .ok()
         .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).ok())
@@ -168,8 +175,8 @@ pub fn package_parts(path: &std::path::Path) -> zcel_core::PackageParts {
 }
 
 /// [`package_parts`] of the package in `bytes`.
-pub fn package_parts_in(bytes: &[u8]) -> zcel_core::PackageParts {
-    ZipArchive::new(Cursor::new(bytes))
+pub fn package_parts_in(bytes: &[u8], password: Option<&Password>) -> zcel_core::PackageParts {
+    ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
         .map(|zip| count_parts(zip.file_names().flatten()))
         .unwrap_or_default()
 }

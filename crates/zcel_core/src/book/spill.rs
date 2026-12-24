@@ -204,7 +204,7 @@ impl Spills {
 impl Book {
     /// Puts an array result in place, spilling it when nothing is in the
     /// way, and returns what the anchor shows: the first value, `#SPILL!`
-    /// when blocked, or `#CIRC!` when the formula reads cells it would
+    /// when blocked, or 0 when the formula reads cells it would
     /// spill into. Without an array, any earlier spill goes.
     pub(super) fn place(
         &mut self,
@@ -231,8 +231,7 @@ impl Book {
             ),
         );
         if self.reads_inside(anchor, area) {
-            self.calc.spills.clear(anchor);
-            return CellValue::Error(CellError::Circular);
+            return self.spills_into_itself(anchor);
         }
         let blocked = !fits
             || self.calc.spills.overlaps_other(anchor, area)
@@ -250,6 +249,14 @@ impl Book {
         };
         self.calc.spills.set(anchor, Some(spill));
         shown
+    }
+
+    /// An array over cells its own formula reads is a circular reference,
+    /// shown as 0 like any other.
+    fn spills_into_itself(&mut self, anchor: Addr) -> CellValue {
+        self.calc.spills.clear(anchor);
+        self.calc.circular.insert(anchor);
+        CellValue::Number(0.)
     }
 
     /// Puts a result into the block a Ctrl+Shift+Enter formula fills: a
@@ -271,8 +278,7 @@ impl Book {
         let area = CellRange::new(anchor.at, end);
         let (rows, cols) = (area.rows(), area.cols());
         if self.reads_inside(anchor, area) {
-            self.calc.spills.clear(anchor);
-            return CellValue::Error(CellError::Circular);
+            return self.spills_into_itself(anchor);
         }
         let values: Vec<CellValue> = match &spill {
             Some(s) => {
@@ -338,13 +344,13 @@ impl Book {
             *sheet == anchor.sheet
                 && intersection(*r, area).is_some_and(|hit| hit != CellRange::single(anchor.at))
         };
-        // The cheap look at every reference first; one that is only asked
-        // for its place does not count.
+        // The cheap look at every reference first; one whose value is
+        // never used does not count.
         f.deps(anchor.sheet)
             .iter()
             .chain(self.calc.reads_of(anchor))
             .any(inside)
-            && self.values_read(anchor).iter().any(inside)
+            && self.uses_values_in(anchor, area)
     }
 
     /// The cells of the array spilling over `at`, from its formula's cell,
@@ -678,7 +684,8 @@ mod tests {
     #[test]
     fn formulas_that_read_where_they_spill_are_circular() {
         let (book, s) = book(&[("A1", "=SEQUENCE(COUNT(A2:A9) + 2)")]);
-        assert_eq!(show(&book, s, "A1 A2"), "#CIRC! _");
+        assert_eq!(show(&book, s, "A1 A2"), "0 _");
+        assert_eq!(book.circular_references(), [(s, at("A1"))]);
     }
 
     #[test]

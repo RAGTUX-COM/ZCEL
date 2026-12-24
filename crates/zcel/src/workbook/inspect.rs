@@ -85,9 +85,10 @@ impl Workbook {
 
     /// What the workbook's file holds that the book does not.
     fn package_parts(&self) -> PackageParts {
+        let password = self.keys.file.as_ref();
         match (&self.path, &self.template) {
-            (Some(path), _) => zcel_io::package_parts(path),
-            (None, Some(template)) => zcel_io::package_parts_in(&template.package),
+            (Some(path), _) => zcel_io::package_parts(path, password),
+            (None, Some(template)) => zcel_io::package_parts_in(&template.package, password),
             (None, None) => PackageParts::default(),
         }
     }
