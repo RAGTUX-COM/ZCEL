@@ -19,10 +19,12 @@ pub use super::arrange::{
 };
 pub use super::autosum::AutoSum;
 pub use super::book_themes::{colors_menu, fonts_menu, themes_menu};
+pub use super::break_preview::{ViewNormal, ViewPageBreakPreview};
 pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
 pub use super::charts::EditChart;
+pub use super::checkboxes::InsertCheckbox;
 pub use super::clipboard::PasteSpecialDialog;
 pub use super::commands::{
     AutoFitColumnWidth, AutoFitRowHeight, CalcMode, MoveOrCopySheet, NextComment, NextNote,
@@ -41,6 +43,7 @@ pub use super::edit_ranges::AllowEditRanges;
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
+pub use super::forecast_sheet::ForecastSheetDialog;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
 pub use super::function_dialogs::InsertFunction;
@@ -79,7 +82,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
-pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp};
+pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
@@ -147,8 +150,20 @@ pub fn missing_item(name: &'static str) -> MenuItem {
     }
 }
 
-pub fn font_menu() -> Vec<MenuItem> {
-    submenu(super::styling::menu_items(), "Font")
+/// The Font list: the theme's two fonts first, as Excel's Theme Fonts,
+/// which give a cell the heading or the body font whatever it becomes.
+pub fn font_menu(facts: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    let (major, minor) = &facts.theme_fonts;
+    let mut items = vec![
+        MenuItem::action(
+            format!("{major} (Headings)"),
+            super::styling::FontThemeHeadings,
+        ),
+        MenuItem::action(format!("{minor} (Body)"), super::styling::FontThemeBody),
+        MenuItem::separator(),
+    ];
+    items.extend(submenu(super::styling::menu_items(), "Font"));
+    items
 }
 
 pub fn font_size_menu() -> Vec<MenuItem> {

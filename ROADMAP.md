@@ -5397,7 +5397,10 @@ need has its API in `zcel_core`, tested without a window.
   `tools/oracle/windows/function-cases/forecast-ets.txt` (some 1,580
   formulas). Left, and `#N/A` until then because a forecast that differs
   from Excel's is worse than none; `forecast-ets-open.txt` holds Excel's
-  answers and the test that zcel never gives another:
+  answers and the test that zcel never gives another. A file's value for
+  a formula that meets either is kept, shown and saved
+  (`Book::keep_declined`, `book/kept.rs`; `zcel_io/tests/forecast_ets.rs`
+  over a book Excel made):
   - **The season Excel finds**, where it is not clear. It works like
     the published AUTOPERIOD: the residual of the least-squares line,
     its ends faded over a tenth of the length by a cosine, gives a
@@ -5405,11 +5408,26 @@ need has its API in `zcel_core`, tested without a window.
     p is looked at in the autocorrelation (each lag scaled by n/(n-lag))
     from round(np/(n+p)-1) to round(np/(n-p)+1), and kept when two lines
     fitted there rise and fall against the trend of the lags around and
-    the peak is above 0.45. When none is kept, the strongest frequency
-    counts if it is more than 2-3/n times the second. Not known: which of
-    several hints is kept, which lags the trend is taken over, and a
-    second way back for periods of six or more. A rule with these guesses
-    agreed on nine series in ten.
+    the peak is above 0.45. Worked out later on 2026-12-23, only from
+    what Excel answers: the lags around are the three before the window
+    and the last of it with the two next to it, from lag 2 on; the lines
+    may rise and fall over twice the window instead; hints are taken
+    strongest first and only some five different periods are looked at; a
+    hint of two or three is never kept this way. When none is kept, the
+    strongest frequency counts if it is more than 2-3/n times the second,
+    or if its period is six or more and it is above the mean of all by
+    more than 2.5 standard deviations. Of 12,000 new series (sales by
+    month and quarter, counts by day, working day and hour, noise, random
+    walks and mixtures) this answers 58%, where the first rule answered
+    20%; five answers (0.07%) were not Excel's, four of them in mixtures
+    and very short series, and the margins were drawn in again after.
+    `ets-seasons.txt` holds a sample. Not known: why a hint of two or
+    three before one of four or more at times leaves no season; which of
+    a season and its multiple is kept when both are hills; what is done
+    with hints of four and five whose first window is too narrow for two
+    lines. Quarterly data suffer most: a third answered. Tried and not
+    better: the highest likeness among the hills, the longest or the
+    shortest season, the strongest hint alone, three times the window.
   - **Timelines without a constant step.** Excel takes the commonest
     step, or the shortest when none is that of more than half, and puts
     dates on it; how was not worked out.
@@ -5735,7 +5753,8 @@ found") come back from zcel's save with nothing dropped, and
   `checkboxes_are_written_into_a_new_book_and_a_file_that_had_none`;
   Excel reads the cells of the saves as checkboxes
   (`Range.CellControl.Type`) and opens them cleanly. Left: the cell
-  shows TRUE or FALSE, not a box, until 0.4-G, and nothing inserts one.
+  shows TRUE or FALSE, not a box, and nothing inserts one (both done in
+  0.4-G).
 - **S** ~~An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.~~
@@ -6025,7 +6044,7 @@ Names groups runs; none is shown disabled.
   the grid's context menu still lists the refused commands as
   available (they answer with the notice); the notice's words are
   zcel's, Excel shows none; a few of Excel's names did not answer
-  (the Notes menu, Allow Edit Ranges, Flash Fill, Gridlines and
+  (the Notes menu, Allow Edit Ranges, Gridlines and
   Headings Print) and those controls are left on; chart types other
   than column, line and pie are off by likeness, not read; merged
   cells, the Series dialog, the fill handle, Paste Special's
@@ -6335,13 +6354,20 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   edits inside one are refused in `state/data_tables.rs`. Excel opens
   tables of one row, one column and both as its own, with the same
   values, also after a full calculation.
-- **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
+- **L** ~~Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),
   filling the column and offering to undo. The engine lives in
   `zcel_core` and can be built now. Done when a corpus of a hundred
   example columns filled by Excel's `Range.FlashFill` is filled the
-  same, and where zcel cannot it fills nothing rather than guessing.
+  same, and where zcel cannot it fills nothing rather than guessing.~~
+  Done 2026-12-23 but for filling as a column is typed: the engine is
+  `zcel_core/src/flash_fill.rs`, the command `state/flash_fill.rs`. Of 327
+  columns filled by `Range.FlashFill` (`flash_fill/excel.txt`, made by
+  `tools/oracle/windows/flash-fill.ps1`) 294 come out the same and 24 are
+  left alone. Nine are filled as the example meant where Excel's own fill
+  goes wrong; the tests name them. 69 of the columns were written after
+  the engine's costs were settled: 65 the same, two left, two of the nine.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6373,11 +6399,17 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   read from Excel. The rows and column put in for links take the look of
   those before them, and an error is a label of its own each time it is
   met. Left: sources in other workbooks (Browse is disabled).
-- **M** Forecast Sheet: the dialog (end, confidence interval,
+- **M** ~~Forecast Sheet: the dialog (end, confidence interval,
   seasonality, timeline and value ranges, missing points, aggregation)
   making a sheet with Excel's table of FORECAST.ETS formulas and a line
   chart with bounds. Needs FORECAST.ETS. Done when the sheet zcel makes
-  for a series has Excel's formulas.
+  for a series has Excel's formulas.~~ Done 2026-12-23:
+  `Book::add_forecast_sheet` makes the sheet, and its cells, formats and
+  tables are those of 20 sheets `Workbook.CreateForecastSheet` made
+  (`book/forecast_sheet/excel.txt`); the values are Excel's where the
+  season is known, and Excel opens a sheet zcel made and works out the
+  same values. Left: error bars on the column chart, which the chart
+  writer cannot add yet, and the dialog's preview.
 
 ### 0.4-E. Views and windows
 
@@ -6385,13 +6417,48 @@ Exit: the View tab's Workbook Views, Show, Zoom and Window groups run
 in full, and a sheet's view (normal, page layout, page break preview,
 right to left, zeros and headings) shows as the file has it.
 
-- **L** Page Break Preview: the sheet drawn as its pages with page
+- **L** ~~Page Break Preview: the sheet drawn as its pages with page
   numbers behind and the rest greyed, automatic breaks dashed and
   manual ones solid, breaks and the print area's edges dragged, zoom
   of its own, the view read and written. Built on
   `zcel_core/src/print/paginate.rs` and `workbook/breaks.rs`. Done when
   the pages and breaks shown for the corpus are Excel's
-  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.
+  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.~~
+  Done 2026-12-24: `zcel_core/src/print/preview.rs` has what the view
+  shows (the print areas, each page's cells and number, each break and
+  whether someone put it in) and what a drag does to the page setup;
+  `state/break_preview.rs` has where the lines and numbers lie on
+  screen, with frozen panes, and `workbook/break_preview.rs` draws and
+  drags them. The colours, the lines and the size of the numbers were
+  measured in Excel 365 at 175%. A sheet's view (`Book::view_mode`) is
+  the window's, with the zoom each view keeps (60% the first time in
+  the preview), and is read from and written to `sheetView` as Excel
+  writes it (`crates/zcel_io/tests/views.rs`, over a book Excel made
+  with `tools/oracle/windows/make-page-views.ps1`; Excel 365 opened
+  the two books `write_page_views_for_excel` writes without repair and
+  showed the views and zooms zcel had set). Sheets grouped change view
+  and zoom together, as in Excel. A drag does what Excel
+  365 did when its breaks were moved through `HPageBreak.Location` and
+  `DragOff`: a break let go further back is a manual break there; let
+  go further on than the paper holds, the scale comes down to the
+  largest whole percent at which the page fits, and the breaks before
+  it stay as manual ones; dragged past the end, the rest is one page; a
+  manual break dragged off the start is removed. Decided: the view is
+  on the View tab, the status bar and the View menu, and the cell menu
+  has Excel's five page commands while in it; changing the view marks
+  the workbook changed, as the other settings of a view do here. Left:
+  the automatic breaks are those of zcel's pagination, which are
+  Excel's where the printer's column widths are the screen's (on the
+  machine measured Excel fitted nine default columns to a Letter page
+  and zcel fits ten); what dragging a side of the print area and
+  dragging in a sheet fitted to pages do was not watched in Excel (zcel
+  sets the print area, and turns a fit into the percentage it came to
+  before moving the break); the view a custom view keeps
+  (`customSheetView view`); a line dragged to the edge of the cells
+  scrolls the sheet a line at each move of the pointer, as dragging a
+  selection does here, and not on while the pointer rests there; with
+  frozen panes a page's number stands in the middle of what is not
+  scrolled under them, which was not compared with Excel.
 - **L** Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -6562,23 +6629,63 @@ Exit: every object Excel draws on a sheet, zcel draws; shapes, text
 boxes and form controls can be made and edited; no drawing shows as a
 dashed outline.
 
-- **L** Shapes, text boxes, connectors and groups drawn in grid and
+- **L** ~~Shapes, text boxes, connectors and groups drawn in grid and
   print: DrawingML's preset geometries (from ECMA-376's definitions),
   custom geometry, solid, gradient and picture fills, lines with dashes
   and arrowheads, text bodies with their runs, alignment, insets and
   autofit, groups with their transforms. Done when every shape of a
   corpus Excel made lies within a pixel or two of Excel's picture of it
-  (`Shape.CopyPicture`), and prints so.
-- **M** Form controls drawn and working: check box, option button,
+  (`Shape.CopyPicture`), and prints so.~~ Done 2026-12-23: a shape is laid
+  out as marks (`zcel_core/src/shape.rs`, `shape/*`; the 187 presets are
+  ECMA-376's, put in `shape/presets.txt` by `tools/shapes/generate.py`)
+  that the grid and Print Preview draw as images
+  (`zcel_io/src/raster.rs`, `workbook/shapes.rs`) and the PDF as vectors
+  (`pdf/shapes.rs`). They are pressed, moved and sized where they are
+  drawn. The corpus is `shapes.xlsx` (`make-shapes.ps1`): the 182 AutoShapes
+  Excel can add, its styles, fills, lines, arrowheads, text and groups.
+  Its pictures were taken from Excel's PDFs, which leave the clipboard
+  alone, and measured (`measure-shapes.py`); in `tests/shapes.rs`
+  `every_preset_has_the_outline_excel_draws` finds every point measured
+  within a pixel and a quarter of zcel's outline, and
+  `text_is_set_where_excel_sets_it` every line of text within a pixel and
+  a half. Left: shadows, glows and the other effects, WordArt's bent text,
+  gradients in text, and charts inside a group (`docs/limitations.md`).
+- **M** ~~Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as
   `ctrlProp` says, Format Control for each. Done when clicking each in
   zcel changes its linked cell as in Excel, and the saved controls open
-  in Excel with the same state.
-- **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
+  in Excel with the same state.~~ Done 2026-12-23: a control
+  (`zcel_core/src/control.rs`) shows what its linked cell holds and a
+  press puts what is chosen there (`book/controls.rs`), as one undo step
+  (`state/form_controls.rs`, `workbook/form_controls.rs`); a right press
+  offers Format Control, with Excel's Control and Properties tabs
+  (`workbook/format_control.rs`). `zcel_io/src/package/controls.rs` reads
+  and writes the `ctrlProp` parts with the sheet's and the VML's copies of
+  them. Excel made `form-controls.xlsx` (`make-form-controls.ps1`) and
+  answered the same presses (`click-form-controls.ps1`) that
+  `each_control_pressed_changes_its_cell` makes in zcel;
+  `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
+  repair and reads back in the same state. Left: Format Control's Size,
+  Protection, Alt Text, Colors and Font tabs, and making a control
+  (Developer > Insert).
+- **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
-  Done when checkbox cells made in zcel open in Excel as checkboxes.
+  Done when checkbox cells made in zcel open in Excel as checkboxes.~~
+  Done 2026-12-23: the box's size, place and colours are Excel's as
+  measured on its PDF (`zcel_core/src/checkbox.rs`,
+  `tools/oracle/windows/make-checkboxes.ps1`), on the sheet
+  (`zcel/src/workbook/checkboxes.rs`) and in print. Space sets every
+  selected box to the opposite of the active one, a click on a box
+  ticks that cell, and Delete unticks the boxes and, when none is
+  ticked, takes them away (`zcel/src/state/checkboxes.rs`; Excel's own
+  answers are what `checkbox-keys.ps1` prints). Screen readers are told
+  whether a box is ticked. Tests: `state::checkboxes`,
+  `workbook::checkboxes`,
+  `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
+  round trips in `cell_formats.rs`. Left: a whole column is filled with
+  FALSE only as far as the sheet is used.
 - **M** Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, alt text for every object, Reset, Compress, border
   and the common effects. Done when Excel reads back zcel's crop,
@@ -6941,12 +7048,43 @@ Themes galleries apply what Excel's do.
   messages for a value it refuses, are from memory and not checked
   (`docs/limitations.md`); picking a cell for a value on the sheet; the
   icon gallery; where Excel puts a duplicated rule.
-- **L** Number formats of other languages: `[DBNum1]` to `[DBNum4]`
+- **L** ~~Number formats of other languages: `[DBNum1]` to `[DBNum4]`
   numerals, eras and calendars (`ggg`, `e`, `B1`, `B2`, the Thai
   Buddhist year), the separators of a format's locale, and the locale
   lists of Format Cells. The engine part can start now. Done when the
   text Excel shows (`Range.Text`) for those formats over a set of values
-  is zcel's.
+  is zcel's.~~ Done 2026-12-24, the engine: `zcel_core/src/format.rs`
+  with `format/numerals.rs` (the digits of 31 kinds and the spelling of
+  the East Asian ones), `format/calendar.rs` (Japanese eras, the Hijri
+  rule and the Um al-Qura table, measured day by day) and
+  `format/locale_names.rs` (written by `tools/locale_names/generate.py`
+  from Excel's answers: 430 language ids, their names as tags, and the
+  Hijri names of each). `tools/oracle/windows/make-format-cases.ps1` asks
+  Excel for `Range.Text` and `TEXT()` over the grids of
+  `make-format-corpus.py`; the six families in
+  `zcel_core/src/format/oracle/` hold about 64,000 answers, which
+  `format/oracle_tests.rs` compares. What was measured: `[DBNum1]` to
+  `[DBNum3]` work only with a Japanese, Chinese or Korean language;
+  Excel drops `[DBNum4]` beside a language tag; the first byte of the
+  tag is a kind of digits and overrides `[DBNum]`; a tag changes no
+  separator (so there is nothing to do for "the separators of a format's
+  locale"); a format has one language, the first section's; `b` is the
+  Buddhist year only without a language tag. Known differences are
+  counted in the tests and listed in `docs/limitations.md`. Left: the
+  Locale and Calendar type lists of Format Cells; the calendars zcel
+  does not have (Hebrew, Gregorian with other names, lunar, Saka,
+  Persian), which show Gregorian dates as before; ~~TEXT with a text value
+  under a text section.~~ Done 2026-12-24: TEXT shows text that is no
+  number, and TRUE and FALSE, inside the format's text section
+  (`NumberFormat::format_text`): the fourth section whatever it holds
+  (`0;-0;0;"none"` gives none, an empty one nothing), or of fewer the
+  last when it has an `@`; a format without one gives the text as it
+  is. A number, or text that is one, under a format that is a text
+  section alone comes back as General without what the section adds
+  (`TEXT(12,"""ID ""@")` is 12), as Excel gives it. Measured over 30
+  formats and five values in Excel 365 (in the tests of
+  `zcel_core/src/format.rs` and `formula/eval.rs`). A cell still shows
+  text as it is, whatever its format's text section says.
 - **L** ~~Themes: the theme in the model; the Themes, Colors and Fonts
   lists with Excel's built-in themes (their colours and font names as
   measured, no Microsoft file copied). Done when applying each theme
@@ -6981,13 +7119,13 @@ Themes galleries apply what Excel's do.
 - **M** Themes, the rest: the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
-  cannot be done without Excel's theme files); Customize Colors and
-  Customize Fonts; saving and opening `.thmx`; the 19 themes Excel's
+  cannot be done without Excel's theme files); ~~Customize Colors and
+  Customize Fonts~~; saving and opening `.thmx`; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
   to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
-  the font the theme happens to use stays~~; the default row height, which
+  the font the theme happens to use stays~~; ~~the default row height, which
   Excel changes with the body font (Arial 14.15, Trebuchet MS 14.6) and
-  zcel leaves; galleries with colour swatches and font samples.
+  zcel leaves; galleries with colour swatches and font samples.~~
   Done 2026-12-23, the references: a font remembers the theme font a
   file named it by (`FontFamily::themed`, `ThemeFont` in
   `zcel_core/src/style.rs`, as `Color::themed` does for colours), read
@@ -7005,12 +7143,101 @@ Themes galleries apply what Excel's do.
   Excel's `theme-refs-facet.xlsx`
   (`what_names_the_theme_is_told_from_what_equals_it` in
   `zcel_io/tests/excel_oracle.rs`; `color_marks` tests; `book/theme.rs`
-  tests). Left: the font lists have no Theme Fonts section, so nothing
+  tests). Left: ~~the font lists have no Theme Fonts section, so nothing
   but a file or a cell style gives a cell a theme font; the runs of
   rich text keep their `scheme` as text of the file and are not moved
-  by a theme; a colour written by a step after the writer that is not
+  by a theme~~ (both done 2026-12-24, below); a colour written by a step after the writer that is not
   a colour filter's (none known) would be read as the theme colour
   standing at its value.
+  Measured 2026-12-24, the default row height: Excel's height of a row
+  nobody resized under the body font of each of its 11 themes and 26
+  font pairs, and under eight fonts at nine sizes
+  (`tools/oracle/windows/measure-row-heights.ps1` into
+  `tools/themes/row-heights.tsv`, on a screen of 168 dots per inch,
+  where Calibri 11 is 34 pixels, 14.6 points). The running app already
+  sizes such rows by the default font as it is drawn, at every render
+  (`State::set_font_metrics`, `metrics::row_px`), so a theme's body font
+  changes them; what `Book::apply_theme` leaves is the height in the
+  model until a window draws. The rule (the em or the ascent, the
+  descent, one pixel) gives Excel's pixels for 12 of the 19 measured
+  body fonts whose metrics Windows gave (Arial, Calibri, Cambria,
+  Candara, Constantia, Corbel, Garamond, Georgia, Rockwell, Times New
+  Roman, Tw Cen MT, Century Schoolbook) and is short for the other
+  seven: one pixel for Trebuchet MS, Century Gothic, Goudy Old Style and
+  Palatino Linotype, two for Verdana and Franklin Gothic Book, four for
+  Gill Sans MT; and at other sizes for Times New Roman and Trebuchet MS.
+  Excel takes the height GDI gives the font at that pixel size, which
+  for these fonts is not the design ascent and descent scaled. Not
+  fixed: it needs GDI's text metrics, which the app does not read.
+  Done 2026-12-24, the rule: it was found from those rows and 690 more
+  (23 fonts at 30 sizes, `tools/themes/row-heights-by-size.tsv`, made by
+  `measure-row-heights.ps1 -BySize`), with what Excel saves as
+  `x14ac:dyDescent` telling the top of a row from its bottom. With the
+  em, the ascent, the descent and the external leading in whole pixels
+  as GDI gives them, the top is the em plus the smaller half of the
+  leading less a pixel, or the ascent plus the larger half, whichever
+  is taller; the bottom is the descent and as much again as the top is
+  over the em; and a pixel for the gridline (`metrics::row_px`). GDI's
+  numbers come from the font's own tables with no call to GDI: the
+  `VDMX` row for the size where the font has one for Windows' character
+  set and square pixels (Tahoma's is for another set and is not used),
+  else the `OS/2` Windows ascent and descent scaled and rounded half
+  up, and for the leading the `hhea` line gap less what the Windows
+  metrics hold over the `hhea` ascender and descender
+  (`zcel_io::LineTables`, read with ttf-parser where fontdb finds the
+  family; `FontMetrics::from_tables`). The rule gives Excel's pixels for
+  all 790 measured rows of the 23 fonts whose files Windows has
+  (`a_row_of_every_measured_font_is_as_tall_as_excel_makes_it`, over
+  `tools/themes/font-lines.tsv`, the numbers of those tables at the
+  measured sizes). Rows a file gives a height keep it: only rows nobody
+  sized follow the font, as before. Left: the eight fonts Office
+  downloads on demand (Aptos, Aptos Narrow and Aptos Light among them)
+  are not files Windows lists, so their tables were not read and their
+  rows stay on the metrics the text system gives, which for Aptos Narrow
+  11 is Excel's height; a font fontdb does not find (and every font in a
+  test) is measured as before; Excel on a Mac was not measured.
+  Done 2026-12-24, the galleries and the theme fonts: Page Layout >
+  Themes, Colors and Fonts open galleries (`workbook/book_themes.rs`),
+  laid out from Excel's own by UI Automation (four themes to a row with
+  the name under each; a row of eight swatches and the name for each
+  colour set, dark 2 and light 2 then the six accents; "Aa", the name
+  and the heading and body fonts in themselves for each font pair, said
+  to a screen reader in Excel's words, "Office, Heading Font: Aptos
+  Display, Body Font: Aptos Narrow"), the current one marked and the
+  keyboard starting on it. Customize Colors and Customize Fonts open
+  Create New Theme Colors (the twelve colours with Excel's labels and
+  access keys, a sample on the dark and the light ground, Name, Reset,
+  Save) and Create New Theme Fonts (Heading font, Body font, a sample,
+  Name, Save); Save gives the book's theme the set under its name as
+  one undo step (`GridState::apply_custom_colors`,
+  `apply_custom_fonts`), and the gallery lists it under Custom while
+  the book is in it. The Font box of the Home tab and the Font page of
+  Format Cells start with the theme's two fonts, "Calibri Light
+  (Headings)" and "Calibri (Body)" as Excel lists them, which give a
+  cell the theme font by reference (`GridState::set_theme_font`). The
+  runs of rich text hold their `scheme` in the model (the run's
+  `FontFamily`, no longer text kept from the file), so a theme moves
+  the runs that name its fonts or its colours (`Retheme::rich`,
+  undone with the rest) and a save, a new file too, writes the scheme
+  from the model. Checked against Excel: `theme-runs-new.xlsx` and
+  `theme-runs-facet.xlsx` of `write_files_for_excel` open with no
+  repair, Excel reads the runs' fonts and theme colour as zcel wrote
+  them, and Excel's own Ion moves the two runs that name a theme font
+  and leaves the third (`make-theme-refs.ps1 -Runs`). Decisions: a
+  custom set lives in the book's theme and nowhere else (Excel keeps
+  them as files in the user's templates and lists them in every book;
+  Save in Excel's dialogs was not pressed, as it writes such a file),
+  so there is one at a time and choosing a built-in set drops it; a
+  colour of Create New Theme Colors is chosen from the palette of the
+  other dialogs with More Colors, whose first item gives back the
+  colour the dialog opened with; a theme's picture has a band of its
+  dark 2 where Excel has a picture of the theme's own; the galleries
+  are panels like Cell Styles, with a Close button, and the menus by
+  name remain for the menu bar and the command search. Left: Browse
+  for Themes and Save Current Theme (`.thmx`); the Format Cells Font
+  box says a theme font by its plain name until one is chosen from the
+  list; the Theme Fonts of the Home tab are the first two items of its
+  menu, without Excel's headings "Theme Fonts" and "All Fonts".
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
@@ -7057,6 +7284,23 @@ Themes galleries apply what Excel's do.
   the lines between an element's cells; the ribbon's strip of styles
   shows the built-in ones and has no menu, which the gallery under it
   (Table Design > Table Styles, with a cell of a table selected) has.
+  Fixed 2026-12-24: Format Cells opened on an element and closed with OK
+  handed back the format as its pages told it from an empty one, which
+  was never the format it was given: a fill by colour came back with a
+  pattern and a second colour named, a font that said it was not bold
+  lost that, and every line on the element's edges was lost, changed or
+  not. So an element looked at and not changed stopped being "the one
+  read from the file" and its pattern or gradient was saved as a plain
+  fill. Format Cells now hands a table style what was changed and
+  nothing else (`open_format_for_element`, `StylePatch::changed_by`),
+  and OK with no change leaves the element and the file's text of it
+  (`format_cells_closed_with_ok_and_nothing_changed_leaves_the_element`,
+  `a_change_in_format_cells_keeps_what_was_not_changed`). The rule
+  dialog of conditional formats lost a format's lines the same way and
+  keeps them now
+  (`format_cells_closed_with_ok_keeps_the_lines_of_a_rules_format`).
+  Still not done: the dialog has not been compared with Excel's in the
+  running app.
 
 ### 0.4-K. Less often met
 
@@ -7084,10 +7328,17 @@ under "Not planned" with its reason.
   sheet's, both measured over COM. Held by the tests of those modules and
   `a_box_moved_in_zcel_is_written_where_it_was_put`; Convert to Comments
   was not compared with Excel.
-- **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
+- **M** ~~AutoCorrect and AutoFormat as you type: Excel's replacement list
   and options, links made from addresses, formats and formulas extended
   down a list and a table. Done when typing Excel's cases gives Excel's
-  cells.
+  cells.~~ Done 2026-12-24: the rules are in `zcel_core/src/autocorrect.rs`
+  and `book/extend.rs`, measured by typing into Excel, and are applied in
+  `zcel/src/state/autocorrect.rs`. Options > Proofing opens the dialog
+  (`workbook/autocorrect.rs`), where the user adds words of their own.
+  The tests of those modules type Excel's cases. Excel's list of
+  replacements is Microsoft's and is not in the repository; zcel has a
+  short one of its own. Left: the correction of a word typed with Caps
+  Lock on, and the exceptions a user can edit.
 - **S** ~~Templates: saving `.xltx` and `.xltm`, and a new book from a
   template file. Done when Excel opens them as templates.~~ Done
   2026-12-23: Save As has both types and goes to Custom Office Templates,
@@ -7114,8 +7365,16 @@ under "Not planned" with its reason.
   edited for every object. After F2's panes.
 - **M** Check Performance: the cells formatted past the used range found
   and cleared, as Excel's pane does.
-- **M** Mark as Final, Inspect Document and Check Compatibility, in the
-  backstage. After F2.
+- **M** ~~Mark as Final, Inspect Document and Check Compatibility, in the
+  backstage. After F2.~~ Done 2026-12-24: the mark is put on, enforced
+  and taken off in `zcel/src/state/final_mark.rs`, with a bar above the
+  sheet (`workbook/final_mark.rs`). `zcel_core/src/book/inspect.rs` finds
+  what a reader does not see and `state/inspect.rs` removes what Excel
+  removes; `zcel_core/src/book/compatibility.rs` lists what earlier
+  versions lose, with the versions and counts Excel's checker gave of a
+  workbook with one of each feature. Held by the tests of those modules
+  and `what_the_inspector_removes_is_not_saved`. What differs is in
+  `docs/limitations.md`.
 - **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,

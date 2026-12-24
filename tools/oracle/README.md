@@ -99,6 +99,25 @@ from `crates/zcel_io/examples/make_fixtures.rs` into the corpus under
 - A workbook already open under the same name would be mistaken for the one
   being opened, so it is closed first.
 
+## Clean fixtures
+
+Excel stamps the account's name, the folder a file was saved in and the
+printer into every workbook it saves. None of it may be committed:
+
+- run `python tools/oracle/windows/scrub.py`, which goes through every
+  workbook in the repository (or the files it is given) and changes only
+  those marks. It reads the names to look for from the account and from
+  Office's settings, so no script holds one;
+- a script that makes a workbook can also set the workbook's
+  `RemovePersonalInformation` before saving, as `make-statistics.ps1`
+  does, which leaves the names out but may leave the folder;
+- `crates/zcel_io/tests/fixtures_are_clean.rs` fails, naming the file and
+  the part, on a user's folder or on a name other than "Excel User",
+  "zcel" and "openpyxl".
+
+A workbook with a password to open it hides its marks from both: make it
+from one that is clean already.
+
 ## Excel for Windows
 
 `tools/oracle/windows/` drives a desktop Excel for Windows through COM from
@@ -112,7 +131,9 @@ pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs r
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
+pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
 python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
@@ -148,7 +169,7 @@ pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do o
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
-python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
+python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
@@ -179,6 +200,15 @@ the tests of `eval/tests/oracle.rs` compare zcel with them: numbers as
 the doubles Excel holds, not as cells show them, and spilled results
 cell by cell. A formula Excel refuses is recorded as refused, and zcel
 must refuse it too.
+**make-format-cases** has Excel show each value of
+`format-cases/<family>.txt` under each of its number format codes and
+writes the code Excel kept, the cell's text and `TEXT()`'s answer into
+`crates/zcel_core/src/format/oracle/`, where `format/oracle_tests.rs`
+compares zcel with them: East Asian numerals (`[DBNum1]` to `[DBNum3]`),
+the digits of other scripts, eras and calendars, and the month and day
+names of every language Windows knows. `make-format-corpus.py` writes
+the case files from grids, and `tools/locale_names/generate.py` writes
+`format/locale_names.rs` from the names Excel showed.
 **make-entry-cases** types each entry of `entry-cases/<family>.txt` into
 Excel and writes what it became into `crates/zcel_core/src/entry/oracle/`:
 the value, the number format, the formula bar's text, what VALUE,

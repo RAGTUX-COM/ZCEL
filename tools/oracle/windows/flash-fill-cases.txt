@@ -1,0 +1,1361 @@
+# Columns for flash-fill.ps1. `=== name`, then a row a line: the cells
+# typed beside the column to fill, split by |, then => and the example
+# typed in the row, if it has one. Made-up names, places and numbers.
+=== first name
+Ada Lovelace => Ada
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+Barbara Liskov
+=== last name
+Ada Lovelace => Lovelace
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+Barbara Liskov
+=== last name of two or three
+Ada Lovelace => Lovelace
+Grace Brewster Hopper
+Alan Turing
+John von Neumann
+Barbara Liskov
+=== middle name
+Ada King Lovelace => King
+Grace Brewster Hopper
+Alan Mathison Turing
+Edsger Wybe Dijkstra
+=== first and last of three
+Ada King Lovelace => Ada Lovelace
+Grace Brewster Hopper
+Alan Mathison Turing
+Edsger Wybe Dijkstra
+=== initials
+Ada Lovelace => AL
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== initials with dots
+Ada Lovelace => A.L.
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== initials of three
+Ada King Lovelace => AKL
+Grace Brewster Hopper
+Alan Mathison Turing
+=== last comma first
+Ada Lovelace => Lovelace, Ada
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== comma turned round
+Lovelace, Ada => Ada Lovelace
+Hopper, Grace
+Turing, Alan
+Dijkstra, Edsger
+=== last and initial
+Ada Lovelace => Lovelace A.
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== initial and last
+Ada Lovelace => A. Lovelace
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== last comma initial
+Ada Lovelace => Lovelace, A.
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== joined with a space
+Ada|Lovelace => Ada Lovelace
+Grace|Hopper
+Alan|Turing
+Edsger|Dijkstra
+=== joined last first
+Ada|Lovelace => Lovelace, Ada
+Grace|Hopper
+Alan|Turing
+Edsger|Dijkstra
+=== joined initials
+Ada|Lovelace => AL
+Grace|Hopper
+Alan|Turing
+Edsger|Dijkstra
+=== three joined
+Ada|King|Lovelace => Ada King Lovelace
+Grace|Brewster|Hopper
+Alan|Mathison|Turing
+=== three with an initial
+Ada|King|Lovelace => Ada K. Lovelace
+Grace|Brewster|Hopper
+Alan|Mathison|Turing
+=== first skipping the second
+Ada|King|Lovelace => Ada Lovelace
+Grace|Brewster|Hopper
+Alan|Mathison|Turing
+=== address from names
+Ada|Lovelace => ada.lovelace@example.com
+Grace|Hopper
+Alan|Turing
+Edsger|Dijkstra
+=== address from one name
+Ada Lovelace => ada.lovelace@example.com
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== address from an initial
+Ada Lovelace => alovelace@example.com
+Grace Hopper
+Alan Turing
+Edsger Dijkstra
+=== account name
+Ada|Lovelace => alovelace
+Grace|Hopper
+Alan|Turing
+Edsger|Dijkstra
+=== user of an address
+ada@example.com => ada
+grace@example.org
+alan.turing@example.net
+edsger@example.com
+=== domain of an address
+ada@example.com => example.com
+grace@sample.org
+alan@demo.net
+edsger@test.edu
+=== domain without its end
+ada@example.com => example
+grace@sample.org
+alan@demo.net
+edsger@test.edu
+=== first name of an address
+ada.lovelace@example.com => ada
+grace.hopper@example.com
+alan.turing@example.com
+=== first name of an address in capitals
+ada.lovelace@example.com => Ada
+grace.hopper@example.com
+alan.turing@example.com
+=== name of an address
+ada.lovelace@example.com => Ada Lovelace
+grace.hopper@example.com
+alan.turing@example.com
+=== last name of an address
+ada.lovelace@example.com => Lovelace
+grace.hopper@example.com
+alan.turing@example.com
+=== upper case
+Ada Lovelace => ADA LOVELACE
+Grace Hopper
+Alan Turing
+=== lower case
+Ada Lovelace => ada lovelace
+Grace Hopper
+Alan Turing
+=== proper case
+ada lovelace => Ada Lovelace
+grace hopper
+alan turing
+=== proper from capitals
+ADA LOVELACE => Ada Lovelace
+GRACE HOPPER
+ALAN TURING
+=== upper case of a word
+apple => APPLE
+pear
+quince
+=== capital of a word
+apple => Apple
+pear
+quince
+=== upper last name
+Ada Lovelace => Ada LOVELACE
+Grace Hopper
+Alan Turing
+=== upper last name alone
+Ada Lovelace => LOVELACE
+Grace Hopper
+Alan Turing
+=== three letters in capitals
+January => JAN
+February
+March
+August
+=== three letters
+January => Jan
+February
+March
+August
+=== first letter
+Apple => A
+Pear
+Quince
+=== last three letters
+Springfield => eld
+Riverton
+Lakeside
+=== a plain phone number
+5550102345 => (555) 010-2345
+5550116789
+5550134567
+=== phone number with dashes
+5550102345 => 555-010-2345
+5550116789
+5550134567
+=== dashes to brackets
+555-010-2345 => (555) 010-2345
+555-011-6789
+444-013-4567
+=== dots to dashes
+555.010.2345 => 555-010-2345
+555.011.6789
+444.013.4567
+=== brackets to dashes
+(555) 010-2345 => 555-010-2345
+(555) 011-6789
+(444) 013-4567
+=== area code
+555-010-2345 => 555
+444-011-6789
+333-013-4567
+=== area code in brackets
+(555) 010-2345 => 555
+(444) 011-6789
+(333) 013-4567
+=== last four digits
+555-010-2345 => 2345
+444-011-6789
+333-013-4567
+=== masked number
+555-010-2345 => xxx-xxx-2345
+444-011-6789
+333-013-4567
+=== phone digits alone
+555-010-2345 => 5550102345
+444-011-6789
+333-013-4567
+=== country code in front
+555-010-2345 => +1 555-010-2345
+444-011-6789
+333-013-4567
+=== card groups
+1234567812345678 => 1234 5678 1234 5678
+2345678923456789
+3456789134567891
+=== number in text
+Order 1234 shipped => 1234
+Order 5678 shipped
+Order 91011 shipped
+=== number at the end
+Invoice 1234 => 1234
+Invoice 5678
+Invoice 91011
+=== number with a hash
+Ticket #1234 open => 1234
+Ticket #567 closed
+Ticket #89 open
+=== number before a unit
+12 kg => 12
+7 kg
+150 kg
+=== unit after a number
+12 kg => kg
+7 lb
+150 oz
+=== number stuck to a unit
+12kg => 12
+7lb
+150oz
+=== unit stuck to a number
+12kg => kg
+7lb
+150oz
+=== letters of a code
+ABC123 => ABC
+DE4567
+FGHI89
+=== digits of a code
+ABC123 => 123
+DE4567
+FGHI89
+=== code before a dash
+AB-1234-X => AB
+CDE-567-Y
+F-89-Z
+=== code between dashes
+AB-1234-X => 1234
+CDE-567-Y
+F-89-Z
+=== code after dashes
+AB-1234-X => X
+CDE-567-Y
+F-89-Z
+=== code without dashes
+AB-1234-X => AB1234X
+CDE-567-Y
+F-89-Z
+=== a dash put in
+AB1234 => AB-1234
+CD5678
+EF9012
+=== a dash put in, other lengths
+AB1234 => AB-1234
+CDE567
+F89
+=== a prefix
+1234 => ID-1234
+5678
+9012
+=== a prefix on words
+apple => fruit apple
+pear
+quince
+=== a suffix
+apple => apple.txt
+pear
+quince
+=== brackets round
+apple => (apple)
+pear
+quince
+=== quotes round
+apple => "apple"
+pear
+quince
+=== city
+Springfield, IL 62701 => Springfield
+Riverton, WY 82501
+Lakeside, CA 92040
+=== city of two words
+Springfield, IL 62701 => Springfield
+Salt Lake City, UT 84101
+Lakeside, CA 92040
+=== state
+Springfield, IL 62701 => IL
+Riverton, WY 82501
+Lakeside, CA 92040
+=== post code
+Springfield, IL 62701 => 62701
+Riverton, WY 82501
+Lakeside, CA 92040
+=== city and state
+Springfield, IL 62701 => Springfield IL
+Riverton, WY 82501
+Lakeside, CA 92040
+=== house number
+12 Main Street => 12
+405 Oak Avenue
+7 Elm Road
+=== street without its number
+12 Main Street => Main Street
+405 Oak Avenue
+7 Elm Road
+=== street name
+12 Main Street => Main
+405 Oak Avenue
+7 Elm Road
+=== city and state joined
+Springfield|IL|62701 => Springfield, IL 62701
+Riverton|WY|82501
+Lakeside|CA|92040
+=== file name without its end
+report.docx => report
+budget.xlsx
+notes.txt
+=== extension
+report.docx => docx
+budget.xlsx
+notes.txt
+=== file of a path
+C:\docs\report.docx => report.docx
+C:\work\budget.xlsx
+C:\tmp\notes.txt
+=== file of paths of any depth
+C:\docs\report.docx => report.docx
+C:\work\2024\budget.xlsx
+C:\notes.txt
+=== folder of a path
+C:\docs\report.docx => docs
+C:\work\budget.xlsx
+C:\tmp\notes.txt
+=== host of a link
+https://www.example.com/page => www.example.com
+https://docs.sample.org/help
+https://shop.demo.net/cart
+=== page of a link
+https://www.example.com/page => page
+https://docs.sample.org/help
+https://shop.demo.net/cart
+=== second of a list
+red, green, blue => green
+one, two, three
+cat, dog, bird
+=== last of a list
+red, green, blue => blue
+one, two, three
+cat, dog, bird
+=== first of lists of any length
+red, green, blue => red
+one, two
+cat, dog, bird, fish
+=== last of lists of any length
+red, green, blue => blue
+one, two
+cat, dog, bird, fish
+=== list with other marks
+red, green, blue => red; green; blue
+one, two, three
+cat, dog, bird
+=== list of any length with other marks
+red, green, blue => red; green; blue
+one, two
+cat, dog, bird, fish
+=== words to underscores
+blue green => blue_green
+red yellow
+black white
+=== spaces taken out
+Ada Lovelace => AdaLovelace
+Grace Hopper
+Alan Turing
+=== underscores to spaces
+first_name => first name
+last_name
+home_address
+=== underscores to words
+first_name => First Name
+last_name
+home_address
+=== text in brackets
+Ada (London) => London
+Grace (New York)
+Alan (Wilmslow)
+=== text before brackets
+Ada (London) => Ada
+Grace (New York)
+Alan (Wilmslow)
+=== after a colon
+Name: Ada => Ada
+Name: Grace
+Name: Alan
+=== after a colon, two words
+Name: Ada Lovelace => Ada Lovelace
+Name: Grace Hopper
+Name: Alan Turing
+=== after an equals sign
+colour=red => red
+size=large
+shape=round
+=== spaces trimmed
+  Ada Lovelace => Ada Lovelace
+ Grace Hopper
+   Alan Turing
+=== title taken off
+Dr. Ada Lovelace => Ada Lovelace
+Mr. Alan Turing
+Ms. Grace Hopper
+=== title put on
+Ada Lovelace => Dr. Ada Lovelace
+Grace Hopper
+Alan Turing
+=== a sentence of two cells
+Ada|36 => Ada is 36 years old
+Grace|85
+Alan|41
+=== two cells with a dash
+Red|Large => Red-Large
+Blue|Small
+Green|Medium
+=== two cells the other way
+Red|Large => Large Red
+Blue|Small
+Green|Medium
+=== codes of two cells
+North|2024 => NOR-2024
+South|2025
+East|2026
+=== the second cell alone
+Ada|Lovelace => Lovelace
+Grace|Hopper
+Alan|Turing
+=== price of a text
+Apple $1.50 each => 1.5
+Pear $2.25 each
+Quince $13.75 each
+=== price with its sign
+Tea: $1.50 => $1.50
+Coffee: $2.25
+Cake: $13.75
+=== whole part
+12.75 => 12
+7.25
+150.5
+=== decimals
+12.75 => 75
+7.25
+150.54
+=== size of two numbers
+10x20 => 10
+5x35
+120x80
+=== second of two numbers
+10x20 => 20
+5x35
+120x80
+=== two numbers in words
+10x20 => 10 by 20
+5x35
+120x80
+=== year of a compact date
+20240115 => 2024
+20250220
+20260325
+=== month of a compact date
+20240115 => 01
+20250220
+20260325
+=== compact date with dashes
+20240115 => 2024/01/15x
+20250220
+20260325
+=== time of a stamp
+log 10:35 ok => 10:35x
+log 11:42 ok
+log 09:07 ok
+=== day of a date
+1/15/2024 => 15
+2/20/2025
+3/25/2026
+=== year of a date
+1/15/2024 => 2024
+2/20/2025
+3/25/2026
+=== month of a date
+1/15/2024 => 1
+2/20/2025
+3/25/2026
+=== month name of a date
+1/15/2024 => January
+2/20/2025
+3/25/2026
+=== two examples, middle or none
+Ada Lovelace => A. Lovelace
+Grace Brewster Hopper => G. B. Hopper
+Alan Turing
+Edsger Wybe Dijkstra
+=== two examples, last name
+Ada Lovelace => Lovelace
+Grace Brewster Hopper => Hopper
+Alan Turing
+John von Neumann
+Edsger Wybe Dijkstra
+=== two examples, first letters
+north east => NE
+south west => SW
+far north west
+east
+=== two examples, two forms
+555-0102 => 555-0102
+(444) 555-0116 => 555-0116
+555-0134
+(333) 555-0199
+=== two examples, constant or part
+Ada (London) => London
+Grace => none
+Alan (Wilmslow)
+Edsger
+=== two examples, codes
+AB-1234-X => 1234
+CDE-567-Y => 567
+F-89-Z
+GH-1-QQ
+=== two examples, first words
+Ada King Lovelace => Ada
+Alan Turing => Alan
+Grace Brewster Hopper
+=== two examples, two last words
+Ada King Lovelace => King Lovelace
+Grace Brewster Hopper => Brewster Hopper
+Alan Mathison Turing
+=== nothing to see
+Ada => 17
+Grace
+Alan
+=== nothing to see in words
+apple => zebra
+pear
+quince
+=== a count
+apple => 5
+pear
+quince
+=== a sum
+3|4 => 7
+5|6
+10|20
+=== a constant
+Ada => yes
+Grace
+Alan
+=== two constants
+apple => fruit
+carrot => root
+pear
+potato
+=== rounding
+12.756 => 12.76
+7.254
+150.549
+=== thousands
+1234567 => 1,234,567x
+7654321
+2345678
+=== headings
+Name| => First
+Ada Lovelace => Ada
+Grace Hopper
+Alan Turing
+=== hyphenated last names
+Mary Smith-Jones => Smith-Jones
+Ada Lovelace
+Anna Brown-Lee
+=== last name before a suffix
+Ada Lovelace => Lovelace
+Martin King Jr.
+Alan Turing
+=== an empty row
+Ada Lovelace => Ada
+
+Grace Hopper
+Alan Turing
+=== an empty cell
+Ada|Lovelace => Ada Lovelace
+Grace|
+Alan|Turing
+=== accents
+Zoë Ångström => Zoë
+Éva Novák
+Øyvind Hansen
+=== two examples, product codes
+Red Shirt Large => RSL
+Blue Coat Small => BCS
+Green Hat Medium
+=== isbn prefix
+978-0-13-468599-1 => 978
+979-1-23-456789-0
+978-3-16-148410-0
+=== words two and one
+quick brown fox => brown quick
+lazy old dog
+small red hen
+=== first two words
+quick brown fox => quick brown
+lazy old dog
+small red hen
+=== first two words of any
+quick brown fox jumps => quick brown
+lazy old dog
+small red hen sits down
+=== last two words
+quick brown fox => brown fox
+lazy old dog
+small red hen
+=== first two letters
+quick => qu
+lazy
+small
+=== two letters of each
+Ada Lovelace => AdLo
+Grace Hopper
+Alan Turing
+=== three and number
+Widget 55 => WID55
+Gadget 7
+Sprocket 123
+=== first letter and number
+Widget 55 => W-55
+Gadget 7
+Sprocket 123
+=== version
+app v1.2.3 => 1.2.3
+tool v10.0.4
+thing v3.14.15
+=== number with thousands
+Total: 1,234 items => 1,234
+Total: 56,789 items
+Total: 912 items
+=== key of a pair
+colour=red => colour
+size=large
+shape=round
+=== line of a log
+ERROR 2024: disk full => disk full
+WARN 2025: slow disk
+INFO 2026: all well
+=== level of a log
+ERROR 2024: disk full => ERROR
+WARN 2025: slow disk
+INFO 2026: all well
+=== initial from lower
+ada lovelace => AL
+grace hopper
+alan turing
+=== first name in capitals of a list
+Lovelace; Ada; 1815 => ADA
+Hopper; Grace; 1906
+Turing; Alan; 1912
+=== second of any length
+red, green, blue => green
+one, two
+cat, dog, bird, fish
+=== second last of any length
+a1 b2 c3 d4 => c3
+e5 f6 g7
+h8 i9 j1 k2 l3
+=== second word of any
+Mary Ann Jones => Ann
+Peter Paul Van Dyke
+Susan Kay Lee
+=== lines of parts
+Bolt M8 x 40 mm => M8
+Nut M10 x 20 mm
+Screw M6 x 100 mm
+=== length of parts
+Bolt M8 x 40 mm => 40
+Nut M10 x 20 mm
+Screw M6 x 100 mm
+=== flight
+BA 117 London to Delhi => BA117
+LH 2040 Munich to Oslo
+AF 9 Paris to Rome
+=== route
+BA 117 London to Delhi => London - Delhi
+LH 2040 Munich to Oslo
+AF 9 Paris to Rome
+=== destination
+BA 117 London to Delhi => Delhi
+LH 2040 Munich to Oslo
+AF 9 Paris to Rome
+=== mail in brackets
+Ada Lovelace <ada@example.com> => ada@example.com
+Grace Hopper <grace@sample.org>
+Alan Turing <alan.t@demo.net>
+=== name before mail
+Ada Lovelace <ada@example.com> => Ada Lovelace
+Grace Hopper <grace@sample.org>
+Alan Turing <alan.t@demo.net>
+=== user two examples
+Ada|Lovelace => alovelace
+Grace|Hopper => ghopper
+Alan|Turing
+Edsger|Dijkstra
+=== address two examples
+Ada Lovelace => alovelace@example.com
+Grace Hopper => ghopper@example.com
+Alan Turing
+=== iban groups
+DE12345678 => DE12 3456 78
+FR98765432
+IT11223344
+=== version major
+v1.2.3 => 1
+v10.0.4
+v3.14.15
+=== version minor
+v1.2.3 => 2
+v10.0.4
+v3.14.15
+=== hours
+10:35:20x => 10
+11:42:10x
+09:07:55x
+=== hours and minutes
+10:35:20x => 10:35x
+11:42:10x
+09:07:55x
+=== room
+Building 4, Room 210 => 4-210x
+Building 12, Room 33
+Building 7, Room 105
+=== room number
+Building 4, Room 210 => 210
+Building 12, Room 33
+Building 7, Room 105
+=== hashtag
+winter sale => #wintersale
+summer party
+spring cleaning
+=== camel
+winter sale => WinterSale
+summer party
+spring cleaning
+=== slug
+Winter Sale => winter-sale
+Summer Party
+Spring Cleaning
+=== sentence
+Ada|London => Ada lives in London.
+Grace|New York
+Alan|Wilmslow
+=== three cells in a sentence
+Ada|36|London => Ada (36), London
+Grace|85|New York
+Alan|41|Wilmslow
+=== label
+Tea|2.5 => Tea: 2.5
+Coffee|3.75
+Cake|4.25
+=== second column capitals
+Tea|green => GREEN
+Coffee|black
+Cake|plain
+=== first of second
+Tea|green leaf => green
+Coffee|black bean
+Cake|plain flour
+=== state name
+Austin (TX) => TX
+New Orleans (LA)
+Santa Fe (NM)
+=== county and state
+Austin (TX) => Austin, TX
+New Orleans (LA)
+Santa Fe (NM)
+=== query
+page?id=55&x=1 => 55
+page?id=123&x=2
+page?id=9&x=3
+=== top domain
+www.example.com => com
+www.sample.org
+www.demo.net
+=== site
+www.example.com => example
+www.sample.org
+www.demo.net
+=== site of any depth
+www.example.com => example.com
+shop.sample.org
+mail.demo.net
+=== dates in words
+March 5, 2024 meeting => March
+April 12, 2025 meeting
+June 30, 2026 meeting
+=== year in words
+In 2024 we grew => 2024
+In 2025 we shrank
+In 2026 we slept
+=== quantity and unit
+Milk 2 l => 2 l
+Flour 500 g
+Sugar 1 kg
+=== unit last
+Milk 2 l => l
+Flour 500 g
+Sugar 1 kg
+=== product
+Milk 2 l => Milk
+Brown Flour 500 g
+Sugar 1 kg
+=== product, two examples
+Milk 2 l => Milk
+Brown Flour 500 g => Brown Flour
+Sugar 1 kg
+Fine Sea Salt 750 g
+=== doubled
+ab => abab
+cd
+ef
+=== reversed
+abc => cba
+def
+ghi
+=== first and last letters
+apple => ae
+pear
+quince
+=== two letters and a number
+Springfield|7 => SP7
+Riverton|12
+Lakeside|105
+=== padded
+Item 7 => 007x
+Item 12
+Item 105
+=== colon time stamp
+2024-01-15T10:35 => 10:35x
+2025-02-20T11:42
+2026-03-25T09:07
+=== percent
+Growth: 12% => 12%
+Growth: 7%
+Growth: 105%
+=== negative
+Change -5 => -5
+Change -12
+Change -105
+=== plus minus
+Change -5 => 5
+Change -12
+Change -105
+=== name with quotes
+say "hello" now => hello
+say "good bye" now
+say "yes" now
+=== name between stars
+*new* tea => new
+*old* coffee
+*fresh* cake
+=== slash pair
+red/blue => blue/red
+one/two
+cat/dog
+=== slash first
+red/blue => red
+one/two
+cat/dog
+=== pipes
+A;B;C => B
+D;E;F
+G;H;I
+=== semicolons to commas
+A;B => A,B
+D;E
+G;H
+=== two examples with none
+Ada, Countess => Countess
+Grace => -
+Alan, Doctor
+Edsger
+=== two examples by comma
+Lovelace, Ada => Ada
+Grace Hopper => Grace
+Turing, Alan
+Edsger Dijkstra
+=== two examples street
+12 Main Street => Main Street
+Oak Avenue => Oak Avenue
+7 Elm Road
+Birch Lane
+=== two examples brackets
+Ada Lovelace (London) => Ada Lovelace
+Grace Hopper => Grace Hopper
+Alan Turing (Wilmslow)
+Edsger Dijkstra
+=== three examples
+John Smith => J. Smith
+Mary Ann Jones => M. Jones
+Peter Van Dyke => P. Dyke
+Susan Lee
+Ann Marie Le Clerc
+=== apostrophes
+Conan O'Brien => O'Brien
+Ada Lovelace
+Alan Turing
+=== plain name before
+Ada Lovelace => Lovelace
+Conan O'Brien
+Mary Smith-Jones
+=== first with a hyphen after
+Ada Lovelace => Ada
+Jean-Paul Sartre
+Alan Turing
+=== initials with a hyphen
+Ada Lovelace => AL
+Jean-Paul Sartre
+Alan Turing
+=== ampersand
+Smith & Jones => Smith
+Brown & Lee
+Hill & Dale
+=== and for ampersand
+Smith & Jones => Smith and Jones
+Brown & Lee
+Hill & Dale
+=== digits in the middle
+AB12CD => 12
+EF345GH
+IJ6KL
+=== last letters
+AB12CD => CD
+EF345GH
+IJ6KL
+=== first digit
+A-123 => 1
+B-456
+C-789
+=== first two digits
+A-123 => 12
+B-456
+C-789
+=== first two digits any length
+A-123 => 12
+B-4567
+C-78901
+=== last two digits
+A-1234 => 34
+B-5678
+C-9012
+=== last two digits any length
+A-1234 => 34
+B-56789
+C-901
+=== fixed code
+AXB7709 => X
+CYD8810
+EZF9911
+=== plate
+AB12 CDE => AB12CDE
+FG34 HIJ
+KL56 MNO
+=== proper of capitals comma
+LOVELACE, ADA => Ada Lovelace
+HOPPER, GRACE
+TURING, ALAN
+=== mixed case company
+acme trading ltd => Acme Trading Ltd
+smith brothers ltd
+old mill ltd
+=== mixed case company any length
+acme ltd => Acme Ltd
+smith brothers ltd
+the old mill ltd
+=== sentence case
+WINTER SALE => Winter sale
+SUMMER PARTY
+SPRING CLEANING
+=== money words
+12.5 => $12.5x
+7.25
+105
+=== file stamp
+photo_20240115_001.jpg => 20240115
+photo_20250220_002.jpg
+photo_20260325_003.jpg
+=== file number
+photo_20240115_001.jpg => photo 001
+photo_20250220_002.jpg
+photo_20260325_003.jpg
+=== folder of any depth
+/home/ada/notes.txt => ada
+/home/grace/work/plan.txt
+/home/alan/list.txt
+=== parent of any depth
+/home/ada/notes.txt => ada
+/srv/data/grace/plan.txt
+/alan/list.txt
+=== spaces between
+A B C => ABC
+D E F
+G H I
+=== dots
+AL => A.L.
+GH
+AT
+=== country
+Paris, France => France
+New Delhi, India
+Oslo, Norway
+=== country in capitals
+Paris, France => FRANCE
+New Delhi, India
+Oslo, Norway
+=== capital of two words
+Paris, France => Paris
+New Delhi, India
+Oslo, Norway
+=== country short
+Paris, France => FRA
+New Delhi, India
+Oslo, Norway
+=== score
+Reds 3 - 1 Blues => 3-1x
+Greens 0 - 2 Whites
+Blacks 4 - 4 Greys
+=== teams
+Reds 3 - 1 Blues => Reds v Blues
+Greens 0 - 2 Whites
+Blacks 4 - 4 Greys
+=== passenger
+WEBB/CLARA MRS => Clara Webb
+STONE/PETER MR
+FIELD/NORA MS
+=== seat row
+Seat 14C => 14
+Seat 7A
+Seat 22F
+=== seat letter
+Seat 14C => C
+Seat 7A
+Seat 22F
+=== sku size
+TSHIRT-BLUE-XL => XL
+JEANS-BLACK-M
+CAP-RED-S
+=== sku swap
+TSHIRT-BLUE-XL => BLUE TSHIRT
+JEANS-BLACK-M
+CAP-RED-S
+=== sku words
+TSHIRT-BLUE-XL => Blue Tshirt (XL)
+JEANS-BLACK-M
+CAP-RED-S
+=== team member
+Clara Webb - Finance => Finance
+Peter Stone - Human Resources
+Nora Field - Sales
+=== team member name
+Clara Webb - Finance => Clara Webb
+Peter Stone - Human Resources
+Nora Field - Sales
+=== phone extension
+555-0199 ext. 12 => 12
+555-0134 ext. 7
+555-0178 ext. 301
+=== phone without extension
+555-0199 ext. 12 => 555-0199
+555-0134 ext. 7
+555-0178 ext. 301
+=== coordinates
+51.50,-0.12 => 51.50x
+48.85,2.35
+40.71,-74.00
+=== second coordinate
+(12, 30) => 30
+(5, 105)
+(120, 7)
+=== course
+MATH101 Algebra => MATH 101
+PHYS2050 Waves
+ART7 Colour
+=== course title
+MATH101 Algebra => Algebra
+PHYS2050 Waves and Light
+ART7 Colour
+=== chapter
+Chapter 3: The River => The River
+Chapter 12: Home
+Chapter 7: A Long Road Back
+=== chapter number
+Chapter 3: The River => 3
+Chapter 12: Home
+Chapter 7: A Long Road Back
+=== handle
+@clara_webb => clara_webb
+@peter_stone
+@nora_field
+=== handle name
+@clara_webb => Clara Webb
+@peter_stone
+@nora_field
+=== folder and file
+Clara|report => /home/clara/report.pdf
+Peter|budget
+Nora|notes
+=== row label
+Clara|Webb|Finance => Webb, Clara (Finance)
+Peter|Stone|Sales
+Nora|Field|Human Resources
+=== tag
+Finance => <b>Finance</b>
+Sales
+Human Resources
+=== currency end
+120 EUR => EUR
+35 USD
+1500 GBP
+=== currency front
+120 EUR => EUR 120
+35 USD
+1500 GBP
+=== quarter
+Q1 2024 => 2024-Q1
+Q2 2025
+Q4 2026
+=== quarter year
+Q1 2024 => 2024
+Q2 2025
+Q4 2026
+=== weekday
+Monday, March 4 => Mon
+Tuesday, April 9
+Friday, June 21
+=== weekday date
+Monday, March 4 => March 4x
+Tuesday, April 9
+Friday, June 21
+=== month short
+Monday, March 4 => Mar
+Tuesday, April 9
+Friday, June 21
+=== apartment
+Flat 3, 12 Mill Lane => 12 Mill Lane
+Flat 10, 7 High Street
+Flat 21, 105 Station Road
+=== postcode start
+SW1A 1AA => SW1A
+M1 1AE
+EH12 9DN
+=== postcode end
+SW1A 1AA => 1AA
+M1 1AE
+EH12 9DN
+=== ip first
+192.168.0.1 => 192
+10.0.12.7
+172.16.5.30
+=== ip last
+192.168.0.1 => 1
+10.0.12.7
+172.16.5.30
+=== port
+localhost:8080 => 8080
+server:22
+host:443
+=== protocol
+https://a.example.com => https
+http://b.example.com
+ftp://c.example.com
+=== author
+Dune by Frank Herbert => Frank Herbert
+Emma by Jane Austen
+Ulysses by James Joyce
+=== title
+Dune by Frank Herbert => Dune
+Emma by Jane Austen
+Ulysses by James Joyce
+=== title long
+Dune by Frank Herbert => Dune
+Brave New World by Aldous Huxley
+Ulysses by James Joyce
+=== title two examples
+Dune by Frank Herbert => Dune
+Brave New World by Aldous Huxley => Brave New World
+Ulysses by James Joyce
+The Old Man and the Sea by Ernest Hemingway
+=== colour of car
+Ford Focus (Blue, 2019) => Blue
+Fiat Panda (Red, 2008)
+Seat Ibiza (Silver, 2015)
+=== year of car
+Ford Focus (Blue, 2019) => 2019
+Fiat Panda (Red, 2008)
+Seat Ibiza (Silver, 2015)
+=== car and year
+Ford Focus (Blue, 2019) => Ford Focus 2019
+Fiat Panda (Red, 2008)
+Seat Ibiza (Silver, 2015)
+=== make
+Ford Focus (Blue, 2019) => FORD
+Fiat Panda (Red, 2008)
+Seat Ibiza (Silver, 2015)
+=== size words
+W 32 L 34 => 32/34x
+W 30 L 32
+W 36 L 30
+=== account digits
+NL91ABNA0417164300 => ABNA
+NL20INGB0001234567
+NL44RABO0123456789
+=== two initials two examples
+Clara Webb => CW
+Peter John Stone => PS
+Nora Field
+Anna Maria Lee
+=== all initials two examples
+Clara Webb => CW
+Peter John Stone => PJS
+Nora Field
+Anna Maria Lee
+=== status
+Task 12 [done] => done
+Task 7 [open]
+Task 105 [on hold]
+=== status capital
+Task 12 [done] => Done
+Task 7 [open]
+Task 105 [on hold]
+=== height
+180 cm => 180cm
+95 cm
+203 cm
+=== key id
+user-0012-eu => eu
+user-0450-us
+user-7003-asia
+=== key middle word
+user-0012-eu => user_eu
+user-0450-us
+user-7003-asia
+=== plain copy
+Finance => Finance
+Sales
+Human Resources
+=== second of two cells first letter
+Finance|Clara => C
+Sales|Peter
+Support|Nora
+=== department code
+Finance|Clara => FIN-Clara
+Sales|Peter
+Support|Nora
+=== last three digits
+4417 => 417
+5520
+6093
+=== thousands split
+4417 => 4 417
+5520
+6093
+=== dose
+Aspirin 100mg tablets => 100mg
+Ibuprofen 200mg tablets
+Codeine 15mg tablets
+=== dose number
+Aspirin 100mg tablets => 100
+Ibuprofen 200mg tablets
+Codeine 15mg tablets
+=== medicine
+Aspirin 100mg tablets => Aspirin tablets
+Ibuprofen 200mg capsules
+Codeine 15mg tablets
+=== range start
+10-20 people => 10
+5-15 people
+100-250 people
+=== range end
+10-20 people => 20
+5-15 people
+100-250 people
+=== honorific two examples
+Mr. Peter Stone => Peter
+Clara Webb => Clara
+Ms. Nora Field
+John Lee
+=== email or name two examples
+clara@example.com => clara
+Peter Stone => Peter
+nora@example.com
+Anna Lee
+=== constant for an empty one
+Finance|yes => Finance yes
+Sales|
+Support|yes
+=== emails with digits
+clara99@example.com => clara99
+peter7@example.com
+nora@example.com
+=== letters before digits
+clara99@example.com => clara
+peter7@example.com
+nora12@example.com
+=== movie year
+Metropolis (1927) => Metropolis - 1927
+The Kid (1921)
+City Lights (1931)
+=== binary words
+on/off => ON/OFF
+yes/no
+true/false

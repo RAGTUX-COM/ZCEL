@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 400 of 514 functions have a localised name.
+/// de: 404 of 514 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -167,6 +167,10 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("FLOOR.MATH", "UNTERGRENZE.MATHEMATIK"),
     ("FLOOR.PRECISE", "UNTERGRENZE.GENAU"),
     ("FORECAST", "PROGNOSE"),
+    ("FORECAST.ETS", "PROGNOSE.ETS"),
+    ("FORECAST.ETS.CONFINT", "PROGNOSE.ETS.KONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PROGNOSE.ETS.SAISONALITÄT"),
+    ("FORECAST.ETS.STAT", "PROGNOSE.ETS.STAT"),
     ("FORECAST.LINEAR", "PROGNOSE.LINEAR"),
     ("FREQUENCY", "HÄUFIGKEIT"),
     ("FV", "ZW"),
@@ -421,7 +425,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 388 of 514 functions have a localised name.
+/// fr: 392 of 514 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -546,6 +550,13 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("FLOOR.MATH", "PLANCHER.MATH"),
     ("FLOOR.PRECISE", "PLANCHER.PRECIS"),
     ("FORECAST", "PREVISION"),
+    ("FORECAST.ETS", "PREVISION.ETS"),
+    ("FORECAST.ETS.CONFINT", "PREVISION.ETS.CONFINT"),
+    (
+        "FORECAST.ETS.SEASONALITY",
+        "PREVISION.ETS.CARACTERESAISONNIER",
+    ),
+    ("FORECAST.ETS.STAT", "PREVISION.ETS.STAT"),
     ("FORECAST.LINEAR", "PREVISION.LINEAIRE"),
     ("FREQUENCY", "FREQUENCE"),
     ("FTEST", "TESTF"),
@@ -813,7 +824,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 413 of 514 functions have a localised name.
+/// es: 417 of 514 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -953,6 +964,10 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("FLOOR.MATH", "MULTIPLO.INFERIOR.MAT"),
     ("FLOOR.PRECISE", "MULTIPLO.INFERIOR.EXACTO"),
     ("FORECAST", "PRONOSTICO"),
+    ("FORECAST.ETS", "PRONOSTICO.ETS"),
+    ("FORECAST.ETS.CONFINT", "PRONOSTICO.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PRONOSTICO.ETS.ESTACIONALIDAD"),
+    ("FORECAST.ETS.STAT", "PRONOSTICO.ETS.ESTADISTICA"),
     ("FORECAST.LINEAR", "PRONOSTICO.LINEAL"),
     ("FREQUENCY", "FRECUENCIA"),
     ("FTEST", "PRUEBA.F"),
@@ -1230,7 +1245,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 442 of 514 functions have a localised name.
+/// it: 446 of 514 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1390,6 +1405,10 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("FLOOR.MATH", "ARROTONDA.DIFETTO.MAT"),
     ("FLOOR.PRECISE", "ARROTONDA.DIFETTO.PRECISO"),
     ("FORECAST", "PREVISIONE"),
+    ("FORECAST.ETS", "PREVISIONE.ETS"),
+    ("FORECAST.ETS.CONFINT", "PREVISIONE.ETS.INTCONF"),
+    ("FORECAST.ETS.SEASONALITY", "PREVISIONE.ETS.STAGIONALITÀ"),
+    ("FORECAST.ETS.STAT", "PREVISIONE.ETS.STAT"),
     ("FORECAST.LINEAR", "PREVISIONE.LINEARE"),
     ("FREQUENCY", "FREQUENZA"),
     ("FTEST", "TESTF"),
@@ -1676,7 +1695,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 402 of 514 functions have a localised name.
+/// nl: 406 of 514 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1825,6 +1844,10 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("FLOOR.MATH", "AFRONDEN.BENEDEN.WISK"),
     ("FLOOR.PRECISE", "AFRONDEN.BENEDEN.NAUWKEURIG"),
     ("FORECAST", "VOORSPELLEN"),
+    ("FORECAST.ETS", "VOORSPELLEN.ETS"),
+    ("FORECAST.ETS.CONFINT", "VOORSPELLEN.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "VOORSPELLEN.ETS.SEASONALITY"),
+    ("FORECAST.ETS.STAT", "VOORSPELLEN.ETS.STAT"),
     ("FORECAST.LINEAR", "VOORSPELLEN.LINEAIR"),
     ("FREQUENCY", "INTERVAL"),
     ("FTEST", "F.TOETS"),
@@ -2082,7 +2105,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 381 of 514 functions have a localised name.
+/// pt: 385 of 514 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2217,6 +2240,10 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("FLOOR.MATH", "ARRED.DEFEITO.MAT"),
     ("FLOOR.PRECISE", "ARRED.DEFEITO.PRECISO"),
     ("FORECAST", "PREVISÃO"),
+    ("FORECAST.ETS", "PREVISÃO.ETS"),
+    ("FORECAST.ETS.CONFINT", "PREVISÃO.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PREVISÃO.ETS.SAZONALIDADE"),
+    ("FORECAST.ETS.STAT", "PREVISÃO.ETS.ESTATÍSTICA"),
     ("FORECAST.LINEAR", "PREVISÃO.LINEAR"),
     ("FREQUENCY", "FREQUÊNCIA"),
     ("FTEST", "TESTEF"),
@@ -2467,7 +2494,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 411 of 514 functions have a localised name.
+/// pt-BR: 415 of 514 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2609,6 +2636,10 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("FLOOR.MATH", "ARREDMULTB.MAT"),
     ("FLOOR.PRECISE", "ARREDMULTB.PRECISO"),
     ("FORECAST", "PREVISAO"),
+    ("FORECAST.ETS", "PREVISÃO.ETS"),
+    ("FORECAST.ETS.CONFINT", "PREVISÃO.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PREVISÃO.ETS.SAZONALIDADE"),
+    ("FORECAST.ETS.STAT", "PREVISÃO.ETS.STAT"),
     ("FORECAST.LINEAR", "PREVISAO.LINEAR"),
     ("FREQUENCY", "FREQUÊNCIA"),
     ("FTEST", "TESTEF"),
@@ -2882,7 +2913,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 366 of 514 functions have a localised name.
+/// sv: 370 of 514 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -3013,6 +3044,10 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("FLOOR.MATH", "RUNDA.NER.MATEMATISKT"),
     ("FLOOR.PRECISE", "RUNDA.NER.EXAKT"),
     ("FORECAST", "PREDIKTION"),
+    ("FORECAST.ETS", "PROGNOS.ETS"),
+    ("FORECAST.ETS.CONFINT", "PROGNOS.ETS.KONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PROGNOS.ETS.SÄSONGSBEROENDE"),
+    ("FORECAST.ETS.STAT", "PROGNOS.ETS.STAT"),
     ("FORECAST.LINEAR", "PROGNOS.LINJÄR"),
     ("FORMULATEXT", "FORMELTEXT"),
     ("FREQUENCY", "FREKVENS"),
@@ -3252,7 +3287,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 399 of 514 functions have a localised name.
+/// da: 403 of 514 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3389,6 +3424,10 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("FLOOR.MATH", "GULV.MAT"),
     ("FLOOR.PRECISE", "GULV.PRECISE"),
     ("FORECAST", "PROGNOSE"),
+    ("FORECAST.ETS", "PROGNOSE.ETS"),
+    ("FORECAST.ETS.CONFINT", "PROGNOSE.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PROGNOSE.ETS.SÆSONUDSVING"),
+    ("FORECAST.ETS.STAT", "PROGNOSE.ETS.STAT"),
     ("FORECAST.LINEAR", "PROGNOSE.LINEÆR"),
     ("FREQUENCY", "FREKVENS"),
     ("FVSCHEDULE", "FVTABEL"),
@@ -3655,7 +3694,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 383 of 514 functions have a localised name.
+/// nb: 387 of 514 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3793,6 +3832,10 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("FLOOR.MATH", "AVRUND.GJELDENDE.MULTIPLUM.NED.MATEMATISK"),
     ("FLOOR.PRECISE", "AVRUND.GJELDENDE.MULTIPLUM.NED.PRESIS"),
     ("FORECAST", "PROGNOSE"),
+    ("FORECAST.ETS", "PROGNOSE.ETS"),
+    ("FORECAST.ETS.CONFINT", "PROGNOSE.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "PROGNOSE.ETS.SESONGAVHENGIGHET"),
+    ("FORECAST.ETS.STAT", "PROGNOSE.ETS.STAT"),
     ("FORECAST.LINEAR", "PROGNOSE.LINJÆR"),
     ("FORMULATEXT", "FORMELTEKST"),
     ("FREQUENCY", "FREKVENS"),
@@ -4042,7 +4085,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 420 of 514 functions have a localised name.
+/// fi: 424 of 514 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4193,6 +4236,10 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("FLOOR.MATH", "PYÖRISTÄ.KERR.ALAS.MATEMAATTINEN"),
     ("FLOOR.PRECISE", "PYÖRISTÄ.KERR.ALAS.TARKKA"),
     ("FORECAST", "ENNUSTE"),
+    ("FORECAST.ETS", "ENNUSTE.ETS"),
+    ("FORECAST.ETS.CONFINT", "ENNUSTE.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "ENNUSTE.ETS.KAUSIVAIHTELU"),
+    ("FORECAST.ETS.STAT", "ENNUSTE.ETS.STAT"),
     ("FORECAST.LINEAR", "ENNUSTE.LINEAARINEN"),
     ("FREQUENCY", "TAAJUUS"),
     ("FTEST", "FTESTI"),
@@ -4466,7 +4513,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 433 of 514 functions have a localised name.
+/// pl: 437 of 514 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4618,6 +4665,10 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("FLOOR.MATH", "ZAOKR.W.DÓŁ.MATEMATYCZNE"),
     ("FLOOR.PRECISE", "ZAOKR.W.DÓŁ.DOKŁ"),
     ("FORECAST", "REGLINX"),
+    ("FORECAST.ETS", "REGLINX.ETS"),
+    ("FORECAST.ETS.CONFINT", "REGLINX.ETS.CONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "REGLINX.ETS.SEZONOWOŚĆ"),
+    ("FORECAST.ETS.STAT", "REGLINX.ETS.STATYSTYKA"),
     ("FORECAST.LINEAR", "REGLINX.LINIOWA"),
     ("FORMULATEXT", "FORMUŁA.TEKST"),
     ("FREQUENCY", "CZĘSTOŚĆ"),
@@ -4903,7 +4954,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 462 of 514 functions have a localised name.
+/// ru: 466 of 514 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -5057,6 +5108,10 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("FLOOR.MATH", "ОКРВНИЗ.МАТ"),
     ("FLOOR.PRECISE", "ОКРВНИЗ.ТОЧН"),
     ("FORECAST", "ПРЕДСКАЗ"),
+    ("FORECAST.ETS", "ПРЕДСКАЗ.ETS"),
+    ("FORECAST.ETS.CONFINT", "ПРЕДСКАЗ.ETS.ДОВИНТЕРВАЛ"),
+    ("FORECAST.ETS.SEASONALITY", "ПРЕДСКАЗ.ETS.СЕЗОННОСТЬ"),
+    ("FORECAST.ETS.STAT", "ПРЕДСКАЗ.ETS.СТАТ"),
     ("FORECAST.LINEAR", "ПРЕДСКАЗ.ЛИНЕЙН"),
     ("FORMULATEXT", "Ф.ТЕКСТ"),
     ("FREQUENCY", "ЧАСТОТА"),
@@ -5519,7 +5574,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 437 of 514 functions have a localised name.
+/// hu: 441 of 514 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5670,6 +5725,10 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("FLOOR.MATH", "PADLÓ.MAT"),
     ("FLOOR.PRECISE", "PADLÓ.PONTOS"),
     ("FORECAST", "ELŐREJELZÉS"),
+    ("FORECAST.ETS", "ELŐREJELZÉS.ESIM"),
+    ("FORECAST.ETS.CONFINT", "ELŐREJELZÉS.ESIM.KONFINT"),
+    ("FORECAST.ETS.SEASONALITY", "ELŐREJELZÉS.ESIM.SZEZONALITÁS"),
+    ("FORECAST.ETS.STAT", "ELŐREJELZÉS.ESIM.STAT"),
     ("FORECAST.LINEAR", "ELŐREJELZÉS.LINEÁRIS"),
     ("FORMULATEXT", "KÉPLETSZÖVEG"),
     ("FREQUENCY", "GYAKORISÁG"),
@@ -5960,7 +6019,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 422 of 514 functions have a localised name.
+/// tr: 426 of 514 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
@@ -6101,6 +6160,10 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("FLOOR.MATH", "TABANAYUVARLA.MATEMATİK"),
     ("FLOOR.PRECISE", "TABANAYUVARLA.DUYARLI"),
     ("FORECAST", "TAHMİN"),
+    ("FORECAST.ETS", "TAHMİN.ETS"),
+    ("FORECAST.ETS.CONFINT", "TAHMİN.ETS.GVNARAL"),
+    ("FORECAST.ETS.SEASONALITY", "TAHMİN.ETS.MEVSİMSELLİK"),
+    ("FORECAST.ETS.STAT", "TAHMİN.ETS.İSTAT"),
     ("FORMULATEXT", "FORMÜLMETNİ"),
     ("FREQUENCY", "SIKLIK"),
     ("FV", "GD"),

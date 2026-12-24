@@ -44,9 +44,11 @@ mod cell_style_presets;
 mod cell_styles;
 mod cells;
 mod chart_sheets;
+mod compatibility;
 mod conditional;
 mod consolidate;
 mod contents;
+mod controls;
 mod copies;
 mod create_names;
 mod custom_views;
@@ -61,10 +63,13 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod duplicates;
+mod extend;
 mod filter;
+mod forecast_sheet;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
+mod inspect;
 mod kept;
 mod links;
 mod load;
@@ -97,6 +102,7 @@ mod special_cells;
 mod spill;
 mod split_lines;
 mod validation;
+mod value_reads;
 mod views;
 mod watches;
 
@@ -111,10 +117,12 @@ pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
 pub use chart_sheets::CHART_SHEET_SIZE;
+pub use compatibility::{CompatFeature, CompatIssue, ExcelVersion};
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
 pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -130,8 +138,11 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
 };
+pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
+pub use inspect::{InspectItem, NO_ONE, PackageParts};
+pub use kept::FileResult;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -185,7 +196,7 @@ pub use text_to_columns::{
 };
 pub use theme::ThemeSnapshot;
 pub use validation::{ValidationRule, ValidationSnapshot};
-pub use views::SheetView;
+pub use views::{SheetView, SheetViewMode};
 
 use copies::{Copied, FormulaOf};
 use spatial::Indexed;
@@ -502,6 +513,13 @@ struct Grid {
     /// How large the cells are drawn, in percent, when known
     /// (`zoomScale`).
     zoom: Option<u16>,
+    /// Which of Excel's three views the sheet is in (`view`).
+    view_mode: SheetViewMode,
+    /// The zoom of Page Break Preview and of Page Layout view, each view
+    /// keeping its own (`zoomScaleSheetLayoutView`,
+    /// `zoomScalePageLayoutView`).
+    zoom_preview: Option<u16>,
+    zoom_layout: Option<u16>,
     /// The view's split into panes that scroll on their own, if any.
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
@@ -564,11 +582,12 @@ pub struct RemovedSheet {
     /// Where it was in tab order.
     index: usize,
     data: SheetData,
+    tables: Vec<Table>,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
     /// Charts on other sheets that read it, as they were.
-    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
+    charts: Vec<(SheetId, DrawingId, DrawingKind)>,
 }
 
 impl RemovedSheet {
@@ -747,6 +766,8 @@ pub struct Book {
     /// The accent colours of the file's theme, which new charts colour
     /// their series with.
     chart_accents: [u32; 6],
+    /// The fonts, lines and fills of the file's theme that shapes take.
+    shape_theme: Arc<crate::shape::ShapeTheme>,
     /// The theme (see `theme.rs`).
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
@@ -806,6 +827,7 @@ impl Book {
             persons: Vec::new(),
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_ACCENTS,
+            shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
             has_kept: false,
@@ -1064,7 +1086,7 @@ impl Book {
             }
         }
         self.dependents.forget_sheet(sheet);
-        self.tables.retain(|t| t.sheet != sheet);
+        let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
@@ -1099,6 +1121,7 @@ impl Book {
         Ok(RemovedSheet {
             index,
             data,
+            tables,
             readers,
             charts,
         })
@@ -1114,6 +1137,7 @@ impl Book {
         let RemovedSheet {
             index,
             mut data,
+            tables,
             readers,
             charts,
         } = removed;
@@ -1130,6 +1154,13 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
+        for mut table in tables {
+            // Another may have taken the name meanwhile.
+            if self.table_named(&table.name).is_some() {
+                table.name = self.fresh_table_name();
+            }
+            self.tables.push(table);
+        }
         let mut touched = Vec::with_capacity(cells.len() + readers.len());
         for (at, cell) in cells {
             let addr = Addr { sheet, at };
@@ -1348,7 +1379,15 @@ impl Book {
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = formula::parse_with(src, &|name| self.worksheet_by_name(name))?;
-        self.check_tables(&expr)
+        self.check_tables(&expr)?;
+        formula::check_references(&expr)
+    }
+
+    /// Whether zcel can work out `src`, which may be a formula nobody
+    /// could type: a file's.
+    pub fn reads_formula(&self, src: &str) -> bool {
+        formula::parse_with(src, &|name| self.worksheet_by_name(name))
+            .is_ok_and(|expr| self.check_tables(&expr).is_ok())
     }
 
     /// Every table a formula names must exist, as Excel insists on entry.
@@ -1483,6 +1522,9 @@ impl Book {
             Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
             None => self.content_of(input)?,
         };
+        if let Some((Content::Formula(f), _)) = &content {
+            formula::check_references(&f.expr)?;
+        }
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
@@ -1797,6 +1839,12 @@ impl Book {
             Some(f) => Some(f),
             None => grid.cells.get(&at)?.implicit.as_ref(),
         }
+    }
+
+    /// The format what is in a cell implies: `0%` for `12%`, or that of
+    /// the cells a formula reads.
+    pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
+        self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
     /// The format applied to a cell or stored for it from a file, General
@@ -2836,7 +2884,13 @@ impl CellSource for Book {
     }
 
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
-        self.calc.spills.active_area(Addr { sheet, at })
+        let addr = Addr { sheet, at };
+        self.calc.spills.active_area(addr).or_else(|| {
+            // A formula kept from a file covers the cells it spilled into
+            // there, whose values are kept with it.
+            let kept = self.cell(addr)?.kept()?;
+            kept.array.filter(|_| kept.dynamic)
+        })
     }
 
     fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {

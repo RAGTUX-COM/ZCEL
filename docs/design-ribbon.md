@@ -1410,7 +1410,7 @@ KeyTip H.
 | 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
 | 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Lock Cell (`styling::ToggleLocked`), Format Cells (`FormatCells`), AutoFit Row Height and Column Width (`commands::AutoFitRowHeight`, `AutoFitColumnWidth`), Default Width (`sizes::DefaultWidthDialog`), Move or Copy Sheet (`commands::MoveOrCopySheet`) | yes | `table_settings` 28→32/16 |
 | 42 | Editing | AutoSum | split | small | H, U | `autosum::AutoSum`; menu: Sum, Average, Count Numbers, Max, Min (`autosum::menu_items()`); More Functions missing | yes | `autosum` 16 |
-| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`); Flash Fill missing | yes | `arrow_down` 16 |
+| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`) | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
 | 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects and Selection Pane missing | yes | `search` 32/16 |
@@ -1432,7 +1432,7 @@ KeyTip N.
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
 | 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
 | 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
-| 11 | Controls | Checkbox | button | large | N, C B | missing | left out | `checkbox_checked` 24→32/16 |
+| 11 | Controls | Checkbox | button | large | N, C B | `checkboxes::InsertCheckbox` | yes | `checkbox_checked` 24→32/16 |
 | 12 | Charts | Recommended Charts | button | large | N, R | missing | disabled | compose: data_bar_vertical + lightbulb |
 | 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |
 | 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: the line and area subtypes (`insert_chart::InsertChart`), More Line Charts | yes | `data_line` 16 |
@@ -1555,14 +1555,14 @@ KeyTip A.
 | 18 |  | Reapply | button | small | A, Y | `advanced_filter::ReapplyFilter` | yes | `filter_sync` 16 |
 | 19 |  | Advanced... | button | small | A, Q | `advanced_filter::AdvancedFilterDialog` | yes | compose: filter + settings |
 | 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
-| 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
+| 21 |  | Flash Fill | button | large | A, F F | `series_dialog::FlashFill` | yes | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
 | 24 |  | Consolidate... | button | large | A, N | `consolidate::ConsolidateDialog` | yes | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
 | 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager (`scenarios::ScenarioManager`), Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
-| 28 |  | Forecast Sheet | button | large | A, F C | missing | disabled | `data_trending` 32/16 |
+| 28 |  | Forecast Sheet | button | large | A, F C | `forecast_sheet::ForecastSheetDialog` | yes | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
 | 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |

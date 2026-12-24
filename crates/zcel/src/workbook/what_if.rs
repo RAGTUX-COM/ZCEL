@@ -138,7 +138,7 @@ impl Workbook {
     pub(super) fn what_if_takes_cells(&self) -> bool {
         matches!(
             &self.forms.dialog,
-            Some(Form::GoalSeek(_) | Form::DataTable(_))
+            Some(Form::GoalSeek(_) | Form::DataTable(_) | Form::Control(_))
         )
     }
 
@@ -150,6 +150,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.point_format_control(cell, cx);
         let text = TextBuffer::new(absolute(cell));
         match &mut self.forms.dialog {
             Some(Form::GoalSeek(d)) if d.field != Goal::To => {

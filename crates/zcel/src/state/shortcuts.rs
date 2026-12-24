@@ -5,7 +5,7 @@
 
 use zcel_core::format::local_now;
 use zcel_core::formula::shift_references;
-use zcel_core::{Axis, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
+use zcel_core::{Axis, CellInput, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
 
 use super::links::LinkStep;
 use super::notes::NoteStep;
@@ -19,6 +19,7 @@ impl GridState {
     /// cells other than their anchors are passed over. Without an edit in
     /// progress nothing happens, as in other spreadsheets.
     pub fn confirm_all(&mut self) {
+        self.correct_entry();
         let Some(text) = self.entry_input() else {
             return;
         };
@@ -82,7 +83,11 @@ impl GridState {
             let there: Vec<_> = there.map(|(at, e)| (sheet, *at, e.2.clone())).collect();
             edits.extend(there);
         }
-        self.apply(edits);
+        let edits = edits
+            .into_iter()
+            .map(|(sheet, at, input)| (sheet, at, CellInput::Typed(input)))
+            .collect();
+        self.apply_entry(edits, None);
         self.all_entered(&cells);
     }
 
@@ -152,12 +157,15 @@ impl GridState {
     }
 
     /// Clear Contents: empties the selected cells, keeping their
-    /// formatting.
+    /// formatting, checkboxes among it.
     pub fn clear_contents(&mut self) {
         if self.editor.is_some() {
             return;
         }
-        self.delete();
+        if self.delete_drawing() || self.over_group(|s| s.delete_cells(None)) {
+            return;
+        }
+        self.delete_cells(None);
     }
 
     /// Clear All: empties the selected cells and takes off their
@@ -241,6 +249,68 @@ mod tests {
         assert!(s.editor().is_none());
         s.undo();
         assert_eq!(s.input(at("B2")), None);
+    }
+
+    /// What Excel for Windows leaves of a cell's format when these are
+    /// typed into it one after the other.
+    #[test]
+    fn an_entry_keeps_the_format_of_the_one_before() {
+        const MONEY: &str = "$#,##0_);[Red]($#,##0)";
+        for (typed, format) in [
+            (&["12%", "5"][..], "0%"),
+            (&["12%", "abc", "5"], "0%"),
+            (&["12%", "", "5"], "0%"),
+            (&["1/2/2024", "5"], "m/d/yyyy"),
+            (&["1/2/2024", "12%"], "0%"),
+            (&["$5", "7"], MONEY),
+            (&["=Z1", "5"], "0%"),
+            (&["12%", "1/2/2024"], "m/d/yyyy"),
+            (&["12%", "5", "1/2/2024"], "m/d/yyyy"),
+            (&["12%", "$5"], MONEY),
+            (&["5.5%", "12%"], "0.00%"),
+            (&["1E+05", "5"], "0.00E+00"),
+            (&["1,234", "5"], "#,##0"),
+            (&["10:30", "5"], "h:mm"),
+            (&["10:30", "1/2/2024"], "m/d/yyyy"),
+            (&["12%", "=1+1"], "0%"),
+            (&["12%", "=Z2"], "m/d/yyyy"),
+            (&["1/2/2024", "10:30"], "h:mm"),
+            (&["1 1/2", "5"], "# ?/?"),
+            (&["12%", "1,234"], "0%"),
+            (&["$5.25", "$7"], "$#,##0.00_);[Red]($#,##0.00)"),
+        ] {
+            let mut s = state();
+            s.set_cell(at("Z1"), "12%").unwrap();
+            s.set_cell(at("Z2"), "1/2/2024").unwrap();
+            for entry in typed {
+                s.select(at("A1"), false);
+                if entry.is_empty() {
+                    s.delete();
+                } else {
+                    s.type_text(entry);
+                    s.confirm_all();
+                }
+            }
+            let shown = |s: &GridState| {
+                let format = s.book.format_at(s.sheet, at("A1"));
+                format.map_or("General", |f| f.code()).to_owned()
+            };
+            assert_eq!(shown(&s), format, "{typed:?}");
+            // Each entry is a step, with its format.
+            for _ in typed {
+                s.undo();
+            }
+            assert_eq!(shown(&s), "General", "{typed:?}");
+            assert_eq!(s.input(at("A1")), None);
+        }
+        // A format chosen for the cells stays, whatever is typed.
+        let mut s = state();
+        s.select(at("A1"), false);
+        s.set_number_format(NumberFormat::new("0.0%"));
+        s.type_text("1/2/2024");
+        assert!(s.commit());
+        let code = s.book.format_at(s.sheet, at("A1")).map(|f| f.code());
+        assert_eq!(code, Some("0.0%"));
     }
 
     #[test]

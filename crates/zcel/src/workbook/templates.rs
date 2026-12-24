@@ -136,7 +136,7 @@ impl Workbook {
     pub(super) fn made_from(path: &Path, package: Arc<Vec<u8>>) -> Template {
         Template {
             name: next_name(path),
-            macros: Format::from_path(path).is_ok_and(Format::keeps_macros),
+            macros: zcel_io::has_macros(&package),
             package,
         }
     }
@@ -167,11 +167,14 @@ impl Workbook {
         }
     }
 
-    /// Whether the workbook came from a macro-enabled file or template,
-    /// so that saving can keep its macros.
+    /// Whether the workbook came from a file or template with macros in
+    /// it, which saving can keep. A macro-enabled file may have none.
     pub(super) fn has_macros(&self) -> bool {
         match &self.path {
-            Some(path) => Format::from_path(path).is_ok_and(Format::keeps_macros),
+            Some(path) => {
+                Format::from_path(path).is_ok_and(Format::keeps_macros)
+                    && zcel_io::file_has_macros(path)
+            }
             None => self.template.as_ref().is_some_and(|t| t.macros),
         }
     }

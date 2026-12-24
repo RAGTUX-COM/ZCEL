@@ -129,6 +129,16 @@ fn check(locale: FormulaLocale, invariant: &str, local: &str) {
 
 #[test]
 fn german() {
+    check(
+        DeDe,
+        "FORECAST.ETS(A1,B1:B9,C1:C9,4)",
+        "PROGNOSE.ETS(A1;B1:B9;C1:C9;4)",
+    );
+    check(
+        DeDe,
+        "FORECAST.ETS.SEASONALITY(B1:B9,C1:C9)",
+        "PROGNOSE.ETS.SAISONALITÄT(B1:B9;C1:C9)",
+    );
     check(DeDe, "SUM(1.5,A1)", "SUMME(1,5;A1)");
     check(DeDe, "{1,2;3,4}", "{1.2;3.4}");
     check(DeDe, "{1.5,2.5;-3,4}", "{1,5.2,5;-3.4}");

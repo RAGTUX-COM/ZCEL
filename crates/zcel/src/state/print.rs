@@ -15,7 +15,7 @@ impl GridState {
 
     /// Changes how the sheet shown prints.
     pub fn set_page_setup(&mut self, setup: PageSetup) {
-        if !self.commit() || &setup == self.page_setup() {
+        if !self.commit() || &setup == self.page_setup() || self.refuse_final() {
             return;
         }
         self.book.set_page_setup(self.sheet, setup);

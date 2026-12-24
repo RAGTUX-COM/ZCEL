@@ -88,6 +88,10 @@ pub struct Facts {
     pub focus_cell: FocusCell,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
+    /// The view the sheet is drawn in.
+    pub view_mode: zcel_core::SheetViewMode,
+    /// A chart sheet is shown, which has no pages of cells to preview.
+    pub on_chart_sheet: bool,
     /// The Format Painter holds formats.
     pub painter: bool,
     pub sheet_protected: bool,
@@ -95,6 +99,8 @@ pub struct Facts {
     /// The built-in theme, colours and fonts the workbook is in, those
     /// it is in.
     pub theme: Vec<ThemeChoice>,
+    /// The theme's heading font and its body font.
+    pub theme_fonts: (String, String),
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
@@ -379,7 +385,7 @@ impl Facts {
         match drawing {
             Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
-            Some(DrawingKind::Other(_)) => {}
+            Some(DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -398,7 +404,7 @@ impl Facts {
             match d.kind {
                 DrawingKind::Chart(_) => charts += 1,
                 DrawingKind::Picture(_) => pictures += 1,
-                DrawingKind::Other(_) => {}
+                DrawingKind::Shape(_) | DrawingKind::Control(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -471,10 +477,16 @@ impl Facts {
             formula_bar: true,
             focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
+            view_mode: state.view_mode(),
+            on_chart_sheet: state.on_chart_sheet(),
             painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             theme: theme_choices(state),
+            theme_fonts: {
+                let fonts = &state.book.theme().fonts;
+                (fonts.major.clone(), fonts.minor.clone())
+            },
             field_list_open: false,
             comments_open: false,
             watch_open: false,
@@ -635,10 +647,15 @@ pub fn painter(f: &Facts) -> ControlState {
     idle(f).toggled(f.painter)
 }
 
-/// The view the sheet is in. zcel has only the normal one, so it shows
-/// it pressed and greyed.
-pub fn normal_view(_: &Facts) -> ControlState {
-    ControlState::enabled(false).toggled(true)
+/// The view the sheet is in: Normal, pressed while it is.
+pub fn normal_view(f: &Facts) -> ControlState {
+    idle(f).toggled(f.view_mode == zcel_core::SheetViewMode::Normal)
+}
+
+/// Page Break Preview, which a chart sheet has not.
+pub fn break_preview(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
+        .toggled(f.view_mode == zcel_core::SheetViewMode::PageBreakPreview)
 }
 
 /// Custom Views, which Excel greys in a workbook with a table.

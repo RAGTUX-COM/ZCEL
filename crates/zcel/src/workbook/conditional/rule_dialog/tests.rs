@@ -497,3 +497,43 @@ fn the_dialog_makes_and_edits_rules(cx: &mut gpui::TestAppContext) {
     assert_eq!(wb.read_with(vcx, |wb, _| wb.conditional.selected), Some(0));
     assert!(has(Role::Dialog, "Conditional Formatting Rules Manager"));
 }
+
+/// Format, then OK with nothing changed, hands the rule its format back
+/// whole: its lines too, which Format Cells counts as changes.
+#[gpui::test]
+fn format_cells_closed_with_ok_keeps_the_lines_of_a_rules_format(cx: &mut gpui::TestAppContext) {
+    use crate::workbook::conditional::NewRule;
+    use crate::workbook::{Workbook, key_bindings};
+
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (wb, vcx) =
+        cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+    vcx.update(|window, cx| {
+        let focus = wb.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    vcx.dispatch_action(NewRule);
+    vcx.run_until_parked();
+    let format = StylePatch {
+        bold: Some(true),
+        fill: Some(Some(Color::rgb(0x445566))),
+        ..StylePatch::default().with_border(
+            &[zcel_core::Side::Top, zcel_core::Side::Left],
+            Some(zcel_core::Border::thin()),
+        )
+    };
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.conditional.dialog.as_mut().unwrap().format = format;
+        wb.format_rule(window, cx);
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, _, _| {
+        let made = wb.conditional.dialog.as_ref().unwrap().format;
+        assert_eq!(made.bold, Some(true));
+        assert_eq!(made.fill, format.fill);
+        assert_eq!((made.top, made.left), (format.top, format.left));
+        assert_eq!((made.bottom, made.right), (None, None));
+    });
+}

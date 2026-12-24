@@ -410,6 +410,14 @@ impl FormatDialog {
     }
 }
 
+#[cfg(test)]
+impl FormatDialog {
+    /// The style the pages show, for a test to change as a page would.
+    pub(super) fn style_mut(&mut self) -> &mut CellStyle {
+        &mut self.style
+    }
+}
+
 pub(super) struct FormatCellsUi {
     pub(super) dialog: Option<FormatDialog>,
     pub(super) focus: FocusHandle,
@@ -442,7 +450,7 @@ pub(super) fn menu_item() -> MenuItem {
 impl Workbook {
     /// Lists the fonts for the Font page: the system's, and the ones
     /// the book and `style` are in, by name.
-    fn list_fonts(&self, style: &CellStyle, cx: &gpui::App) -> Rc<[SharedString]> {
+    pub(super) fn list_fonts(&self, style: &CellStyle, cx: &gpui::App) -> Rc<[SharedString]> {
         let mut names: Vec<String> = cx
             .text_system()
             .all_font_names()
@@ -469,8 +477,16 @@ impl Workbook {
 
     /// The dialog on the selection, starting from `style` and `code`.
     fn format_dialog(&self, style: CellStyle, code: &str, cx: &gpui::App) -> FormatDialog {
-        let fonts = self.list_fonts(&style, cx);
-        let font = FontBoxes::new(fonts, self.state.book.default_font(), &style);
+        // The theme's two fonts first, as Excel's list has them: a cell
+        // in one follows the theme's fonts.
+        let theme = &self.state.book.theme().fonts;
+        let themed = [
+            font::theme_entry(&theme.major, zcel_core::ThemeFont::Major),
+            font::theme_entry(&theme.minor, zcel_core::ThemeFont::Minor),
+        ];
+        let listed = self.list_fonts(&style, cx);
+        let fonts: Vec<SharedString> = themed.into_iter().chain(listed.iter().cloned()).collect();
+        let font = FontBoxes::new(fonts.into(), self.state.book.default_font(), &style);
         let place = (self.state.sheet(), self.state.selection());
         FormatDialog::new(place, style, code, font)
     }
@@ -550,11 +566,32 @@ impl Workbook {
         initial.apply(&mut style);
         let mut d = self.format_dialog(style, "", cx);
         d.original = CellStyle::default();
+        // The lines too are told from a cell with none, so that OK hands
+        // back those the format had with those drawn.
+        d.original_edges = Edges::of(&CellStyle::default().borders);
         d.purpose = Purpose::Conditional;
         d.show(Tab::Font);
         self.format_cells.dialog = Some(d);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
+    }
+
+    /// Opens the dialog on the format of a table style's element. OK
+    /// hands [`Workbook::table_element_format_done`] what was changed
+    /// and nothing else, so that what the element has and the pages
+    /// cannot show (a font that says it is not bold, a fill's pattern in
+    /// the file's own words) stays as it is.
+    pub(super) fn open_format_for_element(
+        &mut self,
+        initial: &StylePatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_format_for_rule(initial, window, cx);
+        if let Some(d) = &mut self.format_cells.dialog {
+            d.original = d.style;
+            d.original_edges = d.edges;
+        }
     }
 
     /// Opens the dialog on a cell style that looks like `look`, for the

@@ -284,9 +284,7 @@ fn bessel_functions_agree_with_excel() {
 
 #[test]
 fn double_byte_text_functions_agree_with_excel() {
-    let reason = "Excel refuses a formula whose PHONETIC is not given a reference";
-    let known = [("PHONETIC(\"abc\")", reason), ("PHONETIC(1)", reason)];
-    let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &known);
+    let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &[]);
     assert!(n >= 850, "{n} cases");
 }
 
@@ -322,6 +320,26 @@ fn exponential_smoothing_agrees_with_excel() {
         &known,
     );
     assert!(n >= 1200, "{n} cases");
+}
+
+/// The step of a long timeline is looked for in time that grows with its
+/// length, not the square of it: this took a minute when it did.
+#[test]
+fn exponential_smoothing_is_done_soon_with_a_long_uneven_timeline() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let mut date = 0.;
+    let cells = (0..60_000).flat_map(|row| {
+        date += 1. + f64::from(row % 97) / 100.;
+        let point = [date.to_string(), (row % 7).to_string()];
+        (0..)
+            .zip(point)
+            .map(move |(col, v)| (s, CellRef::new(row, col), v))
+    });
+    book.apply(&cells.collect::<Vec<_>>());
+    let formula = "=FORECAST.ETS(100000,B1:B60000,A1:A60000,7)";
+    book.set_input(s, at("Z1"), formula).unwrap();
+    assert_eq!(shown(&book, s), ["e:#N/A"]);
 }
 
 /// Where zcel does not know what Excel does, a season to be found or a
@@ -361,20 +379,42 @@ fn exponential_smoothing_never_differs_where_it_answers() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(answered >= 500, "{answered} answered, {open} not");
+    assert!(answered >= 1600, "{answered} answered, {open} not");
     println!("{answered} answered, {open} not");
+}
+
+/// The season Excel finds in series shaped like sales and counts, where
+/// zcel answers.
+#[test]
+fn seasons_are_excels_where_it_answers() {
+    let (mut answered, mut open, mut wrong) = (0, 0, Vec::new());
+    let cases = include_str!("oracle/ets-seasons.txt").lines();
+    for (line, case) in cases.enumerate().filter(|(_, l)| !l.starts_with('#')) {
+        let (season, values) = case.split_once('\t').unwrap();
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let mut count = 0;
+        for (row, value) in values.split(' ').enumerate() {
+            book.set_input(sheet, at(&format!("A{}", row + 1)), value)
+                .unwrap();
+            count = row + 1;
+        }
+        let formula = format!("=FORECAST.ETS.SEASONALITY(A1:A{count},SEQUENCE({count}))");
+        book.set_input(sheet, at("Z1"), &formula).unwrap();
+        match shown(&book, sheet)[0].as_str() {
+            "e:#N/A" => open += 1,
+            got if agree(Close::USUAL, got, &format!("n:{season}")) => answered += 1,
+            got => wrong.push(format!("{}: zcel {got}, Excel {season}", line + 1)),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(answered >= 95, "{answered} answered, {open} not");
 }
 
 #[test]
 fn database_functions_agree_with_excel() {
-    let reason = "Excel refuses a formula whose list is not a reference";
-    let known = [
-        ("DSUM({\"Key\",\"d\";\"a\",1},2,G1:G2)", reason),
-        ("DSUM(5,5,G1:G2)", reason),
-        ("DSUM(#N/A,5,G1:G2)", reason),
-    ];
-    let n = run(include_str!("oracle/database.txt"), Close::USUAL, &known);
-    assert!(n >= 630, "{n} cases");
+    let n = run(include_str!("oracle/database.txt"), Close::USUAL, &[]);
+    assert!(n >= 670, "{n} cases");
 }
 
 /// A computed criterion reads cells the function is not given: they are

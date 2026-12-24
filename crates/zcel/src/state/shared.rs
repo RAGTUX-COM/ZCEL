@@ -56,6 +56,10 @@ impl History {
         self.steps.is_empty()
     }
 
+    pub(super) fn last(&self) -> Option<&Change> {
+        self.steps.last().map(Rc::as_ref)
+    }
+
     pub(super) fn last_mut(&mut self) -> Option<&mut Change> {
         self.steps.last_mut().map(Rc::make_mut)
     }

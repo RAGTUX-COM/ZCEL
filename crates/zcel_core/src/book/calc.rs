@@ -400,6 +400,12 @@ impl Book {
             // Settle the cycles nothing else feeds, then carry on from them.
             let cycles = source_cycles(&waiting, &edges);
             for mut cycle in cycles {
+                // Links by which a formula only asks where a cell is do
+                // not make a circle: what is left is looked at again.
+                if let Some(freed) = self.take_off_positions(&cycle, &mut waiting, &mut edges) {
+                    ready.extend(freed);
+                    continue;
+                }
                 // A data table whose formulas read its own results is not
                 // a circular reference: as in Excel it is worked out from
                 // the results as they stand, and the formulas then read
@@ -686,6 +692,8 @@ fn source_cycles(
 pub(super) struct Calc {
     /// Formulas whose last evaluation was volatile.
     volatile: BTreeSet<Addr>,
+    /// Formulas whose last evaluation met a call zcel declines to answer.
+    declined: BTreeSet<Addr>,
     /// Formulas waiting to be calculated while calculation is manual.
     pending: BTreeSet<Addr>,
     /// Formulas found on a reference cycle by the last calculation.
@@ -712,6 +720,10 @@ impl Calc {
         self.volatile.iter().copied()
     }
 
+    pub fn is_declined(&self, formula: Addr) -> bool {
+        self.declined.contains(&formula)
+    }
+
     /// Empties the list of formulas waiting for a manual calculation.
     pub fn take_pending(&mut self) -> BTreeSet<Addr> {
         std::mem::take(&mut self.pending)
@@ -728,6 +740,11 @@ impl Calc {
             self.volatile.insert(formula);
         } else {
             self.volatile.remove(&formula);
+        }
+        if result.declined {
+            self.declined.insert(formula);
+        } else {
+            self.declined.remove(&formula);
         }
         if result.arrays {
             self.arrays.insert(formula);
@@ -771,6 +788,7 @@ impl Calc {
     /// Forgets a formula that was removed or moved.
     pub fn forget(&mut self, formula: Addr) {
         self.volatile.remove(&formula);
+        self.declined.remove(&formula);
         self.pending.remove(&formula);
         self.circular.remove(&formula);
         self.arrays.remove(&formula);
@@ -791,6 +809,7 @@ impl Calc {
             self.unlink(f);
         }
         self.volatile.retain(|f| f.sheet != sheet);
+        self.declined.retain(|f| f.sheet != sheet);
         self.pending.retain(|f| f.sheet != sheet);
         self.circular.retain(|f| f.sheet != sheet);
         self.arrays.retain(|f| f.sheet != sheet);

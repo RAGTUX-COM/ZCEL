@@ -90,7 +90,7 @@ pub const HOME: Tab = Tab {
                     "Font",
                     "FF",
                     Kind::Combo {
-                        menu: |_| ra::font_menu(),
+                        menu: ra::font_menu,
                         widths: &[120., 100.],
                     },
                     Icon::None,
@@ -666,7 +666,7 @@ pub const HOME: Tab = Tab {
                             MenuItem::action("Series\u{2026}", ra::FillSeries),
                             // Greyed in a group, as in Excel.
                             MenuItem::action("Justify", ra::FillJustify).disabled(f.grouped),
-                            ra::missing_item("Flash Fill"),
+                            MenuItem::action("Flash Fill", ra::FlashFill).disabled(f.grouped),
                         ]
                     },
                 )

@@ -158,7 +158,7 @@ on Microsoft's list is in zcel.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Remove Duplicates | deletes rows whose chosen columns repeat an earlier row, and says how many went | duplicate rules in `zcel_core/src/conditional.rs`, tables in `book/tables.rs` | the operation and its dialog | S | none | Data, Table Design | 0.4-D |
 | Text to Columns | splits a column by delimiters or fixed widths, each column typed (General, Text, Date order, Skip) | the delimited reader `zcel_core/src/delimited.rs` and the import dialog `zcel/src/workbook/text_import.rs` | the wizard over cells; per-column types, which CSV import lacks too | M | none | Data > Text to Columns | 0.4-D |
-| Flash Fill | Ctrl+E fills a column from examples by inferring a program of substrings, case and concatenation | none | an inference engine in `zcel_core`, tried against Excel's `Range.FlashFill` on a corpus of examples | L | none | Data, Home > Fill | 0.4-D |
+| ~~Flash Fill~~ Done 2026-12-23 but for filling as a column is typed | Ctrl+E fills a column from examples by inferring a program of substrings, case and concatenation | none | an inference engine in `zcel_core`, tried against Excel's `Range.FlashFill` on a corpus of examples | L | none | Data, Home > Fill | 0.4-D |
 | Advanced Filter, Clear, Reapply | filters in place or copies out by a criteria range, unique records only | AutoFilter, `book/filter.rs`; criteria ranges for the database functions, `formula/eval/criteria.rs` | the filter, its names (`Criteria`, `Extract`, `_FilterDatabase`) | M | the filter's state kept (0.4-B) | Data > Sort & Filter | 0.4-D |
 | Consolidate | sums (or another function) ranges by position or by labels into one, optionally linked to the sources | `dataConsolidate` kept | the operation and dialog; links make an outline | M | groups | Data > Consolidate | 0.4-D |
 | Subtotal | inserts SUBTOTAL rows at each change in a column, a grand total and an outline; Remove All | SUBTOTAL, `formula/eval/aggregate.rs` | the operation and dialog | M | groups | Data > Outline | 0.4-D |
@@ -166,7 +166,7 @@ on Microsoft's list is in zcel.
 | Goal Seek | the dialog and its status box | none | the dialog | S | Goal Seek's search (0.4-A) | Data > What-If Analysis | 0.4-D |
 | Data Table | the dialog that writes `TABLE`, and refusing edits inside a table | none | the dialog | S | computing data tables (0.4-A) | Data > What-If Analysis | 0.4-D |
 | Scenario Manager | named sets of input values, shown, merged, and summarised in a report sheet or a PivotTable | `scenarios` kept; its protection flag in `book/protection.rs` | the model, the reader and writer, the dialogs, the reports | M | none | Data > What-If Analysis | 0.4-D |
-| Forecast Sheet | a table and a chart of a series forecast by FORECAST.ETS with confidence bounds | line charts | the dialog and what it makes | M | FORECAST.ETS | Data > Forecast | 0.4-D |
+| ~~Forecast Sheet~~ Done 2026-12-23 | a table and a chart of a series forecast by FORECAST.ETS with confidence bounds | line charts | the dialog and what it makes | M | FORECAST.ETS | Data > Forecast | 0.4-D |
 | Analysis ToolPak | the Data Analysis dialog: descriptive statistics, histogram, regression, ANOVA, t, F and z tests, sampling, moving average and others, written as tables | the statistical functions | each tool's output as Excel lays it out | L | none | Data > Analyze (an add-in shipped with Excel, off by default) | 0.4-K |
 | Solver | optimises a cell by changing others under constraints (simplex LP, GRG nonlinear, evolutionary), with reports | none | three solvers and their reports | XL | none | Data > Analyze (an add-in shipped with Excel, off by default) | 0.4-K |
 
@@ -198,11 +198,11 @@ on Microsoft's list is in zcel.
 
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Shapes, text boxes, connectors and groups drawn | DrawingML preset and custom geometry, fills, lines, arrowheads, text bodies, groups | kept as `DrawingKind::Other` (`zcel_core/src/book/drawings.rs`), moved with their cells | the geometries (ECMA-376's preset definitions), the text layout, drawing in grid and print | L | none | none (they already show in files) | 0.4-G |
+| ~~Shapes, text boxes, connectors and groups drawn~~ Done 2026-12-23 but for the rest of this row | effects (shadows, glows, bevels), WordArt's bent text | drawn in grid, preview and PDF (`zcel_core/src/shape.rs`) | the effects and the text warps | M | none | none (they already show in files) | 0.4-G |
 | Making and editing shapes and text boxes | the Shapes gallery, drawing by drag, text typed in a shape, Shape Format (fill, outline, effects, size), WordArt styles | pictures inserted and moved, `zcel/src/workbook/drawings.rs` | the tools, the Shape Format tab | L | shapes drawn | Insert > Shapes, Text Box, WordArt; Shape Format | 0.4-G |
 | Arranging objects | Selection Pane, Align, Group, Rotate, one-step Bring Forward and Send Backward | Bring to Front, Send to Back | the pane and commands | M | task panes (F2) | Page Layout, Shape and Picture Format > Arrange | 0.4-G |
-| Form controls | check box, option button, list and combo box, spin button, scroll bar, group box, label and button, linked to cells | their VML and `ctrlProp` parts kept (`zcel_io/src/package/vml.rs`) | drawing them, the linked cell updated, Format Control | M | none | Developer > Insert (Developer is off by default) | 0.4-G |
-| Cell checkboxes | Insert > Checkbox makes cells show a box for TRUE and FALSE, toggled by Space or a click | nothing (lost on save) | the cell format, drawing, toggling | M | kept (0.4-B) | Insert > Controls > Checkbox | 0.4-G |
+| ~~Form controls~~ Done 2026-12-23 but for the rest of this row | check box, option button, list and combo box, spin button, scroll bar, group box, label and button, linked to cells | drawn, worked and saved; Format Control has the Control and Properties tabs (`zcel_core/src/control.rs`, `zcel/src/workbook/form_controls.rs`) | making one, the other tabs of Format Control | M | none | Developer > Insert (Developer is off by default) | 0.4-G |
+| ~~Cell checkboxes~~ Done 2026-12-23 but for the rest of this row | Insert > Checkbox makes cells show a box for TRUE and FALSE, toggled by Space or a click | drawn on the sheet and in print, made, toggled and deleted as in Excel | FALSE in every row of a whole column | S | none | Insert > Controls > Checkbox | 0.4-G |
 | Picture formatting | crop, rotate, alt text, reset, compress, border and effects | pictures drawn and placed, `book/drawings.rs` (alt text read) | the Picture Format commands | M | none | Picture Format | 0.4-G |
 | Picture adjustments | Remove Background, Corrections, Color, Artistic Effects, Transparency | none | image processing on the picture | L | picture formatting | Picture Format > Adjust | 0.4-K |
 | EMF and WMF pictures | drawn, including previews of embedded objects | a dashed outline | a metafile renderer | L | none | none (`docs/limitations.md`) | 0.4-G |
@@ -264,7 +264,7 @@ on Microsoft's list is in zcel.
 | Gap | What Excel does | zcel has | Needs | Size | Depends on | Ribbon | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Spelling | F7 checks cells, notes and charts' text against a dictionary and a custom one | none | a dictionary of a licence `deny.toml` accepts and a checker (`spellbook`, MPL-2.0, reads Hunspell dictionaries) | L | none | Review > Proofing | 0.4-K |
-| AutoCorrect and AutoFormat as you type | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
+| ~~AutoCorrect and AutoFormat as you type~~ Done 2026-12-24 | corrections while typing, (c) to the copyright sign, links made from addresses, tables and formats extended | AutoComplete | the replacement list and options | M | none | File > Options > Proofing | 0.4-K |
 | ~~Workbook Statistics~~ Done 2026-12-23 | counts of sheets, cells, tables, formulas, charts and the rest | the model | the dialog | S | none | Review > Proofing | 0.4-K |
 | Check Accessibility | missing alt text, merged cells, default sheet names, hard-to-read colours, with fixes | alt text read | the rules, a pane, alt text editing | M | task panes (F2) | Review > Accessibility | 0.4-K |
 | Check Performance | finds formatting past the used range and removes it | the model | the scan and the pane | M | task panes (F2) | Review > Performance | 0.4-K |
@@ -281,7 +281,7 @@ on Microsoft's list is in zcel.
 | Saving as `.xlsb` | the binary workbook | read through calamine | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | Saving as `.ods` | OpenDocument | read through calamine | an ODF writer | L | none | File > Save As | 0.4-K |
 | Saving as `.xls` | Excel 97-2003 | read through calamine | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
-| Mark as Final, Inspect Document, Check Compatibility | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
+| ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned
 

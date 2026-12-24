@@ -45,6 +45,7 @@ mod xml;
 mod xpath;
 
 pub(crate) use criteria::wildcard_span;
+pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
 pub use pivot::{
@@ -229,6 +230,10 @@ pub struct Evaluation {
     /// Whether the result can change with nothing it refers to changing
     /// (NOW, RAND, OFFSET, INDIRECT), so it is recalculated on every change.
     pub volatile: bool,
+    /// Whether zcel could not tell what Excel gives somewhere on the way
+    /// (the season FORECAST.ETS finds by itself, at times), where it has
+    /// `#N/A`.
+    pub declined: bool,
     /// References worked out while evaluating, by OFFSET, INDIRECT and
     /// spill references, which the formula's text does not show.
     pub reads: Vec<(SheetId, CellRange)>,
@@ -425,6 +430,8 @@ struct Eval<'a> {
     /// How many defined names are being evaluated inside one another.
     depth: Cell<u8>,
     volatile: Cell<bool>,
+    /// See [`Evaluation::declined`].
+    declined: Cell<bool>,
     /// Whether any value so far was an array.
     arrays: Cell<bool>,
     /// References resolved at run time, by OFFSET, INDIRECT and `A1#`.
@@ -456,6 +463,7 @@ impl<'a> Eval<'a> {
             origin,
             depth: Cell::new(0),
             volatile: Cell::new(false),
+            declined: Cell::new(false),
             arrays: Cell::new(false),
             reads: RefCell::new(Vec::new()),
             locals: RefCell::new(Vec::new()),
@@ -520,6 +528,7 @@ impl<'a> Eval<'a> {
             spill,
             arrays: self.arrays.get(),
             volatile: self.volatile.get(),
+            declined: self.declined.get(),
             reads,
         }
     }
@@ -1235,7 +1244,17 @@ impl Eval<'_> {
             _ => {}
         }
 
-        let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+        let place = matches!(name, "ROW" | "COLUMN" | "ROWS" | "COLUMNS");
+        let args: Vec<Arg> = args
+            .iter()
+            .map(|a| {
+                if place {
+                    self.place_arg(a)
+                } else {
+                    self.arg(a)
+                }
+            })
+            .collect();
         self.invoke(name, &args)
     }
 
@@ -1742,11 +1761,16 @@ impl Eval<'_> {
             }
             "TEXT" => {
                 let format = NumberFormat::new(text(1)?);
+                // Measured in Excel 365: text that is no number, and TRUE
+                // and FALSE, show inside the format's text section; a
+                // number under a format that is a text section alone
+                // shows as General, without what the section adds.
                 match one().check()? {
-                    Value::Bool(b) => Value::Text(Value::Bool(b).to_text()?),
+                    Value::Bool(b) => Value::Text(format.format_text(&Value::Bool(b).to_text()?)),
                     v => match v.to_number() {
+                        Ok(n) if format.is_text() => Value::Text(format_general(n)),
                         Ok(n) => Value::Text(format.format_in(n, self.cells.date_system())),
-                        Err(_) => Value::Text(v.to_text()?),
+                        Err(_) => Value::Text(format.format_text(&v.to_text()?)),
                     },
                 }
             }
@@ -2490,6 +2514,25 @@ mod tests {
             ("TEXT(46333, \"yyyy-mm-dd\")", "2026-11-07"),
             ("TEXT(\"abc\", \"0\")", "abc"),
             ("TEXT(TRUE, \"0\")", "TRUE"),
+            // A text value shows inside the format's text section, as
+            // Excel 365 gives it; so do TRUE and FALSE.
+            ("TEXT(\"abc\", \"\"\"ID \"\"@\")", "ID abc"),
+            ("TEXT(\"abc\", \"0;-0;0;\"\"t: \"\"@\")", "t: abc"),
+            ("TEXT(\"abc\", \"0;-0;0;\"\"none\"\"\")", "none"),
+            ("TEXT(\"abc\", \"0;-0;0;\")", ""),
+            ("TEXT(\"abc\", \"@@\")", "abcabc"),
+            ("TEXT(\"\", \"\"\"x\"\"@\"\"y\"\"\")", "xy"),
+            ("TEXT(TRUE, \"\"\"ID \"\"@\")", "ID TRUE"),
+            ("TEXT(TRUE, \"0;-0;0;\"\"none\"\"\")", "none"),
+            ("TEXT(\"abc\", \"0;-0;\")", "abc"),
+            // Text that is a number is formatted as the number, and a
+            // number under a text section alone shows as General.
+            ("TEXT(\"12\", \"0.00\")", "12.00"),
+            ("TEXT(\"12\", \"0;-0;0;\"\"t: \"\"@\")", "12"),
+            ("TEXT(\"12\", \"\"\"ID \"\"@\")", "12"),
+            ("TEXT(12, \"@@\")", "12"),
+            ("TEXT(-1.5, \"\"\"x\"\"@\"\"y\"\"\")", "-1.5"),
+            ("TEXT(1E+20, \"_(@_)\")", "1E+20"),
             ("VALUE(\"12%\")", "0.12"),
             ("VALUE(\"$1,200\")", "1200"),
             ("VALUE(\"x\")", "#VALUE!"),

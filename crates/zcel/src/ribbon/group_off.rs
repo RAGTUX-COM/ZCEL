@@ -59,10 +59,12 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "data.sort_filter.filter",                    // Filter
     "data.sort_filter.advanced",                  // AdvancedFilterDialog
     "data.data_tools.text_to_columns",            // ConvertTextToTable
+    "data.data_tools.flash_fill",                 // no answer; as those beside it
     "data.data_tools.remove_duplicates",          // RemoveDuplicates
     "data.data_tools.data_validation",            // DataValidationMenu
     "data.data_tools.consolidate",                // Consolidate
     "data.forecast.what_if_analysis",             // WhatIfAnalysisMenu
+    "data.forecast.forecast_sheet",               // no answer; as the one beside it
     "data.outline.group",                         // OutlineGroupMenu
     "data.outline.ungroup",                       // OutlineUngroupMenu
     "data.outline.subtotal",                      // OutlineSubtotals
@@ -71,6 +73,37 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "review.comments.next_comment",               // ReviewNextComment
     "review.protect.protect_sheet",               // SheetProtect
     "view.workbook_views.custom_views",           // ViewCustomViews
+    // Excel takes the PivotTable tabs away in a group, and what is on
+    // them reads off.
+    "pivot_analyze.pivottable.pivottable_name", // PivotTableName
+    "pivot_analyze.pivottable.options",         // PivotTableOptionsMenu
+    "pivot_analyze.active_field.pivotfield_name", // PivotTableFieldSettings
+    "pivot_analyze.active_field.field_settings", // PivotTableFieldSettings
+    "pivot_analyze.active_field.show_details",  // PivotTableExpandField
+    "pivot_analyze.active_field.expand_field",  // PivotTableExpandField
+    "pivot_analyze.active_field.collapse_field", // PivotCollapseField
+    "pivot_analyze.group.group_selection",      // PivotTableGroupSelection
+    "pivot_analyze.group.ungroup",              // as the selection's
+    "pivot_analyze.group.group_field",          // PivotTableGroupField
+    "pivot_analyze.data.refresh",               // RefreshAllMenu
+    "pivot_analyze.data.change_data_source",    // PivotTableChangeDataSource
+    "pivot_analyze.actions.clear",              // PivotTableClearMenu
+    "pivot_analyze.actions.select",             // PivotTableSelectEntireTable
+    "pivot_analyze.actions.move_pivottable",    // PivotTableMove
+    "pivot_analyze.calculations.fields_items_sets", // PivotTableFormulasMenu
+    "pivot_analyze.show.field_list",            // PivotFieldListShowHide
+    "pivot_analyze.show.buttons",               // PivotPlusMinusButtonsShowHide
+    "pivot_analyze.show.field_headers",         // as the two beside it
+    "pivot_design.layout.subtotals",            // PivotTableLayoutSubtotals
+    "pivot_design.layout.grand_totals",         // PivotTableLayoutGrandTotals
+    "pivot_design.layout.report_layout",        // PivotTableLayoutReportLayout
+    "pivot_design.layout.blank_rows",           // PivotTableLayoutBlankRows
+    // The style options, as the gallery beside them reads.
+    "pivot_design.pivottable_style_options.row_headers",
+    "pivot_design.pivottable_style_options.column_headers",
+    "pivot_design.pivottable_style_options.banded_rows",
+    "pivot_design.pivottable_style_options.banded_columns",
+    "pivot_design.pivottable_styles.quick_styles", // PivotTableStylesGallery
 ];
 
 /// Whether `id` is a control Excel greys in a group.
@@ -113,16 +146,20 @@ pub fn refused_in_group(extra: Vec<Box<dyn Action>>) -> Vec<Box<dyn Action>> {
         can_reapply_filter: true,
         ..Facts::default()
     };
+    // What a menu greys in a group it does not leave on.
+    let grouped = Facts {
+        grouped: true,
+        ..facts.clone()
+    };
     let (mut off, mut on) = (extra, Vec::new());
     for tab in TABS {
         for group in tab.groups {
             for control in group.controls.iter().chain(&group.launcher) {
-                let into = if off_in_group(control.id) {
-                    &mut off
+                if off_in_group(control.id) {
+                    actions_of(control, &facts, &mut off);
                 } else {
-                    &mut on
-                };
-                actions_of(control, &facts, into);
+                    actions_of(control, &grouped, &mut on);
+                }
             }
         }
     }
@@ -181,6 +218,7 @@ mod tests {
             "zcel::ToggleFilter",
             "zcel::InsertTable",
             "zcel::GoalSeek",
+            "zcel::FlashFill",
         ] {
             assert!(names.contains(&name), "{name} is not among {names:?}");
         }
