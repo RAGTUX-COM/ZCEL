@@ -4,7 +4,9 @@
 //! (`book/compatibility.rs`).
 
 use gpui::accesskit::Role;
-use gpui::{Context, Div, FocusHandle, SharedString, Window, actions, div, prelude::*, px};
+use gpui::{
+    Context, Div, FocusHandle, ScrollHandle, SharedString, Window, actions, div, prelude::*, px,
+};
 use zcel_core::{CellRef, CompatFeature, CompatIssue, ExcelVersion, Found, SheetId};
 
 use super::a11y_shell::Access;
@@ -15,6 +17,9 @@ actions!(zcel, [CheckCompatibility]);
 
 /// Excel's dialog is 463 wide.
 const DIALOG_W: f32 = 463.;
+/// The title, the lines and versions under it, the button and the room
+/// around.
+const REST_H: f32 = 270.;
 const DIALOG_CONTEXT: &str = "CompatibilityDialog";
 
 pub(super) struct CompatibilityUi {
@@ -23,6 +28,7 @@ pub(super) struct CompatibilityUi {
     /// The versions whose losses show; kept for the next time.
     versions: Vec<ExcelVersion>,
     pub(super) focus: FocusHandle,
+    scroll: ScrollHandle,
 }
 
 impl CompatibilityUi {
@@ -31,6 +37,7 @@ impl CompatibilityUi {
             dialog: None,
             versions: ExcelVersion::ALL.to_vec(),
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
         }
     }
 }
@@ -94,7 +101,9 @@ impl Workbook {
             };
             let text = SharedString::from(format!("\u{2018}{sheet}\u{2019}: {times}"));
             let to = issue.at.map(|at| (issue.sheet, at));
+            // Its own id tells its button from the others'.
             div()
+                .id(SharedString::from(format!("at {feature:?} {sheet}")))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -173,8 +182,15 @@ impl Workbook {
                 .collect();
             (!list.is_empty()).then(|| div().child(dialog::section(name)).children(list))
         };
-        let significant = part("Significant loss of functionality", true, cx);
-        let minor = part("Minor loss of fidelity", false, cx);
+        // What the dialog has above and under its list.
+        let high = f32::from(window.viewport_size().height) - self.bar_height();
+        let high = (high - REST_H).max(120.);
+        let scroll = &self.compatibility_ui.scroll;
+        let list = dialog::scrolled(scroll, || {
+            dialog::scrolling("compatibility-list", scroll, high)
+                .children(part("Significant loss of functionality", true, cx))
+                .children(part("Minor loss of fidelity", false, cx))
+        });
         let panel = dialog::panel(
             "Compatibility Checker",
             DIALOG_W,
@@ -191,8 +207,7 @@ impl Workbook {
         )
         .child(div().mt_2().child("Versions to show:"))
         .child(versions)
-        .children(significant)
-        .children(minor)
+        .child(list)
         .child(dialog::buttons([dialog::default_button(
             "OK",
             cx,

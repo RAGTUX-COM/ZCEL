@@ -360,6 +360,20 @@ pub(super) fn scrolled<T>(handle: &ScrollHandle, build: impl FnOnce() -> T) -> T
     built
 }
 
+/// A part of a dialog that scrolls with `scroll` once it is `high`, so
+/// that the buttons under it stay in the window. Its controls are made
+/// inside [`scrolled`].
+pub(super) fn scrolling(id: &'static str, scroll: &ScrollHandle, high: f32) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .flex_col()
+        .max_h(px(high))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+}
+
 /// `el`, a control, scrolled into view when a key has just moved the
 /// focus to it (`focused`) inside a body that scrolls. Where it is is
 /// known once it is laid out, so the body moves on the next frame.

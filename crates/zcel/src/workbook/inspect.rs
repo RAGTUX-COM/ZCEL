@@ -4,7 +4,9 @@
 //! is `zcel_core`'s (`book/inspect.rs`), the removing `state/inspect.rs`.
 
 use gpui::accesskit::Role;
-use gpui::{Context, Div, FocusHandle, SharedString, Window, actions, div, prelude::*, px};
+use gpui::{
+    Context, Div, FocusHandle, ScrollHandle, SharedString, Window, actions, div, prelude::*, px,
+};
 use zcel_core::{InspectItem, PackageParts};
 
 use super::a11y_shell::Access;
@@ -15,6 +17,8 @@ actions!(zcel, [InspectDocument]);
 
 /// Excel's dialog is 470 wide.
 const DIALOG_W: f32 = 470.;
+/// The title, the line under it, the buttons and the room around.
+const REST_H: f32 = 160.;
 const DIALOG_CONTEXT: &str = "InspectDialog";
 const NOTE: &str = "The workbook\u{2019}s file changes when it is saved. Hidden worksheets, and \
                     headers and footers, can\u{2019}t be brought back with Undo.";
@@ -41,6 +45,7 @@ pub(super) struct Dialog {
 pub(super) struct InspectUi {
     pub(super) dialog: Option<Dialog>,
     pub(super) focus: FocusHandle,
+    scroll: ScrollHandle,
     /// The Info page's list of what was found, and the revision of the
     /// workbook it was made of.
     summary: Option<(u64, Vec<String>)>,
@@ -51,6 +56,7 @@ impl InspectUi {
         Self {
             dialog: None,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
             summary: None,
         }
     }
@@ -213,7 +219,9 @@ impl Workbook {
             && !matches!(outcome, Outcome::Removed)
             && !matches!(outcome, Outcome::Found(f) if f.is_empty());
         let label = item.label();
+        // Its own id tells its button from the others'.
         div()
+            .id(SharedString::from(format!("found {label}")))
             .flex()
             .gap(px(tokens::SPACE_8))
             .child(
@@ -245,8 +253,14 @@ impl Workbook {
 
     pub(super) fn render_inspect(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let shown = self.inspect_ui.dialog.as_ref()?;
-        let body = div().mt_2().flex().flex_col().gap(px(tokens::SPACE_8));
-        let (head, body, go) = match &shown.results {
+        // What the dialog has above and under its list.
+        let high = f32::from(window.viewport_size().height) - self.bar_height();
+        let high = (high - REST_H).max(120.);
+        let scroll = &self.inspect_ui.scroll;
+        let body = dialog::scrolling("inspect-list", scroll, high)
+            .mt_2()
+            .gap(px(tokens::SPACE_8));
+        let (head, body, go) = dialog::scrolled(scroll, || match &shown.results {
             None => (
                 "Choose what to look for, then choose Inspect.",
                 body.children(
@@ -265,7 +279,7 @@ impl Workbook {
                 .child(div().text_color(colors::fg3()).child(NOTE)),
                 "Reinspect",
             ),
-        };
+        });
         let panel = dialog::panel(
             "Document Inspector",
             DIALOG_W,
@@ -305,6 +319,31 @@ mod tests {
     use super::*;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
+
+    #[gpui::test]
+    fn each_thing_found_has_a_button_of_its_own(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_note(sheet, "A1".parse().unwrap(), Some(Note::new("n", None)));
+        book.set_row_hidden(sheet, 3, true);
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(InspectDocument);
+        wb.update(vcx, |wb, cx| wb.run_inspection(cx));
+        vcx.run_until_parked();
+        let removes = || {
+            let frame = seen::last_frame();
+            frame.iter().filter(|a| a.label == "Remove All").count()
+        };
+        assert_eq!(removes(), 2);
+        wb.update(vcx, |wb, cx| wb.remove_inspected(InspectItem::Comments, cx));
+        vcx.run_until_parked();
+        assert_eq!(removes(), 1);
+    }
 
     #[gpui::test]
     fn what_is_found_is_listed_and_removed(cx: &mut TestAppContext) {
