@@ -564,6 +564,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a sheet or a table are written out in full (Excel 365 will not open a
   shared formula that does), and so are LET and LAMBDA formulas, which
   zcel writes as dynamic array formulas where Excel writes LET plainly.
+- **LINEST of an x that never changes** leaves that variable out as one
+  the constant already covers, and gives the errors, F and degrees of
+  freedom of the fit without it. Excel gives it a coefficient of 0 too,
+  but still counts it, and the residual sum it reports is not that of the
+  coefficients it reports.
 - **CELL("row")** without a reference returns the formula's own cell, where
   Excel uses the last changed cell.
 - **SUBTOTAL and AGGREGATE** treat every hidden row as filtered, because a

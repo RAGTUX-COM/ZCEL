@@ -31,16 +31,6 @@ impl Matrix {
         self.data[r * self.cols + c] = v;
     }
 
-    fn transpose(&self) -> Self {
-        let mut t = Self::zeros(self.cols, self.rows);
-        for r in 0..self.rows {
-            for c in 0..self.cols {
-                t.set(c, r, self.get(r, c));
-            }
-        }
-        t
-    }
-
     fn multiply(&self, other: &Self) -> Option<Self> {
         if self.cols != other.rows {
             return None;
@@ -160,6 +150,140 @@ impl Matrix {
             Value::number(self.get(r as usize, c as usize))
         })?;
         Ok(array.into_value())
+    }
+}
+
+/// A least-squares fit of `y` to columns of x values, as LINEST makes it.
+#[derive(Debug, Clone)]
+struct Fit {
+    /// One for each variable: 0 for one that says nothing the others do
+    /// not.
+    coefficients: Vec<f64>,
+    constant: f64,
+    /// The diagonal of the inverse of the normal matrix, for the standard
+    /// errors: one for each variable, then the constant's.
+    spread: Vec<f64>,
+    constant_spread: f64,
+    /// The variables that were not left out as combinations of others.
+    kept: usize,
+}
+
+/// How much of a column must be left once the columns before it are taken
+/// out of it, for it not to be a combination of them.
+const COLLINEAR: f64 = 1e-10;
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+/// Fits `y` to `columns` by orthogonalising them, the column with the most
+/// left to say first. Of columns that are combinations of one another
+/// that leaves out the ones Excel does. One that never changes is a
+/// combination of the constant and goes too: Excel gives it a coefficient
+/// of 0 but keeps counting it, and the errors it then reports are not
+/// those of the fit it reports.
+fn least_squares(columns: &[Vec<f64>], y: &[f64], with_constant: bool) -> Fit {
+    let n = y.len();
+    let vars = columns.len();
+    let mean = |v: &[f64]| match with_constant {
+        true => v.iter().sum::<f64>() / n as f64,
+        false => 0.,
+    };
+    let means: Vec<f64> = columns.iter().map(|c| mean(c)).collect();
+    let y_mean = mean(y);
+    let mut left: Vec<Vec<f64>> = columns
+        .iter()
+        .zip(&means)
+        .map(|(c, m)| c.iter().map(|v| v - m).collect())
+        .collect();
+    let mut y_left: Vec<f64> = y.iter().map(|v| v - y_mean).collect();
+    let first: Vec<f64> = left.iter().map(|c| dot(c, c).sqrt()).collect();
+    let largest = |c: &[f64]| c.iter().fold(0f64, |m, v| m.max(v.abs()));
+    let flat: Vec<bool> = (0..vars)
+        .map(|v| largest(&left[v]) <= 1e-14 * largest(&columns[v]))
+        .collect();
+    let mut waiting: Vec<usize> = (0..vars).filter(|v| !flat[*v]).collect();
+    // The columns taken, in order, each with its unit vector's products
+    // with the columns: the rows of the triangular factor.
+    let mut taken: Vec<usize> = Vec::new();
+    let mut factor = vec![vec![0.; vars]; vars];
+    let mut targets = Vec::new();
+    while taken.len() < n {
+        let mut best: Option<(usize, f64)> = None;
+        for (i, &v) in waiting.iter().enumerate() {
+            let norm = dot(&left[v], &left[v]).sqrt();
+            // Of two with as much left, the first.
+            if norm > COLLINEAR * first[v] && best.is_none_or(|(_, b)| norm > b * (1. + 1e-9)) {
+                best = Some((i, norm));
+            }
+        }
+        let Some((i, _)) = best else { break };
+        let v = waiting.remove(i);
+        let row = taken.len();
+        // Once more against those taken, for what rounding left of them.
+        let mut unit = left[v].clone();
+        for &t in &taken {
+            let by = dot(&left[t], &unit);
+            for (u, q) in unit.iter_mut().zip(&left[t]) {
+                *u -= by * q;
+            }
+        }
+        let norm = dot(&unit, &unit).sqrt();
+        for u in &mut unit {
+            *u /= norm;
+        }
+        factor[row][v] = norm;
+        for &w in &waiting {
+            let by = dot(&unit, &left[w]);
+            factor[row][w] = by;
+            for (l, u) in left[w].iter_mut().zip(&unit) {
+                *l -= by * u;
+            }
+        }
+        let by = dot(&unit, &y_left);
+        targets.push(by);
+        for (l, u) in y_left.iter_mut().zip(&unit) {
+            *l -= by * u;
+        }
+        left[v] = unit;
+        taken.push(v);
+    }
+    // Back through the triangle: for the targets, the coefficients; for
+    // the unit vectors, the inverse of the factor.
+    let rank = taken.len();
+    let solve = |rhs: &[f64]| {
+        let mut out = vec![0.; rank];
+        for row in (0..rank).rev() {
+            let known: f64 = (row + 1..rank)
+                .map(|c| factor[row][taken[c]] * out[c])
+                .sum();
+            out[row] = (rhs[row] - known) / factor[row][taken[row]];
+        }
+        out
+    };
+    let mut coefficients = vec![0.; vars];
+    for (v, c) in taken.iter().zip(solve(&targets)) {
+        coefficients[*v] = c;
+    }
+    let mut spread = vec![0.; vars];
+    let mut constant_spread = 1. / n as f64;
+    for i in 0..rank {
+        let mut unit = vec![0.; rank];
+        unit[i] = 1.;
+        let column = solve(&unit);
+        for (v, c) in taken.iter().zip(&column) {
+            spread[*v] += c * c;
+        }
+        let across: f64 = taken.iter().zip(&column).map(|(v, c)| means[*v] * c).sum();
+        constant_spread += across * across;
+    }
+    let constant = y_mean - dot(&coefficients, &means);
+    Fit {
+        coefficients,
+        constant,
+        spread,
+        constant_spread,
+        kept: rank,
     }
 }
 
@@ -393,26 +517,17 @@ impl Eval<'_> {
                 Some(Arg::Value(Value::Blank)) | None => false,
                 Some(a) => self.arg_scalar(a).to_bool()?,
             };
-        // Design matrix with the constant column last.
-        let k = vars + usize::from(with_const);
-        let mut design = Matrix::zeros(n, k);
-        for i in 0..n {
-            for v in 0..vars {
-                design.set(i, v, xs.get(i, v));
+        let columns: Vec<Vec<f64>> = (0..vars)
+            .map(|v| (0..n).map(|i| xs.get(i, v)).collect())
+            .collect();
+        let fit = least_squares(&columns, &ys, with_const);
+        let coefficient = |v: usize| {
+            if v < vars {
+                fit.coefficients[v]
+            } else {
+                fit.constant
             }
-            if with_const {
-                design.set(i, vars, 1.);
-            }
-        }
-        let mut y = Matrix::zeros(n, 1);
-        for (i, v) in ys.iter().enumerate() {
-            y.set(i, 0, *v);
-        }
-        let dt = design.transpose();
-        let normal = dt.multiply(&design).ok_or(CellError::Value)?;
-        let rhs = dt.multiply(&y).ok_or(CellError::Value)?;
-        let coefficients = normal.solve(&rhs).ok_or(CellError::Div0)?;
-        let coefficient = |v: usize| coefficients.get(v, 0);
+        };
         if predict {
             // New x: as given, or the known x again.
             let (new_x, points, new_vars) = match args.get(2) {
@@ -502,36 +617,30 @@ impl Eval<'_> {
                 ys.iter().map(|y| y.powi(2)).sum()
             };
             let ss_reg = ss_total - ss_resid;
-            let df = n as f64 - k as f64;
+            let df = n as f64 - (fit.kept + usize::from(with_const)) as f64;
             let r2 = if ss_total == 0. {
                 1.
             } else {
                 ss_reg / ss_total
             };
-            let sey = if df > 0. {
-                (ss_resid / df).sqrt()
+            let sey = if df > 0. { (ss_resid / df).sqrt() } else { 0. };
+            // With no degrees of freedom left the fit goes through every
+            // point, whatever rounding makes of the distance.
+            let (ss_resid, ss_reg, r2, df) = if df > 0. {
+                (ss_resid, ss_reg, r2, df)
+            } else {
+                (0., ss_total, 1., 0.)
+            };
+            let f = if df > 0. && ss_resid != 0. && fit.kept > 0 {
+                (ss_reg / fit.kept as f64) / (ss_resid / df)
             } else {
                 f64::NAN
             };
-            let f = if df > 0. && ss_resid != 0. {
-                (ss_reg / vars as f64) / (ss_resid / df)
-            } else {
-                f64::NAN
-            };
-            // Standard errors from the inverse of the normal matrix.
-            let inverse = normal.solve(&Matrix::identity(k));
-            let mut errors = Vec::with_capacity(width);
-            for v in (0..vars).rev() {
-                let se = inverse
-                    .as_ref()
-                    .map_or(f64::NAN, |inv| (inv.get(v, v) * sey * sey).sqrt());
-                errors.push(Value::number(se));
-            }
+            let mut errors: Vec<Value> = (fit.spread.iter().rev())
+                .map(|spread| Value::number(spread.sqrt() * sey))
+                .collect();
             errors.push(if with_const {
-                let se = inverse
-                    .as_ref()
-                    .map_or(f64::NAN, |inv| (inv.get(vars, vars) * sey * sey).sqrt());
-                Value::number(se)
+                Value::number(fit.constant_spread.sqrt() * sey)
             } else {
                 Value::Error(CellError::NA)
             });
