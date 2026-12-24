@@ -6849,6 +6849,26 @@ Themes galleries apply what Excel's do.
   by a theme; a colour written by a step after the writer that is not
   a colour filter's (none known) would be read as the theme colour
   standing at its value.
+  Measured 2026-12-24, the default row height: Excel's height of a row
+  nobody resized under the body font of each of its 11 themes and 26
+  font pairs, and under eight fonts at nine sizes
+  (`tools/oracle/windows/measure-row-heights.ps1` into
+  `tools/themes/row-heights.tsv`, on a screen of 168 dots per inch,
+  where Calibri 11 is 34 pixels, 14.6 points). The running app already
+  sizes such rows by the default font as it is drawn, at every render
+  (`State::set_font_metrics`, `metrics::row_px`), so a theme's body font
+  changes them; what `Book::apply_theme` leaves is the height in the
+  model until a window draws. The rule (the em or the ascent, the
+  descent, one pixel) gives Excel's pixels for 12 of the 19 measured
+  body fonts whose metrics Windows gave (Arial, Calibri, Cambria,
+  Candara, Constantia, Corbel, Garamond, Georgia, Rockwell, Times New
+  Roman, Tw Cen MT, Century Schoolbook) and is short for the other
+  seven: one pixel for Trebuchet MS, Century Gothic, Goudy Old Style and
+  Palatino Linotype, two for Verdana and Franklin Gothic Book, four for
+  Gill Sans MT; and at other sizes for Times New Roman and Trebuchet MS.
+  Excel takes the height GDI gives the font at that pixel size, which
+  for these fonts is not the design ascent and descent scaled. Not
+  fixed: it needs GDI's text metrics, which the app does not read.
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
