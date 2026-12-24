@@ -365,6 +365,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable in the tabular form shows its style as Excel does: the
+  labels of outer fields are set apart down their column, and a subtotal
+  is filled from its own label.
 - While sheets are grouped, no PivotTable command runs and the PivotTable
   tabs go away, as in Excel.
 - On a protected sheet that lets PivotTables be used, one is arranged and

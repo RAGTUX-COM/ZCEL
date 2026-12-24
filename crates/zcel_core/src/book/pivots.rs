@@ -900,6 +900,15 @@ impl PivotTable {
         }
     }
 
+    /// Whether the labels of `dim` are on lines of their own, as in the
+    /// compact and outline forms but not the tabular.
+    pub(super) fn dim_is_outline(&self, dim: PivotDim) -> bool {
+        match dim {
+            PivotDim::Field(f) => self.fields.get(f).is_none_or(|f| f.outline),
+            PivotDim::Values => self.outline_data,
+        }
+    }
+
     /// What heads the labels of `dim` outside the compact form.
     fn dim_name(&self, dim: PivotDim) -> String {
         match dim {

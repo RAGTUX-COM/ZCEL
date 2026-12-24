@@ -139,6 +139,58 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
             },
         ));
     }
+    // In the tabular form the column of each field heads the lines beside
+    // it, those its label is not on too, as a line of its own would.
+    if let Some(PivotLine::Item { level } | PivotLine::Subtotal { level, .. }) = line
+        && pivot.style.row_headers
+    {
+        for (k, dim) in (0..*level).zip(pivot.row_dims()) {
+            let place = pivot.label_place(usize::from(k));
+            if place.is_some_and(|(col, _)| r.start.col + col == at.col)
+                && !pivot.dim_is_outline(dim)
+                && let Some(kind) = nth(
+                    k,
+                    [
+                        E::FirstRowSubheading,
+                        E::SecondRowSubheading,
+                        E::ThirdRowSubheading,
+                    ],
+                )
+            {
+                // The lines under one item are one part. Those of the next
+                // item follow at once where it has no subtotals: a table
+                // zcel laid out knows whose each line is.
+                let here = (at.row - body_top) as usize;
+                let item = |i: usize| pivot.line_keys.get(i)?.get(..=usize::from(k));
+                let under = |i: &usize| match pivot.lines[*i] {
+                    PivotLine::Item { level }
+                    | PivotLine::Subtotal { level, .. }
+                    | PivotLine::Blank { level } => level > k && item(*i) == item(here),
+                    PivotLine::Grand => false,
+                };
+                let above = (0..here).rev().take_while(under);
+                let below = (here + 1..pivot.lines.len()).take_while(under);
+                let first = at.row - above.count() as u32;
+                parts.push((
+                    kind,
+                    Region {
+                        top: first,
+                        bottom: at.row + below.count() as u32,
+                        left: at.col,
+                        right: at.col,
+                    },
+                ));
+            }
+        }
+    }
+    // A line's part begins at its label.
+    let from_label = |level: u8| {
+        let col = pivot.label_place(usize::from(level)).map(|(col, _)| col);
+        Region {
+            left: r.start.col + col.unwrap_or(0),
+            ..row(at.row)
+        }
+    };
     match line {
         // A line that heads the lines under it, set apart with the option
         // Row Headers alone.
@@ -151,7 +203,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
                     E::ThirdRowSubheading,
                 ],
             ) {
-                parts.push((kind, row(at.row)));
+                parts.push((kind, from_label(*level)));
             }
         }
         Some(PivotLine::Subtotal { level, .. }) => {
@@ -163,7 +215,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
                     E::ThirdSubtotalRow,
                 ],
             ) {
-                parts.push((kind, row(at.row)));
+                parts.push((kind, from_label(*level)));
             }
         }
         _ => {}
@@ -249,6 +301,7 @@ pub fn under_pivot_look(style: &mut crate::CellStyle, look: &StylePatch) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pivots::PivotField;
     use super::*;
     use crate::{CellRange, Color};
 
@@ -278,6 +331,48 @@ mod tests {
             PivotLine::Grand,
         ];
         pivot
+    }
+
+    /// In the tabular form a group's name heads its lines from the column
+    /// beside them, and its subtotal begins at its own label. As Excel
+    /// showed them.
+    #[test]
+    fn the_tabular_form_sets_the_outer_labels_apart() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let mut table = pivot(&book);
+        for name in ["Region", "Product", "Quarter"] {
+            table.fields.push(PivotField {
+                name: name.to_owned(),
+                compact: false,
+                outline: false,
+                ..PivotField::default()
+            });
+        }
+        table.label_cols = 2;
+        let line = PivotLine::Item { level: 1 };
+        let total = PivotLine::Subtotal {
+            level: 0,
+            function: None,
+        };
+        // Two regions of two products with subtotals, then two without.
+        table.lines = vec![line, line, total, line, line, line, line];
+        let keys = ["N", "N", "N", "S", "S", "W", "W"];
+        table.line_keys = keys.map(|k| vec![k.to_owned(), "p".to_owned()]).to_vec();
+        table.style.name = Some("PivotStyleLight16".to_owned());
+        table.style.row_headers = true;
+        table.range = CellRange::new(at("A3"), at("D11"));
+        book.add_pivot_table(table);
+        let look = |cell: &str| book.pivot_look(sheet, at(cell)).unwrap();
+        let bold = |cell: &str| look(cell).bold == Some(true);
+        assert!(bold("A5") && bold("A6") && !bold("B5") && !bold("C6"));
+        // A rule between one group's label and the next, none between the
+        // lines of its own.
+        let ruled = |above: &str, below: &str| {
+            look(above).bottom.flatten().is_some() || look(below).top.flatten().is_some()
+        };
+        assert!(!ruled("A5", "A6") && !ruled("A8", "A9") && !ruled("A10", "A11"));
+        assert!(ruled("A6", "A7") && ruled("A9", "A10"));
     }
 
     #[test]
