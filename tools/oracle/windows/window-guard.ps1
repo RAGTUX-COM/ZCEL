@@ -1,35 +1,105 @@
-# Ends one Excel, by its process id and start time, the moment it shows any
-# window, and writes what the window was to a log: for scripts whose Excel
-# is hidden and must stay so.
-param([int]$ExcelPid,[long]$Started,[string]$Log,[int]$Seconds=300)
-Add-Type @'
-using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;
-public class G{
- public delegate bool P(IntPtr h,IntPtr l);
- [DllImport("user32.dll")] static extern bool EnumWindows(P p,IntPtr l);
- [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,P p,IntPtr l);
- [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
- [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
- static string C(IntPtr h){var s=new StringBuilder(256);GetClassName(h,s,256);return s.ToString();}
- static string T(IntPtr h){var s=new StringBuilder(1024);GetWindowText(h,s,1024);return s.ToString();}
- public static List<string> Scan(uint pid){var o=new List<string>();
-  EnumWindows((h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p!=pid||!IsWindowVisible(h))return true;
-   var line=C(h)+" ["+T(h)+"]";
-   EnumChildWindows(h,(k,m)=>{line+=" {"+C(k)+":"+T(k)+"}";return true;},IntPtr.Zero);
-   o.Add(line);return true;},IntPtr.Zero);return o;}
+# Watches one Excel, which own-excel.ps1 started and names here by its
+# process id and start time, and ends it when it shows a window, when its
+# time is up, or when the script that started it has gone and left it. What
+# it saw goes into the ledger. Start-OwnExcel runs one of these beside every
+# Excel; nobody else need.
+#
+# Two windows are no reason, as they ask nothing: they are hidden within a
+# tenth of a second. While Windows connects to the printer Excel may show
+# "Please wait for printer connection or cancel connection.", whatever the
+# script does; and when a chart is activated a hidden Excel puts the chart's
+# little buttons, 28 pixels wide, in the corner of the screen.
+#
+# A script that has said it takes the screen sets the event `on-screen`:
+# from then on windows are let be, and the rest still holds.
+#
+# Dot-sourced without an Excel it only defines Get-ShownWindow.
+param(
+    [int] $ExcelPid, [long] $Started, [int] $Seconds = 900, [string] $Script, [string] $Ledger,
+    [int] $Owner, [long] $OwnerStarted
+)
+if (-not ('ZcelOracle.Shown' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+namespace ZcelOracle {
+    public static class Shown {
+        delegate bool Each(IntPtr window, IntPtr with);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr with);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr with);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
+        struct Rect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
+        static string Say(IntPtr window) {
+            var name = new StringBuilder(256); GetClassName(window, name, 256);
+            var text = new StringBuilder(1024); GetWindowText(window, text, 1024);
+            return name + " [" + text + "]";
+        }
+        public static List<string> Of(uint process, string hide) {
+            var shown = new List<string>();
+            EnumWindows((window, _) => {
+                uint owner;
+                GetWindowThreadProcessId(window, out owner);
+                if (owner != process || !IsWindowVisible(window)) return true;
+                Rect at;
+                int cloaked;
+                GetWindowRect(window, out at);
+                DwmGetWindowAttribute(window, 14, out cloaked, 4);
+                var line = Say(window) + " " + (at.Right - at.Left) + "x" + (at.Bottom - at.Top) + " at " + at.Left + "," + at.Top + (cloaked != 0 ? " cloaked" : "");
+                EnumChildWindows(window, (child, __) => { line += " {" + Say(child) + "}"; return true; }, IntPtr.Zero);
+                if (hide != null && Regex.IsMatch(line, hide, RegexOptions.IgnoreCase)) ShowWindowAsync(window, 0);
+                else shown.Add(line);
+                return true;
+            }, IntPtr.Zero);
+            return shown;
+        }
+    }
 }
 '@
-$end=(Get-Date).AddSeconds($Seconds)
-while((Get-Date) -lt $end){
- $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
- if(-not $p -or $p.ProcessName -ne 'EXCEL' -or $p.StartTime.Ticks -ne $Started){ break }
- $seen=[G]::Scan($ExcelPid)
- if($seen.Count -gt 0){
-  Stop-Process -Id $ExcelPid -Force -Confirm:$false
-  foreach($l in $seen){ ("WINDOW " + ($l -replace '\s+',' ')) | Add-Content $Log }
-  break
- }
- Start-Sleep -Milliseconds 120
+}
+
+# The windows of a process that show, wherever they stand: the class and
+# title of each, its size and place, and the class and title of what is in
+# it. Those the pattern $Hide fits are hidden and not among them.
+function Get-ShownWindow([int] $Of, [string] $Hide) { [ZcelOracle.Shown]::Of($Of, $(if ($Hide) { $Hide } else { [NullString]::Value })) }
+
+$AsksNothing = 'wait for printer connection|^NUIDialog \[\] \d\dx\d\d at '
+
+if (-not $ExcelPid) { return }
+. "$PSScriptRoot\own-excel.ps1"
+$excel = Get-ExcelProcess $ExcelPid $Started
+$onScreen = New-OracleEvent $ExcelPid $Started 'on-screen'
+$until = [Diagnostics.Stopwatch]::StartNew()
+$owning = $null
+try {
+    $owning = [Diagnostics.Process]::GetProcessById($Owner)
+    [void] $owning.Handle
+    if ($owning.StartTime.ToUniversalTime().Ticks -ne $OwnerStarted) { $owning = $null }
+} catch {}
+[void] (New-OracleEvent $ExcelPid $Started 'ready').Set()
+while ($excel -and -not $excel.HasExited) {
+    $why = $null
+    $shown = if ($onScreen.WaitOne(0)) { @() } else { @(Get-ShownWindow $ExcelPid $AsksNothing) }
+    # Asked again: the script may have been let to show it just now.
+    if ($shown.Count -and -not $onScreen.WaitOne(0)) { $why = 'it showed a window: ' + ($shown -join ' ; ') }
+    elseif ($until.Elapsed.TotalSeconds -ge $Seconds) { $why = "its $Seconds seconds were up" }
+    elseif (-not $owning -or $owning.HasExited) {
+        # Excel may be on its way out by itself.
+        if (-not $excel.WaitForExit(3000)) { $why = 'its script had gone' }
+    }
+    if ($why) {
+        try { $excel.Kill(); [void] $excel.WaitForExit(5000) } catch {}
+        if ($excel.HasExited) { Write-Ledger 'stopped' $ExcelPid $Started $Script $why $Ledger }
+        else { Start-Sleep 1; continue }
+        break
+    }
+    Start-Sleep -Milliseconds 100
 }

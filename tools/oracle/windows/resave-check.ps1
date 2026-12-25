@@ -26,7 +26,8 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..")
 $fixtures = "$root\crates\zcel_io\tests\fixtures"
 $Out = [IO.Path]::GetFullPath($Out)
-if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+# All but the ledger of own-excel.ps1, whose folder this may be.
+if (Test-Path $Out) { Get-ChildItem -Force $Out | Where-Object Name -NE 'ledger.txt' | Remove-Item -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $summary = "$Out\summary.txt"
 

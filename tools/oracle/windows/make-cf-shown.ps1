@@ -21,7 +21,7 @@ param([string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\exce
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
 $none = [Type]::Missing
-$x = Start-OwnExcel
+$x = Start-OwnExcel -Seconds 900
 try {
     $wb = $x.Workbooks.Add()
     $wb.RemovePersonalInformation = $true
