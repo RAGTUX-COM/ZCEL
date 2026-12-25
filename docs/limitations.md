@@ -1861,7 +1861,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follow Excel's description of them and were not compared with a page
   Excel printed; a label of the compact form is not repeated. Tooltips on
   values are not shown and a table set to refresh as its data changes
-  waits for Refresh; both settings are kept in the file.
+  waits for Refresh; both settings are kept in the file. On a sheet
+  protected without the use of PivotTables every option is refused, where
+  Excel still lets the print titles and refreshing when the file opens be
+  set.
 - A PivotTable takes a number and text that looks the same (12 and "12")
   for one item, where Excel has two, and in a column that mixes dates
   with other values its date labels show as numbers.
