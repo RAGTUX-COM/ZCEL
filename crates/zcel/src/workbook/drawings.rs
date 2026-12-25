@@ -39,7 +39,8 @@ actions!(
         LineSparklines,
         ColumnSparklines,
         WinLossSparklines,
-        ClearSparklines
+        ClearSparklines,
+        SelectObjects
     ]
 );
 
@@ -151,6 +152,11 @@ impl Workbook {
     pub(super) fn on_drawing_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
             this.choose_pictures(false, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SelectObjects, _, cx| {
+            this.update(cx, |s| {
+                s.enter_drawings();
+            });
         }))
         .on_action(cx.listener(|this, _: &BringToFront, _, cx| {
             this.update(cx, |s| s.reorder_drawing(true));

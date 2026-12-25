@@ -124,6 +124,17 @@ impl GridState {
         self.also_drawings.1.clear();
     }
 
+    /// Goes to the objects of the sheet from the keyboard, as Ctrl+Alt+5
+    /// does: the one furthest back is selected unless one is already, and
+    /// Tab goes on from it.
+    pub fn enter_drawings(&mut self) {
+        if self.selected_drawing().is_none() {
+            let may = |d: &&Drawing| !d.hidden && self.may_select_drawing(d.id);
+            let first = self.drawings().find(may).map(|d| d.id);
+            self.select_drawing(first);
+        }
+    }
+
     /// Selects the drawing in front of the selected one (or behind it), as
     /// Tab does, going round at the ends. Says whether one was selected.
     pub(super) fn next_drawing(&mut self, forward: bool) -> bool {
