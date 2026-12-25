@@ -22,8 +22,8 @@ use zcel_core::{
 
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
-    WORKBOOK_RELS, children, local, malformed, merge_children, rels_part, required, rewrite_zip,
-    sheet_entries, split_element, text, zip_error,
+    WORKBOOK_RELS, Zip, children, local, malformed, merge_children, rels_part, required,
+    rewrite_zip, sheet_entries, split_element, text, zip_error,
 };
 use super::{pivot_filters, pivot_formats, pivot_options};
 use crate::Error;
@@ -205,6 +205,16 @@ pub(super) fn cache_value_text(node: &Node) -> String {
 #[cfg(test)]
 fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTable> {
     read_table_in(xml, cache, sheet, &HashMap::new(), &[])
+}
+
+/// The part of the cache the pivot table `part` reads.
+fn pivot_cache_of(zip: &mut Zip<'_>, part: &str) -> Option<String> {
+    let rels = Rels::parse(&text(zip, &rels_part(part))?)?;
+    let all = rels.all();
+    let cache = all
+        .iter()
+        .find(|r| r.kind.ends_with("/pivotCacheDefinition"));
+    cache.map(|r| r.part(dir_of(part)))
 }
 
 /// A pivot table on `sheet` from its part and its cache's definition, in
@@ -3091,6 +3101,21 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         })
         .collect();
     let cache_of = share_new_caches(&mut pivots);
+    // Those zcel cannot read stay: they are not the book's to take out.
+    let unread: HashSet<String> = in_file
+        .iter()
+        .filter(|part| !pivots.iter().any(|p| p.part.as_deref() == Some(part)))
+        .filter(|part| {
+            let cache = pivot_cache_of(&mut zip, part);
+            let cache = cache.and_then(|c| text(&mut zip, &c));
+            let formats = HashMap::new();
+            let read = |xml: String| {
+                read_table_in(&xml, cache.as_deref(), book.first_sheet(), &formats, &[])
+            };
+            text(&mut zip, part).and_then(read).is_none()
+        })
+        .cloned()
+        .collect();
     // The caches written for tables made in zcel, by the first table of each.
     let mut new_caches: HashMap<usize, (u32, String)> = HashMap::new();
     let formats_moved = |p: &PivotTable| {
@@ -3099,7 +3124,8 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             .find(|b| b.part == p.part && b.sheet == p.sheet && b.name == p.name)
             .is_some_and(|b| b.data != p.data)
     };
-    let kept: HashSet<&str> = pivots.iter().filter_map(|p| p.part.as_deref()).collect();
+    let kept = pivots.iter().filter_map(|p| p.part.as_deref());
+    let kept: HashSet<&str> = kept.chain(unread.iter().map(String::as_str)).collect();
     let mut workbook =
         Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
     let mut workbook_rels =
@@ -3240,6 +3266,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             if pivots
                 .iter()
                 .any(|p| p.sheet == sheet && p.part.as_deref() == Some(part.as_str()))
+                || unread.contains(&part)
             {
                 continue;
             }

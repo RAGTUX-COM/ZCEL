@@ -110,6 +110,9 @@ pub enum Warning {
     /// A part of the package, by its name, that could not be read at
     /// all, so what it holds is missing.
     PartUnreadable(String),
+    /// A part of the package, by its name, that is damaged: what comes
+    /// after the damage is missing.
+    PartDamaged(String),
     /// A part of the package, by its name, whose text was not valid
     /// throughout: it was read with the bad characters replaced, and
     /// stays as it was in the file until something in it is changed.
@@ -172,6 +175,11 @@ impl fmt::Display for Warning {
             Self::PartUnreadable(part) => write!(
                 f,
                 "the part {part} of the file could not be read, so what it holds is missing"
+            ),
+            Self::PartDamaged(part) => write!(
+                f,
+                "the part {part} of the file is damaged, so what it holds after the damage is \
+                 missing"
             ),
             Self::PartRepaired(part) => write!(
                 f,
@@ -306,6 +314,13 @@ impl LoadReport {
         }
     }
 
+    pub(crate) fn part_damaged(&mut self, part: &str) {
+        let warning = Warning::PartDamaged(part.to_owned());
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+
     pub(crate) fn part_repaired(&mut self, part: &str) {
         let warning = Warning::PartRepaired(part.to_owned());
         if !self.warnings.contains(&warning) {
@@ -321,7 +336,10 @@ impl LoadReport {
             Warning::NotUnderstood { .. } => 1,
             Warning::KeptFormulas { .. } => 2,
             Warning::SheetRenamed { .. } => 3,
-            Warning::Unreadable(_) | Warning::PartUnreadable(_) | Warning::PartRepaired(_) => 4,
+            Warning::Unreadable(_)
+            | Warning::PartUnreadable(_)
+            | Warning::PartDamaged(_)
+            | Warning::PartRepaired(_) => 4,
             Warning::Changed => 5,
             Warning::ReadOnly(_) => 6,
         });

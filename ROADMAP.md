@@ -8576,8 +8576,8 @@ under "Not planned" with its reason.
   - Typed in place (second pass, 2026-12-25): while a shape is typed
     in, an equation is its tree written on one line
     (`zcel_core::math::edit`: a structure is a mark that opens it, what
-    says which it is, its rows and a mark that closes it, all characters
-    of a private plane), so the text field's caret, selection and keys
+    says which it is, its rows and a mark that closes it, all
+    noncharacters of Unicode, which no text has), so the text field's caret, selection and keys
     work in it and nothing the tree says is lost. This replaces "shows
     as typed, built when the typing ends" and "opened again as its
     linear form" above. A space builds up what is before the caret in
@@ -8605,9 +8605,8 @@ under "Not planned" with its reason.
     read with the bad bytes replaced, kept byte for byte when nothing in
     it is changed, and reported (`Warning::PartRepaired`); a part that
     cannot be read at all is reported too (`Warning::PartUnreadable`).
-    The other part readers (pivots, slicers, controls and the rest) get
-    the lenient decoding from the archive, but still skip a part whose
-    XML does not parse without saying so.
+    Every other part whose XML does not parse is named too, and kept
+    (`package/damage.rs`).
   - The Equation tab (`ribbon/content/equation.rs`,
     `workbook/equation.rs`): Tools, Conversions, Symbols, Structures as
     Excel has them, read from Excel with UI Automation on a desktop of
@@ -8620,6 +8619,16 @@ under "Not planned" with its reason.
     root whose degree is shown and not yet typed was read as a square
     root, and a matrix did not say whether its empty cells are places to
     type in (`m:plcHide`; `Element::Matrix::places`).
+  - Reviewed by a second reader (2026-12-25): sizes of no sense, very
+    long runs, matrices of millions of cells, brackets never closed and
+    structures nested without end no longer stop zcel (`math/hostile.rs`);
+    typing in an equation of a file changes only what is typed, the look
+    of each run and sign and what zcel does not know staying
+    (`drawings/mend.rs`); keys, the pointer, paste and an input method
+    leave a whole tree; the 14 arrows with words over or under them stand
+    on the line, as in Excel. Excel opened the 239 gallery entries, the
+    241 typed lines and its own corpus with a letter typed in each clean
+    and its save held the same (`write_gallery_entries_and_edits_for_excel`).
   - Accessibility: a shape's text is its value, an equation in it in
     linear form; while it is typed in, the same.
   - Left: Ink Equation, LaTeX to Math, Math to LaTeX and Equation
@@ -8630,9 +8639,7 @@ under "Not planned" with its reason.
     put in was not measured (zcel: after it); the galleries' tiles are
     in a dialog of zcel's, not a dropdown under the button, and the
     Symbols gallery in the ribbon shows the first rows of the set and
-    does not scroll; which controls of Conversions and Structures turn
-    small first as the window narrows is guessed, and the KeyTips of the
-    groups were not read; build-up at keys other than a space; Enter in
+    does not scroll; build-up at keys other than a space; Enter in
     an equation (a new line of it); equations broken over lines (one
     wider than its shape runs over the edge); a size or colour for part
     of an equation (it has those of its first run); the text box Insert

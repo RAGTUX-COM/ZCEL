@@ -5,6 +5,8 @@
 
 pub mod edit;
 pub mod gallery;
+#[cfg(test)]
+mod hostile;
 pub mod layout;
 pub mod linear;
 
@@ -17,6 +19,15 @@ pub const MAX_DEPTH: usize = 40;
 /// How many elements one equation may hold; a file's further ones are
 /// left out.
 pub const MAX_ELEMENTS: usize = 20_000;
+/// How many columns a matrix may have, as many as its count can say in a
+/// file. Its rows are as long as the longest, so it is held to
+/// [`MAX_ELEMENTS`] cells too, given or not.
+pub const MAX_COLUMNS: usize = 255;
+
+/// Whether a matrix of `rows` by `columns` is no larger than one may be.
+pub fn is_matrix_size(rows: usize, columns: usize) -> bool {
+    columns <= MAX_COLUMNS && rows.saturating_mul(columns) <= MAX_ELEMENTS
+}
 
 /// An equation in the text of a shape.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -97,6 +108,9 @@ pub enum Element {
     GroupChar {
         mark: char,
         over: bool,
+        /// The mark stands on the line, and the body over or under it, as
+        /// words over an arrow; else the body does.
+        on_line: bool,
         body: Row,
     },
     /// A limit under or over a base.
@@ -270,6 +284,18 @@ fn joined(row: &Row) -> Row {
         }
     }
     out
+}
+
+/// Whether structures are nested in `row` more than `most` deep. It looks
+/// no further down than that.
+pub fn taller(row: &[Element], most: usize) -> bool {
+    row.iter().any(|element| {
+        let mut found = most == 0 && !matches!(element, Element::Run(_));
+        if most > 0 {
+            element.each_row(&mut |r| found = found || taller(r, most - 1));
+        }
+        found
+    })
 }
 
 impl Element {

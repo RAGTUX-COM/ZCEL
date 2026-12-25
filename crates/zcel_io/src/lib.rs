@@ -364,6 +364,9 @@ fn load_here(
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
+                    for part in &package.damaged {
+                        loaded.report.part_damaged(part);
+                    }
                     let controls = package.controls;
                     loaded
                         .report
@@ -464,6 +467,7 @@ pub fn save_with(
 pub struct Prepared {
     bytes: Vec<u8>,
     left_out: Vec<&'static str>,
+    damaged: Vec<String>,
 }
 
 impl Prepared {
@@ -471,6 +475,13 @@ impl Prepared {
     /// empty for the formats Excel keeps everything in.
     pub fn left_out(&self) -> &[&'static str] {
         &self.left_out
+    }
+
+    /// What the file saved into holds that zcel could not read, its parts
+    /// being damaged, and that the file made is without, each in a few
+    /// words. A damaged part nothing is written over is kept as it is.
+    pub fn damaged(&self) -> &[String] {
+        &self.damaged
     }
 
     /// Writes the file to `path`, which should be the one it was made for:
@@ -579,6 +590,7 @@ fn prepare_here(
         return Err(Error::ReadOnlyFormat(extension_of(path)));
     }
     let mut left_out = Vec::new();
+    let mut damaged = Vec::new();
     let bytes = match format {
         Format::Csv => {
             let text = write_delimited(book, sheet, delimiter_for(path));
@@ -614,8 +626,20 @@ fn prepare_here(
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
             if matches!(format, Format::Xlsb | Format::Ods) {
-                left_out.extend(unread.unwrap_or_default());
+                let (unread, parts) = unread.unwrap_or_default();
+                left_out.extend(unread);
+                package::damage::add_lost(&parts, &mut damaged);
             }
+            // What is damaged in it has a stand-in until the end.
+            let (original, damage) = match original {
+                Some(original) => {
+                    // Merging inflates the original's parts too.
+                    archive::check_bytes(&original)?;
+                    let (original, damage) = package::damage::Damage::of(original)?;
+                    (Some(original), damage)
+                }
+                None => (None, Default::default()),
+            };
             let merged = original.is_some();
             // A sheet from the file whose notes and threads did not change
             // keeps the file's comment parts as they were.
@@ -628,8 +652,6 @@ fn prepare_here(
             let (generated, marks) = write_xlsx(book, &keep_notes)?;
             let package = match &original {
                 Some(original) => {
-                    // Merging inflates the original's parts too.
-                    archive::check_bytes(original)?;
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
                 None if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) => generated,
@@ -658,9 +680,13 @@ fn prepare_here(
             let file = match format {
                 Format::Ods | Format::Xlsb => {
                     let written = if format == Format::Ods {
+                        damage.all_lost(&mut damaged);
                         binary::write_ods(package)?
                     } else {
-                        binary::write_xlsb(package)?
+                        // Its XML parts are those of an .xlsx file.
+                        let mut written = binary::write_xlsb(package)?;
+                        written.bytes = damage.put_back(written.bytes, &mut damaged)?;
+                        written
                     };
                     for what in written.lost {
                         if !left_out.contains(&what) {
@@ -669,7 +695,7 @@ fn prepare_here(
                     }
                     written.bytes
                 }
-                _ => package,
+                _ => damage.put_back(package, &mut damaged)?,
             };
             match &options.password {
                 Some(password) => encryption::encrypt(&file, password)?,
@@ -677,20 +703,25 @@ fn prepare_here(
             }
         }
     };
-    Ok(Prepared { bytes, left_out })
+    Ok(Prepared {
+        bytes,
+        left_out,
+        damaged,
+    })
 }
+
+/// What of a file of another format could not be read, and which of its
+/// parts are damaged.
+type Unread = (Vec<&'static str>, Vec<String>);
 
 /// The package a save goes into, opened with the passwords in `options`
 /// when it is encrypted, and what of a file of another format is not in it.
-fn open_source(
-    bytes: Vec<u8>,
-    options: &SaveOptions,
-) -> Result<(Vec<u8>, Vec<&'static str>), Error> {
+fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<(Vec<u8>, Unread), Error> {
     let bytes = decrypt_source(bytes, options)?;
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
-        Some(package) => (package.bytes, package.lost),
-        None => (bytes, Vec::new()),
+        Some(package) => (package.bytes, (package.lost, package.damaged)),
+        None => (bytes, Unread::default()),
     })
 }
 
@@ -1256,7 +1287,11 @@ fn read_package_in(
     // formulas wait until every constant is in, so each one is computed
     // once, from the values it reads, and infers its format from them.
     let (_, dir) = names::workbook_part(&archive);
-    let strings = cells::read_shared_strings(&archive, &format!("{dir}sharedStrings.xml"));
+    let strings_part = format!("{dir}sharedStrings.xml");
+    let strings = cells::read_shared_strings(&archive, &strings_part);
+    if strings.cut {
+        archive.note_damaged(&strings_part);
+    }
     // The newer errors are saved as `#VALUE!` with metadata saying which.
     let errors = metadata::errors_by_vm(&archive);
     // So are pictures in cells.
@@ -1366,6 +1401,9 @@ fn read_package_in(
         });
         if let Some(read) = read {
             let mut read = read?;
+            if read.cut {
+                archive.note_damaged(&file.entry);
+            }
             archive.set_skeleton(&file.entry, std::mem::take(&mut read.skeleton));
             if read.lost_tables {
                 report.unreadable("some data tables, whose results are plain values now,");
@@ -1685,10 +1723,14 @@ fn read_package_in(
         &mut report,
     );
     archive.check()?;
-    // Parts a reader could not read, which it took for missing: said
-    // here, once, whichever reader met them.
+    // Parts a reader could not read, which it took for missing, and those
+    // no reader asks for: said here, once, whichever reader met them.
+    archive.check_unread();
     for part in archive.unreadable() {
         report.part_unreadable(&part);
+    }
+    for part in archive.damaged() {
+        report.part_damaged(&part);
     }
     for part in archive.repaired() {
         report.part_repaired(&part);

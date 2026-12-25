@@ -6,8 +6,10 @@
 //! The letters of a row stand as themselves. A structure is a mark that
 //! opens it, a few characters that say which it is, a mark that ends
 //! those, its rows with a mark between each two, and a mark that closes
-//! it: all of them characters of a private plane that no font draws and
-//! no file holds. Letters set otherwise than an equation sets them by
+//! it: all of them characters no file's text may hold (those Unicode keeps
+//! for a program's own use, and some at the end of its last private plane;
+//! the first is where fonts of icons have theirs). What a file or the
+//! clipboard has of them all the same is left out ([`cleaned`]). Letters set otherwise than an equation sets them by
 //! itself (upright by hand, ordinary text) are such a structure too, of
 //! one row that holds only letters. Nothing the tree says is lost on the
 //! way there and back, which the linear form cannot promise.
@@ -19,20 +21,22 @@
 use std::ops::Range;
 
 use super::linear::{self, Typed, ZONE_END, ZONE_START};
-use super::{Element, Equation, Face, FractionKind, MAX_DEPTH, MAX_ELEMENTS, Row, Run, Style};
+use super::{
+    Element, Equation, Face, FractionKind, MAX_COLUMNS, MAX_DEPTH, MAX_ELEMENTS, Row, Run, Style,
+};
 use crate::TextBuffer;
 
 /// Starts an equation written as its tree in the text of a shape.
 pub const ZONE_TREE: char = '\u{FFFA}';
 
-const OPEN: char = '\u{F0000}';
-const HEAD_END: char = '\u{F0001}';
-const SEP: char = '\u{F0002}';
-const CLOSE: char = '\u{F0003}';
+const OPEN: char = '\u{FDD0}';
+const HEAD_END: char = '\u{FDD1}';
+const SEP: char = '\u{FDD2}';
+const CLOSE: char = '\u{FDD3}';
 /// A delimiter that is not drawn.
-const NONE: char = '\u{F0004}';
+const NONE: char = '\u{FDD4}';
 /// Where the styles of letters start: the style is added to it.
-const STYLE: u32 = 0xF0100;
+const STYLE: u32 = 0x10_FE00;
 
 /// Whether a character is one of the marks a tree is written with.
 pub fn is_structure_mark(c: char) -> bool {
@@ -43,6 +47,23 @@ pub fn is_structure_mark(c: char) -> bool {
 /// Whether a character starts or ends an equation in the text of a shape.
 pub fn is_zone_mark(c: char) -> bool {
     matches!(c, ZONE_START | ZONE_TREE | ZONE_END)
+}
+
+/// `text` from outside (a file, the clipboard) without the characters an
+/// equation is marked with, which would be taken for one, and without
+/// those XML has no way to write.
+pub fn cleaned(text: &str) -> String {
+    let own = |c: char| matches!(c, '\u{FDD0}'..='\u{FDEF}');
+    text.chars().filter(|c| is_text(*c) && !own(*c)).collect()
+}
+
+/// Whether a character may be in the text of a shape beside equations.
+pub fn is_text(c: char) -> bool {
+    let line = matches!(c, '\n' | '\r' | '\t');
+    !is_structure_mark(c)
+        && !is_zone_mark(c)
+        && (line || c >= ' ')
+        && !matches!(c, '\u{FFFE}' | '\u{FFFF}')
 }
 
 /// The text an equation is while its shape is typed in: its tree between
@@ -152,8 +173,8 @@ fn style_of(c: char) -> Option<Style> {
 
 /// A character a row can hold as a letter: no mark, and no end of a line,
 /// which would end the paragraph the equation is in.
-fn is_letter(c: char) -> bool {
-    !is_structure_mark(c) && !is_zone_mark(c) && !matches!(c, '\n' | '\r' | '\t')
+pub fn is_letter(c: char) -> bool {
+    is_text(c) && c >= ' '
 }
 
 fn flag(on: bool) -> char {
@@ -288,9 +309,14 @@ fn write_element(element: &Element, out: &mut String) {
             open(out, &format!("B{}", flag(*over)));
             slots(out, &[body]);
         }
-        Element::GroupChar { mark, over, body } => {
+        Element::GroupChar {
+            mark,
+            over,
+            on_line,
+            body,
+        } => {
             let mark = if is_letter(*mark) { *mark } else { '⏟' };
-            open(out, &format!("G{mark}{}", flag(*over)));
+            open(out, &format!("G{mark}{}{}", flag(*over), flag(*on_line)));
             slots(out, &[body]);
         }
         Element::Limit { over, base, limit } => {
@@ -377,21 +403,20 @@ impl Reader {
                 SEP | CLOSE => break,
                 OPEN => {
                     self.at += 1;
-                    if let Some(element) = self.structure(depth) {
-                        out.push(element);
-                    }
+                    self.structure(depth, &mut out);
                 }
                 c if is_letter(c) => {
                     self.at += 1;
-                    match out.last_mut() {
-                        Some(Element::Run(run)) if run.style == Style::default() => {
-                            run.text.push(c);
+                    // Each letter counts: a run of them is laid out one by
+                    // one.
+                    if self.left > 0 {
+                        self.left -= 1;
+                        match out.last_mut() {
+                            Some(Element::Run(run)) if run.style == Style::default() => {
+                                run.text.push(c);
+                            }
+                            _ => out.push(Element::Run(Run::new(c))),
                         }
-                        _ if self.left > 0 => {
-                            self.left -= 1;
-                            out.push(Element::Run(Run::new(c)));
-                        }
-                        _ => {}
                     }
                 }
                 _ => self.at += 1,
@@ -400,10 +425,10 @@ impl Reader {
         out
     }
 
-    /// What follows the mark that opens a structure. `None` when it says
-    /// nothing that can be understood, or is too deep; its rows are
-    /// passed over even so.
-    fn structure(&mut self, depth: usize) -> Option<Element> {
+    /// Puts what follows the mark that opens a structure in `out`: nothing
+    /// when it cannot be understood, and its letters alone when it is too
+    /// deep.
+    fn structure(&mut self, depth: usize, out: &mut Row) {
         let mut head = Vec::new();
         let start = self.at;
         loop {
@@ -419,21 +444,18 @@ impl Reader {
                 // The head was cut off: its letters are the row's.
                 _ => {
                     self.at = start;
-                    return None;
+                    return;
                 }
             }
         }
+        // Letters set by hand are of their row, and no deeper.
+        let by_hand = depth == MAX_DEPTH && head.first() == Some(&'T');
+        if depth >= MAX_DEPTH && !by_hand {
+            return self.letters_of(out);
+        }
         let mut rows: Vec<Row> = Vec::new();
         loop {
-            if depth < MAX_DEPTH {
-                rows.push(self.row(depth + 1));
-            } else {
-                // Too deep: read past it, flat.
-                while !matches!(self.peek(), Some(SEP | CLOSE) | None) {
-                    self.at += 1;
-                }
-                rows.push(Row::new());
-            }
+            rows.push(self.row(depth + 1));
             match self.peek() {
                 Some(SEP) => self.at += 1,
                 Some(CLOSE) => {
@@ -443,22 +465,58 @@ impl Reader {
                 _ => break,
             }
         }
-        if depth >= MAX_DEPTH || self.left == 0 {
-            return None;
+        if self.left == 0 {
+            return;
         }
         self.left -= 1;
-        built(&head, rows)
+        match head.split_first() {
+            // Letters set by hand, and what was put among them.
+            Some(('T', says)) => {
+                let Some(style) = says.first().and_then(|c| style_of(*c)) else {
+                    return;
+                };
+                out.extend(rows.into_iter().flatten().map(|element| match element {
+                    Element::Run(Run { text, style: own }) if own == Style::default() => {
+                        Element::Run(Run { text, style })
+                    }
+                    other => other,
+                }));
+            }
+            _ => out.extend(built(&head, rows)),
+        }
     }
-}
 
-/// The letters of a row that holds only letters.
-fn letters(row: &Row) -> String {
-    row.iter()
-        .filter_map(|e| match e {
-            Element::Run(run) => Some(run.text.as_str()),
-            _ => None,
-        })
-        .collect()
+    /// The letters of a structure whose head was read and of all in it, up
+    /// to the mark that closes it.
+    fn letters_of(&mut self, out: &mut Row) {
+        let mut open = 1;
+        let mut letters = String::new();
+        while let Some(c) = self.peek() {
+            self.at += 1;
+            match c {
+                OPEN => {
+                    open += 1;
+                    while self.peek().is_some_and(|c| c != HEAD_END) {
+                        self.at += 1;
+                    }
+                }
+                CLOSE => {
+                    open -= 1;
+                    if open == 0 {
+                        break;
+                    }
+                }
+                c if is_letter(c) && self.left > 0 => {
+                    self.left -= 1;
+                    letters.push(c);
+                }
+                _ => {}
+            }
+        }
+        if !letters.is_empty() {
+            out.push(Element::Run(Run::new(letters)));
+        }
+    }
 }
 
 /// The structure a head names, of the rows read for it.
@@ -468,14 +526,6 @@ fn built(head: &[char], rows: Vec<Row>) -> Option<Element> {
     let mut rows = rows.into_iter();
     let mut next = || rows.next().unwrap_or_default();
     Some(match kind {
-        'T' => {
-            let style = style_of(*says.first()?)?;
-            let text = letters(&next());
-            if text.is_empty() {
-                return None;
-            }
-            Element::Run(Run { text, style })
-        }
         'F' => Element::Fraction {
             kind: match says.first()? {
                 '1' => FractionKind::Skewed,
@@ -525,7 +575,7 @@ fn built(head: &[char], rows: Vec<Row>) -> Option<Element> {
         'M' => {
             let places = says.first() == Some(&'p');
             let columns: String = says.iter().skip(usize::from(places)).collect();
-            let columns = columns.parse::<usize>().ok()?.clamp(1, 64);
+            let columns = columns.parse::<usize>().ok()?.clamp(1, MAX_COLUMNS);
             let cells: Vec<Row> = rows.collect();
             Element::Matrix {
                 rows: cells.chunks(columns).map(<[Row]>::to_vec).collect(),
@@ -543,6 +593,7 @@ fn built(head: &[char], rows: Vec<Row>) -> Option<Element> {
         'G' => Element::GroupChar {
             mark: *says.first()?,
             over: on(1),
+            on_line: on(2),
             body: next(),
         },
         'L' => Element::Limit {
@@ -614,6 +665,8 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
         row: usize,
         unit: usize,
         start: usize,
+        /// How many rows ended before it was opened.
+        spans: usize,
     }
     let mut places = Vec::new();
     let mut spans = Vec::new();
@@ -623,6 +676,7 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
         row: 0,
         unit: 0,
         start: 0,
+        spans: 0,
     }];
     let mut rows = 1;
     // Inside the head of a structure up to this byte.
@@ -659,6 +713,7 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
                         row,
                         unit,
                         start: head_until,
+                        spans: spans.len(),
                     });
                     text_starts = true;
                 } else {
@@ -668,6 +723,7 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
                         row: rows,
                         unit: 0,
                         start: head_until,
+                        spans: spans.len(),
                     });
                     rows += 1;
                 }
@@ -700,7 +756,10 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
                     }
                     if !done.text {
                         let unset = done.open..done.open;
-                        for span in spans.iter_mut().filter(|s| s.structure == unset) {
+                        for span in spans[done.spans..]
+                            .iter_mut()
+                            .filter(|s| s.structure == unset)
+                        {
                             span.structure = done.open..end;
                         }
                     }
@@ -863,35 +922,34 @@ pub fn balanced(text: &str, range: Range<usize>) -> Range<usize> {
     }
     // Letters set by hand are taken whole when only part of their marks
     // would be.
-    let whole = |at: usize, text: &str| -> Option<Range<usize>> {
-        let mut opens: Vec<(usize, bool)> = Vec::new();
-        for (i, c) in text.char_indices() {
-            if i >= at {
-                break;
-            }
-            match c {
-                OPEN => opens.push((i, text[i + OPEN.len_utf8()..].starts_with('T'))),
-                CLOSE => {
-                    opens.pop();
-                }
-                _ => {}
-            }
-        }
-        let (open, is_text) = opens.pop()?;
-        let close = text[at..].find(CLOSE)? + at + CLOSE.len_utf8();
-        is_text.then_some(open..close)
-    };
-    if let (Some(a), b) = (whole(start, text), whole(end, text))
+    if let (Some(a), b) = (hand_about(text, start), hand_about(text, end))
         && b.as_ref() != Some(&a)
     {
         start = a.start;
     }
-    if let (a, Some(b)) = (whole(start, text), whole(end, text))
+    if let (a, Some(b)) = (hand_about(text, start), hand_about(text, end))
         && a.as_ref() != Some(&b)
     {
         end = b.end;
     }
     start..end
+}
+
+/// The bytes of the letters set by hand byte `at` is among, marks and all.
+fn hand_about(text: &str, at: usize) -> Option<Range<usize>> {
+    let mut opens: Vec<(usize, bool)> = Vec::new();
+    for (i, c) in text[..at].char_indices() {
+        match c {
+            OPEN => opens.push((i, text[i + OPEN.len_utf8()..].starts_with('T'))),
+            CLOSE => {
+                opens.pop();
+            }
+            _ => {}
+        }
+    }
+    let (open, is_text) = opens.pop()?;
+    let close = text[at..].find(CLOSE)? + at + CLOSE.len_utf8();
+    is_text.then_some(open..close)
 }
 
 // ---- Building up -----------------------------------------------------------
@@ -940,7 +998,30 @@ pub fn built_up(text: &str, at: usize) -> Option<(String, usize)> {
     let row = linear::build_typed(typed(decode(&text[start..at])));
     let new = encode(&row);
     let caret = start + new.len();
-    Some((format!("{}{new}{}", &text[..start], &text[at..]), caret))
+    let line = format!("{}{new}{}", &text[..start], &text[at..]);
+    // Deeper than an equation is read it would lose what is deepest.
+    (nesting(&line) <= MAX_DEPTH).then_some((line, caret))
+}
+
+/// How deep the structures of a line are nested, letters set by hand not
+/// counted.
+fn nesting(line: &str) -> usize {
+    let mut open: Vec<bool> = Vec::new();
+    let (mut now, mut most) = (0, 0);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            OPEN => {
+                let counts = chars.peek() != Some(&'T');
+                open.push(counts);
+                now += usize::from(counts);
+                most = most.max(now);
+            }
+            CLOSE => now -= usize::from(open.pop() == Some(true)),
+            _ => {}
+        }
+    }
+    most
 }
 
 /// The row with every row of it built up, the innermost first: what
@@ -955,7 +1036,11 @@ pub fn built_whole(row: Row) -> Row {
         }
         linear::build_typed(typed(row))
     }
-    deep(row, 0)
+    let built = deep(row.clone(), 0);
+    if super::taller(&built, MAX_DEPTH) {
+        return row;
+    }
+    built
 }
 
 // ---- Text out --------------------------------------------------------------
@@ -1088,7 +1173,7 @@ pub fn set_by_hand(line: &str, at: usize) -> Option<Style> {
 }
 
 /// What stands where the caret is while a line is put in order.
-const CARET: char = '\u{F00FE}';
+const CARET: char = '\u{FDEF}';
 
 /// A line with the letters in `range` made ordinary text (`on`) or
 /// mathematics again, and where the end of the range is in it.
@@ -1221,7 +1306,9 @@ pub fn settle(was: &TextBuffer, now: &mut TextBuffer) {
     if was.text() != now.text() {
         settle_change(was, now);
     }
-    let forward = now.cursor() >= was.cursor() || was.text() != now.text();
+    // After a change the caret stays at the spot it is at: the place it
+    // rests at there is the one before.
+    let forward = now.cursor() >= was.cursor() && was.text() == now.text();
     let text = now.text().to_owned();
     let (caret, anchor) = (now.cursor(), now.selection().map(|_| now.anchor()));
     let rested = |at: usize, forward: bool| match zone_at(&text, at) {
@@ -1235,6 +1322,27 @@ pub fn settle(was: &TextBuffer, now: &mut TextBuffer) {
         }
         return;
     };
+    // A selection made smaller leaves a structure its end is brought into:
+    // grown to hold all of it again, it could not be made smaller.
+    let shrinks = was.text() == text
+        && was.selection().is_some()
+        && was.anchor() == anchor
+        && caret.abs_diff(anchor) < was.cursor().abs_diff(anchor);
+    let caret = match shrinks {
+        true => out_of_structures(&text, anchor, caret),
+        false => caret,
+    };
+    if caret != now.cursor() {
+        select(now, anchor, caret);
+    }
+    if caret == anchor {
+        // Nothing is selected any more: the caret is one that rests.
+        let to = rested(caret, forward);
+        if to != caret {
+            now.move_to(to, false);
+        }
+        return;
+    }
     let (mut start, mut end) = (anchor.min(caret), anchor.max(caret));
     let (a, b) = (zone_at(&text, start), zone_at(&text, end));
     if a == b {
@@ -1260,44 +1368,100 @@ pub fn settle(was: &TextBuffer, now: &mut TextBuffer) {
     }
 }
 
-fn settle_change(was: &TextBuffer, now: &mut TextBuffer) {
-    let (old, new) = (was.text(), now.text().to_owned());
-    // What went and what came, between what stayed.
-    let mut head = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !old.is_char_boundary(head) || !new.is_char_boundary(head) {
-        head -= 1;
+/// The end of a selection from `anchor` brought back to byte `at`: out of
+/// each structure, and of the equation, that `anchor` is not in, on the
+/// side it came from.
+fn out_of_structures(text: &str, anchor: usize, at: usize) -> usize {
+    let near = |range: Range<usize>| if at > anchor { range.start } else { range.end };
+    let Some(zone) = zone_at(text, at) else {
+        return at;
+    };
+    if !(zone.start <= anchor && anchor <= zone.end) {
+        return near(zone.start - ZONE_TREE.len_utf8()..zone.end + ZONE_END.len_utf8());
     }
-    let room = old.len().min(new.len()) - head;
-    let mut tail = old
-        .bytes()
-        .rev()
-        .zip(new.bytes().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !old.is_char_boundary(old.len() - tail) || !new.is_char_boundary(new.len() - tail) {
-        tail -= 1;
-    }
-    let (gone, came) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
-
-    // One mark taken out by a key, with nothing selected: the whole it is
-    // a mark of is selected, and nothing goes.
-    let mut marks = gone.chars();
-    if let (Some(mark), None, true, None) =
-        (marks.next(), marks.next(), came.is_empty(), was.selection())
-    {
-        let whole = if matches!(mark, ZONE_TREE | ZONE_END) {
-            marked_zone_at(old, head)
+    let line = &text[zone.clone()];
+    let (_, spans) = places(line);
+    let anchor = anchor - zone.start;
+    let mut at = at - zone.start;
+    for _ in 0..=2 * MAX_DEPTH + 4 {
+        if head_holds(line, at) {
+            let Some(whole) = structure_of(line, at) else {
+                break;
+            };
+            at = near(whole);
+        } else if let Some(hand) = hand_about(line, at)
+            && hand_about(line, anchor).as_ref() != Some(&hand)
+        {
+            at = near(hand);
         } else {
-            zone_at(old, head).and_then(|zone| {
-                let inside = structure_of(&old[zone.clone()], head - zone.start)?;
-                Some(zone.start + inside.start..zone.start + inside.end)
-            })
-        };
+            match span_at(&spans, at) {
+                Some(s) if !(s.range.start <= anchor && anchor <= s.range.end) => {
+                    at = near(s.structure.clone());
+                }
+                _ => break,
+            }
+        }
+    }
+    zone.start + at
+}
+
+/// Where the letter is that Delete at byte `at` of a line takes out when a
+/// mark of letters set by hand is there; `None` when another mark is.
+fn past_hand_mark(line: &str, at: usize) -> Option<usize> {
+    let rest = &line[at..];
+    let whole = structure_of(line, at)?;
+    let by_hand = line[whole.start + OPEN.len_utf8()..].starts_with('T');
+    match rest.chars().next()? {
+        OPEN if by_hand => Some(at + rest.find(HEAD_END)? + HEAD_END.len_utf8()),
+        CLOSE if by_hand => Some(whole.end),
+        _ => None,
+    }
+}
+
+/// What a key took out of `was` with nothing selected, by the bytes:
+/// before the caret or after it. `None` where something else was done.
+fn taken_out(was: &TextBuffer, now: &TextBuffer) -> Option<Range<usize>> {
+    let (old, new) = (was.text(), now.text());
+    let gone = old.len().checked_sub(new.len()).filter(|n| *n > 0)?;
+    let start = now.cursor();
+    let range = start..start + gone;
+    let at_caret = was.cursor() == range.start || was.cursor() == range.end;
+    let same = old.get(..start) == new.get(..start) && old.get(range.end..) == new.get(start..);
+    (was.selection().is_none() && at_caret && same).then_some(range)
+}
+
+fn settle_change(was: &TextBuffer, now: &mut TextBuffer) {
+    // Marks taken out by a key, with nothing selected: the whole they are
+    // marks of is selected, and nothing goes.
+    if let Some(gone) = taken_out(was, now) {
+        let old = was.text();
+        let marks = &old[gone.clone()];
+        let mut whole = None;
+        if marks.contains(is_zone_mark) {
+            let of = |at| marked_zone_at(old, at);
+            let at = |c: Option<usize>| c.and_then(|i| of(gone.start + i));
+            let (first, last) = (at(marks.find(is_zone_mark)), at(marks.rfind(is_zone_mark)));
+            whole = first.zip(last).map(|(a, b)| a.start..b.end);
+        } else if marks.contains(is_structure_mark)
+            && let Some(zone) = zone_at(old, gone.start)
+        {
+            let line = &old[zone.clone()];
+            let inside = gone.start - zone.start..gone.end - zone.start;
+            if was.cursor() == gone.start
+                && let Some(at) = past_hand_mark(line, inside.start)
+            {
+                // Delete before letters set by hand, or at their end: the
+                // mark there is nothing a person sees, and the letter
+                // after it goes.
+                let mut from = was.clone();
+                from.move_to(zone.start + at, false);
+                *now = from.clone();
+                now.delete();
+                return settle_change(&from, now);
+            }
+            let inside = balanced(line, inside);
+            whole = Some(zone.start + inside.start..zone.start + inside.end);
+        }
         if let Some(whole) = whole {
             *now = was.clone();
             select(now, whole.start, whole.end);
@@ -1306,9 +1470,11 @@ fn settle_change(was: &TextBuffer, now: &mut TextBuffer) {
     }
 
     // A space typed in an equation builds up what is before it.
+    let new = now.text().to_owned();
     let caret = now.cursor();
-    if came == " "
-        && caret == head + 1
+    let from = was.selection().map_or(was.cursor(), |s| s.start);
+    if new.get(from..caret) == Some(" ")
+        && new.len() + was.selection().map_or(0, |s| s.len()) == was.text().len() + 1
         && let Some(zone) = zone_at(&new, caret)
         && let Some((built, at)) = built_up(&new[zone.clone()], caret - zone.start)
     {

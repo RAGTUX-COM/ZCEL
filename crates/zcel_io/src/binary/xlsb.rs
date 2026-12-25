@@ -21,7 +21,8 @@ use super::reader::Bytes;
 use crate::Error;
 use crate::archive::zip_error;
 use crate::layout::elements;
-use crate::package::escape;
+use crate::package::damage::{Reading, read, types_for};
+use crate::package::{CONTENT_TYPES, escape};
 
 const PHONETIC: &str = "phonetic guides";
 pub(super) const SORTING: &str = "the sorting a table or a sheet remembers";
@@ -266,7 +267,15 @@ pub(super) struct Converter {
 impl Converter {
     /// `size` is that of the file.
     fn new(parts: Parts, main: String, size: usize) -> Self {
-        let types_xml = parts.text("[Content_Types].xml");
+        // What a damaged list does not say, the parts' names do, and what
+        // names them.
+        let types_xml = parts.text(CONTENT_TYPES);
+        let whole = matches!(read(CONTENT_TYPES, types_xml), Reading::Whole);
+        let filled = (!whole).then(|| {
+            let names = parts.list.iter().map(|(name, _)| name.clone());
+            types_for(types_xml, &names.collect::<Vec<_>>())
+        });
+        let types_xml = filled.as_deref().unwrap_or(types_xml);
         let defaults: HashMap<String, String> = elements(types_xml, "Default")
             .into_iter()
             .filter_map(|mut a| {
@@ -288,6 +297,19 @@ impl Converter {
         for mut a in elements(types_xml, "Override") {
             if let (Some(name), Some(kind)) = (a.remove("PartName"), a.remove("ContentType")) {
                 types.insert(name.trim_start_matches('/').to_ascii_lowercase(), kind);
+            }
+        }
+        if !whole {
+            for (name, _) in &parts.list {
+                for link in parts.relationships(name) {
+                    if let Some(part) = link.part
+                        && let Some(kind) = link.kind.strip_prefix(RELATIONSHIPS)
+                        && new_type(kind).is_some()
+                        && part.to_ascii_lowercase().ends_with(".bin")
+                    {
+                        types.insert(part.to_ascii_lowercase(), format!("{BINARY}{kind}"));
+                    }
+                }
             }
         }
         Self {
@@ -326,6 +348,37 @@ impl Converter {
             .then_some(kind)
     }
 
+    /// The parts read here that are damaged: records that break off, or
+    /// that end before what they are the records of does.
+    fn damaged(&self) -> Vec<String> {
+        let whole = |name: &str, data: &[u8]| {
+            let Some(kind) = self.binary(name) else {
+                let mine = name.ends_with(".rels") || name == CONTENT_TYPES;
+                let text = std::str::from_utf8(data);
+                return !mine || text.is_ok_and(|t| matches!(read(name, t), Reading::Whole));
+            };
+            let mut records = Records(data);
+            let last = records.by_ref().last().map(|(kind, _)| kind);
+            let end = match kind {
+                "main" => 132,
+                "styles" => 279,
+                "sharedStrings" => 160,
+                "sheetMetadata" => 333,
+                "comments" => 629,
+                "table" => 344,
+                "worksheet" | "chartsheet" => 130,
+                // Those zcel does not read, or that it has seen too few of.
+                kind if new_type(kind).is_none() => return true,
+                _ => return records.0.is_empty() && last.is_some(),
+            };
+            records.0.is_empty() && last == Some(end)
+        };
+        let list = self.parts.list.iter();
+        list.filter(|(name, data)| !whole(name, data))
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// The name the converted part gets, or the part's own when it stays
     /// as it is; `None` for one that is left out.
     fn new_name(&self, name: &str) -> Option<String> {
@@ -340,6 +393,7 @@ impl Converter {
     }
 
     fn finish(mut self) -> Result<Converted, Error> {
+        let damaged = self.damaged();
         self.read_metadata();
         self.read_tables();
         let workbook = self.workbook();
@@ -440,6 +494,7 @@ impl Converter {
         Ok(Converted {
             bytes: super::zip_parts(head.into_iter().chain(out))?,
             lost,
+            damaged,
             controls,
         })
     }

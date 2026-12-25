@@ -547,11 +547,16 @@ pub(crate) fn apply(
                 let doc = text(&mut zip, &name).and_then(|xml| Doc::parse(&xml));
                 (name, true, doc)
             }
-            None => (
-                part.name.to_owned(),
-                false,
-                Doc::parse(&format!("{XML}{}", part.root)),
-            ),
+            // One that is there and that no relationship names gets one.
+            None => {
+                let there = names
+                    .iter()
+                    .any(|n| n == part.name)
+                    .then(|| text(&mut zip, part.name));
+                let there = there.flatten().and_then(|xml| Doc::parse(&xml));
+                let doc = there.or_else(|| Doc::parse(&format!("{XML}{}", part.root)));
+                (part.name.to_owned(), false, doc)
+            }
         }
     };
     let (core_name, had_core, mut core) = open(&CORE);
@@ -663,8 +668,13 @@ pub(crate) fn apply(
         }
         let id = rels.fresh_id();
         rels.add(&id, part.relationship, &name);
+        types.remove_part(&name);
         types.add_override(&name, part.content_type);
-        added.push((name, doc.to_xml().into_bytes()));
+        if names.contains(&name) {
+            replaced.insert(name, doc.to_xml().into_bytes());
+        } else {
+            added.push((name, doc.to_xml().into_bytes()));
+        }
     };
     put(&CORE, core_name, had_core, core);
     put(&APP, app_name, had_app, app);

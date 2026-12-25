@@ -35,6 +35,8 @@ pub(crate) struct SharedStrings {
     rich: HashMap<usize, RichText>,
     /// Resolves the colours of runs, inline strings' included.
     palette: crate::styles::Palette,
+    /// The part ends before the table does.
+    pub cut: bool,
 }
 
 impl SharedStrings {
@@ -44,6 +46,7 @@ impl SharedStrings {
             texts,
             inputs,
             rich,
+            cut: false,
             palette: crate::styles::Palette::default(),
         }
     }
@@ -84,12 +87,17 @@ fn read_strings<R: BufRead>(
     let mut buf = Vec::new();
     let mut texts = Vec::new();
     let mut rich = HashMap::new();
+    // Whether an item ends before its end, and whether the table does.
+    let (mut cut, mut ended) = (false, false);
     loop {
         buf.clear();
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
                 let closing = e.name().as_ref().to_owned();
-                let (text, runs) = read_string(&mut reader, &closing, palette);
+                let (text, runs) = read_string(&mut reader, &closing, palette, &mut cut);
+                if cut {
+                    break;
+                }
                 if let Some(runs) = runs {
                     rich.insert(texts.len(), runs);
                 }
@@ -98,11 +106,20 @@ fn read_strings<R: BufRead>(
             Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => {
                 texts.push(String::new());
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "sst" => ended = true,
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == "sst" => ended = true,
+            Ok(Event::Eof) => break,
+            Err(_) => {
+                cut = true;
+                break;
+            }
             _ => {}
         }
     }
-    SharedStrings::new(texts, rich)
+    SharedStrings {
+        cut: cut || !ended,
+        ..SharedStrings::new(texts, rich)
+    }
 }
 
 fn xml_reader<R: BufRead>(source: R) -> Reader<R> {
@@ -122,6 +139,7 @@ fn read_string<R: BufRead>(
     reader: &mut Reader<R>,
     closing: &str,
     palette: &crate::styles::Palette,
+    cut: &mut bool,
 ) -> (String, Option<RichText>) {
     let mut buf = Vec::new();
     let mut text: Option<String> = None;
@@ -167,7 +185,10 @@ fn read_string<R: BufRead>(
                 }
                 continue;
             }
-            Ok(Event::Eof) | Err(_) => return finish(text, rich, any_runs),
+            Ok(Event::Eof) | Err(_) => {
+                *cut = true;
+                return finish(text, rich, any_runs);
+            }
             _ => continue,
         };
         let name = start.local_name().as_ref().to_owned();
@@ -471,6 +492,8 @@ pub(crate) struct CellRecord<'a> {
     pub style: Option<usize>,
     /// The runs of an inline string written in runs.
     pub rich: Option<RichText>,
+    /// The part ends within the cell.
+    pub cut: bool,
 }
 
 impl CellRecord<'_> {
@@ -551,6 +574,8 @@ pub(crate) struct SheetRead {
     pub data_tables: Vec<zcel_core::DataTable>,
     /// Some were left out, for being none Excel could have written.
     pub lost_tables: bool,
+    /// The part ends before its cells do.
+    pub cut: bool,
     /// How many cells the file has.
     count: u64,
     /// A column has a style.
@@ -660,7 +685,10 @@ fn read_data<R: BufRead, E>(
                 "sheetData" => return Ok(Some(e.name().as_ref().to_owned())),
                 _ => continue,
             },
-            Ok(Event::Eof) | Err(_) => return Ok(None),
+            Ok(Event::Eof) | Err(_) => {
+                out.cut = true;
+                return Ok(None);
+            }
             _ => continue,
         };
         match start.local_name().as_ref() {
@@ -684,6 +712,11 @@ fn read_data<R: BufRead, E>(
             }
             "c" => {
                 let record = cell.read(reader, &start, empty, (row, col), strings);
+                if record.cut {
+                    // A value cut short is not the value.
+                    out.cut = true;
+                    return Ok(None);
+                }
                 col = record.col.saturating_add(1);
                 out.count += 1;
                 let lent = styled_row || out.styled_cols;
@@ -774,6 +807,7 @@ impl CellReader {
             error_metadata: None,
             style: None,
             rich: None,
+            cut: false,
         };
         let mut kind = Kind::Default;
         let mut vm = None;
@@ -810,7 +844,10 @@ impl CellReader {
                 Ok(Event::Start(e)) => (e, false),
                 Ok(Event::Empty(e)) => (e, true),
                 Ok(Event::End(e)) if e.local_name().as_ref() == "c" => break,
-                Ok(Event::Eof) | Err(_) => break,
+                Ok(Event::Eof) | Err(_) => {
+                    record.cut = true;
+                    break;
+                }
                 _ => continue,
             };
             match child.local_name().as_ref() {
@@ -842,7 +879,7 @@ impl CellReader {
                         String::new()
                     } else {
                         let name = child.name().as_ref().to_owned();
-                        let (text, runs) = read_string(reader, &name, &strings.palette);
+                        let (text, runs) = read_string(reader, &name, &strings.palette, &mut false);
                         record.rich = runs;
                         text
                     };

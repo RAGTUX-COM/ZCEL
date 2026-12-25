@@ -36,6 +36,7 @@ mod adjust;
 pub(crate) mod copies;
 pub mod edits;
 mod looks;
+mod mend;
 mod omml;
 mod retype;
 mod tree;

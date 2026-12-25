@@ -941,6 +941,21 @@ ordinary code changes meet the optimised build before a tag.
   its range, the empty ones after the data too; Format Control does not take
   a minimum above the maximum; an option button is in its group box when
   another program placed it by one cell and a size, or as large as the box.
+- Backspace and Delete after a selection made and taken back with Shift and
+  the arrow keys, in a cell or any other field, leave nothing selected; the
+  next letter could end zcel.
+- Opening a file with a damaged part (cut short, or with tags that do not
+  match) says which part it is, whatever it holds; what comes before the
+  damage in a sheet, the texts, the styles and the list of sheets is read,
+  and a value the damage cuts in two is not taken for one. Saving leaves
+  the damaged part as it was in the file where nothing in it was changed,
+  where it failed, or dropped a PivotTable, a slicer or the sheets after
+  the damage without a word. Where the part has to be written anew, zcel
+  asks first and names what will be lost. The same is said of the parts
+  of `.xlsb` and `.ods` files.
+- A PivotTable zcel cannot read stays in the file when it is saved.
+- A file that does not say where its properties are, though it has them,
+  can be saved.
 - KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
   `#NUM!` as in Excel, where they were a number that meant nothing. VAR
   and STDEV are `#NUM!` as soon as the squares of the numbers are too

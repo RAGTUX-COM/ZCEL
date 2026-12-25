@@ -319,6 +319,8 @@ impl TextBuffer {
         let prev = self.prev_boundary();
         self.splice(prev..self.cursor, "");
         self.cursor = prev;
+        // A selection made and taken back leaves its fixed end behind.
+        self.anchor = None;
     }
 
     /// Deletes the selection, or the character after the caret.
@@ -329,6 +331,7 @@ impl TextBuffer {
         }
         let next = self.next_boundary();
         self.splice(self.cursor..next, "");
+        self.anchor = None;
     }
 
     /// Deletes the selection, or back to the start of the word before the
@@ -579,6 +582,29 @@ mod tests {
         b.move_end();
         b.delete(); // no-op at end
         assert_eq!((b.text(), b.cursor()), ("a", 1));
+    }
+
+    /// A selection made and taken back is none: Backspace and Delete after
+    /// it leave nothing selected, least of all past the end.
+    #[test]
+    fn nothing_is_selected_after_a_selection_taken_back() {
+        for key in [TextBuffer::backspace, TextBuffer::delete] {
+            let mut b = TextBuffer::new("abc");
+            b.move_left();
+            b.select_left();
+            b.select_right();
+            key(&mut b);
+            assert_eq!(b.selection(), None);
+            b.backspace();
+            b.insert("x");
+            assert_eq!(b.selection(), None);
+        }
+        let mut b = TextBuffer::new("ab");
+        b.select_left();
+        b.select_right();
+        b.backspace();
+        b.insert("x");
+        assert_eq!((b.text(), b.cursor()), ("ax", 2));
     }
 
     #[test]

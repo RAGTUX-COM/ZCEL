@@ -540,21 +540,29 @@ fn form_controls_survive_notes_edits_in_vml_excel_writes_loosely() {
 /// closed, so where the checkbox ends is not known.
 const VML_UNREADABLE: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape><v:shape id="_x0000_s1026" type="#_x0000_t201"><x:ClientData ObjectType="Checkbox"><x:Checked>1</x:Checked></xml>"##;
 
-/// Changing the notes of a sheet whose drawing cannot be read fails the
-/// save, saying why, and leaves the file as it was: writing the notes
-/// afresh would lose what else the drawing holds.
+/// Before the notes of a sheet whose drawing cannot be read are written
+/// afresh, the one who saves is told that what else the drawing holds is
+/// lost.
 #[test]
-fn changed_notes_refuse_to_replace_a_drawing_that_cannot_be_read() {
+fn changed_notes_replace_a_drawing_that_cannot_be_read_only_when_told() {
     let dir = tempfile::tempdir().unwrap();
     let path = fixture_with(dir.path(), VML_UNREADABLE);
     let before = std::fs::read(&path).unwrap();
     let mut book = zcel_io::load(&path).unwrap().book;
     let budget = book.sheet_by_name("Budget").unwrap();
     book.set_note(budget, at("C3"), Some(Note::new("Added", Some("zcel"))));
-    let err = zcel_io::save(&book, budget, &path).unwrap_err().to_string();
-    assert!(err.contains("notes on sheet \"Budget\""), "{err}");
-    assert!(err.contains("form controls"), "{err}");
+    let options = zcel_io::SaveOptions::default();
+    let file = zcel_io::prepare_with(&book, budget, &path, Some(&path), options).unwrap();
+    let [lost] = file.damaged() else {
+        panic!("{:?}", file.damaged());
+    };
+    assert!(lost.contains("xl/drawings/vmlDrawing"), "{lost}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
+    let out = dir.path().join("out.xlsx");
+    file.write(&out).unwrap();
+    let again = zcel_io::load(&out).unwrap();
+    assert!(again.report.is_empty(), "{:?}", again.report);
+    assert_eq!(again.book.note_at(budget, at("C3")).unwrap().text, "Added");
 
     // A sheet whose notes did not change still saves, its drawing kept.
     let mut book = zcel_io::load(&path).unwrap().book;

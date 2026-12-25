@@ -95,12 +95,15 @@ pub const EQUATION: Tab = Tab {
                 .missing(),
             ],
             launcher: None,
-            templates: &[Template(&[Large("equation"), Large("ink_equation")])],
+            templates: &[Template(&[Stack(
+                2,
+                &[Lab("equation"), Lab("ink_equation")],
+            )])],
         },
         Group {
             id: "equation.conversions",
             label: "Conversions",
-            keytip: "ZC",
+            keytip: "Z1",
             icon: zcel("equation_professional"),
             controls: &[
                 button(
@@ -157,26 +160,16 @@ pub const EQUATION: Tab = Tab {
                 .missing(),
             ),
             templates: &[
-                Template(&[Stack(
-                    3,
-                    &[
-                        Lab("latex_to_math"),
-                        Lab("math_to_latex"),
-                        Lab("professional"),
-                        Lab("linear"),
-                        Lab("normal_text"),
-                    ],
-                )]),
-                Template(&[Stack(
-                    3,
-                    &[
-                        Lab("latex_to_math"),
-                        Lab("math_to_latex"),
-                        Ico("professional"),
-                        Ico("linear"),
-                        Ico("normal_text"),
-                    ],
-                )]),
+                Template(&[
+                    Large("latex_to_math"),
+                    Large("math_to_latex"),
+                    Stack(3, &[Lab("professional"), Lab("linear"), Lab("normal_text")]),
+                ]),
+                Template(&[
+                    Large("latex_to_math"),
+                    Large("math_to_latex"),
+                    Stack(3, &[Ico("professional"), Ico("linear"), Ico("normal_text")]),
+                ]),
             ],
         },
         Group {
@@ -222,7 +215,7 @@ pub const EQUATION: Tab = Tab {
         Group {
             id: "equation.structures",
             label: "Structures",
-            keytip: "ZS",
+            keytip: "ZU",
             icon: zcel("equation_fraction"),
             controls: &[
                 structures!(

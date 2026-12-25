@@ -4,7 +4,8 @@
 //! drawn.
 
 use zcel_core::math::{
-    Element, Equation, Face, FractionKind, Justify, MAX_DEPTH, MAX_ELEMENTS, Row, Run, Style,
+    Element, Equation, Face, FractionKind, Justify, MAX_COLUMNS, MAX_DEPTH, MAX_ELEMENTS, Row, Run,
+    Style, edit,
 };
 
 use crate::charts::Node;
@@ -73,6 +74,66 @@ fn character(props: Option<&Node>, name: &str, default: char) -> Option<char> {
     }
 }
 
+/// Whether a child called `name` of a row `depth` structures deep is one
+/// of the row's elements. Each that is makes one [`Element`], in order, up
+/// to as many as an equation may hold; what is none (properties, what is
+/// nested too deep) is passed over.
+pub(super) fn is_element(name: &str, depth: usize) -> bool {
+    name == "r"
+        || depth < MAX_DEPTH
+            && matches!(
+                name,
+                "f" | "sSub"
+                    | "sSup"
+                    | "sSubSup"
+                    | "sPre"
+                    | "rad"
+                    | "nary"
+                    | "d"
+                    | "m"
+                    | "acc"
+                    | "bar"
+                    | "groupChr"
+                    | "limLow"
+                    | "limUpp"
+                    | "func"
+                    | "eqArr"
+                    | "box"
+                    | "borderBox"
+                    | "phant"
+            )
+}
+
+/// The arguments `name` of a structure that has any number of them. Each
+/// counts, empty or not.
+fn args(node: &Node, name: &str, most: usize, depth: usize, left: &mut usize) -> Vec<Row> {
+    let mut out = Vec::new();
+    for e in node.all(name).take(most) {
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
+        out.push(row(e, depth + 1, left));
+    }
+    out
+}
+
+/// The cells of a matrix, no more than one may have.
+fn cells(node: &Node, depth: usize, left: &mut usize) -> Vec<Vec<Row>> {
+    let mut rows: Vec<Vec<Row>> = Vec::new();
+    let mut columns = 1;
+    for of in node.all("mr") {
+        let long = of.all("e").count().min(MAX_COLUMNS).max(columns);
+        if *left == 0 || (rows.len() + 1) * long > MAX_ELEMENTS {
+            break;
+        }
+        *left -= 1;
+        columns = long;
+        rows.push(args(of, "e", MAX_COLUMNS, depth, left));
+    }
+    rows
+}
+
 /// The argument `name` of a structure.
 fn arg(node: &Node, name: &str, depth: usize, left: &mut usize) -> Row {
     node.child(name)
@@ -82,17 +143,28 @@ fn arg(node: &Node, name: &str, depth: usize, left: &mut usize) -> Row {
 
 fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
     let mut out = Row::new();
-    if depth > MAX_DEPTH {
-        return out;
-    }
     for child in &node.children {
         if *left == 0 {
             break;
         }
+        if !is_element(&child.name, depth) {
+            continue;
+        }
+        *left -= 1;
         let props = child.child(&format!("{}Pr", child.name));
         let mut arg = |name: &str| arg(child, name, depth, left);
         let element = match child.name.as_str() {
-            "r" => Element::Run(run(child)),
+            "r" => {
+                let run = run(child);
+                // Each of its letters counts, as each is laid out.
+                let more = run.text.chars().count().saturating_sub(1);
+                if more > *left {
+                    *left = 0;
+                    break;
+                }
+                *left -= more;
+                Element::Run(run)
+            }
             "f" => Element::Fraction {
                 kind: match props.and_then(|p| p.val("type")) {
                     Some("skw") => FractionKind::Skewed,
@@ -127,13 +199,10 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
                 open: character(props, "begChr", '('),
                 close: character(props, "endChr", ')'),
                 separator: character(props, "sepChr", '|').unwrap_or('|'),
-                parts: child.all("e").map(|e| row(e, depth + 1, left)).collect(),
+                parts: args(child, "e", MAX_ELEMENTS, depth, left),
             },
             "m" => Element::Matrix {
-                rows: child
-                    .all("mr")
-                    .map(|r| r.all("e").map(|e| row(e, depth + 1, left)).collect())
-                    .collect(),
+                rows: cells(child, depth, left),
                 places: !on(props, "plcHide"),
             },
             "acc" => Element::Accent {
@@ -147,6 +216,11 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
             "groupChr" => Element::GroupChar {
                 mark: character(props, "chr", '⏟').unwrap_or('⏟'),
                 over: props.and_then(|p| p.val("pos")) == Some("top"),
+                // Which of the two is on the line, the upper or the lower:
+                // the body where the file does not say.
+                on_line: props
+                    .and_then(|p| p.val("vertJc"))
+                    .is_some_and(|at| at == props.and_then(|p| p.val("pos")).unwrap_or("bot")),
                 body: arg("e"),
             },
             "limLow" | "limUpp" => Element::Limit {
@@ -159,7 +233,7 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
                 body: arg("e"),
             },
             "eqArr" => Element::Array {
-                rows: child.all("e").map(|e| row(e, depth + 1, left)).collect(),
+                rows: args(child, "e", MAX_ELEMENTS, depth, left),
             },
             "box" => Element::Box(arg("e")),
             "borderBox" => Element::Border {
@@ -174,7 +248,6 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
             },
             _ => continue,
         };
-        *left = left.saturating_sub(1);
         out.push(element);
     }
     out
@@ -203,11 +276,19 @@ fn run(node: &Node) -> Run {
             _ => style.face,
         };
     }
-    let text = node.child("t").map_or_else(String::new, |t| {
+    let mut text = String::new();
+    for t in node.all("t") {
         // A placeholder is a field in the text.
         let field = t.child("fld").and_then(|f| f.child("t"));
-        format!("{}{}", t.text, field.map_or("", |f| f.text.as_str()))
-    });
+        let all = [t.text.as_str(), field.map_or("", |f| f.text.as_str())];
+        // Only what a row can hold as a letter: a mark would be taken for
+        // one of the tree the equation is typed in as.
+        text.extend(
+            all.iter()
+                .flat_map(|t| t.chars())
+                .filter(|c| edit::is_letter(*c)),
+        );
+    }
     Run { text, style }
 }
 
@@ -229,8 +310,6 @@ mod tests {
     #[test]
     #[ignore = "a tool: needs ZCEL_EQUATION_LINES and ZCEL_EQUATION_OUT"]
     fn the_galleries_are_written() {
-        use zcel_core::math::edit;
-
         let lines = std::fs::read_to_string(std::env::var("ZCEL_EQUATION_LINES").unwrap());
         let mut out = String::new();
         for line in lines.unwrap().lines() {
@@ -320,9 +399,31 @@ mod tests {
             depth += 1;
             at = num;
         }
-        assert_eq!(depth, MAX_DEPTH + 1);
+        assert_eq!(depth, MAX_DEPTH);
         let many = "<m:r><m:t>x</m:t></m:r>".repeat(MAX_ELEMENTS + 50);
         let read = equation(&format!("<m:oMath>{many}</m:oMath>"));
         assert_eq!(read.len(), MAX_ELEMENTS);
+        // The letters of a run count, and so do cells with nothing in them.
+        let long = "x".repeat(MAX_ELEMENTS / 2);
+        let runs = format!("<m:r><m:t>{long}</m:t></m:r>").repeat(3);
+        let read = equation(&format!("<m:oMath>{runs}</m:oMath>"));
+        assert_eq!(read.len(), 2);
+        let cells = "<m:e/>".repeat(MAX_ELEMENTS * 2);
+        let rows = "<m:mr><m:e/></m:mr>".repeat(MAX_ELEMENTS);
+        let read = equation(&format!(
+            "<m:oMath><m:m><m:mr>{cells}</m:mr>{rows}</m:m><m:eqArr>{cells}</m:eqArr></m:oMath>"
+        ));
+        let line = edit::encode(&read.row);
+        assert!(line.len() < 16 * MAX_ELEMENTS, "{}", line.len());
+        assert_eq!(edit::encode(&edit::decode(&line)), line);
+    }
+
+    #[test]
+    fn a_mark_of_a_tree_in_a_file_is_no_mark() {
+        let marks = "a\u{FDD0}f\u{FDD1}\u{FDD3}\u{FFFA}b\u{FFFB}";
+        let read = equation(&format!(
+            "<m:oMath><m:r><m:t>{marks}</m:t><m:t>c</m:t></m:r></m:oMath>"
+        ));
+        assert_eq!(read.row, [Element::Run(Run::new("afbc"))]);
     }
 }
