@@ -2,6 +2,7 @@
 //! plain or run-length packed.
 
 use super::Bytes;
+use super::canvas::{Canvas, Held};
 
 /// The most dots of a bitmap that is drawn.
 const MOST: u64 = 1 << 25;
@@ -14,6 +15,7 @@ pub(super) struct Bitmap {
     /// One bit a dot: where a pattern of these is drawn, a set bit is the
     /// ground and the other the ink.
     pub(super) two: bool,
+    _held: Held,
 }
 
 /// What the colours of a table are: colours, or places in the palette.
@@ -23,18 +25,32 @@ pub(super) enum Table<'a> {
 }
 
 impl Bitmap {
-    /// `None` if so many dots are too many.
-    pub(super) fn bare(width: i32, height: i32) -> Option<Self> {
-        (width > 0 && height > 0 && width as u64 * height as u64 <= MOST).then(|| Self {
+    /// `None` if so many dots are too many, by themselves or for what the
+    /// page may still cost, which each counts for `each` times.
+    fn bare(width: i32, height: i32, each: u64, canvas: &mut Canvas) -> Option<Self> {
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let count = width as u64 * height as u64;
+        if count > MOST || !canvas.spend(each * count + 256) {
+            return None;
+        }
+        Some(Self {
             width,
             height,
-            rgba: vec![[0, 0, 0, 255]; width as usize * height as usize],
+            _held: canvas.hold(4 * count)?,
+            rgba: vec![[0, 0, 0, 255]; count as usize],
             two: false,
         })
     }
 
     /// A bitmap from its header, with the colours behind it, and its dots.
-    pub(super) fn read(header: &[u8], bits: &[u8], table: &Table) -> Option<Self> {
+    pub(super) fn read(
+        header: &[u8],
+        bits: &[u8],
+        table: &Table,
+        canvas: &mut Canvas,
+    ) -> Option<Self> {
         let h = Bytes(header);
         let size = h.u32(0)? as usize;
         let (width, height, depth, packing, used);
@@ -55,9 +71,9 @@ impl Bitmap {
         // Counted from the foot unless the height says otherwise.
         let (rows, down) = (height.checked_abs()?, height < 0);
         if matches!(packing, 4 | 5) {
-            return Self::packed(bits);
+            return Self::packed(bits, canvas);
         }
-        let mut out = Self::bare(width, rows)?;
+        let mut out = Self::bare(width, rows, 3, canvas)?;
         let (w, h_) = (width as usize, rows as usize);
 
         let mut colors: Vec<[u8; 4]> = Vec::new();
@@ -129,25 +145,42 @@ impl Bitmap {
         Some(out)
     }
 
+    /// The size a JPEG or a PNG says it has, if a bitmap may have it.
+    pub(super) fn packed_size(bits: &[u8]) -> Option<(i32, i32)> {
+        let reader = image::ImageReader::new(std::io::Cursor::new(bits));
+        let (w, h) = reader.with_guessed_format().ok()?.into_dimensions().ok()?;
+        let fits = w <= 8192 && h <= 8192 && u64::from(w) * u64::from(h) <= MOST;
+        fits.then_some((w as i32, h as i32))
+    }
+
     /// A JPEG or a PNG in a bitmap's place, or in an EMF+ image.
-    pub(super) fn packed(bits: &[u8]) -> Option<Self> {
+    pub(super) fn packed(bits: &[u8], canvas: &mut Canvas) -> Option<Self> {
+        // Its size first: unpacking it is what costs.
+        let (width, height) = Self::packed_size(bits)?;
+        let mut out = Self::bare(width, height, 8, canvas)?;
+        // Unpacked, it is there twice more until its dots are taken over.
+        let _twice = canvas.hold(8 * out.rgba.len() as u64)?;
         let mut reader = image::ImageReader::new(std::io::Cursor::new(bits))
             .with_guessed_format()
             .ok()?;
         let mut limits = image::Limits::default();
-        limits.max_image_width = Some(8192);
-        limits.max_image_height = Some(8192);
+        limits.max_image_width = Some(width as u32);
+        limits.max_image_height = Some(height as u32);
         limits.max_alloc = Some(1 << 28);
         reader.limits(limits);
-        let image = reader.decode().ok()?;
-        let mut out = Self::bare(
-            i32::try_from(image.width()).ok()?,
-            i32::try_from(image.height()).ok()?,
-        )?;
-        for (to, from) in out.rgba.iter_mut().zip(image.to_rgba8().pixels()) {
+        let image = reader.decode().ok()?.into_rgba8();
+        if image.dimensions() != (width as u32, height as u32) {
+            return None;
+        }
+        for (to, from) in out.rgba.iter_mut().zip(image.pixels()) {
             *to = from.0;
         }
         Some(out)
+    }
+
+    /// A black bitmap for an EMF+ image's dots.
+    pub(super) fn made(width: i32, height: i32, canvas: &mut Canvas) -> Option<Self> {
+        Self::bare(width, height, 2, canvas)
     }
 
     /// The header with its colours, of a bitmap whose dots follow at once,
@@ -253,6 +286,10 @@ fn unpack(bits: &[u8], w: usize, h: usize, four: bool) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    fn page() -> Canvas {
+        Canvas::new(10, 10).unwrap()
+    }
+
     fn header(w: i32, h: i32, depth: u16, packing: u32, colors: &[u32]) -> Vec<u8> {
         let mut out = Vec::new();
         for v in [40, w as u32, h as u32, 1 | u32::from(depth) << 16, packing] {
@@ -271,7 +308,7 @@ mod tests {
     fn rows_run_from_the_foot_and_runs_unpack() {
         let two = header(9, 2, 1, 0, &[0x0000_00ff, 0x00ff_0000]);
         let bits = [0x80, 0x80, 0, 0, 0, 0, 0, 0];
-        let map = Bitmap::read(&two, &bits, &Table::Rgb).unwrap();
+        let map = Bitmap::read(&two, &bits, &Table::Rgb, &mut page()).unwrap();
         assert!(map.two);
         assert_eq!(map.at(0, 1), [255, 0, 0, 255], "the first row is the last");
         assert_eq!(map.at(8, 1), [255, 0, 0, 255]);
@@ -280,26 +317,26 @@ mod tests {
         let runs = header(4, 2, 8, 1, &[0, 0x0a, 0x0b]);
         // Three of 1, a line's end, then two as they are and the end.
         let bits = [3, 1, 0, 0, 0, 3, 2, 1, 2, 0, 0, 1];
-        let map = Bitmap::read(&runs, &bits, &Table::Rgb).unwrap();
+        let map = Bitmap::read(&runs, &bits, &Table::Rgb, &mut page()).unwrap();
         let row = |y| (0..4).map(|x| map.at(x, y)[2]).collect::<Vec<_>>();
         assert_eq!(row(1), [10, 10, 10, 0]);
         assert_eq!(row(0), [11, 10, 11, 0]);
 
         let high = header(1, -1, 16, 0, &[]);
-        let map = Bitmap::read(&high, &[0x1f, 0x7c], &Table::Rgb).unwrap();
+        let map = Bitmap::read(&high, &[0x1f, 0x7c], &Table::Rgb, &mut page()).unwrap();
         assert_eq!(map.at(0, 0), [255, 0, 255, 255]);
     }
 
     #[test]
     fn a_bitmap_too_large_or_cut_short_is_no_trouble() {
         let huge = header(i32::MAX, i32::MIN, 24, 0, &[]);
-        assert!(Bitmap::read(&huge, &[], &Table::Rgb).is_none());
+        assert!(Bitmap::read(&huge, &[], &Table::Rgb, &mut page()).is_none());
         let huge = header(1 << 20, 1 << 20, 1, 0, &[0, 1]);
-        assert!(Bitmap::read(&huge, &[], &Table::Rgb).is_none());
+        assert!(Bitmap::read(&huge, &[], &Table::Rgb, &mut page()).is_none());
         let short = header(10, 10, 24, 0, &[]);
-        assert!(Bitmap::read(&short, &[1, 2, 3, 4], &Table::Rgb).is_some());
+        assert!(Bitmap::read(&short, &[1, 2, 3, 4], &Table::Rgb, &mut page()).is_some());
         for end in 0..short.len() {
-            let _ = Bitmap::read(&short[..end], &[9; 400], &Table::Rgb);
+            let _ = Bitmap::read(&short[..end], &[9; 400], &Table::Rgb, &mut page());
             let _ = Bitmap::split(&short[..end], false);
         }
         // Runs that go on past the ends.
@@ -307,7 +344,7 @@ mod tests {
             let runs = header(3, 3, depth, 1, &[0; 16]);
             for seed in 0..200u8 {
                 let bits: Vec<u8> = (0..60).map(|i: u8| i.wrapping_mul(seed)).collect();
-                let _ = Bitmap::read(&runs, &bits, &Table::Rgb);
+                let _ = Bitmap::read(&runs, &bits, &Table::Rgb, &mut page());
             }
         }
     }

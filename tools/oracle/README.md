@@ -134,6 +134,8 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
 pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
+pwsh tools/oracle/windows/make-solver.ps1 [-Only name]  # Excel's Solver solves the models of solver-cases.txt
+pwsh tools/oracle/windows/make-solver-file.ps1 [-Check file]  # a workbook with Solver models, or what the add-in reads of one
 python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
@@ -158,6 +160,7 @@ pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
 pwsh tools/oracle/windows/check-data-table.ps1 saved.xlsx  # are zcel's saved data tables still tables, and recalculated?
+pwsh tools/oracle/windows/toolpak.ps1 [-Only pattern] [-Out file]  # the Analysis ToolPak's tools run on toolpak-cases.txt, for that session only: Excel's setting for the add-in stays as it is (the cases a tool refuses show its message for a moment)
 pwsh tools/oracle/windows/make-advanced-filter.ps1 [-Check saved.xlsx]  # an advanced filter; can Excel clear it in zcel's save?
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo

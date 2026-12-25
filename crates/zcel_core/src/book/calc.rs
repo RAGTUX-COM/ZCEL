@@ -5,8 +5,8 @@
 //! array results spill.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use super::deps::{FastMap, FastSet, Readers};
 use super::spill::{Spills, intersection};
@@ -258,6 +258,11 @@ impl Book {
     }
 
     pub(super) fn recalculate_now(&mut self, changed: &[Addr]) {
+        self.recalculate_in_rounds(changed);
+        self.tables_copy = None;
+    }
+
+    fn recalculate_in_rounds(&mut self, changed: &[Addr]) {
         let mut seeds: Vec<Addr> = changed.to_vec();
         seeds.extend(self.calc.volatile());
         // Every calculation takes the cycles through their iterations
@@ -750,23 +755,49 @@ pub(super) fn source_cycles(
         .collect()
 }
 
+/// Formulas of one kind, shared between clones of the book until one of
+/// them changes which they are.
+#[derive(Debug, Clone, Default)]
+struct Marked(Arc<BTreeSet<Addr>>);
+
+impl Marked {
+    fn contains(&self, formula: Addr) -> bool {
+        self.0.contains(&formula)
+    }
+
+    fn mark(&mut self, formula: Addr, on: bool) {
+        if self.contains(formula) != on {
+            let marked = Arc::make_mut(&mut self.0);
+            if on {
+                marked.insert(formula);
+            } else {
+                marked.remove(&formula);
+            }
+        }
+    }
+
+    fn forget_sheet(&mut self, sheet: SheetId) {
+        Arc::make_mut(&mut self.0).retain(|f| f.sheet != sheet);
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Calc {
     /// Formulas whose last evaluation was volatile.
-    volatile: BTreeSet<Addr>,
+    volatile: Marked,
     /// Formulas whose last evaluation met a call zcel declines to answer.
-    declined: BTreeSet<Addr>,
+    declined: Marked,
     /// Formulas waiting to be calculated while calculation is manual.
     pending: BTreeSet<Addr>,
     /// Formulas found on a reference cycle by the last calculation.
     pub(super) circular: BTreeSet<Addr>,
     /// Formula → the references it resolved at run time.
-    reads: HashMap<Addr, Vec<(SheetId, CellRange)>>,
+    reads: Arc<HashMap<Addr, Vec<(SheetId, CellRange)>>>,
     /// The formulas reading each cell through a resolved reference,
     /// counted per reference so overlapping ones unlink cleanly.
     readers: Readers,
     /// Formulas whose last evaluation made arrays.
-    arrays: HashSet<Addr>,
+    arrays: Marked,
     /// Where array results spill.
     pub spills: Spills,
     /// A calculation somebody asked for is running, which computes data
@@ -786,11 +817,11 @@ pub(super) struct Calc {
 
 impl Calc {
     pub fn volatile(&self) -> impl Iterator<Item = Addr> + '_ {
-        self.volatile.iter().copied()
+        self.volatile.0.iter().copied()
     }
 
     pub fn is_declined(&self, formula: Addr) -> bool {
-        self.declined.contains(&formula)
+        self.declined.contains(formula)
     }
 
     /// Whether `formula` waits for a manual calculation.
@@ -809,27 +840,15 @@ impl Calc {
     }
 
     pub fn is_array(&self, formula: Addr) -> bool {
-        self.arrays.contains(&formula)
+        self.arrays.contains(formula)
     }
 
     /// Records what evaluating `formula` found; returns whether the
     /// references it resolved changed.
     pub fn record(&mut self, formula: Addr, result: &formula::Evaluation) -> bool {
-        if result.volatile {
-            self.volatile.insert(formula);
-        } else {
-            self.volatile.remove(&formula);
-        }
-        if result.declined {
-            self.declined.insert(formula);
-        } else {
-            self.declined.remove(&formula);
-        }
-        if result.arrays {
-            self.arrays.insert(formula);
-        } else {
-            self.arrays.remove(&formula);
-        }
+        self.volatile.mark(formula, result.volatile);
+        self.declined.mark(formula, result.declined);
+        self.arrays.mark(formula, result.arrays);
         let reads = &result.reads;
         let old = self.reads.get(&formula).map_or(&[][..], Vec::as_slice);
         if old == reads.as_slice() {
@@ -840,7 +859,7 @@ impl Calc {
             self.readers.insert(sheet, range, formula);
         }
         if !reads.is_empty() {
-            self.reads.insert(formula, reads.clone());
+            Arc::make_mut(&mut self.reads).insert(formula, reads.clone());
         }
         true
     }
@@ -851,10 +870,11 @@ impl Calc {
     }
 
     fn unlink(&mut self, formula: Addr) {
-        let Some(old) = self.reads.remove(&formula) else {
+        if !self.reads.contains_key(&formula) {
             return;
-        };
-        for (sheet, range) in old {
+        }
+        let old = Arc::make_mut(&mut self.reads).remove(&formula);
+        for (sheet, range) in old.into_iter().flatten() {
             self.readers.remove(sheet, range, formula);
         }
     }
@@ -866,11 +886,11 @@ impl Calc {
 
     /// Forgets a formula that was removed or moved.
     pub fn forget(&mut self, formula: Addr) {
-        self.volatile.remove(&formula);
-        self.declined.remove(&formula);
+        self.volatile.mark(formula, false);
+        self.declined.mark(formula, false);
         self.pending.remove(&formula);
         self.circular.remove(&formula);
-        self.arrays.remove(&formula);
+        self.arrays.mark(formula, false);
         self.spills.clear(formula);
         self.unlink(formula);
     }
@@ -887,11 +907,11 @@ impl Calc {
         for f in formulas {
             self.unlink(f);
         }
-        self.volatile.retain(|f| f.sheet != sheet);
-        self.declined.retain(|f| f.sheet != sheet);
+        self.volatile.forget_sheet(sheet);
+        self.declined.forget_sheet(sheet);
         self.pending.retain(|f| f.sheet != sheet);
         self.circular.retain(|f| f.sheet != sheet);
-        self.arrays.retain(|f| f.sheet != sheet);
+        self.arrays.forget_sheet(sheet);
         self.spills.forget_sheet(sheet);
     }
 }

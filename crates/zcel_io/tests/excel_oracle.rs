@@ -120,6 +120,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "support/compare.rs"]
+mod compare;
+
 use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, Combo, SeriesPart,
     automatic_color,
@@ -159,7 +162,7 @@ fn groupby_and_pivotby_match_excel() {
     let loaded = zcel_io::load(&path).unwrap();
     let book = loaded.book;
     let list = book.sheet_by_name("Formulas").unwrap();
-    let result = zcel_io::compare_with(&path, &book).unwrap();
+    let result = compare::compare_with(&path, &book).unwrap();
     println!(
         "groupby.xlsx: {} cells compared, {} formulas, {} mismatches",
         result.compared,
@@ -195,7 +198,7 @@ fn groupby_and_pivotby_match_excel() {
 #[test]
 fn odd_period_bonds_match_excel() {
     let path = fixtures().join("bonds.xlsx");
-    let result = zcel_io::compare_cached(&path).unwrap();
+    let result = compare::compare_cached(&path).unwrap();
     println!(
         "bonds.xlsx: {} formulas, {} mismatches",
         result.formulas,

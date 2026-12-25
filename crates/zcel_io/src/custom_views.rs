@@ -4,12 +4,13 @@
 //! `.PrintTitles` and `.FilterData` of each sheet, which hold what the
 //! elements only have a flag for. The book owns all of these.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read};
 
 use zcel_core::print::{absolute_range, cols_of, cols_range, parse_ranges, rows_of, rows_range};
 use zcel_core::{
-    Book, CellRange, CustomView, HiddenView, SheetCustomView, SheetId, SheetVisibility, formula,
+    Book, CellRange, CustomView, HiddenView, LineSet, SheetCustomView, SheetId, SheetVisibility,
+    formula,
 };
 
 use crate::archive::Archive;
@@ -186,15 +187,14 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
                 shown.print = Some(Box::new(setup));
             }
             if view.hidden {
-                let lines =
-                    |kind: &str, of: fn(CellRange) -> Option<(u32, u32)>| -> BTreeSet<u32> {
-                        ranges(kind)
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter_map(of)
-                            .flat_map(|(first, last)| first..=last)
-                            .collect()
-                    };
+                let lines = |kind: &str, of: fn(CellRange) -> Option<(u32, u32)>| {
+                    let mut lines = LineSet::new();
+                    for (first, last) in ranges(kind).unwrap_or_default().into_iter().filter_map(of)
+                    {
+                        lines.insert_run(first, last);
+                    }
+                    lines
+                };
                 shown.hidden = Some(HiddenView {
                     rows: lines("Rows", rows_of),
                     cols: lines("Cols", cols_of),
@@ -210,18 +210,6 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
 }
 
 // ---- Writing -----------------------------------------------------------
-
-/// The runs of neighbouring lines in `lines`.
-fn runs(lines: &BTreeSet<u32>) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = Vec::new();
-    for &line in lines {
-        match out.last_mut() {
-            Some((_, last)) if *last + 1 == line => *last = line,
-            _ => out.push((line, line)),
-        }
-    }
-    out
-}
 
 /// The `<pane>` and `<selection>` of a view. A split counts whole columns
 /// and rows here, as a frozen one does, not twentieths of a point.
@@ -358,9 +346,9 @@ fn sheet_view_xml(id: &str, shown: &SheetCustomView, dxfs: &mut Vec<String>) -> 
 fn sheet_names(sheet: &str, index: usize, id: &str, shown: &SheetCustomView) -> Vec<String> {
     let mut kinds: Vec<(&str, Vec<CellRange>)> = Vec::new();
     if let Some(hidden) = &shown.hidden {
-        let rows = runs(&hidden.rows).into_iter().map(rows_range).collect();
+        let rows = hidden.rows.runs().map(rows_range).collect();
         kinds.push(("Rows", rows));
-        let cols = runs(&hidden.cols).into_iter().map(cols_range).collect();
+        let cols = hidden.cols.runs().map(cols_range).collect();
         kinds.push(("Cols", cols));
         let filter = hidden.filter.iter().map(|f| f.range).collect();
         kinds.push(("FilterData", filter));

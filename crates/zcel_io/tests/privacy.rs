@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use zcel_core::print::HeaderFooter;
-use zcel_core::{Book, CellRange, DocProperties, MAX_ROWS, NO_ONE};
+use zcel_core::{Book, CellRange, DocProperties, MAX_ROWS, NO_ONE, Note};
 
 fn fixtures() -> Vec<PathBuf> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/excel-oracle");
@@ -248,4 +248,108 @@ fn custom_properties_go_when_they_are_told_to() {
     book.set_properties(properties);
     let after = saved(&book, &source, dir.path(), "custom-gone.xlsx");
     assert!(!after.contains_key("docProps/custom.xml"));
+}
+
+/// The names in each list of authors of a file, and for each note the
+/// name it is by.
+fn authors(path: &Path) -> Vec<(Vec<String>, Vec<String>)> {
+    let between = |xml: &str, open: &str, close: char| -> Vec<String> {
+        xml.split(open)
+            .skip(1)
+            .map(|s| s.split(close).next().unwrap().to_owned())
+            .collect()
+    };
+    parts(path)
+        .iter()
+        .filter(|(name, _)| name.starts_with("xl/comments"))
+        .map(|(_, xml)| {
+            let names = between(
+                &xml.replace("<author/>", "<author></author>"),
+                "<author>",
+                '<',
+            );
+            let by = between(xml, "authorId=\"", '"');
+            let by = by
+                .iter()
+                .map(|i| names[i.parse::<usize>().unwrap()].clone());
+            let by = by.collect();
+            (names, by)
+        })
+        .collect()
+}
+
+fn assert_each_once(path: &Path) {
+    let lists = authors(path);
+    assert!(!lists.is_empty());
+    for (mut names, by) in lists {
+        assert!(!by.is_empty());
+        let all = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), all, "{} names one twice", path.display());
+    }
+}
+
+/// Notes by several people and by no one, in a book that is to name none.
+fn by_no_one() -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (cell, author) in [
+        ("A1", Some("Ann")),
+        ("A2", Some("Author")),
+        ("A3", None),
+        ("A4", Some("Bob")),
+    ] {
+        book.set_note(
+            sheet,
+            cell.parse().unwrap(),
+            Some(Note::new("Text", author)),
+        );
+    }
+    let mut properties = book.properties().clone();
+    properties.remove_personal = true;
+    book.set_properties(properties);
+    book
+}
+
+#[test]
+fn a_list_of_authors_has_each_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join("new.xlsx");
+    let again = dir.path().join("again.xlsx");
+    let twins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twins");
+    let books = ["rules.xls", "rules.ods", "rules.xlsb", "rules.xlsx"]
+        .map(|name| zcel_io::load(&twins.join(name)).unwrap().book);
+    for mut book in books.into_iter().chain([by_no_one()]) {
+        let sheet = book.first_sheet();
+        zcel_io::save(&book, sheet, &new).unwrap();
+        assert_each_once(&new);
+        // A note more, into the file there is.
+        book.set_note(
+            sheet,
+            "H9".parse().unwrap(),
+            Some(Note::new("More", Some("Cy"))),
+        );
+        zcel_io::save_as(&book, sheet, &again, Some(&new)).unwrap();
+        assert_each_once(&again);
+    }
+    // All of the last book's are by the one who is no one.
+    for (names, by) in authors(&again) {
+        assert_eq!(names, ["Author"]);
+        assert_eq!(by, ["Author"; 5]);
+    }
+}
+
+/// People who may be named stay who they are.
+#[test]
+fn notes_keep_their_authors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("named.xlsx");
+    let mut book = by_no_one();
+    let mut properties = book.properties().clone();
+    properties.remove_personal = false;
+    book.set_properties(properties);
+    zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+    assert_each_once(&path);
+    assert_eq!(authors(&path)[0].1, ["Ann", "Author", "", "Bob"]);
 }

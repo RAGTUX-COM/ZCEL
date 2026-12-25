@@ -738,6 +738,7 @@ impl Book {
         let formatted = formatted.flat_map(|g| g.cell_formats.keys().copied());
         let cells = self.styled_cells(sheet).into_iter();
         let cells = cells.chain(formatted).chain(used).map(|at| axis.of(at));
+        let cells = cells.chain(self.formatted_lines(sheet, axis));
         let end = layers.filter(|end| *end < last).chain(cells).max();
         end.map_or(0, |end| (end + 1).min(last))
     }

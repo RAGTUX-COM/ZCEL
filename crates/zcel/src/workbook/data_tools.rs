@@ -14,7 +14,7 @@ use super::a11y_shell::Access;
 use super::text_input::TextTarget;
 use super::{
     Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, scenarios,
-    slicer_dialogs, subtotal, text_to_columns, timeline_dialogs,
+    slicer_dialogs, solver, subtotal, text_to_columns, timeline_dialogs,
 };
 
 /// The key context of every dialog here.
@@ -30,6 +30,7 @@ pub(super) enum DataDialog {
     AdvancedFilter(Box<advanced_filter::AdvancedForm>),
     Consolidate(Box<consolidate::ConsolidateForm>),
     Scenarios(Box<scenarios::ScenarioForm>),
+    Solver(Box<solver::SolverForm>),
     InsertSlicers(slicer_dialogs::InsertSlicersForm),
     SlicerConnections(slicer_dialogs::ConnectionsForm),
     SlicerSettings(Box<slicer_dialogs::SettingsForm>),
@@ -66,6 +67,7 @@ impl DataUi {
         match &self.dialog {
             Some(DataDialog::TextToColumns(d)) => d.takes_cells(),
             Some(DataDialog::Scenarios(d)) => d.takes_cells(),
+            Some(DataDialog::Solver(d)) => d.takes_cells(),
             Some(DataDialog::AdvancedFilter(_) | DataDialog::Consolidate(_)) => true,
             _ => false,
         }
@@ -87,6 +89,7 @@ impl DataUi {
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
             DataDialog::Scenarios(d) => d.buffer_mut(),
+            DataDialog::Solver(d) => d.buffer_mut(),
             DataDialog::SlicerSettings(d) => Some(d.buffer_mut()),
         }
     }
@@ -106,6 +109,7 @@ impl DataUi {
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
             DataDialog::Scenarios(d) => d.buffer(),
+            DataDialog::Solver(d) => d.buffer(),
             DataDialog::SlicerSettings(d) => Some(d.buffer()),
         }
     }
@@ -121,6 +125,7 @@ impl Workbook {
         let root = Self::on_advanced_filter_actions(root, cx);
         let root = Self::on_consolidate_actions(root, cx);
         let root = Self::on_scenario_actions(root, cx);
+        let root = Self::on_solver_actions(root, cx);
         Self::on_text_to_columns_actions(root, cx)
     }
 
@@ -256,6 +261,7 @@ impl Workbook {
             DataDialog::TimelineStyles => Some(self.render_timeline_styles(window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
+            DataDialog::Solver(d) => Some(self.render_solver(d, window, cx)),
             DataDialog::AdvancedFilter(d) => Some(self.render_advanced_filter(d, window, cx)),
             DataDialog::TextToColumns(d) => Some(self.render_text_to_columns(d, window, cx)),
         }

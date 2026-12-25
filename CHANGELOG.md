@@ -76,6 +76,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
+  three Anovas, Correlation, Covariance, Descriptive Statistics,
+  Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
+  Average, Random Number Generation, Rank and Percentile, Regression,
+  Sampling, the three t-Tests and the z-Test. Each writes the table
+  Excel writes, with its charts, to a range, a new sheet or a new
+  workbook. It asks before it writes over anything, and one undo takes it
+  back.
+- Solver (Data > Analyze > Solver) finds the values of some cells that
+  make a formula largest, smallest or a given number while constraints
+  hold, integer, binary and all-different ones among them. It has
+  Excel's three methods (Simplex LP, GRG Nonlinear, Evolutionary) and
+  their options, works while the window stays responsive and can be
+  stopped. The solution is kept or the values put back, saved as a
+  scenario, and told in an Answer report or, for a linear model, a
+  Sensitivity report. The model is kept in the file as Excel keeps it,
+  so each opens the other's, and can be saved to cells and loaded.
+- A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
+  which `SUM` and others take and which follow inserted lines.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
   sized, copied and deleted. Its text and layout cannot be changed yet.
 - A sheet's background is shown, repeated behind the cells and not printed,
@@ -282,6 +301,9 @@ ordinary code changes meet the optimised build before a tag.
   Those with a password to open, or a protected structure, open too.
   Charts, pictures, shapes, tables, PivotTables and macros are still left
   out, which the message on opening says.
+- `.xls` files older than Excel 97 are read the same way, where only
+  their cells, formulas and names were: workbooks of Excel 5.0 and 95,
+  and the single sheets of Excel 2 to 4.
 - `.ods` workbooks (OpenDocument, as LibreOffice and Excel save them) are
   read with their formats and styles, widths and heights, notes,
   hyperlinks, conditional formats, validation, filters, protection, frozen
@@ -733,6 +755,7 @@ ordinary code changes meet the optimised build before a tag.
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
   of hundreds of sheets also open faster.
+- A damaged `.xls` file from before Excel 97 could end zcel.
 - A data table of a file whose results are out of all proportion to its
   sheet, or that has no place for its formulas, made zcel hang or crash
   when the file was opened. Its results are plain values now, and the
@@ -748,9 +771,85 @@ ordinary code changes meet the optimised build before a tag.
   temporary folder, readable, for encrypted workbooks too.
 - Passwords are checked in constant time, and the ciphers' keys are wiped
   from memory after use.
+- Updating a workbook's links, or opening a source, no longer connects to
+  another computer without asking. The path is the workbook's author's to
+  choose, and Windows signs you in to the computer it names. zcel now asks
+  first, gives that computer's name, and leaves the path alone until you
+  answer; so does the second place a link may give, which was tried
+  without being shown. A link to a device or a pipe is refused, and a
+  relative path cannot climb from one server to another.
+- Agreeing to update one workbook's links could update those of another
+  opened in the same window before the answer.
+- A linked source is read up to 1 GB, one source at a time, and reading can
+  be stopped, from the pane or the bar over the sheet. Small files with
+  many links, or formulas over whole sheets of a source, no longer hang
+  zcel.
+- A small EMF or WMF picture could make zcel use gigabytes of memory, or
+  draw for minutes, with bitmaps, clips, paths and gradients made or drawn
+  over and over. Their memory is now limited together, and all that
+  drawing costs is counted. A picture that asks for too much shows what
+  was drawn by then.
+- A picture a workbook links to is not read where a symbolic link or a
+  junction on the disk leads to another computer, nor from a device, nor
+  when the workbook is only read as the source of a link; and all of a
+  workbook's linked pictures together may hold 512 MB.
+- An EMF or WMF picture, or a shape, with lines that go millions of pixels
+  off the page could end zcel when it was shown. Such lines are cut to the
+  page first.
 
 ### Fixed
 
+- LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
+  combination of the others: that variable gets a coefficient of 0, as in
+  Excel, where the whole result was #DIV/0!. A fit through every point
+  has standard errors of 0 rather than #NUM!. The far tails of T.DIST.RT,
+  T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
+  below about 1E-16 was given as 0, and T.INV.2T and F.INV.RT are exact
+  for such probabilities. PERCENTRANK of a single value is 1.
+- Excel opens a workbook with a very large or very small number that zcel
+  saved: 1E+300 was written out in all its 301 digits, in cells, results
+  of formulas and charts, and Excel refused the file. Numbers are written
+  as Excel writes them. The result of a formula is saved with all its
+  digits, where it had fifteen.
+- Excel opens a workbook that is to hold no personal information and has
+  notes by several people: with their names taken out, the file listed
+  "Author" once for each of them, which Excel refuses.
+- The look or number format given to a whole column, a whole row or the
+  whole sheet is saved for all of it, as Excel saves it, and cells filled
+  in there later have it: it was saved cell by cell as far as the sheet
+  was used, and lost below and beside. Number formats that a file gives
+  to whole columns and rows are read, and those of empty cells are saved;
+  both were left out. In an `.xls` file, columns formatted to the last
+  one are formatted to the last of the newer, wider sheet, as in Excel.
+- Rows hidden to the end of the sheet, which Excel says once for the
+  sheet and not row by row, stay hidden: only the hidden rows with cells
+  in them were, and saving showed the rest in Excel too. zcel writes them
+  as Excel does, so that such a file no longer has an element for each of
+  a million rows. Rows hidden to the end stay so when rows are deleted.
+  Check Performance leaves them hidden.
+- A chart, drawing, shape, note or theme in a file made to do harm, with
+  elements nested hundreds of thousands deep, or parts that name each
+  other in a chain without end, ended zcel. Past 128 levels, far more than
+  Excel writes, the part is taken for one zcel cannot read; it stays in
+  the file.
+- A formula an .xlsx file shares between cells, whose references run past
+  the last column or row when shifted, wraps around to the other side of
+  the sheet as Excel has it.
+- Saving a sheet with whole columns or rows merged no longer writes a
+  blank cell for each place in them, which took over a gigabyte of memory
+  for one column. The merged range alone is written, as Excel does.
+- A sheet with many data tables is calculated much faster: they are
+  worked out in one copy of the workbook instead of one for each.
+- Text of an EMF or WMF picture in a font the computer does not have is set
+  in Times New Roman or Courier New where the file says the font is of
+  that kind, as Windows does, and not always in Arial.
+- A cell that reads another program (a DDE or OLE link) shows the value the
+  file has for it, and is saved as it was; it showed `#REF!`.
+- A formula with a name that stands for one cell of another workbook is
+  saved as typed; Excel showed it with an `@`.
+- After a link is broken or led to another workbook, what a table's
+  calculated columns, older form controls and linked objects read is saved
+  with the right workbook.
 - A table with a line break in a column's header is saved so that Excel
   opens the file, and its header is read as it is.
 - A PivotTable of dates in January and February 1900 is saved with the

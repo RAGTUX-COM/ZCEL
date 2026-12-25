@@ -1,7 +1,8 @@
 //! Results checked against Excel's, mostly from the examples in its
 //! documentation. Long results are rounded in the formula.
 
-use super::{check, eval_at};
+use super::{cells, check, eval_at, evaluate_cell, parse};
+use crate::{CellRef, CellValue, SheetId};
 
 #[test]
 fn loans_and_annuities() {
@@ -1214,5 +1215,81 @@ fn regular_expressions_cell_and_info() {
         ("INFO(\"recalc\")", "Automatic"),
         ("INFO(\"origin\")", "$A:$A$1"),
         ("INFO(\"nothing\")", "#VALUE!"),
+    ]);
+}
+
+/// LINEST leaves out a variable that is a combination of the others, with
+/// a coefficient and an error of 0, and gives a fit through every point no
+/// error: Excel's own answers.
+#[test]
+fn linest_leaves_out_what_says_nothing_new() {
+    let y = "{3;5;4;6;8;7}";
+    let double = "{1,2;2,4;3,6;4,8;5,10;6,12}";
+    let level = "{2,3;2,1;2,4;2,1;2,5;2,9}";
+    let round = |f: String, row: u32, col: u32| format!("ROUND(INDEX({f},{row},{col}),12)");
+    let doubled = || format!("LINEST({y},{double},TRUE,TRUE)");
+    let levelled = || format!("LINEST({y},{level},TRUE,TRUE)");
+    let through = || format!("LINEST({y},{double},FALSE,TRUE)");
+    check(&[
+        (&round(doubled(), 1, 1), "0.442857142857"),
+        (&round(doubled(), 1, 2), "0"),
+        (&round(doubled(), 1, 3), "2.4"),
+        (&round(doubled(), 2, 1), "0.116057691495"),
+        (&round(doubled(), 2, 2), "0"),
+        (&round(doubled(), 2, 3), "0.903959543975"),
+        (&round(doubled(), 4, 1), "14.560606060606"),
+        (&round(doubled(), 4, 2), "4"),
+        (&round(levelled(), 1, 1), "0.278810408922"),
+        (&round(levelled(), 1, 2), "0"),
+        (&round(levelled(), 1, 3), "4.431226765799"),
+        // The errors of that fit, worked out apart: Excel's own (13.2967
+        // left over, where its residuals leave 14.0149) do not agree with
+        // its coefficients.
+        (&round(levelled(), 2, 1), "0.279552914655"),
+        (&round(levelled(), 2, 3), "1.316176765498"),
+        (&round(levelled(), 4, 1), "0.994694960212"),
+        (&round(levelled(), 4, 2), "4"),
+        (&round(through(), 1, 1), "0.71978021978"),
+        (&round(through(), 2, 1), "0.075656766937"),
+        (&round(through(), 4, 2), "5"),
+        ("INDEX(LINEST({3;5},{1;2},TRUE,TRUE),2,1)", "0"),
+        ("INDEX(LINEST({3;5},{1;2},TRUE,TRUE),3,1)", "1"),
+        ("INDEX(LINEST({3;5},{1;2},TRUE,TRUE),4,1)", "#NUM!"),
+    ]);
+}
+
+/// A tail far out keeps its digits, where 1 less the other tail is 0.
+#[test]
+fn far_tails_keep_their_digits() {
+    for (formula, excel) in [
+        ("T.DIST.2T(50,30)", 1.8715417659222854E-30),
+        ("T.DIST.RT(50,30)", 9.357708829611427E-31),
+        ("T.DIST.RT(-2,30)", 0.9726874775185085),
+        ("TDIST(8,12,2)", 3.7598982247502528E-06),
+        ("F.DIST.RT(400,3,20)", 5.148241945370775E-18),
+        ("FDIST(9000,2,50)", 1.1543033401544834E-64),
+        ("F.INV.RT(1E-9,3,20)", 53.37036525416223),
+        ("F.INV.RT(0.95,3,4)", 0.10968301084953336),
+        ("T.INV.2T(1E-10,7)", 59.45075876670471),
+        ("T.INV.2T(0.05,13)", 2.1603686564627926),
+    ] {
+        let expr = parse(formula).unwrap();
+        let at = CellRef::new(20, 20);
+        let CellValue::Number(ours) = evaluate_cell(&expr, &cells(), SheetId(0), at).value else {
+            panic!("{formula} is no number");
+        };
+        assert!(
+            (ours - excel).abs() <= 1e-11 * excel.abs(),
+            "{formula}: {ours} for {excel}"
+        );
+    }
+}
+
+#[test]
+fn a_rank_among_one_is_the_top() {
+    check(&[
+        ("PERCENTRANK.INC({5},5)", "1"),
+        ("PERCENTRANK.EXC({5},5)", "1"),
+        ("F.INV.RT(1,3,4)", "0"),
     ]);
 }

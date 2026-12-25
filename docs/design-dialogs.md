@@ -106,7 +106,8 @@ Not read in Excel this time, because the dialog would not open without
 keys or a pointer (`Dialogs.Show` refuses, or the command has no id
 that `ExecuteMso` takes): Sort and Sort Options, Data Validation, New
 Name, Paste Name, More Colors, Workbook Statistics, Compatibility
-Checker, Document Inspector (its window gave two controls), Create
+Checker, the Solver dialogs (an add-in's, which only show on the
+desktop), Document Inspector (its window gave two controls), Create
 Forecast Worksheet, Merge Styles, New Table Style, Insert Chart, Text
 Import, Rename and Resize Table, Sparkline dialogs, and the PivotTable
 dialogs. Sort, Data Validation, New Name and the PivotTable dialogs

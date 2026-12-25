@@ -29,6 +29,9 @@ pub(crate) fn errors_by_vm(archive: &Archive) -> HashMap<u32, CellError> {
     read().unwrap_or_default()
 }
 
+/// Errors of cells, by sheet name.
+pub type SheetErrors = HashMap<String, HashMap<CellRef, CellError>>;
+
 /// The picture behind each `vm` index the package's cells use; empty when
 /// none has one.
 pub(crate) fn pictures_by_vm(archive: &Archive) -> HashMap<u32, Arc<CellPicture>> {
@@ -113,11 +116,11 @@ fn images(archive: &Archive) -> Option<Vec<Option<Arc<Picture>>>> {
 
 /// The error each `vm`-tagged error cell of the package at `path` really
 /// holds, by sheet name.
-pub(crate) fn read_error_metadata(path: &Path) -> HashMap<String, HashMap<CellRef, CellError>> {
+pub(crate) fn read_error_metadata(path: &Path) -> SheetErrors {
     read(path).unwrap_or_default()
 }
 
-fn read(path: &Path) -> Option<HashMap<String, HashMap<CellRef, CellError>>> {
+fn read(path: &Path) -> Option<SheetErrors> {
     let archive = Archive::open(path).ok()?;
     let errors = errors_by_vm(&archive);
     if errors.is_empty() {

@@ -592,6 +592,13 @@ fn a_linked_picture_shows_the_file_beside_the_workbook() {
     let shown = named(&book, sheet, "linked");
     assert_eq!(shown.kind.image().unwrap().bytes[..], tiny_png()[..]);
 
+    // Read for the values another workbook takes from it, it leads to no
+    // other file.
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let source = zcel_io::load_source(&path, &stop).unwrap().book;
+    let there = source.sheet_by_name("Linked").unwrap();
+    assert_eq!(named(&source, there, "linked").kind, missing.kind);
+
     // Saved it is a link still, and the file does not come into the book.
     book.apply(&[(sheet, "A1".parse().unwrap(), "x".into())]);
     let out = dir.path().join("out.xlsx");

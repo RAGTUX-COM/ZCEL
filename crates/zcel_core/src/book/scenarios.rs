@@ -325,8 +325,7 @@ impl Book {
     /// Whether the cell was given its number format, and did not take it
     /// from what it holds.
     fn has_own_format(&self, sheet: SheetId, at: CellRef) -> bool {
-        self.grid(sheet)
-            .is_some_and(|g| g.formats.last_at(at).is_some() || g.cell_formats.contains_key(&at))
+        self.applied_format(sheet, at).is_some()
     }
 
     /// Makes the Scenario Summary of `sheet` on a new sheet before it: the

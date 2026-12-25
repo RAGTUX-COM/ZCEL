@@ -14,7 +14,6 @@ mod chart_ex;
 mod chart_look;
 mod charts;
 mod color_marks;
-mod compare;
 mod conditional;
 mod consolidate;
 mod custom_views;
@@ -28,6 +27,7 @@ mod merges;
 mod metadata;
 mod metafile;
 mod names;
+mod numbers;
 mod outline;
 mod package;
 mod panes;
@@ -53,20 +53,19 @@ use std::path::Path;
 pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
 
 use archive::Archive;
-use calamine::{Data, Reader};
 use rust_xlsxwriter::{Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
-pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
 pub use raster::{picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
-    Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
-    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetViewMode, SheetVisibility, formula,
+    Axis, Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem,
+    KeptFormula, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetViewMode, SheetVisibility,
+    formula,
 };
 
 #[derive(Debug)]
@@ -145,12 +144,6 @@ impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
-    }
-}
-
-impl From<calamine::Error> for Error {
-    fn from(e: calamine::Error) -> Self {
-        Self::Xlsx(e.to_string())
     }
 }
 
@@ -260,8 +253,65 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 /// damaged or changed opens, as in Excel, if a workbook is left in it, and
 /// the report says so.
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
+    Format::from_path(path)?;
+    load_bytes(path, std::fs::read(path)?, password, path.parent())
+}
+
+/// The largest file a link is updated from. One opened by hand may be as
+/// large as it is; this one's size is up to whoever has the other end.
+const LARGEST_SOURCE: u64 = 1 << 30;
+
+/// Reads the workbook a link leads to. The path came from a file: only
+/// what [`links::reach`] calls here or on another computer is opened (it
+/// is the caller's to have asked about that one), only if it is a file,
+/// and no more than a gigabyte of it is read. `stop` ends the reading
+/// between two parts of it.
+pub fn load_source(path: &Path, stop: &std::sync::atomic::AtomicBool) -> Result<Loaded, Error> {
+    use std::io::Read;
+    let refused = |why: &str| Error::Io(std::io::Error::other(why.to_owned()));
+    let reach = links::reach(&path.to_string_lossy());
+    if !matches!(reach, links::Reach::Here | links::Reach::Computer(_)) {
+        return Err(refused("not the path of a file"));
+    }
+    if reach == links::Reach::Here && links::led_away(path).is_some() {
+        return Err(refused("a link on the disk leads to another computer"));
+    }
+    Format::from_path(path)?;
+    // Before it is opened, which waits for ever on some that are no files.
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused("not a file"));
+    }
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let too_large = || refused("the file is larger than a gigabyte");
+    if size > LARGEST_SOURCE {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    // It may grow as it is read.
+    let mut rest = file.take(LARGEST_SOURCE + 1);
+    while (&mut rest).take(1 << 20).read_to_end(&mut bytes)? > 0 {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(refused("stopped"));
+        }
+    }
+    if bytes.len() as u64 > LARGEST_SOURCE {
+        return Err(too_large());
+    }
+    // Its values are all that is wanted: the pictures it links to are other
+    // files, which nobody asked for.
+    load_bytes(path, bytes, None, None)
+}
+
+/// Reads the workbook in `bytes`, from the file at `path`. `folder` is where
+/// the pictures it links to are looked for; without one none is read.
+fn load_bytes(
+    path: &Path,
+    bytes: Vec<u8>,
+    password: Option<&Password>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
-    let bytes = std::fs::read(path)?;
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
     }
@@ -271,7 +321,7 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
                 Some(package) => {
-                    let mut loaded = read_package(package.bytes, Some(path))?;
+                    let mut loaded = read_package_in(package.bytes, Some(path), folder)?;
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
@@ -281,12 +331,12 @@ pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Lo
                         .unsupported(Unsupported::FormControls, controls);
                     loaded
                 }
-                None => read_other(opened.bytes)?,
+                None => read_other(opened.bytes, path)?,
             };
             loaded.report.read_only(&extension_of(path));
             loaded
         }
-        _ => read_package(opened.bytes, Some(path))?,
+        _ => read_package_in(opened.bytes, Some(path), folder)?,
     };
     loaded.encrypted = opened.encrypted;
     if opened.changed {
@@ -410,7 +460,7 @@ pub mod themes {
 
 /// Where links to other workbooks lead.
 pub mod links {
-    pub use crate::package::links::{is_absolute, is_web};
+    pub use crate::package::links::{Reach, is_absolute, is_web, led_away, reach};
 }
 
 /// Making shapes and changing them, whatever the file says of them.
@@ -951,6 +1001,16 @@ impl Arrays {
 /// and each part inflated at most once. `path` is where it was read from,
 /// which links to other workbooks and to pictures may start at.
 fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
+    read_package_in(bytes, path, path.and_then(Path::parent))
+}
+
+/// The same, with the pictures it links to looked for in `folder`, and none
+/// read without one.
+fn read_package_in(
+    bytes: Vec<u8>,
+    path: Option<&Path>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let compound = bytes.starts_with(&encryption::COMPOUND_FILE);
     let archive = match Archive::from_bytes(bytes) {
         Ok(archive) => archive,
@@ -1026,7 +1086,13 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     define_names(&mut book, defined, &sheet_named, &mut report);
 
     // Tables, for structured references.
-    for file_table in tables::read_tables(&archive, &sheet_named) {
+    for mut file_table in tables::read_tables(&archive, &sheet_named) {
+        for column in &mut file_table.table.columns {
+            let formulas = [&mut column.calculated_formula, &mut column.totals_formula];
+            for formula in formulas.into_iter().flatten() {
+                *formula = formula::map_external_books(formula, &book_name);
+            }
+        }
         if book.add_table(file_table.table).is_err() {
             report.not_understood(NotUnderstood::Names, None, 1);
         }
@@ -1236,7 +1302,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     }
     let (mut drawn_charts, mut drawn_controls) = (0, 0);
     let mut previewed = HashMap::new();
-    match package::drawings::read(&archive, path.and_then(Path::parent)) {
+    match package::drawings::read(&archive, folder) {
         Some(drawings) => {
             // A picture linked to a file that is not there, as Excel says
             // in its place, or one zcel cannot read.
@@ -1355,12 +1421,24 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                 book.set_consolidation(sheet, layout.consolidation.clone());
                 book.set_scenarios(sheet, layout.scenarios.clone());
                 book.set_show_outline_symbols(sheet, !layout.outline_symbols_hidden);
+                let mut format = |code: &String| {
+                    let known = parsed.entry(code.clone());
+                    let format = known.or_insert_with(|| NumberFormat::new(code.as_str()));
+                    Some(format.clone())
+                };
+                for (col, code) in &layout.col_formats {
+                    book.set_line_format(sheet, Axis::Cols, *col, format(code));
+                }
+                for (row, code) in &layout.row_formats {
+                    book.set_line_format(sheet, Axis::Rows, *row, format(code));
+                }
                 for (at, code) in &layout.formats {
-                    let format = parsed
-                        .entry(code.clone())
-                        .or_insert_with(|| NumberFormat::new(code.as_str()))
-                        .clone();
-                    book.set_cell_format(sheet, *at, Some(format));
+                    book.set_cell_format(sheet, *at, format(code));
+                }
+                if layout.zero_height {
+                    book.hide_run(sheet, Axis::Rows, 0, MAX_ROWS - 1);
+                    let shown = layout.shown_rows.iter().copied();
+                    book.set_lines_hidden(sheet, Axis::Rows, shown, false);
                 }
                 book.set_lines_hidden(
                     sheet,
@@ -1397,14 +1475,16 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                     book.set_advanced_filter(sheet, Some(filter));
                 }
                 report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
-                for (at, style) in &layout.styles {
-                    book.set_cell_style(sheet, *at, Some(*style));
-                }
+                // A plain style is kept for a row or a cell only where its
+                // column or its row has another.
                 for (col, style) in &layout.col_styles {
                     book.set_col_style(sheet, *col, Some(*style));
                 }
                 for (row, style) in &layout.row_styles {
                     book.set_row_style(sheet, *row, Some(*style));
+                }
+                for (at, style) in &layout.styles {
+                    book.set_cell_style(sheet, *at, Some(*style));
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 if let Some(id) = &layout.background {
@@ -1460,234 +1540,33 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
     })
 }
 
-/// The cells of a sheet calamine reads, as typed input, without the grid
-/// spanning them that calamine builds where it can avoid it: a sparse
-/// sheet with cells far apart would need billions of slots.
-fn calamine_values(
-    workbook: &mut calamine::Sheets<OtherFile>,
-    name: &str,
-) -> Result<Vec<(CellRef, CellInput)>, Error> {
-    let mut inputs = Vec::new();
-    if let calamine::Sheets::Xlsb(xlsb) = workbook {
-        let xlsb_error = |e| Error::from(calamine::Error::Xlsb(e));
-        let mut reader = xlsb.worksheet_cells_reader(name).map_err(xlsb_error)?;
-        while let Some(cell) = reader.next_cell().map_err(xlsb_error)? {
-            let (row, col) = cell.get_position();
-            let data: Data = cell.get_value().clone().into();
-            if let Some(input) = data_to_input(&data) {
-                let at = cell_at(row as usize, col as usize).ok_or(Error::TooLarge)?;
-                inputs.push((at, input));
-            }
-        }
-        return Ok(inputs);
+/// What the tests that compare zcel's results with those saved in a file
+/// (`tests/support/compare.rs`) read of it with a reader of their own: the
+/// file as a package, which an .xls file is first made into, and by sheet
+/// the errors its cells hold but for older versions say otherwise.
+#[doc(hidden)]
+pub fn cached_package(path: &Path) -> Result<(Vec<u8>, metadata::SheetErrors), Error> {
+    let mut bytes = std::fs::read(path)?;
+    if bytes.starts_with(&encryption::COMPOUND_FILE) {
+        let package = binary::convert(&bytes)?;
+        bytes = package
+            .ok_or_else(|| Error::Corrupt("it holds no workbook".into()))?
+            .bytes;
     }
-    let range = workbook.worksheet_range(name)?;
-    if let Some((row0, col0)) = range.start() {
-        for (r, c, data) in range.used_cells() {
-            let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-            if let Some(input) = data_to_input(data) {
-                inputs.push((at, input));
-            }
-        }
-    }
-    Ok(inputs)
+    Ok((bytes, metadata::read_error_metadata(path)))
 }
 
-/// The formulas of a sheet calamine reads, by position, without the grid
-/// spanning them where that can be avoided; `None` when the reader cannot
-/// decode them (some binary files).
-fn calamine_formulas(
-    workbook: &mut calamine::Sheets<OtherFile>,
-    name: &str,
-) -> Option<Vec<(CellRef, String)>> {
-    let mut out = Vec::new();
-    if let calamine::Sheets::Xlsb(xlsb) = workbook {
-        let mut reader = xlsb.worksheet_cells_reader(name).ok()?;
-        while let Some(cell) = reader.next_formula().ok()? {
-            let (row, col) = cell.get_position();
-            if let Some(at) = cell_at(row as usize, col as usize) {
-                out.push((at, cell.get_value().clone()));
-            }
-        }
-        return Some(out);
-    }
-    let range = workbook.worksheet_formula(name).ok()?;
-    if let Some((row0, col0)) = range.start() {
-        for (r, c, text) in range.used_cells() {
-            if let Some(at) = cell_at(row0 as usize + r, col0 as usize + c) {
-                out.push((at, text.clone()));
-            }
-        }
-    }
-    Some(out)
-}
-
-/// Whether calamine wrote the formula `src` with its `User(NAME, ...)`
-/// notation, which it uses in .xls files for a function the format names
-/// only indirectly: one newer than the format (`SEQUENCE`, `FILTER`) or an
-/// add-in's. zcel cannot evaluate that, and computing it would show
-/// `#NAME?`, so such a cell is left with the value the file saved for it,
-/// as when calamine could not decode these formulas at all.
-fn names_user_function(src: &str) -> bool {
-    // Outside strings and quoted sheet names, where `User(` is only text.
-    let mut quote: Option<char> = None;
-    let mut prev: Option<char> = None;
-    for (i, ch) in src.char_indices() {
-        match quote {
-            Some(q) if ch == q => quote = None,
-            Some(_) => {}
-            None if ch == '"' || ch == '\'' => quote = Some(ch),
-            None => {
-                let starts_name =
-                    !prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == '.');
-                if starts_name && src[i..].starts_with("User(") {
-                    return true;
-                }
-            }
-        }
-        prev = Some(ch);
-    }
-    false
-}
-
-/// The bytes of a file calamine reads, which it clones as it finds out
-/// the format.
-type OtherFile = std::io::Cursor<std::sync::Arc<[u8]>>;
-
-/// Reads a spreadsheet that none of zcel's own readers took, an .xls file
-/// from before Excel 97, through calamine, as cells, formulas and names only: the package readers for
-/// layout and the rest do not apply.
-fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
-    let file = OtherFile::new(bytes.into());
+/// Reads a file that none of the readers of other formats took: an .xlsx
+/// file with another extension, or no workbook at all.
+fn read_other(bytes: Vec<u8>, path: &Path) -> Result<Loaded, Error> {
     let none = || Error::Corrupt("it holds no workbook".into());
-    if file.get_ref().starts_with(&encryption::COMPOUND_FILE) {
-        // One from before Excel 97, whose workbook had another name from
-        // Excel 5 on. What is wrong with another file was found by zcel's
-        // own readers, and calamine's panic on some such files.
-        let old = cfb::CompoundFile::open(file.clone())
-            .is_ok_and(|f| f.is_stream("/Book") || f.is_stream("/Workbook"));
-        if !old {
-            return Err(none());
-        }
-    } else if let Ok(mut zip) = zip::ZipArchive::new(file.clone()) {
-        archive::check_declared(&zip)?;
-        // An .xlsx file with another extension.
-        if zip.by_name(package::WORKBOOK).is_ok() {
-            return read_package(file.get_ref().to_vec(), None);
-        }
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).map_err(|_| none())?;
+    archive::check_declared(&zip)?;
+    if zip.by_name(package::WORKBOOK).is_err() {
         return Err(none());
     }
-    let mut report = LoadReport::new();
-    let mut workbook = calamine::open_workbook_auto_from_rs(file)?;
-    let names = workbook.sheet_names();
-    if names.is_empty() {
-        return Err(Error::NoWorksheet);
-    }
-    let (mut book, sheets) = add_sheets(&names, &mut report)?;
-    let visibility: Vec<SheetVisibility> = workbook
-        .sheets_metadata()
-        .iter()
-        .map(|meta| match meta.visible {
-            calamine::SheetVisible::Visible => SheetVisibility::Visible,
-            calamine::SheetVisible::Hidden => SheetVisibility::Hidden,
-            calamine::SheetVisible::VeryHidden => SheetVisibility::VeryHidden,
-        })
-        .collect();
-    for (&sheet, visibility) in sheets.iter().zip(visibility) {
-        let _ = book.set_sheet_visibility(sheet, visibility);
-    }
-    let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
-    let sheet_named = |name: &str| {
-        named
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, sheet)| *sheet)
-    };
-    // Other formats give their names through calamine, without a scope.
-    let defined: Vec<names::FileName> = workbook
-        .defined_names()
-        .iter()
-        .map(|(name, formula)| names::FileName {
-            name: name.clone(),
-            sheet: None,
-            formula: formula.strip_prefix('=').unwrap_or(formula).to_owned(),
-            hidden: false,
-            comment: None,
-        })
-        .collect();
-    define_names(&mut book, defined, &sheet_named, &mut report);
-    let no_books = |_: &str| -> Option<String> { None };
-
-    let mut values = Vec::new();
-    let mut formulas = Vec::new();
-    let mut kept_count = 0;
-    let mut results: Vec<zcel_core::FileResult> = Vec::new();
-    let names_may_decline = names_may_decline(&book);
-    for (name, &sheet) in names.iter().zip(&sheets) {
-        let inputs = calamine_values(&mut workbook, name)?;
-        // Formulas the reader cannot decode leave their cells as values,
-        // which were read above.
-        let texts = calamine_formulas(&mut workbook, name).unwrap_or_else(|| {
-            report.unreadable("some formulas");
-            Vec::new()
-        });
-        // Where each cell's value is, for the formulas kept with theirs.
-        let mut by_cell: Option<HashMap<CellRef, usize>> = None;
-        for (at, text) in texts {
-            let src = formula_source(&text, &no_books);
-            if src.is_empty() {
-                continue;
-            }
-            if names_user_function(&src) {
-                report.unreadable("some formulas");
-                continue;
-            }
-            let mut cached = || {
-                let index = by_cell.get_or_insert_with(|| {
-                    inputs
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .map(|(i, (at, _))| (*at, i))
-                        .collect()
-                });
-                index
-                    .get(&at)
-                    .and_then(|&i| match &inputs[i].1 {
-                        CellInput::Number { value, .. } => Some(CellValue::Number(*value)),
-                        CellInput::Typed(text) => CellValue::parse_input(text),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| CellValue::Text(String::new()))
-            };
-            if names_may_decline || may_decline(&book, &src) {
-                let value = cached();
-                // Empty text stands for no value stored.
-                if value != CellValue::Text(String::new()) {
-                    results.push(zcel_core::FileResult {
-                        sheet,
-                        at,
-                        kept: kept_as_filed(src.clone(), value, None),
-                        spilled: Vec::new(),
-                    });
-                }
-            }
-            let (input, kept) = formula_input(&book, sheet, src, None, &mut 0, cached);
-            kept_count += usize::from(kept);
-            formulas.push((sheet, at, input));
-        }
-        values.extend(inputs.into_iter().map(|(at, input)| (sheet, at, input)));
-    }
-    values.extend(formulas);
-    book.apply_inputs(&values);
-    kept_count += book.keep_declined(results);
-    report.kept_formulas(kept_count);
-    report.finish();
-    Ok(Loaded {
-        book,
-        report,
-        encrypted: false,
-    })
+    drop(zip);
+    read_package(bytes, Some(path))
 }
 
 /// The height of a row in a default font of `size` when the file does not
@@ -1730,17 +1609,27 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // writer has no setting for; see `styles::Marks`. Shared by the cells'
     // formats and the rows' and columns'.
     let marks = std::cell::RefCell::new(styles::Marks::default());
-    // The writer format for a cell's number format and style.
-    let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
-        let code = book.format_at(sheet, at).map(|f| f.code().to_owned());
-        let style = book.style_at(sheet, at);
+    // The writer format for a look.
+    let mut format_of = |(style, format): &zcel_core::Look| {
+        let code = format.as_ref().map(|f| f.code().to_owned());
         formats
-            .entry((code, style))
+            .entry((code, *style))
             .or_insert_with_key(|(code, style)| {
                 let style = colors.borrow_mut().style(style);
                 marks.borrow_mut().format(code.as_deref(), &style, &base)
             })
             .clone()
+    };
+    // The same for a row or a cell whose column, or row, would lend it
+    // another: the writer takes its plain format for none, so a plain one
+    // says, as it is without saying, that text sits at the bottom.
+    let said = |format: &XlsxFormat, look: &zcel_core::Look| {
+        let format = format.clone();
+        if *look == zcel_core::Look::default() {
+            format.set_align(rust_xlsxwriter::FormatAlign::Bottom)
+        } else {
+            format
+        }
     };
     // Package entries of the sheets whose views have settings the writer
     // cannot mark, and those (see `view_flags` and `patched`).
@@ -1754,6 +1643,8 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // Package entries of the sheets with groups, and what of them the
     // writer does not write; see `outline`.
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // And of the sheets hidden from some row on, with that row.
+    let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
     // on their first cells once the writer has written those.
     let mut data_table_sheets: Vec<(String, Vec<zcel_core::DataTable>)> = Vec::new();
@@ -1820,15 +1711,12 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
         }
-        for (col, style) in book.col_styles(sheet) {
-            let style = colors.borrow_mut().style(&style);
-            let format = marks.borrow_mut().format(None, &style, &base);
-            worksheet.set_column_format(col as u16, &format)?;
+        let looks = book.saved_looks(sheet);
+        for (col, look) in &looks.cols {
+            worksheet.set_column_format(*col as u16, &format_of(look))?;
         }
-        for (row, style) in book.row_styles(sheet) {
-            let style = colors.borrow_mut().style(&style);
-            let format = marks.borrow_mut().format(None, &style, &base);
-            worksheet.set_row_format(row, &format)?;
+        for (row, look) in &looks.rows {
+            worksheet.set_row_format(*row, &said(&format_of(look), look))?;
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -1845,6 +1733,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         outline::write_groups(book, sheet, worksheet)?;
         if let Some(marks) = outline::Collapsed::of(book, sheet) {
             collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
+        }
+        if let Some(first) = hidden_rest(book, sheet) {
+            hidden_rests.push((format!("xl/worksheets/sheet{}.xml", index + 1), first));
         }
         if !book.data_tables(sheet).is_empty() {
             data_table_sheets.push((
@@ -1865,7 +1756,6 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             // Frozen columns are below MAX_COLS, so they fit in a u16.
             worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
         }
-        merges::write_merges(book, sheet, worksheet)?;
         // Notes, and for each thread the placeholder note Excel pairs it
         // with, signed with the thread's id; `package::threads` writes the
         // threads themselves.
@@ -1888,8 +1778,20 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             let at = thread.at();
             worksheet.insert_note(at.row, at.col as u16, &written)?;
         }
-        // Empty cells that are styled are written blank, keeping the style.
-        for at in book.styled_cells(sheet) {
+        // The writer gives a cell in the plain format its row's or its
+        // column's.
+        let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
+            let look = (book.style_at(sheet, at), book.format_at(sheet, at).cloned());
+            let format = format_of(&look);
+            if looks.is_lent(at) {
+                said(&format, &look)
+            } else {
+                format
+            }
+        };
+        // Empty cells that look otherwise than their row or column says
+        // are written blank, keeping their look.
+        for &at in &looks.cells {
             if !book.is_occupied(sheet, at) {
                 let format = format_of(book, sheet, at);
                 worksheet.write_blank(at.row, at.col as u16, &format)?;
@@ -2042,6 +1944,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         .filter_map(|(index, &s)| Some((index, scenarios::element(book.scenarios(s)?)?)))
         .collect();
     let bytes = package::with_sheet_element(&bytes, "scenarios", &scenarios)?;
+    let merged: Vec<(usize, String)> = book
+        .sheet_ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &s)| Some((index, merges::element(book, s)?)))
+        .collect();
+    let bytes = package::with_sheet_element(&bytes, "mergeCells", &merged)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = custom_views::with_custom_views(bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
@@ -2088,11 +1997,23 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
+        let rest = hidden_rests
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, r)| *r);
+        let short = name
+            .starts_with("xl/worksheets/")
+            .then(|| numbers::shorten(xml))
+            .flatten();
+        let numbered = short.is_some();
+        let xml = short.as_deref().unwrap_or(xml);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
+                || rest.is_some()
+                || numbered
                 || tables.is_some() =>
             {
                 xml.to_owned()
@@ -2109,6 +2030,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
+            None => xml,
+        };
+        let xml = match rest {
+            Some(first) => outline::hide_rest(&xml, first),
             None => xml,
         };
         Some(match col_default {
@@ -2286,10 +2211,24 @@ fn write_filter(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Resul
         worksheet.autofilter(r.start.row, r.start.col as u16, r.end.row, r.end.col as u16)?;
         worksheet.filter_automatic_off();
     }
-    for row in book.hidden_rows(sheet) {
-        worksheet.set_row_hidden(row)?;
+    let rest = hidden_rest(book, sheet).unwrap_or(MAX_ROWS);
+    worksheet.hide_unused_rows(rest < MAX_ROWS);
+    for (first, last) in book.hidden_runs(sheet, Axis::Rows) {
+        if first < rest {
+            for row in first..=last {
+                worksheet.set_row_hidden(row)?;
+            }
+        }
     }
     Ok(())
+}
+
+/// The row from which on all are hidden, where that is most of the sheet.
+/// As in Excel's files, such rows have no element of their own: the sheet
+/// says rows without one are hidden, and those above all have one.
+fn hidden_rest(book: &Book, sheet: SheetId) -> Option<u32> {
+    let (first, last) = book.hidden_runs(sheet, Axis::Rows).next_back()?;
+    (last == MAX_ROWS - 1 && first <= MAX_ROWS / 2).then_some(first)
 }
 
 fn cell_at(row: usize, col: usize) -> Option<CellRef> {
@@ -2315,28 +2254,6 @@ fn data_input(text: &str) -> String {
     }
 }
 
-/// Input that reproduces a cell value calamine read, keeping text as text
-/// and numbers to their last bit.
-fn data_to_input(data: &Data) -> Option<CellInput> {
-    let text = match data {
-        Data::Empty => return None,
-        Data::Int(n) => n.to_string(),
-        Data::Float(n) if n.is_finite() => return Some(cells::stored_number(*n)),
-        Data::Float(n) => n.to_string(),
-        Data::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
-        // A date is its serial; the cell's format, read with the layout,
-        // shows it as a date. Going through text would lose fractions of
-        // a second and the 1900 leap day.
-        Data::DateTime(d) if d.as_f64().is_finite() => {
-            return Some(cells::stored_number(d.as_f64()));
-        }
-        Data::DateTime(d) => d.as_f64().to_string(),
-        Data::Error(e) => error_name(e).to_string(),
-        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => text_input(s),
-    };
-    Some(CellInput::Typed(text))
-}
-
 /// Typed input that gives the text `s`: quoted when it would otherwise be
 /// taken for a number, date, boolean, error or formula.
 pub(crate) fn text_input(s: &str) -> String {
@@ -2350,56 +2267,9 @@ pub(crate) fn text_input(s: &str) -> String {
     }
 }
 
-fn error_name(e: &calamine::CellErrorType) -> CellError {
-    use calamine::CellErrorType as E;
-    match e {
-        E::Div0 => CellError::Div0,
-        E::Name => CellError::Name,
-        E::Num => CellError::Num,
-        E::Ref => CellError::Ref,
-        E::Value => CellError::Value,
-        E::NA => CellError::NA,
-        E::Null => CellError::Null,
-        E::GettingData => CellError::GettingData,
-        E::Spill => CellError::Spill,
-        E::Calc => CellError::Calc,
-        E::Blocked => CellError::Blocked,
-        E::Unknown => CellError::Unknown,
-        E::Field => CellError::Field,
-        E::Connect => CellError::Connect,
-        // An error zcel has no kind for (#BUSY!, #PYTHON!, or one calamine
-        // does not recognise) is kept by its text where that names one of
-        // ours, and is otherwise #UNKNOWN!.
-        E::Other(text) => CellError::parse(text).unwrap_or(CellError::Unknown),
-        _ => CellError::Unknown,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn calamines_user_notation_is_told_from_text() {
-        assert!(names_user_function("@User(SEQUENCE,3)"));
-        assert!(names_user_function(
-            "SUM(A1,User(FILTER,A1:A3,A1:A3=\"x\"))"
-        ));
-        assert!(!names_user_function("\"User(\"&A1"));
-        assert!(!names_user_function("'User(1)'!A1+1"));
-        assert!(!names_user_function("MyUser(1)"));
-        assert!(!names_user_function("SUM(A1:A3)"));
-    }
-
-    #[test]
-    fn calamine_errors_map_to_ours() {
-        use calamine::CellErrorType as E;
-        assert_eq!(error_name(&E::Spill), CellError::Spill);
-        assert_eq!(error_name(&E::Connect), CellError::Connect);
-        assert_eq!(error_name(&E::Busy), CellError::Unknown);
-        assert_eq!(error_name(&E::Other("#CIRC!".into())), CellError::Circular);
-        assert_eq!(error_name(&E::Other("#WHAT?".into())), CellError::Unknown);
-    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -2650,8 +2520,10 @@ mod tests {
             StylePatch::borders(Some(Border::thin()))
                 .with_border(&[zcel_core::Side::Bottom], Some(blue)),
         );
-        // Empty cells keep their styles, including in a styled column, as far
-        // as the rest of the sheet reaches.
+        // Empty cells keep their styles, and a styled column keeps its own to
+        // the end of the sheet, for cells filled in later too: it is saved as
+        // the column's, as Excel saves it. (It was once saved cell by cell,
+        // only as far as the rest of the sheet reached.)
         book.set_style(
             sheet,
             range("H4", "H4"),
@@ -2665,9 +2537,9 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         let styled = book.styled_cells(sheet);
-        assert_eq!(loaded.styled_cells(s), styled);
-        assert!(styled.contains(&at("G5")) && !styled.contains(&at("G6")));
-        for cell in styled {
+        assert!(styled.contains(&at("H4")));
+        let column = ["G1", "G5", "G6", "G1048576"].map(at);
+        for cell in styled.into_iter().chain(column) {
             assert_eq!(
                 loaded.style_at(s, cell),
                 book.style_at(sheet, cell),

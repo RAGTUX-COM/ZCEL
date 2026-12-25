@@ -3,7 +3,8 @@
 //! settings the two binary formats share are rewritten as .xlsb's record
 //! and read by its reader. Newer things than the format, such as colours
 //! of the theme, are in records of their own beside the old ones, which
-//! hold the nearest the format had.
+//! hold the nearest the format had. The records of older versions are
+//! rewritten as these before they are read (`older.rs`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -12,12 +13,13 @@ use std::io::{Cursor, Read};
 use zcel_core::CellRange;
 
 use super::filters::Filter;
-use super::formula::{Formula, Refs, SheetRef, decode, error_name, number};
+use super::formula::{Formula, Refs, SheetRef, decode, error_name, external_name, number};
 use super::model::{
     Border, CellFormula, Color, DECLARATION, Fill, Font, MAIN, Rich, RowLook, Rule, SheetXml,
     StylesXml, Validation, Value, Xf, attr, flag, icon_set_name, range_text, text_value,
     write_cell,
 };
+use super::older;
 use super::reader::Bytes;
 use super::xlsb::{
     IGNORED, Range, View, book_protection, column, data_table, dxf_xml, pane, range_of, ranges_of,
@@ -29,15 +31,15 @@ use crate::package::escape;
 
 /// A record: its kind, its bytes, and those of the records that continue
 /// it.
-struct Record<'a> {
-    kind: u16,
-    data: &'a [u8],
+pub(super) struct Record<'a> {
+    pub kind: u16,
+    pub data: &'a [u8],
     more: Vec<&'a [u8]>,
 }
 
-const CONTINUE: u16 = 0x3C;
+pub(super) const CONTINUE: u16 = 0x3C;
 
-struct Records<'a>(&'a [u8]);
+pub(super) struct Records<'a>(pub &'a [u8]);
 
 impl<'a> Records<'a> {
     fn one(&mut self) -> Option<(u16, &'a [u8])> {
@@ -64,12 +66,12 @@ impl<'a> Iterator for Records<'a> {
     }
 }
 
-const BEGIN: u16 = 0x0809;
-const END: u16 = 0x000A;
+pub(super) const BEGIN: u16 = 0x0809;
+pub(super) const END: u16 = 0x000A;
 
 /// The records of the substream that starts `stream`, without those of
 /// the charts inside it.
-fn substream(stream: &[u8]) -> impl Iterator<Item = Record<'_>> {
+pub(super) fn substream(stream: &[u8]) -> impl Iterator<Item = Record<'_>> {
     let mut depth = 0_u32;
     let mut ended = false;
     Records(stream).filter_map(move |record| {
@@ -91,27 +93,47 @@ fn substream(stream: &[u8]) -> impl Iterator<Item = Record<'_>> {
     })
 }
 
+/// The part of `stream` that is each tab's: from where the workbook says
+/// it starts to where the next tab's does. One that says it starts where
+/// another does has none, so that no record is read for two: thousands of
+/// tabs could name the same ones.
+pub(super) fn spans<'a>(starts: &[usize], stream: &'a [u8]) -> Vec<&'a [u8]> {
+    let mut starts: Vec<(usize, usize)> =
+        starts.iter().enumerate().map(|(i, &at)| (at, i)).collect();
+    starts.sort_unstable();
+    let mut out: Vec<&[u8]> = vec![&[]; starts.len()];
+    let mut end = stream.len();
+    for (n, &(at, tab)) in starts.iter().enumerate().rev() {
+        if n > 0 && starts[n - 1].0 == at {
+            continue;
+        }
+        out[tab] = stream.get(at..end).unwrap_or_default();
+        end = at.min(end);
+    }
+    out
+}
+
 /// A record of .xlsb's, being written.
 #[derive(Default)]
-struct Wide(Vec<u8>);
+pub(super) struct Wide(pub Vec<u8>);
 
 impl Wide {
-    fn u8(mut self, value: u8) -> Self {
+    pub(super) fn u8(mut self, value: u8) -> Self {
         self.0.push(value);
         self
     }
 
-    fn u16(mut self, value: u16) -> Self {
+    pub(super) fn u16(mut self, value: u16) -> Self {
         self.0.extend(value.to_le_bytes());
         self
     }
 
-    fn u32(mut self, value: u32) -> Self {
+    pub(super) fn u32(mut self, value: u32) -> Self {
         self.0.extend(value.to_le_bytes());
         self
     }
 
-    fn f64(mut self, value: f64) -> Self {
+    pub(super) fn f64(mut self, value: f64) -> Self {
         self.0.extend(value.to_le_bytes());
         self
     }
@@ -403,44 +425,71 @@ fn gradient(r: &mut Bytes) -> Option<Fill> {
     })
 }
 
-/// The workbook in the stream `stream`, or `None` for one older than
-/// BIFF8, whose records are others.
+/// The .xls workbook `bytes`; `None` when they are not one. One older than
+/// BIFF8 has its records rewritten as BIFF8's first.
 pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
+    // Excel 4.0 and older wrote the records alone, without a file round
+    // them.
+    if let Some(version @ ..5) = older::version(bytes) {
+        return read(bytes, version, bytes.len(), [None, None]).map(Some);
+    }
     if !bytes.starts_with(&crate::encryption::COMPOUND_FILE) {
         return Ok(None);
     }
     let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(bytes)) else {
         return Ok(None);
     };
-    let Some(stream) = stream_of(&mut file, "/Workbook") else {
+    // Excel 5.0 and 95 called theirs `Book`. A file for them and for
+    // Excel 97 has both.
+    let found = ["/Workbook", "/Book"].into_iter().find_map(|name| {
+        let stream = stream_of(&mut file, name)?;
+        let version = older::version(&stream)?;
+        Some((stream, version))
+    });
+    let Some((stream, version)) = found else {
         return Ok(None);
     };
-    let mut start = Bytes(&stream);
-    if start.u16() != Some(BEGIN) || start.u16().is_none() || start.u16() != Some(0x0600) {
-        return Ok(None);
-    }
-    let mut converter = Converter {
-        refs: Refs {
-            room: Refs::room_for(bytes.len()),
-            ..Refs::default()
-        },
-        ..Converter::default()
-    };
-    if file.is_storage("/_VBA_PROJECT_CUR") {
-        converter.lose("macros");
-    }
-    converter.workbook(&stream);
-    if converter.tabs.iter().all(|t| t.kept.is_none()) {
-        return Err(Error::NoWorksheet);
-    }
     let [summary, more] = [
         "/\u{5}SummaryInformation",
         "/\u{5}DocumentSummaryInformation",
     ]
     .map(|name| stream_of(&mut file, name).unwrap_or_default());
-    converter
-        .finish(&stream, super::summary::parts(&summary, &more))
-        .map(Some)
+    let about = super::summary::parts(&summary, &more);
+    let mut converted = read(&stream, version, bytes.len(), about)?;
+    let macros = ["/_VBA_PROJECT_CUR", "/_VBA_PROJECT"];
+    if macros.into_iter().any(|name| file.is_storage(name)) && !converted.lost.contains(&"macros") {
+        converted.lost.insert(0, "macros");
+    }
+    Ok(Some(converted))
+}
+
+/// The workbook in the stream `stream` of a file of `size` bytes.
+fn read(
+    stream: &[u8],
+    version: u8,
+    size: usize,
+    about: [Option<String>; 2],
+) -> Result<Converted, Error> {
+    let rewritten;
+    let (stream, lost) = if version == 8 {
+        (stream, Vec::new())
+    } else {
+        rewritten = older::rewrite(stream, version)?;
+        (&rewritten.stream[..], rewritten.lost)
+    };
+    let mut converter = Converter {
+        refs: Refs {
+            room: Refs::room_for(size),
+            ..Refs::default()
+        },
+        lost,
+        ..Converter::default()
+    };
+    converter.workbook(stream);
+    if converter.tabs.iter().all(|t| t.kept.is_none()) {
+        return Err(Error::NoWorksheet);
+    }
+    converter.finish(stream, about)
 }
 
 fn stream_of(file: &mut cfb::CompoundFile<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
@@ -502,7 +551,8 @@ struct Book {
     /// Its functions are the add-ins'.
     add_in: bool,
     sheets: Vec<String>,
-    names: Vec<String>,
+    /// Its names, each with the tokens of what it stands for.
+    names: Vec<(String, Vec<u8>)>,
     /// The rows of values kept of each of its sheets, as XML.
     values: BTreeMap<u16, String>,
 }
@@ -718,7 +768,9 @@ impl Converter {
             0x0023 => {
                 r.take(6)?;
                 let name = short_text(r)?;
-                self.books.last_mut()?.names.push(name);
+                let size = usize::from(r.u16().unwrap_or(0));
+                let meaning = r.take(size).unwrap_or_default().to_vec();
+                self.books.last_mut()?.names.push((name, meaning));
             }
             0x0059 => {
                 r.u16()?;
@@ -842,7 +894,7 @@ impl Converter {
             } else {
                 ADD_INS + i
             };
-            for (n, name) in book.names.iter().enumerate() {
+            for (n, (name, _)) in book.names.iter().enumerate() {
                 self.refs.others.insert((key, n as u32 + 1), name.clone());
             }
         }
@@ -883,28 +935,10 @@ impl Converter {
             .collect();
     }
 
-    /// The records of each tab that is read: from where the workbook says
-    /// they start to where the next tab's do. One that says it starts
-    /// where another does has none, so that no record is read for two:
-    /// thousands of tabs could name the same ones.
+    /// The records of each tab that is read.
     fn streams<'a>(&self, stream: &'a [u8]) -> Vec<&'a [u8]> {
-        let mut starts: Vec<(usize, usize)> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(i, tab)| (tab.at, i))
-            .collect();
-        starts.sort_unstable();
-        let mut out: Vec<&[u8]> = vec![&[]; self.tabs.len()];
-        let mut end = stream.len();
-        for (n, &(at, tab)) in starts.iter().enumerate().rev() {
-            if n > 0 && starts[n - 1].0 == at {
-                continue;
-            }
-            out[tab] = stream.get(at..end).unwrap_or_default();
-            end = at.min(end);
-        }
-        out
+        let starts: Vec<usize> = self.tabs.iter().map(|tab| tab.at).collect();
+        spans(&starts, stream)
     }
 
     // Styles.
@@ -1597,7 +1631,7 @@ impl Book {
         let mut names: String = self
             .names
             .iter()
-            .map(|name| format!(r#"<definedName name="{}"/>"#, text_value(name)))
+            .map(|(name, meaning)| external_name(name, meaning, &self.sheets))
             .collect();
         if !names.is_empty() {
             names = format!("<definedNames>{names}</definedNames>");
@@ -2080,9 +2114,16 @@ impl Sheet {
             0x007D => {
                 let (first, last) = (r.u16()?, r.u16()?);
                 let (width, style, flags) = (r.u16()?, r.u16()?, r.u16()?);
+                // Past the last column means all that are left, of which a
+                // newer sheet has more.
+                let last = if last > 255 {
+                    zcel_core::MAX_COLS - 1
+                } else {
+                    last.into()
+                };
                 let wide = Wide::default()
                     .u32(first.min(255).into())
-                    .u32(last.min(255).into())
+                    .u32(last)
                     .u32(width.into())
                     .u32(book.style_of(style))
                     .u16(flags);

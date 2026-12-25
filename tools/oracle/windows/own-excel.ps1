@@ -51,10 +51,17 @@ function Stop-OwnExcel($x) {
         $script:OwnExcelWatchdog = $null
     }
     if ($processId) {
-        $p = Get-Process -Id $processId -ErrorAction SilentlyContinue
-        # Its id may belong to another Excel by now, if the watchdog ended it.
-        if ($p -and $p.ProcessName -eq 'EXCEL' -and $p.StartTime.Ticks -eq $script:OwnExcelStarted) {
-            if (-not $p.WaitForExit(5000)) { Stop-Process -Id $processId -Force -Confirm:$false }
+        # It may end at any moment, after which its start time cannot be
+        # read and it cannot be stopped: that is what is wanted, no error.
+        try {
+            $p = Get-Process -Id $processId -ErrorAction Stop
+            # Its id may belong to another Excel by now, if the watchdog ended it.
+            if ($p.ProcessName -eq 'EXCEL' -and $p.StartTime.Ticks -eq $script:OwnExcelStarted) {
+                if (-not $p.WaitForExit(5000)) { Stop-Process -Id $processId -Force -Confirm:$false -ErrorAction Stop }
+            }
+        } catch {
+            if (Get-Process -Id $processId -ErrorAction SilentlyContinue |
+                Where-Object { try { $_.ProcessName -eq 'EXCEL' -and $_.StartTime.Ticks -eq $script:OwnExcelStarted } catch { $false } }) { throw }
         }
     }
 }

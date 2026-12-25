@@ -30,6 +30,7 @@
 use std::fmt;
 
 use super::{Addr, Book, Cell, CellInput, Content, DataTable, DataTableInput, cells_of};
+use crate::formula::LookupCache;
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId, column_name};
 
 /// Why a data table cannot be made, in Excel's words.
@@ -437,15 +438,7 @@ impl Book {
             }
             return;
         }
-        // The copy the values are tried in: every formula computed as it
-        // is asked for, and no data tables, so the others' results stand
-        // as they are.
-        let mut scratch = self.clone();
-        scratch.settings.automatic = true;
-        scratch.calc.take_pending();
-        for data in &mut scratch.sheets {
-            data.grid.data_tables.clear();
-        }
+        let mut scratch = self.copy_for_tables();
         let (top, left) = (table.range.start.row - 1, table.range.start.col - 1);
         let mut results: Vec<(CellRef, CellValue)> = Vec::new();
         // The values are read from the copy as it stands, row by row: one
@@ -470,9 +463,56 @@ impl Book {
                 results.push((at, value));
             }
         }
+        scratch.share_for_tables(&Self::new());
+        self.tables_copy = Some(scratch);
         for (at, value) in results {
             self.set_data_table_result(Addr { sheet, at }, value);
         }
+    }
+
+    /// The copy of the book a table's values are tried in: every formula
+    /// computed as it is asked for, and no data tables, so the others'
+    /// results stand as they are.
+    ///
+    /// A calculation has one for all its tables. What a calculation and
+    /// trying values change, the cells and what is known of their formulas,
+    /// is taken from the book again for each, which copies little: cells
+    /// and links are shared until one of the two changes them. All else, as
+    /// formats, notes and drawings, stays as it is while a calculation
+    /// runs, and is copied once.
+    fn copy_for_tables(&mut self) -> Box<Self> {
+        let mut copy = match self.tables_copy.take() {
+            Some(mut copy) => {
+                copy.share_for_tables(self);
+                copy
+            }
+            None => {
+                let mut copy = Box::new(self.clone());
+                copy.settings.automatic = true;
+                for data in &mut copy.sheets {
+                    data.grid.data_tables.clear();
+                }
+                copy
+            }
+        };
+        copy.calc.take_pending();
+        copy
+    }
+
+    /// Takes from `book` what a calculation changes; from an empty one,
+    /// to share nothing while the book itself goes on calculating, which
+    /// would then copy what it changes.
+    fn share_for_tables(&mut self, book: &Self) {
+        let mut from = book.sheets.iter();
+        for to in &mut self.sheets {
+            to.grid.cells = from
+                .next()
+                .map_or_else(Default::default, |from| from.grid.cells.clone());
+        }
+        self.dependents = book.dependents.clone();
+        self.runs = book.runs.clone();
+        self.calc = book.calc.clone();
+        self.lookups = LookupCache::default();
     }
 
     /// Puts `value` (`None`: nothing) into a cell of the copy a data
@@ -536,8 +576,8 @@ pub(super) fn value_as_input(value: &CellValue) -> String {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Axis, Book, CalcSettings, CellError, CellInput, CellRange, CellRef, CellValue,
-        DataTableInput, LineEdit, LinesError, MakeDataTableError, NumberFormat,
+        Axis, Book, CalcSettings, CellError, CellInput, CellRange, CellRef, CellValue, DataTable,
+        DataTableInput, LineEdit, LinesError, MakeDataTableError, NumberFormat, RowHeight,
     };
 
     fn at(s: &str) -> CellRef {
@@ -608,6 +648,74 @@ mod tests {
         book.undo_data_table(cleared);
         assert_eq!(number(&book, "D4"), Some(8.));
         assert_eq!(book.data_tables(s).len(), 1);
+    }
+
+    /// The tables of a calculation are worked out in one copy of the
+    /// book, each from the cells as they stand by then. A copy for each
+    /// is slow in a book with much else in it.
+    #[test]
+    fn many_tables_are_worked_out_in_reasonable_time() {
+        const TABLES: u32 = 1000;
+        let mut book = book();
+        let s = book.first_sheet();
+        let cell = |row: u32, col: u32| CellRef::new(row, col);
+        let percent = NumberFormat::new("0%");
+        for row in 0..300_000 {
+            let height = RowHeight {
+                points: 20.,
+                custom: true,
+            };
+            book.set_row_height(s, row, Some(height));
+            book.set_cell_format(s, cell(row, 40), Some(percent.clone()));
+        }
+        let mut tables = Vec::new();
+        for i in 0..TABLES {
+            let top = 10 + i * 5;
+            let row = top + 1;
+            for (at, input) in [
+                // The input cell, which holds a formula; an array that
+                // spills by what is tried; and the table's two formulas.
+                (cell(top, 1), "=2+3".to_owned()),
+                (cell(top, 10), format!("=SEQUENCE(1,B{row}+2)")),
+                (cell(top, 3), format!("=(B{row}+1)/2")),
+                (cell(top, 4), format!("=SUM(K{row}#)")),
+                // It tries what the table before came to, and two numbers.
+                (cell(top + 1, 2), format!("=D{}", top - 3)),
+                (cell(top + 2, 2), "3".to_owned()),
+                (cell(top + 3, 2), "4".to_owned()),
+            ] {
+                book.set_input(s, at, &input).unwrap();
+            }
+            tables.push(DataTable {
+                range: CellRange::new(cell(top + 1, 3), cell(top + 3, 4)),
+                row_input: None,
+                col_input: Some(DataTableInput::at(cell(top, 1))),
+            });
+        }
+        book.set_data_tables(s, tables);
+        let started = std::time::Instant::now();
+        book.calculate_now();
+        let took = started.elapsed();
+        assert!(took.as_secs() < 30, "{took:?}");
+
+        let mut before = 0.;
+        for i in 0..TABLES {
+            let top = 10 + i * 5;
+            let shown = |row: u32, col: u32| match book.get(s, cell(row, col)) {
+                Some(CellValue::Number(n)) => *n,
+                other => panic!("{other:?} in table {i}"),
+            };
+            let first = (before + 1.) / 2.;
+            assert_eq!(shown(top + 1, 3), first, "table {i}");
+            assert_eq!(shown(top + 2, 3), 2.);
+            let count = (before + 2.).floor();
+            assert_eq!(shown(top + 1, 4), count * (count + 1.) / 2.);
+            assert_eq!(shown(top + 2, 4), 15.);
+            assert_eq!(shown(top + 3, 4), 21.);
+            assert_eq!(shown(top, 4), 28., "the book's own cells stay");
+            before = first;
+        }
+        assert!(book.tables_copy.is_none(), "kept no longer than needed");
     }
 
     #[test]

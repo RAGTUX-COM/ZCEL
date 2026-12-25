@@ -30,9 +30,11 @@ mod search;
 pub mod series;
 pub mod shape;
 mod sheet_id;
+mod solver;
 pub mod spelling;
 pub mod style;
 pub mod theme;
+pub mod toolpak;
 pub mod validation;
 mod value;
 
@@ -41,12 +43,12 @@ pub use book::{
     AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
     CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalBookName,
     ExternalSheet, ExternalTarget, FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink,
-    KeptFormula, LineSplit, LinesUndo, LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse,
-    Links, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox, NoteSnapshot,
-    RemovedSheet, Reply, RowHeight, SheetCustomView, SheetError, SheetFormats, SheetView,
-    SheetViewMode, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
-    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot,
-    compare_values,
+    KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate,
+    LinkUse, Links, Look, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox,
+    NoteSnapshot, RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError,
+    SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
+    SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
+    ValidationSnapshot, ViewsSnapshot, compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -129,6 +131,10 @@ pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{Pick, Work};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
+pub use book::{
+    SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
+    SolverModelError, SolverRelation, SolverReport, SolverRun,
+};
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
@@ -148,6 +154,11 @@ pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
+pub use solver::{
+    Model as SolverTrials, Problem as SolverProblem, RowPrice, Sense, Sensitivity, Solved,
+    SolverEngine, SolverGoal, SolverOptions, SolverProgress, SolverResult, Trial as SolverTrial,
+    VariablePrice, solve,
+};
 pub use style::{
     Border, BorderStyle, Borders, CellStyle, Color, DefaultColWidth, DefaultFont, Diagonal,
     FillPattern, FontFamily, FontSize, Gradient, GradientBand, GradientFill, GradientKind, HAlign,

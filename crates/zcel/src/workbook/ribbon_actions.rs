@@ -112,6 +112,7 @@ pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
     InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles, TypeInSlicerBox,
 };
+pub use super::solver::OpenSolver;
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
 pub use super::sparkline_edit::{
@@ -143,6 +144,7 @@ pub use super::timelines::{
     InsertTimeline, TimelineStyles, ToggleTimelineHeader, ToggleTimelineLabel, ToggleTimelineLevel,
     ToggleTimelineScrollbar,
 };
+pub use super::toolpak::DataAnalysis;
 pub use super::tracing::{RemoveArrows, TraceDependents, TracePrecedents};
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,

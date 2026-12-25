@@ -1,13 +1,14 @@
 //! Merged cells in xlsx: read from, and written to, each worksheet's
 //! `<mergeCells>`.
 
-use rust_xlsxwriter::Worksheet;
+use std::fmt::Write;
+
 use zcel_core::{Book, CellRange, SheetId};
 
 use crate::archive::Archive;
+use crate::cell_at;
 use crate::layout::elements;
 use crate::report::{LoadReport, NotUnderstood};
-use crate::{Error, cell_at};
 
 /// Merges the cells each worksheet merges (`<mergeCell ref>`); `sheets`
 /// gives each sheet's name, zip entry and id. Merges that overlap one
@@ -43,34 +44,29 @@ pub(crate) fn read_merges(
     }
 }
 
-/// Writes the sheet's merged ranges. The writer fills them with blank
-/// cells, so this goes before the cells' own values and styles, which then
-/// replace those blanks.
-pub(crate) fn write_merges(
-    book: &Book,
-    sheet: SheetId,
-    worksheet: &mut Worksheet,
-) -> Result<(), Error> {
+/// The sheet's `<mergeCells>`; `None` when it merges nothing. As Excel
+/// does, only the ranges are written: the cells in them are those that
+/// have something of their own, and the looks of a merged column or row
+/// are the column's or the row's. The writer's own way fills each range
+/// with blank cells, a million for a column.
+pub(crate) fn element(book: &Book, sheet: SheetId) -> Option<String> {
     let mut merges = book.merges(sheet).to_vec();
-    merges.sort_unstable_by_key(|m| (m.start, m.end));
-    let blank = crate::styles::default_format(&book.default_font());
-    for m in merges {
-        // MAX_COLS is 16 384, so every column fits in a u16.
-        worksheet.merge_range(
-            m.start.row,
-            m.start.col as u16,
-            m.end.row,
-            m.end.col as u16,
-            "",
-            &blank,
-        )?;
+    if merges.is_empty() {
+        return None;
     }
-    Ok(())
+    merges.sort_unstable_by_key(|m| (m.start, m.end));
+    let mut out = format!(r#"<mergeCells count="{}">"#, merges.len());
+    for m in merges {
+        let _ = write!(out, r#"<mergeCell ref="{}:{}"/>"#, m.start, m.end);
+    }
+    Some(out + "</mergeCells>")
 }
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, CellRange, CellRef, CellStyle, HAlign, SheetId, StylePatch};
+    use zcel_core::{
+        Book, CellRange, CellRef, CellStyle, Color, HAlign, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
+    };
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -120,5 +116,71 @@ mod tests {
         let csv = crate::read_csv(&crate::write_csv(&again, one)).unwrap();
         assert!(csv.merges(csv.first_sheet()).is_empty());
         assert_eq!(csv.len(csv.first_sheet()), 2);
+    }
+
+    /// As Excel writes them, merged columns and rows are their ranges and
+    /// the columns' and rows' looks, not a cell for each place in them: a
+    /// column's million blanks took over a gigabyte.
+    #[test]
+    fn whole_columns_and_rows_are_merged_without_their_cells() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let fill = StylePatch {
+            fill: Some(Some(Color::rgb(0xFFFF00))),
+            ..StylePatch::default()
+        };
+        let mut merges = Vec::new();
+        for i in 0..200 {
+            let column = CellRange::new(
+                CellRef::new(300, i * 3),
+                CellRef::new(MAX_ROWS - 1, i * 3 + 1),
+            );
+            let row = CellRange::new(CellRef::new(i, 0), CellRef::new(i, MAX_COLS - 1));
+            merges.extend([column, row]);
+        }
+        // From the first row on too.
+        let whole = CellRange::new(CellRef::new(0, 700), CellRef::new(MAX_ROWS - 1, 701));
+        let other = book.add_sheet(Some("Whole"), None).unwrap();
+        book.merge(other, whole).unwrap();
+        book.set_style(other, whole, fill);
+        book.set_input(other, whole.start, "heading").unwrap();
+        for range in &merges {
+            book.merge(s, *range).unwrap();
+        }
+        book.set_style(s, merges[1], fill);
+        book.set_input(s, merges[2].start, "column").unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("whole.xlsx");
+        let started = std::time::Instant::now();
+        crate::save(&book, s, &path).unwrap();
+        assert!(started.elapsed().as_secs() < 30);
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        for i in 0..zip.len() {
+            let part = zip.by_index(i).unwrap();
+            assert!(
+                part.size() < 100_000,
+                "{:?} is {}",
+                part.name(),
+                part.size()
+            );
+        }
+        let again = crate::load(&path).unwrap().book;
+        let (one, two) = (again.first_sheet(), again.sheet_by_name("Whole").unwrap());
+        assert_eq!(sorted(&again, one), sorted(&book, s));
+        assert_eq!(sorted(&again, two), sorted(&book, other));
+        for (sheet, theirs, cells) in [
+            (s, one, [merges[1].start, merges[1].end, merges[2].start]),
+            (
+                other,
+                two,
+                [whole.start, whole.end, CellRef::new(5000, 701)],
+            ),
+        ] {
+            for at in cells {
+                assert_eq!(again.style_at(theirs, at), book.style_at(sheet, at), "{at}");
+                assert_eq!(again.input(theirs, at), book.input(sheet, at), "{at}");
+            }
+        }
     }
 }

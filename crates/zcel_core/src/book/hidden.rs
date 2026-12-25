@@ -2,21 +2,20 @@
 //! the file, or (rows) by a filter. A hidden line keeps its cells, its
 //! size and its place in formulas; it is only not drawn.
 
-use std::collections::BTreeSet;
 use std::ops::Range;
 
-use super::{Book, Grid};
+use super::{Book, Grid, LineSet};
 use crate::{Axis, LineEdit, SheetId};
 
 impl Grid {
-    fn hidden(&self, axis: Axis) -> &BTreeSet<u32> {
+    fn hidden(&self, axis: Axis) -> &LineSet {
         match axis {
             Axis::Rows => &self.hidden_rows,
             Axis::Cols => &self.hidden_cols,
         }
     }
 
-    fn hidden_mut(&mut self, axis: Axis) -> &mut BTreeSet<u32> {
+    fn hidden_mut(&mut self, axis: Axis) -> &mut LineSet {
         match axis {
             Axis::Rows => &mut self.hidden_rows,
             Axis::Cols => &mut self.hidden_cols,
@@ -73,29 +72,52 @@ impl Book {
     pub fn hidden_lines(&self, sheet: SheetId, axis: Axis) -> impl Iterator<Item = u32> + '_ {
         self.grid(sheet)
             .into_iter()
-            .flat_map(move |g| g.hidden(axis).iter().copied())
+            .flat_map(move |g| g.hidden(axis).iter())
+    }
+
+    /// The runs of neighbouring rows or columns that are hidden, in order,
+    /// each its first and last.
+    pub fn hidden_runs(
+        &self,
+        sheet: SheetId,
+        axis: Axis,
+    ) -> impl DoubleEndedIterator<Item = (u32, u32)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(move |g| g.hidden(axis).runs())
+    }
+
+    /// Hides the rows or columns from `first` to `last`, for loading.
+    pub fn hide_run(&mut self, sheet: SheetId, axis: Axis, first: u32, last: u32) {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return;
+        };
+        let last = last.min(axis.size() - 1);
+        if first <= last && !grid.hidden(axis).contains_all(first..=last) {
+            grid.hidden_mut(axis).insert_run(first, last);
+            if axis == Axis::Rows {
+                self.hidden_rows_changed();
+            }
+        }
     }
 
     /// The first of the lines hidden to the end of the sheet, one past
     /// the sheet's last when that one is shown, and the last hidden line
     /// before them.
     pub fn hidden_to_end(&self, sheet: SheetId, axis: Axis) -> (u32, Option<u32>) {
-        let mut first = axis.size();
-        let hidden = self.grid(sheet).map(|g| g.hidden(axis).iter().rev());
-        for &line in hidden.into_iter().flatten() {
-            if line + 1 != first {
-                return (first, Some(line));
-            }
-            first = line;
-        }
-        (first, None)
+        let size = axis.size();
+        let Some(hidden) = self.grid(sheet).map(|g| g.hidden(axis)) else {
+            return (size, None);
+        };
+        let first = hidden.run_at(size - 1).map_or(size, |(first, _)| first);
+        (first, hidden.range(..first).next_back())
     }
 
     /// How many of `lines` are hidden.
     pub fn hidden_lines_in(&self, sheet: SheetId, axis: Axis, lines: Range<u32>) -> u32 {
         self.grid(sheet).map_or(0, |g| {
             // At most a sheet's worth of lines, which fits in a u32.
-            g.hidden(axis).range(lines).count() as u32
+            g.hidden(axis).count_in(lines) as u32
         })
     }
 
@@ -163,19 +185,17 @@ impl Book {
 
 /// `line` moved `count` visible lines on a sheet `size` lines long whose
 /// `hidden` lines are skipped (see [`Book::step_visible`]).
-fn step_visible(hidden: &BTreeSet<u32>, size: u32, line: u32, count: i64) -> u32 {
+fn step_visible(hidden: &LineSet, size: u32, line: u32, count: i64) -> u32 {
     let is_hidden = |l: u32| hidden.contains(&l);
     let next = |l: u32, on: bool| -> Option<u32> {
-        let mut l = l;
-        loop {
-            l = if on {
-                Some(l + 1).filter(|l| *l < size)?
-            } else {
-                l.checked_sub(1)?
-            };
-            if !is_hidden(l) {
-                return Some(l);
-            }
+        if on {
+            let l = l + 1;
+            Some(hidden.run_at(l).map_or(l, |(_, last)| last + 1)).filter(|l| *l < size)
+        } else {
+            let l = l.checked_sub(1)?;
+            hidden
+                .run_at(l)
+                .map_or(Some(l), |(first, _)| first.checked_sub(1))
         }
     };
     let mut at = line;
@@ -185,17 +205,16 @@ fn step_visible(hidden: &BTreeSet<u32>, size: u32, line: u32, count: i64) -> u32
             None => return line,
         }
     }
-    // Skipping a long hidden run line by line is still quick, but a count
-    // of millions should not walk visible lines one at a time when there
-    // are no hidden lines in the way.
+    // Neither a long hidden run nor a count of millions is walked line by
+    // line.
     let on = count > 0;
     let mut left = count.unsigned_abs();
     while left > 0 {
         let plain = if on {
-            let end = hidden.range(at + 1..).next().copied();
+            let end = hidden.range(at + 1..).next();
             u64::from(end.unwrap_or(size) - at - 1)
         } else {
-            let start = hidden.range(..at).next_back().copied();
+            let start = hidden.range(..at).next_back();
             u64::from(at - start.map_or(0, |s| s + 1))
         };
         if plain > 0 {
@@ -220,14 +239,87 @@ fn step_visible(hidden: &BTreeSet<u32>, size: u32, line: u32, count: i64) -> u32
 /// deleted; deleted lines take their hidden state with them.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     let set = grid.hidden_mut(edit.axis);
-    *set = std::mem::take(set)
-        .into_iter()
-        .filter_map(|line| edit.map_line(line))
-        .collect();
+    *set = shifted(set, edit);
+}
+
+/// `lines` after `edit`. When all the lines from somewhere on to the end
+/// of the sheet are in the set, more of them than are deleted, they still
+/// are: a sheet whose rows are hidden by default does not get a last row
+/// that shows.
+pub(super) fn shifted(lines: &LineSet, edit: &LineEdit) -> LineSet {
+    let end = edit.axis.size() - 1;
+    let mut out = LineSet::new();
+    for (first, last) in lines.runs() {
+        if edit.insert {
+            // Lines inserted inside a run part it.
+            if first < edit.start {
+                out.insert_run(first, last.min(edit.start - 1));
+            }
+            let from = first.max(edit.start).saturating_add(edit.count);
+            if last >= edit.start && from <= end {
+                out.insert_run(from, last.saturating_add(edit.count).min(end));
+            }
+            continue;
+        }
+        // The lines before those deleted, and those after them.
+        if first < edit.start {
+            out.insert_run(first, last.min(edit.start - 1));
+        }
+        let after = edit.start.saturating_add(edit.count);
+        if last >= after {
+            let to = if last == end && last - first >= edit.count {
+                end
+            } else {
+                last - edit.count
+            };
+            out.insert_run(first.max(after) - edit.count, to);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
+    /// Runs move as their lines do one by one.
+    #[test]
+    fn runs_move_as_their_lines_do() {
+        let lines: LineSet = [1, 2, 3, 7, 8, 9, 10, 15].into();
+        for start in 0..18 {
+            for count in 1..6 {
+                for edit in [
+                    LineEdit::insert(Axis::Rows, start, count),
+                    LineEdit::delete(Axis::Rows, start, count),
+                ] {
+                    let moved: LineSet = lines.iter().filter_map(|l| edit.map_line(l)).collect();
+                    assert_eq!(shifted(&lines, &edit), moved, "{edit:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rows_hidden_to_the_end_of_the_sheet_stay_so() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.hide_run(s, Axis::Rows, 10, u32::MAX);
+        let runs = |book: &Book| book.hidden_runs(s, Axis::Rows).collect::<Vec<_>>();
+        let end = crate::MAX_ROWS - 1;
+        assert_eq!(runs(&book), [(10, end)]);
+        let undo = book
+            .edit_lines(s, LineEdit::delete(Axis::Rows, 2, 3))
+            .unwrap();
+        assert_eq!(runs(&book), [(7, end)]);
+        book.undo_lines(undo);
+        assert_eq!(runs(&book), [(10, end)]);
+        book.edit_lines(s, LineEdit::insert(Axis::Rows, 2, 3))
+            .unwrap();
+        assert_eq!(runs(&book), [(13, end)]);
+        assert_eq!(book.step_visible_rows(s, 12, 1), 12);
+        assert_eq!(book.step_visible_rows(s, end, 0), 12);
+        assert_eq!(book.step_visible_rows(s, 0, i64::MAX), 12);
+        assert_eq!(book.hidden_rows_in(s, 0..end), end - 13);
+    }
+
     use super::*;
     use crate::{MAX_COLS, MAX_ROWS};
 

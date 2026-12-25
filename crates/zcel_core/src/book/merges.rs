@@ -11,7 +11,7 @@ use super::{Book, Grid, area};
 use crate::{CellRange, CellRef, LineEdit, SheetId};
 
 /// Merges larger than this are refused (and skipped when loading): a few
-/// whole columns, enough for any heading, while keeping files writable.
+/// whole columns, enough for any heading.
 pub const MAX_MERGE_CELLS: u64 = 1 << 22;
 
 /// Why cells could not be merged, or why an edit would break a merge.

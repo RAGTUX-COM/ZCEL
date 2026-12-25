@@ -1,19 +1,22 @@
 //! Compares what zcel computes for a file with the values the file holds.
 //! Excel (or whatever wrote the file) saved a value for every cell, so a
 //! file saved by Excel is thousands of Excel-computed assertions about
-//! zcel's results; this module checks them.
+//! zcel's results; this module checks them. The saved values are read by
+//! calamine, a reader that shares nothing with zcel's.
 
 use std::path::Path;
 
-use calamine::{Data, Reader};
-use zcel_core::{Book, CellInput, CellRef, CellValue, SheetId};
-
-use crate::{Error, cell_at, data_to_input, error_name};
+use calamine::{CellErrorType, Data, Reader};
+use zcel_core::{Book, CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId};
+use zcel_io::Error;
 
 /// How far apart two numbers may be and still count as the same result:
 /// relative to the larger magnitude, and never tighter than this in
 /// absolute terms (sums are done in a different order than Excel's).
-pub const TOLERANCE: f64 = 1e-9;
+const TOLERANCE: f64 = 1e-9;
+
+/// The file, which calamine clones as it finds out the format.
+type File = std::io::Cursor<std::sync::Arc<[u8]>>;
 
 /// A cell whose value in zcel differs from the one saved in the file.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,34 +63,29 @@ pub struct Comparison {
     pub mismatches: Vec<Mismatch>,
 }
 
-impl Comparison {
-    pub fn is_clean(&self) -> bool {
-        self.mismatches.is_empty()
-    }
-}
-
 /// Loads `path`, recalculates it as loading does, and compares every
 /// cell's value with the one saved in the file. Cells holding a volatile
 /// formula (NOW, TODAY, RAND, RANDBETWEEN, RANDARRAY) are skipped, as
 /// are the cells they spill into.
 pub fn compare_cached(path: &Path) -> Result<Comparison, Error> {
-    let book = crate::load(path)?.book;
+    let book = zcel_io::load(path)?.book;
     compare_with(path, &book)
 }
 
 /// Compares `book`, loaded from `path`, with the values saved in `path`.
 pub fn compare_with(path: &Path, book: &Book) -> Result<Comparison, Error> {
-    let mut workbook = calamine::open_workbook_auto(path)?;
-    let error_metadata = crate::metadata::read_error_metadata(path);
+    let (bytes, error_metadata) = zcel_io::cached_package(path)?;
+    let mut workbook =
+        calamine::open_workbook_auto_from_rs(File::new(bytes.into())).map_err(unread)?;
     let mut out = Comparison::default();
     for name in workbook.sheet_names() {
         let Some(sheet) = book.sheet_by_name(&name) else {
             continue;
         };
-        let mut cached = cached_values(&mut workbook, path, &name)?;
+        let mut cached = cached_values(&mut workbook, &name)?;
         if let Some(errors) = error_metadata.get(&name) {
             for (at, value) in &mut cached {
-                if *value == CellValue::Error(zcel_core::CellError::Value)
+                if *value == CellValue::Error(CellError::Value)
                     && let Some(e) = errors.get(at)
                 {
                     *value = CellValue::Error(*e);
@@ -148,52 +146,50 @@ fn is_volatile(formula: &str) -> bool {
         .any(|f| upper.contains(f))
 }
 
+fn unread(e: calamine::Error) -> Error {
+    Error::Xlsx(format!("calamine: {e}"))
+}
+
+fn cell_at(start: (u32, u32), row: usize, col: usize) -> Result<CellRef, Error> {
+    let row = start.0 as usize + row;
+    let col = start.1 as usize + col;
+    if row >= MAX_ROWS as usize || col >= MAX_COLS as usize {
+        return Err(Error::TooLarge);
+    }
+    Ok(CellRef::new(row as u32, col as u32))
+}
+
 /// The saved value of every non-empty cell of the sheet.
 fn cached_values(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
-    path: &Path,
+    workbook: &mut calamine::Sheets<File>,
     name: &str,
 ) -> Result<Vec<(CellRef, CellValue)>, Error> {
     let mut out = Vec::new();
-    match workbook.worksheet_range(name) {
-        Ok(range) => {
-            if let Some((row0, col0)) = range.start() {
-                for (r, c, data) in range.used_cells() {
-                    let at =
-                        cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-                    if let Some(value) = data_to_value(data) {
-                        out.push((at, value));
-                    }
-                }
-            }
-        }
-        // As in loading: a sheet calamine refuses is read directly.
-        Err(e) => {
-            let inputs = crate::cells::read_inputs(path, name).ok_or(e)?;
-            for (at, input) in inputs {
-                if let Some(value) = CellValue::parse_input(&input) {
-                    out.push((at, value));
-                }
+    let range = workbook.worksheet_range(name).map_err(unread)?;
+    if let Some(start) = range.start() {
+        for (r, c, data) in range.used_cells() {
+            if let Some(value) = data_to_value(data) {
+                out.push((cell_at(start, r, c)?, value));
             }
         }
     }
     Ok(out)
 }
 
-/// The formula of every formula cell of the sheet, as zcel writes it.
+/// The formula of every formula cell of the sheet, without the prefixes
+/// files give newer functions.
 fn formula_texts(
-    workbook: &mut calamine::Sheets<std::io::BufReader<std::fs::File>>,
+    workbook: &mut calamine::Sheets<File>,
     name: &str,
 ) -> Result<Vec<(CellRef, String)>, Error> {
     let mut out = Vec::new();
-    let range = workbook.worksheet_formula(name)?;
-    if let Some((row0, col0)) = range.start() {
+    let range = workbook.worksheet_formula(name).map_err(unread)?;
+    if let Some(start) = range.start() {
         for (r, c, text) in range.used_cells() {
-            if text.is_empty() {
-                continue;
+            if !text.is_empty() {
+                let text = text.replace("_xlfn.", "").replace("_xlws.", "");
+                out.push((cell_at(start, r, c)?, text));
             }
-            let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-            out.push((at, crate::arrays::from_file(text)));
         }
     }
     Ok(out)
@@ -207,22 +203,20 @@ fn data_to_value(data: &Data) -> Option<CellValue> {
         Data::Float(n) => CellValue::Number(*n),
         Data::Bool(b) => CellValue::Bool(*b),
         Data::DateTime(d) => CellValue::Number(d.as_f64()),
-        Data::Error(e) => CellValue::Error(error_name(e)),
-        Data::String(_) | Data::DateTimeIso(_) | Data::DurationIso(_) => {
-            // The same path loading takes, so text that loading reads
-            // as text compares as text.
-            match data_to_input(data)? {
-                CellInput::Typed(input) => CellValue::parse_input(&input)?,
-                _ => return None,
-            }
-        }
+        Data::Error(e) => CellValue::Error(error(e)),
+        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => CellValue::Text(s.clone()),
     })
+}
+
+/// An error zcel has no kind for is `#UNKNOWN!`.
+fn error(e: &CellErrorType) -> CellError {
+    CellError::parse(&e.to_string()).unwrap_or(CellError::Unknown)
 }
 
 /// Whether zcel's value matches the saved one, numbers within
 /// [`TOLERANCE`].
 pub fn same(cached: &CellValue, computed: Option<&CellValue>) -> bool {
-    use zcel_core::CellError as E;
+    use CellError as E;
     match (cached, computed) {
         (CellValue::Number(a), Some(CellValue::Number(b))) => {
             let scale = a.abs().max(b.abs()).max(1.);
@@ -238,59 +232,5 @@ pub fn same(cached: &CellValue, computed: Option<&CellValue>) -> bool {
         (CellValue::Text(s), None) => s.is_empty(),
         (a, Some(b)) => a == b,
         (_, None) => false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numbers_compare_within_tolerance() {
-        let n = |x: f64| CellValue::Number(x);
-        assert!(same(&n(0.3), Some(&n(0.1 + 0.2))));
-        assert!(same(&n(1e15), Some(&n(1e15 + 1.))));
-        assert!(!same(&n(1.), Some(&n(1.001))));
-        assert!(!same(&n(1.), None));
-        assert!(same(&CellValue::Text(String::new()), None));
-        assert!(!same(&CellValue::Text("x".into()), None));
-        assert!(same(&CellValue::Bool(true), Some(&CellValue::Bool(true))));
-        let e = |e| CellValue::Error(e);
-        assert!(same(
-            &e(zcel_core::CellError::Value),
-            Some(&e(zcel_core::CellError::Spill))
-        ));
-        assert!(!same(
-            &e(zcel_core::CellError::Value),
-            Some(&e(zcel_core::CellError::Div0))
-        ));
-        assert!(!same(&n(1.), Some(&CellValue::Text("1".into()))));
-    }
-
-    #[test]
-    fn a_file_zcel_wrote_matches_itself() {
-        let mut book = Book::new();
-        let sheet = book.first_sheet();
-        for (cell, input) in [
-            ("A1", "3"),
-            ("A2", "4"),
-            ("A3", "=A1*A2"),
-            ("A4", "=IF(A3>10,\"big\",\"small\")"),
-            ("A5", "=1/0"),
-            ("A6", "=SEQUENCE(2)"),
-            ("B1", "2026-11-07"),
-            ("B2", "=B1+1"),
-            ("B3", "=NOW()"),
-        ] {
-            book.set_input(sheet, cell.parse().unwrap(), input).unwrap();
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("self.xlsx");
-        crate::save(&book, sheet, &path).unwrap();
-        let comparison = compare_cached(&path).unwrap();
-        assert_eq!(comparison.mismatches, []);
-        // Nine inputs, one spilled cell, NOW skipped.
-        assert_eq!(comparison.compared, 9);
-        assert_eq!(comparison.formulas, 5);
     }
 }

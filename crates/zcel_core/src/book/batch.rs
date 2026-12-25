@@ -12,8 +12,11 @@ use std::ops::RangeInclusive;
 
 use super::data_tables::{DataTable, DataTableError};
 use super::duplicates::KeepUndo;
+use super::names::DefinedName;
 use super::outline::{OutlineError, OutlineUndo};
-use super::{Book, CellInput, Consolidation, FilterSnapshot, Scenarios, StyleEdit, Table};
+use super::{
+    Book, CellInput, Consolidation, FilterSnapshot, Scenarios, SolverModel, StyleEdit, Table,
+};
 use crate::print::PageSetup;
 use crate::{
     Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
@@ -61,6 +64,11 @@ pub enum SheetEdit {
     Consolidation(Option<Box<Consolidation>>),
     /// The sheet's scenarios.
     Scenarios(Option<Box<Scenarios>>),
+    /// The sheet's Solver model, kept in its hidden names.
+    SolverModel(Option<Box<SolverModel>>),
+    /// What Solver found, put in its variable cells to the last digit, in
+    /// the formats they had.
+    Solution(Vec<(CellRef, f64)>),
     /// A name of the sheet's own defined, or with `None` taken away.
     Name {
         name: &'static str,
@@ -92,6 +100,8 @@ enum Step {
     Name(&'static str, Option<String>),
     Scenarios(Option<Box<Scenarios>>),
     Consolidation(Option<Box<Consolidation>>),
+    /// The names the sheet's Solver model was kept in.
+    SolverNames(Vec<DefinedName>),
 }
 
 /// What [`Book::apply_batch`] did, for [`Book::undo_batch`] to take back;
@@ -172,6 +182,10 @@ impl Book {
                         (sheet, at, CellInput::Number { value, format })
                     });
                     self.write_cells(sheet, cells.collect(), &mut steps)
+                }
+                SheetEdit::Solution(values) => {
+                    let cells = self.solution_inputs(sheet, &values);
+                    self.write_cells(sheet, cells, &mut steps)
                 }
                 edit => self.apply_edit(sheet, edit).map(|step| steps.push(step)),
             };
@@ -265,7 +279,7 @@ impl Book {
             SheetEdit::Lines(edit) => Step::LinesUndo(Box::new(
                 self.edit_lines(sheet, edit).map_err(BatchError::Lines)?,
             )),
-            SheetEdit::Inputs(_) | SheetEdit::Numbers(_) => {
+            SheetEdit::Inputs(_) | SheetEdit::Numbers(_) | SheetEdit::Solution(_) => {
                 unreachable!("written by `write_cells`")
             }
             SheetEdit::Unmerge(range) => {
@@ -322,6 +336,9 @@ impl Book {
             }
             SheetEdit::Scenarios(s) => {
                 Step::Scenarios(self.set_scenarios(sheet, s.map(|s| *s)).map(Box::new))
+            }
+            SheetEdit::SolverModel(model) => {
+                Step::SolverNames(self.set_solver_model(sheet, model.as_deref()))
             }
             SheetEdit::Name { name, formula } => self.set_name(sheet, name, formula),
         })
@@ -391,6 +408,7 @@ impl Book {
             Step::Scenarios(s) => {
                 Step::Scenarios(self.set_scenarios(sheet, s.map(|s| *s)).map(Box::new))
             }
+            Step::SolverNames(names) => Step::SolverNames(self.put_solver_names(sheet, names)),
             Step::Name(name, formula) => self.set_name(sheet, name, formula),
             Step::Page(setup) => {
                 let now = self.page_setup(sheet).clone();

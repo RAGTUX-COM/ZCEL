@@ -32,6 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+pub(crate) use rich::text_input;
 pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
@@ -76,6 +77,8 @@ mod hidden;
 mod insert_cells;
 mod inspect;
 mod kept;
+mod line_looks;
+mod line_set;
 mod links;
 mod load;
 mod merges;
@@ -103,6 +106,7 @@ mod runs;
 mod scenarios;
 mod slicer_look;
 mod slicers;
+mod solver;
 mod sort;
 mod sparkline_styles;
 mod sparklines;
@@ -162,6 +166,8 @@ pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use inspect::{InspectItem, NO_ONE, PackageParts};
 pub use kept::FileResult;
+pub use line_looks::{Look, SavedLooks};
+pub use line_set::LineSet;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -199,6 +205,10 @@ pub use slicer_look::{
 pub use slicers::{
     DEFAULT_SLICER_STYLE, MAX_SLICER_COLUMNS, SLICER_BUTTON_HEIGHT, SLICER_SIZE, Slicer,
     SlicerCache, SlicerCross, SlicerItem, SlicerPick, SlicerSource, SlicerTies,
+};
+pub use solver::{
+    SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
+    SolverModelError, SolverRelation, SolverReport, SolverRun,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
@@ -527,6 +537,8 @@ struct Grid {
     /// cell's own style wins over its row's, which wins over its column's.
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
+    /// The number formats whole columns and rows have, in the same way.
+    line_formats: line_looks::LineFormats,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, ColWidth>,
     /// Rows with a height set, in points (see [`Book::row_height`]).
@@ -539,9 +551,9 @@ struct Grid {
     default_col_width: DefaultColWidth,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: LineSet,
     /// Columns that take no space on screen.
-    hidden_cols: BTreeSet<u32>,
+    hidden_cols: LineSet,
     /// The groups of rows and of columns (see `outline.rs`).
     outline: outline::Outline,
     filter: Option<AutoFilter>,
@@ -629,6 +641,7 @@ pub struct SheetFormats {
     sheet: SheetId,
     layers: Vec<(CellRange, NumberFormat)>,
     cells: HashMap<CellRef, NumberFormat>,
+    lines: line_looks::LineFormats,
 }
 
 /// A sheet taken out of a book by [`Book::take_sheet`], with everything
@@ -746,10 +759,11 @@ struct Layout {
     cell_styles: styles::CellStyles,
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
+    line_formats: line_looks::LineFormats,
     col_widths: BTreeMap<u32, ColWidth>,
     row_heights: BTreeMap<u32, RowHeight>,
-    hidden_rows: BTreeSet<u32>,
-    hidden_cols: BTreeSet<u32>,
+    hidden_rows: LineSet,
+    hidden_cols: LineSet,
     outline: outline::Outline,
     filter: Option<AutoFilter>,
     merges: Indexed<CellRange>,
@@ -782,6 +796,9 @@ pub struct Book {
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// The copy data tables are worked out in, while a calculation runs
+    /// (see `data_table_calc.rs`).
+    tables_copy: Option<Box<Book>>,
     /// When and how formulas are recalculated.
     settings: calc::CalcSettings,
     /// How formulas are shown and typed: `B2` or `R2C2`.
@@ -879,6 +896,7 @@ impl Book {
             runs: Arc::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),
+            tables_copy: None,
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
@@ -1471,7 +1489,7 @@ impl Book {
     /// could type: a file's.
     pub fn reads_formula(&self, src: &str) -> bool {
         formula::parse_with(src, &|name| self.worksheet_by_name(name))
-            .is_ok_and(|expr| self.check_tables(&expr).is_ok())
+            .is_ok_and(|expr| self.check_tables(&expr).is_ok() && !self.reads_program(&expr))
     }
 
     /// Every table a formula names must exist, as Excel insists on entry.
@@ -1505,6 +1523,7 @@ impl Book {
         let many = |on: Option<SheetId>, name: &str| {
             match self.name_expr(on.unwrap_or(sheet), name) {
                 Some(Expr::Range(r) | Expr::SheetRef(_, r)) => !r.is_single(),
+                Some(Expr::External(e)) => !e.range.is_single(),
                 Some(
                     Expr::Number(_)
                     | Expr::Text(_)
@@ -1958,11 +1977,11 @@ impl Book {
     /// The format a cell displays numbers with; `None` means General.
     ///
     /// A format applied to the cell's range wins; then a format stored for
-    /// the cell (from a file); then the format its input implied.
+    /// the cell (from a file), or for its row or its column; then the
+    /// format its input implied.
     pub fn format_at(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
-        let applied = grid.formats.last_at(at).map(|(_, f)| f);
-        match applied.or_else(|| grid.cell_formats.get(&at)) {
+        match self.applied_format(sheet, at) {
             // General itself: a format that only shows as General (see
             // `NumberFormat::is_plain_general`) is the cell's format.
             Some(f) if f.is_plain_general() => None,
@@ -1977,14 +1996,16 @@ impl Book {
         self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
-    /// The format applied to a cell or stored for it from a file, General
-    /// included, leaving out the format its input implies.
+    /// The format applied to a cell, or stored for it, its row or its
+    /// column from a file, General included, leaving out the format its
+    /// input implies.
     pub fn applied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
         grid.formats
             .last_at(at)
             .map(|(_, f)| f)
             .or_else(|| grid.cell_formats.get(&at))
+            .or_else(|| grid.line_formats.at(at))
     }
 
     /// Stores a format for one cell, as files record them. Unlike
@@ -2075,7 +2096,8 @@ impl Book {
             let mut cells: Vec<_> = grid.cell_formats.iter().collect();
             cells.sort_unstable_by_key(|(at, _)| **at);
             let layers = grid.formats.as_slice().iter().map(|(_, f)| f);
-            for format in layers.chain(cells.into_iter().map(|(_, f)| f)) {
+            let cells = cells.into_iter().map(|(_, f)| f);
+            for format in layers.chain(grid.line_formats.values()).chain(cells) {
                 if !format.is_plain_general() && seen.insert(format.code().to_owned()) {
                     codes.push(format.code().to_owned());
                 }
@@ -2096,17 +2118,21 @@ impl Book {
                 continue;
             };
             let layers = grid.formats.as_slice();
-            if !layers.iter().any(|(_, f)| gone(f)) && !grid.cell_formats.values().any(gone) {
+            let stored = grid.cell_formats.values().chain(grid.line_formats.values());
+            if !layers.iter().map(|(_, f)| f).chain(stored).any(gone) {
                 continue;
             }
             let was = SheetFormats {
                 sheet,
                 layers: layers.to_vec(),
                 cells: grid.cell_formats.clone(),
+                lines: grid.line_formats.clone(),
             };
             let mut layers = was.layers.clone();
             let layers_formats = layers.iter_mut().map(|(_, f)| f);
-            for format in layers_formats.chain(grid.cell_formats.values_mut()) {
+            let stored = grid.cell_formats.values_mut();
+            let stored = stored.chain(grid.line_formats.values_mut());
+            for format in layers_formats.chain(stored) {
                 if gone(format) {
                     *format = NumberFormat::general();
                 }
@@ -2128,6 +2154,7 @@ impl Book {
                     sheet: was.sheet,
                     layers: grid.formats.as_slice().to_vec(),
                     cells: std::mem::replace(&mut grid.cell_formats, was.cells),
+                    lines: std::mem::replace(&mut grid.line_formats, was.lines),
                 });
                 grid.formats = was.layers.into();
             }
@@ -2465,6 +2492,7 @@ impl Book {
             cell_styles: grid.cell_styles.clone(),
             col_styles: grid.col_styles.clone(),
             row_styles: grid.row_styles.clone(),
+            line_formats: grid.line_formats.clone(),
             col_widths: grid.col_widths.clone(),
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
@@ -2566,6 +2594,7 @@ impl Book {
             grid.cell_styles = layout.cell_styles;
             grid.col_styles = layout.col_styles;
             grid.row_styles = layout.row_styles;
+            grid.line_formats = layout.line_formats;
             grid.col_widths = layout.col_widths;
             grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;

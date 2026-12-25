@@ -959,6 +959,13 @@ At 2,187 px: Get & Transform Data 410, Queries & Connections 219, Data Types 277
 
 Never folded: Get & Transform Data, Queries & Connections, Data Types.
 
+The Analyze group is not in this table, for Excel shows it only when the
+Analysis ToolPak add-in is on, which it was not when the tab was measured.
+zcel has the tools built in and no add-ins to turn on, so it shows the
+group always, at the end of the tab and never folded: it holds one button.
+Its KeyTip is zcel's own; Excel gives an add-in's button the next free
+number.
+
 ### Review (folding)
 
 At 2,187 px: Proofing 184, Performance 88, Accessibility 97, Language 68, Changes 67, Comments 298, Notes 57, Protect 239, Ink 57.
@@ -1260,7 +1267,7 @@ icon of each group, drawn when it is folded into one button, is:
 | Insert | Tables, Illustrations, Charts, Sparklines, Links, Comments, Text | `table` 32, `image` 32, `data_bar_vertical` 32, `data_line` 32, `link` 32, `comment_add` 32, `textbox` 32 |
 | Page Layout | Page Setup, Scale to Fit, Sheet Options, Arrange | `document_margins` 24→32, `page_fit` 24→32, `grid` 28→32, `layer` 24→32 |
 | Formulas | Function Library, Defined Names, Formula Auditing, Calculation | `math_formula` 32, `tag_multiple` 24→32, `math_formula` 32, `calculator` 24→32 |
-| Data | Queries & Connections, Sort & Filter, Data Tools, Outline | `arrow_sync` 24→32, `arrow_sort` 28→32, `table_settings` 28→32, `group` 24→32 |
+| Data | Queries & Connections, Sort & Filter, Data Tools, Outline, Analyze | `arrow_sync` 24→32, `arrow_sort` 28→32, `table_settings` 28→32, `group` 24→32, `data_histogram` 32 |
 | Review | Proofing, Comments, Notes, Protect | `data_bar_vertical` 32, `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
 | View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
 | Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
@@ -1460,7 +1467,7 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 444 controls: 355 run a zcel command, 61 are missing
+Counts over the 446 controls: 357 run a zcel command, 61 are missing
 (19 shown disabled, 42 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
@@ -1687,6 +1694,8 @@ KeyTip A.
 | 32 |  | Show Detail | button | small | A, J | `outline::ShowDetail` | yes | `add_square` 16 |
 | 33 |  | Hide Detail | button | small | A, H | `outline::HideDetail` | yes | `subtract_square` 16 |
 | 34 |  | Group and Outline Settings | launcher | small | A, L | `outline::OutlineSettings` | yes | `launcher` (ours, 16) |
+| 35 | Analyze | Data Analysis | button | small | A, I | `toolpak::DataAnalysis` | yes | `data_histogram` 16 |
+| 36 |  | Solver | button | small | A, S V | `solver::OpenSolver`. Excel has the group when its Solver add-in is loaded, which was not measured: the KeyTip is ours | yes | `calculator` 16 |
 
 ### Review
 

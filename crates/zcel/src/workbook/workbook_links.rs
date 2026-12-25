@@ -2,12 +2,12 @@
 //! formulas read, each with what reads it again, leads it elsewhere or
 //! breaks it, and what opening the workbook does about them.
 //!
-//! This is the one place a link's file is read, and a file is read only
-//! when the person asks: by refreshing or changing the link here, by
+//! A link's file is read (`link_sources.rs`) only when the person asks: by refreshing or changing the link here, by
 //! typing a formula that reads it, by answering Update when the workbook
 //! opens, or because they have it open. A path that came with a file is
 //! not so much as looked for before that: it may lead to another computer,
-//! which would learn who asks. What is shown, typed and undone is
+//! which would learn who asks, and one that does is asked about again by
+//! that computer's name. What is shown, typed and undone is
 //! `state/book_links.rs`'s.
 
 use std::collections::HashMap;
@@ -20,12 +20,13 @@ use gpui::{
     WindowHandle, WindowId, actions, div, prelude::*, px,
 };
 use zcel_core::formula::book_file_name;
-use zcel_core::{Book, LinkUpdate, LinkUse};
+use zcel_core::{LinkUpdate, LinkUse};
 
 use super::a11y_shell::Access;
 use super::backstage::shown_folder;
 use super::controls::Button;
 use super::document::{Notice, same_file};
+use super::link_sources::Sources;
 use super::task_pane::{self, PaneId};
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, Workbook, arrange, colors, dialog};
@@ -42,7 +43,7 @@ const MOST_HANDED_ON: u8 = 32;
 
 /// How a link's source was found the last time it was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Status {
+pub(super) enum Status {
     Reading,
     Refreshed,
     Failed(String),
@@ -51,13 +52,17 @@ enum Status {
 #[derive(Default)]
 pub(super) struct LinksUi {
     /// By the link's path.
-    status: HashMap<String, Status>,
+    pub(super) status: HashMap<String, Status>,
     /// The link whose commands show: the first until one is chosen, and
     /// none for a path no link has.
     expanded: Option<String>,
     /// The workbook opened with links that wait to be updated, which the
     /// message bar says.
-    waiting: bool,
+    pub(super) waiting: bool,
+    /// The links being read.
+    pub(super) sources: Sources,
+    /// The question asked when this workbook opened.
+    asked: Option<Arc<()>>,
     /// The revision last handed to the workbooks that read this one.
     handed_on: Option<u64>,
     /// The revision another workbook's change made here, and how many
@@ -75,38 +80,14 @@ fn folder(path: &str) -> &str {
 }
 
 /// A workbook's path as links to it hold it.
-fn link_path(path: &Path) -> String {
+pub(super) fn link_path(path: &Path) -> String {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     shown_folder(&path.display().to_string())
 }
 
-fn other_windows(cx: &App) -> impl Iterator<Item = WindowHandle<Workbook>> {
+pub(super) fn other_windows(cx: &App) -> impl Iterator<Item = WindowHandle<Workbook>> {
     let windows = cx.windows().into_iter();
     windows.filter_map(|w| w.downcast::<Workbook>())
-}
-
-/// Reads the workbook at `path`, or at the other place its link gives.
-fn read_source(path: &str, alternate: Option<&str>) -> Result<Book, String> {
-    let read = |path: &str| {
-        if zcel_io::links::is_web(path) {
-            return Err("zcel can\u{2019}t read workbooks on the web.".to_owned());
-        }
-        if !zcel_io::links::is_absolute(path) {
-            return Err("It is not known which folder the file is in.".to_owned());
-        }
-        zcel_io::load(Path::new(path))
-            .map(|loaded| loaded.book)
-            .map_err(|e| match e {
-                zcel_io::Error::Encrypted | zcel_io::Error::WrongPassword => {
-                    "The file has a password. Open it, then refresh the link.".to_owned()
-                }
-                zcel_io::Error::Io(_) => {
-                    "The file may have been moved, renamed or deleted.".to_owned()
-                }
-                e => e.to_string(),
-            })
-    };
-    read(path).or_else(|e| alternate.and_then(|other| read(other).ok()).ok_or(e))
 }
 
 impl Workbook {
@@ -186,73 +167,6 @@ impl Workbook {
         links.any(|b| !b.broken && same_text(&b.path, path))
     }
 
-    /// The open workbook at `path`, if one is. Only for a path the person
-    /// has asked for, which is looked up on the disk.
-    fn open_source(&self, path: &str, cx: &App) -> Option<Book> {
-        other_windows(cx).find_map(|handle| {
-            let wb = handle.read(cx).ok()?;
-            let theirs = wb.path.as_deref().filter(|_| wb.loading.is_none())?;
-            let same = same_text(&link_path(theirs), path)
-                || zcel_io::links::is_absolute(path)
-                    && !zcel_io::links::is_web(path)
-                    && same_file(theirs, Path::new(path));
-            same.then(|| wb.state.book.clone())
-        })
-    }
-
-    /// Reads the links to the workbooks at `paths` again: from their
-    /// windows where they are open, and else from their files, off the UI
-    /// thread.
-    pub(super) fn read_links(
-        &mut self,
-        paths: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.links_ui.waiting = false;
-        for path in paths {
-            if self.links_ui.status.get(&path) == Some(&Status::Reading) {
-                continue;
-            }
-            if let Some(book) = self.open_source(&path, cx) {
-                self.link_read(&path, Ok(book), cx);
-                continue;
-            }
-            let links = self.state.book.external_books().iter();
-            let alternate = links
-                .filter(|b| same_text(&b.path, &path))
-                .find_map(|b| b.alternate.clone());
-            self.links_ui.status.insert(path.clone(), Status::Reading);
-            let read = cx.background_executor().spawn({
-                let path = path.clone();
-                async move { read_source(&path, alternate.as_deref()) }
-            });
-            cx.spawn_in(window, async move |this, cx| {
-                let source = read.await;
-                let _ = this.update(cx, |wb, cx| wb.link_read(&path, source, cx));
-            })
-            .detach();
-        }
-        cx.notify();
-    }
-
-    fn link_read(&mut self, path: &str, source: Result<Book, String>, cx: &mut Context<Self>) {
-        let status = match source {
-            Ok(book) => {
-                self.state.refresh_link(path, &book);
-                self.sync_siblings(cx);
-                Status::Refreshed
-            }
-            Err(why) => {
-                let name = book_file_name(path);
-                self.notice = Some(Notice::error(format!("Couldn\u{2019}t read {name}. {why}")));
-                Status::Failed(why)
-            }
-        };
-        self.links_ui.status.insert(path.to_owned(), status);
-        cx.notify();
-    }
-
     fn refresh_all_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let links = self.state.book_links();
         let paths = links.iter().map(|u| u.path.clone()).collect();
@@ -287,12 +201,15 @@ impl Workbook {
             &["Update", "Don\u{2019}t Update"],
             cx,
         );
-        let revision = self.state.revision();
+        // Another file may have been opened here meanwhile, whose links
+        // nobody was asked about.
+        let asked = Arc::new(());
+        self.links_ui.asked = Some(asked.clone());
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
                 let _ = this.update_in(cx, |wb, window, cx| {
-                    // Another file may have been opened here meanwhile.
-                    if wb.state.revision() >= revision {
+                    let now = wb.links_ui.asked.take();
+                    if now.is_some_and(|now| Arc::ptr_eq(&now, &asked)) {
                         wb.refresh_all_links(window, cx);
                     }
                 });
@@ -303,9 +220,11 @@ impl Workbook {
 
     /// The bar that says links wait to be read, until it is closed.
     pub(super) fn render_links_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if !self.links_ui.waiting && !self.state.has_unread_links() {
+        let slow = self.links_ui.sources.slow();
+        if slow.is_none() && !self.links_ui.waiting && !self.state.has_unread_links() {
             return None;
         }
+        let stop = dialog::button("Stop", cx, |this, _, cx| this.stop_links(cx));
         let update = dialog::button("Update Links", cx, |this, window, cx| {
             this.refresh_all_links(window, cx);
         });
@@ -315,10 +234,13 @@ impl Workbook {
             cx.notify();
         });
         const TITLE: &str = "Links";
-        let text = if self.links_ui.waiting {
+        let text: SharedString = if let Some(name) = slow {
+            format!("Reading {name}\u{2026}").into()
+        } else if self.links_ui.waiting {
             "Links to other workbooks have not been updated. Update them if you trust their sources."
+                .into()
         } else {
-            "Some formulas read cells of other workbooks that have not been read yet."
+            "Some formulas read cells of other workbooks that have not been read yet.".into()
         };
         Some(
             Access::new(Role::Alert, format!("{TITLE}. {text}"))
@@ -336,9 +258,15 @@ impl Workbook {
                 .text_color(colors::fg1())
                 .child(div().flex_none().semibold().child(TITLE))
                 .child(div().min_w_0().truncate().child(text))
-                .child(update.h(px(BAR_BUTTON_H)).flex_none())
-                .child(div().flex_1())
-                .child(close.h(px(BAR_BUTTON_H)).flex_none()),
+                .map(|bar| {
+                    let small = |button: Stateful<Div>| button.h(px(BAR_BUTTON_H)).flex_none();
+                    if slow.is_some() {
+                        return bar.child(small(stop));
+                    }
+                    bar.child(small(update))
+                        .child(div().flex_1())
+                        .child(small(close))
+                }),
         )
     }
 
@@ -384,16 +312,7 @@ impl Workbook {
             return;
         }
         let path = link_path(&path);
-        let open = self.open_source(&path, cx);
-        let read = cx.background_executor().spawn({
-            let path = path.clone();
-            async move {
-                match open {
-                    Some(book) => Ok(book),
-                    None => read_source(&path, None),
-                }
-            }
-        });
+        let read = self.read_chosen(&path, cx);
         cx.spawn_in(window, async move |this, cx| {
             let source = read.await;
             let _ = this.update(cx, |wb, cx| match source {
@@ -402,7 +321,6 @@ impl Workbook {
                     let Some(index) = links.iter().find(|u| u.path == link).map(|u| u.index) else {
                         return;
                     };
-                    let book = Arc::new(book);
                     wb.apply(cx, |s| s.change_link_source(index, &path, &book));
                     wb.links_ui.status.remove(&link);
                     wb.links_ui.status.insert(path.clone(), Status::Refreshed);
@@ -463,11 +381,17 @@ impl Workbook {
                 let refresh = command(("links-refresh-all").into(), "Refresh all", cx, {
                     |this, window, cx| this.refresh_all_links(window, cx)
                 });
+                let stop = self.links_ui.sources.is_reading().then(|| {
+                    command(("links-stop").into(), "Stop", cx, |this, _, cx| {
+                        this.stop_links(cx);
+                    })
+                });
                 let break_all = command(("links-break-all").into(), "Break all", cx, {
                     move |this, _, cx| this.apply(cx, |s| s.break_links(&all))
                 });
                 let row = div().flex().gap(px(tokens::SPACE_8));
-                parts.push(row.child(refresh).child(break_all).into_any_element());
+                let row = row.child(refresh).child(break_all).children(stop);
+                parts.push(row.into_any_element());
                 let list = Access::new(Role::List, "Links")
                     .apply(div().id("links-list"))
                     .w_full()
@@ -584,7 +508,7 @@ impl Workbook {
         });
         if !web {
             add("links-open", "Open workbook", |this, link, window, cx| {
-                this.open_path(PathBuf::from(&link.path), window, cx);
+                this.open_link(link.path.clone(), window, cx);
             });
         }
         add("links-change", "Change source", |this, link, window, cx| {
@@ -679,7 +603,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui::{Entity, TestAppContext, VisualTestContext, size};
-    use zcel_core::CellRef;
+    use zcel_core::{Book, CellRef};
 
     use super::*;
     use crate::workbook::a11y_shell::seen;
@@ -908,5 +832,150 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(shown(&wb, "B1", vcx), "88");
+    }
+
+    /// A workbook at a path of its own whose A1 reads the workbook at
+    /// `source`, which is no file here, and says to update `update`.
+    fn linked_to(source: &str, update: LinkUpdate) -> (Folder, PathBuf) {
+        let dir = Folder::new();
+        let path = dir.path().join("Book.xlsx");
+        let mut book = Book::new();
+        let link = book.add_external(source);
+        let sheet = book.first_sheet();
+        let name = book_file_name(source);
+        let place = &source[..source.len() - name.len()];
+        book.set_input(sheet, at("A1"), &format!("='{place}[{name}]Sheet1'!A1"))
+            .unwrap();
+        book.update_link(link, &numbers(1.));
+        book.set_link_update(update);
+        write(&book, &path);
+        (dir, path)
+    }
+
+    fn touched(host: &str) -> bool {
+        let touched = super::super::link_sources::TOUCHED.lock().unwrap();
+        touched.iter().any(|p| p.contains(host))
+    }
+
+    #[gpui::test]
+    fn another_computer_is_asked_about_by_name_and_left_alone_till_then(cx: &mut TestAppContext) {
+        const HOST: &str = "zcel-test-no-such-1";
+        let source = format!(r"\\{HOST}\share\Source.xlsx");
+        for update in [LinkUpdate::Ask, LinkUpdate::Always, LinkUpdate::Never] {
+            let (_dir, path) = linked_to(&source, update);
+            let (wb, vcx) = window(cx);
+            open(&wb, &path, vcx);
+            if update == LinkUpdate::Ask {
+                vcx.simulate_prompt_answer("Update");
+                vcx.run_until_parked();
+            } else {
+                assert!(!vcx.has_pending_prompt());
+                // Nothing an open workbook does reads it.
+                vcx.dispatch_action(WorkbookLinks);
+                wb.update_in(vcx, |wb, _, cx| {
+                    let link = wb.state.book_links()[0].clone();
+                    wb.find_next_link(&link, cx);
+                    wb.apply(cx, |s| {
+                        s.begin_edit();
+                        s.commit();
+                        s.copy(false);
+                        s.select(at("C3"), false);
+                        s.paste(None);
+                        s.undo();
+                        s.redo();
+                    });
+                });
+                vcx.run_until_parked();
+                assert!(!vcx.has_pending_prompt());
+                assert!(!touched(HOST));
+                wb.update_in(vcx, |wb, window, cx| wb.refresh_all_links(window, cx));
+                vcx.run_until_parked();
+            }
+            let (question, detail) = vcx.pending_prompt().expect("asks");
+            assert!(question.contains(HOST), "{question}");
+            assert!(detail.contains(&source), "{detail}");
+            assert!(!touched(HOST));
+            vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+            vcx.run_until_parked();
+            assert!(!vcx.has_pending_prompt());
+            assert!(!touched(HOST));
+            assert_eq!(shown(&wb, "A1", vcx), "1");
+            let status = wb.update(vcx, |wb, _| wb.links_ui.status.get(&source).cloned());
+            assert!(matches!(status, Some(Status::Failed(why)) if why.contains(HOST)));
+            // To open it is to connect too.
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.open_link(source.clone(), window, cx)
+            });
+            assert!(vcx.pending_prompt().unwrap().0.contains(HOST));
+            vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+            vcx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn the_other_place_of_a_link_is_asked_about_too(cx: &mut TestAppContext) {
+        const HOST: &str = "zcel-test-no-such-2";
+        let (_dir, source, path) = pair(LinkUpdate::Never);
+        std::fs::remove_file(&source).unwrap();
+        let (wb, vcx) = window(cx);
+        open(&wb, &path, vcx);
+        // As a file can have it: near by, and else far away.
+        wb.update(vcx, |wb, _| {
+            let mut books = wb.state.book.external_books().to_vec();
+            books[0].alternate = Some(format!(r"\\{HOST}\share\Source.xlsx"));
+            wb.state.book.set_external_books(books);
+        });
+        wb.update_in(vcx, |wb, window, cx| wb.refresh_all_links(window, cx));
+        vcx.run_until_parked();
+        assert!(vcx.pending_prompt().unwrap().0.contains(HOST));
+        assert!(!touched(HOST));
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+        assert!(!touched(HOST));
+        let link = link_path(&source);
+        let status = wb.update(vcx, |wb, _| wb.links_ui.status.get(&link).cloned());
+        assert!(matches!(status, Some(Status::Failed(why)) if why.contains("moved")));
+    }
+
+    #[gpui::test]
+    fn an_answer_is_about_the_workbook_that_asked(cx: &mut TestAppContext) {
+        let (_dir, _, first) = pair(LinkUpdate::Ask);
+        let (_other, _, second) = pair(LinkUpdate::Never);
+        let (wb, vcx) = window(cx);
+        open(&wb, &first, vcx);
+        assert!(vcx.has_pending_prompt());
+        open(&wb, &second, vcx);
+        vcx.simulate_prompt_answer("Update");
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "A1", vcx), "1", "nobody asked for its links");
+    }
+
+    #[gpui::test]
+    fn what_is_no_file_is_refused_and_reading_can_be_stopped(cx: &mut TestAppContext) {
+        let (_dir, path) = linked_to(r"\\.\pipe\zcel-test-pipe.xlsx", LinkUpdate::Never);
+        let (wb, vcx) = window(cx);
+        open(&wb, &path, vcx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.refresh_all_links(window, cx);
+            let link = wb.state.book_links()[0].path.clone();
+            wb.open_link(link, window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(!vcx.has_pending_prompt());
+        assert!(!touched("zcel-test-pipe"));
+
+        let (_dir, _, path) = pair(LinkUpdate::Never);
+        open(&wb, &path, vcx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.refresh_all_links(window, cx);
+            assert!(wb.links_ui.sources.is_reading());
+            wb.stop_links(cx);
+            assert!(!wb.links_ui.sources.is_reading());
+        });
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "A1", vcx), "1");
+        wb.update_in(vcx, |wb, window, cx| wb.refresh_all_links(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "A1", vcx), "5");
     }
 }

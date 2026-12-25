@@ -411,6 +411,7 @@ mod h_scroll;
 mod insert_chart;
 mod inspect;
 mod keyboard;
+mod link_sources;
 mod links;
 mod menu;
 mod merges;
@@ -465,6 +466,7 @@ mod shortcut_docs;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
+mod solver;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
@@ -492,6 +494,7 @@ mod timeline_dialogs;
 mod timelines;
 mod title_bar;
 mod tokens;
+mod toolpak;
 mod tracing;
 mod validation;
 mod views;
@@ -1319,6 +1322,7 @@ impl Workbook {
             if self.charts.picking()
                 || self.arguments_open()
                 || self.what_if_takes_cells()
+                || self.tool_takes_cells()
                 || self.data_takes_cells()
             {
                 self.apply(cx, scroll);
@@ -1349,6 +1353,11 @@ impl Workbook {
         }
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        if self.tool_takes_cells() {
+            self.point_tool(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1502,6 +1511,10 @@ impl Workbook {
         // The What-If dialogs take one cell: the one the pointer is on.
         if self.what_if_takes_cells() {
             self.point_what_if(cell, window, cx);
+            return;
+        }
+        if self.tool_takes_cells() {
+            self.point_tool(cell, true, window, cx);
             return;
         }
         if self.data_takes_cells() {
@@ -4157,6 +4170,7 @@ impl Workbook {
         let root = Self::on_background_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
+        let root = Self::on_toolpak_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);

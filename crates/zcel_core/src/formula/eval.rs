@@ -439,6 +439,66 @@ pub fn evaluate_copy(
     eval.run(tree.expr())
 }
 
+/// An argument [`call_function`] gives a function.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Given<'a> {
+    Number(f64),
+    Truth(bool),
+    Text(&'a str),
+    /// Columns of numbers side by side, all as long.
+    Columns(&'a [Vec<f64>]),
+}
+
+/// What the built-in function `name` gives for `args`, row by row: how the
+/// tools that write results as values use the functions a formula has.
+pub(crate) fn call_function(
+    name: &str,
+    args: &[Given],
+) -> std::result::Result<Vec<Vec<CellValue>>, CellError> {
+    /// No argument refers to a cell.
+    struct NoCells;
+    impl CellSource for NoCells {
+        fn value(&self, _: SheetId, _: CellRef) -> Option<&CellValue> {
+            None
+        }
+        fn for_each_cell(&self, _: SheetId, _: CellRange, _: &mut dyn FnMut(CellRef, &CellValue)) {}
+    }
+    let args: Vec<Arg> = args
+        .iter()
+        .map(|given| {
+            Ok(Arg::Value(match given {
+                Given::Number(n) => Value::Number(*n),
+                Given::Truth(b) => Value::Bool(*b),
+                Given::Text(t) => Value::Text((*t).into()),
+                Given::Columns(columns) => {
+                    let rows = columns.first().map_or(0, Vec::len);
+                    if rows == 0 {
+                        return Ok(Arg::Value(Value::Blank));
+                    }
+                    // Kept an array when it is one number: a function
+                    // counts a number in a cell as it does others.
+                    Value::Array(Rc::new(Array::build(
+                        rows as u32,
+                        columns.len() as u32,
+                        |r, c| Value::Number(columns[c as usize][r as usize]),
+                    )?))
+                }
+            }))
+        })
+        .collect::<Result<_>>()?;
+    let value = Eval::new(&NoCells, SheetId(0), None).apply(name, &args)?;
+    Ok(match value {
+        Value::Array(a) => (0..a.rows())
+            .map(|r| {
+                (0..a.cols())
+                    .map(|c| to_cell_value(a.get(r, c).clone()))
+                    .collect()
+            })
+            .collect(),
+        value => vec![vec![to_cell_value(value.check()?)]],
+    })
+}
+
 fn to_cell_value(value: Value) -> CellValue {
     match value {
         Value::Blank => CellValue::Number(0.),

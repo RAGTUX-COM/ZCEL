@@ -5,12 +5,15 @@
 //!
 //! Exits non-zero when any file has a mismatch or fails to load.
 
+#[path = "../tests/support/compare.rs"]
+mod compare;
+
 fn main() {
     let mut failed = false;
     let (mut files, mut compared, mut formulas) = (0, 0, 0);
     for arg in std::env::args_os().skip(1) {
         let path = std::path::PathBuf::from(arg);
-        match zcel_io::compare_cached(&path) {
+        match compare::compare_cached(&path) {
             Ok(result) => {
                 files += 1;
                 compared += result.compared;
@@ -25,7 +28,7 @@ fn main() {
                 for m in &result.mismatches {
                     println!("  {m}");
                 }
-                failed |= !result.is_clean();
+                failed |= !result.mismatches.is_empty();
             }
             Err(e) => {
                 failed = true;

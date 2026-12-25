@@ -6,7 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use zcel_core::{Book, CellRef, SheetId};
+use zcel_core::{Book, CellRef, CellValue, SheetId};
+
+#[path = "support/compare.rs"]
+mod compare;
 
 fn corpus() -> Vec<PathBuf> {
     let dir = Path::new(concat!(
@@ -39,7 +42,7 @@ fn every_file_loads_and_matches_the_values_excel_saved() {
     let (mut compared, mut formulas) = (0, 0);
     for path in corpus() {
         let file = name(&path);
-        let result = match zcel_io::compare_cached(&path) {
+        let result = match compare::compare_cached(&path) {
             Ok(result) => result,
             Err(e) => {
                 problems.push(format!("{file}: did not load: {e}"));
@@ -63,7 +66,7 @@ fn every_file_loads_and_matches_the_values_excel_saved() {
     // Known mismatches that no longer happen should leave the list.
     for (file, sheet, cell, why) in KNOWN_MISMATCHES {
         let path = corpus().into_iter().find(|p| name(p) == *file).expect(file);
-        let result = zcel_io::compare_cached(&path).unwrap();
+        let result = compare::compare_cached(&path).unwrap();
         assert!(
             result
                 .mismatches
@@ -316,4 +319,56 @@ fn a_table_header_cell_gets_no_implicit_intersection() {
         .filter(|input| input.contains("[[#Headers],[Q1]]"))
         .collect();
     assert_eq!(headers, ["=Sales[[#Headers],[Q1]]"]);
+}
+
+#[test]
+fn numbers_compare_within_tolerance() {
+    let n = |x: f64| CellValue::Number(x);
+    assert!(compare::same(&n(0.3), Some(&n(0.1 + 0.2))));
+    assert!(compare::same(&n(1e15), Some(&n(1e15 + 1.))));
+    assert!(!compare::same(&n(1.), Some(&n(1.001))));
+    assert!(!compare::same(&n(1.), None));
+    assert!(compare::same(&CellValue::Text(String::new()), None));
+    assert!(!compare::same(&CellValue::Text("x".into()), None));
+    assert!(compare::same(
+        &CellValue::Bool(true),
+        Some(&CellValue::Bool(true))
+    ));
+    let e = |e| CellValue::Error(e);
+    assert!(compare::same(
+        &e(zcel_core::CellError::Value),
+        Some(&e(zcel_core::CellError::Spill))
+    ));
+    assert!(!compare::same(
+        &e(zcel_core::CellError::Value),
+        Some(&e(zcel_core::CellError::Div0))
+    ));
+    assert!(!compare::same(&n(1.), Some(&CellValue::Text("1".into()))));
+}
+
+#[test]
+fn a_file_zcel_wrote_matches_itself() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (cell, input) in [
+        ("A1", "3"),
+        ("A2", "4"),
+        ("A3", "=A1*A2"),
+        ("A4", "=IF(A3>10,\"big\",\"small\")"),
+        ("A5", "=1/0"),
+        ("A6", "=SEQUENCE(2)"),
+        ("B1", "2026-11-07"),
+        ("B2", "=B1+1"),
+        ("B3", "=NOW()"),
+    ] {
+        book.set_input(sheet, cell.parse().unwrap(), input).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("self.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let comparison = compare::compare_cached(&path).unwrap();
+    assert_eq!(comparison.mismatches, []);
+    // Nine inputs, one spilled cell, NOW skipped.
+    assert_eq!(comparison.compared, 9);
+    assert_eq!(comparison.formulas, 5);
 }
