@@ -29,8 +29,9 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    /// Takes out the points of the caches that would take more room than
-    /// `blanks` still has for points with nothing in them.
+    /// Takes out of the caches that would take more room than `blanks`
+    /// still has for points with nothing in them their counts and the
+    /// points that stand after an empty place.
     pub(crate) fn limit_points(&mut self, blanks: &Cell<usize>) {
         let is_list = matches!(
             self.name.as_str(),
@@ -47,9 +48,19 @@ impl Node {
             let blank = last.saturating_sub(self.all("pt").count());
             match blanks.get().checked_sub(blank) {
                 Some(left) => blanks.set(left),
-                None => self
-                    .children
-                    .retain(|c| !matches!(&*c.name, "pt" | "ptCount")),
+                // The points that leave no place empty before them stay:
+                // they are no more than the file is long.
+                None => {
+                    let held = self.all("pt").count();
+                    self.children.retain(|c| match &*c.name {
+                        "ptCount" => false,
+                        "pt" => {
+                            let place = c.attr("idx").and_then(|i| i.parse::<usize>().ok());
+                            place.is_some_and(|i| i < held)
+                        }
+                        _ => true,
+                    });
+                }
             }
         }
         for child in &mut self.children {

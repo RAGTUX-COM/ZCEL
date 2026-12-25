@@ -3573,8 +3573,11 @@ impl GridState {
             .is_some()
             .then(|| (self.sheet, self.drawing, self.also_drawings.clone()));
         let change = self.revert(change);
+        // The step's own drawings, where it names them, are the ones
+        // selected, whatever was selected before, as in Excel.
         if let Some((sheet, Some(first), also)) = held
             && sheet == self.sheet
+            && self.drawing.is_none()
             && self.book.drawing(sheet, first).is_some()
         {
             (self.drawing, self.also_drawings) = (Some(first), also);
