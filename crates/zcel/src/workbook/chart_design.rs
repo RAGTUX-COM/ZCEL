@@ -702,7 +702,7 @@ mod tests {
         assert!(frame.iter().any(|a| button(&a)));
         // The chart itself is named too.
         let chart = frame.iter().find(|a| a.label == "Chart 1").unwrap();
-        assert_eq!((chart.role, chart.selected), (Role::Group, Some(true)));
+        assert_eq!((chart.role, chart.selected), (Role::Image, Some(true)));
         // It is away while the chart is pressed, and back once let go.
         let (id, _) = wb.read_with(vcx, |wb, _| wb.state.selected_chart().unwrap());
         vcx.update(|window, cx| {

@@ -1621,8 +1621,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture has no Artistic Effects and no presets on its Picture page; a
   timeline's first section is named as a slicer's; with nothing selected
   every control is shown, off, where Excel shows only the choices of
-  fill and line. An object that is not Locked is
-  kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
+  fill and line. A connector is not joined to the shapes at its ends.
   The shadow, glow or reflection the theme gives a shape of an intense
   style is not drawn until another of the shape's effects is changed,
   which writes them into the shape.
@@ -1686,18 +1685,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the window, without Excel's "Type equation here."; an equation left
   empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
-  Format Control has the Control and Properties tabs only: not Size,
-  Protection, or a label's and a button's font and alignment; its Alt Text
+  Format Control has the Protection, Properties and Control tabs only: not
+  Size, or a label's and a button's font and alignment; its Alt Text
   is the pane of that name. A
-  button's macro does not run, as no macro does. The wheel over a list
+  button's macro does not run, as no macro does. A control whose linked
+  cell is given text, or an error other than #N/A, shows what was last
+  chosen in it, where Excel shows what its cell last said. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. The Selection pane does not hide form
-  controls. Of several objects copied together, other applications are
-  given the image of the last one selected only.
+  Snap to Grid or Snap to Shape. Of several objects copied together,
+  other applications are given the image of the last one selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
   the file. It cannot be made, and its text, layout and colours cannot be
   changed. When it is sized zcel does not lay it out anew, as Excel does: the

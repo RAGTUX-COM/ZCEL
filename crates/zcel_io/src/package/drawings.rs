@@ -113,11 +113,20 @@ pub(crate) fn read(
             continue;
         };
         let part_rels = shared_rels(&part).map_or_else(HashMap::new, |rels| rels.by_ids());
+        let legacy = super::objects::Legacy::of(archive, &sheet.part, &sheet_rels);
+        let hidden = super::controls::hidden_shapes(&sheet_rels, &legacy);
+        let hides = |child: &Child| {
+            super::controls::stands_for(&child.xml).is_some_and(|n| hidden.contains(&n))
+        };
         // What stands for each object of another program's.
-        let mut objects =
-            super::objects::read(archive, &mut known, &sheet.part, &sheet_rels, &mut |name| {
-                read.image(&name)
-            });
+        let mut objects = super::objects::read(
+            archive,
+            &mut known,
+            &sheet.part,
+            &sheet_rels,
+            &legacy,
+            &mut |name| read.image(&name),
+        );
         // What each id of this part names, which many anchors may.
         let mut images = HashMap::new();
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
@@ -158,7 +167,7 @@ pub(crate) fn read(
                     read_anchor(child, &mut image, &mut chart);
                 if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
-                    && let Some((control, alt)) =
+                    && let Some(found) =
                         super::controls::stands_for(&child.xml).and_then(|n| controls.remove(&n))
                 {
                     let look = anchor_element(child)
@@ -168,8 +177,16 @@ pub(crate) fn read(
                             _ => None,
                         })
                         .unwrap_or_default();
-                    description = alt;
-                    kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                    // Another program may give the stand-in a place of
+                    // another sort; Excel has it from the sheet.
+                    if !matches!(anchor, Anchor::TwoCell { .. }) {
+                        anchor = found.anchor.unwrap_or(anchor);
+                    }
+                    description = found.description;
+                    kind = DrawingKind::Control(Arc::new(Control {
+                        look,
+                        ..found.control
+                    }));
                 } else if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
                     && let Some(found) =
@@ -194,6 +211,7 @@ pub(crate) fn read(
                     description,
                     anchor,
                     kind,
+                    hidden: hides(child),
                     xml: Arc::from(child.xml.as_str()),
                 }
             })
@@ -2729,6 +2747,7 @@ mod tests {
                     description,
                     anchor,
                     kind,
+                    hidden: false,
                     xml: xml.into(),
                 }],
             );

@@ -14,6 +14,8 @@ use gpui::{
     Point, Stateful, Window, actions, canvas, div, prelude::*, px,
 };
 use zcel_core::chart::{Align, Chart, FieldButton, Mark};
+use zcel_core::shape::geometry::Geometry;
+use zcel_core::shape::{Object, ObjectKind, Place};
 use zcel_core::{
     CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
 };
@@ -38,7 +40,8 @@ actions!(
         LineSparklines,
         ColumnSparklines,
         WinLossSparklines,
-        ClearSparklines
+        ClearSparklines,
+        SelectObjects
     ]
 );
 
@@ -145,6 +148,11 @@ impl Workbook {
     pub(super) fn on_drawing_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
             this.choose_pictures(false, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SelectObjects, _, cx| {
+            this.update(cx, |s| {
+                s.enter_drawings();
+            });
         }))
         .on_action(cx.listener(|this, _: &BringToFront, _, cx| {
             this.update(cx, |s| s.reorder_drawing(true));
@@ -541,6 +549,13 @@ impl Workbook {
             });
             on_press(drawing_access(drawing, selected).apply(frame), cx, press)
         };
+        let members = match &drawing.kind {
+            DrawingKind::Control(_) => self.control_options(id, rect, cx),
+            DrawingKind::Shape(object) | DrawingKind::Diagram(object) => {
+                members_told(object, (rect.w, rect.h))
+            }
+            _ => Vec::new(),
+        };
         let frame = frame
             .absolute()
             .left(px(self.in_pane_x(rect, (left, right))))
@@ -548,6 +563,7 @@ impl Workbook {
             .w(px(rect.w))
             .h(px(rect.h))
             .children(content)
+            .children(members)
             .children(self.shape_text_layer(drawing, rect, window, cx));
         let handles = match drawing.kind {
             _ if !selected => Vec::new(),
@@ -573,6 +589,9 @@ impl Workbook {
         }
         if !self.state.selected_drawings().contains(&id) {
             self.update(cx, |s| s.select_drawing(Some(id)));
+        }
+        if !self.state.may_select_drawing(id) {
+            return;
         }
         let several = self.state.selected_drawings().len() > 1;
         let text = (!several && self.state.takes_text(id)).then(|| {
@@ -761,6 +780,10 @@ impl Workbook {
         let keys = event.modifiers;
         let was_selected = self.state.selected_drawings() == [id];
         self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
+        // Protection keeps it from being selected: the press does nothing.
+        if !self.state.may_select_drawing(id) {
+            return;
+        }
         // A press inside the chart selected picks a part of it, and only
         // one on its area goes on to move it.
         let moves = handle.is_some() || self.press_chart_part(id, was_selected, event, window, cx);
@@ -793,9 +816,11 @@ impl Workbook {
             cx.notify();
             return;
         }
-        // A drag protection would put back does not start.
-        if !self.state.may_drag_drawing() {
-            self.apply(cx, |_| {});
+        // A drag protection would put back does not start, and a press is
+        // no change to refuse.
+        let selected = self.state.selected_drawings();
+        if !selected.contains(&id) || selected.iter().any(|id| self.state.is_kept(*id)) {
+            cx.notify();
             return;
         }
         self.drag = Drag::Drawing {
@@ -895,38 +920,45 @@ impl Workbook {
                 return;
             };
             let _ = this.update(cx, |wb, cx| {
-                for path in paths {
-                    wb.insert_picture_file(path, in_cell, cx);
-                }
+                wb.insert_picture_files(&paths, in_cell, cx);
             });
         })
         .detach();
     }
 
-    /// Puts the image in `path` in the active cell, or on the sheet there.
-    pub(super) fn insert_picture_file(
+    /// Puts the images in `paths` on the sheet at the active cell, as one
+    /// step, or in the cell itself.
+    pub(super) fn insert_picture_files(
         &mut self,
-        path: PathBuf,
+        paths: &[PathBuf],
         in_cell: bool,
         cx: &mut Context<Self>,
     ) {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        match read_picture(&path) {
-            Ok(picture) => {
-                self.update(cx, |s: &mut GridState| {
-                    match in_cell {
-                        true => s.insert_picture_in_cell(picture, None),
-                        false => s.insert_picture(picture, None),
-                    };
-                });
+        let mut pictures = Vec::new();
+        let mut unread = None;
+        for path in paths {
+            match read_picture(path) {
+                Ok(picture) => pictures.push(picture),
+                Err(e) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    unread = Some(Notice::error(format!("Couldn't insert {name}: {e}")));
+                }
             }
-            Err(e) => {
-                self.notice = Some(Notice::error(format!("Couldn't insert {name}: {e}")));
-                cx.notify();
-            }
+        }
+        if !pictures.is_empty() {
+            self.update(cx, |s: &mut GridState| {
+                if in_cell {
+                    for picture in pictures {
+                        s.insert_picture_in_cell(picture, None);
+                    }
+                } else {
+                    s.insert_pictures(pictures);
+                }
+            });
+        }
+        if unread.is_some() {
+            self.notice = unread;
+            cx.notify();
         }
     }
 }
@@ -967,62 +999,173 @@ pub(super) fn read_picture(path: &std::path::Path) -> Result<Picture, String> {
         .ok_or_else(|| "it is not an image zcel can show".to_owned())
 }
 
-/// What a screen reader is told of a drawing: its name and its alternative
-/// text, and that the keyboard is on it while it is selected.
+/// What a screen reader is told of a drawing, as Excel tells it: an image,
+/// in words what sort, by its alternative text or else its name; and that
+/// the keyboard is on it while it is selected.
 fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
-    let role = match &drawing.kind {
-        DrawingKind::Picture(_) | DrawingKind::Embedded(_) => Role::Image,
-        _ => Role::Group,
+    let of_filter = match &drawing.kind {
+        DrawingKind::Slicer(slicer) => Some((&slicer.caption, "Slicer")),
+        DrawingKind::Timeline(timeline) => Some((&timeline.caption, "Timeline")),
+        _ => None,
     };
-    // Its alternative text, or what it is.
-    let what = match (&drawing.description, &drawing.kind) {
-        (Some(text), _) if !text.is_empty() => text.clone(),
-        // Marked as having nothing in it to describe.
-        _ if drawing.decorative => "Decorative".to_owned(),
-        (_, DrawingKind::Chart(chart)) => match chart.title_input() {
-            title if title.is_empty() => "Chart".to_owned(),
-            title => format!("Chart: {title}"),
+    let said = drawing.description.as_deref().filter(|t| !t.is_empty());
+    let access = if let Some((caption, what)) = of_filter {
+        // One holds buttons to press, which an image does not.
+        Access::new(Role::Group, caption.clone()).description(said.unwrap_or(what).to_owned())
+    } else {
+        let name = match said {
+            Some(text) => text.to_owned(),
+            None if drawing.decorative => format!("{}: Decorative", drawing.name),
+            None => drawing.name.clone(),
+        };
+        let access = Access::new(Role::Image, name);
+        let access = match kind_in_words(&drawing.kind) {
+            Some(kind) => access.kind(kind),
+            None => access,
+        };
+        match &drawing.kind {
+            DrawingKind::Chart(chart) if !chart.title_input().is_empty() => {
+                access.description(chart.title_input())
+            }
+            DrawingKind::Embedded(_) => access.description("Embedded object"),
+            _ => access,
+        }
+    };
+    let access = access.selected(selected).current(selected);
+    // The words in a shape or a text box are what it says.
+    with_words(access, shape_words(drawing))
+}
+
+/// Excel's words for what a drawing is.
+fn kind_in_words(kind: &DrawingKind) -> Option<String> {
+    Some(match kind {
+        DrawingKind::Shape(object) => object_in_words(object).to_owned(),
+        DrawingKind::Picture(_) => "image".to_owned(),
+        DrawingKind::Diagram(_) => "smartart diagram".to_owned(),
+        DrawingKind::Chart(chart) => match chart.form() {
+            Some(form) => format!("chart: {}", form.name().to_lowercase()),
+            None if chart.is_combo() => "chart: combo".to_owned(),
+            None => "chart".to_owned(),
         },
-        (_, DrawingKind::Picture(_)) => "Picture".to_owned(),
-        (_, DrawingKind::Embedded(_)) => "Embedded object".to_owned(),
-        (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
-        (_, DrawingKind::Timeline(_)) => "Timeline".to_owned(),
-        (_, DrawingKind::Diagram(_)) => "SmartArt".to_owned(),
-        _ => "Shape".to_owned(),
-    };
-    let name = match &drawing.kind {
-        DrawingKind::Slicer(slicer) => slicer.caption.clone(),
-        DrawingKind::Timeline(timeline) => timeline.caption.clone(),
-        _ => drawing.name.clone(),
-    };
-    let access = Access::new(role, name)
-        .description(what)
-        .selected(selected)
-        .current(selected);
-    // The words in a shape or a text box, and in those of a group, are
-    // what it says.
-    match shape_words(drawing) {
-        Some(text) => access.value(text),
+        _ => return None,
+    })
+}
+
+fn object_in_words(object: &Object) -> &'static str {
+    match &object.kind {
+        ObjectKind::Group { .. } => "grouped object",
+        ObjectKind::Shape(shape) if shape.is_picture => "image",
+        ObjectKind::Shape(shape) if shape.is_text_box => "textbox",
+        _ => "shape",
+    }
+}
+
+/// `access` with `words` as its value, if there are any.
+fn with_words(access: Access, words: Option<String>) -> Access {
+    match words {
+        Some(words) => access.value(words),
         None => access,
     }
 }
 
-/// The text in a drawing as it is read out, an equation in linear form
-/// without the marks about it. `None` for one with no text.
+/// The text in a shape or a text box as it is read out, an equation in
+/// linear form without the marks about it. `None` for one with no text,
+/// and for a group or a diagram whose members say it.
 pub(super) fn shape_words(drawing: &Drawing) -> Option<String> {
+    match &drawing.kind {
+        DrawingKind::Shape(object) => words_of(object),
+        _ => None,
+    }
+}
+
+/// The text of `object`, unless it is a group with a name.
+fn words_of(object: &Object) -> Option<String> {
     let mut text = String::new();
-    if let DrawingKind::Shape(object) | DrawingKind::Diagram(object) = &drawing.kind {
+    if !matches!(object.kind, ObjectKind::Group { .. }) || object.name.is_empty() {
         add_text(object, &mut text);
     }
     (!text.is_empty()).then_some(text)
 }
 
+/// The members of a group `size` large, in it, for a screen reader alone.
+/// Those of a group within it are among them, as in Excel.
+fn members_told(object: &Object, size: (f32, f32)) -> Vec<gpui::AnyElement> {
+    let mut found = Vec::new();
+    add_members(object, [0., 0., size.0, size.1].map(f64::from), &mut found);
+    let element = |(n, (member, [x, y, w, h])): (usize, (&Object, [f64; 4]))| {
+        // A shape of a diagram has no name, and is known by its form.
+        let drawn = match &member.kind {
+            ObjectKind::Group { members, .. } => members.first().unwrap_or(member),
+            _ => member,
+        };
+        let form = drawn.shape().and_then(|shape| match &shape.geometry {
+            Geometry::Preset { name, .. } => zcel_core::shape::gallery::label_of(name),
+            _ => None,
+        });
+        let name = match &member.description {
+            Some(text) => text.as_str(),
+            None if member.name.is_empty() => form.unwrap_or("Shape"),
+            None => &member.name,
+        };
+        let access = Access::new(Role::Image, name.to_owned()).kind(object_in_words(drawn));
+        with_words(access, words_of(member))
+            .apply(div().id(("member", n)))
+            .absolute()
+            .left(px(x as f32))
+            .top(px(y as f32))
+            .w(px(w as f32))
+            .h(px(h as f32))
+            .into_any_element()
+    };
+    found.into_iter().enumerate().map(element).collect()
+}
+
+/// Adds the shapes and pictures of a group that lies at `at` to `out`,
+/// with where they are. Turning is left out: a reader is given a box.
+fn add_members<'a>(group: &'a Object, at: [f64; 4], out: &mut Vec<(&'a Object, [f64; 4])>) {
+    /// The most a reader is told of.
+    const MOST: usize = 500;
+    let ObjectKind::Group { space, members, .. } = &group.kind else {
+        return;
+    };
+    let scale = |of: f64, to: f64| if of > 0. { to / of } else { 1. };
+    // A diagram has no plane of its own: its shapes lie as they are drawn.
+    let by = match space[2] > 0. {
+        true => (scale(space[2], at[2]), scale(space[3], at[3])),
+        false => {
+            let far =
+                |end: fn(&Place) -> f64| members.iter().map(|m| end(&m.place)).fold(0., f64::max);
+            let both = scale(far(|p| p.x + p.w), at[2]).min(scale(far(|p| p.y + p.h), at[3]));
+            (both, both)
+        }
+    };
+    for member in members.iter().filter(|m| !m.hidden) {
+        let place = &member.place;
+        let (w, h) = (place.w * by.0, place.h * by.1);
+        let (mut x, mut y) = ((place.x - space[0]) * by.0, (place.y - space[1]) * by.1);
+        if group.place.flip_h {
+            x = at[2] - x - w;
+        }
+        if group.place.flip_v {
+            y = at[3] - y - h;
+        }
+        let place = [at[0] + x, at[1] + y, w, h];
+        if out.len() >= MOST {
+            return;
+        }
+        match &member.kind {
+            ObjectKind::Group { .. } if !member.name.is_empty() => add_members(member, place, out),
+            _ => out.push((member, place)),
+        }
+    }
+}
+
 /// Adds the text of a shape, or of a group's shapes a line each, to `out`,
 /// as far as a screen reader would read it out.
-fn add_text(object: &zcel_core::shape::Object, out: &mut String) {
+fn add_text(object: &Object, out: &mut String) {
     const MOST: usize = 2000;
     match &object.kind {
-        zcel_core::shape::ObjectKind::Shape(shape) => {
+        ObjectKind::Shape(shape) => {
             let text = shape.text.as_ref().map(|t| t.plain()).unwrap_or_default();
             let marks = zcel_core::math::edit::is_zone_mark;
             let text: String = text.chars().filter(|c| !marks(*c)).collect();
@@ -1034,12 +1177,12 @@ fn add_text(object: &zcel_core::shape::Object, out: &mut String) {
                 out.extend(text.chars().take(MOST));
             }
         }
-        zcel_core::shape::ObjectKind::Group { members, .. } => {
+        ObjectKind::Group { members, .. } => {
             for member in members {
                 add_text(member, out);
             }
         }
-        zcel_core::shape::ObjectKind::Unknown(_) => {}
+        ObjectKind::Unknown(_) => {}
     }
 }
 
@@ -1413,11 +1556,99 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
     use zcel_core::Book;
     use zcel_core::shape::gallery::by_label;
 
     use super::*;
     use crate::state::GridState;
+
+    /// What a press does to a shape on a protected sheet, as in Excel: a
+    /// locked one keeps it and says nothing, an unlocked one is selected
+    /// and dragged.
+    #[gpui::test]
+    fn only_an_unlocked_shape_is_pressed_on_a_protected_sheet(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        let mut ids = Vec::new();
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                for (i, locked) in [true, false].into_iter().enumerate() {
+                    let rect = Rect {
+                        x: 40. + 160. * i as f32,
+                        y: 40.,
+                        w: 100.,
+                        h: 60.,
+                    };
+                    assert!(s.insert_shape(by_label("Oval").unwrap(), rect, (false, false)));
+                    let mut drawing = s.selected_drawing().unwrap().clone();
+                    drawing.rules.locked = locked;
+                    ids.push(drawing.id);
+                    s.book.set_drawing(s.sheet(), drawing);
+                }
+                s.select_drawing(None);
+                s.protect_sheet(zcel_core::SheetProtection::default(), "");
+            });
+        });
+        vcx.run_until_parked();
+        let rect = |wb: &Workbook, id| {
+            wb.state
+                .drawing_rect(&wb.state.book.drawing(wb.state.sheet(), id).unwrap().anchor)
+        };
+        for (id, moves) in [(ids[0], false), (ids[1], true)] {
+            let (was, from) = wb.read_with(vcx, |wb, _| {
+                let own =
+                    wb.drawing_in_window(wb.state.book.drawing(wb.state.sheet(), id).unwrap());
+                let middle = gpui::point(px(own.x + own.w / 2.), px(own.y + own.h / 2.));
+                (rect(wb, id), middle)
+            });
+            let keys = gpui::Modifiers::default();
+            vcx.simulate_click(from, keys);
+            wb.read_with(vcx, |wb, _| {
+                let selected = wb.state.selected_drawing().map(|d| d.id);
+                assert_eq!(selected, moves.then_some(id));
+                assert!(wb.notice.is_none(), "a press says nothing");
+            });
+            vcx.simulate_mouse_down(from, MouseButton::Left, keys);
+            let to = from + gpui::point(px(0.), px(50.));
+            vcx.simulate_mouse_move(to, MouseButton::Left, keys);
+            vcx.simulate_mouse_up(to, MouseButton::Left, keys);
+            wb.read_with(vcx, |wb, _| assert_eq!(rect(wb, id) != was, moves));
+        }
+    }
+
+    /// The files chosen in Insert Picture are one step to undo.
+    #[gpui::test]
+    fn pictures_chosen_together_are_one_step(cx: &mut TestAppContext) {
+        let dot = zcel_io::raster::Raster {
+            width: 2,
+            height: 2,
+            rect: [0.; 4],
+            rgba: [200, 30, 30, 255].repeat(4),
+        };
+        let dot = dot.png().unwrap();
+        let dir = std::env::temp_dir().join(format!("zcel-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = ["one.png", "two.png", "three.png"].map(|name| dir.join(name));
+        for file in &files {
+            std::fs::write(file, &dot).unwrap();
+        }
+        let dropped = gpui::ExternalPaths(files.to_vec().into());
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| wb.open_dropped(&dropped, window, cx));
+        let count = |wb: &Workbook| wb.state.drawings().count();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(count(wb), 3);
+            assert_eq!(wb.state.selected_drawings().len(), 3);
+        });
+        wb.update(vcx, |wb, cx| wb.update(cx, GridState::undo));
+        wb.read_with(vcx, |wb, _| assert_eq!(count(wb), 0));
+        wb.update(vcx, |wb, cx| wb.update(cx, GridState::redo));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(count(wb), 3);
+            assert_eq!(wb.state.selected_drawings().len(), 3);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A screen reader is told what a shape says, and of one marked as
     /// decorative that it is.
@@ -1434,7 +1665,8 @@ mod tests {
         let id = state.selected_drawing().unwrap().id;
         let told = |state: &GridState| drawing_access(state.selected_drawing().unwrap(), true);
         assert_eq!(told(&state).value, None);
-        assert_eq!(told(&state).description.as_deref(), Some("Shape"));
+        assert_eq!(told(&state).role, Role::Image);
+        assert_eq!(told(&state).kind.as_deref(), Some("shape"));
         assert!(state.type_in_shape(id, "Totals\nfor May"));
         state.select_drawing(Some(id));
         let access = told(&state);
@@ -1442,9 +1674,66 @@ mod tests {
         assert_eq!(access.label.as_ref(), "Oval 1");
         state.set_alt_text(id, None, true);
         state.select_drawing(Some(id));
-        assert_eq!(told(&state).description.as_deref(), Some("Decorative"));
+        assert_eq!(told(&state).label.as_ref(), "Oval 1: Decorative");
         state.set_alt_text(id, Some("A ring".into()), false);
         state.select_drawing(Some(id));
-        assert_eq!(told(&state).description.as_deref(), Some("A ring"));
+        assert_eq!(told(&state).label.as_ref(), "A ring");
+    }
+
+    /// Each object by the name and the words UI Automation has of Excel's,
+    /// and the members of a group in it, those of an inner one too.
+    #[gpui::test]
+    fn each_drawing_says_what_it_is(cx: &mut TestAppContext) {
+        use crate::workbook::a11y_shell::seen;
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                for (at, input) in [("H1", "2"), ("H2", "3"), ("H3", "4")] {
+                    s.book
+                        .set_input(s.sheet(), at.parse().unwrap(), input)
+                        .unwrap();
+                }
+                s.select("H1".parse().unwrap(), false);
+                s.select("H3".parse().unwrap(), true);
+                s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+                let mut ids = Vec::new();
+                for (i, label) in ["Oval", "Text Box", "Rectangle"].into_iter().enumerate() {
+                    let shape = by_label(label).unwrap_or(zcel_core::shape::gallery::TEXT_BOX);
+                    let rect = Rect {
+                        x: 20. + 100. * i as f32,
+                        y: 20.,
+                        w: 60.,
+                        h: 40.,
+                    };
+                    assert!(s.insert_shape(shape, rect, (false, false)));
+                    ids.push(s.selected_drawing().unwrap().id);
+                }
+                assert!(s.type_in_shape(ids[1], "Totals"));
+                s.select_drawings(&ids[..2]);
+                assert!(s.group_drawings(None));
+                let inner = s.selected_drawing().unwrap().id;
+                s.select_drawings(&[inner, ids[2]]);
+                assert!(s.group_drawings(None));
+            });
+        });
+        vcx.run_until_parked();
+        let frame = seen::last_frame();
+        let told: Vec<(&str, &str)> = frame
+            .iter()
+            .filter(|a| a.role == Role::Image)
+            .filter_map(|a| Some((&*a.label, a.kind.as_deref()?)))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("Chart 1", "chart: clustered column"),
+                ("Group 2", "grouped object"),
+                ("Oval 1", "shape"),
+                ("TextBox 1", "textbox"),
+                ("Rectangle 1", "shape"),
+            ]
+        );
+        let text = frame.iter().find(|a| &*a.label == "TextBox 1").unwrap();
+        assert_eq!(text.value.as_deref(), Some("Totals"));
     }
 }

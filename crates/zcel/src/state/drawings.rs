@@ -121,17 +121,31 @@ impl GridState {
 
     /// Selects a drawing of the current sheet (ending any entry first), or
     /// none. While sheets are grouped Excel lets no drawing be selected,
-    /// so a move or a Delete cannot be for one sheet of several.
+    /// so a move or a Delete cannot be for one sheet of several, and on a
+    /// protected sheet no locked one.
     pub fn select_drawing(&mut self, id: Option<DrawingId>) {
         if id.is_some() && (self.is_grouped() || !self.commit()) {
             return;
         }
-        let id = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        let id = id.filter(|id| {
+            self.book.drawing(self.sheet, *id).is_some() && self.may_select_drawing(*id)
+        });
         if id != self.drawing {
             self.chart_part = None;
         }
         self.drawing = id;
         self.also_drawings.1.clear();
+    }
+
+    /// Goes to the objects of the sheet from the keyboard, as Ctrl+Alt+5
+    /// does: the one furthest back is selected unless one is already, and
+    /// Tab goes on from it.
+    pub fn enter_drawings(&mut self) {
+        if self.selected_drawing().is_none() {
+            let may = |d: &&Drawing| !d.hidden && self.may_select_drawing(d.id);
+            let first = self.drawings().find(may).map(|d| d.id);
+            self.select_drawing(first);
+        }
     }
 
     /// Selects the drawing in front of the selected one (or behind it), as
@@ -145,7 +159,7 @@ impl GridState {
         };
         let ids: Vec<DrawingId> = self
             .drawings()
-            .filter(|d| d.id == now || !d.hidden)
+            .filter(|d| d.id == now || (!d.hidden && self.may_select_drawing(d.id)))
             .map(|d| d.id)
             .collect();
         let at = ids.iter().position(|id| *id == now).unwrap_or(0);
@@ -405,9 +419,21 @@ impl GridState {
     /// its natural size (a pixel of the image to a pixel at 100%) unless
     /// that is very large, and selects it. One undoable step.
     pub fn insert_picture(&mut self, picture: Picture, description: Option<String>) -> bool {
-        if !self.commit() {
-            return false;
-        }
+        self.commit() && self.add_drawings(|s| s.put_picture(picture, description))
+    }
+
+    /// Puts pictures chosen together on the sheet, each as
+    /// [`GridState::insert_picture`] does, as one undoable step, and
+    /// selects them all.
+    pub fn insert_pictures(&mut self, pictures: Vec<Picture>) -> bool {
+        self.commit()
+            && self.add_drawings(|s| {
+                let put = pictures.into_iter();
+                put.flat_map(|p| s.put_picture(p, None)).collect()
+            })
+    }
+
+    fn put_picture(&mut self, picture: Picture, description: Option<String>) -> Vec<DrawingId> {
         let (w, h) = picture
             .pixel_size()
             .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
@@ -428,18 +454,16 @@ impl GridState {
             size: Some((0, 0)),
         };
         let anchor = self.anchor_at(&like, rect);
-        self.add_drawings(|s| {
-            let kind = DrawingKind::picture(Arc::new(picture));
-            let id = s.book.add_drawing(s.sheet, anchor, kind, description);
-            id.into_iter().collect()
-        })
+        let kind = DrawingKind::picture(Arc::new(picture));
+        let id = self.book.add_drawing(self.sheet, anchor, kind, description);
+        id.into_iter().collect()
     }
 
     /// Makes drawings on the sheet one undoable step, and selects them.
     /// Says whether they are there: a workbook marked as final, a
     /// protected sheet and a group of sheets take none.
     pub(super) fn add_drawings(&mut self, add: impl FnOnce(&mut Self) -> Vec<DrawingId>) -> bool {
-        if !self.may_drag_drawing() {
+        if !self.may_add_drawing() {
             return false;
         }
         let before = DrawingStep::capture(self);

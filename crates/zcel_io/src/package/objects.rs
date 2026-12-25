@@ -10,6 +10,7 @@
 //! one put back after a save without it; `drawings.rs` sees to the
 //! stand-ins.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -48,14 +49,64 @@ pub(super) struct Found {
     pub description: Option<String>,
 }
 
+/// The legacy drawing of a sheet, which the readers of its objects and of
+/// what is hidden share: it is read when one of them first asks, once for
+/// the sheet, and counts towards what a file may have read again when
+/// other sheets name it too.
+pub(super) struct Legacy<'a> {
+    archive: &'a Archive,
+    /// The part of the sheet.
+    sheet: &'a str,
+    rels: &'a Rels,
+    read: OnceCell<Option<(String, Option<Doc>)>>,
+}
+
+impl<'a> Legacy<'a> {
+    pub fn of(archive: &'a Archive, sheet: &'a str, rels: &'a Rels) -> Self {
+        Self {
+            archive,
+            sheet,
+            rels,
+            read: OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> Option<&(String, Option<Doc>)> {
+        let read = || {
+            let sheet = self.archive.read_entry(self.sheet)?;
+            let at = sheet.rfind("<legacyDrawing ")?;
+            let rel = self.rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
+            let part = Some(rel)
+                .filter(|rel| !rel.external)?
+                .part(dir_of(self.sheet));
+            let doc = self.archive.read_shared(&part);
+            let doc = doc.and_then(|xml| vml::read(&xml));
+            Some((part, doc))
+        };
+        self.read.get_or_init(read).as_ref()
+    }
+
+    /// The name of its part, if the sheet has one.
+    fn part(&self) -> Option<&str> {
+        self.get().map(|(part, _)| part.as_str())
+    }
+
+    /// Its shapes and their types.
+    pub fn shapes(&self) -> &[Child] {
+        let doc = self.get().and_then(|(_, doc)| doc.as_ref());
+        doc.map_or(&[], |doc| &doc.children)
+    }
+}
+
 /// The objects of the sheet in `part`, by the number of their shape.
-/// `image` reads the picture in a part, and `known` is what the sheets
-/// before it had read.
+/// `image` reads the picture in a part, `known` is what the sheets before
+/// it had read, and `legacy` is the sheet's legacy drawing.
 pub(super) fn read(
     archive: &Archive,
     known: &mut Known,
     part: &str,
     rels: &Rels,
+    legacy: &Legacy,
     image: &mut dyn FnMut(String) -> Option<Arc<Picture>>,
 ) -> HashMap<u32, Found> {
     let mut out = HashMap::new();
@@ -79,17 +130,8 @@ pub(super) fn read(
     }
     // The namespaces an element is in without its sheet.
     let root = Tag::parse(&sheet).map(|root| Namespaces::of(&root));
-    let legacy = sheet
-        .rfind("<legacyDrawing ")
-        .and_then(|at| Tag::parse(&sheet[at..])?.get("r:id"))
-        .and_then(|id| rels.get(&id))
-        .filter(|rel| !rel.external)
-        .map(|rel| rel.part(dir_of(part)));
-    let shapes = legacy
-        .as_deref()
-        .and_then(|name| vml::read(&archive.read_shared(name)?));
     let (mut shape_of, mut type_of) = (HashMap::new(), HashMap::new());
-    for child in shapes.iter().flat_map(|doc| &doc.children) {
+    for child in legacy.shapes() {
         if let Some(number) = shape_number(&child.xml) {
             shape_of.entry(number).or_insert(child);
         }
@@ -101,8 +143,8 @@ pub(super) fn read(
                 .or_insert_with(|| Arc::<str>::from(child.xml.as_str()));
         }
     }
+    let legacy = legacy.part();
     let shape_rels = legacy
-        .as_deref()
         .and_then(|name| Rels::parse(&archive.read_shared(&rels_part(name))?))
         .map(|rels| rels.by_ids());
     let mut reader = Reader {
@@ -138,7 +180,7 @@ pub(super) fn read(
             let kind = Tag::parse(&shape.xml)?.get("type")?;
             type_of.get(kind.trim_start_matches('#')).cloned()
         });
-        let shape_carried = match (&shape, &shape_rels, &legacy) {
+        let shape_carried = match (&shape, &shape_rels, legacy) {
             (Some(shape), Some(rels), Some(name)) => {
                 reader.carried(&relationship_ids(&shape.xml), rels, name)
             }
@@ -402,7 +444,7 @@ impl Entry {
             shape: tag.get("shapeId")?.parse().ok()?,
             rid: tag.get("r:id"),
             look,
-            anchor: anchor_span(item).and_then(|(start, end)| read_anchor(&item[start..end])),
+            anchor: anchor_of(item),
         })
     }
 
@@ -419,6 +461,12 @@ fn anchor_span(item: &str) -> Option<(usize, usize)> {
     let close = "</anchor>";
     let start = item.find("<anchor")?;
     Some((start, start + item[start..].find(close)? + close.len()))
+}
+
+/// Where the sheet's `item` for an object or a form control puts it.
+pub(super) fn anchor_of(item: &str) -> Option<Anchor> {
+    let (start, end) = anchor_span(item)?;
+    read_anchor(&item[start..end])
 }
 
 fn read_anchor(xml: &str) -> Option<Anchor> {
@@ -518,6 +566,9 @@ pub(super) fn write_sheet(
                         moved_shape(shape, &entry, drawing, book, sheet)
                     });
                 }
+                legacy.change(entry.shape, |shape| {
+                    controls::with_visibility(shape, drawing.hidden)
+                });
                 if controls::is_renamed(drawing, was_read.get(&entry.shape)) {
                     differs = true;
                     new = controls::named_item(&new, &drawing.name);
@@ -587,6 +638,7 @@ pub(super) fn write_sheet(
             };
             let named = renamed.then(|| controls::named_shape(&xml, &drawing.name, number));
             let xml = named.flatten().unwrap_or(xml);
+            let xml = controls::with_visibility(&xml, drawing.hidden).unwrap_or(xml);
             legacy.add(xml, object.shape_type.as_deref());
         }
         let list = usize::from(object.is_control);
@@ -608,7 +660,7 @@ pub(super) fn write_sheet(
         };
         add_item(&mut doc, list, &element);
     }
-    if !changed {
+    if !changed && !legacy.is_changed() {
         return Ok(());
     }
     legacy.write(out, &mut doc, &mut rels, part);

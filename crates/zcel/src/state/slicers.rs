@@ -620,7 +620,7 @@ impl GridState {
         }
         self.slicer_choices()?;
         // Its own sheet lets objects be put on it.
-        if !self.may_drag_drawing() {
+        if !self.may_add_drawing() {
             return Ok(());
         }
         let pivot = self.pivot_in_hand();
@@ -700,7 +700,7 @@ impl GridState {
         let Some(cache) = self.slicer_of(id).map(|s| s.cache.clone()) else {
             return Ok(());
         };
-        if !self.may_drag_drawing() {
+        if !self.may_change_all(&[id]) {
             return Ok(());
         }
         let last = {

@@ -264,7 +264,7 @@ impl GridState {
             return false;
         };
         // A protected sheet keeps its slicers as it keeps its shapes.
-        if !self.may_drag_drawing() {
+        if !self.may_change_drawings() {
             return false;
         }
         let at = self.anchor_rect(&first.anchor);

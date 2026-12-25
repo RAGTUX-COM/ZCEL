@@ -492,15 +492,13 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for path in paths.paths() {
-            // A dropped image goes on the sheet; anything else opens.
-            if path.is_file() && super::drawings::is_picture_file(path) {
-                self.insert_picture_file(path.clone(), false, cx);
-                continue;
-            }
-            if path.is_file() {
-                self.open_path(path.clone(), window, cx);
-            }
+        // Dropped images go on the sheet together; anything else opens.
+        let files = paths.paths().iter().filter(|path| path.is_file()).cloned();
+        let (pictures, others): (Vec<_>, Vec<_>) =
+            files.partition(|path| super::drawings::is_picture_file(path));
+        self.insert_picture_files(&pictures, false, cx);
+        for path in others {
+            self.open_path(path, window, cx);
         }
     }
 

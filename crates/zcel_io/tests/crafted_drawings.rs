@@ -208,6 +208,72 @@ fn a_drawing_of_very_many_sheets_is_refused() {
     is_refused(&file("drawing-shared.xlsx", 60, parts));
 }
 
+/// `sheets` sheets with a control each, which all name one legacy drawing
+/// of `shapes` hidden shapes, the first of them the control's.
+fn legacy(name: &str, sheets: usize, shapes: usize) -> PathBuf {
+    let shape = |n: usize| {
+        format!(
+            r##"<v:shape id="_x0000_s{}" type="#_x0000_t201" style="position:absolute;visibility:hidden"/>"##,
+            1025 + n
+        )
+    };
+    let vml: String = (0..shapes).map(shape).collect();
+    let stand_in = anchor(
+        r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1025" name="c"><a:ext><a14:compatExt spid="_x0000_s1025"/></a:ext></xdr:cNvPr></xdr:nvSpPr></xdr:sp>"#,
+    );
+    let mut parts = vec![
+        (
+            "xl/drawings/vmlDrawing1.vml".into(),
+            format!(r#"<xml xmlns:v="urn:schemas-microsoft-com:vml">{vml}</xml>"#).into_bytes(),
+        ),
+        ("xl/drawings/drawing1.xml".into(), drawing(&stand_in)),
+        (
+            "xl/ctrlProps/ctrlProp1.xml".into(),
+            br#"<formControlPr objectType="CheckBox"/>"#.to_vec(),
+        ),
+    ];
+    for n in 1..=sheets {
+        parts.push((
+            format!("xl/worksheets/sheet{n}.xml"),
+            format!(
+                r#"<worksheet xmlns="{MAIN}" xmlns:r="{OFFICE}"><sheetData/><legacyDrawing r:id="rId2"/><controls><control shapeId="1025" r:id="rId3" name="c"/></controls></worksheet>"#
+            )
+            .into_bytes(),
+        ));
+        parts.push((
+            format!("xl/worksheets/_rels/sheet{n}.xml.rels"),
+            rels([
+                ("rId1".into(), "drawing", "../drawings/drawing1.xml".into()),
+                (
+                    "rId2".into(),
+                    "vmlDrawing",
+                    "../drawings/vmlDrawing1.vml".into(),
+                ),
+                (
+                    "rId3".into(),
+                    "ctrlProp",
+                    "../ctrlProps/ctrlProp1.xml".into(),
+                ),
+            ])
+            .into_bytes(),
+        ));
+    }
+    file(name, sheets, parts)
+}
+
+/// Whether a control is hidden is said by the legacy drawing alone, which
+/// is looked through for each sheet that names it.
+#[test]
+fn a_legacy_drawing_of_very_many_sheets_is_refused() {
+    let book = load(&legacy("legacy-few.xlsx", 3, 10));
+    for sheet in book.sheet_ids() {
+        let hidden: Vec<bool> = book.drawings(sheet).map(|d| d.hidden).collect();
+        assert_eq!(hidden, [true]);
+    }
+    // Two megabytes for each sheet, of a file of some kilobytes.
+    is_refused(&legacy("legacy-many.xlsx", 60, 20_000));
+}
+
 /// `objects` objects on one sheet, each naming the first of a run of
 /// `parts` parts that name all the others.
 fn objects(name: &str, objects: usize, parts: usize) -> PathBuf {

@@ -229,7 +229,7 @@ impl GridState {
         here: bool,
         (x, y): (f32, f32),
     ) -> bool {
-        if self.on_chart_sheet() || !self.commit() || !self.may_drag_drawing() {
+        if self.on_chart_sheet() || !self.commit() || !self.may_add_drawing() {
             return false;
         }
         if !here && let Some(ties) = copied.parts.iter().find_map(|p| p.ties.as_ref()) {

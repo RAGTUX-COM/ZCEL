@@ -630,6 +630,7 @@ mod tests {
             description: text.map(Into::into),
             anchor,
             kind: DrawingKind::Other(kind.into()),
+            hidden: false,
             xml: format!("<a><xdr:cNvPr id=\"1\">{inside}</xdr:cNvPr></a>").into(),
         };
         let mut book = Book::new();
@@ -656,6 +657,7 @@ mod tests {
         let group = |inside: &str| LoadedDrawing {
             kind: DrawingKind::Shape(std::sync::Arc::new(crate::shape::Object {
                 name: String::new(),
+                description: None,
                 hidden: false,
                 place: crate::shape::Place::default(),
                 kind: ObjectKind::Group {

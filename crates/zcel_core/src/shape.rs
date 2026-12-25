@@ -221,6 +221,9 @@ pub struct Shape {
     /// lies on its edge.
     pub behind: Option<Fill>,
     pub is_picture: bool,
+    /// Whether it was made as a text box, which only its name tells from a
+    /// rectangle otherwise.
+    pub is_text_box: bool,
     /// Degrees clockwise the camera of its 3-D look turns it by, which
     /// its box says nothing of.
     pub tilt: f64,
@@ -253,6 +256,8 @@ impl Place {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
     pub name: String,
+    /// Alternative text. That of a drawing itself is the drawing's.
+    pub description: Option<String>,
     pub hidden: bool,
     pub place: Place,
     pub kind: ObjectKind,
@@ -315,6 +320,7 @@ impl Object {
     pub fn of_picture(picture: Arc<Picture>) -> Self {
         Self {
             name: String::new(),
+            description: None,
             hidden: false,
             place: Place::default(),
             kind: ObjectKind::Shape(Box::new(Shape {
@@ -1007,6 +1013,7 @@ mod tests {
     fn object(place: Place, shape: Shape) -> Object {
         Object {
             name: "Shape 1".into(),
+            description: None,
             hidden: false,
             place,
             kind: ObjectKind::Shape(Box::new(shape)),
@@ -1060,6 +1067,7 @@ mod tests {
         ];
         let group = |turn, flip_h| Object {
             name: "Group 1".into(),
+            description: None,
             hidden: false,
             place: Place {
                 flip_h,

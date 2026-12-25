@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
+use super::{Addr, Book, Cell, CellInput, Content};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
@@ -43,8 +43,8 @@ type Held = Vec<(SheetId, CellRef, CellInput)>;
 
 impl Book {
     /// A control as it is now: what is chosen in it is what its linked
-    /// cell says. A cell holding text that is no number says nothing, and
-    /// the control stays as it was.
+    /// cell says. A cell holding text that is no number, or an error other
+    /// than #N/A, says nothing, and the control stays as it was.
     pub fn control(&self, sheet: SheetId, id: DrawingId) -> Option<Control> {
         let DrawingKind::Control(control) = &self.drawing(sheet, id)?.kind else {
             return None;
@@ -73,14 +73,14 @@ impl Book {
                 let held = self
                     .control_target(sheet, &link)
                     .map(|(s, r)| self.get(s, r.start));
-                now.checked = match held {
-                    Some(Some(CellValue::Error(_))) => Checked::Mixed,
-                    Some(_) => match self.linked_number(sheet, &link) {
+                now.checked = if held == Some(Some(&CellValue::Error(CellError::NA))) {
+                    Checked::Mixed
+                } else {
+                    match self.linked_number(sheet, &link) {
                         Some(0.) => Checked::Off,
                         Some(_) => Checked::On,
                         None => now.checked,
-                    },
-                    None => now.checked,
+                    }
                 };
             }
             ControlKind::Spin | ControlKind::Scroll => {
@@ -100,16 +100,18 @@ impl Book {
         Some(now)
     }
 
-    /// The whole number the first cell of `link` counts as: nothing and an
-    /// error as 0, and text that is no number as none.
+    /// The whole number at or below what the first cell of `link` holds:
+    /// nothing and #N/A count as 0; another error, and text that is no
+    /// number, as none, and leave a control as it was.
     fn linked_number(&self, sheet: SheetId, link: &str) -> Option<f64> {
         let (s, range) = self.control_target(sheet, link)?;
         match self.get(s, range.start) {
-            None | Some(CellValue::Error(_) | CellValue::Picture(_)) => Some(0.),
-            Some(CellValue::Number(n)) => Some(n.trunc()),
+            None | Some(CellValue::Error(CellError::NA) | CellValue::Picture(_)) => Some(0.),
+            Some(CellValue::Error(_)) => None,
+            Some(CellValue::Number(n)) => Some(n.floor()),
             Some(CellValue::Bool(b)) => Some(f64::from(u8::from(*b))),
             Some(CellValue::Text(text)) => match CellValue::parse_input(text) {
-                Some(CellValue::Number(n)) => Some(n.trunc()),
+                Some(CellValue::Number(n)) => Some(n.floor()),
                 _ => None,
             },
         }
@@ -141,15 +143,20 @@ impl Book {
         else {
             return control.items.clone();
         };
-        // A whole column stops where the sheet's cells do.
-        let last = self.used_range(s).map_or(0, |u| u.end.row);
-        (range.start.row..=range.end.row.min(last.max(range.start.row)))
-            .take(MAX_ITEMS)
+        // Every cell of the range is one, the empty ones too; past the
+        // sheet's cells they need no looking up.
+        let count = ((range.end.row - range.start.row) as usize + 1).min(MAX_ITEMS);
+        let last = self.used_range(s).map(|u| u.end.row);
+        let mut items: Vec<String> = (range.start.row..=range.end.row)
+            .take(count)
+            .take_while(|row| last.is_some_and(|last| *row <= last))
             .map(|row| {
                 self.display(s, CellRef::new(row, range.start.col))
                     .unwrap_or_default()
             })
-            .collect()
+            .collect();
+        items.resize(count, String::new());
+        items
     }
 
     /// The option buttons that go together with `id`, itself among them,
@@ -197,6 +204,9 @@ impl Book {
         };
         let mut link = control.link.clone();
         let count = self.control_items(sheet, &control).len() as i32;
+        // The number a list that takes several has from its cell.
+        let number = link.as_deref().and_then(|f| self.linked_number(sheet, f));
+        let number = number.map_or(0., |n| n.clamp(0., f64::from(count)));
         let value = match (control.kind, work) {
             (ControlKind::Check, Work::Press) => {
                 let on = control.checked == Checked::Off;
@@ -242,8 +252,8 @@ impl Book {
                     if pick != Pick::Through {
                         control.value = item;
                     }
-                    // Its cell never says which.
-                    CellValue::number(0.)
+                    // Its cell never says which: it keeps its number.
+                    CellValue::number(number)
                 }
             }
             (ControlKind::Spin | ControlKind::Scroll, Work::Value(value)) => {
@@ -426,27 +436,6 @@ impl Book {
     }
 }
 
-impl DrawingSnapshot {
-    /// Whether the drawings the book has now differ from these only in
-    /// what is chosen in form controls, which a sheet whose objects are
-    /// protected still lets be done.
-    pub fn only_controls_worked(&self, book: &Book) -> bool {
-        self.sheets().all(|sheet| {
-            let (before, now) = (self.drawings(sheet), book.drawings(sheet));
-            let mut now = now.fuse();
-            let same = before.into_iter().all(|a| {
-                now.next().is_some_and(|b| match (&a.kind, &b.kind) {
-                    (DrawingKind::Control(x), DrawingKind::Control(y)) => {
-                        a.id == b.id && a.anchor == b.anchor && x.same_but_state(y)
-                    }
-                    _ => a == b,
-                })
-            });
-            same && now.next().is_none()
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,6 +465,7 @@ mod tests {
                 description: None,
                 anchor,
                 kind: DrawingKind::Control(Arc::new(control)),
+                hidden: false,
                 xml: Arc::from(""),
             })
             .collect();
@@ -516,6 +506,11 @@ mod tests {
             ("5", Checked::On),
             ("0.4", Checked::Off),
             ("TRUE", Checked::On),
+            ("0.9", Checked::Off),
+            ("-0.4", Checked::On),
+            ("'-0.4", Checked::On),
+            // Another error leaves it as it was.
+            ("=1/0", Checked::On),
             ("0", Checked::Off),
             ("", Checked::Off),
         ] {
@@ -571,6 +566,26 @@ mod tests {
         assert_eq!(on(&book), [2, 3]);
         book.set_input(sheet, "K5".parse().unwrap(), "9").unwrap();
         assert_eq!(on(&book), [3]);
+    }
+
+    /// A group box has the option buttons wholly in it, one with its very
+    /// place too, and none it cuts.
+    #[test]
+    fn an_option_button_as_large_as_its_box_is_in_it() {
+        let option = || Control {
+            link: Some("$K$1".to_owned()),
+            ..Control::new(ControlKind::Option)
+        };
+        let (mut book, sheet) = book(vec![
+            (option(), anchor(6, 0, 1, 1)),
+            (option(), anchor(0, 0, 5, 1)),
+            (Control::new(ControlKind::GroupBox), anchor(0, 0, 4, 1)),
+            (option(), anchor(0, 0, 4, 1)),
+        ]);
+        book.work_control(sheet, DrawingId(4), Work::Press);
+        assert_eq!(shown(&book, sheet, "K1"), "1");
+        book.work_control(sheet, DrawingId(2), Work::Press);
+        assert_eq!(shown(&book, sheet, "K1"), "2");
     }
 
     #[test]
@@ -664,7 +679,8 @@ mod tests {
             book.work_control(sheet, drop, Work::Item(6, Pick::Only))
                 .is_empty()
         );
-        // One that takes several says 0.
+        // One that takes several leaves the number its cell has, made one
+        // a list of its length can have.
         let picked = |book: &Book| book.control(sheet, list).unwrap().picked;
         book.work_control(sheet, list, Work::Item(2, Pick::Only));
         assert_eq!((picked(&book), &*shown(&book, sheet, "K9")), (vec![2], "0"));
@@ -672,6 +688,35 @@ mod tests {
         assert_eq!(picked(&book), [2, 3, 4]);
         book.work_control(sheet, list, Work::Item(3, Pick::Toggle));
         assert_eq!(picked(&book), [2, 4]);
+        for (input, then) in [
+            ("3", "3"),
+            ("7", "5"),
+            ("2.7", "2"),
+            ("-1", "0"),
+            ("x", "0"),
+        ] {
+            book.set_input(sheet, "K9".parse().unwrap(), input).unwrap();
+            book.work_control(sheet, list, Work::Item(1, Pick::Only));
+            assert_eq!(shown(&book, sheet, "K9"), then, "{input}");
+        }
+    }
+
+    #[test]
+    fn a_list_has_an_item_for_every_cell_of_its_range() {
+        let list = |range: &str| Control {
+            range: Some(range.to_owned()),
+            ..linked(ControlKind::List, "$K$1")
+        };
+        let ranges = ["$Z$1:$Z$20", "$Z:$Z", "$Y$1:$Y$10", "$Z$4:$AA$6"];
+        let controls = ranges.map(|r| (list(r), anchor(0, 0, 1, 1)));
+        let (mut book, sheet) = book(controls.into());
+        for (id, count) in [(1, 20), (2, 32_767), (3, 10), (4, 3)] {
+            let control = book.control(sheet, DrawingId(id)).unwrap();
+            assert_eq!(book.control_items(sheet, &control).len(), count, "{id}");
+        }
+        // An empty one can be chosen.
+        book.work_control(sheet, DrawingId(1), Work::Item(12, Pick::Only));
+        assert_eq!(shown(&book, sheet, "K1"), "12");
     }
 
     #[test]
@@ -713,6 +758,7 @@ mod tests {
             description: None,
             anchor: anchor(1, n * 10 + 5 - size, 1 + size, 1 + 2 * size),
             kind: control(kind),
+            hidden: false,
             xml: "<a/>".into(),
         };
         let all = (0..3000).flat_map(|n| {

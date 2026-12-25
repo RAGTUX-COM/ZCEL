@@ -4603,6 +4603,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("f9", calc::CalculateNow, ctx));
     bindings.push(KeyBinding::new("shift-f9", calc::CalculateSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-alt-f9", calc::CalculateAll, ctx));
+    bindings.push(KeyBinding::new("ctrl-alt-5", drawings::SelectObjects, ctx));
     if menu::wants_menu_bar() {
         // Alt pressed and let go on its own, as Windows menus take it.
         bindings.push(KeyBinding::new("alt", menu::FocusMenuBar, ctx));

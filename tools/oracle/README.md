@@ -151,6 +151,8 @@ pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histogra
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
+pwsh tools/oracle/windows/object-names.ps1              # what Excel tells a screen reader of shapes, groups, charts, pictures and SmartArt (Excel is shown on a desktop of its own, own-desktop.ps1)
+pwsh tools/oracle/windows/protected-objects.ps1         # what a press and typing do to locked and free objects and form controls of a protected sheet (the same)
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
@@ -247,6 +249,8 @@ The scripts must reach nobody's printer, screen, keyboard or clipboard, so
   opens dialogs (which stand on the desktop all the same), stops with a
   message unless `ZCEL_ORACLE_ON_SCREEN` is 1. Set it for one run, when
   nobody is using the machine. Excel's window is put back where it was.
+- A script that needs no keys can show its Excel on a desktop of its own,
+  which is on no screen (`own-desktop.ps1`), and then takes nobody's.
 - Keys go to whatever window is in front, so a script that sends them
   checks before each that a window of its own Excel is there.
 - A copy that goes through the clipboard is preceded by `Save-Clipboard`.

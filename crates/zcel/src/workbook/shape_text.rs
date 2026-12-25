@@ -336,12 +336,13 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.is_modal() || !self.state.takes_text(id) || !self.state.may_drag_drawing() {
+        if self.is_modal() || !self.state.takes_text(id) || !self.state.may_type_in_drawing(id) {
             self.apply(cx, |_| {});
             return false;
         }
         if self.typing_shape() != Some(id) {
             let text = self.state.shape_typed_text(id).unwrap_or_default();
+            self.state.begin_shape_text();
             self.shape_tools.typing = Some(Typing {
                 id,
                 model: text.clone(),
@@ -703,8 +704,11 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+    use zcel_core::Book;
     use zcel_core::print::Font;
     use zcel_core::shape::color::Rgba;
+    use zcel_core::shape::gallery::by_label;
 
     use super::*;
 
@@ -729,6 +733,39 @@ mod tests {
             spacing: 0.,
             place: Affine::translate(x, y),
             clip: None,
+        }
+    }
+
+    /// As in Excel: text typed, left and gone on with later is two steps.
+    #[gpui::test]
+    fn each_time_a_shape_is_typed_in_is_a_step(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        let rect = Rect {
+            x: 100.,
+            y: 60.,
+            w: 200.,
+            h: 90.,
+        };
+        let id = wb.update_in(vcx, |wb, window, cx| {
+            let oval = by_label("Oval").unwrap();
+            wb.update(cx, |s| {
+                assert!(s.insert_shape(oval, rect, (false, false)));
+            });
+            let id = wb.state.selected_drawing().unwrap().id;
+            for typed in [["a", "b"], ["c", "d"]] {
+                assert!(wb.type_in_shape(id, None, window, cx));
+                for letter in typed {
+                    wb.edit_shape_text(cx, |b| b.insert(letter));
+                }
+                wb.leave_shape_text(window, cx);
+            }
+            id
+        });
+        let text = |wb: &Workbook| wb.state.shape_text(id).unwrap();
+        wb.read_with(vcx, |wb, _| assert_eq!(text(wb), "abcd"));
+        for then in ["ab", ""] {
+            wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
+            wb.read_with(vcx, |wb, _| assert_eq!(text(wb), then));
         }
     }
 

@@ -636,7 +636,7 @@ impl Workbook {
             return;
         }
         self.finish_crop(cx);
-        if !self.state.may_drag_drawing() {
+        if !self.state.may_change_drawings() {
             self.apply(cx, |_| {});
             return;
         }
@@ -805,7 +805,7 @@ impl Workbook {
     fn wait_for_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_crop(cx);
         self.close_picture_popup(window, cx);
-        if !self.on_picture() || !self.state.may_drag_drawing() {
+        if !self.on_picture() || !self.state.may_change_drawings() {
             self.apply(cx, |_| {});
             return;
         }
@@ -844,7 +844,7 @@ impl Workbook {
         if self.is_modal() || !self.state.commit() {
             return;
         }
-        if !self.state.may_drag_drawing() {
+        if !self.state.may_change_drawings() {
             self.apply(cx, |_| {});
             return;
         }

@@ -129,10 +129,9 @@ fn corners(anchor: &Anchor) -> Option<(Marker, Marker)> {
     }
 }
 
-/// Whether the second lies in the first, and does not start with it.
+/// Whether the second lies in the first, or has the same place.
 fn encloses((a, b): &(Marker, Marker), (c, d): &(Marker, Marker)) -> bool {
-    a != c
-        && (a.col, a.col_off) <= (c.col, c.col_off)
+    (a.col, a.col_off) <= (c.col, c.col_off)
         && (a.row, a.row_off) <= (c.row, c.row_off)
         && (b.col, b.col_off) >= (d.col, d.col_off)
         && (b.row, b.row_off) >= (d.row, d.row_off)
