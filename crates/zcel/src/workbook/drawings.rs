@@ -548,6 +548,7 @@ impl Workbook {
             on_press(drawing_access(drawing, selected).apply(frame), cx, press)
         };
         let members = match &drawing.kind {
+            DrawingKind::Control(_) => self.control_options(id, rect, cx),
             DrawingKind::Shape(object) | DrawingKind::Diagram(object) => {
                 members_told(object, (rect.w, rect.h))
             }

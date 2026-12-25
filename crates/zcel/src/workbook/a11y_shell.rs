@@ -38,6 +38,11 @@ pub(super) struct Access {
     /// What it is in words, where its role does not say it: "grouped
     /// object" (UI Automation's LocalizedControlType).
     pub kind: Option<SharedString>,
+    /// The number it holds, with the ends it keeps to and how far one step
+    /// and one page take it.
+    pub range: Option<NumberRange>,
+    /// Whether several of its options can be selected at once.
+    pub takes_several: bool,
     pub toggled: Option<Toggled>,
     pub selected: Option<bool>,
     pub expanded: Option<bool>,
@@ -60,6 +65,16 @@ pub(super) struct Access {
     pub current: bool,
 }
 
+/// The number a spin button or a scroll bar holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct NumberRange {
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub page: f64,
+}
+
 impl Access {
     pub fn new(role: Role, label: impl Into<SharedString>) -> Self {
         Self {
@@ -68,6 +83,8 @@ impl Access {
             value: None,
             description: None,
             kind: None,
+            range: None,
+            takes_several: false,
             toggled: None,
             selected: None,
             expanded: None,
@@ -95,6 +112,17 @@ impl Access {
 
     pub fn kind(mut self, kind: impl Into<SharedString>) -> Self {
         self.kind = Some(kind.into());
+        self
+    }
+
+    /// It holds a number: pair it with [`on_steps`].
+    pub fn range(mut self, range: NumberRange) -> Self {
+        self.range = Some(range);
+        self
+    }
+
+    pub fn takes_several(mut self, several: bool) -> Self {
+        self.takes_several = several;
         self
     }
 
@@ -173,6 +201,16 @@ impl Access {
         }
         if let Some(kind) = &self.kind {
             node.set_role_description(kind.to_string());
+        }
+        if let Some(range) = self.range {
+            node.set_numeric_value(range.value);
+            node.set_min_numeric_value(range.min);
+            node.set_max_numeric_value(range.max);
+            node.set_numeric_value_step(range.step);
+            node.set_numeric_value_jump(range.page);
+        }
+        if self.takes_several {
+            node.set_multiselectable();
         }
         if let Some(toggled) = self.toggled {
             node.set_toggled(toggled);
@@ -348,6 +386,27 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
     })
 }
 
+/// Lets a screen reader make the number `el` holds less or more, as one
+/// press of its arrows does.
+pub(super) fn on_steps<E: StatefulInteractiveElement>(
+    el: E,
+    cx: &mut Context<Workbook>,
+    less: Press,
+    more: Press,
+) -> E {
+    let (less, more) = (guarded(less), guarded(more));
+    #[cfg(test)]
+    seen::record_steps(&less, &more);
+    let less = cx.listener(move |this, _: &(), window, cx| less(this, window, cx));
+    let more = cx.listener(move |this, _: &(), window, cx| more(this, window, cx));
+    el.on_a11y_action(A11yAction::Decrement, move |_, window, cx: &mut App| {
+        less(&(), window, cx)
+    })
+    .on_a11y_action(A11yAction::Increment, move |_, window, cx: &mut App| {
+        more(&(), window, cx)
+    })
+}
+
 /// What sets a field's text for a screen reader or another program.
 pub(super) type SetText = Rc<dyn Fn(&mut Workbook, &str, &mut Window, &mut Context<Workbook>)>;
 
@@ -486,6 +545,23 @@ pub(super) mod seen {
         static SETS: RefCell<Vec<(usize, Access, SetText)>> = const { RefCell::new(Vec::new()) };
     }
 
+    thread_local! {
+        static STEPS: RefCell<Vec<(SharedString, [Press; 2])>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Keeps what makes the number of the control just named less, and
+    /// what makes it more.
+    pub fn record_steps(less: &Press, more: &Press) {
+        let label = SEEN.with(|s| s.borrow().last().map(|a| a.label.clone()));
+        let steps = [less.clone(), more.clone()];
+        STEPS.with(|s| s.borrow_mut().push((label.unwrap_or_default(), steps)));
+    }
+
+    /// The controls of the last frame drawn that hold a number, by name.
+    pub fn steps() -> Vec<(SharedString, [Press; 2])> {
+        STEPS.with(|s| s.borrow().clone())
+    }
+
     /// Keeps what sets the text of the field just made.
     pub fn record_set(set: &SetText) {
         let frame = last_frame();
@@ -523,6 +599,7 @@ pub(super) mod seen {
     pub fn begin_frame() {
         SEEN.with(|s| s.borrow_mut().clear());
         PRESSES.with(|p| p.borrow_mut().clear());
+        STEPS.with(|s| s.borrow_mut().clear());
         SETS.with(|s| s.borrow_mut().clear());
     }
 
