@@ -172,17 +172,21 @@ fn open(points: &[Point]) -> Vec<Segment> {
 fn shorten(points: &mut Vec<Point>, by: f64) -> Option<(Point, Point)> {
     let tip = *points.first()?;
     let mut left = by;
-    while points.len() > 1 {
-        let (a, b) = (points[0], points[1]);
+    // How many points the head covers: they go at once, since a file may
+    // put any number of them in one place.
+    let mut gone = 0;
+    while points.len() - gone > 1 {
+        let (a, b) = (points[gone], points[gone + 1]);
         let d = dist(a, b);
-        if d > left || points.len() == 2 {
+        if d > left || points.len() - gone == 2 {
             let t = if d > 0. { (left / d).min(1.) } else { 0. };
-            points[0] = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            points[gone] = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
             break;
         }
         left -= d;
-        points.remove(0);
+        gone += 1;
     }
+    points.drain(..gone);
     // The head points the way the line comes to its end.
     let from = if by > 0. { points[0] } else { *points.get(1)? };
     let d = dist(tip, from);
@@ -352,5 +356,21 @@ mod tests {
             .collect();
         // The thin one on the left as the line goes, which is up.
         assert_eq!(lines, [(-4., 2.), (2., 6.)]);
+    }
+
+    /// A line of very many points in one place is shortened for its head
+    /// in one go, and stops where it would with two points.
+    #[test]
+    fn many_points_in_one_place_are_taken_off_at_once() {
+        let mut points = vec![(0., 0.); 400_000];
+        points.push((100., 0.));
+        let started = std::time::Instant::now();
+        let (tip, way) = shorten(&mut points, 10.).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(points, [(10., 0.), (100., 0.)]);
+        assert_eq!((tip, way), ((0., 0.), (-1., 0.)));
+        let mut two = vec![(0., 0.), (100., 0.)];
+        assert_eq!(shorten(&mut two, 10.), Some((tip, way)));
+        assert_eq!(two, points);
     }
 }

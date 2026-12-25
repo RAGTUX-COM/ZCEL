@@ -26,7 +26,11 @@ impl GridState {
     /// when the sheet's protection refused it.
     pub fn work_control(&mut self, id: DrawingId, work: Work, more: bool) -> Option<bool> {
         let sheet = self.sheet;
-        self.change_control(more, |book| book.work_control(sheet, id, work))
+        // A control without a cell changes only itself, and the step that
+        // holds how it was takes all that comes after.
+        let alone = self.book.control_link(sheet, id).is_none();
+        let stands = self.change_control(more, |book| book.work_control(sheet, id, work))?;
+        Some(stands || (alone && self.undo.last().is_some_and(|c| c.drawings.is_some())))
     }
 
     /// Gives a form control other settings, and the place it follows its
@@ -138,6 +142,29 @@ mod tests {
 
     fn shown(s: &GridState, cell: &str) -> String {
         s.display(cell.parse().unwrap()).unwrap_or_default()
+    }
+
+    /// A spin button without a cell, held down, is one step too, and not
+    /// one for each value it passes.
+    #[test]
+    fn a_control_without_a_cell_held_is_one_step() {
+        let mut s = state();
+        let spin = id(&s, "Spin");
+        let anchor = s.drawings().find(|d| d.id == spin).unwrap().anchor;
+        let alone = Control {
+            link: None,
+            ..s.control(spin).unwrap()
+        };
+        s.format_control(spin, alone, anchor).unwrap();
+        let (steps, was) = (s.undo_len(), s.control(spin).unwrap().value);
+        let mut more = false;
+        for value in [25, 30, 35] {
+            more = s.work_control(spin, Work::Value(value), more).unwrap();
+        }
+        assert_eq!(s.control(spin).unwrap().value, 35);
+        assert_eq!(s.undo_len(), steps + 1);
+        s.undo();
+        assert_eq!(s.control(spin).unwrap().value, was);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! the chart part of an .xlsx file: what it shows and of which cells, its
 //! titles, its legend, its axes and its colours.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -104,7 +105,11 @@ fn kind(class: &str) -> Option<Kind> {
 }
 
 /// Data the chart keeps itself, for one that is of no cells.
-struct Table<'a>(Vec<Vec<&'a Node>>);
+struct Table<'a>(Vec<Vec<&'a Node>>, Cell<usize>);
+
+/// The most a chart's own data is written out as: each series may name all
+/// of it again, and a file has room for thousands of series.
+const MOST_LITERALS: usize = 32 << 20;
 
 impl<'a> Table<'a> {
     fn read(chart: &'a Node) -> Self {
@@ -123,11 +128,14 @@ impl<'a> Table<'a> {
         if let Some(table) = chart.child("table:table") {
             rows(table, &mut out);
         }
-        Self(out)
+        Self(out, Cell::new(0))
     }
 
     fn literal(&self, address: &str, text: bool) -> Option<String> {
         let [r1, r2, c1, c2] = super::rules::cells(address)?;
+        if self.1.get() > MOST_LITERALS {
+            return None;
+        }
         let mut points = String::new();
         let mut count = 0;
         for row in r1..=r2.min(self.0.len() as u32) {
@@ -154,6 +162,7 @@ impl<'a> Table<'a> {
                 count += 1;
             }
         }
+        self.1.set(self.1.get() + points.len());
         let tag = if text { "strLit" } else { "numLit" };
         Some(format!(
             r#"<c:{tag}><c:ptCount val="{count}"/>{points}</c:{tag}>"#
@@ -307,7 +316,12 @@ pub(super) fn part(whole: &Node) -> Option<String> {
     // plot in Excel.
     let mut plots: Vec<((Kind, bool), String)> = Vec::new();
     let mut x_values: Option<String> = None;
+    let mut written = 0;
     for (i, series) in area.all("chart:series").take(MAX_SERIES).enumerate() {
+        // The categories are said again in each series.
+        if written > MOST_LITERALS {
+            break;
+        }
         let kind = kind(series.get("chart:class").unwrap_or(class)).or_else(|| kind(class))?;
         let second = series.get("chart:attached-axis") == Some("secondary-y");
         let mut out = format!(r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/>"#);
@@ -364,6 +378,8 @@ pub(super) fn part(whole: &Node) -> Option<String> {
         let domains: Vec<String> = series
             .all("chart:domain")
             .filter_map(|d| table.data(d.get("table:cell-range-address")?, false))
+            // No kind of chart has more than two beside its values.
+            .take(2)
             .collect();
         match kind {
             Kind::Scatter | Kind::Bubble => {
@@ -398,6 +414,7 @@ pub(super) fn part(whole: &Node) -> Option<String> {
             }
         }
         out += "</c:ser>";
+        written += out.len();
         match plots.iter_mut().find(|(k, _)| *k == (kind, second)) {
             Some((_, list)) => list.push_str(&out),
             None => plots.push(((kind, second), out)),

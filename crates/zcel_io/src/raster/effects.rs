@@ -130,9 +130,13 @@ fn in_color(plane: &[f32], color: [f32; 4]) -> Vec<[f32; 4]> {
 /// Spreads a plane `w` wide as a bell curve `bell` pixels wide would; past
 /// its sides it goes on as it is there.
 fn spread(plane: &mut [f32], w: usize, bell: f64) {
-    if bell < 0.2 || w == 0 {
+    // A width that is no number spreads nothing.
+    if bell.is_nan() || bell < 0.2 || w == 0 {
         return;
     }
+    // A file may ask for any width, and the averages below take as long as
+    // it is wide: one much wider than the plane leaves it all but even.
+    let bell = bell.min(2. * w.max(plane.len() / w) as f64);
     // Three plain averages after one another are a bell curve near enough,
     // and take as long however wide it is; a narrow one is worked out.
     let passes: Vec<Vec<f32>> = if bell < 2. {
@@ -295,6 +299,19 @@ fn nearest(from: &[f64]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A blur as wide as a file likes to say, or no number at all, takes
+    /// no longer than one as wide as the picture.
+    #[test]
+    fn a_blur_of_any_width_ends() {
+        let started = std::time::Instant::now();
+        for bell in [1e11, 1e30, f64::INFINITY, f64::NAN, -1.] {
+            let mut plane: Vec<f32> = (0..64 * 64).map(|i| (i % 2) as f32).collect();
+            spread(&mut plane, 64, bell);
+            assert!(plane.iter().all(|v| (0. ..=1.).contains(v)), "{bell}");
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    }
 
     #[test]
     fn an_edge_is_spread_as_excel_spreads_it() {

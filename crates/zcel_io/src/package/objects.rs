@@ -94,6 +94,7 @@ pub(super) fn read(
         archive,
         types,
         read: HashMap::new(),
+        deep: 0,
     };
     for (list, item) in items {
         let Some(entry) = Entry::parse(&item, list) else {
@@ -170,7 +171,13 @@ struct Reader<'a> {
     types: Option<Types>,
     /// The parts read, which several may name.
     read: HashMap<String, Arc<[u8]>>,
+    /// How many parts lead to the one being read.
+    deep: usize,
 }
+
+/// The longest chain of parts naming one another that is followed. Excel's
+/// own are two or three long.
+const MOST_DEEP: usize = 32;
 
 impl Reader<'_> {
     /// What `ids`, relationships of `owner`, are to.
@@ -245,11 +252,18 @@ impl Reader<'_> {
             .read_entry(&rels_part(name))
             .and_then(|xml| Rels::parse(&xml))
             .map_or_else(Vec::new, |rels| rels.all());
+        // Parts that lead on to others without end are a file made to
+        // overflow the stack: past this many, no further.
+        if self.deep >= MOST_DEEP {
+            return Some(at);
+        }
+        self.deep += 1;
         for rel in rels {
             if let Some(rel) = self.rel(&rel, name, parts, done) {
                 parts[at].rels.push(rel);
             }
         }
+        self.deep -= 1;
         Some(at)
     }
 }
