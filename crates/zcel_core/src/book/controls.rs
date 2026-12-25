@@ -434,7 +434,7 @@ impl Book {
     }
 }
 
-/// Whether one drawing lies in another.
+/// Whether one drawing lies in another, or has the same place.
 fn encloses(outer: &Anchor, inner: &Anchor) -> bool {
     let corners = |a: &Anchor| match a {
         Anchor::TwoCell { from, to, .. } => Some((*from, *to)),
@@ -443,8 +443,7 @@ fn encloses(outer: &Anchor, inner: &Anchor) -> bool {
     let (Some((a, b)), Some((c, d))) = (corners(outer), corners(inner)) else {
         return false;
     };
-    a != c
-        && (a.col, a.col_off) <= (c.col, c.col_off)
+    (a.col, a.col_off) <= (c.col, c.col_off)
         && (a.row, a.row_off) <= (c.row, c.row_off)
         && (b.col, b.col_off) >= (d.col, d.col_off)
         && (b.row, b.row_off) >= (d.row, d.row_off)
@@ -580,6 +579,26 @@ mod tests {
         assert_eq!(on(&book), [2, 3]);
         book.set_input(sheet, "K5".parse().unwrap(), "9").unwrap();
         assert_eq!(on(&book), [3]);
+    }
+
+    /// A group box has the option buttons wholly in it, one with its very
+    /// place too, and none it cuts.
+    #[test]
+    fn an_option_button_as_large_as_its_box_is_in_it() {
+        let option = || Control {
+            link: Some("$K$1".to_owned()),
+            ..Control::new(ControlKind::Option)
+        };
+        let (mut book, sheet) = book(vec![
+            (option(), anchor(6, 0, 1, 1)),
+            (option(), anchor(0, 0, 5, 1)),
+            (Control::new(ControlKind::GroupBox), anchor(0, 0, 4, 1)),
+            (option(), anchor(0, 0, 4, 1)),
+        ]);
+        book.work_control(sheet, DrawingId(4), Work::Press);
+        assert_eq!(shown(&book, sheet, "K1"), "1");
+        book.work_control(sheet, DrawingId(2), Work::Press);
+        assert_eq!(shown(&book, sheet, "K1"), "2");
     }
 
     #[test]

@@ -314,7 +314,7 @@ impl Entry {
             shape: tag.get("shapeId")?.parse().ok()?,
             rid: tag.get("r:id"),
             look,
-            anchor: anchor_span(item).and_then(|(start, end)| read_anchor(&item[start..end])),
+            anchor: anchor_of(item),
         })
     }
 
@@ -331,6 +331,12 @@ fn anchor_span(item: &str) -> Option<(usize, usize)> {
     let close = "</anchor>";
     let start = item.find("<anchor")?;
     Some((start, start + item[start..].find(close)? + close.len()))
+}
+
+/// Where the sheet's `item` for an object or a form control puts it.
+pub(super) fn anchor_of(item: &str) -> Option<Anchor> {
+    let (start, end) = anchor_span(item)?;
+    read_anchor(&item[start..end])
 }
 
 fn read_anchor(xml: &str) -> Option<Anchor> {

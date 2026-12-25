@@ -45,14 +45,18 @@ const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadshe
 
 // ---- Reading -----------------------------------------------------------
 
+/// What a sheet and the parts it names say of one control.
+pub(super) struct Found {
+    pub control: Control,
+    pub description: Option<String>,
+    /// Always from one cell to another, whatever the stand-in has.
+    pub anchor: Option<Anchor>,
+}
+
 /// The controls of the sheet in `part`, by the number of their shape,
 /// each without its looks, and its alternative text, which Excel reads
 /// here and not from the drawing.
-pub(super) fn read(
-    archive: &Archive,
-    part: &str,
-    rels: &Rels,
-) -> HashMap<u32, (Control, Option<String>)> {
+pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, Found> {
     if !rels.all().iter().any(|r| r.kind == CONTROL_REL) {
         return HashMap::new();
     }
@@ -79,7 +83,12 @@ pub(super) fn read(
             control.items.truncate(room);
             room -= control.items.len();
             (control.prints, control.locked) = (entry.prints, entry.locked);
-            Some((entry.shape, (control, entry.alt)))
+            let found = Found {
+                control,
+                description: entry.alt,
+                anchor: super::objects::anchor_of(item),
+            };
+            Some((entry.shape, found))
         })
         .collect()
 }

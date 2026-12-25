@@ -178,7 +178,7 @@ pub(crate) fn read(
                     read_anchor(child, &mut image, &mut chart);
                 if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
-                    && let Some((control, alt)) =
+                    && let Some(found) =
                         super::controls::stands_for(&child.xml).and_then(|n| controls.remove(&n))
                 {
                     let look = anchor_element(child)
@@ -188,8 +188,16 @@ pub(crate) fn read(
                             _ => None,
                         })
                         .unwrap_or_default();
-                    description = alt;
-                    kind = DrawingKind::Control(Arc::new(Control { look, ..control }));
+                    // Another program may give the stand-in a place of
+                    // another sort; Excel has it from the sheet.
+                    if !matches!(anchor, Anchor::TwoCell { .. }) {
+                        anchor = found.anchor.unwrap_or(anchor);
+                    }
+                    description = found.description;
+                    kind = DrawingKind::Control(Arc::new(Control {
+                        look,
+                        ..found.control
+                    }));
                 } else if let DrawingKind::Other(what) = &kind
                     && &**what == "control"
                     && let Some(found) =

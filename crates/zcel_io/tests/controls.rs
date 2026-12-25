@@ -172,6 +172,72 @@ fn controls_changed_moved_and_deleted_are_saved_so() {
     );
 }
 
+/// `from` with the drawing part changed.
+fn with_drawing(from: &Path, name: &str, change: impl Fn(&str) -> String) -> PathBuf {
+    use std::io::{Read, Write};
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&to).unwrap());
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let own = entry.name().unwrap().into_owned();
+        if own == "xl/drawings/drawing1.xml" {
+            bytes = change(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+        }
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file(own, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+    to
+}
+
+/// Where the stand-ins in the drawing part are placed from one cell with a
+/// size, as another program may write them, the controls are where the
+/// sheet has them, so an option button is still in its group box.
+#[test]
+fn a_control_is_placed_by_the_sheet() {
+    let path = with_drawing(&fixture(), "controls-one-cell.xlsx", |xml| {
+        let mut out = xml.replace("xdr:twoCellAnchor", "xdr:oneCellAnchor");
+        while let Some(start) = out.find("<xdr:to>") {
+            let end = out.find("</xdr:to>").unwrap() + "</xdr:to>".len();
+            out.replace_range(start..end, r#"<xdr:ext cx="9525" cy="9525"/>"#);
+        }
+        out
+    });
+    let was = zcel_io::load(&fixture()).unwrap().book;
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    same(&all(&book, sheet), &all(&was, was.first_sheet()));
+    // Moved, it is kept where it went.
+    let spin = id(&book, sheet, "Spin");
+    let Anchor::TwoCell {
+        mut from,
+        mut to,
+        follows,
+        size,
+    } = book.drawing(sheet, spin).unwrap().anchor
+    else {
+        panic!("not between two cells");
+    };
+    (from.row, to.row) = (from.row + 3, to.row + 3);
+    let anchor = Anchor::TwoCell {
+        from,
+        to,
+        follows,
+        size,
+    };
+    book.set_drawing_anchor(sheet, spin, anchor);
+    let (again, _) = saved(&book, &path, "controls-one-cell-moved.xlsx");
+    same(&all(&again, again.first_sheet()), &all(&book, sheet));
+    assert_ne!(
+        all(&book, sheet)["Spin"],
+        all(&was, was.first_sheet())["Spin"]
+    );
+}
+
 /// A control hidden in the Selection Pane is hidden in the file where
 /// Excel looks for it, one written anew too, and is shown again.
 #[test]
