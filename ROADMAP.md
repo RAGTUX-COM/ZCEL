@@ -8224,15 +8224,73 @@ under "Not planned" with its reason.
     Greek and Latin letters go in runs of their own, as Excel reads a
     run of both wrongly and then writes a lone surrogate; and Excel
     leaves out an equation with nothing in it.
-  - Left: the Equation tab (Tools, Symbols and the Structures
-    galleries), which is not there at all; build-up in place at each
-    space, with a caret inside the built equation; Ink Equation; Excel's
-    Professional/Linear switch and "Change to Inline"; equations broken
-    over lines (one wider than its shape runs over the edge); a size or
-    colour for part of an equation (it has those of its first run);
-    the text box Insert > Equation makes is a plain one in the middle
-    of the view, not Excel's with "Type equation here."; glyph variants
-    and the measures of a font's MATH table.
+  - Typed in place (second pass, 2026-12-25): while a shape is typed
+    in, an equation is its tree written on one line
+    (`zcel_core::math::edit`: a structure is a mark that opens it, what
+    says which it is, its rows and a mark that closes it, all characters
+    of a private plane), so the text field's caret, selection and keys
+    work in it and nothing the tree says is lost. This replaces "shows
+    as typed, built when the typing ends" and "opened again as its
+    linear form" above. A space builds up what is before the caret in
+    its row (`linear::build_typed`, which takes what is built already as
+    it is); the layout says where every place of every row is
+    (`Laid::rows`), so the caret is drawn in numerators, scripts and
+    limits and a click lands in them; Left and Right go through the
+    equation in the order it is read, Up and Down to the row above or
+    below within it first; a key that would take out one mark of a
+    structure selects the structure; a selection takes whole structures.
+    The file is changed only where the tree changed
+    (`retype.rs`), and `an_equation_edited_as_its_tree_keeps_what_linear_form_cannot_say`
+    holds that. Not measured from Excel: which keys other than a space
+    build up (a keystroke would have had to be sent to it).
+  - Copy: the clipboard gets an equation in linear form without the
+    marks (`edit::plain`). What Excel puts there was not measured:
+    reading it means having Excel copy, which writes over the clipboard
+    of whoever is at the computer, and a clipboard cannot be put back in
+    full (formats rendered late, handles of other processes, the
+    history). Excel's object model gives such a text box's text as the
+    letters in the mathematical alphabets with a space where each
+    structure begins and ends (` 𝑎 𝑏 ` for a over b).
+  - A drawing part that is not UTF-8 (the lone surrogate above, which
+    Excel itself writes) no longer loses the sheet its shapes: it is
+    read with the bad bytes replaced, kept byte for byte when nothing in
+    it is changed, and reported (`Warning::PartRepaired`); a part that
+    cannot be read at all is reported too (`Warning::PartUnreadable`).
+    The other part readers (pivots, slicers, controls and the rest) get
+    the lenient decoding from the archive, but still skip a part whose
+    XML does not parse without saying so.
+  - The Equation tab (`ribbon/content/equation.rs`,
+    `workbook/equation.rs`): Tools, Conversions, Symbols, Structures as
+    Excel has them, read from Excel with UI Automation on a desktop of
+    its own (`tools/excel_equation/`): 9 built-in equations, 230
+    structures in 11 galleries, 628 symbols in 8 sets, each with what
+    Excel puts in (`math/gallery.txt`). A tile is the entry's equation
+    laid out by zcel; no picture of Excel's is used. Icons of the tab
+    are zcel's own (`tools/icons/equation.py`).
+    Two things the galleries showed the reader had wrong, now right: a
+    root whose degree is shown and not yet typed was read as a square
+    root, and a matrix did not say whether its empty cells are places to
+    type in (`m:plcHide`; `Element::Matrix::places`).
+  - Accessibility: a shape's text is its value, an equation in it in
+    linear form; while it is typed in, the same.
+  - Left: Ink Equation, LaTeX to Math, Math to LaTeX and Equation
+    Options (shown disabled); Normal Text with nothing selected (Excel
+    sets what is typed next); "Change to Inline" and "Change to
+    Display"; the tooltips of gallery entries (Excel's have none that UI
+    Automation gives); where Excel leaves the caret after an entry is
+    put in was not measured (zcel: after it); the galleries' tiles are
+    in a dialog of zcel's, not a dropdown under the button, and the
+    Symbols gallery in the ribbon shows the first rows of the set and
+    does not scroll; which controls of Conversions and Structures turn
+    small first as the window narrows is guessed, and the KeyTips of the
+    groups were not read; build-up at keys other than a space; Enter in
+    an equation (a new line of it); equations broken over lines (one
+    wider than its shape runs over the edge); a size or colour for part
+    of an equation (it has those of its first run); the text box Insert
+    > Equation makes is a plain one in the middle of the view, not
+    Excel's with "Type equation here."; glyph variants and the measures
+    of a font's MATH table; a spoken form of an equation for a screen
+    reader (it is given the linear form).
 - **M** Screenshot: a window or a clipping inserted as a picture, on
   each platform.
 - **M** Signature line: the shape and its setup dialog; signing with the
