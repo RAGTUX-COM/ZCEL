@@ -1409,7 +1409,7 @@ mod tests {
     /// The files chosen in Insert Picture are one step to undo.
     #[gpui::test]
     fn pictures_chosen_together_are_one_step(cx: &mut TestAppContext) {
-        let dot = zcel_core::raster::Raster {
+        let dot = zcel_io::raster::Raster {
             width: 2,
             height: 2,
             rect: [0.; 4],
@@ -1419,7 +1419,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let files = ["one.png", "two.png", "three.png"].map(|name| dir.join(name));
         for file in &files {
-            std::fs::write(file, dot.png().unwrap()).unwrap();
+            std::fs::write(file, &dot).unwrap();
         }
         let dropped = gpui::ExternalPaths(files.to_vec().into());
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
@@ -1465,3 +1465,4 @@ mod tests {
         assert_eq!(told(&state).description.as_deref(), Some("A ring"));
     }
 }
+        let dot = dot.png().unwrap();
