@@ -75,7 +75,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Focus name box | <kbd>Alt</kbd>+<kbd>F3</kbd> |
 | Group next sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Down</kbd> |
 | Group previous sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Up</kbd> |
-| Select objects | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
+| Select first object | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## zcel
