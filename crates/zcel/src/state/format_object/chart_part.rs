@@ -378,7 +378,7 @@ impl GridState {
             FormatPage::Size if part == chart::Part::ChartArea => return None,
             FormatPage::Size => alignment(),
             FormatPage::TextFill => self.part_text_fill(&chart, part),
-            FormatPage::TextEffects => off(super::effects::text_effect_sections()),
+            FormatPage::TextEffects => off(self.text_effect_sections()),
             FormatPage::TextBox => off(vec![self.text_box_section()]),
             FormatPage::Options => {
                 let sections = self.part_options(&chart, part);
