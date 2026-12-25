@@ -1445,7 +1445,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   label or trendline label, a legend or a plot moved by hand in Excel is
   drawn where it would be by itself. A bubble chart's value axis can
   start or step otherwise than Excel's. Error bars on percent-stacked
-  plots are not drawn. 3-D bubbles are drawn flat.
+  plots are not drawn. 3-D bubbles are drawn flat. A secondary axis is
+  drawn facing the primary one with its labels beside it, wherever its
+  file has it cross and whichever side, or none, its labels are on. A
+  logarithmic scale is not drawn on a 100% stacked plot, and a base
+  outside Excel's 2 to 1000 is taken as none. Bubbles not above zero are
+  left off a logarithmic axis. A 3-D chart with tens of thousands of bars
+  is drawn in full, which can take seconds.
   Text uses the window font.
 - **Charts in three dimensions** (columns, bars, lines, pies, areas and
   surfaces) are drawn close to Excel's but not to the pixel: the corners
