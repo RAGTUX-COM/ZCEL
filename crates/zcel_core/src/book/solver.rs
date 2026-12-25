@@ -284,7 +284,9 @@ impl Book {
                 .and_then(|t| self.ranges_on(sheet, t))
                 .unwrap_or_default()
         };
-        let constraints = (1..=value("num").unwrap_or(0.) as usize)
+        // No more than there are names for: a file may say any number.
+        let count = value("num").map_or(0., |n| n.clamp(0., self.names().len() as f64));
+        let constraints = (1..=count as usize)
             .filter_map(|i| {
                 let left = *ranges(&format!("lhs{i}")).first()?;
                 let number = value(&format!("rel{i}"))?;

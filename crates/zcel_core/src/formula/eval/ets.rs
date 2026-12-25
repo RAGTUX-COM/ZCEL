@@ -13,6 +13,8 @@
 //! declined then, so a file's own value for the formula is kept (see
 //! [`crate::Book::keep_declined`]).
 
+use std::sync::{Arc, Mutex, OnceLock};
+
 use super::distributions::normal_inv;
 use super::{Arg, Eval, Result, Value};
 use crate::CellError;
@@ -1009,11 +1011,109 @@ impl Laid {
     }
 }
 
+/// How near a point of the timeline, in steps, a target is taken for it.
+const SNAP: f64 = 1e-3;
+
 /// The series a call is given, ready to fit.
 struct Series {
     axis: Axis,
     values: Vec<f64>,
     season: usize,
+}
+
+/// What a series is made of: the dates and values as given, and how they
+/// are to be read. Two calls with the same are of the same series.
+#[derive(PartialEq)]
+struct Given {
+    dates: Vec<u64>,
+    values: Vec<u64>,
+    season: usize,
+    complete: bool,
+    aggregation: usize,
+}
+
+/// A series made ready, or why it cannot be (and whether that is zcel
+/// declining to answer), with its fit once one is asked for.
+struct Fitted {
+    given: Given,
+    series: std::result::Result<Series, (CellError, bool)>,
+    fit: OnceLock<Fit>,
+}
+
+impl Fitted {
+    fn new(given: Given, dates: Vec<f64>, values: Vec<f64>) -> Self {
+        let series = (|| {
+            let mut points: Vec<(f64, f64)> = dates.into_iter().zip(values).collect();
+            let (dates, values) = in_order(&mut points, given.aggregation);
+            if dates.len() < 2 {
+                return Err((CellError::Num, false));
+            }
+            // `#N/A` from these two is zcel's own, not Excel's.
+            let declined = |e: CellError| (e, e == CellError::NA);
+            let axis = Axis::new(&dates).map_err(declined)?;
+            let values = axis.fill(&values, given.complete);
+            let season = match given.season {
+                1 => detect(&values).ok_or((CellError::NA, true))?,
+                m => m,
+            };
+            Ok(Series {
+                axis,
+                values,
+                season,
+            })
+        })();
+        Self {
+            given,
+            series,
+            fit: OnceLock::new(),
+        }
+    }
+
+    /// The fit of the series, worked out the first time it is asked for.
+    fn fit(&self, series: &Series) -> &Fit {
+        self.fit
+            .get_or_init(|| Fit::new(&series.values, series.season))
+    }
+}
+
+/// The series fitted last. A column of forecasts, as Forecast Sheet
+/// writes it, asks for the same series in every cell, and finding the
+/// season and the fit of a long one takes a moment each time. A series
+/// is known by its dates and values themselves, so nothing here has to
+/// be told when cells change.
+#[derive(Default)]
+pub(super) struct EtsCache {
+    fitted: Mutex<Vec<Arc<Fitted>>>,
+}
+
+impl EtsCache {
+    /// Series kept, and the longest that is.
+    const KEPT: usize = 4;
+    const LONGEST: usize = 200_000;
+
+    fn fitted(&self, given: Given, build: impl FnOnce(Given) -> Fitted) -> Arc<Fitted> {
+        if given.dates.len() > Self::LONGEST {
+            return Arc::new(build(given));
+        }
+        let lock = || self.fitted.lock().unwrap_or_else(|e| e.into_inner());
+        // The lock is not held while a series is fitted.
+        let found = lock().iter().find(|f| f.given == given).cloned();
+        if let Some(found) = found {
+            return found;
+        }
+        let made = Arc::new(build(given));
+        let mut kept = lock();
+        kept.insert(0, made.clone());
+        kept.truncate(Self::KEPT);
+        made
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.fitted
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
 }
 
 impl Eval<'_> {
@@ -1029,7 +1129,7 @@ impl Eval<'_> {
         completion: f64,
         aggregation: f64,
         valid: bool,
-    ) -> Result<Series> {
+    ) -> Result<Arc<Fitted>> {
         let (dates, values) = self.pairs(timeline, values)?;
         let season = season.unwrap_or(1.);
         if !valid
@@ -1044,33 +1144,26 @@ impl Eval<'_> {
         if dates.len() < 2 {
             return Err(CellError::Div0);
         }
-        let mut points: Vec<(f64, f64)> = dates
-            .into_iter()
-            .map(|d| self.to_1900(d))
-            .zip(values)
-            .collect();
-        let (dates, values) = in_order(&mut points, aggregation as usize);
-        if dates.len() < 2 {
-            return Err(CellError::Num);
-        }
-        // `#N/A` from these two is zcel's own, not Excel's.
-        let declined = |e: CellError| {
-            if e == CellError::NA {
+        let dates: Vec<f64> = dates.into_iter().map(|d| self.to_1900(d)).collect();
+        let given = Given {
+            dates: dates.iter().map(|d| d.to_bits()).collect(),
+            values: values.iter().map(|v| v.to_bits()).collect(),
+            season: season as usize,
+            complete: completion == 1.,
+            aggregation: aggregation as usize,
+        };
+        let build = |given: Given| Fitted::new(given, dates, values);
+        let fitted = match self.cells.lookup_cache() {
+            Some(cache) => cache.ets().fitted(given, build),
+            None => Arc::new(build(given)),
+        };
+        if let Err((e, declined)) = fitted.series {
+            if declined {
                 self.declined.set(true);
             }
-            e
-        };
-        let axis = Axis::new(&dates).map_err(declined)?;
-        let values = axis.fill(&values, completion == 1.);
-        let season = match season as usize {
-            1 => detect(&values).ok_or_else(|| declined(CellError::NA))?,
-            m => m,
-        };
-        Ok(Series {
-            axis,
-            values,
-            season,
-        })
+            return Err(e);
+        }
+        Ok(fitted)
     }
 
     /// FORECAST.ETS(target, values, timeline, [seasonality],
@@ -1092,7 +1185,7 @@ impl Eval<'_> {
                 let interval = name == "FORECAST.ETS.CONFINT";
                 let at = usize::from(interval);
                 let confidence = if interval { optional(3, 0.95)? } else { 0. };
-                let series = self.ets_series(
+                let fitted = self.ets_series(
                     &args[1],
                     &args[2],
                     Some(optional(3 + at, 1.)?),
@@ -1100,8 +1193,18 @@ impl Eval<'_> {
                     optional(5 + at, 1.)?,
                     (0. ..1.).contains(&confidence),
                 )?;
+                let Ok(series) = &fitted.series else {
+                    return Err(CellError::Num);
+                };
                 let axis = &series.axis;
                 let h = axis.steps_to(target)?;
+                // A target within a thousandth of a step of a point is that
+                // point to Excel: the cell of a date need not hold quite
+                // what the timeline's arithmetic comes to.
+                let h = match (h - h.round()).abs() < SNAP {
+                    true => h.round(),
+                    false => h,
+                };
                 // A forecast goes back to less than a step before the
                 // first date.
                 if h <= -(series.values.len() as f64)
@@ -1110,7 +1213,7 @@ impl Eval<'_> {
                 {
                     return Err(CellError::Num);
                 }
-                let fit = Fit::new(&series.values, series.season);
+                let fit = fitted.fit(series);
                 number(if interval {
                     fit.interval(h, confidence).ok_or(CellError::Num)?
                 } else {
@@ -1119,13 +1222,16 @@ impl Eval<'_> {
             }
             "FORECAST.ETS.SEASONALITY" => {
                 let (completion, aggregation) = (optional(2, 1.)?, optional(3, 1.)?);
-                let series =
+                let fitted =
                     self.ets_series(&args[0], &args[1], None, completion, aggregation, true)?;
+                let Ok(series) = &fitted.series else {
+                    return Err(CellError::Num);
+                };
                 number(series.season as f64)
             }
             _ => {
                 let statistic = self.arg_scalar(&args[2]).to_number()?;
-                let series = self.ets_series(
+                let fitted = self.ets_series(
                     &args[0],
                     &args[1],
                     Some(optional(3, 1.)?),
@@ -1133,10 +1239,13 @@ impl Eval<'_> {
                     optional(5, 1.)?,
                     statistic.fract() == 0. && (1. ..=8.).contains(&statistic),
                 )?;
+                let Ok(series) = &fitted.series else {
+                    return Err(CellError::Num);
+                };
                 if statistic == 8. {
                     return number(series.axis.size);
                 }
-                let fit = Fit::new(&series.values, series.season);
+                let fit = fitted.fit(series);
                 number(match statistic as u8 {
                     1 => fit.parameters.0,
                     2 => fit.parameters.1,

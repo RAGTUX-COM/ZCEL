@@ -31,6 +31,7 @@ actions!(
         InsertSlicer,
         SlicerSettingsDialog,
         ReportConnections,
+        FilterConnections,
         SlicerStyles,
         ClearSlicerFilter,
         SlicerMultiSelect
@@ -121,6 +122,9 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &ReportConnections, window, cx| {
             this.open_report_connections(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &FilterConnections, window, cx| {
+            this.open_filter_connections(window, cx);
         }))
         .on_action(cx.listener(|this, _: &SlicerStyles, window, cx| {
             this.open_slicer_styles(window, cx);

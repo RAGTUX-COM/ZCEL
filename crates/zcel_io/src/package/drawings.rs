@@ -35,6 +35,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 pub(crate) mod copies;
 pub mod edits;
 mod looks;
+mod omml;
 mod retype;
 mod tree;
 
@@ -71,12 +72,13 @@ pub(crate) fn read(
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     let read = PartsRead {
         archive,
-        folder,
         accents: crate::styles::theme_accents(archive.read_entry(THEME).as_deref()),
         names: crate::chart_ex::names(&workbook),
         images: RefCell::default(),
         linked: RefCell::default(),
-        room: RefCell::new(crate::linked::ROOM),
+        files: RefCell::new(
+            folder.map(|f| crate::linked::Linked::new(f, super::links::is_own_disk)),
+        ),
         blanks: Cell::new(crate::charts::BLANKS),
         charts: RefCell::default(),
         drawn_by: RefCell::default(),
@@ -220,14 +222,13 @@ type Made<T> = RefCell<HashMap<usize, Option<T>>>;
 /// a small file can have any number of anchors name one large chart.
 struct PartsRead<'a> {
     archive: &'a Archive,
-    folder: Option<&'a std::path::Path>,
     accents: [u32; 6],
     names: crate::chart_ex::Names,
     images: Made<Arc<Picture>>,
     /// Pictures outside the file, by what the file calls them.
     linked: RefCell<HashMap<String, Option<Arc<Picture>>>>,
-    /// How much more may be read of those.
-    room: RefCell<u64>,
+    /// What reads those, if the file is in a folder they may be in.
+    files: RefCell<Option<crate::linked::Linked<'a>>>,
     charts: Made<Arc<Chart>>,
     /// How many points with nothing in them those may still have.
     blanks: Cell<usize>,
@@ -259,8 +260,8 @@ impl PartsRead<'_> {
 
     fn linked(&self, target: &str) -> Option<Arc<Picture>> {
         once(&mut self.linked.borrow_mut(), target, || {
-            let folder = Some(self.folder?);
-            crate::linked::picture(target, folder, &mut self.room.borrow_mut()).map(Arc::new)
+            let mut files = self.files.borrow_mut();
+            files.as_mut()?.picture(target).map(Arc::new)
         })
     }
 

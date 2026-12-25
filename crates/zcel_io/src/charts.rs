@@ -650,11 +650,18 @@ fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
     let mut levels = Vec::new();
     if let Some(cache) = categories.and_then(|c| c.at(&["multiLvlStrRef", "multiLvlStrCache"])) {
         let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok());
-        let count = count.unwrap_or(0).min(1 << 20);
+        let mut count = count.unwrap_or(0).min(1 << 20);
+        let place = |pt: &Node| pt.attr("idx").and_then(|i| i.parse::<usize>().ok());
+        // A file can claim any count for any number of levels: past what
+        // a table has, the points that are there say how many matter.
+        if cache.all("lvl").count().saturating_mul(count) > 1 << 22 {
+            let points = cache.all("lvl").flat_map(|l| l.all("pt")).filter_map(place);
+            count = count.min(points.max().map_or(0, |last| last + 1));
+        }
         for level in cache.all("lvl") {
             let mut names = vec![String::new(); count];
             for pt in level.all("pt") {
-                if let Some(i) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok())
+                if let Some(i) = place(pt)
                     && let (Some(name), Some(v)) = (names.get_mut(i), pt.child("v"))
                 {
                     name.clone_from(&v.text);
@@ -1223,5 +1230,25 @@ mod tests {
         assert!(moved.contains("<c:f>'R&amp;D'!$C$2:$C$9</c:f><c:numCache>"));
         assert!(moved.ends_with("<c:perf>x</c:perf></c:ser>"));
         assert_eq!(moved.matches("<c:f>").count(), 2);
+    }
+    /// A PivotChart's part can claim a million points for each of any
+    /// number of levels of labels: past what a table has, the levels are
+    /// as long as the points there are, and of a real chart as it says.
+    #[test]
+    fn levels_of_labels_are_no_longer_than_their_points_where_very_many_are_claimed() {
+        let part = |levels: usize, count: u64| {
+            let level = r#"<c:lvl><c:pt idx="0"><c:v>a</c:v></c:pt><c:pt idx="1"><c:v>b</c:v></c:pt></c:lvl>"#;
+            format!(
+                r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:pivotSource><c:name>[b.xlsx]S!T</c:name><c:fmtId val="0"/></c:pivotSource><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:cat><c:multiLvlStrRef><c:f>S!$A$2:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="{count}"/>{}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+                level.repeat(levels)
+            )
+        };
+        let lengths = |xml: &str| -> Vec<usize> {
+            let chart = read(xml, OFFICE_ACCENTS).unwrap();
+            let link = chart.pivot.unwrap();
+            link.levels.iter().map(Vec::len).collect()
+        };
+        assert_eq!(lengths(&part(2, 5)), [5, 5]);
+        assert_eq!(lengths(&part(8, 4_000_000_000)), [2; 8]);
     }
 }

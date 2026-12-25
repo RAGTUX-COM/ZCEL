@@ -124,8 +124,7 @@ fn a_path_longer_than_excel_saves_to_is_refused() {
 
 #[gpui::test]
 fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("zcel-ctrl-s-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_folder::Folder::new("ctrl-s");
     let file = dir.join("Saved.xlsx");
     let (wb, vcx) = open(cx);
     // A workbook with no file shows Save As, as Save does.
@@ -146,7 +145,6 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
     assert_eq!(page(&wb, vcx), None);
     assert!(file.exists());
     assert!(!wb.read_with(vcx, |wb, _| wb.is_dirty()));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -425,7 +423,6 @@ fn a_template_goes_to_the_templates_folder_and_new_lists_it(cx: &mut TestAppCont
     assert!(templates.join("Listed form.xltx").exists());
     show(&wb, vcx, Item::New);
     assert_eq!(find(Role::Button, "Listed form").role, Role::Button);
-    let _ = std::fs::remove_dir_all(&templates);
 }
 
 #[gpui::test]
@@ -536,8 +533,7 @@ fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
 
 #[gpui::test]
 fn a_recent_file_open_in_another_window_is_not_opened_again(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("zcel-recent-open-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_folder::Folder::new("recent-open");
     let file = dir.join("Open.xlsx");
     std::fs::write(&file, b"x").unwrap();
     let (wb, vcx) = open(cx);
@@ -557,7 +553,6 @@ fn a_recent_file_open_in_another_window_is_not_opened_again(cx: &mut TestAppCont
     // This window did not start reading it either.
     assert!(wb.read_with(vcx, |wb, _| wb.loading.is_none() && wb.path.is_none()));
     let _ = other;
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]

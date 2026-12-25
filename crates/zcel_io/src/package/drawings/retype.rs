@@ -1,8 +1,18 @@
 //! The text of a shape typed over: the letters that stay keep their run,
-//! with all it says of them, and the paragraphs that stay keep theirs.
+//! with all it says of them, and the paragraphs that stay keep theirs. An
+//! equation is in the text as its linear form between two marks, and
+//! stays the element it was while nothing between them changes.
 
-use super::super::{escape, unescape};
+use zcel_core::math::Equation;
+use zcel_core::math::linear::{self, ZONE_END, ZONE_START};
+
+use super::super::{equations, escape, unescape};
+use super::omml;
 use super::tree::{Element, Item};
+use crate::charts::Node;
+
+/// The element an equation is in a paragraph.
+const MATH: &str = "a14:m";
 
 /// What a text body holds, in order.
 pub(super) const BODY: &[&[&str]] = &[&["bodyPr"], &["lstStyle"], &["p"]];
@@ -31,9 +41,65 @@ fn run_of(run: &Element, text: &str) -> Element {
     out.holding(letters)
 }
 
+/// The text an equation is among the letters: its linear form between
+/// the marks.
+fn zone_of(holder: &Element) -> Option<String> {
+    let root = Node::parse(&holder.to_xml())?;
+    Some(linear::zone(&equations::read(root.children.first()?)?))
+}
+
+/// `text` without the marks of equations, which only an equation has.
+fn unmarked(text: &str) -> String {
+    text.replace([ZONE_START, ZONE_END], "")
+}
+
+/// What `text`, typed where the equation `was` or between two marks, is
+/// in a paragraph: the equation its linear form builds up to, looking as
+/// the one before did or as `plain` text does, and plain text when a mark
+/// is gone. `alone` says that nothing else is in the paragraph, which
+/// makes it a display.
+fn equation_of(was: &Element, text: &str, plain: &Element, alone: bool) -> Option<Element> {
+    let inside = text
+        .strip_prefix(ZONE_START)
+        .and_then(|t| t.strip_suffix(ZONE_END))
+        .filter(|t| !t.contains([ZONE_START, ZONE_END]));
+    let Some(inside) = inside else {
+        let text = unmarked(text);
+        return (!text.is_empty()).then(|| run_of(plain, &text));
+    };
+    let of_text = || plain.items.iter().filter_map(Item::element).next();
+    let mut look = match first_look(was) {
+        Some(look) => look.clone(),
+        None => omml::look_from(of_text()),
+    };
+    // Each run says for itself whether it is upright.
+    look.tag.set("i", "1");
+    let equation = Equation {
+        display: alone,
+        row: linear::build(inside),
+        ..Equation::default()
+    };
+    Some(omml::written(&equation, &look))
+}
+
+/// The first run properties of DrawingML in an equation.
+fn first_look(element: &Element) -> Option<&Element> {
+    let mut children = element.items.iter().filter_map(Item::element);
+    children.find_map(|c| {
+        if c.tag.name == "a:rPr" {
+            Some(c)
+        } else {
+            first_look(c)
+        }
+    })
+}
+
 fn text_of(run: &mut Element) -> String {
     if run.name() == "br" {
         return "\n".to_owned();
+    }
+    if run.name() == "m" {
+        return zone_of(run).unwrap_or_default();
     }
     let raw: String = run
         .child_mut("t")
@@ -74,7 +140,7 @@ pub(super) fn retype(body: &mut Element, text: &str) {
             });
         }
         for run in element.items.iter_mut().filter_map(Item::element_mut) {
-            if !matches!(run.name(), "r" | "br" | "fld") {
+            if !matches!(run.name(), "r" | "br" | "fld" | "m") {
                 continue;
             }
             let text = text_of(run);
@@ -153,6 +219,33 @@ pub(super) fn retype(body: &mut Element, text: &str) {
     } else {
         paragraph
     }));
+    // What is between the marks of an equation is all the equation's,
+    // typed or not.
+    for line in &mut lines {
+        let mut open = None;
+        for i in 0..line.len() {
+            match line[i].char {
+                ZONE_START => open = Some(i),
+                ZONE_END => {
+                    let Some(start) = open.take() else { continue };
+                    let was = [start, i]
+                        .into_iter()
+                        .find_map(|at| line[at].run.filter(|r| runs[*r].0.name() == "m"));
+                    // Typed over as it was, it is the equation it was.
+                    let text: String = line[start..=i].iter().map(|l| l.char).collect();
+                    let same = || runs.iter().position(|(e, t)| e.name() == "m" && *t == text);
+                    let zone = was.or_else(same).unwrap_or_else(|| {
+                        runs.push((Element::new(MATH), String::new()));
+                        runs.len() - 1
+                    });
+                    for letter in &mut line[start..=i] {
+                        letter.run = Some(zone);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     for (line, from) in lines.iter().zip(from) {
         let was = &paragraphs[from];
         let keep = |name: &str| {
@@ -166,11 +259,20 @@ pub(super) fn retype(body: &mut Element, text: &str) {
             let run = line[at].run;
             let long = line[at..].iter().take_while(|l| l.run == run).count();
             let text: String = line[at..at + long].iter().map(|l| l.char).collect();
-            out.items.push(Item::Element(match run {
-                Some(run) if runs[run].1 == text => runs[run].0.clone(),
-                Some(run) => run_of(&runs[run].0, &text),
-                None => run_of(&plain(was), &text),
-            }));
+            let element = match run {
+                Some(run) if runs[run].1 == text => Some(runs[run].0.clone()),
+                Some(run) if runs[run].0.name() == "m" => {
+                    // It looks as the letters before it do.
+                    let before = line[..at].iter().rev().find_map(|l| l.run);
+                    let before = before.map(|r| &runs[r].0).filter(|r| r.name() == "r");
+                    let plain = before.cloned().unwrap_or_else(|| plain(was));
+                    let alone = long == line.len();
+                    equation_of(&runs[run].0, &text, &plain, alone)
+                }
+                Some(run) => Some(run_of(&runs[run].0, &unmarked(&text))),
+                None => Some(run_of(&plain(was), &unmarked(&text))),
+            };
+            out.items.extend(element.map(Item::Element));
             at += long;
         }
         out.items.extend(keep("endParaRPr").map(Item::Element));
@@ -194,8 +296,93 @@ pub(super) fn each_letters(body: &mut Element, see: &mut dyn FnMut(&mut Element)
         for run in paragraph.items.iter_mut().filter_map(Item::element_mut) {
             if matches!(run.name(), "r" | "br" | "fld") {
                 see(run.child_or("a:rPr", &[&["rPr"], &["pPr"], &["t"]]));
+            } else if run.name() == "m" {
+                each_look(run, see);
             }
         }
         see(paragraph.child_or("a:endParaRPr", PARAGRAPH));
+    }
+}
+
+/// Shows `see` what says how the text of an equation looks: the run
+/// properties of DrawingML in it, which stand beside those of mathematics.
+fn each_look(element: &mut Element, see: &mut dyn FnMut(&mut Element)) {
+    for child in element.items.iter_mut().filter_map(Item::element_mut) {
+        if child.tag.name == "a:rPr" {
+            see(child);
+        } else {
+            each_look(child, see);
+        }
+    }
+}
+
+/// Whether an equation is in `element`.
+fn holds_math(element: &Element) -> bool {
+    element.tag.name == MATH
+        || element
+            .items
+            .iter()
+            .filter_map(Item::element)
+            .any(holds_math)
+}
+
+/// Puts every shape with an equation that is not yet written in two ways
+/// into the element that has both (`mc:AlternateContent`): the shape for
+/// readers that know equations, and room for what the others are given,
+/// which [`refresh_fallbacks`] fills.
+pub(super) fn wrap_equations(element: &mut Element) {
+    const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
+    for child in element.items.iter_mut().filter_map(Item::element_mut) {
+        match child.name() {
+            // Written in two ways already.
+            "AlternateContent" => {}
+            "sp" if holds_math(child) => {
+                let shape = std::mem::replace(child, Element::new("mc:AlternateContent"));
+                let choice = Element::new("mc:Choice")
+                    .with("xmlns:a14", A14)
+                    .with("Requires", "a14")
+                    .holding(shape);
+                child.tag.set("xmlns:mc", MC);
+                child.items.push(Item::Element(choice));
+                child.items.push(Item::Element(Element::new("mc:Fallback")));
+            }
+            _ => wrap_equations(child),
+        }
+    }
+}
+
+/// Makes what a reader without equations is given (`mc:Fallback`) the
+/// shape as it now is, each equation in linear form, as Excel writes it.
+pub(super) fn refresh_fallbacks(element: &mut Element) {
+    fn flatten(element: &mut Element) {
+        for child in element.items.iter_mut().filter_map(Item::element_mut) {
+            if child.tag.name != MATH {
+                flatten(child);
+                continue;
+            }
+            let mut run = Element::new("a:r");
+            run.items
+                .extend(first_look(child).cloned().map(Item::Element));
+            let text = unmarked(&zone_of(child).unwrap_or_default());
+            *child = run_of(&run, &text);
+        }
+    }
+    for child in element.items.iter_mut().filter_map(Item::element_mut) {
+        refresh_fallbacks(child);
+    }
+    if element.name() != "AlternateContent" {
+        return;
+    }
+    let ways = || element.items.iter().filter_map(Item::element);
+    let Some(choice) = ways().find(|e| e.name() == "Choice" && holds_math(e)) else {
+        return;
+    };
+    let mut items = choice.items.clone();
+    for item in items.iter_mut().filter_map(Item::element_mut) {
+        flatten(item);
+    }
+    if let Some(fallback) = element.child_mut("Fallback") {
+        fallback.items = items;
     }
 }

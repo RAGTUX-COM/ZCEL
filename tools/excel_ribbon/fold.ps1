@@ -24,13 +24,13 @@ function DumpDeep($e, $depth, $w, $max) {
   foreach ($k in (Kids $e)) { DumpDeep $k ($depth + 1) $w $max }
 }
 
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$wb = $xl.Workbooks.Add()
-$hwnd = $xl.Hwnd
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
-"excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
+"excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
 try {
+  Show-OwnExcel $xl
+  $wb = $xl.Workbooks.Add()
+  $hwnd = $xl.Hwnd
   $xl.WindowState = -4137
   Start-Sleep 3
   $root = $A::FromHandle([IntPtr]$hwnd)
@@ -65,7 +65,7 @@ try {
     $desk = $A::RootElement
     $w = New-Object System.IO.StreamWriter("$Out\display-options.txt")
     $menus = $desk.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($m in $menus) { if ($m.Current.ProcessId -eq $proc.Id -and $m.Current.ClassName -ne "XLMAIN") { DumpDeep $m 0 $w 8 } }
+    foreach ($m in $menus) { if ($m.Current.ProcessId -eq $OwnExcelPid -and $m.Current.ClassName -ne "XLMAIN") { DumpDeep $m 0 $w 8 } }
     $w.Close()
     try { $rdo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch {}
     Start-Sleep 1
@@ -120,10 +120,7 @@ try {
   $w.Close()
   $xl.ExecuteExcel4Macro('SHOW.TOOLBAR("Ribbon",True)') | Out-Null
 } finally {
-  $wb.Saved = $true
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 3
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  # Hidden above; Excel would keep it so.
+  try { $xl.ExecuteExcel4Macro('SHOW.TOOLBAR("Ribbon",True)') | Out-Null } catch {}
+  Stop-OwnExcel $xl
 }

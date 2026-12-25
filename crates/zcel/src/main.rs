@@ -6,6 +6,8 @@ mod ribbon;
 #[cfg(windows)]
 mod single_instance;
 mod state;
+#[cfg(test)]
+mod test_folder;
 mod workbook;
 
 use std::path::PathBuf;

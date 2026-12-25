@@ -103,6 +103,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "pivot_analyze.group.group_field",          // PivotTableGroupField
     "pivot_analyze.filter.insert_slicer",       // SlicerInsert
     "pivot_analyze.filter.insert_timeline",     // TimelineInsert
+    "pivot_analyze.filter.filter_connections",  // as those beside it
     "pivot_analyze.data.refresh",               // RefreshAllMenu
     "pivot_analyze.data.change_data_source",    // PivotTableChangeDataSource
     "pivot_analyze.actions.clear",              // PivotTableClearMenu

@@ -21,30 +21,32 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 $A = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 Add-Type -Namespace ProtectionKeys -Name U -MemberDefinition '
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 '
 $U = [ProtectionKeys.U]
-$x = New-Object -ComObject Excel.Application
-# The window and pid come first: while Excel shows a dialog it refuses
-# calls through COM.
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 900
+# The window comes first: while Excel shows a dialog it refuses calls
+# through COM.
 $H = [IntPtr]$x.Hwnd
-$p = [uint32]0
-$U::GetWindowThreadProcessId($H, [ref]$p) | Out-Null
 
+# Every key goes to the window in front, so each is sent only while that is
+# one of this Excel's; otherwise the script ends.
 function Key([byte] $vk, [byte] $mod = 0) {
+    Assert-OwnInFront
     if ($mod) { $U::keybd_event($mod, 0, 0, [IntPtr]::Zero) }
     $U::keybd_event($vk, 0, 0, [IntPtr]::Zero)
     $U::keybd_event($vk, 0, 2, [IntPtr]::Zero)
     if ($mod) { $U::keybd_event($mod, 0, 2, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 300
 }
+function Send([string] $keys) { Assert-OwnInFront; [System.Windows.Forms.SendKeys]::SendWait($keys) }
 function Front { $null = $U::SetForegroundWindow($H); Start-Sleep -Milliseconds 400 }
 # A dialog of this Excel's: the range password prompt is a bosa_sdm_XL9
 # window, Excel's messages NUIDialog ones.
 function Dialog {
-    $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, [int]$p)
+    $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, [int]$OwnExcelPid)
     $tops = @($A::RootElement.FindAll($TS::Children, $cond))
     $all = $tops + @($tops | ForEach-Object { $_.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition) })
     $all | Where-Object { $_.Current.ClassName -in '#32770', 'NUIDialog', 'bosa_sdm_XL9' } | Select-Object -First 1
@@ -76,11 +78,11 @@ function Attempt($ws, $cell, [string] $digit, $pw) {
     $d = Dialog
     if ($d -and $d.Current.ClassName -eq 'bosa_sdm_XL9') {
         $line += ' asked;'
-        [System.Windows.Forms.SendKeys]::SendWait($pw + '{ENTER}')
+        Send ($pw + '{ENTER}')
         Start-Sleep -Milliseconds 900
         if ($pw -eq 'wrong') {
             $line += ' wrong password refused;'
-            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            Send '{ENTER}'
             Start-Sleep -Milliseconds 700
         } else {
             Front
@@ -88,7 +90,7 @@ function Attempt($ws, $cell, [string] $digit, $pw) {
         }
     } elseif ($d) {
         $line += ' refused (' + $d.Current.Name + ');'
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        Send '{ENTER}'
         Start-Sleep -Milliseconds 700
     } else {
         $line += ' not asked;'
@@ -99,7 +101,9 @@ function Attempt($ws, $cell, [string] $digit, $pw) {
 function At($col, [int] $row) { "$col$($row + $Shift)" }
 
 try {
-    $x.Visible = $true
+    Show-OwnExcel $x
+    # Alerts stay on: what Excel says to a key is what is read.
+    $x.DisplayAlerts = $true
     $wb = $x.Workbooks.Open($File)
     $s = $wb.Sheets('Select'); $s.Activate()
     "-- Select: only unlocked cells may be selected"
@@ -122,9 +126,5 @@ try {
     Attempt $r (At 'A' 3) '8' 'one'
 } catch { 'FAILED: ' + $_.Exception.Message; $_.InvocationInfo.PositionMessage } finally {
     Start-Sleep 1
-    try { $wb.Close($false) } catch {}
-    try { $x.Quit() } catch {}
-    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($x)
-    $proc = Get-Process -Id $p -ErrorAction SilentlyContinue
-    if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() }
+    Stop-OwnExcel $x
 }

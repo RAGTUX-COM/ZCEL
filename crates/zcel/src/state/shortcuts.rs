@@ -10,7 +10,7 @@ use zcel_core::{Axis, CellInput, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, Shee
 use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
-use super::{EditKind, GridState, MAX_TILED_EDITS};
+use super::{EditKind, GridState, MAX_TILED_EDITS, PART_OF_ARRAY};
 
 impl GridState {
     /// Ctrl+Enter: writes the entry being typed into every selected cell
@@ -40,6 +40,11 @@ impl GridState {
             .sum();
         if cells > MAX_TILED_EDITS {
             self.error = Some("The selection is too large to fill at once".to_owned());
+            return;
+        }
+        // Nor does an entry over part of an array go in.
+        if self.splits_arrays(&areas) {
+            self.refuse_typed(PART_OF_ARRAY);
             return;
         }
         if !self.passes_validation(&text) {
@@ -320,6 +325,42 @@ mod tests {
         assert!(s.commit());
         let code = s.book.format_at(s.sheet, at("A1")).map(|f| f.code());
         assert_eq!(code, Some("0.0%"));
+    }
+
+    #[test]
+    fn ctrl_enter_changes_an_array_only_as_a_whole() {
+        let mut s = state();
+        let sheet = s.sheet;
+        let block = CellRange::new(at("C2"), at("C4"));
+        s.book
+            .set_array_formula(sheet, block, "=ROW(A1:A3)")
+            .unwrap();
+        let refused = Some("You can't change part of an array");
+        for (from, to) in [("C3", "D3"), ("C1", "C3"), ("C3", "C3")] {
+            s.select(at(from), false);
+            s.select(at(to), true);
+            s.type_text("=7");
+            s.confirm_all();
+            assert_eq!(s.error(), refused, "{from}:{to}");
+            assert!(s.editor().is_some(), "the entry stays open");
+            s.confirm_array();
+            assert_eq!(s.error(), refused, "{from}:{to} as an array");
+            s.cancel();
+        }
+        assert_eq!(s.book.fixed_array(sheet, at("C3")), Some(block));
+        assert!(!s.can_undo());
+        // Every cell of it, and more, may be written over.
+        s.select(at("B1"), false);
+        s.select(at("C5"), true);
+        s.type_text("7");
+        s.confirm_all();
+        assert_eq!(s.error(), None);
+        for cell in ["B1", "C2", "C3", "C4", "C5"] {
+            assert_eq!(s.input(at(cell)).as_deref(), Some("7"), "{cell}");
+        }
+        s.undo();
+        assert_eq!(s.book.fixed_array(sheet, at("C3")), Some(block));
+        assert_eq!(s.display(at("C4")).as_deref(), Some("3"));
     }
 
     #[test]

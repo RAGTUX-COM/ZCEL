@@ -2066,6 +2066,7 @@ fn cartesian(
             match crosses {
                 Crossing::Auto | Crossing::Min => 0.,
                 Crossing::Max => 1.,
+                Crossing::At(n) if !n.is_finite() => 0.,
                 Crossing::At(n) => ((n - 1.) / last).clamp(0., 1.),
             }
         };
@@ -2670,6 +2671,10 @@ fn cartesian(
                         if size == 0. || (size < 0. && !negative) {
                             continue;
                         }
+                        // A logarithmic axis has no place for these.
+                        if (x_log.is_some() && x <= 0.) || (logs[group].is_some() && y <= 0.) {
+                            continue;
+                        }
                         let share = (size.abs() / largest) as f32;
                         let radius = full * if *by_width { share } else { share.sqrt() };
                         let at = (frame.x_at(x), value_at(y));
@@ -2749,7 +2754,7 @@ fn minor_steps_of(scale: (f64, f64, f64), log: Option<f64>) -> Vec<f64> {
 
 /// The base of a logarithmic axis, if it is one.
 fn log_base(axis: &AxisOptions) -> Option<f64> {
-    axis.log.filter(|b| b.is_finite() && *b > 1.)
+    axis.log.filter(|b| (2. ..=1000.).contains(b))
 }
 
 /// A logarithmic axis for values from `lo` to `hi` (above zero), as powers
@@ -2784,6 +2789,8 @@ fn crossing(crosses: Crossing, (start, end, _): (f64, f64, f64), log: Option<f64
         (Crossing::Max, _) => return 1.,
         // Zero, or one on a logarithmic axis.
         (Crossing::Auto, _) => 0.,
+        // A file can say anything.
+        (Crossing::At(v), _) if !v.is_finite() => 0.,
         (Crossing::At(v), None) => v,
         (Crossing::At(v), Some(_)) if v <= 0. => start,
         (Crossing::At(v), Some(base)) => v.log(base),

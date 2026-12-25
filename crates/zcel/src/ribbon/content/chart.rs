@@ -73,10 +73,11 @@ pub const CHART_DESIGN: Tab = Tab {
                         columns: &[8, 7, 6, 5, 4, 3, 2],
                         item: 88.,
                     },
-                    Icon::None,
-                    Run::Missing,
+                    fluent("paint_brush"),
+                    act!(ra::ChartStylesGallery),
                 )
-                .missing(),
+                .with(st::chart_with_styles)
+                .says("Choose how the chart is drawn, from the styles of its kind."),
             ],
             launcher: None,
             templates: &[

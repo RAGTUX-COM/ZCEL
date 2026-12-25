@@ -259,24 +259,32 @@ fn a_broken_link_leaves_the_file_and_the_others_close_ranks() {
 
 #[test]
 fn reading_a_link_opens_no_other_file() {
-    // A path on another computer comes back as text, at once.
+    // A path on another computer comes back as text. Looking for one that
+    // is not there takes seconds: so many are named that looking for them
+    // cannot pass for a busy machine.
     let dir = tempfile::tempdir().unwrap();
     let mut book = Book::new();
     let s = book.first_sheet();
-    let path = r"\\no-such-computer\share\Budget.xlsx";
-    book.add_external(path);
-    book.set_input(
-        s,
-        at("A1"),
-        r"='\\no-such-computer\share\[Budget.xlsx]S'!A1",
-    )
-    .unwrap();
+    let path = |n: u32| format!(r"\\no-such-computer-{n}\share\Budget.xlsx");
+    for n in 0..30 {
+        book.add_external(&path(n));
+        let formula = format!(r"='\\no-such-computer-{n}\share\[Budget.xlsx]S'!A1");
+        book.set_input(s, CellRef::new(n, 0), &formula).unwrap();
+    }
     let out = dir.path().join("Book.xlsx");
     save(&book, s, &out).unwrap();
     let started = std::time::Instant::now();
     let again = open(&out);
-    assert!(started.elapsed().as_secs() < 2);
-    assert_eq!(again.external_books()[0].path, path);
+    assert!(started.elapsed().as_secs() < 30);
+    let paths: Vec<_> = again.external_books().iter().map(|b| &b.path).collect();
+    assert_eq!(
+        paths,
+        (0..30)
+            .map(path)
+            .collect::<Vec<_>>()
+            .iter()
+            .collect::<Vec<_>>()
+    );
 }
 
 /// Writes a workbook with links made in zcel beside a source of Excel's,
@@ -372,11 +380,16 @@ fn what_is_no_file_is_not_opened_as_a_source() {
     ] {
         assert!(source(path).is_err(), "{path}");
     }
+    // Looking for a computer that is not there takes seconds each.
+    for n in 0..30 {
+        let path = format!(r"\\?\UNC\no-such-{n}\share\x.xlsx");
+        assert!(source(&path).is_err(), "{path}");
+    }
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("folder.xlsx");
     std::fs::create_dir(&folder).unwrap();
     assert!(source(folder.to_str().unwrap()).is_err());
-    assert!(started.elapsed().as_secs() < 5);
+    assert!(started.elapsed().as_secs() < 30);
 
     let good = fixture("Source.xlsx");
     assert!(source(good.to_str().unwrap()).is_ok());
@@ -386,7 +399,7 @@ fn what_is_no_file_is_not_opened_as_a_source() {
     if file.set_len((1 << 30) + 1).is_ok() {
         drop(file);
         assert!(source(large.to_str().unwrap()).is_err());
-        assert!(started.elapsed().as_secs() < 30);
+        assert!(started.elapsed().as_secs() < 60);
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     assert!(source(good.to_str().unwrap()).is_err(), "stopped");

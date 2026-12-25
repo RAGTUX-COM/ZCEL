@@ -9,7 +9,7 @@ use super::data_tools::{DataDialog, tick_list};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, dialog_field, widgets};
-use crate::state::{SlicerConnection, SlicerSettings};
+use crate::state::{FilterConnection, SlicerConnection, SlicerSettings};
 
 const INSERT_W: f32 = 260.;
 const INSERT_LIST_H: f32 = 270.;
@@ -36,6 +36,17 @@ pub(super) struct ConnectionsForm {
     id: DrawingId,
     caption: String,
     offered: Vec<SlicerConnection>,
+    ticked: Vec<bool>,
+    error: Option<String>,
+    scroll: ScrollHandle,
+}
+
+/// Filter Connections of a PivotTable, by its place among the book's.
+#[derive(Debug, Clone)]
+pub(super) struct FiltersForm {
+    index: usize,
+    pivot: String,
+    offered: Vec<FilterConnection>,
     ticked: Vec<bool>,
     error: Option<String>,
     scroll: ScrollHandle,
@@ -246,6 +257,106 @@ impl Workbook {
             ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                 this.confirm_connections(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_data_dialog(window, cx);
+            }));
+        self.data_dialog_layer(panel, cx)
+    }
+
+    // ---- Filter Connections ---------------------------------------------
+
+    pub(super) fn open_filter_connections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let offered = self.state.filter_connections();
+        let Some(index) = self.state.pivot_in_hand().filter(|_| !offered.is_empty()) else {
+            return;
+        };
+        let form = FiltersForm {
+            index,
+            pivot: self.state.book.pivot_tables()[index].name.clone(),
+            ticked: offered.iter().map(|c| c.connected).collect(),
+            offered,
+            error: None,
+            scroll: ScrollHandle::new(),
+        };
+        self.open_data_dialog(DataDialog::FilterConnections(form), window, cx);
+    }
+
+    fn confirm_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(DataDialog::FilterConnections(form)) = &self.data_ui.dialog else {
+            return;
+        };
+        let index = form.index;
+        let to: Vec<String> = form
+            .offered
+            .iter()
+            .zip(&form.ticked)
+            .filter(|(_, ticked)| **ticked)
+            .map(|(c, _)| c.cache.clone())
+            .collect();
+        let mut result = Ok(());
+        self.apply(cx, |s| result = s.connect_filters(index, &to));
+        match result {
+            Ok(()) => self.close_data_dialog(window, cx),
+            Err(e) => {
+                if let Some(DataDialog::FilterConnections(form)) = &mut self.data_ui.dialog {
+                    form.error = Some(e);
+                }
+            }
+        }
+    }
+
+    pub(super) fn render_filter_connections(
+        &self,
+        form: &FiltersForm,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        // Excel's table of captions, names and sheets, a row each.
+        let names: Vec<SharedString> = form
+            .offered
+            .iter()
+            .map(|c| match c.caption == c.name {
+                true => format!("{} ({})", c.caption, c.sheet).into(),
+                false => format!("{}, {} ({})", c.caption, c.name, c.sheet).into(),
+            })
+            .collect();
+        let list = tick_list(
+            "Filters",
+            CONNECT_LIST_H,
+            &names,
+            &form.ticked,
+            &form.scroll,
+            cx,
+            |this, at, _, cx| {
+                if let Some(DataDialog::FilterConnections(form)) = &mut this.data_ui.dialog {
+                    // Slicers of one cache are connected together.
+                    let (on, cache) = (!form.ticked[at], form.offered[at].cache.clone());
+                    for (ticked, c) in form.ticked.iter_mut().zip(&form.offered) {
+                        if c.cache == cache {
+                            *ticked = on;
+                        }
+                    }
+                }
+                cx.notify();
+            },
+        );
+        let title = format!("Filter Connections ({})", form.pivot);
+        let top = self.bar_height() + 24.;
+        let panel = dialog::panel(title, CONNECT_W, top, window, cx)
+            .child(
+                div()
+                    .mt_1()
+                    .child("Select filters to connect to this PivotTable report"),
+            )
+            .child(list.w_full().mt_2())
+            .children(dialog_field::error_line(form.error.as_deref()))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::confirm_filters),
+                dialog::button("Cancel", cx, Self::close_data_dialog),
+            ]))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_filters(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_data_dialog(window, cx);

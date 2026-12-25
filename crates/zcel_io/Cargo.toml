@@ -41,6 +41,12 @@ zcel_core.workspace = true
 zeroize = "1.9.1"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 
+[target."cfg(windows)".dependencies]
+# Whether a drive's letter stands for a disk or for a server's folder
+# (`package/links/reach.rs`): a safe GetDriveType, where `unsafe` is denied.
+# MIT, and with this one feature it needs nothing else.
+winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] }
+
 [dev-dependencies]
 # A reader of the same files that is not zcel's, to check what zcel reads
 # and writes against (`tests/support/compare.rs`).

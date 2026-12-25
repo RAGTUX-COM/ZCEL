@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::{
-    Context, Div, Menu, MenuItem, MouseButton, MouseDownEvent, actions, div, prelude::*, px,
+    Action, Context, Div, Menu, MenuItem, MouseButton, MouseDownEvent, actions, div, prelude::*, px,
 };
 use zcel_core::CellRef;
 
@@ -28,13 +28,39 @@ actions!(
     ]
 );
 
+/// Collapse to and Expand to: shows the item at the active cell up or down
+/// to `field`.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct PivotShowTo {
+    pub field: usize,
+}
+
 /// The cell menu's items for a cell of a pivot table: Show Details on a
-/// value, Expand/Collapse on a label whose field has another under it.
+/// value (disabled where the table's options forbid it), Expand/Collapse
+/// on a label whose field has another under it or around it.
 pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     if state.at_pivot_value() {
-        return vec![MenuItem::action("Show Details", PivotShowDetails)];
+        let table = state.active_pivot().map(|i| &state.book.pivot_tables()[i]);
+        return vec![MenuItem::Action {
+            checked: false,
+            disabled: !table.is_some_and(|p| p.options.show_details),
+            name: "Show Details".into(),
+            action: Box::new(PivotShowDetails),
+            os_action: None,
+        }];
     }
-    if !state.active_pivot_field_can_collapse() {
+    let to: Vec<MenuItem> = state
+        .pivot_drill_targets()
+        .into_iter()
+        .map(|(field, name, inside)| {
+            let how = if inside { "Expand" } else { "Collapse" };
+            let name = format!("{how} to \u{201c}{name}\u{201d}");
+            MenuItem::action(name, PivotShowTo { field })
+        })
+        .collect();
+    let whole = state.active_pivot_field_can_collapse();
+    if !whole && to.is_empty() {
         return Vec::new();
     }
     let mut items = Vec::new();
@@ -43,11 +69,17 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         items.push(MenuItem::action("Collapse", PivotCollapse));
         items.push(MenuItem::separator());
     }
-    items.push(MenuItem::action("Expand Entire Field", PivotExpandField));
-    items.push(MenuItem::action(
-        "Collapse Entire Field",
-        PivotCollapseField,
-    ));
+    if whole {
+        items.push(MenuItem::action("Expand Entire Field", PivotExpandField));
+        items.push(MenuItem::action(
+            "Collapse Entire Field",
+            PivotCollapseField,
+        ));
+    }
+    if whole && !to.is_empty() {
+        items.push(MenuItem::separator());
+    }
+    items.extend(to);
     vec![MenuItem::submenu(Menu {
         disabled: false,
         name: "Expand/Collapse".into(),
@@ -71,6 +103,10 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &PivotCollapseField, _, cx| {
             this.refusable(cx, |s| s.expand_pivot_field(false));
+        }))
+        .on_action(cx.listener(|this, action: &PivotShowTo, _, cx| {
+            let field = action.field;
+            this.refusable(cx, |s| s.show_pivot_to(field));
         }))
         .on_action(cx.listener(|this, _: &TogglePivotButtons, _, cx| {
             this.refusable(cx, GridState::toggle_pivot_buttons);
@@ -110,9 +146,10 @@ impl Workbook {
             })
             .map(|(index, d)| {
                 let (index, cell, expanded) = (*index, d.at, d.expanded);
+                let style = self.state.style_at(cell);
                 let (left, top, side) = sheet_look::drill_place(
                     self.state.col_offset(cell.col),
-                    self.state.style_at(cell).indent,
+                    (style.indent, style.lead),
                     self.state.row_height(row),
                     self.state.zoom(),
                 );

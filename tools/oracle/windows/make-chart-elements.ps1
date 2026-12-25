@@ -77,7 +77,7 @@ $excel = Start-OwnExcel -Seconds 600
 try {
     $excel.DisplayAlerts = $false
     # SetElement does nothing in a hidden Excel.
-    $excel.Visible = $true
+    Show-OwnExcel $excel
     $book = $excel.Workbooks.Add()
     foreach ($case in $cases) {
         $name, $type, $elements = $case

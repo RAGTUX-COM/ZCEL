@@ -73,8 +73,8 @@ $variants = [ordered]@{
     AreaColumn     = @(51, $sales, 'A1:D5')
 }
 $x = Start-OwnExcel -Seconds 1500
-$x.Visible = $true
 try {
+    Show-OwnExcel $x
     function Find($name, $type) {
         $c = New-Object System.Windows.Automation.AndCondition(
             (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name)),

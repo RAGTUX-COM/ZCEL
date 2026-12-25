@@ -25,7 +25,7 @@ $Out = [IO.Path]::GetFullPath($Out)
 $lines = New-Object System.Collections.Generic.List[string]
 $x = Start-OwnExcel -Seconds 300
 try {
-    $x.Visible = $true
+    Show-OwnExcel $x
     $b = $x.Workbooks.Open("$Out\views-src.xlsx")
     $one = $b.Worksheets('One'); $two = $b.Worksheets('Two it'); $three = $b.Worksheets('Three')
     $w = $x.ActiveWindow

@@ -25,7 +25,7 @@ use super::{
     WORKBOOK_RELS, children, local, malformed, merge_children, rels_part, required, rewrite_zip,
     sheet_entries, split_element, text, zip_error,
 };
-use super::{pivot_filters, pivot_formats};
+use super::{pivot_filters, pivot_formats, pivot_options};
 use crate::Error;
 use crate::archive::Archive;
 use crate::charts::Node;
@@ -40,12 +40,10 @@ const CACHE_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml";
 const MAIN_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+pub(super) const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const ZCEL_NS: &str = "https://zcel.org/2026/spreadsheet";
 /// zcel's extension of a `pivotCacheDefinition`.
 const REFRESH_EXT: &str = "{B7C6E3A4-5D0E-4F0B-9E57-2A1C8D94F6E1}";
-/// The extension of a `pivotTableDefinition` of Excel 2010.
-const TABLE_EXT: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
 /// The extension of a `pivotField` holding Excel 2010's settings.
 const FIELD_EXT: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 /// The extension of a `dataField` holding the calculations Excel 2010
@@ -110,7 +108,7 @@ pub(crate) fn read(
     Some(out)
 }
 
-fn flag(node: &Node, key: &str, default: bool) -> bool {
+pub(super) fn flag(node: &Node, key: &str, default: bool) -> bool {
     node.attr(key)
         .map_or(default, |v| !matches!(v, "0" | "false"))
 }
@@ -237,8 +235,17 @@ fn read_table_in(
         .attr("rowPageCount")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    pivot.row_grand_totals = flag(def, "rowGrandTotals", true);
-    pivot.col_grand_totals = flag(def, "colGrandTotals", true);
+    pivot.page_cols = match pivot.page_rows {
+        0 => 0,
+        _ => location
+            .attr("colPageCount")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1),
+    };
+    // `rowGrandTotals` is the row of totals at the bottom, which Excel's
+    // dialog and object model call the grand totals for columns.
+    pivot.col_grand_totals = flag(def, "rowGrandTotals", true);
+    pivot.row_grand_totals = flag(def, "colGrandTotals", true);
     pivot.autofit = flag(def, "useAutoFormatting", false);
     pivot.show_buttons = flag(def, "showDrill", true);
     pivot.show_headers = flag(def, "showHeaders", true);
@@ -270,6 +277,8 @@ fn read_table_in(
     let cache = cache.and_then(parsed);
     let cache = cache.as_ref().and_then(|c| c.child("pivotCacheDefinition"));
     let mut shared: Vec<Vec<String>> = Vec::new();
+    pivot.options = pivot_options::read(def, cache);
+    pivot.labels_merged = pivot.options.merge_labels;
     if let Some(cache) = cache {
         pivot.refresh_on_open = refresh_asked(cache);
         if let Some(source) = cache.at(&["cacheSource", "worksheetSource"]) {
@@ -971,7 +980,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3"{buttons}{autofit}{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{headers}{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
+<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3"{buttons}{autofit}{row_grand}{col_grand} createdVersion="6"{headers}{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="{first_header_row}" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}{data}{style}</pivotTableDefinition>"#,
         name = escape(&pivot.name),
         forms = table_flags(pivot)
             .into_iter()
@@ -985,8 +994,8 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         },
         buttons = grand("showDrill", pivot.show_buttons),
         headers = grand("showHeaders", pivot.show_headers),
-        row_grand = grand("rowGrandTotals", pivot.row_grand_totals),
-        col_grand = grand("colGrandTotals", pivot.col_grand_totals),
+        row_grand = grand("rowGrandTotals", pivot.col_grand_totals),
+        col_grand = grand("colGrandTotals", pivot.row_grand_totals),
         range = pivot.range,
         first_header_row = first_header_row(pivot),
         first_data_row = if bare && !pivot.filters.is_empty() && !pivot.classic {
@@ -1006,10 +1015,8 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         page_counts = if pivot.filters.is_empty() {
             String::new()
         } else {
-            format!(
-                r#" rowPageCount="{}" colPageCount="1""#,
-                pivot.filters.len()
-            )
+            let (rows, cols) = page_counts(pivot);
+            format!(r#" rowPageCount="{rows}" colPageCount="{cols}""#)
         },
         rows = axis("rowFields", &pivot.row_dims()),
         row_items = items(
@@ -1034,6 +1041,15 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             )
         },
     )
+}
+
+/// How many lines the filters above a table take, and how many of them
+/// are side by side.
+fn page_counts(pivot: &PivotTable) -> (u32, u32) {
+    match (pivot.page_rows, pivot.page_cols) {
+        (0, _) => (pivot.filters.len() as u32, 1),
+        (rows, cols) => (rows, cols.max(1)),
+    }
 }
 
 /// The row of a table its headings start on (`firstHeaderRow`), counted
@@ -1100,6 +1116,10 @@ fn cache_xml(pivot: &PivotTable, dates: &HashMap<usize, Vec<f64>>) -> String {
         pivot.fields.len(),
         calculated_items_xml(pivot, true).unwrap_or_default()
     );
+    let xml = Doc::parse(&xml).map_or(xml, |mut doc| {
+        pivot_options::put_in_cache(&mut doc.root, &pivot.options);
+        doc.to_xml()
+    });
     with_refresh_asked(&xml, pivot.refresh_on_open)
 }
 
@@ -1596,6 +1616,7 @@ fn refreshed_cache(xml: &str, pivot: &PivotTable) -> Option<String> {
     let source = &pivot.source;
     let mut doc = Doc::parse(xml)?;
     doc.root.set("refreshOnLoad", "1");
+    pivot_options::put_in_cache(&mut doc.root, &pivot.options);
     for child in &mut doc.children {
         if local(&child.name) == "cacheFields" {
             child.xml = with_page_values(&child.xml, pivot)?;
@@ -2403,13 +2424,13 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
     set_flag(
         &mut doc.root,
         "rowGrandTotals",
-        pivot.row_grand_totals,
+        pivot.col_grand_totals,
         true,
     );
     set_flag(
         &mut doc.root,
         "colGrandTotals",
-        pivot.col_grand_totals,
+        pivot.row_grand_totals,
         true,
     );
     set_flag(&mut doc.root, "useAutoFormatting", pivot.autofit, false);
@@ -2428,6 +2449,11 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
                     if tag.get(key).and_then(|v| v.parse::<u32>().ok()) != Some(value) {
                         tag.set(key, value.to_string());
                     }
+                }
+                if !pivot.filters.is_empty() {
+                    let (rows, cols) = page_counts(pivot);
+                    tag.set("rowPageCount", rows.to_string());
+                    tag.set("colPageCount", cols.to_string());
                 }
                 child.xml = tag.to_xml(inner);
             }
@@ -2552,63 +2578,7 @@ fn sorted_table(book: &Book, xml: &str, pivot: &PivotTable, fresh: bool) -> Stri
         .collect();
     let xml = pivot_filters::with_sorting(xml, pivot, &lists, today, &timelines)
         .unwrap_or_else(|| xml.to_owned());
-    with_values_row(&xml, pivot.values_row).unwrap_or(xml)
-}
-
-/// A definition saying whether the row "Values" is shown (`shown`), in its
-/// extension of Excel 2010. `None` when it says so already.
-fn with_values_row(xml: &str, shown: bool) -> Option<String> {
-    let mut doc = Doc::parse(xml)?;
-    let hide = |tag: &mut Tag| {
-        if shown {
-            tag.remove("hideValuesRow");
-        } else {
-            tag.set("hideValuesRow", "1");
-        }
-    };
-    let list = doc.children.iter_mut().find(|c| local(&c.name) == "extLst");
-    if let Some(list) = list {
-        let (list_tag, inner) = split_element(&list.xml)?;
-        let mut exts: Vec<String> = Vec::new();
-        let mut found = false;
-        for ext in children(&list.xml) {
-            let (ext_tag, _) = split_element(&ext.xml)?;
-            let is = ext_tag.get("uri").as_deref() == Some(TABLE_EXT);
-            let Some(child) = children(&ext.xml).into_iter().next().filter(|_| is) else {
-                exts.push(ext.xml);
-                continue;
-            };
-            found = true;
-            let (mut tag, within) = split_element(&child.xml)?;
-            if (tag.get("hideValuesRow").as_deref() == Some("1")) != shown {
-                return None;
-            }
-            hide(&mut tag);
-            exts.push(ext_tag.to_xml(&tag.to_xml(within)));
-        }
-        if !found {
-            if shown {
-                return None;
-            }
-            exts = vec![hide_values_row_ext(), inner.to_owned()];
-        }
-        list.xml = list_tag.to_xml(&exts.concat());
-        return Some(doc.to_xml());
-    }
-    if shown {
-        return None;
-    }
-    doc.children.push(Child {
-        name: "extLst".to_owned(),
-        xml: format!("<extLst>{}</extLst>", hide_values_row_ext()),
-    });
-    Some(doc.to_xml())
-}
-
-fn hide_values_row_ext() -> String {
-    format!(
-        r#"<ext uri="{TABLE_EXT}" xmlns:x14="{X14_NS}"><x14:pivotTableDefinition hideValuesRow="1"/></ext>"#
-    )
+    pivot_options::with_options(&xml, pivot).unwrap_or(xml)
 }
 
 /// A definition written afresh (`ours`) with the formats the table keeps
@@ -3415,8 +3385,20 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         replaced.insert(part.clone(), new.into_bytes());
                     }
                     if let Some((cache_part, xml)) = cache
-                        && let Some(new) = refreshed_cache(&xml, &pivot)
+                        && let Some(mut new) = refreshed_cache(&xml, &pivot)
                     {
+                        if pivot_options::leaves_records_out(&new) {
+                            // The records it had go.
+                            let rels_name = rels_part(&cache_part);
+                            let rels = text(&mut zip, &rels_name).and_then(|x| Rels::parse(&x));
+                            for rel in rels.iter().flat_map(Rels::all) {
+                                let part = rel.part(dir_of(&cache_part));
+                                types.remove_part(&part);
+                                removed.insert(part);
+                                removed.insert(rels_name.clone());
+                            }
+                            new = pivot_options::without_records(&new).unwrap_or(new);
+                        }
                         replaced.insert(cache_part, new.into_bytes());
                     }
                 }
@@ -3581,7 +3563,7 @@ mod tests {
         Book::new().first_sheet()
     }
 
-    const TABLE: &str = r#"<pivotTableDefinition xmlns="m" name="Sales" cacheId="13" dataCaption="Values" colGrandTotals="0"><location ref="A3:D17" firstHeaderRow="1" firstDataRow="2" firstDataCol="1" rowPageCount="1" colPageCount="1"/><pivotFields count="5"><pivotField axis="axisRow" showAll="0"><items count="4"><item x="2"/><item x="0"/><item h="1" x="1"/><item t="default"/></items></pivotField><pivotField axis="axisPage" showAll="0"><items count="4"><item x="0"/><item x="1"/><item x="2"/><item t="default"/></items></pivotField><pivotField axis="axisCol" showAll="0" defaultSubtotal="0"><items count="2"><item x="0"/><item x="1"/></items></pivotField><pivotField dataField="1" showAll="0"/><pivotField showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><colFields count="1"><field x="2"/></colFields><pageFields count="1"><pageField fld="1" item="1" hier="-1"/></pageFields><dataFields count="2"><dataField name="Sum of Amount" fld="3" baseField="0" baseItem="0"/><dataField name="Largest &amp; best" fld="4" subtotal="max"/></dataFields><pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="1" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/></pivotTableDefinition>"#;
+    const TABLE: &str = r#"<pivotTableDefinition xmlns="m" name="Sales" cacheId="13" dataCaption="Values" rowGrandTotals="0"><location ref="A3:D17" firstHeaderRow="1" firstDataRow="2" firstDataCol="1" rowPageCount="1" colPageCount="1"/><pivotFields count="5"><pivotField axis="axisRow" showAll="0"><items count="4"><item x="2"/><item x="0"/><item h="1" x="1"/><item t="default"/></items></pivotField><pivotField axis="axisPage" showAll="0"><items count="4"><item x="0"/><item x="1"/><item x="2"/><item t="default"/></items></pivotField><pivotField axis="axisCol" showAll="0" defaultSubtotal="0"><items count="2"><item x="0"/><item x="1"/></items></pivotField><pivotField dataField="1" showAll="0"/><pivotField showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><colFields count="1"><field x="2"/></colFields><pageFields count="1"><pageField fld="1" item="1" hier="-1"/></pageFields><dataFields count="2"><dataField name="Sum of Amount" fld="3" baseField="0" baseItem="0"/><dataField name="Largest &amp; best" fld="4" subtotal="max"/></dataFields><pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="1" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/></pivotTableDefinition>"#;
 
     const CACHE: &str = r#"<pivotCacheDefinition xmlns="m" xmlns:r="r" r:id="rId1" recordCount="12"><cacheSource type="worksheet"><worksheetSource ref="A1:E13" sheet="Q1 &amp; Q2"/></cacheSource><cacheFields count="5"><cacheField name="Region" numFmtId="0"><sharedItems count="3"><s v="North"/><s v="South"/><s v="East"/></sharedItems></cacheField><cacheField name="Product" numFmtId="0"><sharedItems count="3"><s v="Apples"/><s v="Pears"/><m/></sharedItems></cacheField><cacheField name="Year" numFmtId="0"><sharedItems containsNumber="1" count="2"><n v="2025"/><n v="2026"/></sharedItems></cacheField><cacheField name="Amount" numFmtId="0"><sharedItems containsNumber="1" minValue="25" maxValue="150"/></cacheField><cacheField name="Units" numFmtId="0"><sharedItems/></cacheField></cacheFields></pivotCacheDefinition>"#;
 
@@ -3845,12 +3827,14 @@ mod tests {
         // The row "Values" is hidden by an extension alone.
         let mut hidden = read_table(TABLE, Some(CACHE), sheet()).unwrap();
         assert!(hidden.values_row && !hidden.classic);
-        assert_eq!(with_values_row(TABLE, true), None);
-        let xml = with_values_row(TABLE, false).unwrap();
+        let of = |xml: &str, table: &PivotTable| pivot_options::with_options(xml, table);
+        assert_eq!(of(TABLE, &hidden), None);
+        let shown = hidden.clone();
         hidden.values_row = false;
+        let xml = of(TABLE, &hidden).unwrap();
         assert_eq!(read_table(&xml, Some(CACHE), sheet()).unwrap(), hidden);
-        assert_eq!(with_values_row(&xml, false), None);
-        let shown = with_values_row(&xml, true).unwrap();
+        assert_eq!(of(&xml, &hidden), None);
+        let shown = of(&xml, &shown).unwrap();
         assert!(read_table(&shown, Some(CACHE), sheet()).unwrap().values_row);
         // Grouped fields are read, with their groups as their items.
         let grouped = CACHE.replace(

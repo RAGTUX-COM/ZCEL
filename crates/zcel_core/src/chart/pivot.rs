@@ -533,15 +533,20 @@ impl Chart {
 
     /// A series with no colour of its own, as the chart's form has them.
     pub(crate) fn dressed_series(&self) -> Series {
-        let mut series = Series::default();
         self.form()
             .unwrap_or(ChartForm::ClusteredColumn)
-            .dress(&mut series);
-        series
+            .dressed_series()
     }
 }
 
 impl ChartForm {
+    /// A series with no colour of its own, as the form has them.
+    pub(crate) fn dressed_series(self) -> Series {
+        let mut series = Series::default();
+        self.dress(&mut series);
+        series
+    }
+
     /// The form's plots without a series yet.
     pub(crate) fn empty_plots(self) -> Vec<Plot> {
         self.plots(Vec::new())

@@ -316,7 +316,8 @@ fn the_groups_fold_in_the_measured_order() {
 
 /// The groups that hold every control Excel's have, so that their widths
 /// can be compared with Excel's. The others have controls left out and
-/// are narrower.
+/// are narrower. (The Arrange groups of Slicer and Timeline are whole too,
+/// but share the templates of the others' and go through two of the three.)
 const WHOLE: &[&str] = &[
     "home.clipboard",
     "home.font",
@@ -355,9 +356,15 @@ const WHOLE: &[&str] = &[
     "pivot_analyze.pivottable",
     "pivot_analyze.active_field",
     "pivot_analyze.group",
+    "pivot_analyze.filter",
     "pivot_analyze.data",
     "pivot_analyze.actions",
     "pivot_analyze.show",
+    "pivot_chart_analyze.pivotchart",
+    "pivot_chart_analyze.filter",
+    "pivot_chart_analyze.data",
+    "pivot_chart_analyze.actions",
+    "pivot_chart_analyze.show_hide",
     "pivot_design.layout",
     "pivot_design.pivottable_style_options",
     "pivot_design.pivottable_styles",
@@ -368,11 +375,18 @@ const WHOLE: &[&str] = &[
     "chart_design.location",
     "chart_format.arrange",
     "picture_format.arrange",
+    "shape_format.arrange",
     "sparkline.sparkline",
     "sparkline.type",
     "sparkline.show",
     "sparkline.style",
     "sparkline.group",
+    "slicer.slicer",
+    "slicer.slicer_styles",
+    "slicer.buttons",
+    "timeline.timeline",
+    "timeline.timeline_styles",
+    "timeline.show",
 ];
 
 /// zcel's group with this id, when it holds all of Excel's controls.

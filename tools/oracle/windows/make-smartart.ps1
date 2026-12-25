@@ -12,7 +12,7 @@ $Out = [IO.Path]::GetFullPath($Out)
 $x = Start-OwnExcel -Seconds 600
 try {
     # The drawing of a diagram is made when it is shown.
-    $x.Visible = $true
+    Show-OwnExcel $x
     $wb = $x.Workbooks.Add(); $wb.RemovePersonalInformation = $true
     $wb.Styles.Item('Normal').Font.Name = 'Calibri'
     while ($wb.Sheets.Count -gt 1) { $wb.Sheets($wb.Sheets.Count).Delete() }

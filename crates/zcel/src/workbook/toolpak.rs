@@ -1,6 +1,9 @@
 //! Data > Data Analysis: the list of the Analysis ToolPak's tools, and
 //! the dialog of each. The dialogs are one form that shows the boxes a
 //! tool has ([`Kind::fields`], [`Kind::checks`]), in the order of Excel's.
+//! The labels and their access keys are Excel's, read from the tables its
+//! add-in keeps its dialogs in (`Library\Analysis\PROCDB.XLAM`, the sheet
+//! `RES_en-US`); how the boxes are laid out is zcel's.
 //! The grid runs the tool (`state/toolpak.rs`).
 
 use gpui::{
@@ -123,8 +126,8 @@ impl Field {
             Self::Bins => "&Bin Range:",
             Self::RowsPerSample => "&Rows per sample:",
             Self::Difference => "Hypoth&esized Mean Difference:",
-            Self::Variance1 => "&Variable 1 Variance (known):",
-            Self::Variance2 => "Va&riable 2 Variance (known):",
+            Self::Variance1 => "Variable 1 &Variance (known):",
+            Self::Variance2 => "Variable 2 Va&riance (known):",
             Self::Alpha => "&Alpha:",
             Self::Damping => "&Damping factor:",
             Self::Interval => "I&nterval:",
@@ -133,7 +136,7 @@ impl Field {
             Self::Seed => "&Random Seed:",
             Self::Period => "Period:",
             Self::Samples => "Number of Samples:",
-            Self::Confidence => "Confidence Level (%):",
+            Self::Confidence => "Confidence Level:",
             Self::Largest => "Kth Largest:",
             Self::Smallest => "Kth Smallest:",
             Self::OutRange => "Output Range:",
@@ -182,23 +185,26 @@ const CHECKS: usize = Check::Probability as usize + 1;
 
 /// The distributions, with the names of their parameters.
 const DISTRIBUTIONS: [(&str, &[&str]); 7] = [
-    ("Uniform", &["Between:", "and:"]),
-    ("Normal", &["Mean:", "Standard deviation:"]),
-    ("Bernoulli", &["p Value:"]),
-    ("Binomial", &["p Value:", "Number of trials:"]),
-    ("Poisson", &["Lambda:"]),
+    ("Uniform", &["B&etween", "&and"]),
+    ("Normal", &["M&ean =", "&Standard deviation ="]),
+    ("Bernoulli", &["p V&alue ="]),
+    ("Binomial", &["p V&alue =", "&Number of trials ="]),
+    ("Poisson", &["&Lambda ="]),
     (
         "Patterned",
         &[
-            "From:",
-            "to:",
-            "in steps of:",
-            "Repeating each number (times):",
-            "Repeating the sequence (times):",
+            "&From",
+            "&to",
+            "in &steps of",
+            "repeating &each number",
+            "repeating the seq&uence",
         ],
     ),
-    ("Discrete", &["Value and Probability Input Range:"]),
+    ("Discrete", &["Value and Probability &Input Range:"]),
 ];
+
+/// What stands after the boxes of a pattern that say how often.
+const TIMES: &str = "times";
 
 const PATTERNED: usize = 5;
 const DISCRETE: usize = 6;
@@ -309,6 +315,15 @@ impl Kind {
         }
     }
 
+    /// The label of one of its boxes; the z-Test has an access key of its
+    /// own for the difference.
+    fn label(self, field: Field) -> &'static str {
+        match (self, field) {
+            (ZTest, Field::Difference) => "H&ypothesized Mean Difference:",
+            _ => field.label(),
+        }
+    }
+
     fn check_label(self, check: Check) -> &'static str {
         match check {
             Check::Labels if self.grouped() || matches!(self, Fourier | MovingAverage) => {
@@ -316,21 +331,21 @@ impl Kind {
             }
             Check::Labels => "&Labels",
             Check::ZeroConstant => "Constant is &Zero",
-            Check::Level if self == Describe => "Co&nfidence Level for Mean (%):",
-            Check::Level => "Co&nfidence Level (%):",
+            Check::Level if self == Describe => "Co&nfidence Level for Mean:",
+            Check::Level => "Con&fidence Level:",
             Check::Summary => "&Summary statistics",
-            Check::Largest => "&Kth Largest:",
+            Check::Largest => "Kth L&argest:",
             Check::Smallest => "Kth S&mallest:",
             Check::Pareto => "P&areto (sorted histogram)",
             Check::Cumulative => "Cu&mulative Percentage",
             Check::Chart => "&Chart Output",
             Check::Errors => "&Standard Errors",
-            Check::Inverse => "In&verse",
+            Check::Inverse => "I&nverse",
             Check::Residuals => "&Residuals",
             Check::Standardized => "S&tandardized Residuals",
             Check::ResidualPlots => "Resi&dual Plots",
             Check::LinePlots => "L&ine Fit Plots",
-            Check::Probability => "Norm&al Probability Plots",
+            Check::Probability => "&Normal Probability Plots",
         }
     }
 
@@ -511,7 +526,7 @@ impl Workbook {
             .collect();
         let list = widgets::list_box("Analysis Tools", LIST_HEIGHT).children(rows);
         self.form_panel("Data Analysis", LIST_WIDTH, window, cx)
-            .child(column().child("Analysis Tools").child(list))
+            .child(column().child(dialog::label("&Analysis Tools")).child(list))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::open_tool),
                 dialog::button("Cancel", cx, Self::close_form),
@@ -874,7 +889,7 @@ impl Workbook {
         let name = name.replace('&', "");
         self.dialog_field(
             TextTarget::Form,
-            name.trim_end_matches(':'),
+            name.trim_end_matches([':', '=', ' ']),
             self.tool_text(d, field),
             d.field == field,
             false,
@@ -905,7 +920,13 @@ impl Workbook {
     }
 
     fn tool_check(&self, d: &ToolForm, check: Check, cx: &mut Context<Self>) -> Stateful<Div> {
-        let label = d.kind.check_label(check);
+        // With the variables in rows their labels are in a column.
+        let label = match check {
+            Check::Labels if d.kind.grouped() && d.by == GroupedBy::Rows => {
+                "&Labels in first column"
+            }
+            _ => d.kind.check_label(check),
+        };
         dialog::checkbox(label, d.on(check), cx, move |this, _, cx| {
             this.edit_tool(cx, |d| {
                 d.checks[check as usize] = !d.checks[check as usize];
@@ -924,9 +945,13 @@ impl Workbook {
     ) -> Div {
         let ticked = self.tool_check(d, check, cx);
         let label = d.kind.check_label(check);
-        row()
+        let mut boxes = row()
             .child(div().w(px(LABEL_W)).child(ticked))
-            .child(self.tool_field(d, field, label, window, cx))
+            .child(self.tool_field(d, field, label, window, cx));
+        if check == Check::Level {
+            boxes = boxes.child("%");
+        }
+        boxes
     }
 
     /// Where the results go.
@@ -994,7 +1019,11 @@ impl Workbook {
             .child(row().child(label).child(combo))
             .child(heading("Parameters"));
         for (field, label) in PARAMS.into_iter().zip(parameters) {
-            boxes = boxes.child(self.tool_row(d, field, label, window, cx));
+            let mut boxed = self.tool_row(d, field, label, window, cx);
+            if matches!(field, Field::Param4 | Field::Param5) {
+                boxed = boxed.child(TIMES);
+            }
+            boxes = boxes.child(boxed);
         }
         // A pattern draws nothing.
         if d.distribution != PATTERNED {
@@ -1010,18 +1039,18 @@ impl Workbook {
                 this.edit_tool(cx, |d| d.enter(field));
             })
         };
-        let mut periodic = choice("P&eriodic, with a period of:", Field::Period, cx);
-        let period = self.tool_field(d, Field::Period, Field::Period.label(), window, cx);
-        let mut random = choice("&Random, this many samples:", Field::Samples, cx);
-        let samples = self.tool_field(d, Field::Samples, Field::Samples.label(), window, cx);
+        // Each choice has its number under it, as in Excel.
+        let mut periodic = choice("P&eriodic", Field::Period, cx);
+        let period = self.tool_row(d, Field::Period, Field::Period.label(), window, cx);
+        let mut random = choice("&Random", Field::Samples, cx);
+        let samples = self.tool_row(d, Field::Samples, Field::Samples.label(), window, cx);
         dialog::join([&mut periodic, &mut random]);
-        let beside = |choice: Stateful<Div>, field: Stateful<Div>| {
-            row().child(div().w(px(LABEL_W)).child(choice)).child(field)
-        };
         column()
             .child(heading("Sampling Method"))
-            .child(beside(periodic, period))
-            .child(beside(random, samples))
+            .child(periodic)
+            .child(period)
+            .child(random)
+            .child(samples)
     }
 
     pub(super) fn tool_panel(
@@ -1059,7 +1088,7 @@ impl Workbook {
             );
         }
         for &field in kind.fields() {
-            input = input.child(self.tool_row(d, field, field.label(), window, cx));
+            input = input.child(self.tool_row(d, field, kind.label(field), window, cx));
         }
         for &check in kind.input_checks() {
             input = input.child(self.tool_check(d, check, cx));

@@ -58,7 +58,7 @@ pub struct PageLabel {
 impl GridState {
     /// What Page Break Preview shows of the sheet on screen.
     pub fn break_preview(&self) -> BreakPreview {
-        break_preview(&self.book, self.sheet, self.page_setup())
+        break_preview(&self.book, self.sheet, &self.print_setup())
     }
 
     fn axis_view(&self, axis: Axis) -> (u32, u32, f32, f32) {
@@ -318,17 +318,17 @@ impl GridState {
             BreakGrip::Break { axis, area, at } => move_break(
                 &self.book,
                 self.sheet,
-                self.page_setup(),
+                &self.print_setup(),
                 axis,
                 area,
                 at,
                 to,
             ),
             BreakGrip::Edge { area, edge } => {
-                move_area_edge(&self.book, self.sheet, self.page_setup(), area, edge, to)
+                move_area_edge(&self.book, self.sheet, &self.print_setup(), area, edge, to)
             }
         };
-        self.set_page_setup(setup);
+        self.set_print_setup(setup);
     }
 }
 

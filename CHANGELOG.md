@@ -76,12 +76,47 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The rest of PivotTable Options. Labels can be merged and centred, row
+  labels of the compact form indented by any amount, report filters laid
+  down or over in several columns, and a text shown for empty values and
+  for errors. Items sort in the order of your custom lists, items the data
+  no longer has are kept or dropped, and formatting is kept or cleared at a
+  refresh. Row labels repeat on each printed page, the expand and collapse
+  buttons print, and the table's headings can be the sheet's print titles.
+  Showing details can be forbidden, the source data left out of the file,
+  and a title and description given for screen readers. Each is one undo
+  step and is saved as Excel saves it.
+- The cell menu of a PivotTable's label collapses or expands the item to a
+  field you name (Collapse to "Region", Expand to "City"). Show Details is
+  greyed where the table's options forbid it.
+- Sort and Filter in the cell menu of a PivotTable, with Keep Only Selected
+  Items and Hide Selected Items.
+- Equations in text boxes and shapes are drawn: fractions, scripts,
+  radicals, sums and integrals with their limits, brackets that grow,
+  matrices, accents and the rest of what Excel's equations hold, in the
+  line of the text or alone in the middle, on the sheet and in print and
+  PDF. They are set in Cambria Math when the computer has it, else in
+  another math font it has. Insert > Equation puts one in a text box,
+  typed in linear form (`a/b`, `x^2`, `\sqrt x`, `\sum_(i=1)^n i`,
+  `\alpha`) and built up as Excel builds it when the typing ends; it is
+  saved as Excel saves its own. An equation Excel wrote is kept in the
+  file as it was.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- Shape Format > Shape Effects gives the selected shapes, lines and
+  groups a shadow, a reflection, a glow or soft edges, each shown on the
+  shape before it is chosen, and WordArt Styles > Text Fill colours a
+  shape's text.
+- Chart Design > Chart Styles shows the styles on the chart itself.
+- PivotTable Analyze and PivotChart Analyze > Filter Connections choose
+  which slicers and timelines filter the PivotTable.
+- Formulas > Error Checking > Circular References lists the cells on
+  cycles and goes to the one chosen; Find & Select opens the Selection
+  Pane; Insert > PivotChart has PivotChart & PivotTable.
 - The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
   three Anovas, Correlation, Covariance, Descriptive Statistics,
   Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
@@ -671,6 +706,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- PivotChart Analyze, Shape Format, Slicer and Timeline fold as Excel's
+  tabs do when the window narrows, measured from Excel.
 - A new chart has a title, as Excel gives it: the name of its only
   series, or Chart Title.
 - Charts of very many points with markers, and pies, doughnuts,
@@ -783,7 +820,10 @@ ordinary code changes meet the optimised build before a tag.
   first, gives that computer's name, and leaves the path alone until you
   answer; so does the second place a link may give, which was tried
   without being shown. A link to a device or a pipe is refused, and a
-  relative path cannot climb from one server to another.
+  relative path cannot climb from one server to another. A drive letter
+  that stands for another computer's folder is asked about in the same
+  way, unless the workbook was opened from that drive, and a picture linked
+  to a file on one is not read.
 - Agreeing to update one workbook's links could update those of another
   opened in the same window before the answer.
 - A linked source is read up to 1 GB, one source at a time, and reading can
@@ -881,6 +921,9 @@ ordinary code changes meet the optimised build before a tag.
   for the cells under it.
 - A screen reader is told the text in a shape, a text box and the shapes
   of a group, and that a drawing is marked as decorative.
+- A PivotTable with grand totals for rows or for columns alone keeps the
+  right ones: files name the two the other way round from Excel's dialog,
+  and zcel took one for the other when it opened and saved them.
 - LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
   combination of the others: that variable gets a coefficient of 0, as in
   Excel, where the whole result was #DIV/0!. A fit through every point
@@ -1135,6 +1178,9 @@ ordinary code changes meet the optimised build before a tag.
 - Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
   and the database functions, refuse an array or a number typed there, as
   Excel does. Files that have such a formula still open.
+- A screen reader, or another program through UI Automation, could press
+  the buttons of a dialog with another dialog open over it. Only the
+  dialog on top answers now, as with the mouse.
 - A screen reader can open a gallery of the ribbon in full: the button
   that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,
@@ -1274,8 +1320,13 @@ ordinary code changes meet the optimised build before a tag.
   that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
   other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
 - A print area or titles made of a formula, such as a print area with
-  OFFSET that grows with its data, stay in the file when zcel saves over
-  it. They were dropped.
+  OFFSET that grows with its data, are what prints, as the formula has them
+  at the time. They follow inserted cells and a renamed sheet, are listed
+  in the Name Manager, are copied with their sheet, and are written to
+  every kind of file; Clear Print Area takes the print area away. As in
+  Excel, changing the orientation, the margins or anything else of the page
+  setup but its breaks puts the cells the formula gives in its place. zcel
+  printed the whole sheet and dropped the formula when it saved.
 - zcel does not make a header or footer longer than 255 characters, or
   more than 1,024 page breaks across the rows or the columns of a sheet:
   Excel does not open a file that has them.
@@ -1285,6 +1336,15 @@ ordinary code changes meet the optimised build before a tag.
   one step to undo where they can be undone. Reset All Page Breaks is
   greyed, as in Excel. An entry that would change part of an array on
   another sheet of the group is refused.
+- Ctrl+Enter over part of an array entered with Ctrl+Shift+Enter is
+  refused, as Enter is, and so is entering another array over part of
+  one. It broke the array up.
+- A formula entered with Ctrl+Shift+Enter while sheets are grouped goes to
+  every sheet of the group, as one step to undo.
+- Deleting a comment thread while sheets are grouped takes the thread or
+  the note of the same cell on every sheet of the group.
+- The mark a file gives a page break that a PivotTable made (`pt`) is kept
+  when it is saved.
 - Page Break Preview, View > Page Breaks and Page Layout view are quick on
   a sheet used down to its last cell, where they made each of its 38
   million pages.
@@ -1292,7 +1352,7 @@ ordinary code changes meet the optimised build before a tag.
   next one, an empty sheet has a header and footer to type in on its
   first page, the page breaks a PivotTable asks for are kept, a margin
   taken hold of and let go keeps its size, and a screen reader can press
-  the space between pages.
+  the space between pages and set the margins on the rulers.
 
 ## [0.2.0] - 2026-12-15
 

@@ -143,7 +143,8 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     if state.active_pivot().is_none() {
         return Vec::new();
     }
-    let mut items = super::pivot_drill::context_items(state);
+    let mut items = super::pivot_sort::context_items(state);
+    items.extend(super::pivot_drill::context_items(state));
     if !items.is_empty() {
         items.push(MenuItem::separator());
     }
@@ -243,6 +244,7 @@ impl Workbook {
     pub(super) fn on_pivot_actions(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_pivot_manage_actions(root, cx);
         let root = Self::on_pivot_recommend_actions(root, cx);
+        let root = Self::on_pivot_sort_actions(root, cx);
         let root = Self::on_pivot_style_actions(root, cx);
         root.on_action(cx.listener(|this, _: &InsertPivotTable, window, cx| {
             this.open_create_pivot(Makes::Table, window, cx);

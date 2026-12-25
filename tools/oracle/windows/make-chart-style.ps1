@@ -18,8 +18,8 @@ param(
 )
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     $s = $wb.Sheets(1); $s.Name = 'Sales'
@@ -86,7 +86,5 @@ try {
     }
     $wb.Close($false)
 } finally {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
-    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
+    Stop-OwnExcel $x
 }

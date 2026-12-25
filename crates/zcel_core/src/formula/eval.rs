@@ -411,6 +411,19 @@ pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValu
     Eval::new(cells, sheet, None).run(expr).value
 }
 
+/// The cells a definition on `sheet` stands for, area by area: those it
+/// names, or those a reference it works out covers, as with OFFSET. `None`
+/// for one that gives a value or an error.
+pub(crate) fn evaluate_areas(
+    expr: &Expr,
+    cells: &dyn CellSource,
+    sheet: SheetId,
+) -> Option<Vec<(SheetId, CellRange)>> {
+    let eval = Eval::new(cells, sheet, Some(CellRef::new(0, 0)));
+    let found = eval.arg(expr);
+    eval.areas(found).ok()
+}
+
 /// Evaluates the formula in cell `at` of `sheet`: ROW() and COLUMN()
 /// without arguments, and relative R1C1 text in INDIRECT, refer to it.
 pub fn evaluate_cell(

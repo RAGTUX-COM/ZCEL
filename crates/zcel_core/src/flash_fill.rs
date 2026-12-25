@@ -22,6 +22,10 @@ use std::collections::{BinaryHeap, HashMap};
 const SAMPLE: usize = 300;
 /// The longest example taken.
 const LONGEST: usize = 255;
+/// How long a pattern is looked for. Long cells in many columns give more
+/// ways to cut them than can be tried while the window waits; no pattern
+/// is found then, as where there is none.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
 /// The programs tried, simplest first.
 const TRIED: usize = 600;
 /// How much dearer a program may be and still cast doubt on the best.
@@ -393,6 +397,7 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
     if n == 0 || n > LONGEST {
         return None;
     }
+    let started = std::time::Instant::now();
     let mut edges: Vec<Vec<Edge>> = (0..n).map(|_| Vec::new()).collect();
     for (col, cell) in rows[first].iter().enumerate() {
         if cell.trim().is_empty() {
@@ -403,6 +408,9 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
             .iter()
             .all(|r| r.get(col).is_some_and(|c| c.chars().count() == length));
         for part in candidates(cell, slices) {
+            if started.elapsed() > PATIENCE {
+                return None;
+            }
             let Some(text) = part.of(cell) else {
                 continue;
             };

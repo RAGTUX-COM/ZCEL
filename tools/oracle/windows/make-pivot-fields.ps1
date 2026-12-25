@@ -36,8 +36,8 @@ $Out = [IO.Path]::GetFullPath($Out); $Corpus = [IO.Path]::GetFullPath($Corpus)
 $Want = $Parts -split ','
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 
 # Excel rejects calls while it is busy (refreshing after an open); retry.
 function Busy([scriptblock] $b) {
@@ -298,8 +298,6 @@ try {
     Save $wb $pt 'calc-item-off'
     }
 } finally {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
-    [Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
+    Stop-OwnExcel $x
     Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
 }

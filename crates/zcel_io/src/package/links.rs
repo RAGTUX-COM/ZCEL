@@ -30,7 +30,7 @@ use crate::layout::{attributes, elements};
 mod numbers;
 mod reach;
 
-pub use reach::{Reach, led_away, reach};
+pub use reach::{IsDisk, Reach, drive_of, is_own_disk, led_away, reach};
 
 const LINK_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";

@@ -3,18 +3,16 @@
 param([string] $Out, [string] $Only = "")
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
-Add-Type -Namespace Zd -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$hwnd = $xl.Hwnd
-$xpid = 0; [void][Zd.U]::GetWindowThreadProcessId([IntPtr]$hwnd, [ref]$xpid)
-$proc = Get-Process -Id $xpid
-"excel pid=$xpid" | Out-File "$Out\pid.txt"
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
+"excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
 $log = "$Out\dialogs.txt"; $stop = "$Out\stop.flag"
 Remove-Item -LiteralPath $stop -ErrorAction SilentlyContinue
-$helper = Start-Process powershell -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$PSScriptRoot\helper.ps1`"","-ExcelPid",$xpid,"-Log","`"$log`"","-Stop","`"$stop`"" -PassThru -WindowStyle Hidden
+$helper = Start-Process powershell -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$PSScriptRoot\helper.ps1`"","-ExcelPid",$OwnExcelPid,"-Log","`"$log`"","-Stop","`"$stop`"" -PassThru -WindowStyle Hidden
 "helper pid=$($helper.Id)" | Out-File -Append "$Out\pid.txt"
 try {
+  Show-OwnExcel $xl
+  $xl.DisplayAlerts = $true
   $wb = $xl.Workbooks.Add()
   $ws = $wb.Worksheets.Item(1)
   $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"
@@ -70,7 +68,7 @@ try {
         "chart" { $chart.Select() }
         "hidden" { $ws2.Visible = 0; $ws.Range("A2").Select() }
         "named" { $wb.Names.Add("Total", "=Sheet1!`$E`$1") | Out-Null; $ws.Range("H10").Select() }
-        "copied" { $ws.Range("A2:B3").Copy() | Out-Null; $ws.Range("H10").Select() }
+        "copied" { Save-Clipboard; $ws.Range("A2:B3").Copy() | Out-Null; $ws.Range("H10").Select() }
         "grouped" { $ws2.Visible = -1; $wb.Worksheets.Item(@(1,2)).Select(); $ws.Range("A2:B3").Select() }
       }
     } catch { Add-Content $log "setup failed`t$($p[0])`t$_" }
@@ -84,11 +82,6 @@ try {
 } finally {
   New-Item -ItemType File -Force $stop | Out-Null
   Start-Sleep 1
-  try { $wb.Saved = $true } catch {}
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 3
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  Stop-OwnExcel $xl
   if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force }
 }

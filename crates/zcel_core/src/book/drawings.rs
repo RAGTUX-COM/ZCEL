@@ -691,6 +691,27 @@ impl Book {
         Some(id)
     }
 
+    /// `chart` of `sheet` reading no cells, with the values it draws now
+    /// written in it: the first `most` points of each series.
+    pub fn chart_alone(&self, sheet: SheetId, chart: &Chart, most: usize) -> Chart {
+        let mut chart = chart.without_pivot();
+        chart.write_values_in(&|source, text| {
+            let (items, format) = self.chart_source(sheet, source, false);
+            let whole = |(number, shown): (Option<f64>, String)| match number {
+                Some(n) if !text => Some(Datum::Number(n)),
+                _ if shown.is_empty() => None,
+                _ => Some(Datum::Text(shown)),
+            };
+            Source {
+                formula: None,
+                slot: None,
+                cached: items.into_iter().take(most).map(whole).collect(),
+                format: format.map(|f| f.code().to_owned()),
+            }
+        });
+        chart
+    }
+
     /// What `drawing` of `sheet` is on its own, for a copy in a book that
     /// does not have the cells it reads: a chart with the values it draws
     /// now written in it, a shape with the text of the cell it is linked
@@ -698,22 +719,7 @@ impl Book {
     pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
         match &drawing.kind {
             DrawingKind::Chart(chart) => {
-                let mut chart = chart.without_pivot();
-                chart.write_values_in(&|source, text| {
-                    let (items, format) = self.chart_source(sheet, source, false);
-                    let whole = |(number, shown): (Option<f64>, String)| match number {
-                        Some(n) if !text => Some(Datum::Number(n)),
-                        _ if shown.is_empty() => None,
-                        _ => Some(Datum::Text(shown)),
-                    };
-                    Source {
-                        formula: None,
-                        slot: None,
-                        cached: items.into_iter().map(whole).collect(),
-                        format: format.map(|f| f.code().to_owned()),
-                    }
-                });
-                DrawingKind::Chart(Arc::new(chart))
+                DrawingKind::Chart(Arc::new(self.chart_alone(sheet, chart, usize::MAX)))
             }
             DrawingKind::Shape(object) => {
                 let text = |link: &str| {

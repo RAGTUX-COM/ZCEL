@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 
+use super::print::PrintNames;
 use super::{AutoFilter, Book, Grid, LineSet, LineSplit, SheetView};
 use crate::print::PageSetup;
 use crate::{Axis, CellRange, CellRef, Frozen, LineEdit, PaneSplit, SheetId, SheetVisibility};
@@ -88,6 +89,9 @@ struct LookSnapshot {
     split: Option<PaneSplit>,
     /// Those a filter hides are among them, unlike in a view.
     hidden_rows: LineSet,
+    /// What the print area and titles made of a formula were, which a
+    /// view has as ranges.
+    print_names: PrintNames,
 }
 
 /// A new GUID as files write them.
@@ -150,7 +154,7 @@ impl Book {
             zeros: !grid.zeros_hidden,
             formulas: grid.show_formulas,
             visibility: data.visibility,
-            print: print.then(|| Box::new(self.page_setup(sheet).clone())),
+            print: print.then(|| Box::new(self.print_setup(sheet).into_owned())),
             hidden: hidden.then(|| HiddenView {
                 rows: if filtered {
                     LineSet::new()
@@ -226,7 +230,7 @@ impl Book {
             if shown.print
                 && let Some(setup) = &view.print
             {
-                self.set_page_setup(sheet, (**setup).clone());
+                self.change_print_setup(sheet, (**setup).clone());
             }
             match view.hidden.filter(|_| shown.hidden) {
                 Some(_) if self.active_protection(sheet).is_some() => whole = false,
@@ -284,7 +288,11 @@ impl Book {
                 .then(|| self.capture_view(s.id, true, true))
                 .flatten()
                 .map(|look| LookSnapshot {
-                    look,
+                    look: SheetCustomView {
+                        print: Some(Box::new(self.page_setup(s.id).clone())),
+                        ..look
+                    },
+                    print_names: self.print_names(s.id),
                     split: s.grid.split,
                     hidden_rows: s.grid.hidden_rows.clone(),
                 }),
@@ -312,6 +320,7 @@ impl Book {
                 look: now,
                 split,
                 hidden_rows,
+                print_names,
             }) = sheet.now
             else {
                 continue;
@@ -320,6 +329,7 @@ impl Book {
             if let Some(setup) = now.print {
                 self.set_page_setup(sheet.id, *setup);
             }
+            self.set_print_names(sheet.id, print_names);
             if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet.id) {
                 let hidden = now.hidden.unwrap_or_default();
                 data.visibility = now.visibility;

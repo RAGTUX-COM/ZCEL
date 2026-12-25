@@ -133,7 +133,10 @@ impl Workbook {
                     .description(if filtered { "Filtered" } else { "" })
                     .popup(HasPopup::Dialog)
                     .expanded(false)
-                    .apply(div().id(("pivot-filter", cell.row as usize)))
+                    .apply(div().id((
+                        "pivot-filter",
+                        (cell.row as usize) << 16 | cell.col as usize,
+                    )))
                     .cursor_pointer()
                     .child(sheet_look::dropdown_button(side, look));
                 let open: Press = Rc::new(move |this, window, cx| {

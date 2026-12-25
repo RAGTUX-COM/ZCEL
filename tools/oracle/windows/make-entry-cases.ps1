@@ -66,8 +66,6 @@ if (-not $Family) {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace EntryCases -Name User32 -MemberDefinition '
     [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-    [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -137,11 +135,8 @@ function Literal([string] $entry) {
     return $pieces -join '&'
 }
 
-$x = New-Object -ComObject Excel.Application
-$x.Visible = $false
-$x.DisplayAlerts = $false
-$ExcelPid = [uint32]0
-[EntryCases.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 $AE = [System.Windows.Automation.AutomationElement]
 $TextPattern = [System.Windows.Automation.TextPattern]::Pattern
 $KEYDOWN = 0x0100; $CHAR = 0x0102; $ENTER = 0x0D; $ESCAPE = 0x1B
@@ -151,6 +146,8 @@ try {
     $fs = $wb.Worksheets.Add()
     $ws.Activate()
     $main = [IntPtr]$wb.Windows.Item(1).Hwnd
+    # Excel would otherwise keep that place for the next one started.
+    $script:OwnExcelPlace = @{ State = $x.WindowState; Left = $x.Left; Top = $x.Top; Width = $x.Width; Height = $x.Height }
     # Shown without being activated (4) and off the screen, behind the
     # others (1), without being sized or activated (0x10).
     [EntryCases.User32]::SetWindowPos($main, [IntPtr]1, -4000, -4000, 1200, 800, 0x0010) | Out-Null
@@ -331,9 +328,5 @@ try {
     "failed at entry [$script:current]"
     throw
 } finally {
-    try { $x.Quit() } catch {}
-    Start-Sleep -Milliseconds 500
-    if ($ExcelPid -ne 0) {
-        Stop-Process -Id $ExcelPid -Force -ErrorAction SilentlyContinue
-    }
+    Stop-OwnExcel $x
 }

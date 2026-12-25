@@ -11,6 +11,7 @@
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
 use super::paginate::{Page, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
+use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
 use crate::{
     Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, SheetId,
@@ -187,6 +188,11 @@ pub trait Measure {
     /// The distance from one line's baseline to the next.
     fn line_height(&self, font: &Font) -> f32 {
         font.size * 1.22
+    }
+    /// Whether a font of this family can be measured and drawn with;
+    /// equations ask for the fonts of mathematics by name.
+    fn has_family(&self, _family: &str) -> bool {
+        false
     }
 }
 
@@ -372,6 +378,7 @@ pub fn layout_page(
         scale,
         measure,
         conditional: book.conditional_eval(sheet),
+        buttons: book.printed_pivot_buttons(sheet),
     };
     // Text first, to know where it runs over the gridlines between
     // cells, though it is drawn last.
@@ -469,6 +476,9 @@ struct Painter<'a> {
     scale: f32,
     measure: &'a dyn Measure,
     conditional: crate::ConditionalEval,
+    /// The labels of pivot tables that print their buttons, each with
+    /// whether its item is expanded.
+    buttons: std::collections::HashMap<CellRef, bool>,
 }
 
 impl Painter<'_> {
@@ -482,6 +492,9 @@ impl Painter<'_> {
         }
         if let Some(pivot) = self.book.pivot_look(self.sheet, at) {
             crate::under_pivot_look(&mut style, &pivot);
+            if !self.buttons.is_empty() {
+                style.lead = self.book.printed_button_room(self.sheet, at);
+            }
         }
         let mut hide = false;
         if let Some(look) = self.book.conditional_look(&self.conditional, at) {
@@ -782,7 +795,12 @@ impl Painter<'_> {
         cells.sort_unstable_by_key(|c| (c.row, c.col));
         cells.dedup();
         for at in cells {
-            self.text(region, at, items, covered);
+            self.text(region, at, at, items, covered);
+        }
+        // The labels of the pivot table's items that began on the page
+        // before.
+        for (at, from) in self.book.carried_pivot_labels(self.sheet, first_row.0) {
+            self.text(region, at, from, items, covered);
         }
     }
 
@@ -834,11 +852,57 @@ impl Painter<'_> {
         });
     }
 
-    /// The text of one cell.
+    /// The button that expands or collapses a pivot table's item, a box
+    /// with a plus or a minus at the left of `cell`, `indent` in.
+    fn drill_button(
+        &self,
+        region: &Region,
+        cell: Rect,
+        indent: f32,
+        expanded: bool,
+        items: &mut Vec<Item>,
+    ) {
+        const SIDE: f32 = 7.;
+        let side = SIDE * self.scale;
+        let line = 0.5 * self.scale;
+        let x = cell.x + CELL_PAD * self.scale + indent;
+        let y = cell.y + (cell.h - side) / 2.;
+        let clip = cell.intersect(&region.clip);
+        let mut stroke = |points: Vec<(f32, f32)>, closed: bool, rgb: u32| {
+            items.push(Item::Shape {
+                points,
+                closed,
+                fill: None,
+                stroke: Some((self.color(rgb), line)),
+                clip,
+            });
+        };
+        let (right, bottom) = (x + side, y + side);
+        let corners = vec![(x, y), (right, y), (right, bottom), (x, bottom)];
+        stroke(corners, true, 0x9A_AAC4);
+        let (middle, gap) = (side / 2., side / 4.);
+        let (across, down) = (y + middle, x + middle);
+        stroke(
+            vec![(x + gap, across), (right - gap, across)],
+            false,
+            0x3D_4E7C,
+        );
+        if !expanded {
+            stroke(
+                vec![(down, y + gap), (down, bottom - gap)],
+                false,
+                0x3D_4E7C,
+            );
+        }
+    }
+
+    /// The text of one cell, `of`: at `at`, which is that cell but for a
+    /// label repeated on another page.
     fn text(
         &self,
         region: &Region,
         at: CellRef,
+        of: CellRef,
         items: &mut Vec<Item>,
         covered: &mut std::collections::HashSet<CellRef>,
     ) {
@@ -846,11 +910,11 @@ impl Painter<'_> {
             return;
         };
         let merge = self.book.merge_at(self.sheet, at);
-        if merge.is_some_and(|m| m.start != at) {
+        if merge.is_some_and(|m| m.start != of) {
             return;
         }
-        let (style, hidden) = self.look(at);
-        let Some(value) = self.shown(at) else {
+        let (style, hidden) = self.look(of);
+        let Some(value) = self.shown(of) else {
             return;
         };
         let (_, x, w) = region.cols[ci];
@@ -935,6 +999,13 @@ impl Painter<'_> {
         }
         let pad = CELL_PAD * self.scale;
         let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
+        // The room for buttons, of which the last is the label's own.
+        let lead = |px: u8| f32::from(px) * 0.75 * self.scale;
+        if let Some(expanded) = self.buttons.get(&at) {
+            let before = indent + lead(style.lead.saturating_sub(BUTTON_ROOM));
+            self.drill_button(region, cell, before, *expanded, items);
+        }
+        let indent = indent + lead(style.lead);
         let room = (cell.w - 2. * pad - indent).max(0.);
         let mut font = self.font(&style);
         // A raised or lowered cell, whose runs are theirs to raise.
@@ -947,9 +1018,9 @@ impl Painter<'_> {
             font.size *= SCRIPT_SCALE;
         }
         let system = self.book.date_system();
-        let format = self.format(at);
+        let format = self.format(of);
         let format = format.as_ref();
-        let rendered = match (&value, self.book.get(self.sheet, at)) {
+        let rendered = match (&value, self.book.get(self.sheet, of)) {
             (CellValue::Number(n), _) => format.map(|f| f.render(*n, system)),
             (CellValue::Text(_), Some(CellValue::Text(t)))
                 if !self.book.show_formulas(self.sheet) =>
@@ -972,7 +1043,7 @@ impl Painter<'_> {
             .filter(|r| r.text == text)
             .and_then(|r| r.fill);
         let ruled = || {
-            let look = self.book.conditional_look(&self.conditional, at);
+            let look = self.book.conditional_look(&self.conditional, of);
             look.is_some_and(|look| look.colors_text())
         };
         let color = self.color(
@@ -1126,7 +1197,7 @@ impl Painter<'_> {
         };
         // Text in runs prints each run in its own font.
         let rich = (is_text && !self.book.show_formulas(self.sheet))
-            .then(|| self.book.rich_text(self.sheet, at))
+            .then(|| self.book.rich_text(self.sheet, of))
             .flatten();
         if let Some(rich) = rich {
             let mut from = 0;

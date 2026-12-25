@@ -21,6 +21,7 @@ pub mod formula;
 mod free_number;
 pub mod justify;
 mod lines;
+pub mod math;
 pub mod paint;
 mod panes;
 pub mod print;
@@ -97,10 +98,10 @@ pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
-    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
-    PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, RecommendedPivot,
-    ShowAs, pivot_cell_look, under_pivot_look,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOptions,
+    PivotOutput, PivotPart, PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest,
+    RecommendedPivot, ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
@@ -130,6 +131,7 @@ pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
+pub use book::{PRINT_AREA_NAME, PRINT_TITLES_NAME};
 pub use book::{Pick, Work};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use book::{

@@ -115,6 +115,13 @@ impl Element {
         local(&self.tag.name)
     }
 
+    pub fn child(&self, name: &str) -> Option<&Self> {
+        self.items
+            .iter()
+            .filter_map(Item::element)
+            .find(|e| e.name() == name)
+    }
+
     pub fn child_mut(&mut self, name: &str) -> Option<&mut Self> {
         self.items
             .iter_mut()

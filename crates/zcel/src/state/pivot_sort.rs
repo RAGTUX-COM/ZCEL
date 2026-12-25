@@ -53,6 +53,33 @@ impl GridState {
         self.arrange_pivot(index, |p| p.filter_by_hand(field, hidden))
     }
 
+    /// Keep Only Selected Items and Hide Selected Items: the items whose
+    /// labels are selected, of the field at the active cell, alone stay or
+    /// go.
+    pub fn hide_selected_pivot_items(&mut self, keep: bool) -> Result<(), String> {
+        let (index, field) = self
+            .active_pivot_field()
+            .ok_or("Select a label in a PivotTable first")?;
+        let (_, picked) = self
+            .selected_pivot_labels()
+            .ok_or("Select a label in a PivotTable first")?;
+        let picked: Vec<String> = picked
+            .into_iter()
+            .filter(|(f, _)| *f == field)
+            .map(|(_, item)| item)
+            .collect();
+        if picked.is_empty() {
+            return Err("Select a label in a PivotTable first".to_owned());
+        }
+        let f = &self.book.pivot_tables()[index].fields[field];
+        let goes = |i: &&String| f.hidden.contains(i) || picked.contains(i) != keep;
+        let hidden: Vec<String> = f.items.iter().filter(goes).cloned().collect();
+        if hidden.len() == f.items.len() {
+            return Err("A field shows one item at least".to_owned());
+        }
+        self.hide_pivot_items(index, field, hidden)
+    }
+
     /// Clear Filter: shows every item of the field again.
     pub fn clear_pivot_filter(&mut self, index: usize, field: usize) -> Result<(), String> {
         self.on_pivot_axis(index, field)?;
@@ -98,7 +125,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, CellRef, PivotCompare, PivotSortBy, PivotTopOf};
+    use zcel_core::{Book, CellRange, CellRef, PivotCompare, PivotSortBy, PivotTopOf};
 
     use super::*;
 
@@ -185,6 +212,36 @@ mod tests {
         state.redo();
         assert_eq!(labels(&state)[0], "West");
         assert!(state.sort_pivot_field(0, 2, None).is_err());
+    }
+
+    #[test]
+    fn the_selected_items_are_kept_or_hidden() {
+        let mut state = state();
+        // Bergen and Bari, picked with Ctrl.
+        let areas = ["A5", "A8"].map(|c| CellRange::new(at(c), at(c)));
+        state.select_areas(areas.to_vec(), at("A8"));
+        state.hide_selected_pivot_items(false).unwrap();
+        let left = [
+            "North",
+            "Oslo",
+            "South",
+            "Rome",
+            "West",
+            "Cork",
+            "Grand Total",
+        ];
+        assert_eq!(labels(&state), left);
+        // One of those left alone; the ones hidden before stay so.
+        state.select(at("A5"), false);
+        state.hide_selected_pivot_items(true).unwrap();
+        assert_eq!(labels(&state), ["North", "Oslo", "Grand Total"]);
+        // The last item shown cannot go.
+        state.select(at("A5"), false);
+        assert!(state.hide_selected_pivot_items(false).is_err());
+        state.undo();
+        assert_eq!(labels(&state), left);
+        state.undo();
+        assert_eq!(labels(&state), FIRST);
     }
 
     #[test]

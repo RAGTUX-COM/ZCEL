@@ -26,6 +26,7 @@ pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_pictures::{PlaceInCell, insert_menu as insert_picture_menu};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
+pub use super::chart_styles::ChartStylesGallery;
 pub use super::charts::EditChart;
 pub use super::checkboxes::InsertCheckbox;
 pub use super::clipboard::PasteSpecialDialog;
@@ -43,6 +44,7 @@ pub use super::drawings::{
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
+pub use super::equation::InsertEquation;
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
@@ -103,14 +105,16 @@ pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, Unpro
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::shape_tools::{
-    ApplyShapeFill, ApplyShapeOutline, BringForward, ChangeShapeGallery, DrawTextBox, SendBackward,
-    ShapeFillGallery, ShapeStylesGallery, ShapesGallery, TypeShapeHeight, TypeShapeWidth,
-    align_menu, group_menu, inches, outline_menu, rotate_menu,
+    ApplyShapeFill, ApplyShapeOutline, ApplyShapeText, BringForward, ChangeShapeGallery,
+    DrawTextBox, SendBackward, ShapeFillGallery, ShapeStylesGallery, ShapeTextGallery,
+    ShapesGallery, TypeShapeHeight, TypeShapeWidth, align_menu, group_menu, inches, outline_menu,
+    rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
-    InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles, TypeInSlicerBox,
+    FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,
+    TypeInSlicerBox,
 };
 pub use super::solver::OpenSolver;
 pub use super::sort::SortDialog;
@@ -249,8 +253,8 @@ pub fn recent_functions_menu() -> Vec<MenuItem> {
 }
 
 /// The Error Checking button's list.
-pub fn error_checking_menu() -> Vec<MenuItem> {
-    super::error_checking::menu_items()
+pub fn error_checking_menu(facts: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    super::error_checking::menu_items(&facts.circular)
 }
 
 /// The Remove Arrows button's list.

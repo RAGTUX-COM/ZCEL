@@ -5,7 +5,9 @@
 //! On Windows merely opening `\\name\share\x.xlsx` signs the person in to
 //! `name`, which learns who they are and gets what their password can be
 //! guessed from, and the path was written by whoever made the workbook.
-//! So a path is looked at as text first (`zcel_io::links::reach`), and
+//! A drive's letter can stand for such a folder too, which Windows tells
+//! without connecting. So a path is looked at as text first
+//! (`zcel_io::links::reach`), then at what its drive is, and
 //! every read of a link, and Open workbook, comes through here.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -17,7 +19,7 @@ use std::time::Duration;
 use gpui::{App, Context, PromptLevel, Task, Window};
 use zcel_core::Book;
 use zcel_core::formula::book_file_name;
-use zcel_io::links::{Reach, reach};
+use zcel_io::links::{IsDisk, Reach, drive_of, is_own_disk, reach};
 
 use super::Workbook;
 use super::document::{Notice, same_file};
@@ -34,8 +36,19 @@ pub(super) struct Sources {
     reading: Option<Reading>,
     /// The question about another computer on screen.
     asking: Option<Arc<()>>,
-    /// The computers the person said yes to, without capitals.
+    /// The computers the person said yes to, and drives that are theirs
+    /// (`z:`), without capitals.
     agreed: BTreeSet<String>,
+    pub(super) disks: Disks,
+}
+
+/// Tells this computer's disks from the drives that are another one's.
+pub(super) struct Disks(pub(super) IsDisk);
+
+impl Default for Disks {
+    fn default() -> Self {
+        Self(is_own_disk)
+    }
 }
 
 #[derive(Clone)]
@@ -97,7 +110,7 @@ fn find(place: &str, open: &[PathBuf], stop: &AtomicBool) -> Result<Found, Strin
     let path = Path::new(place);
     let gone = || "The file may have been moved, renamed or deleted.".to_owned();
     if reach(place) == Reach::Here
-        && let Some(host) = zcel_io::links::led_away(path)
+        && let Some(host) = zcel_io::links::led_away(path, is_own_disk)
     {
         let host = if host.is_empty() {
             "another computer".to_owned()
@@ -213,15 +226,27 @@ impl Workbook {
         }
     }
 
-    /// The computer `place` is on, if the person has not said yes to it.
-    fn unagreed(&self, place: &str) -> Option<String> {
+    /// The computer `place` is on, if on another: its name, or the drive
+    /// (`Z:`) it is mapped to. The drive the workbook itself was opened
+    /// from is not asked about.
+    fn elsewhere(&self, place: &str) -> Option<String> {
         match reach(place) {
-            Reach::Computer(host) => {
-                let agreed = &self.links_ui.sources.agreed;
-                (!agreed.contains(&host.to_lowercase())).then_some(host)
+            Reach::Computer(host) => Some(host),
+            Reach::Here => {
+                let own = self.path.as_ref();
+                let own = own.and_then(|p| drive_of(&p.to_string_lossy()));
+                let drive = drive_of(place).filter(|d| own != Some(*d))?;
+                (!(self.links_ui.sources.disks.0)(drive)).then(|| format!("{drive}:"))
             }
             _ => None,
         }
+    }
+
+    /// That computer, if the person has not said yes to it.
+    fn unagreed(&self, place: &str) -> Option<String> {
+        let host = self.elsewhere(place)?;
+        let agreed = &self.links_ui.sources.agreed;
+        (!agreed.contains(&host.to_lowercase())).then_some(host)
     }
 
     fn read_link_from(&mut self, wanted: Wanted, window: &mut Window, cx: &mut Context<Self>) {
@@ -345,11 +370,11 @@ impl Workbook {
 
     /// The links waiting that lead to `host` are not read.
     fn leave_links_on(&mut self, host: &str, cx: &mut Context<Self>) {
-        let leads = |w: &Wanted| match reach(&w.place) {
-            Reach::Computer(theirs) => theirs.to_lowercase() == host.to_lowercase(),
-            _ => false,
-        };
         let next = std::mem::take(&mut self.links_ui.sources.next);
+        let leads = |w: &Wanted| {
+            let theirs = self.elsewhere(&w.place);
+            theirs.is_some_and(|theirs| theirs.to_lowercase() == host.to_lowercase())
+        };
         let (left, rest): (VecDeque<Wanted>, _) = next.into_iter().partition(leads);
         self.links_ui.sources.next = rest;
         for wanted in left {
@@ -357,7 +382,7 @@ impl Workbook {
                 Some(why) => Status::Failed(why),
                 None => Status::Failed(format!(
                     "Not refreshed: you chose not to connect to {}.",
-                    shown(host)
+                    called(host)
                 )),
             };
             self.links_ui.status.insert(wanted.link, status);
@@ -449,6 +474,15 @@ fn open_as(cx: &App, is: impl Fn(&Path) -> bool) -> Option<Book> {
     })
 }
 
+/// `host` in a sentence: a computer's name, or a drive that is another's.
+fn called(host: &str) -> String {
+    if host.ends_with(':') {
+        format!("drive {host}")
+    } else {
+        shown(host)
+    }
+}
+
 /// Asks whether to connect to `host` for what is at `place`.
 fn ask_about(
     host: &str,
@@ -456,12 +490,25 @@ fn ask_about(
     window: &mut Window,
     cx: &mut App,
 ) -> impl Future<Output = bool> + use<> {
-    let host = shown(host);
+    let (question, them) = if host.ends_with(':') {
+        (
+            format!(
+                "This link leads to drive {host}, a folder on another computer. Connect to it?"
+            ),
+            "that computer".to_owned(),
+        )
+    } else {
+        let host = shown(host);
+        (
+            format!("This link leads to another computer, {host}. Connect to it?"),
+            host,
+        )
+    };
     let answer = window.prompt(
         PromptLevel::Warning,
-        &format!("This link leads to another computer, {host}. Connect to it?"),
+        &question,
         Some(&format!(
-            "Connecting tells {host} who you are, and may send it your sign-in. Connect only if \
+            "Connecting tells {them} who you are, and may send it your sign-in. Connect only if \
              you know that computer and trust it.\n\n{}",
             shown(place)
         )),
