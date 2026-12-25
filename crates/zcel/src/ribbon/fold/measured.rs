@@ -285,4 +285,61 @@ pub static TABS: &[Tab] = &[
             1120.0, 1066.7, 1026.7, 960.0, 906.7, 866.7, 826.7, 773.3, 680.0, 533.3, 440.0,
         ],
     },
+    Tab {
+        id: "pivot_chart_analyze",
+        groups: &[
+            ("pivot_chart_analyze.pivotchart", &[98.3], Some(73.7)),
+            (
+                "pivot_chart_analyze.active_field",
+                &[313.7, 233.1],
+                Some(54.9),
+            ),
+            ("pivot_chart_analyze.filter", &[181.1, 144.6], Some(54.9)),
+            ("pivot_chart_analyze.data", &[136.6], Some(54.9)),
+            ("pivot_chart_analyze.actions", &[100.0, 111.4], Some(58.3)),
+            (
+                "pivot_chart_analyze.calculations",
+                &[210.9, 167.4],
+                Some(82.9),
+            ),
+            ("pivot_chart_analyze.show_hide", &[116.0, 142.3], Some(54.9)),
+        ],
+        steps: &[
+            1280.0, 1200.0, 1160.0, 1133.3, 1080.0, 986.7, 906.7, 733.3, 640.0,
+        ],
+    },
+    Tab {
+        id: "slicer",
+        groups: &[
+            ("slicer.slicer", &[206.9], Some(54.9)),
+            (
+                "slicer.slicer_styles",
+                &[436.0, 387.4, 338.9, 290.3, 241.7, 193.1, 62.3],
+                None,
+            ),
+            ("slicer.arrange", &[326.9, 195.4], Some(61.1)),
+            ("slicer.buttons", &[153.1], Some(59.4)),
+            ("slicer.size", &[153.1], Some(54.9)),
+        ],
+        steps: &[
+            1400.0, 1266.7, 1226.7, 1173.3, 1120.0, 1080.0, 1026.7, 893.3, 760.0, 666.7, 520.0,
+        ],
+    },
+    Tab {
+        id: "timeline",
+        groups: &[
+            ("timeline.timeline", &[191.4], Some(63.4)),
+            (
+                "timeline.timeline_styles",
+                &[544.6, 461.7, 378.9, 296.0, 67.4],
+                None,
+            ),
+            ("timeline.arrange", &[326.9, 195.4], Some(61.1)),
+            ("timeline.size", &[153.1], Some(54.9)),
+            ("timeline.show", &[203.4], Some(54.9)),
+        ],
+        steps: &[
+            1546.7, 1413.3, 1333.3, 1253.3, 1160.0, 933.3, 800.0, 666.7, 573.3,
+        ],
+    },
 ];

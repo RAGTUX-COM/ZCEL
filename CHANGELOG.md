@@ -97,6 +97,16 @@ ordinary code changes meet the optimised build before a tag.
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- Shape Format > Shape Effects gives the selected shapes, lines and
+  groups a shadow, a reflection, a glow or soft edges, each shown on the
+  shape before it is chosen, and WordArt Styles > Text Fill colours a
+  shape's text.
+- Chart Design > Chart Styles shows the styles on the chart itself.
+- PivotTable Analyze and PivotChart Analyze > Filter Connections choose
+  which slicers and timelines filter the PivotTable.
+- Formulas > Error Checking > Circular References lists the cells on
+  cycles and goes to the one chosen; Find & Select opens the Selection
+  Pane; Insert > PivotChart has PivotChart & PivotTable.
 - The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
   three Anovas, Correlation, Covariance, Descriptive Statistics,
   Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
@@ -686,6 +696,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- PivotChart Analyze, Shape Format, Slicer and Timeline fold as Excel's
+  tabs do when the window narrows, measured from Excel.
 - A new chart has a title, as Excel gives it: the name of its only
   series, or Chart Title.
 - Charts of very many points with markers, and pies, doughnuts,

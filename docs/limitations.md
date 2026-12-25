@@ -1155,9 +1155,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs: a picture inserted selects Picture Format, which was not
   tried in Excel. The Font box takes any name typed, installed or
   not, and completes the first font that begins so; what Excel does
-  with a name it does not know was not tried. Table Design's and Sparkline's galleries show
-  one row of styles and Cell Styles two, without scroll buttons; the
-  chart styles are a button without previews. The
+  with a name it does not know was not tried. Table Design's, Sparkline's and Chart Design's galleries show
+  one row of styles and Cell Styles two, without scroll buttons. The
   colours Font Color, Fill Color and Borders repeat are each window's
   (in Excel all its windows share them) and are not kept between
   runs. The Font Size box takes whole and half sizes and refuses
@@ -1583,9 +1582,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no effects to choose, no
-  WordArt styles, no Format Shape pane, no Edit Points and no scribble or
+  gradient, picture or texture fills to choose, no presets, bevels or
+  3-D rotation among the effects, no WordArt styles, text outline or
+  text effects, no letters without a fill, no Format Shape pane, no Edit Points and no scribble or
   curve drawn by hand. A connector is not joined to the shapes at its ends.
+  The shadow the theme gives a shape of an intense style is not drawn;
+  when such a shape is given another effect, Excel writes the theme's
+  shadow beside it and zcel does not, so the shadow goes.
   Bevels and shapes turned in depth are drawn flat, and the effects of the
   letters in a shape are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and

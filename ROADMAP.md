@@ -4697,6 +4697,11 @@ within a pixel at 100%, in light and dark.
   one; and that at the same window width zcel folds later than this
   machine's Excel by the 67 px of the Copilot card and by the width of
   the groups it leaves out (Add-ins, Filters, Symbols and so on).
+  Carried on 2026-12-25 (`04c/ribbon-rest`): PivotChart Analyze, Shape
+  Format, Slicer, Timeline and Equation swept as the others were, with
+  Excel's window off the screen; the first four fold by it. Equation's
+  measurements are in `docs/design-ribbon.md` for when zcel has the tab.
+  Only Header & Footer is not measured.
 - **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.~~ Done 2026-12-14: the rules
   are Excel's, tried in Excel with the mouse and through COM
@@ -6084,17 +6089,37 @@ Names groups runs; none is shown disabled.
   painted (Excel paints on Shift+arrows then Enter); whether Excel's
   painter carries data validation was not established (zcel carries
   none).
-- **M** Commands over what zcel has: the 35 or so controls F1 shows
+- **M** ~~Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (~~Top, Middle and Bottom Align, Orientation, indents, Accounting
+  (Top, Middle and Bottom Align, Orientation, indents, Accounting
   and Comma Style, the Bottom Border half, Double Underline, Clear
   Comments and Notes, Clear and Reapply filter, AutoFit, Default Width,
   Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to
   Fit, the Margins, Orientation and Size lists, the Calculation Options
-  items, Previous and Next Comment and Note, Show All Notes,~~ one-step
+  items, Previous and Next Comment and Note, Show All Notes, one-step
   Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
-  `docs/design-ribbon.md` reads "yes".
+  `docs/design-ribbon.md` reads "yes".~~
+  Done 2026-12-25 (`04c/ribbon-rest`): one-step Bring Forward and Send
+  Backward and Change Data Source had landed with their lanes. Every
+  row of the table that did not read "yes" was then held against the
+  model, and those it already has were bound: Filter Connections on both
+  pivot tabs (`GridState::filter_connections`, `connect_filters`), Chart
+  Styles as a gallery drawn on the chart (`workbook/chart_styles.rs`),
+  Shape Effects (`workbook/picture_tools.rs`, the galleries of Picture
+  Effects on a shape) and Text Fill (`ApplyShapeText`), and the menu
+  items Circular References, Selection Pane and PivotChart &
+  PivotTable. When Excel enables each was read with `GetEnabledMso`
+  (Text Fill is off for a line, Filter Connections until a slicer or
+  timeline of the same cache exists, Circular References without a
+  cycle). Tests: `filter_connections_is_the_same_from_the_table_s_side`,
+  `the_text_and_the_effects_of_a_shape_are_chosen`,
+  `a_shape_is_given_effects_and_loses_them`,
+  `circular_references_are_listed_and_gone_to`, and the one in
+  `chart_styles.rs`. Left: rows that need a feature zcel has not (they
+  read "missing" in the table); Margins > Last Custom Setting, the Scale
+  box's arrows and Accounting's other currencies; when Excel offers
+  PivotChart & PivotTable, for which no control name was found.
   Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
   (`GridState::align_vertical`), Decrease and Increase Indent
   (`change_indent`), Double Underline (`toggle_double_underline`), Comma
@@ -7064,7 +7089,8 @@ dashed outline.
   the gallery and the changes; Excel opened both files without repair and
   listed every shape with its name, kind and size
   (`write_files_for_excel`). Decided: typing is one step to undo, and the
-  Font group changes all the text of a shape. Left: effects, WordArt
+  Font group changes all the text of a shape. Left: ~~effects~~ (done
+  2026-12-25 but for presets, bevels and rotation in depth), WordArt
   styles, gradient and picture fills, the Format Shape pane, Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
   of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
@@ -7490,8 +7516,9 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   as the table's chart formats, those out of use kept as Excel keeps them.
   Left: writing the look of a single point coloured in zcel; combinations
   whose series a filter hides (not measured); copying a table with its
-  chart; Field Settings, Calculated Item and Filter Connections on the
-  tab, whose order of folding was not measured; reaching the field buttons
+  chart; Field Settings and Calculated Item on the tab (Filter
+  Connections and its order of folding done 2026-12-25); reaching the
+  field buttons
   from the keyboard (a screen reader and the mouse do; the keys open the
   table's own); Excel's name "Design" for Chart Design.
 - **M** ~~PivotTable styles and options: the style gallery with Excel's

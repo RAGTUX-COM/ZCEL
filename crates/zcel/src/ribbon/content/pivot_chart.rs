@@ -1,6 +1,6 @@
 //! The PivotChart Analyze tab, shown with Chart Design and Format while a
 //! PivotChart is selected. Left out: Drill Down and Drill Up (Data Model
-//! hierarchies), Filter Connections and OLAP Tools.
+//! hierarchies) and OLAP Tools.
 
 use super::*;
 
@@ -21,7 +21,7 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                     "pivot_chart_analyze.pivotchart.chart_name",
                     "Chart Name",
                     "C",
-                    Kind::TextField { width: 98. },
+                    Kind::TextField { width: 80. },
                     Icon::None,
                     act!(ra::ToggleSelectionPane),
                 )
@@ -69,10 +69,10 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                 .says("Hide the innermost field of the chart's axis."),
             ],
             launcher: None,
-            templates: &[Template(&[Stack(
-                2,
-                &[Lab("expand_field"), Lab("collapse_field")],
-            )])],
+            templates: &[
+                Template(&[Stack(2, &[Lab("expand_field"), Lab("collapse_field")])]),
+                Template(&[Stack(2, &[Ico("expand_field"), Ico("collapse_field")])]),
+            ],
         },
         Group {
             id: "pivot_chart_analyze.filter",
@@ -98,11 +98,31 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                 )
                 .with(st::pivot_chart)
                 .says("Filter the PivotChart's PivotTable by dates."),
+                button(
+                    "pivot_chart_analyze.filter.filter_connections",
+                    "Filter Connections...",
+                    "SC",
+                    fluent("table_settings"),
+                    act!(ra::FilterConnections),
+                )
+                .with(st::pivot_filters)
+                .says("Choose the slicers and timelines that filter the PivotTable."),
             ],
             launcher: None,
             templates: &[
-                Template(&[Large("insert_slicer"), Large("insert_timeline")]),
-                Template(&[Stack(3, &[Lab("insert_slicer"), Lab("insert_timeline")])]),
+                Template(&[
+                    Large("insert_slicer"),
+                    Large("insert_timeline"),
+                    Large("filter_connections"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("insert_slicer"),
+                        Lab("insert_timeline"),
+                        Lab("filter_connections"),
+                    ],
+                )]),
             ],
         },
         Group {
@@ -171,7 +191,10 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                 .says("Move the chart to another sheet or to one of its own."),
             ],
             launcher: None,
-            templates: &[Template(&[Large("clear"), Large("move_chart")])],
+            templates: &[
+                Template(&[Large("clear"), Large("move_chart")]),
+                Template(&[Stack(3, &[Lab("clear"), Lab("move_chart")])]),
+            ],
         },
         Group {
             id: "pivot_chart_analyze.calculations",
@@ -238,7 +261,10 @@ pub const PIVOT_CHART_ANALYZE: Tab = Tab {
                 .says("Show or hide the chart's buttons for its fields."),
             ],
             launcher: None,
-            templates: &[Template(&[Large("field_list"), Large("field_buttons")])],
+            templates: &[
+                Template(&[Large("field_list"), Large("field_buttons")]),
+                Template(&[Stack(3, &[Lab("field_list"), Lab("field_buttons")])]),
+            ],
         },
     ],
 };

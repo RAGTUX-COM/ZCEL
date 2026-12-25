@@ -6,10 +6,10 @@
 
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
-    actions, div, prelude::*, px,
+    Action, Context, Div, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellError, CellRange, CellRef, CellValue, ErrorCheck, MAX_COLS};
+use zcel_core::{CellError, CellRange, CellRef, CellValue, ErrorCheck, MAX_COLS, SheetId};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::document::Notice;
@@ -21,6 +21,14 @@ use super::{Cancel, Confirm, Workbook, dialog, sheet_look};
 use crate::state::{ErrorFix, GridState, TraceDirection};
 
 actions!(zcel, [ErrorChecking, ErrorOptions, ErrorMenu, IgnoreErrors]);
+
+/// Goes to a cell that takes part in a circular reference.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct GoToCircular {
+    pub sheet: SheetId,
+    pub at: CellRef,
+}
 
 /// Puts right the selected cells with the active cell's error.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -43,12 +51,27 @@ pub(super) struct ErrorDialog {
     check: ErrorCheck,
 }
 
-/// The Error Checking button's list.
-pub(super) fn menu_items() -> Vec<MenuItem> {
+/// The Error Checking button's list, with the cells on cycles: those of
+/// the sheet shown by themselves, the others with their sheet's name. With
+/// none the submenu is off, as Excel's is.
+pub(super) fn menu_items(circular: &[(SheetId, CellRef, SharedString)]) -> Vec<MenuItem> {
     vec![
         MenuItem::action("Error Checking\u{2026}", ErrorChecking),
         MenuItem::action("Trace Error", super::tracing::TraceError),
-        super::ribbon_actions::missing_item("Circular References"),
+        MenuItem::submenu(Menu {
+            name: "Circular References".into(),
+            items: circular
+                .iter()
+                .map(|(sheet, at, name)| {
+                    let to = GoToCircular {
+                        sheet: *sheet,
+                        at: *at,
+                    };
+                    MenuItem::action(name.clone(), to)
+                })
+                .collect(),
+            disabled: circular.is_empty(),
+        }),
     ]
 }
 
@@ -169,6 +192,10 @@ impl Workbook {
                     cx.notify();
                 }
             }
+        }))
+        .on_action(cx.listener(|this, to: &GoToCircular, _, cx| {
+            let (sheet, at) = (to.sheet, to.at);
+            this.update(cx, |s| s.go_to_watch(sheet, at));
         }))
         .on_action(cx.listener(|this, _: &ErrorOptions, window, cx| {
             this.open_options_on("Formulas", window, cx);
@@ -523,6 +550,59 @@ mod tests {
     use super::*;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
+
+    /// Circular References lists the cells on cycles, those of the sheet
+    /// shown first, and goes to the one chosen; with none it is off.
+    #[gpui::test]
+    fn circular_references_are_listed_and_gone_to(cx: &mut TestAppContext) {
+        let list = |wb: &Workbook| {
+            let facts = wb.ribbon_facts_for_tests();
+            let items = menu_items(&facts.circular);
+            let Some(MenuItem::Submenu(menu)) = items.into_iter().last() else {
+                panic!("a submenu");
+            };
+            let names: Vec<String> = menu
+                .items
+                .iter()
+                .map(|i| match i {
+                    MenuItem::Action { name, .. } => name.to_string(),
+                    _ => panic!("a cell"),
+                })
+                .collect();
+            (menu.disabled, names)
+        };
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let other = book.add_sheet(Some("My data"), None).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        wb.update(vcx, |wb, cx| {
+            assert_eq!(list(wb), (true, Vec::new()));
+            wb.update(cx, |s| {
+                s.book
+                    .set_input(first, "B2".parse().unwrap(), "=B2")
+                    .unwrap();
+                s.book
+                    .set_input(other, "C3".parse().unwrap(), "=C3")
+                    .unwrap();
+            });
+            let names = ["$B$2", "'My data'!$C$3"].map(str::to_owned);
+            assert_eq!(list(wb), (false, names.to_vec()));
+        });
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(GoToCircular {
+            sheet: other,
+            at: "C3".parse().unwrap(),
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.sheet(), other);
+            assert_eq!(wb.state.active().to_string(), "C3");
+            assert_eq!(list(wb).1[0], "$C$3");
+        });
+    }
 
     #[gpui::test]
     fn the_dialog_goes_through_the_errors_of_the_sheet(cx: &mut TestAppContext) {
