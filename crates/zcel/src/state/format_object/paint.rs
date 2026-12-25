@@ -133,7 +133,7 @@ const COMPOUNDS: [(&str, Compound); 5] = [
     ("Thin Thick", Compound::ThinThick),
     ("Triple", Compound::Triple),
 ];
-const DASHES: [(&str, &str); 8] = [
+pub(super) const DASHES: [(&str, &str); 8] = [
     ("Solid", "solid"),
     ("Round Dot", "sysDot"),
     ("Square Dot", "sysDash"),
@@ -913,7 +913,11 @@ fn dash<'a>(dashes: impl Iterator<Item = Option<&'a Dash>>) -> Control {
         Some(Dash::Preset(name)) => DASHES.iter().position(|(_, d)| d == name),
         Some(Dash::Custom(_)) => None,
     };
-    Control::Combo(names(&DASHES), same(dashes.map(of)).flatten())
+    dash_combo(same(dashes.map(of)).flatten())
+}
+
+pub(super) fn dash_combo(chosen: Option<usize>) -> Control {
+    Control::Combo(names(&DASHES), chosen)
 }
 
 fn gradient_rows(part: Part, gradient: &Gradient, memory: &FormatMemory) -> Vec<Row> {

@@ -48,7 +48,7 @@ fn named(role: Role, label: &str) -> Access {
 }
 
 /// Tab until the control called `label` has the keyboard.
-fn tab_to(vcx: &mut VisualTestContext, role: Role, label: &str) {
+pub(super) fn tab_to(vcx: &mut VisualTestContext, role: Role, label: &str) {
     for _ in 0..60 {
         let on = seen::last_frame()
             .iter()

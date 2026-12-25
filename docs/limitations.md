@@ -1538,17 +1538,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   category labels of a radar chart, walls and floors cannot be selected.
   A legend entry can be selected and not deleted.
   The arrow keys go through the parts in the order of the Chart Elements
-  box, which may not be the order Excel's go in. Format Selection is
-  disabled: there is no Format pane for charts yet. A part takes a solid
+  box, which may not be the order Excel's go in. A part takes a solid
   fill or none, an outline's colour, weight and dashes, and for its text
   bold, italics, underline, a font, a size and a colour: no gradients,
   pictures or effects. A single point of a line takes no outline of its
   own. The plot area of a 3-D or a surface chart cannot be dragged, and a
   place Excel gave it is met roughly. A legend entry cannot be dragged on
   its own, as in Excel.
-- **Chart elements.** There are no data callouts and no Format pane; the
-  sizes and looks Excel sets there are kept from a file and cannot be
-  changed. Data tables are drawn in the default look and leave out text
+- **The Format pane of a chart's part** shows what Excel's does, and what
+  zcel does not have there is off: the Effects pages, transparency,
+  gradients, pictures and patterns, compound lines, caps and joins, text
+  outlines, how a title, labels or an axis' text sit, the Top Right place
+  of a legend, the type of a category axis and the intervals of its marks
+  and labels, the angle and explosion of a pie, labels from cells, legend
+  keys in labels, the borders of a data table, and custom error bars'
+  cells. Automatic, as the choice of a fill, is offered for a series of
+  bars or slices only; for other parts the pane says what is drawn, where
+  Excel's says Automatic until a fill is set. What a bound of an axis is
+  worked out from is a check box beside it, where Excel has a button that
+  says Auto or Reset. A number format is typed or picked by its kind, with
+  no list of the formats of a kind and no Add. One label of a series
+  cannot say something else than the others. The markers of a line have
+  no page. Charts of the kinds Excel 2016 brought show their options and
+  cannot change them there.
+- **Chart elements.** There are no data callouts. Data tables are drawn in the default look and leave out text
   wider than a cell. An element added to a chart in a dark style is
   written in the default style's look. Quick Layout lists the layouts by
   number and by what they show, where Excel has a picture of each; the

@@ -98,6 +98,20 @@ ordinary code changes meet the optimised build before a tag.
   Excel. Reset to Match Style puts the part back as the
   chart's style has it. Each is one undo step and is saved as Excel saves
   it.
+- Format Selection on the Chart Format tab opens the Format pane on the
+  selected part of a chart, called after it as in Excel: Format Data
+  Series, Format Axis, Format Legend. Besides fill and line it sets the
+  gap and overlap of bars and the axis a series is on; the bounds, units,
+  display units, logarithmic scale, crossing, tick marks, label position
+  and number format of an axis; where the legend is and whether the plot
+  makes room for it; what data labels say, where and how; and trendlines,
+  error bars and the data table. The pane follows the selection, each
+  change is one undo step, and all of it is saved as Excel saves it. The
+  launchers of Shape Styles and Size open the pane too, and so does the
+  chart's own menu.
+- Charts draw the minor tick marks, the minor units and the display units
+  of an axis, with the label that says them, and a legend laid over the
+  plot.
 - The Format Shape pane, called Format Picture, Format Slicer or Format
   Timeline after what is selected. It opens from the launchers of Shape
   Styles, WordArt Styles, Picture Styles and Size, and from Format Shape

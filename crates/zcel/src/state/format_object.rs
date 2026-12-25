@@ -17,11 +17,13 @@ use zcel_io::shapes::{BodyEdit, EffectKind, EffectPart, ShapeEdit};
 
 use super::GridState;
 
+mod chart_part;
 mod effects;
 mod paint;
 mod picture;
 mod size;
 
+pub use chart_part::ChartWhat;
 pub(crate) use paint::{PATTERNS, same_color};
 
 /// EMU to the inch and to the point.
@@ -40,6 +42,9 @@ pub enum FormatPage {
     TextFill,
     TextEffects,
     TextBox,
+    /// What is of a part of a chart and no other: Series Options, Axis
+    /// Options, called so.
+    Options,
 }
 
 impl FormatPage {
@@ -52,6 +57,7 @@ impl FormatPage {
             Self::Picture => "Picture",
             Self::TextFill => "Text Fill & Outline",
             Self::TextBox => "Textbox",
+            Self::Options => "Options",
         }
     }
 
@@ -144,6 +150,8 @@ pub enum What {
     SlicerColumns,
     ButtonHeight,
     ButtonWidth,
+    /// Of a part of a chart.
+    Chart(ChartWhat),
     /// What Excel has and zcel does not: shown, and not to be set.
     Missing(&'static str),
 }
@@ -155,6 +163,7 @@ pub enum Value {
     On(bool),
     Choice(usize),
     Color(ShapeColor),
+    Text(String),
     Press,
 }
 
@@ -167,6 +176,8 @@ pub enum Unit {
     Degrees,
     Points,
     Count,
+    /// Any number at all, of an axis.
+    Plain,
 }
 
 impl Unit {
@@ -182,6 +193,14 @@ impl Unit {
             Self::Degrees => format!("{}\u{b0}", round(value, 10.)),
             Self::Points => format!("{} pt", round(value, 100.)),
             Self::Count => format!("{}", round(value, 1.)),
+            // Without the dust that dividing and adding leave.
+            Self::Plain => {
+                let value: f64 = format!("{value:.12e}").parse().unwrap_or(value);
+                match value.abs() {
+                    1e15.. => format!("{value:e}"),
+                    _ => format!("{}", value + 0.),
+                }
+            }
         }
     }
 
@@ -189,6 +208,9 @@ impl Unit {
     /// name of its unit.
     pub fn parse(self, typed: &str) -> Option<f64> {
         let typed = typed.trim().to_lowercase().replace(',', ".");
+        if self == Self::Plain {
+            return typed.parse().ok().filter(|v: &f64| v.is_finite());
+        }
         let cut = typed
             .char_indices()
             .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
@@ -212,6 +234,7 @@ impl Unit {
             Self::Percent => plain(&["", "%"])?,
             Self::Degrees => plain(&["", "\u{b0}"])?,
             Self::Count => plain(&[""])?.round(),
+            Self::Plain => number,
         };
         value.is_finite().then_some(value)
     }
@@ -261,6 +284,8 @@ pub enum Control {
     Heading,
     Text(String),
     Number(Number),
+    /// Words the user types.
+    Edit(String),
     Check(Option<bool>),
     /// The names, and whether each can be chosen.
     Radios(Vec<(&'static str, bool)>, Option<usize>),
@@ -383,6 +408,9 @@ fn letters(shape: &Shape) -> RunLook {
 impl GridState {
     /// What the pane is called: after what is selected.
     pub fn format_title(&self) -> &'static str {
+        if let Some(title) = self.part_title() {
+            return title;
+        }
         match self.selected_drawing().map(|d| &d.kind) {
             Some(DrawingKind::Picture(_)) => "Format Picture",
             Some(DrawingKind::Slicer(_)) => "Format Slicer",
@@ -394,6 +422,9 @@ impl GridState {
     /// The pages of the pane for what is selected, those of Text Options
     /// or the others. There are none of Text Options for what has no text.
     pub fn format_pages(&self, text: bool) -> Vec<FormatPage> {
+        if let Some(pages) = self.part_pages(text) {
+            return pages;
+        }
         let drawings = self.format_drawings();
         if text {
             let takes = !drawings.is_empty()
@@ -426,6 +457,9 @@ impl GridState {
     /// What `page` shows of the selected objects. Without any its controls
     /// are there, and none can be used.
     pub fn format_sections(&self, page: FormatPage, memory: &FormatMemory) -> Vec<Section> {
+        if let Some(sections) = self.part_sections(page) {
+            return sections;
+        }
         let mut sections = match page {
             FormatPage::FillLine => self.fill_line_sections(memory),
             FormatPage::Effects => self.effect_sections(),
@@ -434,6 +468,7 @@ impl GridState {
             FormatPage::TextFill => self.text_fill_sections(memory),
             FormatPage::TextEffects => effects::text_effect_sections(),
             FormatPage::TextBox => vec![self.text_box_section()],
+            FormatPage::Options => Vec::new(),
         };
         if self.format_drawings().is_empty() {
             for row in sections.iter_mut().flat_map(|s| &mut s.rows) {
@@ -464,7 +499,11 @@ impl GridState {
         if self.format_drawings().is_empty() {
             return false;
         }
+        if let Some(changed) = self.set_part_format(what, &value) {
+            return changed;
+        }
         match what {
+            What::Chart(_) => false,
             What::Words | What::Missing(_) | What::Columns => false,
             What::Prints | What::Locked | What::TextLocked | What::KeepRatio => {
                 let Value::On(on) = value else { return false };

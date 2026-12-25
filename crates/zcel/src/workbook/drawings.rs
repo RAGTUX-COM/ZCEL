@@ -649,11 +649,18 @@ impl Workbook {
             let page = |name: &'static str, page| {
                 MenuItem::action(name, super::format_pane::FormatObjectOn { page })
             };
+            if self.state.selected_chart().is_some() && !several {
+                let name = format!("{}\u{2026}", self.state.format_title());
+                let on = super::format_pane::FormatObjectOn {
+                    page: FormatPage::Options,
+                };
+                return vec![MenuItem::separator(), MenuItem::action(name, on)];
+            }
             let name = match kinds.contains(&FormatPage::Picture) {
                 true => "Format Picture\u{2026}",
                 false => "Format Shape\u{2026}",
             };
-            [
+            vec![
                 MenuItem::separator(),
                 page("Size and Properties\u{2026}", FormatPage::Size),
                 page(name, FormatPage::FillLine),

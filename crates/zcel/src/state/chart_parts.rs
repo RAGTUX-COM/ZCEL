@@ -159,7 +159,7 @@ impl GridState {
 
     /// The part of the selected chart that commands format: the one
     /// selected, or the chart's area.
-    fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
+    pub(super) fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
         let (id, chart) = self.chart_alone()?;
         Some((id, chart, self.chart_part().unwrap_or(Part::ChartArea)))
     }
@@ -185,18 +185,29 @@ impl GridState {
     /// Formats the selected part of the chart as `edits` say, as one
     /// undoable step. Says whether any was made.
     pub fn format_chart_part(&mut self, edits: &[FormatEdit]) -> bool {
-        let Some((id, chart, part)) = self.part_to_format() else {
+        let Some((_, _, part)) = self.part_to_format() else {
+            return false;
+        };
+        self.set_on_chart(|chart| {
+            let mut any = false;
+            for edit in edits {
+                any |= chart.format_part(part, edit);
+            }
+            any
+        })
+    }
+
+    /// Makes `change` to the selected chart, as one undoable step, if it
+    /// says it changed anything. Says so too.
+    pub(super) fn set_on_chart(&mut self, change: impl FnOnce(&mut Chart) -> bool) -> bool {
+        let Some((id, chart)) = self.chart_alone() else {
             return false;
         };
         if self.editor.is_some() || self.refuse_final() {
             return false;
         }
         let mut chart = (*chart).clone();
-        let mut any = false;
-        for edit in edits {
-            any |= chart.format_part(part, edit);
-        }
-        any && self.edit_chart(id, chart)
+        change(&mut chart) && self.edit_chart(id, chart)
     }
 
     /// Puts a part of the selected chart, drawn in the box `from` of the
@@ -222,7 +233,7 @@ impl GridState {
     /// What a command on a shape's look is on a part of a chart, colours
     /// as this book's theme shows them. `None` for what a part has not
     /// got (arrow heads, effects).
-    fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
+    pub(super) fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
         let ink = |color: &ShapeColor| {
             let theme = self.book.theme().colors.colors;
             Ink {

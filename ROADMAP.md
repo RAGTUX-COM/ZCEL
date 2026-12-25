@@ -7455,7 +7455,7 @@ and every chart element Excel can add can be added.
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. In progress, 2026-12-25. Done so far: every part
+  Excel reads it back. Done 2026-12-25 but for what is left below: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7501,8 +7501,7 @@ and every chart element Excel can add can be added.
   (`Series::fill`, `point_fills`, `line`, `line_width`), as Edit Chart
   sets them, and the rest is kept beside (`Chart::formats`) until it is
   saved; a style picked from the gallery clears what was set by hand, as
-  Excel's does; Format Selection stays disabled, the Format pane for
-  charts being another engineer's. Left: 3-D charts, surface charts and
+  Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
   radar chart's category labels, walls and floors are not parts; a
@@ -7538,6 +7537,26 @@ and every chart element Excel can add can be added.
   to a chart whose area was filled dark by hand; it adds it in the style's
   colours, and so does zcel. Decision: the points of a lined series take
   no formats of their own but a colour.
+  Format Selection, 2026-12-25: the Format pane opens on the selected part,
+  called as Excel calls it, its pages, sections and controls in the order
+  `tools/oracle/windows/chart-format-pane.ps1` reads of Excel's own pane
+  (`state/format_object/chart_part.rs`). New in the model for it: minor
+  units and minor tick marks, display units with their label, a legend over
+  the plot. `zcel_io/tests/chart_part_options.rs` holds fourteen settings
+  against charts Excel set them on (`chart-part-options.xlsx`,
+  `make-chart-part-options.ps1`): drawn alike, written alike (but for a
+  series put on the secondary axis, whose plot area is written anew), and
+  read alike by Excel from zcel's file. Found there and fixed: the
+  separator of labels Excel made was not saved when changed; a series put
+  on another axis lost the theme's name of its colour and its effects; a
+  trendline or error bars changed were written without their look; custom
+  error bars changed in direction were not saved. Decisions: the options
+  open first, as from Excel's Format Selection; the Size launcher selects
+  the chart area; overlay of a title is not in the pane, because it is not
+  in Excel's (Add Chart Element has it); a bound's Auto button is a check
+  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
+  of which effects, transparency, the angle and explosion of a pie, the
+  markers of a line and labels that say something of their own matter most.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
