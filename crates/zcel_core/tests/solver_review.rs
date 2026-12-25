@@ -809,6 +809,69 @@ fn variables_that_hold_text_or_nothing_start_at_nought() {
     assert_eq!(answer.objective.unwrap().1, Some(12.));
 }
 
+/// How long GRG is deaf: it looks at the clock and asks whether to go
+/// on only when it tries the model, and between two trials it works out
+/// a direction, which among many variables takes the cube of their
+/// number.
+#[test]
+fn grg_is_not_deaf_for_long_among_many_variables() {
+    struct M<F> {
+        f: F,
+        last: Instant,
+        gap: Duration,
+    }
+    impl<F: FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)>> SolverTrials for M<F> {
+        fn trial(&mut self, x: &[f64]) -> Option<SolverTrial> {
+            self.gap = self.gap.max(self.last.elapsed());
+            let t = (self.f)(x).map(|(objective, rows)| SolverTrial { objective, rows });
+            self.last = Instant::now();
+            t
+        }
+
+        fn go_on(&mut self, _: SolverProgress) -> bool {
+            self.gap = self.gap.max(self.last.elapsed());
+            self.last = Instant::now();
+            true
+        }
+    }
+    for n in [150, 300, 600] {
+        let (f, p) = chain(n);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut m = M {
+                f,
+                last: Instant::now(),
+                gap: Duration::ZERO,
+            };
+            let options = SolverOptions {
+                iterations: Some(3),
+                ..SolverOptions::default()
+            };
+            let solved = solve(&mut m, &p, SolverEngine::Grg, &options);
+            let _ = tx.send((solved.result, m.gap));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(300));
+        let (result, gap) = got.unwrap_or_else(|_| panic!("{n} variables: no end in 300 s"));
+        println!("{n} variables: {result:?}, longest time deaf {gap:?}");
+        assert!(
+            gap < Duration::from_secs(2),
+            "{n} variables: {gap:?} without a look at the clock"
+        );
+    }
+}
+
+/// More variables than the search can keep the squares of are refused at
+/// once, not worked on without end.
+#[test]
+fn grg_refuses_more_variables_than_it_can_hold() {
+    let (f, p) = many(1_001);
+    let options = SolverOptions::default();
+    let got = timed(f, p, SolverEngine::Grg, options, None, WITHIN);
+    let (solved, took) = got.expect("it ended");
+    assert_eq!(solved.result, SolverResult::TooLarge);
+    assert!(took < SOON, "{took:?}");
+}
+
 /// A name of the user's own that begins as Solver's do is not Solver's:
 /// keeping or clearing a model leaves it.
 #[test]
