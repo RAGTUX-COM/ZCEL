@@ -323,6 +323,19 @@ fn exponential_smoothing_agrees_with_excel() {
     assert!(n >= 1200, "{n} cases");
 }
 
+/// A target a hair off a point of the timeline is that point, before the
+/// last one and after it; from a thousandth of a step on it is between
+/// two.
+#[test]
+fn exponential_smoothing_takes_a_target_beside_a_point_for_it() {
+    let n = run(
+        include_str!("oracle/forecast-ets-snap.txt"),
+        Close::USUAL,
+        &[],
+    );
+    assert!(n >= 1000, "{n} cases");
+}
+
 /// The step of a long timeline is looked for in time that grows with its
 /// length, not the square of it: this took a minute when it did.
 #[test]

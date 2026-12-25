@@ -1011,6 +1011,9 @@ impl Laid {
     }
 }
 
+/// How near a point of the timeline, in steps, a target is taken for it.
+const SNAP: f64 = 1e-3;
+
 /// The series a call is given, ready to fit.
 struct Series {
     axis: Axis,
@@ -1195,6 +1198,13 @@ impl Eval<'_> {
                 };
                 let axis = &series.axis;
                 let h = axis.steps_to(target)?;
+                // A target within a thousandth of a step of a point is that
+                // point to Excel: the cell of a date need not hold quite
+                // what the timeline's arithmetic comes to.
+                let h = match (h - h.round()).abs() < SNAP {
+                    true => h.round(),
+                    false => h,
+                };
                 // A forecast goes back to less than a step before the
                 // first date.
                 if h <= -(series.values.len() as f64)
