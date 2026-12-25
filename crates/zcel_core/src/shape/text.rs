@@ -4,7 +4,10 @@
 //! (`tools/oracle/windows/make-shapes.ps1`).
 
 use super::color::{Rgba, ShapeColor};
-use super::mark::{Affine, Mark, Paint, Point, Segment};
+use super::effect::Effects;
+use super::letters::{self, Budget, Set, Strip};
+use super::mark::{Affine, Mark, Point};
+use super::warp::Warp;
 use super::{EMU, Look};
 use crate::math::layout::{self, Laid};
 use crate::math::{Equation, Justify};
@@ -91,11 +94,13 @@ pub struct RunLook {
     pub strike: bool,
     /// The shape's style decides when there is none.
     pub color: Option<ShapeColor>,
-    /// What the file says the letters are painted with, all of it: they
-    /// are drawn in one colour, `color`.
+    /// What the file says the letters are painted with. `color` is one
+    /// colour of it, for where letters are drawn in one.
     pub fill: Option<super::Fill>,
     /// The line around the letters.
     pub outline: Option<super::LineLook>,
+    /// Shadows, glows and reflections of the letters themselves.
+    pub effects: Effects,
     /// How far it is raised, as a share of its size; lowered when below
     /// zero.
     pub raised: f64,
@@ -116,6 +121,7 @@ impl Default for RunLook {
             color: None,
             fill: None,
             outline: None,
+            effects: Effects::default(),
             raised: 0.,
             spacing: 0.,
             capitals: false,
@@ -208,6 +214,8 @@ pub struct TextBody {
     pub turned: f64,
     /// Whether the text stays level when the shape is turned.
     pub upright: bool,
+    /// The transform its lines are put through, unless it is none.
+    pub warp: Option<Warp>,
 }
 
 impl Default for TextBody {
@@ -228,6 +236,7 @@ impl Default for TextBody {
             clip_across: false,
             turned: 0.,
             upright: false,
+            warp: None,
         }
     }
 }
@@ -300,10 +309,14 @@ impl TextBody {
 
 /// A run's look with everything decided.
 #[derive(Clone)]
-struct Face {
-    font: Font,
-    color: Rgba,
-    spacing: f64,
+pub(super) struct Face {
+    pub font: Font,
+    pub color: Rgba,
+    pub spacing: f64,
+    /// What else there is to its letters.
+    pub style: letters::Style,
+    /// How far the font reaches above its baseline.
+    pub reach: f64,
     /// How far above the baseline it is set, in pixels.
     rise: f64,
     underline: Underline,
@@ -371,6 +384,12 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         TextWay::Down => (height, width, [t, r, b, l], 90.),
         TextWay::Up => (height, width, [b, l, t, r], -90.),
     };
+    let warp = body.warp.as_ref().filter(|w| w.is_known());
+    // What is stretched over the shape has no room left at its sides.
+    let insets = match warp {
+        Some(_) => [0., insets[1], 0., insets[3]],
+        None => insets,
+    };
     let plane = Affine::translate(-w / 2., -h / 2.)
         .then(Affine::rotate(turn + body.turned))
         .then(center)
@@ -379,7 +398,9 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         (w - insets[0] - insets[2]).max(1.),
         (h - insets[1] - insets[3]).max(1.),
     );
-    let columns = body.columns.max(1);
+    // A line that follows a path is as long as it is.
+    let single = warp.is_some_and(Warp::follows);
+    let columns = if single { 1 } else { body.columns.max(1) };
     let gap = if columns > 1 {
         body.column_gap as f64 / EMU
     } else {
@@ -395,7 +416,7 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         lay_out_paragraph(
             body,
             paragraph,
-            column,
+            if single { f64::MAX } else { column },
             look,
             (&mut faces, &mut maths),
             &mut numbers,
@@ -447,25 +468,40 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         .clip_across
         .then(|| [(0., 0.), (w, 0.), (w, h), (0., h)].map(|p| plane.apply(p)));
     let mut out = Vec::new();
-    for (at, line) in &placed {
-        let origin = (
-            insets[0] + f64::from(*at) * (column + gap) + block,
-            insets[1] + down + line.top + line.ascent,
-        );
-        let line_room = if body.centered {
-            widest - line.left
-        } else {
-            line.room
-        };
-        draw_line(
-            line,
-            line_room,
-            origin,
-            (&faces, &maths),
-            (plane, clip),
-            look.equations,
-            &mut out,
-        );
+    let sets: Vec<Set> = placed
+        .iter()
+        .map(|(at, line)| {
+            let origin = (
+                insets[0] + f64::from(*at) * (column + gap) + block,
+                insets[1] + down + line.top + line.ascent,
+            );
+            let line_room = if body.centered {
+                widest - line.left
+            } else if single {
+                line.width
+            } else {
+                line.room
+            };
+            set_line(
+                line,
+                line_room,
+                origin,
+                (&faces, &maths),
+                (plane, clip),
+                look.equations,
+                &mut out,
+            )
+        })
+        .collect();
+    if let Some(warp) = warp
+        && out.is_empty()
+        && let Some(warped) = letters::draw_warped(&sets, &faces, warp, (w, h), plane, look)
+    {
+        return warped;
+    }
+    let mut budget = Budget::default();
+    for set in &sets {
+        letters::draw(set, &faces, (plane, clip), look, &mut budget, &mut out);
     }
     out
 }
@@ -830,7 +866,9 @@ fn lay_out_paragraph(
     finish(&mut line, true, is_first, out);
 }
 
-fn draw_line(
+/// Where the stretches of a line go. The equations in it are drawn right
+/// away.
+fn set_line(
     line: &Line,
     room: f64,
     (x, y): Point,
@@ -838,7 +876,7 @@ fn draw_line(
     (plane, clip): (Affine, Option<[Point; 4]>),
     noted: Option<&std::cell::RefCell<Vec<PlacedEquation>>>,
     out: &mut Vec<Mark>,
-) {
+) -> Set {
     let slack = room - line.width;
     let spaces = line
         .pieces
@@ -893,52 +931,40 @@ fn draw_line(
             _ => runs.push((at, end, piece.face, piece.text.clone())),
         }
     }
-    for (from, to, face, text) in runs {
-        let face = &faces[face];
-        let baseline = y - face.rise;
-        let size = f64::from(face.font.size);
-        let mut rule = |up: f64| {
-            let (top, thick) = (baseline - up, (size * 0.06).max(0.6));
-            let corners = [
-                (left + from, top),
-                (left + to, top),
-                (left + to, top + thick),
-                (left + from, top + thick),
-            ]
-            .map(|p| plane.apply(p));
-            out.push(Mark::Fill {
-                path: vec![
-                    Segment::Move(corners[0]),
-                    Segment::Line(corners[1]),
-                    Segment::Line(corners[2]),
-                    Segment::Line(corners[3]),
-                    Segment::Close,
-                ],
-                paint: Paint::Solid(face.color),
-            });
+    let strip = |(from, to, face, text): (f64, f64, usize, String)| {
+        let look = &faces[face];
+        let baseline = y - look.rise;
+        let size = f64::from(look.font.size);
+        let rule = |up: f64| (baseline - up, (size * 0.065).max(0.6));
+        let mut rules = match look.underline {
+            Underline::None => Vec::new(),
+            Underline::Single => vec![rule(-size * 0.108)],
+            Underline::Double => vec![rule(-size * 0.07), rule(-size * 0.19)],
         };
-        match face.underline {
-            Underline::None => {}
-            Underline::Single => rule(-size * 0.09),
-            Underline::Double => {
-                rule(-size * 0.07);
-                rule(-size * 0.19);
-            }
+        if look.strike {
+            rules.push(rule(size * 0.28));
         }
-        if face.strike {
-            rule(size * 0.28);
-        }
-        if text.trim().is_empty() {
-            continue;
-        }
-        out.push(Mark::Text {
+        Strip {
+            face,
             text,
-            font: face.font.clone(),
-            color: face.color,
-            spacing: face.spacing,
-            place: Affine::translate(left + from, baseline).then(plane),
-            clip,
-        });
+            from: left + from,
+            to: left + to,
+            baseline,
+            rules,
+        }
+    };
+    Set {
+        left,
+        top: y - line.ascent,
+        width: line.width + if stretched { slack } else { 0. },
+        height: line.height,
+        ascent: line.ascent,
+        lean: match line.align {
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.,
+            _ => 0.,
+        },
+        strips: runs.into_iter().map(strip).collect(),
     }
 }
 
@@ -954,6 +980,7 @@ fn decide(run: &RunLook, scale: f64, look: &Look<'_>) -> Face {
         f64::from(look.measure.line_ascent(&font)),
         f64::from(look.measure.line_height(&font)),
     );
+    let reach = f64::from(look.measure.ascent(&font));
     if run.raised != 0. {
         font.size = (full * SCRIPT) as f32;
     }
@@ -964,6 +991,8 @@ fn decide(run: &RunLook, scale: f64, look: &Look<'_>) -> Face {
             .as_ref()
             .map_or(look.text, |c| c.resolve(look.colors, look.text)),
         spacing: run.spacing * scale * POINT,
+        style: letters::style(run),
+        reach,
         rise: run.raised * full,
         underline: run.underline,
         strike: run.strike,

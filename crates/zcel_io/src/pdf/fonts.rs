@@ -472,4 +472,13 @@ impl Measure for FontBook {
         self.face_for(&font)
             .is_some_and(|(found, _)| found.eq_ignore_ascii_case(family))
     }
+
+    fn outline(
+        &self,
+        text: &str,
+        font: &Font,
+        spacing: f64,
+    ) -> Option<Vec<zcel_core::shape::mark::Segment>> {
+        (!self.is_empty()).then(|| crate::raster::letters(self, text, font, spacing))
+    }
 }

@@ -129,16 +129,18 @@ pub struct Outline {
 /// Every preset by its name.
 fn presets() -> &'static HashMap<&'static str, Arc<Definition>> {
     static ALL: OnceLock<HashMap<&'static str, Arc<Definition>>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        PRESETS
-            .split("\n@ ")
-            .skip(1)
-            .filter_map(|block| {
-                let (name, body) = block.split_once('\n')?;
-                Some((name, Arc::new(read_preset(body))))
-            })
-            .collect()
-    })
+    ALL.get_or_init(|| read_all(PRESETS))
+}
+
+/// The definitions of a file `tools/shapes/generate.py` writes, by name.
+pub(super) fn read_all(file: &'static str) -> HashMap<&'static str, Arc<Definition>> {
+    file.split("\n@ ")
+        .skip(1)
+        .filter_map(|block| {
+            let (name, body) = block.split_once('\n')?;
+            Some((name, Arc::new(read_preset(body))))
+        })
+        .collect()
 }
 
 /// The names of the preset shapes.
@@ -150,6 +152,11 @@ pub fn preset_names() -> Vec<&'static str> {
 
 fn read_preset(body: &str) -> Definition {
     let mut out = Definition::default();
+    let angles = Values {
+        w: 0.,
+        h: 0.,
+        named: HashMap::new(),
+    };
     for line in body.lines() {
         let words: Vec<&str> = line.split(' ').collect();
         let at = |i: usize| words.get(i).copied().unwrap_or("0").to_owned();
@@ -159,7 +166,8 @@ fn read_preset(body: &str) -> Definition {
             }
         };
         match words[0] {
-            "a" => out.adjusts.push((at(1), at(2).parse().unwrap_or(0.))),
+            // The arcs of warps start at an angle by its name.
+            "a" => out.adjusts.push((at(1), angles.get(&at(2)))),
             "g" => out.guides.push(Guide {
                 name: at(1),
                 op: at(2),
@@ -462,7 +470,7 @@ impl Definition {
         values
     }
 
-    fn outline(&self, w: f64, h: f64, adjusts: &[(String, f64)]) -> Outline {
+    pub(super) fn outline(&self, w: f64, h: f64, adjusts: &[(String, f64)]) -> Outline {
         let values = self.values(w, h, adjusts);
         let text = self.text.as_ref().map_or([0., 0., w, h], |t| {
             [

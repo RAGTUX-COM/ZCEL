@@ -15,6 +15,7 @@ use zcel_core::shape::text::{
     Bullet, Paragraph, RunLook, Spacing, TextAlign, TextAnchor, TextBody, TextFit, TextRun,
     TextWay, Underline,
 };
+use zcel_core::shape::warp::Warp;
 use zcel_core::shape::{
     Dash, Fill, Gradient, GradientWay, LineLook, Object, ObjectKind, PictureFill, PictureLay,
     Place, Shape, ShapeStyle, ShapeTheme,
@@ -169,7 +170,9 @@ fn with_text_apart(mut object: Object, room: Place) -> Object {
 }
 
 fn number(node: &Node, key: &str) -> Option<f64> {
-    node.attr(key)?.trim().parse().ok()
+    // The words for infinity and for no number are read as numbers too.
+    let value: f64 = node.attr(key)?.trim().parse().ok()?;
+    value.is_finite().then_some(value)
 }
 
 fn flag(node: &Node, key: &str) -> Option<bool> {
@@ -178,10 +181,11 @@ fn flag(node: &Node, key: &str) -> Option<bool> {
 
 /// A share written in thousandths of a percent, or with a percent sign.
 fn share(value: &str) -> Option<f64> {
-    match value.strip_suffix('%') {
-        Some(percent) => Some(percent.trim().parse::<f64>().ok()? / 100.),
-        None => Some(value.trim().parse::<f64>().ok()? / 100_000.),
-    }
+    let share = match value.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().ok()? / 100.,
+        None => value.trim().parse::<f64>().ok()? / 100_000.,
+    };
+    share.is_finite().then_some(share)
 }
 
 fn share_of(node: &Node, key: &str) -> Option<f64> {
@@ -523,6 +527,7 @@ fn adjusts(geometry: &Node) -> Vec<(String, f64)> {
             let value = gd.attr("fmla")?.trim().strip_prefix("val")?;
             Some((gd.attr("name")?.to_owned(), value.trim().parse().ok()?))
         })
+        .filter(|(_, value): &(String, f64)| value.is_finite())
         .collect()
 }
 
@@ -839,7 +844,17 @@ fn body(node: &Node) -> TextBody {
         clip_across: props.attr("horzOverflow") == Some("clip"),
         turned: degrees(props, "rot").unwrap_or(0.),
         upright: flag(props, "upright").unwrap_or(false),
+        warp: props.child("prstTxWarp").and_then(warp),
     }
+}
+
+/// The transform of a text, but for the ones that change nothing.
+fn warp(node: &Node) -> Option<Warp> {
+    let name = node.attr("prst").filter(|n| *n != "textNoShape")?;
+    Some(Warp {
+        name: name.to_owned(),
+        adjusts: adjusts(node),
+    })
 }
 
 fn paragraph(node: &Node, list: &Node) -> Paragraph {
@@ -981,7 +996,7 @@ fn run_look(props: &Node, look: &mut RunLook) {
     if let Some(family) = props.child("latin").and_then(|f| f.attr("typeface")) {
         look.family = Some(family.to_owned());
     }
-    // Text in many colours is drawn in the first of them.
+    // Where text in many colours is drawn in one, it is the first.
     let mut none = |_: &str| None;
     let painted = props.children.iter().find_map(|c| fill(c, &mut none));
     if painted.is_some() {
@@ -989,6 +1004,13 @@ fn run_look(props: &Node, look: &mut RunLook) {
     }
     if let Some(outline) = props.child("ln").map(line) {
         look.outline = Some(outline);
+    }
+    if let Some(list) = props.child("effectLst") {
+        // Letters have no soft edges.
+        look.effects = Effects {
+            soft: None,
+            ..effects(list)
+        };
     }
     match painted {
         Some(Fill::Solid(color)) => look.color = Some(color),

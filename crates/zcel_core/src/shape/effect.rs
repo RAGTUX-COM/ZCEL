@@ -4,9 +4,9 @@
 //! drawn. The numbers are Excel's, measured on the PDFs it writes
 //! (`tools/oracle/windows/make-pictures.ps1`).
 
+use super::EMU;
 use super::color::{Rgba, ShapeColor};
 use super::mark::{Affine, Effect, Mark};
-use super::{EMU, Scene};
 
 /// A change to a picture's colours, as its file has it. They are made in
 /// order.
@@ -169,22 +169,59 @@ impl Effects {
         *self == Self::default()
     }
 
+    /// The effects as letters of `size` points show them: measured in what
+    /// Excel draws, how far they reach grows as the cube root of the size's
+    /// square, and is what the file says at 78 points. A mirror image's
+    /// distance grows as the size does, and all of them turn with the text
+    /// whatever the file says.
+    pub(super) fn of_letters(&self, size: f64) -> Self {
+        let share = (size.max(0.) / 78.).cbrt().powi(2);
+        let shadow = |s: &Shadow| Shadow {
+            blur: s.blur * share,
+            distance: s.distance * share,
+            turns: true,
+            ..s.clone()
+        };
+        Self {
+            shadow: self.shadow.as_ref().map(shadow),
+            // One into them reaches in about half as far.
+            inner: self.inner.as_ref().map(shadow).map(|s| Shadow {
+                blur: s.blur * 0.5,
+                distance: s.distance * 0.6,
+                ..s
+            }),
+            glow: (self.glow.as_ref()).map(|(radius, color)| (radius * share, color.clone())),
+            soft: None,
+            reflection: self.reflection.as_ref().map(|r| Reflection {
+                blur: r.blur * share,
+                distance: r.distance * size / 15.2,
+                turns: true,
+                ..r.clone()
+            }),
+        }
+    }
+
     /// `body`, the marks of a shape whose box of `size` pixels `plane`
-    /// takes to where it shows, with the effects around and over it.
+    /// takes to where it shows, with the effects around and over it. Those
+    /// of letters have their `foot`, so far down the box, where their mirror
+    /// image begins.
     pub(super) fn around(
         &self,
         body: Vec<Mark>,
         size: (f64, f64),
+        foot: Option<f64>,
         plane: Affine,
-        scene: &Scene<'_>,
+        colors: &[u32],
         out: &mut Vec<Mark>,
     ) {
-        let resolve = |c: &ShapeColor| c.resolve(scene.colors, Rgba::BLACK);
+        let resolve = |c: &ShapeColor| c.resolve(colors, Rgba::BLACK);
         let layer = |effect: Effect| Mark::Layer {
             marks: body.clone(),
             effect,
         };
         let mut behind = Vec::new();
+        let letters = foot.is_some();
+        let foot = foot.unwrap_or(size.1);
         if let Some(r) = &self.reflection {
             let map = cast(
                 (r.distance, r.way),
@@ -192,12 +229,12 @@ impl Effects {
                 r.skew,
                 r.fixed,
                 r.turns,
-                size,
+                (size.0, foot),
                 plane,
             );
             // The mirror image is as opaque as where it is mirrored from,
             // from the foot of the shape up.
-            let up = |share: f64| plane.apply((size.0 / 2., size.1 * (1. - share)));
+            let up = |share: f64| plane.apply((size.0 / 2., foot * (1. - share)));
             behind.push(layer(Effect::Mirror {
                 map,
                 blur: r.blur / EMU,
@@ -225,6 +262,14 @@ impl Effects {
                 radius: radius / EMU,
                 color: resolve(color),
             }));
+            // The shadow of letters is that of their glow too.
+            if letters && self.shadow.is_some() {
+                let last = behind.len() - 1;
+                let glow = behind[last].clone();
+                if let Mark::Layer { marks, .. } = &mut behind[last - 1] {
+                    marks.insert(0, glow);
+                }
+            }
         }
         let inner = self.inner.as_ref().map(|s| {
             let (sin, cos) = s.way.to_radians().sin_cos();

@@ -583,6 +583,9 @@ impl Canvas<'_> {
         place: Affine,
         clip: Option<&[Point; 4]>,
     ) {
+        if color.alpha <= 0. {
+            return;
+        }
         let mask = clip.and_then(|corners| {
             let size = (self.pixels.width(), self.pixels.height());
             let mut mask = Mask::new(size.0, size.1)?;
@@ -687,6 +690,14 @@ fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph>
         });
     }
     out
+}
+
+/// The outlines of a line of text in its own plane, as one path.
+pub(crate) fn letters(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Segment> {
+    glyphs(fonts, text, font, spacing)
+        .iter()
+        .flat_map(|glyph| glyph.place.path(&segments(&glyph.path)))
+        .collect()
 }
 
 fn straight(color: Rgba) -> [f32; 4] {
