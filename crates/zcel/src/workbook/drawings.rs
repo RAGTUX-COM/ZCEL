@@ -67,6 +67,7 @@ pub(super) struct DrawingUi {
     /// pixels at 100%), for the revision of the book they were made at.
     sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
     pub(super) shapes: super::shapes::ShapeUi,
+    pub(super) svgs: super::svgs::SvgUi,
     /// Where the Chart Elements button's menu opens: beside it, as last
     /// drawn.
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
@@ -75,12 +76,13 @@ pub(super) struct DrawingUi {
 }
 
 impl DrawingUi {
-    /// The image GPUI draws for a picture, if it can draw its format.
+    /// The image GPUI draws for a picture, if it can draw its format. An
+    /// SVG it is never given to draw: `svgs.rs` does.
     pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
         if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
             return Some(image.clone());
         }
-        let format = gpui_format(picture.format)?;
+        let format = gpui_format(picture.format).filter(|f| *f != gpui::ImageFormat::Svg)?;
         // Pictures no sheet holds any more are let go.
         self.images.retain(|(p, _)| Arc::strong_count(p) > 1);
         let image = Arc::new(gpui::Image::from_bytes(format, picture.bytes.to_vec()));
@@ -182,6 +184,7 @@ impl Workbook {
         }
         // One zcel or Excel did something to is taken as it shows.
         let picture = self.state.selected_drawing()?.kind.plain_picture()?;
+        // An SVG too: its bytes are handed over, not drawn.
         let format = gpui_format(picture.format)?;
         Some(gpui::Image::from_bytes(format, picture.bytes.to_vec()))
     }
@@ -377,6 +380,13 @@ impl Workbook {
                 continue;
             }
             let content = match &drawing.kind {
+                kind @ DrawingKind::Picture(_)
+                    if kind.image().is_some_and(|p| p.format == PictureFormat::Svg) =>
+                {
+                    kind.image()
+                        .cloned()
+                        .and_then(|p| self.svg_element(&p, (rect.w, rect.h), window, cx))
+                }
                 kind @ DrawingKind::Picture(_) => kind
                     .image()
                     .and_then(|p| self.drawings.image(p))
@@ -1224,7 +1234,7 @@ pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
     .size_full()
 }
 
-/// The format GPUI knows a picture's by, for the kinds it can draw.
+/// The format GPUI knows a picture's by, for the kinds it can take.
 fn gpui_format(format: PictureFormat) -> Option<gpui::ImageFormat> {
     Some(match format {
         PictureFormat::Png => gpui::ImageFormat::Png,
@@ -1247,7 +1257,8 @@ pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
 }
 
 /// The box Excel shows for a picture whose image is not to be had: the
-/// file it links to is not there, or is not one that can be shown.
+/// file it links to is not there, or is not one that can be shown, or it is
+/// an SVG that is damaged or takes too much to draw.
 fn no_picture(drawing: &Drawing) -> Div {
     let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
     let why = match xml.contains("r:link=") {
@@ -1287,11 +1298,9 @@ fn no_picture(drawing: &Drawing) -> Div {
 /// What stands in for an object zcel keeps but cannot draw: an outline
 /// with its name.
 pub(super) fn placeholder(drawing: &Drawing) -> Div {
-    if matches!(&drawing.kind, DrawingKind::Other(kind) if &**kind == "pic") {
-        return no_picture(drawing);
-    }
     let what = match &drawing.kind {
-        DrawingKind::Picture(_) => "Picture",
+        DrawingKind::Picture(_) => return no_picture(drawing),
+        DrawingKind::Other(kind) if &**kind == "pic" => return no_picture(drawing),
         DrawingKind::Chart(_) => "Chart",
         DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Embedded(_) => "Embedded object",

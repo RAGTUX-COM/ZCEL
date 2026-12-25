@@ -20,9 +20,11 @@ use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bou
 use crate::pdf::FontBook;
 
 pub use smaller::{picture_color, smaller_picture};
+pub use svg::{DrawnSvg, Fineness, draw_svg, is_guarded};
 
 mod effects;
 mod smaller;
+mod svg;
 
 /// The longest side of an image drawn, in pixels: a shape larger on screen
 /// is drawn smaller and stretched.

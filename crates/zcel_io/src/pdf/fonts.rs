@@ -167,7 +167,7 @@ struct State {
 
 /// The system's fonts, for measuring and drawing printed text.
 pub struct FontBook {
-    db: Database,
+    db: Arc<Database>,
     state: Mutex<State>,
 }
 
@@ -193,7 +193,7 @@ impl FontBook {
     /// A book over the fonts in `db`, for tests that bring their own.
     pub fn with_database(db: Database) -> Self {
         Self {
-            db,
+            db: Arc::new(db),
             state: Mutex::new(State::default()),
         }
     }
@@ -204,6 +204,11 @@ impl FontBook {
 
     pub(crate) fn database(&self) -> &Database {
         &self.db
+    }
+
+    /// The same fonts for usvg, which keeps them as long as a drawing's tree.
+    pub(crate) fn shared_database(&self) -> Arc<Database> {
+        self.db.clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {

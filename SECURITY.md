@@ -35,6 +35,14 @@ EMF and WMF pictures are played by zcel itself, not by Windows. The work
 and the memory one may take are limited, and what is drawn is cut to the
 page before it is painted.
 
+SVG pictures are drawn away from the window's own work, after zcel has
+reckoned what the whole picture comes to: how much it repeats, how far off
+the page it reaches, and the time and memory it needs. One that goes too far
+shows "The picture can't be displayed". Only what is inside the SVG file is
+drawn: an image it names by a path or an address is left out and never
+looked for, on this computer or another. A picture that ends zcel, hangs its
+window or gets it to read another file is a security problem.
+
 ## Reporting a problem
 
 Please report it privately, through GitHub's private vulnerability

@@ -527,7 +527,7 @@ impl Canvas {
 /// What it costs to find which pixels a path covers from `top` to `foot`:
 /// each of its edges is followed down the rows it crosses, four times a
 /// row, and put in its place among the others there.
-fn edge_work(path: &Path, top: f32, foot: f32) -> u64 {
+pub(crate) fn edge_work(path: &Path, top: f32, foot: f32) -> u64 {
     use tiny_skia::PathSegment::{Close, CubicTo, LineTo, MoveTo, QuadTo};
     let rows = |a: f32, b: f32| f64::from((a.max(b).min(foot) - a.min(b).max(top)).max(0.));
     let (mut start, mut now, mut sum) = (0f32, 0f32, 0f64);
