@@ -528,3 +528,16 @@ fn both_groups_are_on_one_scale_where_a_value_axis_is_taken_away() {
         assert!(place(&marks, "0.4").is_empty());
     }
 }
+
+/// A chart with no series made a Radar has markers, as Excel has it: it
+/// reports `xlRadarMarkers` for a chart it was told to make `xlRadar`,
+/// writes that, and gives the first series markers.
+#[test]
+fn a_chart_without_series_made_a_radar_has_markers() {
+    let mut chart = Chart {
+        plots: vec![Plot::new(columns(), Vec::new())],
+        ..Chart::default()
+    };
+    chart.set_form(ChartForm::Radar);
+    assert_eq!(chart.form(), Some(ChartForm::RadarMarkers));
+}
