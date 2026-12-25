@@ -1555,7 +1555,8 @@ The one item left open is the accessibility tree, which waits on GPUI.
   level in the preview (GPUI cannot turn glyphs) though turned in the
   PDF; rich text prints as one run; no complex-script shaping or
   right-to-left text; CFF-outline fonts are passed over for TrueType
-  ones; header pictures are kept, not drawn; dates in headers print as
+  ones; ~~header pictures are kept, not drawn~~ (drawn since 2026-12-25);
+  dates in headers print as
   `yyyy-mm-dd`; columns print at Windows Excel's widths, so Excel for
   Mac breaks pages somewhat differently; changing the page setup is
   not undoable; the Print button reaching a printer was not tried, nor
@@ -6797,7 +6798,7 @@ right to left, zeros and headings) shows as the file has it.
   cell's page, as Excel's does, where it used to open Page Setup; a
   page has a number, a header and a footer when something on it prints
   (`Book::print_extent`), and says "Click to add data" otherwise. Left:
-  Picture and Format Picture; print titles repeated on later pages;
+  ~~Picture and Format Picture~~ (done 2026-12-25); print titles repeated on later pages;
   drawings and merged cells split where they cross two pages (they
   are drawn across the gap); formatting header text with the Home
   tab; the header and footer margins dragged (whether Excel's ruler
@@ -7281,8 +7282,13 @@ dashed outline.
   (`tools/oracle/windows/make-smartart.ps1`); tests in
   `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
   shows as an outline, and one inside a group is not drawn.
-- **S** Pictures in headers and footers and SVG pictures printed. Done
-  when they print where Excel prints them.
+- **S** ~~Pictures in headers and footers~~ and SVG pictures printed. Done
+  when they print where Excel prints them. Done 2026-12-25 for headers
+  and footers: read from and written to the sheet's own VML
+  (`package/header_pictures.rs`), laid out at the places Excel's PDF has
+  them (`zcel_io/tests/header_pictures.rs`), shown in Page Layout view,
+  put in and formatted from the Header & Footer tab. Left: SVG pictures;
+  the picture buttons of Page Setup's Header and Footer dialogs.
 - **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
   inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >

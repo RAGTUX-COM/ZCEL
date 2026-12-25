@@ -61,9 +61,6 @@ pub(crate) fn survey(
         count(&["spreadsheetml.externalLink+xml"]).saturating_sub(read_links),
     );
 
-    // Print settings are the book's; pictures in headers are not.
-    let mut printing: Vec<String> = Vec::new();
-
     // Each worksheet part.
     let none = HashSet::new();
     let (mut sparklines, mut objects, mut controls) = (0, 0, 0);
@@ -75,9 +72,6 @@ pub(crate) fn survey(
         sparklines += found.sparklines;
         objects += found.objects.len();
         controls += found.controls;
-        if found.printing && !printing.contains(&name) {
-            printing.push(name);
-        }
     }
     // Sparklines are read into the book; the count is kept for the scan's
     // own test.
@@ -86,7 +80,6 @@ pub(crate) fn survey(
     // ActiveX controls, and kinds no longer made, are only kept.
     let controls = controls.saturating_sub(drawn_controls);
     report.unsupported(Unsupported::FormControls, controls);
-    report.unsupported(Unsupported::PrintSettings, printing.len());
 }
 
 /// What a worksheet part holds that the book does not.
@@ -97,17 +90,12 @@ struct SheetSurvey {
     /// file has each twice, once for readers of the older format.
     objects: HashSet<Option<u32>>,
     controls: usize,
-    /// Pictures in the header or footer (`&G`, `<legacyDrawingHF>`).
-    printing: bool,
 }
 
 fn scan_sheet(source: impl BufRead, previewed: &HashSet<u32>) -> SheetSurvey {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut out = SheetSurvey::default();
-    // Inside `<headerFooter>`, where text holding `&G` places a picture.
-    let mut in_header_footer = false;
-    let mut after_amp = false;
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e) | Event::Empty(e)) => {
@@ -123,23 +111,8 @@ fn scan_sheet(source: impl BufRead, previewed: &HashSet<u32>) -> SheetSurvey {
                         }
                     }
                     "control" if !is_shown(shape()) => out.controls += 1,
-                    "legacyDrawingHF" | "drawingHF" => out.printing = true,
-                    "headerFooter" => in_header_footer = true,
                     _ => {}
                 }
-            }
-            // `&G` arrives as an `&amp;` reference and then text from `G`.
-            Ok(Event::GeneralRef(r)) if in_header_footer => {
-                after_amp = &*r == "amp";
-            }
-            Ok(Event::Text(t)) if in_header_footer => {
-                if after_amp && t.starts_with("G") {
-                    out.printing = true;
-                }
-                after_amp = false;
-            }
-            Ok(Event::End(e)) if e.local_name().as_ref() == "headerFooter" => {
-                in_header_footer = false;
             }
             Ok(Event::Eof) | Err(_) => return out,
             _ => {}
@@ -184,7 +157,6 @@ mod tests {
                 sparklines: 2,
                 objects: HashSet::new(),
                 controls: 0,
-                printing: true,
             }
         );
         let plain = r#"<worksheet><sheetData/><pageMargins left="0.7"/><pageSetup orientation="portrait"/><headerFooter/></worksheet>"#;
@@ -192,10 +164,6 @@ mod tests {
             scan_sheet(plain.as_bytes(), &HashSet::new()),
             SheetSurvey::default()
         );
-        let modelled = r#"<worksheet><sheetData/><pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CPage &amp;P</oddHeader></headerFooter><rowBreaks><brk id="3" man="1"/></rowBreaks></worksheet>"#;
-        assert!(!scan_sheet(modelled.as_bytes(), &HashSet::new()).printing);
-        let pictured = r#"<worksheet><sheetData/><legacyDrawingHF r:id="rId1"/></worksheet>"#;
-        assert!(scan_sheet(pictured.as_bytes(), &HashSet::new()).printing);
     }
 
     #[test]

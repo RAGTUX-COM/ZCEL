@@ -8,6 +8,7 @@
 //! Lengths in the setup are in inches, as files store them; everything
 //! laid out is in points (72 to the inch).
 
+mod header_pictures;
 mod headers;
 mod job;
 mod layout;
@@ -17,14 +18,15 @@ mod preview;
 
 use std::collections::BTreeSet;
 
+pub use header_pictures::{HeaderPages, HeaderPicture, HeaderPictureColor, HeaderSlot};
 pub use headers::{
     HEADER_LIMIT, HeaderContext, HeaderRun, cut_header, fits_header, header_length, join_sections,
     render_section, section_from_edit, section_to_edit, split_sections,
 };
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{
-    ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page, layout_range,
-    range_points,
+    ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, header_pictures_at,
+    layout_page, layout_range, range_points,
 };
 pub use paginate::{
     AreaBands, Geometry, Page, PageBands, Pagination, base_col_px, page_bands, paginate,
@@ -164,6 +166,8 @@ pub struct HeaderFooter {
     /// The left and right sections line up with the page margins rather
     /// than the paper's edges.
     pub align_with_margins: bool,
+    /// The pictures of its sections, which show where their text has `&G`.
+    pub pictures: std::collections::BTreeMap<HeaderSlot, HeaderPicture>,
 }
 
 impl Default for HeaderFooter {
@@ -179,6 +183,7 @@ impl Default for HeaderFooter {
             different_first: false,
             scale_with_doc: true,
             align_with_margins: true,
+            pictures: Default::default(),
         }
     }
 }
@@ -188,15 +193,27 @@ impl HeaderFooter {
         self == &Self::default()
     }
 
+    /// Whether any of its headers or footers says anything.
+    pub fn has_text(&self) -> bool {
+        [
+            &self.odd_header,
+            &self.odd_footer,
+            &self.even_header,
+            &self.even_footer,
+            &self.first_header,
+            &self.first_footer,
+        ]
+        .into_iter()
+        .any(|text| !text.trim().is_empty())
+    }
+
     /// The header and footer of page `number` (1 for the first printed
     /// page, whatever number it shows).
     pub fn for_page(&self, number: usize) -> (&str, &str) {
-        if self.different_first && number == 1 {
-            (&self.first_header, &self.first_footer)
-        } else if self.different_odd_even && number.is_multiple_of(2) {
-            (&self.even_header, &self.even_footer)
-        } else {
-            (&self.odd_header, &self.odd_footer)
+        match self.pages_of(number) {
+            HeaderPages::First => (&self.first_header, &self.first_footer),
+            HeaderPages::Even => (&self.even_header, &self.even_footer),
+            HeaderPages::Odd => (&self.odd_header, &self.odd_footer),
         }
     }
 }

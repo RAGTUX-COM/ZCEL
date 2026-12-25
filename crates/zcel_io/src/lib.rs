@@ -608,6 +608,7 @@ fn prepare_over(
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::cell_pictures::apply(package, book)?;
             let package = package::background::apply(package, book)?;
+            let package = package::header_pictures::apply(package, book)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = package::timelines::apply(package, book)?;

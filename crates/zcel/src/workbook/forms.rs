@@ -16,8 +16,8 @@ use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
     commands, copy_picture, create_names, custom_lists, custom_views, dialog, error_checking,
-    forecast_sheet, format_control, function_dialogs, pivot_pages, series_dialog, special_dialog,
-    spelling, toolpak, what_if, working, zoom_dialog,
+    forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages, series_dialog,
+    special_dialog, spelling, toolpak, what_if, working, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -34,6 +34,7 @@ pub(super) enum Form {
     ApplyNames(apply_names::ApplyNamesDialog),
     PivotPages(pivot_pages::PivotPagesDialog),
     CopyPicture(copy_picture::CopyPictureDialog),
+    HeaderPicture(Box<header_picture::HeaderPictureDialog>),
     GoalSeek(what_if::GoalSeekDialog),
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
@@ -84,6 +85,7 @@ impl FormsUi {
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         match self.dialog.as_mut()? {
             Form::Series(d) => d.buffer(),
+            Form::HeaderPicture(d) => d.buffer(),
             Form::MoveChart(d) => d.buffer(),
             Form::CustomLists(d) => d.buffer(),
             Form::AutoCorrect(d) => d.buffer(),
@@ -120,6 +122,7 @@ impl FormsUi {
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         match self.dialog.as_ref()? {
             Form::Series(d) => d.buffer_ref(),
+            Form::HeaderPicture(d) => d.buffer_ref(),
             Form::MoveChart(d) => d.buffer_ref(),
             Form::CustomLists(d) => d.buffer_ref(),
             Form::AutoCorrect(d) => d.buffer_ref(),
@@ -284,6 +287,7 @@ impl Workbook {
             Form::ApplyNames(d) => self.apply_names_panel(d, window, cx),
             Form::PivotPages(d) => self.pivot_pages_panel(d, window, cx),
             Form::CopyPicture(d) => self.copy_picture_panel(*d, window, cx),
+            Form::HeaderPicture(d) => self.header_picture_panel(d, window, cx),
             Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),

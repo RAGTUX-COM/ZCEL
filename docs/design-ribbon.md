@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 371 run a zcel command, 47 are missing
-(18 shown disabled, 29 left out with their groups), and 28 are out of
+Counts over the 446 controls: 373 run a zcel command, 45 are missing
+(16 shown disabled, 29 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2178,8 +2178,8 @@ UI Automation on 2026-12-24 (names, kinds and KeyTips).
 | 7 |  | File Path | button | large | J H, T | `InsertHeaderElement { Path }` | yes | `link` 32/16 |
 | 8 |  | File Name | button | large | J H, N | `InsertHeaderElement { File }` | yes | `document_text` 32/16 |
 | 9 |  | Sheet Name | button | large | J H, S | `InsertHeaderElement { Tab }` | yes | `table_simple` 32/16 |
-| 10 |  | Picture | button | large | J H, I | missing (a header's picture is kept, not placed) | disabled | `image` 32/16 |
-| 11 |  | Format Picture | button | large | J H, C | missing | disabled | `image_edit` 32/16 |
+| 10 |  | Picture | button | large | J H, I | `header_picture::InsertHeaderPicture` | yes | `image` 32/16 |
+| 11 |  | Format Picture | button | large | J H, C | `header_picture::FormatHeaderPicture`; enabled when the section typed in shows a picture | yes | `image_edit` 32/16 |
 | 12 | Navigation | Go to Header | button | large | J H, E | `GoToHeader`; enabled in a footer | yes | `arrow_up` 32/16 |
 | 13 |  | Go to Footer | button | large | J H, G | `GoToFooter`; enabled in a header | yes | `arrow_down` 32/16 |
 | 14 | Options | Different First Page | checkbox | small | J H, F | `ToggleHeaderOption { DifferentFirst }` | yes | none (check box) |

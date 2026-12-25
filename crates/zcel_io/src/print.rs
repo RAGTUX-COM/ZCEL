@@ -22,8 +22,8 @@ use zcel_core::{Book, SheetId, formula};
 use crate::Error;
 use crate::archive::Archive;
 use crate::package::{
-    Doc, Tag, WORKBOOK_ORDER, WORKSHEET_ORDER, children, inner_text, local, merge_children,
-    rewrite_zip, split_element,
+    Doc, Tag, WORKBOOK_ORDER, WORKSHEET_ORDER, children, header_pictures, inner_text, local,
+    merge_children, rewrite_zip, split_element,
 };
 
 /// The worksheet elements this module writes.
@@ -248,7 +248,9 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
             continue;
         };
         if let Some(doc) = Doc::parse(&xml) {
-            setups.insert(sheet, read_chart_sheet(&doc));
+            let mut setup = read_chart_sheet(&doc);
+            setup.header_footer.pictures = header_pictures::read(archive, &entry, &doc);
+            setups.insert(sheet, setup);
         }
     }
     let mut skipped = 0;

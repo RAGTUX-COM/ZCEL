@@ -945,6 +945,8 @@ pub struct HeaderFacts {
     pub different_odd_even: bool,
     pub scale_with_document: bool,
     pub align_with_margins: bool,
+    /// The section typed in shows a picture.
+    pub pictured: bool,
     /// The ready-made headers as this sheet would show them.
     pub presets: Vec<String>,
 }
@@ -957,6 +959,10 @@ pub fn header_footer(f: &Facts) -> ControlState {
 
 fn header_fact(f: &Facts, of: fn(&HeaderFacts) -> bool) -> bool {
     f.header_footer.as_ref().is_some_and(of)
+}
+
+pub fn format_header_picture(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| h.pictured))
 }
 
 pub fn go_to_header(f: &Facts) -> ControlState {

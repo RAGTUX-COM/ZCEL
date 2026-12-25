@@ -420,6 +420,7 @@ mod frames;
 mod function_dialogs;
 mod go_to;
 mod h_scroll;
+mod header_picture;
 mod insert_chart;
 mod inspect;
 mod keyboard;
@@ -4201,6 +4202,7 @@ impl Workbook {
         let root = Self::on_apply_names_actions(root, cx);
         let root = Self::on_pivot_pages_actions(root, cx);
         let root = Self::on_copy_picture_actions(root, cx);
+        let root = Self::on_header_picture_actions(root, cx);
         let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);

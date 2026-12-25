@@ -176,6 +176,9 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
                     print::read_sheet(&doc)
                 };
                 setup.fit_to_page = on(&doc.root, "fitToPage", false);
+                // The pictures of headers are the sheet's in every view.
+                setup.header_footer.pictures =
+                    book.page_setup(sheet).header_footer.pictures.clone();
                 setup.print_area = ranges("PrintArea").unwrap_or_default();
                 for r in ranges("PrintTitles").unwrap_or_default() {
                     if let Some(rows) = rows_of(r) {

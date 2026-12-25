@@ -80,6 +80,8 @@ pub struct HeaderRun {
     pub strike: bool,
     /// `0xRRGGBB`.
     pub color: Option<u32>,
+    /// Where the section's picture shows: a run of its own with no text.
+    pub picture: bool,
 }
 
 impl HeaderRun {
@@ -91,6 +93,7 @@ impl HeaderRun {
             && self.underline == other.underline
             && self.strike == other.strike
             && self.color == other.color
+            && self.picture == other.picture
     }
 }
 
@@ -222,6 +225,7 @@ pub fn render_section(section: &str, ctx: &HeaderContext) -> Vec<Vec<HeaderRun>>
         }
     };
     let mut i = 0;
+    let mut pictured = false;
     while i < chars.len() {
         let c = chars[i];
         if c == '\r' {
@@ -295,9 +299,19 @@ pub fn render_section(section: &str, ctx: &HeaderContext) -> Vec<Vec<HeaderRun>>
                 }
                 i = end;
             }
-            // A picture, outline, shadow, superscript and subscript: not
-            // drawn.
-            'G' | 'g' | 'O' | 'o' | 'H' | 'h' | 'X' | 'x' | 'Y' | 'y' => {}
+            // A section has one picture: a second code shows nothing.
+            'G' | 'g' => {
+                if !std::mem::replace(&mut pictured, true)
+                    && let Some(line) = lines.last_mut()
+                {
+                    line.push(HeaderRun {
+                        picture: true,
+                        ..format.clone()
+                    });
+                }
+            }
+            // Outline, shadow, superscript and subscript: not drawn.
+            'O' | 'o' | 'H' | 'h' | 'X' | 'x' | 'Y' | 'y' => {}
             d if d.is_ascii_digit() => {
                 let mut digits = d.to_string();
                 while i < chars.len() && chars[i].is_ascii_digit() {

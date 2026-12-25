@@ -55,6 +55,7 @@ pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage
 pub use super::format_painter::FormatPainter;
 pub use super::format_pane::FormatObjectOn;
 pub use super::function_dialogs::InsertFunction;
+pub use super::header_picture::{FormatHeaderPicture, InsertHeaderPicture};
 pub use super::insert_chart::{
     InsertChartDialog, InsertChartOn, Page as ChartPage, combo_items, form_items,
 };

@@ -340,6 +340,7 @@ fn a_running_control_has_a_tooltip_and_a_missing_one_is_disabled() {
             let footer = Facts {
                 header_footer: Some(crate::ribbon::facts::HeaderFacts {
                     in_footer: true,
+                    pictured: true,
                     ..Default::default()
                 }),
                 ..full_facts()

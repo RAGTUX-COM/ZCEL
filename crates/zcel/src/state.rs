@@ -61,7 +61,7 @@ pub use data::FilterKind;
 mod panes;
 mod scroll;
 pub use page_layout::{
-    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler,
+    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler, slot_of,
 };
 pub use scroll::ScrollBar;
 mod view;

@@ -8,6 +8,7 @@
 //! [`Region::locate`] turns a cell and an offset into a place on the page,
 //! which is how anchored drawings (pictures, charts) can be placed later.
 
+use super::header_pictures::HeaderSlot;
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
 use super::paginate::{Geometry, Page, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
@@ -558,7 +559,7 @@ fn page_headers(
         pages,
         ..context.clone()
     };
-    header_footer(
+    let pictures = header_footer(
         setup,
         index + 1,
         &context,
@@ -567,6 +568,24 @@ fn page_headers(
         measure,
         &mut out.items,
     );
+    // Under the cells, as Excel prints them: a watermark is one.
+    let page = Rect {
+        x: 0.,
+        y: 0.,
+        w: out.width,
+        h: out.height,
+    };
+    let drawn = pictures.into_iter().filter_map(|(slot, rect)| {
+        let picture = setup.header_footer.picture(slot)?;
+        Some(Item::Drawn {
+            marks: picture.marks(setup.black_and_white),
+            origin: (rect.x, rect.y),
+            // Of the size its marks have.
+            scale: rect.w / picture.width * 0.75,
+            clip: page,
+        })
+    });
+    out.items.splice(0..0, drawn.collect::<Vec<_>>());
 }
 
 fn total_of(placed: &[(u32, f32, f32)]) -> f32 {
@@ -1752,6 +1771,26 @@ fn fit_number(
 }
 
 /// The header and footer of a page.
+/// Where the pictures of the header and the footer of page `number` (1 for
+/// the first printed one) are on the paper, in points. `scale` is what the
+/// page prints at.
+pub fn header_pictures_at(
+    setup: &PageSetup,
+    number: usize,
+    context: &HeaderContext,
+    paper: (f32, f32),
+    scale: f32,
+    measure: &dyn Measure,
+) -> Vec<(HeaderSlot, Rect)> {
+    if setup.header_footer.pictures.is_empty() {
+        return Vec::new();
+    }
+    let mut items = Vec::new();
+    header_footer(setup, number, context, paper, scale, measure, &mut items)
+}
+
+/// Adds the texts of a page's header and footer, and answers where their
+/// pictures go.
 fn header_footer(
     setup: &PageSetup,
     number: usize,
@@ -1760,7 +1799,8 @@ fn header_footer(
     scale: f32,
     measure: &dyn Measure,
     items: &mut Vec<Item>,
-) {
+) -> Vec<(HeaderSlot, Rect)> {
+    let mut pictures = Vec::new();
     let hf = &setup.header_footer;
     let (header, footer) = hf.for_page(number);
     let m = &setup.margins;
@@ -1781,6 +1821,14 @@ fn header_footer(
             if part.is_empty() {
                 continue;
             }
+            let slot = HeaderSlot {
+                pages: hf.pages_of(number),
+                footer: !top,
+                section,
+            };
+            let picture = hf.picture(slot);
+            let pictured =
+                picture.map_or((0., 0.), |p| (p.width * size_scale, p.height * size_scale));
             let lines = render_section(part, context);
             let laid: Vec<Vec<(HeaderRun, Font, f32)>> = lines
                 .iter()
@@ -1796,7 +1844,10 @@ fn header_footer(
                                 bold: run.bold,
                                 italic: run.italic,
                             };
-                            let wide = measure.width(&run.text, &font);
+                            let wide = match run.picture {
+                                true => pictured.0,
+                                false => measure.width(&run.text, &font),
+                            };
                             (run.clone(), font, wide)
                         })
                         .collect()
@@ -1805,7 +1856,16 @@ fn header_footer(
             let heights: Vec<(f32, f32)> = laid
                 .iter()
                 .map(|runs| {
-                    let fonts = runs.iter().map(|r| &r.1);
+                    // A picture stands on the line, which is as tall as
+                    // the picture where it is alone.
+                    let tall = match runs.iter().any(|r| r.0.picture) {
+                        true => pictured.1,
+                        false => 0.,
+                    };
+                    if tall > 0. && runs.iter().all(|r| r.0.picture) {
+                        return (tall, tall);
+                    }
+                    let fonts = runs.iter().filter(|r| !r.0.picture).map(|r| &r.1);
                     let fallback = Font {
                         family: DEFAULT_FONT.to_owned(),
                         size: DEFAULT_FONT_POINTS * size_scale,
@@ -1821,7 +1881,9 @@ fn header_footer(
                         .map(|r| measure.line_height(&r.1))
                         .fold(0., f32::max)
                         .max(measure.line_height(&fallback));
-                    (ascent.max(measure.ascent(&fallback)), line)
+                    let ascent = ascent.max(measure.ascent(&fallback));
+                    let more = (tall - ascent).max(0.);
+                    (ascent + more, line + more)
                 })
                 .collect();
             let total: f32 = heights.iter().map(|h| h.1).sum();
@@ -1839,6 +1901,19 @@ fn header_footer(
                 };
                 let baseline = y + ascent;
                 for (run, font, w) in runs {
+                    if run.picture {
+                        if picture.is_some() {
+                            let rect = Rect {
+                                x,
+                                y: baseline - pictured.1,
+                                w: pictured.0,
+                                h: pictured.1,
+                            };
+                            pictures.push((slot, rect));
+                        }
+                        x += w;
+                        continue;
+                    }
                     let color = if setup.black_and_white {
                         0
                     } else {
@@ -1868,6 +1943,7 @@ fn header_footer(
             }
         }
     }
+    pictures
 }
 
 #[cfg(test)]

@@ -76,6 +76,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pictures in headers and footers show in Page Layout view and Print
+  Preview and are printed and exported to PDF, where Excel prints them, at
+  the size, with the crop and in the colours the file gives them. The
+  Header & Footer tab's Picture puts one in from a file, and Format
+  Picture changes its size, crop, colour, brightness and contrast.
 - Home > Copy > Copy as Picture puts a picture of the selected cells, or
   of the selected drawings together, on the clipboard: as the screen shows
   them or as they print, clear between what is drawn or as a bitmap on

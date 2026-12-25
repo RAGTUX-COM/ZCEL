@@ -17,25 +17,32 @@
 //! footer margin, each in three sections a third of the room between
 //! the side margins.
 
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    Action, AnyElement, Bounds, ContentMask, Context, CursorStyle, Div, FocusHandle, Hsla,
+    Action, AnyElement, Bounds, ContentMask, Context, Corners, CursorStyle, Div, FocusHandle, Hsla,
     MouseButton, MouseDownEvent, PromptLevel, Role, SharedString, Stateful, Window, actions,
     canvas, div, fill, point, prelude::*, px, size,
 };
-use zcel_core::print::{HeaderContext, HeaderRun, render_section, split_sections};
+use zcel_core::print::{
+    HeaderContext, HeaderPicture, HeaderRun, HeaderSlot, header_pictures_at, render_section,
+    split_sections,
+};
+use zcel_core::shape::mark::Mark;
 use zcel_core::{
     Axis, CellStyle, Color, FontFamily, FontSize, SheetViewMode, TextBuffer, Underline,
 };
 
 use super::a11y_shell::{Access, Press, on_press, on_set_text};
+use super::shapes::PageShapes;
 use super::text_input::{Surface, TextTarget};
 use super::{
     Cancel, Confirm, MoveDown, MoveUp, SelectDown, SelectUp, TabNext, TabPrev, Workbook, colors,
     styling,
 };
-use crate::state::{HeaderElement, HeaderOption, HeaderPlace, Paper, PaperMargins};
+use crate::state::{HeaderElement, HeaderOption, HeaderPlace, Paper, PaperMargins, slot_of};
 
 actions!(
     zcel,
@@ -125,6 +132,10 @@ const FIELD_CONTEXT: &str = "HeaderField";
 /// The side margins a header keeps when it does not follow the page's.
 const OWN_MARGIN_INCHES: f32 = 0.7;
 
+/// A header's picture to paint: its marks and how many pixels at 100%
+/// they are wide, and the boxes of its page and of itself.
+type DrawnPicture = (Arc<[Mark]>, f32, [f32; 4], [f32; 4]);
+
 /// The names of a header's sections.
 const SECTIONS: [&str; 3] = ["Left", "Center", "Right"];
 
@@ -139,6 +150,9 @@ pub(super) struct Ui {
     /// Footer tab goes back to when its menu took the keyboard.
     last: Option<(HeaderPlace, (usize, usize))>,
     pub(super) text: TextBuffer,
+    /// What the headers' pictures are drawn with, and their images.
+    marks: RefCell<Vec<(HeaderPicture, Arc<[Mark]>)>>,
+    images: PageShapes,
 }
 
 impl Ui {
@@ -149,7 +163,25 @@ impl Ui {
             sheet: None,
             last: None,
             text: TextBuffer::new(""),
+            marks: RefCell::default(),
+            images: PageShapes::default(),
         }
+    }
+
+    /// The section being typed in and its page.
+    pub(super) fn section(&self) -> Option<(HeaderPlace, (usize, usize))> {
+        self.editing
+    }
+
+    /// What `picture` is drawn with, the same each frame.
+    fn marks_of(&self, picture: &HeaderPicture) -> Arc<[Mark]> {
+        let mut kept = self.marks.borrow_mut();
+        if let Some((_, marks)) = kept.iter().find(|(p, _)| p == picture) {
+            return marks.clone();
+        }
+        let marks = picture.marks(false);
+        kept.push((picture.clone(), marks.clone()));
+        marks
     }
 
     /// The text being typed, while a header or footer is.
@@ -201,19 +233,28 @@ fn run_style(run: &HeaderRun, sized: f32) -> CellStyle {
     }
 }
 
-/// The lines of a section, one under the other.
-fn section_lines(lines: &[Vec<HeaderRun>], sized: f32) -> Vec<Div> {
+/// The lines of a section, one under the other. The picture in them is
+/// `pictured` large; it is painted under the cells, and leaves room here.
+fn section_lines(lines: &[Vec<HeaderRun>], sized: f32, pictured: Option<(f32, f32)>) -> Vec<Div> {
     lines
         .iter()
         .map(|line| {
             let blank = run_style(&HeaderRun::default(), sized);
+            let blank_h = styling::line_px(&blank);
             let el = div()
                 .flex()
                 .flex_none()
                 .items_end()
                 .whitespace_nowrap()
-                .min_h(px(styling::line_px(&blank)));
+                .min_h(px(blank_h));
+            let alone = line.iter().all(|run| run.picture);
             el.children(line.iter().map(|run| {
+                if run.picture {
+                    let (w, h) = pictured.unwrap_or_default();
+                    // It stands on the text's baseline.
+                    let under = if alone { 0. } else { blank_h * 0.2 };
+                    return div().flex_none().w(px(w)).h(px(h)).mb(px(under));
+                }
                 styling::styled_text(div().flex_none(), &run_style(run, sized))
                     .child(SharedString::from(run.text.clone()))
             }))
@@ -360,6 +401,7 @@ impl Workbook {
             different_odd_even: hf.different_odd_even,
             scale_with_document: hf.scale_with_doc,
             align_with_margins: hf.align_with_margins,
+            pictured: self.header_is_pictured(place),
             presets: (0..HEADER_PRESETS)
                 .map(|i| preset_name(i, |s| section_text(s, &ctx)))
                 .collect(),
@@ -368,7 +410,7 @@ impl Workbook {
 
     /// The section a command of the Header & Footer tab is for: the one
     /// typed in, which has the keyboard again after this.
-    fn header_target(
+    pub(super) fn header_target(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -417,7 +459,7 @@ impl Workbook {
 
     /// Starts typing in the section at `place` on the page `page` (down,
     /// across); what was being typed elsewhere is kept first.
-    fn edit_header(
+    pub(super) fn edit_header(
         &mut self,
         place: HeaderPlace,
         page: (usize, usize),
@@ -484,6 +526,30 @@ impl Workbook {
         self.edit_header(place, page, window, cx);
     }
 
+    /// The headers' pictures on the pages on screen: what each is drawn
+    /// with, how wide that is, its page and its place. The one of the
+    /// section being typed in shows as its code.
+    fn pictures_drawn(&self, papers: &[Paper], hidden: bool) -> Vec<DrawnPicture> {
+        let hf = &self.state.page_setup().header_footer;
+        self.page_layout
+            .marks
+            .borrow_mut()
+            .retain(|(picture, _)| hf.pictures.values().any(|p| p == picture));
+        let mut out = Vec::new();
+        for paper in papers.iter().filter(|_| !hidden) {
+            for (slot, at) in self.header_pictures(paper) {
+                let typed = self.page_layout.editing.is_some_and(|(place, page)| {
+                    page == (paper.down, paper.across) && slot_of(hf, place) == slot
+                });
+                if let Some(picture) = hf.picture(slot).filter(|_| !typed) {
+                    let marks = self.page_layout.marks_of(picture);
+                    out.push((marks, picture.width / 0.75, paper.rect, at));
+                }
+            }
+        }
+        out
+    }
+
     /// The paper under the cells of the area `w` by `h`: the desk, each
     /// sheet with its line round it, the lines that close a page's
     /// gridlines at its left and top, and what a page without data says.
@@ -500,6 +566,8 @@ impl Workbook {
         let (header_w, header_h) = self.header_size();
         let paper_bg: Hsla = colors::cell_bg().into();
         let rtl = self.state.right_to_left();
+        let pictures = self.pictures_drawn(&papers, hidden);
+        let images = self.page_layout.images.clone();
         let layer = canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {
@@ -521,6 +589,21 @@ impl Workbook {
                             window.paint_quad(fill(sheet.dilate(hairline), paper_line()));
                         }
                         window.paint_quad(fill(sheet, paper_bg));
+                    }
+                    let shown: Vec<_> = pictures.iter().map(|p| &p.0).collect();
+                    images.keep(&shown, window, cx);
+                    for (marks, wide, sheet, at) in &pictures {
+                        let (sheet, at) = (rect(*sheet), rect(*at));
+                        // Of the size its marks have.
+                        let pixels = f32::from(at.size.width) / wide.max(0.01) * scale;
+                        let Some((image, _)) = images.image(marks, pixels, window, cx) else {
+                            continue;
+                        };
+                        window.with_content_mask(Some(ContentMask { bounds: sheet }), |window| {
+                            let _ = window.paint_image(at, at, Corners::default(), image, 0, false);
+                        });
+                    }
+                    for paper in &papers {
                         let cells = rect(paper.cells);
                         if let Some(line) = gridline {
                             let at = cells.origin - point(hairline, hairline);
@@ -644,6 +727,48 @@ impl Workbook {
             .collect()
     }
 
+    /// What the fields of the headers of printed page `number` say.
+    fn header_context_of(&self, number: usize) -> Option<HeaderContext> {
+        let axes = self.state.page_axes()?;
+        Some(HeaderContext {
+            page: axes.first_number + number as i64 - 1,
+            pages: axes.page_count() as i64,
+            ..super::print::header_context(self, self.state.sheet())
+        })
+    }
+
+    /// Where the pictures of a page's header and footer are, in pixels of
+    /// the cell area: left, top, width and height.
+    pub(super) fn header_pictures(&self, paper: &Paper) -> Vec<(HeaderSlot, [f32; 4])> {
+        let setup = self.state.page_setup();
+        if setup.header_footer.pictures.is_empty() {
+            return Vec::new();
+        }
+        let of = || {
+            let number = paper.number?;
+            let context = self.header_context_of(number)?;
+            let scale = self.state.page_axes()?.scale;
+            Some((number, context, scale))
+        };
+        let Some((number, context, scale)) = of() else {
+            return Vec::new();
+        };
+        let points = setup.paper_points();
+        let [x, y, w, _] = paper.rect;
+        let k = w / points.0.max(1.);
+        header_pictures_at(
+            setup,
+            number,
+            &context,
+            points,
+            scale,
+            zcel_io::FontBook::system(),
+        )
+        .into_iter()
+        .map(|(slot, r)| (slot, [x + r.x * k, y + r.y * k, r.w * k, r.h * k]))
+        .collect()
+    }
+
     /// The three sections of a page's header and of its footer.
     fn header_boxes(
         &self,
@@ -660,12 +785,10 @@ impl Workbook {
         };
         let setup = self.state.page_setup();
         let hf = &setup.header_footer;
-        let sheet = self.state.sheet();
-        let ctx = HeaderContext {
-            page: axes.first_number + number as i64 - 1,
-            pages: axes.page_count() as i64,
-            ..super::print::header_context(self, sheet)
+        let Some(ctx) = self.header_context_of(number) else {
+            return Vec::new();
         };
+        let pictures = self.header_pictures(paper);
         let [x, y, w, h] = paper.rect;
         let (left, right) = if hf.align_with_margins {
             (m.left, m.right)
@@ -741,7 +864,10 @@ impl Workbook {
                                 "Add header"
                             })
                     });
-                let lines = section_lines(&render_section(text, &ctx), sized);
+                let slot = slot_of(hf, place);
+                let pictured = pictures.iter().find(|(of, _)| *of == slot);
+                let pictured = pictured.map(|(_, [_, _, w, h])| (*w, *h));
+                let lines = section_lines(&render_section(text, &ctx), sized, pictured);
                 let id = (
                     "page-header",
                     (paper.down * 2048 + paper.across) * 6 + usize::from(is_footer) * 3 + section,
@@ -840,7 +966,13 @@ impl Workbook {
 fn section_text(section: &str, ctx: &HeaderContext) -> String {
     render_section(section, ctx)
         .iter()
-        .map(|line| line.iter().map(|run| run.text.as_str()).collect::<String>())
+        .map(|line| {
+            let said = |run: &HeaderRun| match run.picture {
+                true => "Picture".to_owned(),
+                false => run.text.clone(),
+            };
+            line.iter().map(said).collect::<String>()
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

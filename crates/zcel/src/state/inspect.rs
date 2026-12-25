@@ -163,6 +163,7 @@ impl GridState {
             ] {
                 text.clear();
             }
+            h.pictures.clear();
             h.different_first = false;
             h.different_odd_even = false;
             self.book.set_page_setup(sheet, setup);

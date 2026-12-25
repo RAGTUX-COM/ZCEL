@@ -20,8 +20,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use zcel_core::print::{
-    HEADER_LIMIT, POINTS_PER_INCH, PageOrder, PageSetup, cut_header, fits_header, header_length,
-    join_sections, page_bands, section_from_edit, section_to_edit, split_sections,
+    HEADER_LIMIT, HeaderFooter, HeaderPicture, HeaderSlot, POINTS_PER_INCH, PageOrder, PageSetup,
+    cut_header, fits_header, header_length, join_sections, page_bands, section_from_edit,
+    section_to_edit, split_sections,
 };
 use zcel_core::{Axis, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, SheetViewMode};
 
@@ -409,6 +410,15 @@ pub struct HeaderPlace {
     pub page: usize,
 }
 
+/// Where the picture of the section at `place` is kept.
+pub fn slot_of(hf: &HeaderFooter, place: HeaderPlace) -> HeaderSlot {
+    HeaderSlot {
+        pages: hf.pages_of(place.page),
+        footer: place.footer,
+        section: place.section.min(2),
+    }
+}
+
 /// What the Header & Footer tab puts into a header or footer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderElement {
@@ -779,6 +789,30 @@ impl GridState {
         self.write_header(self.sheet, place, sections);
     }
 
+    /// The picture of the section at `place`, shown where its text has
+    /// `&[Picture]`.
+    pub fn header_picture(&self, place: HeaderPlace) -> Option<&HeaderPicture> {
+        let hf = &self.page_setup().header_footer;
+        hf.picture(slot_of(hf, place))
+    }
+
+    /// Makes `picture` the one of the section at `place` of `sheet`. As
+    /// the text it is no step to undo.
+    pub fn set_header_picture(
+        &mut self,
+        sheet: SheetId,
+        place: HeaderPlace,
+        picture: HeaderPicture,
+    ) {
+        if !self.book.contains_sheet(sheet) {
+            return;
+        }
+        let mut setup = self.book.print_setup(sheet).into_owned();
+        let slot = slot_of(&setup.header_footer, place);
+        setup.header_footer.pictures.insert(slot, picture);
+        self.write_header_setup(sheet, setup);
+    }
+
     fn write_header(&mut self, sheet: SheetId, place: HeaderPlace, sections: &[String; 3]) {
         let mut sections = sections.clone();
         let whole = join_sections(&sections);
@@ -811,6 +845,10 @@ impl GridState {
             (true, ..) => &mut hf.odd_footer,
         };
         *field = joined;
+        self.write_header_setup(sheet, setup);
+    }
+
+    fn write_header_setup(&mut self, sheet: SheetId, setup: PageSetup) {
         // Typed on the sheet shown, it goes to those grouped with it.
         if sheet == self.sheet {
             self.set_print_setup(setup);

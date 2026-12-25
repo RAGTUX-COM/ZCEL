@@ -144,14 +144,35 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     if replaced.is_empty() {
         return Ok(package);
     }
-    // What another part shows too stays.
-    for name in names.iter().filter(|n| n.ends_with(".rels")) {
+    keep_named(&mut zip, &names, &replaced, &added, &mut left);
+    if let Some(types) = &types {
+        replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
+    }
+    rewrite_zip(&mut zip, replaced, &left, added)
+}
+
+/// Takes out of `left` the parts that a relationship of the package still
+/// names, as it is with `replaced` and `added`.
+pub(super) fn keep_named(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    names: &[String],
+    replaced: &HashMap<String, Vec<u8>>,
+    added: &[(String, Vec<u8>)],
+    left: &mut HashSet<String>,
+) {
+    let all = names.iter().chain(added.iter().map(|(name, _)| name));
+    for name in all.filter(|n| n.ends_with(".rels")) {
         if left.is_empty() {
             break;
         }
-        let xml = match replaced.get(name) {
+        // One that goes itself keeps nothing.
+        if left.contains(name) {
+            continue;
+        }
+        let made = added.iter().find(|(n, _)| n == name).map(|(_, b)| b);
+        let xml = match replaced.get(name).or(made) {
             Some(bytes) => String::from_utf8(bytes.clone()).ok(),
-            None => text(&mut zip, name),
+            None => text(zip, name),
         };
         let base = name
             .rsplit_once("_rels/")
@@ -161,10 +182,6 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             left.remove(&rel.part(base));
         }
     }
-    if let Some(types) = &types {
-        replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
-    }
-    rewrite_zip(&mut zip, replaced, &left, added)
 }
 
 fn read_types(xml: &str) -> Result<Types, Error> {

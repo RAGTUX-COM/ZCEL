@@ -1020,9 +1020,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   over the gap between them, where Excel draws it in two parts. While a
   header or footer is typed its font and colour codes show as codes
   (`&"Arial,Bold"`, `&K`), and Excel's formatting of selected header
-  text with the Home tab is not there. Picture and Format Picture of
-  the Header & Footer tab are disabled: a header's picture is kept in
-  the file and printed by Excel, and zcel neither shows nor places it.
+  text with the Home tab is not there. Format Picture of the Header &
+  Footer tab has Excel's two tabs, Size and Picture, on one page, without
+  "Relative to original picture size"; a crop is counted on the picture
+  at its own size, as `PageSetup.CropLeft` counts it. Picture replaces a
+  section's picture without asking. A header's picture stands on the
+  text's baseline, where Excel's PDF has it about 2 points lower beside
+  text; it is as large as `PageSetup` says, where Excel's PDF draws it
+  1% wider and 5% taller than that. In Page Layout view it shows in its colours when the sheet
+  prints in black and white. A picture whose code is deleted stays in
+  the file, as in Excel.
   The ready-made headers and footers are Excel's without the ones that
   name the user, and were written down rather than read from Excel's
   list. The rulers measure in centimetres
@@ -1216,7 +1223,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
     the Header and Footer dialogs, Format Text and the picture buttons
-    are disabled. A header's sections are typed on one line each, with
+    are disabled (pictures are put in and formatted from the Header &
+    Footer tab). A header's sections are typed on one line each, with
     Excel's codes shown as codes. The margins' picture does not show
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
@@ -1540,7 +1548,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   set by hand. A chart written by zcel names its cells where Excel's
   reads them through hidden names; Excel opens both. Programs that do not
   know these kinds show a box that says so.
-- **Chart elements.** There are no data callouts and no Format pane; the
+- **Chart elements.** There are no data callouts (a label has no fill,
+  outline or shape of its own in zcel) and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text
   wider than a cell. An element added to a chart in a dark style is
@@ -1870,8 +1879,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Printing and PDF
 
-- SVG pictures are left out of printed pages, and pictures in headers and
-  footers are kept but not drawn.
+- SVG pictures are left out of printed pages.
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
 - Rotated text is level in the print preview, though turned in the PDF.

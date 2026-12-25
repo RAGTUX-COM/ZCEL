@@ -372,6 +372,58 @@ $wb.SaveAs("$Out\header-picture.xlsx", 51)
 $wb.Close($false)
 "header-picture.xlsx"
 
+# ---- Pictures in every section of headers and footers --------------------
+# On eight sheets: alone, with text, cropped, sized and recoloured, on a
+# scaled page, and on first and even pages. `$logo` is 192 by 96 pixels, and
+# `$fine` the same at 144 dots per inch.
+$wb = $x.Workbooks.Add()
+while ($wb.Worksheets.Count -lt 8) { [void]$wb.Worksheets.Add() }
+Add-Type -AssemblyName System.Drawing
+$logo = "$Out\logo.png"; $fine = "$Out\logo144.png"
+foreach ($pair in @(@($logo, 96), @($fine, 144))) {
+    $image = [Drawing.Bitmap]::new(192, 96)
+    $image.SetResolution($pair[1], $pair[1])
+    $paint = [Drawing.Graphics]::FromImage($image)
+    $paint.Clear([Drawing.Color]::FromArgb(200, 60, 30))
+    $paint.FillRectangle([Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(30, 90, 200)), 0, 0, 96, 48)
+    $image.Save($pair[0]); $paint.Dispose(); $image.Dispose()
+}
+function Put($setup, $section, $text) {
+    $setup."${section}Picture".Filename = $logo
+    $setup.$section = $text
+    $setup."${section}Picture"
+}
+foreach ($s in $wb.Worksheets) { $s.Range('A1').Value2 = 'x'; $s.PageSetup.PaperSize = 9 }
+$six = 'LeftHeader', 'CenterHeader', 'RightHeader', 'LeftFooter', 'CenterFooter', 'RightFooter'
+$p = $wb.Worksheets(1).PageSetup; foreach ($at in $six) { [void](Put $p $at '&G') }
+$p = $wb.Worksheets(2).PageSetup
+[void](Put $p LeftHeader 'Ab&GCd'); [void](Put $p CenterHeader "&G`nBelow"); $p.RightHeader = 'Plain'
+[void](Put $p LeftFooter "Above`n&G"); [void](Put $p CenterFooter 'Ab&GCd'); $p.RightFooter = 'Plain'
+$p = $wb.Worksheets(3).PageSetup
+$g = Put $p LeftHeader '&G'; $g.CropLeft = 24; $g.CropTop = 12
+$g = Put $p CenterHeader '&G'; $g.LockAspectRatio = 0; $g.Width = 50; $g.Height = 60
+(Put $p RightHeader '&G').ColorType = 2
+(Put $p LeftFooter '&G').ColorType = 3
+(Put $p CenterFooter '&G').ColorType = 4
+$g = Put $p RightFooter '&G'; $g.Brightness = 0.7; $g.Contrast = 0.3
+$p = $wb.Worksheets(4).PageSetup; $p.Zoom = 50; [void](Put $p LeftHeader '&G'); $p.RightHeader = 'Plain'
+$p = $wb.Worksheets(5).PageSetup; $p.Zoom = 50; $p.ScaleWithDocHeaderFooter = $false
+[void](Put $p LeftHeader '&G'); $p.RightHeader = 'Plain'
+$p = $wb.Worksheets(6).PageSetup
+$p.LeftHeaderPicture.Filename = $fine; $p.LeftHeader = '&G'
+$p.DifferentFirstPageHeaderFooter = $true; $p.OddAndEvenPagesHeaderFooter = $true
+$p.FirstPage.CenterHeader.Picture.Filename = $logo; $p.FirstPage.CenterHeader.Text = '&G'
+$p.EvenPage.RightFooter.Picture.Filename = $logo; $p.EvenPage.RightFooter.Text = '&G'
+$wb.Worksheets(6).Range('A120').Value2 = 'y'
+$p = $wb.Worksheets(7).PageSetup
+$p.LeftHeader = '&G'; $p.CenterHeaderPicture.Filename = $logo; [void](Put $p RightHeader '&G&G')
+$p = $wb.Worksheets(8).PageSetup; $p.BlackAndWhite = $true
+[void](Put $p LeftHeader '&28Big&G'); (Put $p RightHeader '&G').Height = 36
+$wb.SaveAs("$Out\header-pictures.xlsx", 51)
+$wb.Close($false)
+Remove-Item $logo, $fine
+"header-pictures.xlsx"
+
 # ---- Notes in boxes of their own, and threads over several lines -------
 # A note over two lines in a box moved and resized, one shown all the
 # time, one where Excel puts it, and a thread whose first comment has two
