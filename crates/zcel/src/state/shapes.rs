@@ -77,10 +77,12 @@ impl GridState {
             return false;
         }
         let before = DrawingStep::capture(self);
-        let revision = self.revision();
+        let was = before.0.clone();
         change(self);
         self.record_drawings(before);
-        self.revision() != revision
+        // A step that was refused, by a workbook marked as final say, is
+        // put back, and changed nothing.
+        self.book.drawing_snapshot() != was
     }
 
     /// The rectangles of `ids` on the sheet.
@@ -800,6 +802,30 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(shown(&s), 3);
+    }
+
+    /// A workbook marked as final takes no shape and no typing in one:
+    /// the step is put back, and what is typed next is no part of a step
+    /// that never was.
+    #[test]
+    fn a_final_workbook_keeps_its_shapes_as_they_are() {
+        let mut s = state(&[("Oval", [100., 100., 120., 60.])]);
+        let id = s.selected_drawing().unwrap().id;
+        assert!(s.type_in_shape(id, "was"));
+        s.set_final(true);
+        let steps = s.undo_len();
+        assert!(!s.type_in_shape(id, "a"));
+        assert!(!s.type_in_shape(id, "ab"));
+        assert_eq!(s.shape_text(id).as_deref(), Some("was"));
+        let oval = by_label("Oval").unwrap();
+        let rect = Rect {
+            x: 10.,
+            y: 10.,
+            w: 30.,
+            h: 30.,
+        };
+        assert!(!s.insert_shape(oval, rect, (false, false)));
+        assert_eq!((s.drawings().count(), s.undo_len()), (1, steps));
     }
 
     #[test]
