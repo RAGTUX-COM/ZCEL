@@ -573,8 +573,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
   spaced nor months apart are refused. The sheet is made off the
-  window's thread, and Stop leaves the book as it was; the work already
-  begun ends by itself, unseen.
+  window's thread, and Stop leaves the book as it was. The work ends at
+  the next 4,096 cells written; only the search for the season of a long
+  series, a few seconds at most, is not broken off. Excel holds its
+  window until the sheet is made and has no Stop.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
