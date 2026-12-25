@@ -4,6 +4,7 @@
 //! Shape Format's too, shown on the shape. What they do to a picture is
 //! in `state/pictures.rs`.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use gpui::{
@@ -11,18 +12,19 @@ use gpui::{
     PathPromptOptions, Pixels, Point, RenderImage, ScrollHandle, SharedString, Stateful, Window,
     actions, canvas, div, point, prelude::*, px, size,
 };
-use zcel_core::shape::effect::Effects;
+use zcel_core::shape::adjust::{PictureEffect, changed};
+use zcel_core::shape::effect::{Effects, Tone};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Mark, Segment};
 use zcel_core::shape::{Fill, LineLook, Object, ObjectKind, Place};
-use zcel_core::{Drawing, DrawingKind, Picture};
+use zcel_core::{Drawing, DrawingId, DrawingKind, Picture, SheetId};
 use zcel_io::shapes::{self, EffectKind, Look, Recolor, ShapeEdit};
 use zcel_io::{FontBook, raster};
 
 use super::document::Notice;
 use super::shape_tools::{ChangeShapeGallery, line_menus, placed, turned_cursor};
 use super::{Cancel, Drag, Workbook, colors, dialog, widgets};
-use crate::state::pictures::{Compression, Crop, CropGrab, CropTo};
+use crate::state::pictures::{Compression, Crop, CropGrab, CropTo, MadePictures};
 use crate::state::{Handle, Rect};
 
 actions!(
@@ -33,6 +35,7 @@ actions!(
         PictureCorrections,
         PictureColors,
         PictureTransparency,
+        PictureArtisticEffects,
         PictureShadows,
         PictureReflections,
         PictureGlows,
@@ -104,6 +107,7 @@ pub(super) enum Gallery {
     Corrections,
     Color,
     Transparency,
+    Artistic,
     Shadow,
     Reflection,
     Glow,
@@ -115,6 +119,8 @@ pub(super) enum Gallery {
 pub(super) struct Choice {
     pub name: SharedString,
     pub edits: Vec<ShapeEdit>,
+    /// What it makes of a picture's image instead.
+    pub effects: Vec<PictureEffect>,
 }
 
 impl Choice {
@@ -122,6 +128,15 @@ impl Choice {
         Self {
             name: name.into(),
             edits: vec![edit],
+            effects: Vec::new(),
+        }
+    }
+
+    fn effect(name: impl Into<SharedString>, effect: PictureEffect) -> Self {
+        Self {
+            name: name.into(),
+            edits: Vec::new(),
+            effects: vec![effect],
         }
     }
 }
@@ -135,6 +150,7 @@ impl Gallery {
             Self::Corrections => "Corrections",
             Self::Color => "Color",
             Self::Transparency => "Transparency",
+            Self::Artistic => "Artistic Effects",
             Self::Shadow => "Shadow",
             Self::Reflection => "Reflection",
             Self::Glow => "Glow",
@@ -153,7 +169,7 @@ impl Gallery {
     fn columns(self) -> usize {
         match self {
             Self::Styles | Self::Color | Self::Transparency => 7,
-            Self::Corrections => 5,
+            Self::Corrections | Self::Artistic => 5,
             Self::Glow => 6,
             Self::Shadow | Self::Reflection | Self::SoftEdges => 3,
         }
@@ -175,20 +191,31 @@ impl Gallery {
                 let all = steps.iter().flat_map(|contrast| {
                     steps.map(|bright| {
                         let named = |v: i32| format!("{}{v}%", if v > 0 { "+" } else { "" });
-                        Choice::new(
+                        Choice::effect(
                             format!(
                                 "Brightness: {} Contrast: {}",
                                 named(bright),
                                 named(*contrast)
                             ),
-                            ShapeEdit::Light {
+                            PictureEffect::Light {
                                 bright: f64::from(bright) / 100.,
                                 contrast: f64::from(*contrast) / 100.,
                             },
                         )
                     })
                 });
-                vec![("Brightness/Contrast", all.collect())]
+                let sharp = [
+                    ("Soften: 50%", -0.5),
+                    ("Soften: 25%", -0.25),
+                    ("Sharpen: 0%", 0.),
+                    ("Sharpen: 25%", 0.25),
+                    ("Sharpen: 50%", 0.5),
+                ];
+                let sharp = sharp.map(|(n, by)| Choice::effect(n, PictureEffect::Sharpen(by)));
+                vec![
+                    ("Sharpen/Soften", sharp.into()),
+                    ("Brightness/Contrast", all.collect()),
+                ]
             }
             Self::Color => {
                 let one =
@@ -216,7 +243,17 @@ impl Gallery {
                         })
                         .collect()
                 };
+                let strong = [0, 33, 66, 100, 200, 300, 400].map(|v| {
+                    let effect = PictureEffect::Saturation(f64::from(v) / 100.);
+                    Choice::effect(format!("Saturation: {v}%"), effect)
+                });
+                let warm = [4700, 5300, 5900, 6500, 7200, 8800, 11200].map(|v| {
+                    let effect = PictureEffect::Temperature(f64::from(v));
+                    Choice::effect(format!("Temperature: {v} K"), effect)
+                });
                 vec![
+                    ("Color Saturation", strong.into()),
+                    ("Color Tone", warm.into()),
                     ("Recolor", plain),
                     ("Dark Variations", row(3, "Dark", Recolor::Dark)),
                     ("Light Variations", row(2, "Light", Recolor::Light)),
@@ -228,6 +265,17 @@ impl Gallery {
                     Choice::new(format!("Transparency: {share}%"), edit)
                 });
                 vec![("Transparency", all.into())]
+            }
+            Self::Artistic => {
+                let none = PictureEffect::Artistic {
+                    name: String::new(),
+                    values: Vec::new(),
+                };
+                let all = vec![
+                    Choice::effect("None", none),
+                    Choice::effect("Blur", PictureEffect::blur()),
+                ];
+                vec![("Artistic Effects", all)]
             }
             Self::Shadow => {
                 let mut out = vec![("No Shadow", none("No Shadow", EffectKind::Shadow))];
@@ -294,7 +342,30 @@ pub(super) struct PictureTools {
     drawing_whole: bool,
     /// A press on the picture says which colour is clear.
     clears: bool,
+    /// What is still to be made of pictures' images, in turn, while the
+    /// first of it is made on another thread.
+    waiting: VecDeque<PictureOrder>,
+    making: bool,
 }
+
+/// A change to pictures' images, as it was asked for.
+struct PictureOrder {
+    sheet: SheetId,
+    ids: Vec<DrawingId>,
+    /// The file the book was read from.
+    package: Option<Arc<Vec<u8>>>,
+    what: PictureChange,
+}
+
+pub(super) enum PictureChange {
+    Effects(Vec<PictureEffect>),
+    /// Reset Picture, with `true` its size too.
+    Reset(bool),
+}
+
+/// Images of so many dots in all are made anew at once; more of them on
+/// another thread, the pictures shown as they were until it is done.
+const DOTS_AT_ONCE: u64 = 600_000;
 
 type WholeOf = (f32, f32, f32);
 
@@ -311,6 +382,8 @@ impl PictureTools {
             whole: None,
             drawing_whole: false,
             clears: false,
+            waiting: VecDeque::new(),
+            making: false,
         }
     }
 
@@ -399,6 +472,7 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
     match control {
         "picture_format.adjust.corrections" => Some(Box::new(PictureCorrections)),
         "picture_format.adjust.color" => Some(Box::new(PictureColors)),
+        "picture_format.adjust.artistic_effects" => Some(Box::new(PictureArtisticEffects)),
         "picture_format.adjust.transparency" => Some(Box::new(PictureTransparency)),
         _ => None,
     }
@@ -475,6 +549,7 @@ impl Workbook {
             PictureCorrections => |t, _, w, cx| t.open_gallery(Gallery::Corrections, w, cx),
             PictureColors => |t, _, w, cx| t.open_gallery(Gallery::Color, w, cx),
             PictureTransparency => |t, _, w, cx| t.open_gallery(Gallery::Transparency, w, cx),
+            PictureArtisticEffects => |t, _, w, cx| t.open_gallery(Gallery::Artistic, w, cx),
             PictureShadows => |t, _, w, cx| t.open_gallery(Gallery::Shadow, w, cx),
             PictureReflections => |t, _, w, cx| t.open_gallery(Gallery::Reflection, w, cx),
             PictureGlows => |t, _, w, cx| t.open_gallery(Gallery::Glow, w, cx),
@@ -485,8 +560,8 @@ impl Workbook {
                 let how = Compression { selected: true, cut: true, per_inch: None };
                 t.open_picture_popup(Popup::Compress(how), w, cx);
             },
-            ResetPicture => |t, _, _, cx| t.update(cx, |s| { s.reset_pictures(false); }),
-            ResetPictureAndSize => |t, _, _, cx| t.update(cx, |s| { s.reset_pictures(true); }),
+            ResetPicture => |t, _, w, cx| t.change_images(PictureChange::Reset(false), w, cx),
+            ResetPictureAndSize => |t, _, w, cx| t.change_images(PictureChange::Reset(true), w, cx),
             ChangePictureFromFile => |t, _, w, cx| t.choose_other_picture(w, cx),
             ChangePictureFromClipboard => |t, _, _, cx| t.paste_other_picture(cx),
             CropPicture => |t, _, w, cx| t.toggle_crop(w, cx),
@@ -540,9 +615,93 @@ impl Workbook {
 
     fn pick_look(&mut self, choice: &Choice, window: &mut Window, cx: &mut Context<Self>) {
         self.close_picture_popup(window, cx);
+        if !choice.effects.is_empty() {
+            let effects = PictureChange::Effects(choice.effects.clone());
+            self.change_images(effects, window, cx);
+            return;
+        }
         self.update(cx, |s| {
             s.edit_shapes(&choice.edits);
         });
+    }
+
+    /// Changes what the images of the selected pictures are made with.
+    pub(super) fn change_images(
+        &mut self,
+        what: PictureChange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_modal() {
+            return;
+        }
+        self.finish_crop(cx);
+        if !self.state.may_drag_drawing() {
+            self.apply(cx, |_| {});
+            return;
+        }
+        self.pictures.waiting.push_back(PictureOrder {
+            sheet: self.state.sheet(),
+            ids: self.state.selected_drawings(),
+            package: self.package(),
+            what,
+        });
+        self.make_images(window, cx);
+    }
+
+    /// Makes what is waited for, one order after another: each is made of
+    /// what the one before left.
+    fn make_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while !self.pictures.making {
+            let Some(order) = self.pictures.waiting.pop_front() else {
+                return;
+            };
+            let package = order.package.as_ref().map(|p| p.as_slice());
+            let work = match &order.what {
+                PictureChange::Effects(effects) => {
+                    self.state
+                        .begin_effects((order.sheet, &order.ids), package, effects)
+                }
+                // Where its box is on a sheet not shown is not known.
+                PictureChange::Reset(_) if order.sheet != self.state.sheet() => continue,
+                PictureChange::Reset(size) => self.state.begin_reset(&order.ids, package, *size),
+            };
+            if work.is_empty() {
+                continue;
+            }
+            if work.dots() <= DOTS_AT_ONCE {
+                self.show_made(work.make(), cx);
+                continue;
+            }
+            self.pictures.making = true;
+            let made = cx.background_executor().spawn(async move { work.make() });
+            cx.spawn_in(window, async move |this, cx| {
+                let made = made.await;
+                let _ = this.update_in(cx, |wb, window, cx| {
+                    wb.pictures.making = false;
+                    wb.show_made(made, cx);
+                    wb.make_images(window, cx);
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn show_made(&mut self, made: MadePictures, cx: &mut Context<Self>) {
+        let (failed, plainer) = (made.failed > 0, made.plainer);
+        self.apply(cx, |s| {
+            s.end_pictures(made);
+        });
+        if failed && self.notice.is_none() {
+            let why = "The picture couldn\u{2019}t be changed. It may be too large.";
+            self.say_error(why.to_owned(), cx);
+        } else if plainer && self.notice.is_none() {
+            self.notice = Some(Notice::info(
+                "The picture shows without its artistic effect, which zcel can\u{2019}t draw. \
+                 The effect stays in the file.",
+            ));
+            cx.notify();
+        }
     }
 
     /// Asks for an image file to show in the place of the selected
@@ -1049,14 +1208,38 @@ impl Workbook {
         let own = (w.max(1.), h.max(1.));
         let image = drawing.kind.image().cloned();
         let now = shapes::edited(drawing, &[]).map(|d| d.kind);
+        let effects = object
+            .picture()
+            .map_or_else(Vec::new, |f| f.effects.clone());
+        // Light a file has the picture drawn with is what it has, and none.
+        let lum = object.picture().is_some_and(|f| {
+            let mut lit = f.tones.iter().filter_map(|t| match t {
+                Tone::Light { bright, .. } => Some(*bright),
+                _ => None,
+            });
+            lit.any(|bright| bright != 0.7)
+        });
+        // The image they were made of is in the file.
+        let before = (!effects.is_empty()).then(|| {
+            let package = self.package();
+            let package = package.as_ref().map(|p| p.as_slice());
+            shapes::image_before(&self.state.book, self.state.sheet(), drawing, package)
+        });
+        let before = before.flatten();
         let choices: Vec<(Choice, bool)> = gallery
             .groups()
             .into_iter()
             .flat_map(|(_, choices)| choices)
             .map(|choice| {
                 // One that would change nothing is what the picture has.
-                let new = shapes::edited(drawing, &choice.edits);
-                let has = new.is_some_and(|new| Some(new.kind) == now);
+                let has = if choice.effects.is_empty() {
+                    let new = shapes::edited(drawing, &choice.edits);
+                    new.is_some_and(|new| Some(new.kind) == now)
+                } else {
+                    let light = |e: &PictureEffect| matches!(e, PictureEffect::Light { .. });
+                    let lit = lum && choice.effects.iter().any(light);
+                    changed(&effects, &choice.effects) == effects && !lit
+                };
                 (choice, has)
             })
             .collect();
@@ -1076,26 +1259,60 @@ impl Workbook {
             false => self.pictures.styles = Some(samples),
             true => self.pictures.open = Some(samples),
         }
+        let asked: Vec<_> = choices.iter().map(|(c, _)| c.effects.clone()).collect();
+        let had = effects;
         // A large image is made small once, not for each sample.
         let small = cx.background_executor().spawn(async move {
             let image = image?;
             let most = (real.0.ceil() as u32 * 2, real.1.ceil() as u32 * 2);
-            let small = zcel_io::smaller_picture(&image, None, Some(most));
-            Some(small.map_or(image, |(p, _)| Arc::new(p)))
+            let small = |image: Arc<Picture>| {
+                let small = zcel_io::smaller_picture(&image, None, Some(most));
+                small.map_or(image, |(p, _)| Arc::new(p))
+            };
+            let wide = |p: &Picture| p.pixel_size().map_or(1., |(w, _)| f64::from(w.max(1)));
+            let before = before.and_then(|b| b.read()).map(|p| small(Arc::new(p)));
+            let was = wide(&image);
+            let now = small(image);
+            let before = before.unwrap_or_else(|| Arc::clone(&now));
+            let image = |effects: &[PictureEffect]| {
+                if effects.is_empty() {
+                    return Some(Arc::clone(&now));
+                }
+                // A blur is so many dots wide, of which there are fewer here.
+                let mut effects = changed(&had, effects);
+                for effect in &mut effects {
+                    if let PictureEffect::Artistic { name, values } = effect
+                        && name == "artisticBlur"
+                    {
+                        let radius = values.first().map_or(10, |v| v.1) as f64;
+                        let radius = (radius * wide(&now) / was).ceil().max(2.);
+                        *values = vec![("radius".to_owned(), radius as i64)];
+                    }
+                }
+                raster::with_effects(&before, &effects, &now).map(Arc::new)
+            };
+            Some(
+                asked
+                    .iter()
+                    .map(|effects| image(effects))
+                    .collect::<Vec<_>>(),
+            )
         });
         let (drawing, sheet) = (drawing.clone(), self.state.sheet());
         let pixels = f64::from(scale * window.scale_factor());
         cx.spawn_in(window, async move |this, cx| {
             let small = small.await;
             let Ok(marks) = this.update(cx, |wb, _| {
-                let marks_of = |(choice, _): &(Choice, bool)| {
-                    let sample = sample_of(&drawing, &choice.edits, small.as_ref(), real)?;
+                let marks_of = |(n, (choice, _)): (usize, &(Choice, bool))| {
+                    let image = small.as_ref().and_then(|all| all[n].as_ref());
+                    let sample = sample_of(&drawing, &choice.edits, image, real)?;
                     let size = (f64::from(real.0), f64::from(real.1));
                     let fonts = FontBook::system();
                     wb.state.book.drawing_marks(sheet, &sample, size, fonts)
                 };
                 choices
                     .iter()
+                    .enumerate()
                     .map(marks_of)
                     .collect::<Vec<Option<Vec<Mark>>>>()
             }) else {
@@ -1508,6 +1725,7 @@ mod tests {
             Gallery::Corrections,
             Gallery::Color,
             Gallery::Transparency,
+            Gallery::Artistic,
             Gallery::Shadow,
             Gallery::Reflection,
             Gallery::Glow,
@@ -1523,7 +1741,13 @@ mod tests {
                 assert_eq!(samples.images.len(), samples.choices.len());
                 assert!(samples.images.iter().all(Option::is_some), "{gallery:?}");
                 let has = samples.choices.iter().filter(|(_, has)| *has).count();
-                let plain = usize::from(gallery != Gallery::Styles);
+                // One of each kind it has.
+                let plain = match gallery {
+                    Gallery::Styles => 0,
+                    Gallery::Corrections => 2,
+                    Gallery::Color => 3,
+                    _ => 1,
+                };
                 assert_eq!(has, plain, "{gallery:?} says what the picture has");
                 wb.close_picture_popup(window, cx);
             });
@@ -1545,10 +1769,73 @@ mod tests {
             assert_eq!(fill.tones.len(), 1);
             assert!(drawing.kind.plain_picture().is_none());
         });
+        let effects = |wb: &Workbook| {
+            let drawing = wb.state.selected_drawing().unwrap();
+            let fill = drawing.kind.object().unwrap().picture().unwrap();
+            fill.effects.clone()
+        };
+        pick(vcx, Gallery::Corrections, "Sharpen: 25%");
+        pick(vcx, Gallery::Color, "Saturation: 33%");
+        wb.update_in(vcx, |wb, window, cx| {
+            let two = [
+                PictureEffect::Sharpen(0.25),
+                PictureEffect::Saturation(0.33),
+            ];
+            assert_eq!(effects(wb), two);
+            wb.open_gallery(Gallery::Color, window, cx);
+        });
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, cx| {
+            let samples = wb.pictures.open.as_ref().unwrap();
+            assert!(samples.images.iter().all(Option::is_some));
+            let has = samples.choices.iter().filter(|(_, has)| *has);
+            let has: Vec<_> = has.map(|(c, _)| c.name.to_string()).collect();
+            assert_eq!(has, ["Saturation: 33%", "Temperature: 6500 K", "Grayscale"]);
+            wb.close_picture_popup(window, cx);
+        });
         vcx.dispatch_action(ResetPicture);
         wb.read_with(vcx, |wb, _| {
+            assert_eq!(effects(wb), []);
             let drawing = wb.state.selected_drawing().unwrap();
             assert!(drawing.kind.plain_picture().is_some());
+        });
+    }
+
+    /// Two changes to a large picture asked for one after the other are
+    /// both made, on another thread, each a step of its own.
+    #[gpui::test]
+    fn a_large_picture_is_changed_off_the_windows_thread(cx: &mut TestAppContext) {
+        let (wb, vcx) = window(cx);
+        let image = raster::Raster {
+            width: 900,
+            height: 700,
+            rect: [0.; 4],
+            rgba: [200, 30, 30, 255].repeat(900 * 700),
+        };
+        let image = Picture::from_bytes(image.png().unwrap(), None).unwrap();
+        let effects = |wb: &Workbook| {
+            let drawing = wb.state.selected_drawing().unwrap();
+            let fill = drawing.kind.object().unwrap().picture().unwrap();
+            fill.effects.clone()
+        };
+        let steps = wb.update_in(vcx, |wb, window, cx| {
+            wb.show_other_picture(image, cx);
+            let steps = wb.state.undo_len();
+            let grey = PictureChange::Effects(vec![PictureEffect::Saturation(0.)]);
+            wb.change_images(grey, window, cx);
+            let warm = PictureChange::Effects(vec![PictureEffect::Temperature(4700.)]);
+            wb.change_images(warm, window, cx);
+            assert_eq!(effects(wb), [], "not yet");
+            steps
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let both = [
+                PictureEffect::Temperature(4700.),
+                PictureEffect::Saturation(0.),
+            ];
+            assert_eq!(effects(wb), both);
+            assert_eq!(wb.state.undo_len(), steps + 2);
         });
     }
 

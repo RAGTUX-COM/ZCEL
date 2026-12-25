@@ -7069,10 +7069,10 @@ dashed outline.
   galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
   `zcel_io/tests/pictures.rs` holds the elements to Excel's;
   `check-pictures.ps1` has Excel read back crops, turns, light, recolours
-  and every picture style from a file zcel wrote. Decided: Corrections
-  write `a:lum`, where Excel's menu writes the image again. Left: Remove
-  Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, the Format Picture pane.
+  and every picture style from a file zcel wrote. Corrections wrote
+  `a:lum` until 2026-12-25; that and what is done to the image itself are
+  under "Picture adjustments" in 0.4-K. Left: bevels and depth, the Format
+  Picture pane.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -8312,9 +8312,38 @@ under "Not planned" with its reason.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
-- **L** Picture adjustments: Remove Background, Corrections, Color,
+- **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
-  setting as made.
+  setting as made.~~ Done 2026-12-25, but for what is under "Left".
+  - As Excel 365 does: brightness and contrast, sharpen and soften,
+    saturation, temperature and Blur are baked into a new image, with the
+    image that was kept beside it and the list of what was done
+    (`a14:imgProps`, relationship `hdphoto`). The model is
+    `zcel_core/src/shape/adjust.rs` (`PictureEffect`, in
+    `PictureFill::effects`), the image `zcel_io/src/raster/adjust.rs`, the
+    file `zcel_io/src/package/drawings/adjust.rs` (`shapes::adjusting`,
+    `restoring`), the state `begin_effects`, `begin_reset` and
+    `end_pictures` in `state/pictures.rs`.
+  - The curves were fitted to images Excel made; Excel's workbook
+    `picture-adjustments.xlsx` holds them (`make-adjustments.ps1`).
+    `zcel_io/tests/picture_adjust.rs` asks of every setting there that the
+    lights be within 0.7 of 255 on the whole and all but one in a thousand
+    within 5. `check-adjustments.ps1` has Excel read each setting back from
+    a file zcel wrote.
+  - Reset Picture brings the first image back, also one Excel kept as
+    JPEG XR (read by the crate `jpeg-xr`; zcel writes none).
+  - Decided: the image that was is kept as the PNG or JPEG it is, which
+    Excel reads, since there is no encoder of JPEG XR to be had without
+    unsafe code. There is no cache of images made: each is in its drawing,
+    so that nothing is made again to draw, undo or save.
+    `ShapeEdit::Light` still writes `a:lum`, which is what Excel's own
+    `PictureFormat.Brightness` writes; Corrections take it off.
+  - Left: Remove Background (what Excel removed is kept; a way of our own to
+    find the subject would have to be good first), the 21 other Artistic
+    Effects (Cutout, Film Grain, Glow Diffused, Glow Edges, Marker, Paint
+    Brush, Pencil Grayscale and Photocopy were compared with medians,
+    Gaussians and functions of a dot's own light, and none came near; the
+    others were not tried), and the Format Picture pane, which is another item's.
 - **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
   Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
   - Kept: an equation in a text box or shape (`a14:m` in the paragraph,

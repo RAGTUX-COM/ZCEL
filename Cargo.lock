@@ -3019,6 +3019,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-xr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9eb062fdad0588d99c5410742573961f3e29e4b5632af2dc81fb9fd73a44ce9"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7211,6 +7217,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hmac",
  "image",
+ "jpeg-xr",
  "md-5",
  "quick-xml 0.42.0",
  "rc4",

@@ -76,6 +76,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Picture Format > Corrections has Sharpen/Soften, and Color has Color
+  Saturation and Color Tone; Artistic Effects has Blur. They look as they
+  do in Excel, are saved as Excel saves them with the original image kept,
+  and can be changed or taken off again, also on pictures adjusted in
+  Excel. Large pictures are worked on while you go on.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and

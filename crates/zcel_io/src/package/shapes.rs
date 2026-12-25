@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use zcel_core::shape::adjust::PictureEffect;
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
 use zcel_core::shape::effect::{Effects, Reflection, Shadow, Tone};
 use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, PathFill, Site};
@@ -384,6 +385,44 @@ fn effects(list: &Node) -> Effects {
     }
 }
 
+/// What a picture's image was made with, from the one beside it.
+fn made_with(blip: &Node) -> Vec<PictureEffect> {
+    let lists = blip.all("extLst").flat_map(|l| l.all("ext"));
+    let layers = lists.filter_map(|ext| ext.at(&["imgProps", "imgLayer"]));
+    let effects = layers.flat_map(|layer| layer.all("imgEffect"));
+    effects
+        .filter(|e| flag(e, "visible").unwrap_or(true))
+        .filter_map(|e| e.children.first())
+        .map(effect)
+        .collect()
+}
+
+/// The effect that an element in an `a14:imgEffect` is.
+pub(super) fn effect(node: &Node) -> PictureEffect {
+    let share = |key: &str, or: f64| share_of(node, key).unwrap_or(or);
+    match &*node.name {
+        "backgroundRemoval" => PictureEffect::NoBackground,
+        "sharpenSoften" => PictureEffect::Sharpen(share("amount", 0.)),
+        "colorTemperature" => {
+            let kelvins = number(node, "colorTemp");
+            PictureEffect::Temperature(kelvins.unwrap_or(PictureEffect::DAYLIGHT))
+        }
+        "saturation" => PictureEffect::Saturation(share("sat", 1.)),
+        "brightnessContrast" => PictureEffect::Light {
+            bright: share("bright", 0.),
+            contrast: share("contrast", 0.),
+        },
+        name => PictureEffect::Artistic {
+            name: name.to_owned(),
+            values: node
+                .attrs
+                .iter()
+                .filter_map(|(key, value)| Some((key.clone(), value.parse().ok()?)))
+                .collect(),
+        },
+    }
+}
+
 /// What a picture's colours are put through.
 fn tones(blip: &Node) -> Vec<Tone> {
     let mut out = Vec::new();
@@ -613,6 +652,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
             .and_then(|a| share_of(a, "amt"))
             .unwrap_or(1.) as f32,
         tones: tones(blip),
+        effects: made_with(blip),
     })
 }
 

@@ -39,27 +39,28 @@ pub const PICTURE_FORMAT: Tab = Tab {
                     "Corrections",
                     "R",
                     zcel("picture_corrections"),
-                    |_| vec![MenuItem::action("Brightness and Contrast\u{2026}", ra::PictureCorrections)],
+                    |_| vec![MenuItem::action("Corrections\u{2026}", ra::PictureCorrections)],
                 )
                 .with(st::picture)
-                .says("Make the picture lighter or darker, with more or less contrast."),
+                .says("Make the picture sharper or softer, lighter or darker, with more or less contrast."),
                 dropdown(
                     "picture_format.adjust.color",
                     "Color",
                     "I",
                     fluent("color"),
-                    |_| vec![MenuItem::action("Recolor\u{2026}", ra::PictureColors)],
+                    |_| vec![MenuItem::action("Color\u{2026}", ra::PictureColors)],
                 )
                 .with(st::picture)
-                .says("Show the picture in grey, sepia or a colour of the theme, or make one of its colours clear."),
+                .says("Make the colours of the picture stronger, weaker, warmer or cooler, show it in grey, sepia or a colour of the theme, or make one of its colours clear."),
                 dropdown(
                     "picture_format.adjust.artistic_effects",
                     "Artistic Effects",
                     "X",
                     fluent("image_sparkle"),
-                    no_menu,
+                    |_| vec![MenuItem::action("Artistic Effects\u{2026}", ra::PictureArtisticEffects)],
                 )
-                .missing(),
+                .with(st::picture)
+                .says("Blur the picture."),
                 dropdown(
                     "picture_format.adjust.transparency",
                     "Transparency",
