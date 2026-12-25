@@ -1,7 +1,7 @@
 //! Page Break Preview: a sheet as the pages it prints on, and what
 //! dragging a page break or an edge of the print area does to its setup.
 //!
-//! What is shown comes from [`paginate`]: the ranges that print, each
+//! What is shown comes from [`page_bands`]: the ranges that print, each
 //! page's cells with its number, and a line where each page ends, which
 //! is manual when someone put the break there and automatic when the
 //! paper did.
@@ -17,8 +17,8 @@
 
 use std::collections::BTreeSet;
 
-use super::PageSetup;
-use super::paginate::{paginate, print_ranges};
+use super::paginate::{AreaBands, page_bands, print_ranges};
+use super::{PageOrder, PageSetup};
 use crate::{Axis, Book, CellRange, CellRef, SheetId};
 
 /// A line where a page ends: before row or column `at`, across the
@@ -67,7 +67,10 @@ impl Edge {
 pub struct BreakPreview {
     /// The ranges that print; everything else is greyed.
     pub areas: Vec<CellRange>,
-    pub pages: Vec<PageBox>,
+    /// The bands of rows and columns each of them is cut into, whose
+    /// product its pages are: see [`BreakPreview::pages_among`].
+    bands: Vec<AreaBands>,
+    over_first: bool,
     pub breaks: Vec<BreakLine>,
 }
 
@@ -76,19 +79,63 @@ impl BreakPreview {
     pub fn prints(&self, cell: CellRef) -> bool {
         self.areas.iter().any(|a| a.contains(cell))
     }
+
+    /// How many pages there are.
+    pub fn page_count(&self) -> usize {
+        self.bands.iter().map(|b| b.rows.len() * b.cols.len()).sum()
+    }
+
+    /// The pages with cells among the rows `rows` and the columns `cols`,
+    /// each in order. Only these are made: a sheet with something in its
+    /// last cell has millions.
+    pub fn pages_among(&self, rows: &[u32], cols: &[u32]) -> Vec<PageBox> {
+        // Which of `bands` hold one of `lines`.
+        let shown = |bands: &[(u32, u32)], lines: &[u32]| {
+            let mut out: Vec<usize> = Vec::new();
+            for line in lines {
+                let at = bands.partition_point(|b| b.1 < *line);
+                if bands.get(at).is_some_and(|b| b.0 <= *line) && out.last() != Some(&at) {
+                    out.push(at);
+                }
+            }
+            out
+        };
+        let mut before = 0;
+        let mut out = Vec::new();
+        for area in &self.bands {
+            let (down, across) = (area.rows.len(), area.cols.len());
+            for r in shown(&area.rows, rows) {
+                for c in shown(&area.cols, cols) {
+                    let place = if self.over_first {
+                        r * across + c
+                    } else {
+                        c * down + r
+                    };
+                    let (rows, cols) = (area.rows[r], area.cols[c]);
+                    out.push(PageBox {
+                        number: before + place + 1,
+                        range: CellRange::new(
+                            CellRef::new(rows.0, cols.0),
+                            CellRef::new(rows.1, cols.1),
+                        ),
+                    });
+                }
+            }
+            before += down * across;
+        }
+        out.sort_unstable_by_key(|p| p.number);
+        out
+    }
 }
 
 /// The first lines of the bands of `axis` in print area `area`, the
 /// area's own first line among them.
-fn band_starts(pages: &[super::Page], area: usize, axis: Axis) -> BTreeSet<u32> {
-    pages
-        .iter()
-        .filter(|p| p.area == area)
-        .map(|p| match axis {
-            Axis::Rows => p.rows.0,
-            Axis::Cols => p.cols.0,
-        })
-        .collect()
+fn band_starts(bands: &[AreaBands], area: usize, axis: Axis) -> BTreeSet<u32> {
+    let area = bands.get(area).map(|b| match axis {
+        Axis::Rows => &b.rows,
+        Axis::Cols => &b.cols,
+    });
+    area.into_iter().flatten().map(|band| band.0).collect()
 }
 
 /// The manual breaks of `setup` along `axis`.
@@ -117,19 +164,7 @@ pub fn break_preview(book: &Book, sheet: SheetId, setup: &PageSetup) -> BreakPre
         return BreakPreview::default();
     }
     let areas = print_ranges(book, sheet, setup);
-    let pagination = paginate(book, sheet, setup);
-    let pages = pagination
-        .pages
-        .iter()
-        .enumerate()
-        .map(|(i, p)| PageBox {
-            number: i + 1,
-            range: CellRange::new(
-                CellRef::new(p.rows.0, p.cols.0),
-                CellRef::new(p.rows.1, p.cols.1),
-            ),
-        })
-        .collect();
+    let bands = page_bands(book, sheet, setup).areas;
     let mut breaks = Vec::new();
     for (index, area) in areas.iter().enumerate() {
         for axis in [Axis::Rows, Axis::Cols] {
@@ -140,7 +175,7 @@ pub fn break_preview(book: &Book, sheet: SheetId, setup: &PageSetup) -> BreakPre
                     Axis::Cols => setup.fit_width > 0,
                 };
             let first = extent(*area, axis).0;
-            for at in band_starts(&pagination.pages, index, axis) {
+            for at in band_starts(&bands, index, axis) {
                 if at > first {
                     breaks.push(BreakLine {
                         axis,
@@ -155,7 +190,8 @@ pub fn break_preview(book: &Book, sheet: SheetId, setup: &PageSetup) -> BreakPre
     }
     BreakPreview {
         areas,
-        pages,
+        bands,
+        over_first: setup.page_order == PageOrder::OverThenDown,
         breaks,
     }
 }
@@ -165,7 +201,7 @@ pub fn break_preview(book: &Book, sheet: SheetId, setup: &PageSetup) -> BreakPre
 fn scaled(book: &Book, sheet: SheetId, setup: &PageSetup) -> PageSetup {
     let mut next = setup.clone();
     if setup.fit_to_page {
-        let scale = paginate(book, sheet, setup).scale;
+        let scale = page_bands(book, sheet, setup).scale;
         next.fit_to_page = false;
         next.scale = ((scale * 100.).round() as u16).clamp(10, 400);
     }
@@ -193,7 +229,7 @@ pub fn move_break(
         return setup.clone();
     }
     let mut next = scaled(book, sheet, setup);
-    let starts = band_starts(&paginate(book, sheet, &next).pages, area, axis);
+    let starts = band_starts(&page_bands(book, sheet, &next).areas, area, axis);
     let was_manual = manual_mut(&mut next, axis).remove(&from);
     if to <= first {
         // Off the start: a manual break goes, and an automatic one is
@@ -212,7 +248,7 @@ pub fn move_break(
     manual_mut(&mut next, axis).retain(|b| *b <= from || *b >= to);
     let page_start = starts.range(..from).next_back().copied().unwrap_or(first);
     let fits = |setup: &PageSetup| {
-        let starts = band_starts(&paginate(book, sheet, setup).pages, area, axis);
+        let starts = band_starts(&page_bands(book, sheet, setup).areas, area, axis);
         starts.range(page_start + 1..to).next().is_none()
     };
     if fits(&next) {
@@ -289,6 +325,30 @@ mod tests {
         (book, sheet)
     }
 
+    /// Every page, in the order they print.
+    fn pages(preview: &BreakPreview) -> Vec<PageBox> {
+        let all: Vec<u32> = (0..200).collect();
+        preview.pages_among(&all, &all)
+    }
+
+    #[test]
+    fn a_sheet_used_to_its_last_cell_has_only_the_pages_asked_for() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let last = CellRef::new(crate::MAX_ROWS - 1, crate::MAX_COLS - 1);
+        book.set_input(sheet, last, "1").unwrap();
+        let setup = PageSetup::default();
+        let preview = break_preview(&book, sheet, &setup);
+        assert!(preview.page_count() > 30_000_000);
+        let shown = preview.pages_among(&[last.row - 1, last.row], &[last.col]);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].number, preview.page_count());
+        assert_eq!(shown[0].range.end, last);
+        // Nor does moving a break make them all.
+        let moved = move_break(&book, sheet, &setup, Axis::Cols, 0, 10, 4);
+        assert_eq!(moved.col_breaks, [4].into());
+    }
+
     fn lines(preview: &BreakPreview, axis: Axis) -> Vec<(u32, bool)> {
         preview
             .breaks
@@ -320,18 +380,21 @@ mod tests {
         assert_eq!(preview.breaks[0].span, (0, 19), "across the whole area");
         let across = cols.len() + 1;
         let down = rows.len() + 1;
-        assert_eq!(preview.pages.len(), across * down);
-        assert_eq!(preview.pages[0].range.start, CellRef::new(0, 0));
-        assert_eq!(preview.pages[0].range.end.row, 28);
-        assert_eq!(preview.pages[1].range.start, CellRef::new(29, 0));
-        assert_eq!(preview.pages[down].number, down + 1);
-        assert_eq!(preview.pages[down].range.start, CellRef::new(0, cols[0].0));
+        assert_eq!(pages(&preview).len(), across * down);
+        assert_eq!(pages(&preview)[0].range.start, CellRef::new(0, 0));
+        assert_eq!(pages(&preview)[0].range.end.row, 28);
+        assert_eq!(pages(&preview)[1].range.start, CellRef::new(29, 0));
+        assert_eq!(pages(&preview)[down].number, down + 1);
+        assert_eq!(
+            pages(&preview)[down].range.start,
+            CellRef::new(0, cols[0].0)
+        );
         assert!(preview.prints(CellRef::new(119, 19)));
         assert!(!preview.prints(CellRef::new(120, 0)));
         // Over, then down.
         setup.page_order = crate::print::PageOrder::OverThenDown;
         let preview = break_preview(&book, sheet, &setup);
-        assert_eq!(preview.pages[1].range.start, CellRef::new(0, cols[0].0));
+        assert_eq!(pages(&preview)[1].range.start, CellRef::new(0, cols[0].0));
     }
 
     #[test]
@@ -344,7 +407,7 @@ mod tests {
         let preview = break_preview(&book, sheet, &setup);
         assert_eq!(preview.areas, setup.print_area);
         assert_eq!(
-            preview.pages,
+            pages(&preview),
             vec![
                 PageBox {
                     number: 1,

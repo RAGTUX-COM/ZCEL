@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use zcel_core::print::{
-    POINTS_PER_INCH, PageOrder, PageSetup, join_sections, paginate, section_from_edit,
+    POINTS_PER_INCH, PageOrder, PageSetup, join_sections, page_bands, section_from_edit,
     section_to_edit, split_sections,
 };
 use zcel_core::{Axis, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, SheetViewMode};
@@ -1023,7 +1023,7 @@ impl GridState {
 /// to pages comes to.
 fn page_scale(state: &GridState, setup: &PageSetup) -> f32 {
     let scale = if setup.fit_to_page {
-        paginate(&state.book, state.sheet, setup).scale
+        page_bands(&state.book, state.sheet, setup).scale
     } else {
         setup.scale_factor()
     };
