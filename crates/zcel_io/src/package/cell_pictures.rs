@@ -22,7 +22,7 @@ use super::{
     sheet_entries, text, zip_error,
 };
 use crate::Error;
-use crate::metadata::rich_error_code;
+use crate::metadata::{rich_error_code, rich_errors};
 
 const FOLDER: &str = "xl/richData";
 const IMAGES: &str = "xl/richData/richValueRel.xml";
@@ -103,6 +103,16 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         return Ok(package);
     }
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
+    // Where the file has a value for each of the newer errors, its cells
+    // lead there, and its parts stay as they are.
+    let theirs = if shown.iter().all(Vec::is_empty) && !names.iter().any(|n| n == IMAGES) {
+        file_values(&mut zip).filter(|there| {
+            let mut newer = errors.iter().flatten().filter(|e| is_rich(e));
+            newer.all(|(_, e)| there.contains(&Some(*e)))
+        })
+    } else {
+        None
+    };
     let mut rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
     let mut types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
@@ -125,15 +135,15 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
 
     // No cell leads to what the folder held any more: the cells are the
     // book's.
-    let mut removed: HashSet<String> = names
-        .iter()
-        .filter(|n| n.starts_with("xl/richData/"))
-        .cloned()
-        .collect();
-    for part in &removed {
-        types.remove_part(part);
+    let mut removed: HashSet<String> = HashSet::new();
+    if theirs.is_none() {
+        let folder = names.iter().filter(|n| n.starts_with("xl/richData/"));
+        removed.extend(folder.cloned());
+        for part in &removed {
+            types.remove_part(part);
+        }
+        rels.remove(|r| !r.external && r.part("xl").starts_with("xl/richData/"));
     }
-    rels.remove(|r| !r.external && r.part("xl").starts_with("xl/richData/"));
 
     let mut values = Values::default();
     for ((entry, pictures), errors) in entries.iter().zip(&shown).zip(&errors) {
@@ -146,7 +156,11 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         });
         let mut cells: HashMap<CellRef, Shown> = pictures.collect();
         cells.extend(errors.iter().map(|(at, e)| match rich_error_code(*e) {
-            Some(code) => (*at, Shown::Rich(values.index_of(Rich::Error(code)))),
+            Some(code) => {
+                let there = theirs.iter().flatten().position(|v| *v == Some(*e));
+                let value = there.unwrap_or_else(|| values.index_of(Rich::Error(code)));
+                (*at, Shown::Rich(value))
+            }
             None => (*at, Shown::Error(*e)),
         }));
         let xml = required(&mut zip, &entry.part)?;
@@ -155,7 +169,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
 
     let mut kept: HashSet<String> = HashSet::new();
     let has_images = !values.images.is_empty();
-    if !none {
+    if !none && theirs.is_none() {
         let mut part_rels = Rels::empty();
         for picture in &values.images {
             let part = match images.iter().find(|(b, _)| b[..] == picture.bytes[..]) {
@@ -217,14 +231,19 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         }
     }
 
+    let count = match &theirs {
+        Some(_) if none => 0,
+        Some(there) => there.len(),
+        None => values.all.len(),
+    };
     let metadata = text(&mut zip, METADATA).and_then(|xml| Doc::parse(&xml));
     match (metadata, none) {
         (Some(doc), _) => {
-            let doc = with_metadata(doc, values.all.len());
+            let doc = with_metadata(doc, count);
             replaced.insert(METADATA.to_owned(), doc.to_xml().into_bytes());
         }
         (None, false) => {
-            let doc = with_metadata(Doc::empty_metadata(), values.all.len());
+            let doc = with_metadata(Doc::empty_metadata(), count);
             added.push((METADATA.to_owned(), doc.to_xml().into_bytes()));
             types.add_override(METADATA, METADATA_TYPE);
             let id = rels.fresh_id();
@@ -259,6 +278,13 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     replaced.insert(WORKBOOK_RELS.to_owned(), rels.to_xml().into_bytes());
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
     rewrite_zip(&mut zip, replaced, &removed, added)
+}
+
+/// The rich values the package has, each with the error it is, if it is one.
+fn file_values(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Option<Vec<Option<CellError>>> {
+    let structures = text(zip, &format!("{FOLDER}/rdrichvaluestructure.xml"))?;
+    let values = text(zip, &format!("{FOLDER}/rdrichvalue.xml"))?;
+    Some(rich_errors(&structures, &values))
 }
 
 impl Doc {

@@ -117,6 +117,37 @@ fn every_error_is_saved_as_an_error() {
     assert_eq!(xml.matches("<v>#N/A</v>").count(), errors().len() + 2);
 }
 
+/// The rich values Excel wrote for its errors stay, and the cells lead to
+/// them again.
+#[test]
+fn newer_errors_keep_the_values_of_the_file() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/corpus/functions2.xlsx");
+    let mut book = zcel_io::load(&fixture).unwrap().book;
+    let sheet = book.first_sheet();
+    book.set_input(sheet, at("Z1"), "#CALC!").unwrap();
+    let path = saved(&book, Some(&fixture), "errors-functions.xlsx");
+    let values = "xl/richData/rdrichvalue.xml";
+    assert_eq!(part(&path, values), part(&fixture, values));
+    let xml = part(&path, "xl/worksheets/sheet1.xml");
+    for (cell, vm) in [("G133", 1), ("G313", 2), ("Z1", 1)] {
+        let tag = tag(&xml, cell);
+        assert!(tag.contains(&format!(" vm=\"{vm}\"")), "{cell}: {tag}");
+    }
+    let read = zcel_io::load(&path).unwrap().book;
+    let error = CellValue::Error(CellError::Calc);
+    assert_eq!(read.get(read.first_sheet(), at("Z1")), Some(&error));
+
+    // An error the file has no value for.
+    book.set_input(sheet, at("Z2"), "#FIELD!").unwrap();
+    let path = saved(&book, Some(&fixture), "errors-functions-field.xlsx");
+    let read = zcel_io::load(&path).unwrap().book;
+    let get = |cell| read.get(read.first_sheet(), at(cell)).cloned();
+    assert_eq!(get("Z1"), Some(CellValue::Error(CellError::Calc)));
+    assert_eq!(get("Z2"), Some(CellValue::Error(CellError::Field)));
+    assert_eq!(get("G313"), Some(CellValue::Error(CellError::Spill)));
+}
+
 #[test]
 fn errors_go_into_a_workbook_excel_made() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
