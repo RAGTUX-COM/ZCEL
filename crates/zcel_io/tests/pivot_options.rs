@@ -119,7 +119,8 @@ fn written(bytes: &[u8]) -> Vec<(String, String)> {
 
 /// The tables saved by zcel with their options put back, for
 /// `read-pivot-options.ps1` to open in Excel: into `zcel/` of the folder
-/// `ZCEL_ORACLE_DIR` names.
+/// `ZCEL_ORACLE_DIR` names. `plain-` files have the options of a new table
+/// and are only opened, `new-` files the table made afresh.
 #[test]
 #[ignore = "writes files for Excel to check"]
 fn write_pivot_options_for_excel() {
@@ -130,8 +131,15 @@ fn write_pivot_options_for_excel() {
         let mut book = zcel_io::load(&path).unwrap().book;
         let options = book.pivot_tables()[0].options.clone();
         for now in [PivotOptions::default(), options] {
+            let plain = now == PivotOptions::default();
             book.arrange_pivot(0, |p| p.options = now);
             book.refresh_pivot(0).unwrap();
+            if plain {
+                // With a new table's options over Excel's file: a cache
+                // that left its records out is to save them again.
+                let to = out.join(format!("plain-{}.xlsx", named(&path)));
+                zcel_io::save_as(&book, book.first_sheet(), &to, Some(&path)).unwrap();
+            }
         }
         let to = out.join(path.file_name().unwrap());
         zcel_io::save_as(&book, book.first_sheet(), &to, Some(&path)).unwrap();
