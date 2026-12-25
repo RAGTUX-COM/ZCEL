@@ -1220,6 +1220,8 @@ ordinary code changes meet the optimised build before a tag.
 - Ctrl+Enter over part of an array entered with Ctrl+Shift+Enter is
   refused, as Enter is, and so is entering another array over part of
   one. It broke the array up.
+- A formula entered with Ctrl+Shift+Enter while sheets are grouped goes to
+  every sheet of the group, as one step to undo.
 - Page Break Preview, View > Page Breaks and Page Layout view are quick on
   a sheet used down to its last cell, where they made each of its 38
   million pages.

@@ -592,6 +592,50 @@ mod tests {
         assert_eq!(input(&s, ids[0], "B2"), "7");
     }
 
+    /// Excel 365: with two sheets grouped, an array entered over C1:C3
+    /// is on both, each reading its own cells; where one has part of
+    /// another array there it is refused, and neither takes it.
+    #[test]
+    fn an_array_goes_to_every_sheet_of_a_group() {
+        let (mut s, ids) = four();
+        for (sheet, n) in ids.iter().zip(["1", "2"]) {
+            s.book.set_input(*sheet, at("A1"), n).unwrap();
+        }
+        s.shift_click_sheet(ids[1]);
+        let block = CellRange::new(at("C1"), at("C3"));
+        let enter = |s: &mut GridState| {
+            s.select(block.start, false);
+            s.select(block.end, true);
+            s.type_text("=A1*{2;3;4}");
+            s.confirm_array();
+        };
+        let steps = s.undo.len();
+        enter(&mut s);
+        assert!(s.is_grouped());
+        assert_eq!(s.undo.len(), steps + 1);
+        let shown = |s: &GridState, i: usize| s.book.display(ids[i], at("C3"));
+        assert_eq!(shown(&s, 0).as_deref(), Some("4"));
+        assert_eq!(shown(&s, 1).as_deref(), Some("8"));
+        assert_eq!(shown(&s, 2), None, "not in the group");
+        s.undo();
+        for sheet in &ids[..2] {
+            assert_eq!(s.book.fixed_array(*sheet, at("C1")), None);
+        }
+        s.redo();
+        assert_eq!(s.book.fixed_array(ids[1], at("C2")), Some(block));
+        s.undo();
+
+        let lower = CellRange::new(at("C3"), at("C5"));
+        s.book
+            .set_array_formula(ids[1], lower, "=ROW(A1:A3)")
+            .unwrap();
+        enter(&mut s);
+        assert_eq!(s.error(), Some("You can't change part of an array"));
+        assert!(s.editor().is_some());
+        assert_eq!(s.book.fixed_array(ids[0], at("C1")), None);
+        assert_eq!(s.book.fixed_array(ids[1], at("C3")), Some(lower));
+    }
+
     #[test]
     fn page_layout_view_and_its_rulers_are_the_groups() {
         use zcel_core::SheetViewMode;

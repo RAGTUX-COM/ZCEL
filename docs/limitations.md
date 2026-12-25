@@ -721,8 +721,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Grouped sheets.** With several tabs selected, what is typed,
   cleared, pasted, filled, formatted, sized, hidden, inserted or
   deleted goes to every sheet of the group, as in Excel. Not everything
-  does: the Series dialog, a formula entered with Ctrl+Shift+Enter and
-  the Wrap Text that a line break turns on
+  does: the Series dialog and the Wrap Text that a line break turns on
   reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
   PivotTables, charts, conditional formatting, data validation,
