@@ -822,6 +822,10 @@ ordinary code changes meet the optimised build before a tag.
 - A data validation or a conditional format no longer takes a formula with
   a union, an intersection, a range between calculated references or an
   array constant, which Excel does not take there; a name for it does.
+- Ctrl+Enter and Ctrl+Shift+Enter enter a formula on the sheet where it was
+  begun, in the cells selected there, when it has been pointing at cells
+  of another sheet. They wrote it over the other sheet. Enter keeps the
+  selection there too.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

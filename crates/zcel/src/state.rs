@@ -1525,6 +1525,7 @@ impl GridState {
     /// grouped with this one take it too, as in Excel. Without an entry in
     /// progress it is just Enter.
     pub fn confirm_array(&mut self) {
+        self.go_home_to_edit();
         self.correct_entry();
         let Some(text) = self.entry_input() else {
             self.confirm(true);
@@ -3217,7 +3218,8 @@ impl GridState {
     }
 
     /// Returns to the sheet and cell of the entry in progress, if a
-    /// formula had the view on another sheet.
+    /// formula had the view on another sheet. What was selected when the
+    /// entry began still is, for Ctrl+Enter to fill and Enter to go round.
     fn go_home_to_edit(&mut self) {
         let Some((sheet, cell)) = self.editor.as_ref().map(|e| e.home) else {
             return;
@@ -3236,10 +3238,12 @@ impl GridState {
             split: None,
             pane: zcel_core::PaneId::BottomRight,
         });
-        view.active = cell;
-        view.anchor = cell;
-        view.extent = cell;
-        view.areas = None;
+        if view.active != cell {
+            view.active = cell;
+            view.anchor = cell;
+            view.extent = cell;
+            view.areas = None;
+        }
         self.restore(view);
     }
 

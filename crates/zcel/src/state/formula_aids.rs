@@ -407,6 +407,44 @@ mod tests {
         assert_eq!(s.input(at("A2")).as_deref(), Some("hello"));
     }
 
+    /// Ctrl+Enter, Ctrl+Shift+Enter and Enter all enter a formula where it
+    /// was begun, in the cells selected there, wherever it points.
+    #[test]
+    fn a_formula_pointing_at_another_sheet_fills_the_cells_it_began_in() {
+        let filled = |confirm: fn(&mut GridState)| {
+            let mut s = state();
+            let first = s.sheet();
+            s.add_sheet();
+            let second = s.sheet();
+            for (cell, value) in [("B2", "5"), ("B3", "6")] {
+                s.set_cell(at(cell), value).unwrap();
+            }
+            s.switch_sheet(first);
+            s.select(at("A1"), false);
+            s.select(at("A2"), true);
+            s.type_text("=");
+            s.switch_sheet(second);
+            s.click(at("B2"), false);
+            s.click(at("B3"), true);
+            confirm(&mut s);
+            assert_eq!(s.sheet(), first);
+            assert!(s.editor().is_none(), "{:?}", s.error());
+            assert_eq!(s.selection(), CellRange::new(at("A1"), at("A2")));
+            assert_eq!(s.book.input(second, at("A1")), None);
+            assert_eq!(s.book.input(second, at("B2")).as_deref(), Some("5"));
+            let inputs = ["A1", "A2"].map(|c| s.input(at(c)).unwrap_or_default().into_owned());
+            s.undo();
+            assert_eq!((s.sheet(), s.input(at("A1"))), (first, None));
+            inputs
+        };
+        let copied = filled(GridState::confirm_all);
+        assert_eq!(copied, ["=Sheet2!B2:B3", "=Sheet2!B3:B4"]);
+        let array = filled(GridState::confirm_array);
+        assert_eq!(array, ["=Sheet2!B2:B3", ""]);
+        let entered = filled(|s| s.confirm(true));
+        assert_eq!(entered, ["=Sheet2!B2:B3", ""]);
+    }
+
     #[test]
     fn formulas_are_typed_and_shown_in_the_formula_language() {
         use zcel_core::formula::FormulaLocale;

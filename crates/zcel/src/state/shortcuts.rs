@@ -19,6 +19,7 @@ impl GridState {
     /// cells other than their anchors are passed over. Without an edit in
     /// progress nothing happens, as in other spreadsheets.
     pub fn confirm_all(&mut self) {
+        self.go_home_to_edit();
         self.correct_entry();
         let Some(text) = self.entry_input() else {
             return;
