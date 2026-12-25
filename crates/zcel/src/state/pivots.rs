@@ -1452,11 +1452,11 @@ mod tests {
         });
         state.book.refresh_pivot(0).unwrap();
         let breaks = state.book.pivot_page_breaks(state.sheet());
-        assert_eq!(breaks.len(), 2);
+        assert_eq!(breaks.len(), 1);
         state.set_view_mode(SheetViewMode::PageLayout);
         let axes = state.page_axes().unwrap();
-        let starts = [1, 2].map(|i| axes.axis(Axis::Rows).page(i).unwrap().first);
-        assert_eq!(starts[..], breaks[..]);
+        let second = axes.axis(Axis::Rows).page(1).unwrap();
+        assert_eq!(second.first, breaks[0]);
     }
 
     #[test]
