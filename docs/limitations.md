@@ -721,7 +721,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Grouped sheets.** With several tabs selected, what is typed,
   cleared, pasted, filled, formatted, sized, hidden, inserted or
   deleted goes to every sheet of the group, as in Excel. Not everything
-  does: the Series dialog and the Wrap Text that a line break turns on
+  does: the Series dialog, a formula entered with Ctrl+Shift+Enter and
+  the Wrap Text that a line break turns on
   reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
   PivotTables, charts, conditional formatting, data validation,
@@ -729,7 +730,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu was not read from Excel and stays on. The
+  Notes menu was not read from Excel and stays on. Deleting a comment
+  thread takes the shown sheet's only, where Excel takes the same
+  cell's on every sheet. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
@@ -1765,6 +1768,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.
 - Changing page setup cannot be undone.
+- A print area or titles made of a formula (`OFFSET`, a name) are kept in
+  the `.xlsx` file but not used: zcel prints the whole sheet, does not
+  adjust the formula when cells are inserted or a sheet is renamed, and
+  Clear Print Area does not take it away; Set Print Area replaces it. In
+  a new file they are left out.
+- A sheet used down to its last cells has millions of pages, and printing
+  it or making a PDF of it lays them all out first.
+- A theme colour in a header or footer (`&K04+000`) is kept and drawn in
+  the text's own colour.
 - Printing to a real printer has not been tested on any platform; zcel
   hands a PDF to Preview on macOS, `lp` on Linux and the PDF viewer's print
   command on Windows.

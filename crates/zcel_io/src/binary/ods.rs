@@ -697,7 +697,8 @@ impl Converter {
         }
         sheet.next_row = first + count;
         let own = self.row_style(tag.get("table:style-name"));
-        if own.page_break && first > 0 && sheet.xml.row_breaks.len() < 1026 {
+        if own.page_break && first > 0 && sheet.xml.row_breaks.len() < zcel_core::print::MAX_BREAKS
+        {
             sheet.xml.row_breaks.push(format!(
                 r#"<brk id="{first}" max="{}" man="1"/>"#,
                 MAX_COLS - 1

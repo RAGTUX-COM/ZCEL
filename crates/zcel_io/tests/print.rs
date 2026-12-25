@@ -193,3 +193,68 @@ fn printer_settings_stay_bound_to_the_page_setup() {
         .unwrap();
     assert_eq!(bin, [1, 2, 3, 4]);
 }
+
+/// print.xlsx with its print area and titles made of formulas, as a print
+/// area that grows with its data is.
+fn growing(dir: &Path) -> PathBuf {
+    let path = dir.join("growing.xlsx");
+    let mut from = zip::ZipArchive::new(std::fs::File::open(print_xlsx()).unwrap()).unwrap();
+    let mut to = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..from.len() {
+        let mut part = from.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        let name = part.name().unwrap().into_owned();
+        if name == "xl/workbook.xml" {
+            let xml = String::from_utf8(bytes).unwrap();
+            let start = xml.find("<definedNames>").unwrap();
+            let end = xml.find("</definedNames>").unwrap();
+            bytes = format!(
+                r#"{}<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">{AREA}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">{TITLES}</definedName>{}"#,
+                &xml[..start],
+                &xml[end..]
+            )
+            .into_bytes();
+        }
+        to.start_file(name, options).unwrap();
+        to.write_all(&bytes).unwrap();
+    }
+    to.finish().unwrap();
+    path
+}
+
+const AREA: &str = "OFFSET(Print!$A$1,0,0,COUNTA(Print!$A:$A),2)";
+const TITLES: &str = "OFFSET(Print!$1:$1,0,0)";
+
+#[test]
+fn a_print_area_made_of_a_formula_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = growing(dir.path());
+    let loaded = zcel_io::load(&source).unwrap();
+    let mut book = loaded.book;
+    let sheet = book.first_sheet();
+    assert!(book.page_setup(sheet).print_area.is_empty());
+    let workbook = |book: &zcel_core::Book, name: &str| {
+        let saved = dir.path().join(name);
+        zcel_io::save_as(book, sheet, &saved, Some(&source)).unwrap();
+        entry(&saved, "xl/workbook.xml").unwrap()
+    };
+    // A sheet put before it changes the place its names go by.
+    let first = book.add_sheet(Some("First"), None).unwrap();
+    book.move_sheet(first, 0);
+    let kept = workbook(&book, "kept.xlsx");
+    for (name, formula) in [("Print_Area", AREA), ("Print_Titles", TITLES)] {
+        let whole =
+            format!(r#"<definedName name="_xlnm.{name}" localSheetId="1">{formula}</definedName>"#);
+        assert!(kept.contains(&whole), "{kept}");
+    }
+    // One chosen since takes its place, and only its.
+    let mut setup = book.page_setup(sheet).clone();
+    setup.print_area = vec![parse_range("A1:B2").unwrap()];
+    book.set_page_setup(sheet, setup);
+    let chosen = workbook(&book, "chosen.xlsx");
+    assert_eq!(chosen.matches("_xlnm.Print_Area").count(), 1, "{chosen}");
+    assert!(!chosen.contains("COUNTA"), "{chosen}");
+    assert!(chosen.contains(TITLES), "{chosen}");
+}

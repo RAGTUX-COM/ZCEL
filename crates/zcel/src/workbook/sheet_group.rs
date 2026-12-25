@@ -54,6 +54,8 @@ thread_local! {
                 command: super::pivot_sort::FieldCommand::Clear,
             }),
             Box::new(super::pivot_drill::PivotShowTo { field: 0 }),
+            // Insert and Remove Page Break stay on.
+            Box::new(super::print::ResetPageBreaks),
         ],
     );
 }

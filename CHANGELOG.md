@@ -1223,6 +1223,26 @@ ordinary code changes meet the optimised build before a tag.
   as a value or spilled by an array, is saved as an error and not as text
   that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
   other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
+- A print area or titles made of a formula, such as a print area with
+  OFFSET that grows with its data, stay in the file when zcel saves over
+  it. They were dropped.
+- zcel does not make a header or footer longer than 255 characters, or
+  more than 1,024 page breaks across the rows or the columns of a sheet:
+  Excel does not open a file that has them.
+- While sheets are grouped, AutoSum over a selection writes on every sheet
+  of the group, and Clear Comments and Notes, Delete Note, Clear Hyperlinks, Ctrl+8,
+  Ruler and the white space of Page Layout view are for all of them, as
+  one step to undo where they can be undone. Reset All Page Breaks is
+  greyed, as in Excel. An entry that would change part of an array on
+  another sheet of the group is refused.
+- Page Break Preview, View > Page Breaks and Page Layout view are quick on
+  a sheet used down to its last cell, where they made each of its 38
+  million pages.
+- In Page Layout view a column wider than its page is not run over by the
+  next one, an empty sheet has a header and footer to type in on its
+  first page, the page breaks a PivotTable asks for are kept, a margin
+  taken hold of and let go keeps its size, and a screen reader can press
+  the space between pages.
 
 ## [0.2.0] - 2026-12-15
 
