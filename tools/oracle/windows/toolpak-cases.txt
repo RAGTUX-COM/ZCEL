@@ -1078,3 +1078,15 @@ case rv t equal alpha high
 col A1 use one
 col B1 use two
 run Ttestm A1:A8 B1:B8 D1 FALSE 0.75 3
+case rv t equal constants same
+col A1 2 2 2
+col B1 2 2 2
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+case rv t equal constants apart
+col A1 2 2 2
+col B1 3 3 3
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+case rv t unequal constants apart
+col A1 2 2 2
+col B1 3 3 3
+run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0

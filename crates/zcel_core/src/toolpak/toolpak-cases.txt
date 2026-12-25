@@ -12768,3 +12768,127 @@ run Ttestm A1:A8 B1:B8 D1 FALSE 0.75 3
 ~ D14 bottom=Continuous/2
 ~ E14 bottom=Continuous/2
 ~ F14 bottom=Continuous/2
+case rv t equal constants same
+set A1	2
+set A2	2
+set A3	2
+set B1	2
+set B2	2
+set B3	2
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	2
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Pooled Variance"
+= E7	0
+= D8	"Hypothesized Mean Difference"
+= E8	0
+= D9	"df"
+= E9	4
+= D10	"t Stat"
+= E10	#NUM!
+= D11	"P(T<=t) one-tail"
+= E11	#NUM!
+= D12	"t Critical one-tail"
+= E12	2.13184678632665
+= D13	"P(T<=t) two-tail"
+= E13	#NUM!
+= D14	"t Critical two-tail"
+= E14	2.7764451051977934
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t equal constants apart
+set A1	2
+set A2	2
+set A3	2
+set B1	3
+set B2	3
+set B3	3
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	3
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Pooled Variance"
+= E7	0
+= D8	"Hypothesized Mean Difference"
+= E8	0
+= D9	"df"
+= E9	4
+= D10	"t Stat"
+= E10	#NUM!
+= D11	"P(T<=t) one-tail"
+= E11	#NUM!
+= D12	"t Critical one-tail"
+= E12	2.13184678632665
+= D13	"P(T<=t) two-tail"
+= E13	#NUM!
+= D14	"t Critical two-tail"
+= E14	2.7764451051977934
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t unequal constants apart
+set A1	2
+set A2	2
+set A3	2
+set B1	3
+set B2	3
+set B3	3
+run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Unequal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	3
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"df"
+= E8	#NUM!
+= D9	"t Stat"
+= E9	#NUM!
+= D10	"P(T<=t) one-tail"
+= E10	#NUM!
+= D11	"t Critical one-tail"
+= E11	#NUM!
+= D12	"P(T<=t) two-tail"
+= E12	#NUM!
+= D13	"t Critical two-tail"
+= E13	#NUM!
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D13 bottom=Continuous/2
+~ E13 bottom=Continuous/2
+~ F13 bottom=Continuous/2

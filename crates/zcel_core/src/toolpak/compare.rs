@@ -148,10 +148,12 @@ pub(super) fn t_test(
                 _ => Err(CellError::Value),
             };
             rows.push(("Pooled Variance", pooled, None));
+            // Samples that do not vary have no statistic: #NUM!, where
+            // the paired test's is #DIV/0!.
             let t = pooled.and_then(|v| {
                 let error = (v * (1. / n1 + 1. / n2)).sqrt();
                 match error == 0. {
-                    true => Err(CellError::Div0),
+                    true => Err(CellError::Num),
                     false => Ok(apart(mean1?, mean2?) / error),
                 }
             });
@@ -162,12 +164,12 @@ pub(super) fn t_test(
             let df = parts.and_then(|(a, b)| {
                 let squares = a * a / (n1 - 1.) + b * b / (n2 - 1.);
                 match squares == 0. {
-                    true => Err(CellError::Div0),
+                    true => Err(CellError::Num),
                     false => Ok(((a + b) * (a + b) / squares).round()),
                 }
             });
             let t = parts.and_then(|(a, b)| match a + b == 0. {
-                true => Err(CellError::Div0),
+                true => Err(CellError::Num),
                 false => Ok(apart(mean1?, mean2?) / (a + b).sqrt()),
             });
             (df, t)
