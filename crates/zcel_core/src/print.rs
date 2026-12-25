@@ -22,7 +22,10 @@ pub use headers::{
     render_section, section_from_edit, section_to_edit, split_sections,
 };
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
-pub use layout::{ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page};
+pub use layout::{
+    ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page, layout_range,
+    range_points,
+};
 pub use paginate::{
     AreaBands, Geometry, Page, PageBands, Pagination, base_col_px, page_bands, paginate,
     paginate_with,

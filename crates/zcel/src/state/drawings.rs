@@ -399,7 +399,22 @@ impl GridState {
             .pixel_size()
             .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
         let scale = (MAX_INSERTED / w.max(h)).min(1.);
-        let (w, h) = (w * scale * self.zoom(), h * scale * self.zoom());
+        self.place_picture(picture, (w * scale, h * scale), description)
+    }
+
+    /// Puts a picture on the sheet with its corner at the active cell, as
+    /// large as it says it shows (in pixels at 100%), and selects it.
+    pub fn insert_picture_sized(&mut self, picture: Picture, size: (f32, f32)) -> bool {
+        self.commit() && self.place_picture(picture, size, None)
+    }
+
+    fn place_picture(
+        &mut self,
+        picture: Picture,
+        (w, h): (f32, f32),
+        description: Option<String>,
+    ) -> bool {
+        let (w, h) = (w * self.zoom(), h * self.zoom());
         let active = self.active();
         let rect = Rect {
             x: self.col_span(0, active.col),

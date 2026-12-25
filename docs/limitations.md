@@ -1221,6 +1221,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
+  - *Copy as Picture, Paste > Picture.* The picture is an image of two
+    dots to a pixel where Excel's is a metafile, which stays sharp at any
+    size. As shown when printed, it is as large as the cells print, where
+    Excel's is a little larger than they are on the screen. Whole rows and columns are pictured
+    as far as the sheet is used, and cells more than 16,384 pixels wide or
+    tall not at all; what Excel does with those was not measured. Controls
+    are left out of a picture of drawings. Paste > Picture is for cells
+    copied in the same workbook, and there is no Linked Picture: one of a
+    file shows the image Excel saved in it and does not follow its cells.
   - *Create from Selection, Define Name, Use in Formula.* A name
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it

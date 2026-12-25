@@ -381,6 +381,13 @@ impl GridState {
         false
     }
 
+    /// Whether drawings can be put on the current sheet or changed: not
+    /// on a protected one that keeps them, nor in a group of sheets.
+    pub fn can_edit_objects(&self) -> bool {
+        let protection = self.book.active_protection(self.sheet);
+        protection.is_none_or(|p| p.edit_objects) && !self.is_grouped() && !self.on_chart_sheet()
+    }
+
     /// Whether drawings may be dragged or resized on the current sheet;
     /// refuses when they may not.
     pub fn may_drag_drawing(&mut self) -> bool {

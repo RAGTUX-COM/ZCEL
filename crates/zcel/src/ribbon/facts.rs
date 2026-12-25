@@ -57,6 +57,8 @@ pub struct Facts {
     pub can_ungroup: bool,
     /// A selected drawing was in a group taken apart.
     pub can_regroup: bool,
+    /// Cells of this book are copied that a picture can be pasted of.
+    pub cells_to_picture: bool,
     /// What a dragged drawing snaps to.
     pub snaps: crate::state::Snaps,
     /// The height and the width of the selected object, as the Size boxes
@@ -662,6 +664,8 @@ impl Facts {
             shape_text: state.shape_has_text(),
             can_ungroup: state.can_ungroup(),
             can_regroup: state.can_regroup(),
+            cells_to_picture: state.can_edit_objects()
+                && state.clip().is_some_and(|c| c.pictured().is_some()),
             snaps: crate::state::Snaps::default(),
             object_size: state
                 .object_size()

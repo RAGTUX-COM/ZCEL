@@ -384,6 +384,7 @@ mod conditional;
 mod consolidate;
 mod controls;
 mod copy_drawings;
+mod copy_picture;
 mod create_names;
 mod custom_lists;
 mod custom_views;
@@ -4199,6 +4200,7 @@ impl Workbook {
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_apply_names_actions(root, cx);
         let root = Self::on_pivot_pages_actions(root, cx);
+        let root = Self::on_copy_picture_actions(root, cx);
         let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);

@@ -21,7 +21,7 @@ pub const HOME: Tab = Tab {
                     "V",
                     fluent("clipboard_paste"),
                     act!(wb::Paste),
-                    |_| ra::paste_menu(),
+                    ra::paste_menu,
                 )
                 .with(st::always)
                 .says("Put what was copied or cut at the selection."),
@@ -43,7 +43,7 @@ pub const HOME: Tab = Tab {
                     |_| {
                         vec![
                             MenuItem::action("Copy", wb::Copy),
-                            ra::missing_item("Copy as Picture\u{2026}"),
+                            MenuItem::action("Copy as Picture\u{2026}", ra::CopyAsPicture),
                         ]
                     },
                 )

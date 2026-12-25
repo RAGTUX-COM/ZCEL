@@ -1607,9 +1607,9 @@ KeyTip H.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) | yes | `clipboard_paste` 32/16 |
+| 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) and Picture (`PasteAsPicture`), off without cells copied in this workbook and on a protected sheet; Linked Picture missing | yes | `clipboard_paste` 32/16 |
 | 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
-| 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
+| 3 |  | Copy | split | small | H, C | `Copy`; menu: Copy, Copy as Picture (`CopyAsPicture`) | yes | `copy` 16 |
 | 4 |  | Format Painter | toggle | small | H, F P | `FormatPainter`; pressed while formats are held | yes | `paint_brush` 16, filled |
 | 5 |  | Office Clipboard... | launcher | small | H, F O | `office_clipboard::OfficeClipboard` | yes | `launcher` (ours, 16) |
 | 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |

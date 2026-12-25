@@ -1860,6 +1860,16 @@ impl GridState {
             .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
     }
 
+    /// How wide the columns are on the screen at 100%, for a picture of
+    /// cells that is as large as they are.
+    pub fn screen_geometry(&self) -> zcel_core::print::Geometry {
+        zcel_core::print::Geometry {
+            digit_px: self.digit_width,
+            default_col_px: self.default_col_px(),
+            ..zcel_core::print::Geometry::WINDOWS
+        }
+    }
+
     /// The width column `col` would have at `zoom`.
     fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
         let natural = match self.book.col_width(self.sheet, col) {

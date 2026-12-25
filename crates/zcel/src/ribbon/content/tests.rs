@@ -215,7 +215,7 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 20] = [
+const OFF_ITEMS: [&str; 21] = [
     // While no name is defined.
     "Apply Names\u{2026}",
     // In a group, where no drawing can be selected.
@@ -234,6 +234,8 @@ const OFF_ITEMS: [&str; 20] = [
     "Distribute Vertically",
     "Group",
     "Regroup",
+    // With no cells copied.
+    "Picture",
     "Ungroup",
     // On a protected sheet and in a group.
     "Snap to Grid",

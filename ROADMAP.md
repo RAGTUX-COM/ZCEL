@@ -6478,9 +6478,14 @@ Names groups runs; none is shown disabled.
   the formats of blank cells. `state/clipboard.rs` holds what
   `Range.PasteSpecial` gave for each kind, each operation on each kind of
   cell, and the formulas of Paste Link; `transpose_references` what
-  Transpose made of fifteen references. Left: Copy as Picture, Picture
-  and Linked Picture, which need a picture of cells; links to another
-  window's workbook; a cut leaves its formats and conditional formats
+  Transpose made of fifteen references. Copy as Picture and Paste >
+  Picture done 2026-12-25: `zcel_io/src/range_picture.rs` draws what
+  `print::layout_range` lays out, and `workbook/copy_picture.rs` has the
+  dialog; the size, the gridlines and what a fill covers are as in the
+  metafiles `Range.CopyPicture` made. Left: Linked Picture, which needs a
+  picture that is drawn again when its cells change and, to be saved, the
+  `a14:cameraTool` picture with its legacy VML shape (`x:FmlaPict`,
+  `x:Camera`); links to another window's workbook; a cut leaves its formats and conditional formats
   behind.
 - **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done

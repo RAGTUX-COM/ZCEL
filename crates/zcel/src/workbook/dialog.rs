@@ -2341,6 +2341,10 @@ mod tests {
                 "Paste Special",
                 vec![Act(Box::new(clipboard::PasteSpecialDialog))],
             ),
+            (
+                "Copy Picture",
+                vec![Act(Box::new(crate::workbook::copy_picture::CopyAsPicture))],
+            ),
             ("Page Setup", vec![Act(Box::new(print::OpenPageSetup))]),
             (
                 "Header",

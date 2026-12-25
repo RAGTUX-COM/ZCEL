@@ -12,7 +12,7 @@ use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
 use super::office_clipboard::{self, Held};
-use super::{CONTEXT, Cancel, Confirm, Workbook, dialog, primary};
+use super::{CONTEXT, Cancel, Confirm, Workbook, copy_picture, dialog, primary};
 use crate::state::{Clip, Operation, PasteSpecial, PasteWhat};
 
 actions!(
@@ -190,8 +190,13 @@ impl Workbook {
             })
             && let Some(picture) = picture_of(image)
         {
+            // One made here is as large as what it is of.
+            let size = item.as_ref().and_then(|i| copy_picture::size_of(i, cx));
             self.update(cx, |s| {
-                s.insert_picture(picture, None);
+                match size {
+                    Some(size) => s.insert_picture_sized(picture, size),
+                    None => s.insert_picture(picture, None),
+                };
             });
             return;
         }
@@ -201,7 +206,7 @@ impl Workbook {
 
     /// The copy of cells the clipboard's `item` is: this window's own, or
     /// another window's; `None` for text from elsewhere.
-    fn copy_on(&self, item: Option<&ClipboardItem>, cx: &App) -> Option<Clip> {
+    pub(super) fn copy_on(&self, item: Option<&ClipboardItem>, cx: &App) -> Option<Clip> {
         let text = item.and_then(ClipboardItem::text);
         match (self.state.clip(), text.as_deref()) {
             (Some(clip), Some(text)) if clip.text() == text => return Some(clip.clone()),

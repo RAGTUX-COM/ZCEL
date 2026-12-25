@@ -105,6 +105,8 @@ pub enum PasteItem {
     Cells(Box<Clip>),
     /// A copied drawing, and whether it was copied in this book.
     Drawing(Arc<CopiedDrawing>, bool),
+    /// A picture, and how large it shows, in pixels at 100%.
+    Picture(zcel_core::Picture, (f32, f32)),
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -163,6 +165,13 @@ impl Clip {
     /// Whether cells can be linked to these: a copy made in this book.
     pub fn links(&self) -> bool {
         self.sheet.is_some() && !self.cut
+    }
+
+    /// The cells of this book a picture can be made of; `None` for a cut,
+    /// for several areas and for a copy from elsewhere.
+    pub fn pictured(&self) -> Option<(SheetId, CellRange)> {
+        let one = !self.cut && self.rest.is_empty();
+        self.sheet.filter(|_| one).map(|sheet| (sheet, self.source))
     }
 
     /// Whether the copied cells have conditional formats.
@@ -493,6 +502,11 @@ impl GridState {
     /// The last copy or cut made in this window.
     pub fn clip(&self) -> Option<&Clip> {
         self.clip.as_ref()
+    }
+
+    /// Lets go of what was copied, when something else is on the clipboard.
+    pub fn forget_copy(&mut self) {
+        self.clip = None;
     }
 
     /// Copies (or cuts) the selection. Returns the tab-separated displayed
@@ -943,9 +957,16 @@ impl GridState {
                         }
                         row = s.selection().end.row + 1;
                     }
-                    PasteItem::Drawing(copied, here) => {
+                    PasteItem::Drawing(..) | PasteItem::Picture(..) => {
                         s.select_drawing(None);
-                        if !s.paste_drawing(&copied, here) {
+                        let pasted = match item {
+                            PasteItem::Drawing(copied, here) => s.paste_drawing(&copied, here),
+                            PasteItem::Picture(picture, size) => {
+                                s.insert_picture_sized(picture, size)
+                            }
+                            PasteItem::Cells(_) => false,
+                        };
+                        if !pasted {
                             return false;
                         }
                         let to = s.selected_drawing().and_then(|d| match d.anchor {

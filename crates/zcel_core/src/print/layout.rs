@@ -9,7 +9,7 @@
 //! which is how anchored drawings (pictures, charts) can be placed later.
 
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
-use super::paginate::{Page, Pagination, col_points, heading_sizes, row_points};
+use super::paginate::{Geometry, Page, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
@@ -31,6 +31,9 @@ const INDENT_STEP: f32 = 7.5;
 /// Printed gridlines and the lines round headings.
 const GRIDLINE_WIDTH: f32 = 0.5;
 const GRIDLINE_COLOR: u32 = 0x000000;
+/// Gridlines in a picture of cells as the screen shows them: a pixel wide
+/// and as grey as Excel's.
+const SCREEN_GRIDLINE: (f32, u32) = (0.75, 0xe0e0e0);
 
 /// A rectangle in points, from the page's top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -285,6 +288,97 @@ pub fn layout_page(
     measure: &dyn Measure,
     context: &HeaderContext,
 ) -> PageLayout {
+    lay_out(
+        book, sheet, setup, pagination, index, measure, context, false,
+    )
+}
+
+/// Lays out `range` of `sheet` alone, its corner at 0, 0 and at 100 %, for
+/// a picture of it: as the screen shows it, with the sheet's gridlines
+/// where no cell is filled, or as its page setup prints it, but for what a
+/// page has around the cells. What stands over the cells is with them.
+/// `geometry` says how wide the columns are.
+pub fn layout_range(
+    book: &Book,
+    sheet: SheetId,
+    range: CellRange,
+    as_shown: bool,
+    geometry: Geometry,
+    measure: &dyn Measure,
+) -> PageLayout {
+    let mut setup = PageSetup {
+        margins: super::Margins {
+            left: 0.,
+            right: 0.,
+            top: 0.,
+            bottom: 0.,
+            ..Default::default()
+        },
+        // What reaches out of the range is cut off at its edge.
+        print_area: vec![range],
+        ..Default::default()
+    };
+    if as_shown {
+        setup.gridlines = book.show_gridlines(sheet);
+    } else {
+        let own = book.page_setup(sheet);
+        setup.gridlines = own.gridlines;
+        setup.black_and_white = own.black_and_white;
+        setup.draft = own.draft;
+        setup.errors = own.errors;
+    }
+    let pagination = Pagination {
+        pages: vec![super::Page {
+            area: 0,
+            rows: (range.start.row, range.end.row),
+            cols: (range.start.col, range.end.col),
+            title_rows: None,
+            title_cols: None,
+        }],
+        scale: 1.,
+        paper: range_points(book, sheet, range, &geometry),
+        geometry,
+    };
+    let context = HeaderContext::default();
+    lay_out(
+        book,
+        sheet,
+        &setup,
+        &pagination,
+        0,
+        measure,
+        &context,
+        as_shown,
+    )
+}
+
+/// How wide and tall the cells of `range` are at 100 %, in points.
+pub fn range_points(
+    book: &Book,
+    sheet: SheetId,
+    range: CellRange,
+    geometry: &Geometry,
+) -> (f32, f32) {
+    let across = range.start.col..=range.end.col;
+    let down = range.start.row..=range.end.row;
+    (
+        across.map(|c| col_points(book, sheet, c, geometry)).sum(),
+        down.map(|r| row_points(book, sheet, r, geometry)).sum(),
+    )
+}
+
+/// [`layout_page`], or with `on_screen` the cells as the screen has them.
+#[expect(clippy::too_many_arguments)]
+fn lay_out(
+    book: &Book,
+    sheet: SheetId,
+    setup: &PageSetup,
+    pagination: &Pagination,
+    index: usize,
+    measure: &dyn Measure,
+    context: &HeaderContext,
+    on_screen: bool,
+) -> PageLayout {
     let (width, height) = pagination.paper;
     let scale = pagination.scale;
     let mut out = PageLayout {
@@ -379,6 +473,7 @@ pub fn layout_page(
         measure,
         conditional: book.conditional_eval(sheet),
         buttons: book.printed_pivot_buttons(sheet),
+        on_screen,
     };
     // Text first, to know where it runs over the gridlines between
     // cells, though it is drawn last.
@@ -387,13 +482,23 @@ pub fn layout_page(
     for region in &out.regions {
         painter.texts(region, &mut texts, &mut covered);
     }
+    // On the screen a cell's fill covers the lines round it; on paper the
+    // lines go over it.
+    let gridlines = |items: &mut Vec<Item>| {
+        if setup.gridlines && !setup.draft {
+            for region in &out.regions {
+                painter.gridlines(region, &covered, items);
+            }
+        }
+    };
+    if on_screen {
+        gridlines(&mut out.items);
+    }
     for region in &out.regions {
         painter.fills(region, &mut out.items);
     }
-    if setup.gridlines && !setup.draft {
-        for region in &out.regions {
-            painter.gridlines(region, &covered, &mut out.items);
-        }
+    if !on_screen {
+        gridlines(&mut out.items);
     }
     for region in &out.regions {
         painter.borders(region, &mut out.items);
@@ -479,6 +584,8 @@ struct Painter<'a> {
     /// The labels of pivot tables that print their buttons, each with
     /// whether its item is expanded.
     buttons: std::collections::HashMap<CellRef, bool>,
+    /// Whether the gridlines are the screen's rather than the printer's.
+    on_screen: bool,
 }
 
 impl Painter<'_> {
@@ -593,11 +700,15 @@ impl Painter<'_> {
         covered: &std::collections::HashSet<CellRef>,
         items: &mut Vec<Item>,
     ) {
+        let (width, color) = match self.on_screen {
+            true => SCREEN_GRIDLINE,
+            false => (GRIDLINE_WIDTH, GRIDLINE_COLOR),
+        };
         let line = |from, to| Item::Line {
             from,
             to,
-            width: GRIDLINE_WIDTH,
-            color: GRIDLINE_COLOR,
+            width,
+            color,
             dash: Dash::Solid,
         };
         let merged = |a: CellRef, b: CellRef| {

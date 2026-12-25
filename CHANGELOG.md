@@ -76,6 +76,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Home > Copy > Copy as Picture puts a picture of the selected cells, or
+  of the selected drawings together, on the clipboard: as the screen shows
+  them or as they print, clear between what is drawn or as a bitmap on
+  white. Paste makes a picture of it as large as they are, and Paste >
+  Picture makes one of the cells copied.
 - Arrange > Group > Regroup groups again what was ungrouped, and Align has
   Snap to Grid, Snap to Shape and View Gridlines. With a snap on, or Alt
   held for the grid, a drawing dragged, sized or drawn goes to the lines
