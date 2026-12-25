@@ -258,13 +258,15 @@ impl Workbook {
         self.work(
             TITLE,
             Form::Forecast(d),
-            move |_| job.run(),
+            move |watch| job.run(watch),
             |this, made, asked, window, cx| {
                 let Form::Forecast(mut d) = asked else {
                     return;
                 };
                 match made {
-                    Ok(made) => {
+                    // Stopped as it ended.
+                    Ok(None) => this.replace_form(Form::Forecast(d), window, cx),
+                    Ok(Some(made)) => {
                         let mut again = None;
                         this.apply(cx, |s| again = s.finish_forecast(made));
                         match again {

@@ -19,6 +19,7 @@ impl GridState {
     /// cells other than their anchors are passed over. Without an edit in
     /// progress nothing happens, as in other spreadsheets.
     pub fn confirm_all(&mut self) {
+        self.go_home_to_edit();
         self.correct_entry();
         let Some(text) = self.entry_input() else {
             return;
@@ -165,6 +166,9 @@ impl GridState {
     /// formatting, checkboxes among it.
     pub fn clear_contents(&mut self) {
         if self.editor.is_some() {
+            return;
+        }
+        if self.delete_chart_part() {
             return;
         }
         if self.delete_drawing() || self.over_group(|s| s.delete_cells(None)) {

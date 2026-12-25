@@ -1,6 +1,8 @@
 //! The text of a cell, a note or a header: paragraphs, with the spaces
 //! OpenDocument spells out and the runs that look another way.
 
+use std::collections::HashMap;
+
 use super::super::model::Rich;
 use super::super::xml::{Child, Node};
 
@@ -8,13 +10,24 @@ use super::super::xml::{Child, Node};
 /// spaces in a few bytes.
 const MAX_TEXT: usize = 32_767;
 
+/// Spans inside one another whose styles count. Each run of a text has all
+/// of those it is in, so a file could ask for their product.
+const MAX_STYLES: usize = 16;
+
+/// The longest name of a style that is looked for.
+const MAX_NAME: usize = 1024;
+
 /// Text as it is gathered.
 #[derive(Debug, Default)]
 pub(super) struct Words {
     pub text: String,
-    /// Where each run starts, in UTF-16 units, and the styles it has, the
-    /// innermost last.
-    pub runs: Vec<(usize, Vec<String>)>,
+    /// Where each run starts, in UTF-16 units, and the styles it has: a
+    /// place in `known` and one more, or 0 for none.
+    pub runs: Vec<(usize, usize)>,
+    /// The styles met: each with that of the span around it, numbered as
+    /// in `runs`.
+    known: Vec<(usize, String)>,
+    places: HashMap<(usize, String), usize>,
     units: usize,
     /// White space here adds nothing: a paragraph starts, or the last
     /// character was white space too.
@@ -22,7 +35,8 @@ pub(super) struct Words {
     paragraphs: usize,
     /// Ends of paragraphs before what comes next, which look like it.
     ends: usize,
-    styles: Vec<String>,
+    /// The styles of the spans open now, as in `runs`.
+    styles: Vec<usize>,
     /// The first link in it, and whether there are more.
     pub link: Option<String>,
     pub more_links: bool,
@@ -43,9 +57,10 @@ impl Words {
             self.cut = true;
             return;
         }
-        let styles = self.runs.last().map_or(&[][..], |(_, s)| s.as_slice());
-        if styles != self.styles {
-            self.runs.push((self.units, self.styles.clone()));
+        let styles = self.runs.last().map_or(0, |(_, s)| *s);
+        let now = self.styles.last().copied().unwrap_or(0);
+        if styles != now {
+            self.runs.push((self.units, now));
         }
         self.text.push(c);
         self.units += c.len_utf16();
@@ -107,12 +122,21 @@ impl Words {
                 "text:tab" => self.exact('\t', 1),
                 "text:line-break" => self.exact('\n', 1),
                 "text:span" => {
-                    let style = node.get("text:style-name");
-                    self.styles.extend(style.map(str::to_owned));
-                    self.inside(node);
-                    if style.is_some() {
-                        self.styles.pop();
+                    let open = self.styles.len();
+                    if let Some(style) = node.get("text:style-name")
+                        && open < MAX_STYLES
+                        && style.len() <= MAX_NAME
+                    {
+                        let around = self.styles.last().copied().unwrap_or(0);
+                        let style = (around, style.to_owned());
+                        let place = *self.places.entry(style).or_insert_with_key(|style| {
+                            self.known.push(style.clone());
+                            self.known.len()
+                        });
+                        self.styles.push(place);
                     }
+                    self.inside(node);
+                    self.styles.truncate(open);
                 }
                 "text:a" => {
                     if let Some(link) = node.get("xlink:href") {
@@ -135,14 +159,31 @@ impl Words {
         self.text.is_empty()
     }
 
+    /// The names of the styles `place` of `runs` stands for, the innermost
+    /// last.
+    fn names(&self, mut place: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Some((around, name)) = place.checked_sub(1).map(|at| &self.known[at]) {
+            out.push(name.clone());
+            place = *around;
+        }
+        out.reverse();
+        out
+    }
+
     /// The text with the font of each run, which `font` finds by its
-    /// styles.
+    /// styles, the innermost last.
     pub(super) fn rich(self, mut font: impl FnMut(&[String]) -> usize) -> Rich {
+        let mut fonts: HashMap<usize, usize> = HashMap::new();
+        let mut font = |styles: usize| {
+            let find = || font(&self.names(styles));
+            *fonts.entry(styles).or_insert_with(find)
+        };
         let runs = self
             .runs
             .iter()
             // Text that looks like the cell says so where it is not first.
-            .map(|(at, styles)| (*at, (*at > 0 || !styles.is_empty()).then(|| font(styles))))
+            .map(|(at, styles)| (*at, (*at > 0 || *styles != 0).then(|| font(*styles))))
             .collect();
         Rich {
             text: self.text,
@@ -205,8 +246,13 @@ mod tests {
         assert_eq!(words.text, "plain b𝄞c de");
         let styles =
             |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let runs: Vec<_> = words
+            .runs
+            .iter()
+            .map(|(at, place)| (*at, words.names(*place)))
+            .collect();
         assert_eq!(
-            words.runs,
+            runs,
             [
                 (6, styles(&["T1"])),
                 (7, styles(&["T1", "T2"])),
@@ -214,6 +260,30 @@ mod tests {
                 (12, styles(&[])),
             ]
         );
+    }
+
+    /// Every run has the styles of all the spans it is in: only so many,
+    /// and the font of each lot of them is found once.
+    #[test]
+    fn styles_inside_one_another_are_looked_up_once() {
+        let deep = |inner: &str| {
+            let open: String = (0..150)
+                .map(|n| format!(r#"<text:span text:style-name="S{n}">"#))
+                .collect();
+            format!("{open}{inner}{}", "</text:span>".repeat(150))
+        };
+        let words = read(&format!(
+            "<text:p>{}</text:p>",
+            (deep("a") + "b").repeat(50)
+        ));
+        assert_eq!(words.runs.len(), 100);
+        let mut asked = Vec::new();
+        let rich = words.rich(|styles| {
+            asked.push(styles.len());
+            asked.len()
+        });
+        assert_eq!(rich.runs.len(), 100);
+        assert_eq!(asked, [MAX_STYLES, 0]);
     }
 
     #[test]

@@ -356,7 +356,7 @@ impl Control {
             ControlKind::Drop => {
                 block(&mut out, (0., 0., w, h), WHITE);
                 let button = DROP_BUTTON.min(w);
-                let shown = usize::try_from(self.value - 1)
+                let shown = usize::try_from(self.value.saturating_sub(1))
                     .ok()
                     .and_then(|i| items.get(i));
                 if let Some(text) = shown {

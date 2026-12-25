@@ -533,6 +533,7 @@ impl Converter {
         let data = self.parts.take(&main);
         let mut properties = String::new();
         let mut protection = String::new();
+        let mut sharing = String::new();
         let mut views = String::new();
         let mut calculation = String::new();
         let mut books: Vec<Option<String>> = Vec::new();
@@ -544,9 +545,7 @@ impl Converter {
                     153 => {
                         let flags = r.u32()?;
                         let theme = r.u32()?;
-                        properties = flag("date1904", flags & 1 != 0);
-                        // Personal information is left out of each save.
-                        properties += &flag("filterPrivacy", flags & 8 != 0);
+                        properties = book_flags(flags);
                         if let Some(name) = r.wide().filter(|n| !n.is_empty()) {
                             properties += &attr("codeName", name);
                         }
@@ -615,6 +614,24 @@ impl Converter {
                             calculation += &attr("calcOnSave", 0);
                         }
                         calculation += "/>";
+                    }
+                    548 => {
+                        let advised = r.u16()? != 0;
+                        let password = r.u16()?;
+                        if sharing.is_empty() {
+                            sharing = flag("readOnlyRecommended", advised);
+                            sharing += &user_name(&mut r);
+                            if password != 0 {
+                                sharing += &attr("reservationPassword", format!("{password:04X}"));
+                            }
+                        }
+                    }
+                    676 => {
+                        let spin = r.u32()?;
+                        let mut out = flag("readOnlyRecommended", r.u16()? != 0);
+                        out += &user_name(&mut r);
+                        out += &hash_attributes(&mut r, "", spin)?;
+                        sharing = out;
                     }
                     534 => {
                         let password = r.u16()?;
@@ -740,6 +757,21 @@ impl Converter {
             if let Some(comment) = r.wide_or_none().flatten().filter(|c| !c.is_empty()) {
                 out += &format!(r#" comment="{}""#, text_value(&comment));
             }
+            out += &flag("publishToServer", name.flags & 0x8000 != 0);
+            out += &flag("workbookParameter", name.flags & 0x1_0000 != 0);
+            if name.flags & 8 != 0 {
+                out += &flag("function", name.flags & 2 != 0);
+                out += &flag("vbProcedure", name.flags & 4 != 0);
+                out += &flag("xlm", true);
+                if name.key.is_ascii_alphanumeric() {
+                    out += &attr("shortcutKey", char::from(name.key));
+                }
+                for of in ["customMenu", "description", "help", "statusBar"] {
+                    if let Some(text) = r.wide_or_none().flatten().filter(|t| !t.is_empty()) {
+                        out += &format!(r#" {of}="{}""#, text_value(&text));
+                    }
+                }
+            }
             let _ = write!(defined, "{out}>{}</definedName>", text_value(&text));
         }
 
@@ -766,7 +798,13 @@ impl Converter {
         };
         [
             DECLARATION,
-            &format!("<workbook {MAIN}><workbookPr{properties}/>"),
+            &format!("<workbook {MAIN}>"),
+            &if sharing.is_empty() {
+                String::new()
+            } else {
+                format!("<fileSharing{sharing}/>")
+            },
+            &format!("<workbookPr{properties}/>"),
             &if protection.is_empty() {
                 String::new()
             } else {
@@ -2249,6 +2287,10 @@ struct NameRecord {
     full: String,
     sheet: Option<u32>,
     hidden: bool,
+    /// What else the file says of it.
+    flags: u32,
+    /// The key that runs the macro it is.
+    key: u8,
     /// Not a name of the book's: a function newer than the format, a
     /// parameter of `LET`, a macro.
     special: bool,
@@ -2259,10 +2301,11 @@ struct NameRecord {
 impl NameRecord {
     fn read(mut r: Bytes) -> Option<Self> {
         let flags = r.u32()?;
-        r.u8()?;
+        let key = r.u8()?;
         let sheet = r.u32()?;
         let text = r.wide()?;
         let builtin = flags & 0x20 != 0;
+        let text_is_special = text.starts_with("_xl");
         Some(Self {
             full: if builtin {
                 format!("_xlnm.{text}")
@@ -2272,7 +2315,10 @@ impl NameRecord {
             text,
             sheet: (sheet != u32::MAX).then_some(sheet),
             hidden: flags & 1 != 0,
-            special: flags & 0x2000A != 0,
+            flags,
+            key,
+            // Of the macros those of the workbook's own refer to something.
+            special: flags & 0x20000 != 0 || (flags & 0xA != 0 && text_is_special),
             formula: r.0.to_vec(),
         })
     }
@@ -2361,6 +2407,62 @@ pub(super) fn data_table(mut r: Bytes) -> Option<String> {
         out += &attr("r2", range_of([row2, row2, col2, col2]));
     }
     Some(out)
+}
+
+/// What the flags of `BrtWbProp` say of a workbook, as `workbookPr` does.
+fn book_flags(flags: u32) -> String {
+    let mut out = flag("date1904", flags & 1 != 0);
+    match flags >> 13 & 3 {
+        1 => out += &attr("showObjects", "placeholders"),
+        2 => out += &attr("showObjects", "none"),
+        _ => {}
+    }
+    match flags >> 8 & 3 {
+        1 => out += &attr("updateLinks", "never"),
+        2 => out += &attr("updateLinks", "always"),
+        _ => {}
+    }
+    for (bit, name, usual) in BOOK_FLAGS {
+        let is_set = flags >> bit & 1 != 0;
+        let value = is_set != is_opposite(name);
+        if value != usual {
+            out += &attr(name, u8::from(value));
+        }
+    }
+    out
+}
+
+/// The bits of `BrtWbProp` that are attributes of `workbookPr`, with what
+/// each is when it is not said.
+const BOOK_FLAGS: [(u32, &str, bool); 11] = [
+    (2, "showBorderUnselectedTables", true),
+    // Personal information is left out of each save.
+    (3, "filterPrivacy", false),
+    (4, "promptedSolutions", false),
+    (5, "showInkAnnotation", true),
+    (6, "backupFile", false),
+    (7, "saveExternalLinkValues", true),
+    (10, "hidePivotFieldList", false),
+    (11, "publishItems", false),
+    (12, "checkCompatibility", false),
+    (15, "showPivotChartFilter", false),
+    (16, "autoCompressPictures", true),
+];
+
+/// Whether the bit of an attribute of `workbookPr` says the opposite.
+fn is_opposite(name: &str) -> bool {
+    matches!(
+        name,
+        "showBorderUnselectedTables" | "saveExternalLinkValues"
+    )
+}
+
+/// Who set the password for writing.
+fn user_name(r: &mut Bytes) -> String {
+    let name = r.wide_or_none().flatten().filter(|n| !n.is_empty());
+    name.map_or_else(String::new, |name| {
+        format!(r#" userName="{}""#, text_value(&name))
+    })
 }
 
 pub(super) fn book_protection(flags: u16) -> String {

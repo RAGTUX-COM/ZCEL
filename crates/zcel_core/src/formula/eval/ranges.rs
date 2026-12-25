@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use super::array::{Area, Array};
+use super::array::Area;
 use super::criteria::{Criterion, Glob, glob, glob_match_folded, glob_prefix, has_wildcards};
 use super::fold::{FoldedText, cmp_text};
 use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex, fewest};
@@ -213,14 +213,6 @@ impl Eval<'_> {
             Arg::Range(sheet, r) => Ok((*sheet, *r)),
             Arg::Value(Value::Error(e)) => Err(*e),
             Arg::Value(_) | Arg::Union(_) => Err(CellError::Value),
-        }
-    }
-
-    /// The value of a part of an area: one value for a single cell.
-    fn part_value(&self, area: &Area, r: u32, c: u32, rows: u32, cols: u32) -> Value {
-        match area.part(r, c, rows, cols) {
-            Area::Range(sheet, range) => self.range_value(sheet, range),
-            Area::Array(a) => Array::clone(&a).into_value(),
         }
     }
 
@@ -485,7 +477,34 @@ impl Eval<'_> {
         Filled::Scanned(out)
     }
 
-    /// VLOOKUP, HLOOKUP, XLOOKUP, MATCH and LOOKUP.
+    /// XLOOKUP, whose result is the cells found, not their values, when it
+    /// looks in cells: `A1:XLOOKUP(...)` is a range.
+    pub(super) fn xlookup(&self, args: &[Arg]) -> Result<Arg> {
+        let target = self.arg_scalar(&args[0]).check()?;
+        let lookup = self.area(&args[1])?;
+        let ret = self.area(&args[2])?;
+        let n = lookup.line_len().ok_or(CellError::Value)?;
+        // A column lookup returns a row of the result, a row lookup a
+        // column, which spill when wider than one cell.
+        let down = lookup.cols() == 1 && ret.rows() == n;
+        if !down && !(lookup.rows() == 1 && ret.cols() == n) {
+            return Err(CellError::Value);
+        }
+        let search = self.opt_number(args, 5, 1.)?.trunc() as i64;
+        let matching = self.opt_number(args, 4, 0.)?.trunc() as i64;
+        let found = self.xlookup_index(&target, &lookup, matching, search)?;
+        match found {
+            Some(i) if down => Ok(self.area_arg(&ret.part(i, 0, 1, ret.cols()))),
+            Some(i) => Ok(self.area_arg(&ret.part(0, i, ret.rows(), 1))),
+            // `if_not_found` may be an array, which spills.
+            None => match args.get(3) {
+                Some(Arg::Value(Value::Blank)) | None => Err(CellError::NA),
+                Some(a) => Ok(a.clone()),
+            },
+        }
+    }
+
+    /// VLOOKUP, HLOOKUP, MATCH, XMATCH and LOOKUP.
     pub(super) fn lookup(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
         let target = self.arg_scalar(&args[0]).check()?;
@@ -587,29 +606,6 @@ impl Eval<'_> {
                     .xlookup_index(&target, &lookup, matching, search)?
                     .ok_or(CellError::NA)?;
                 Ok(Value::Number(f64::from(i) + 1.))
-            }
-            "XLOOKUP" => {
-                let lookup = self.area(&args[1])?;
-                let ret = self.area(&args[2])?;
-                let n = lookup.line_len().ok_or(CellError::Value)?;
-                // A column lookup returns a row of the result, a row
-                // lookup a column, which spill when wider than one cell.
-                let down = lookup.cols() == 1 && ret.rows() == n;
-                if !down && !(lookup.rows() == 1 && ret.cols() == n) {
-                    return Err(CellError::Value);
-                }
-                let search = self.opt_number(args, 5, 1.)?.trunc() as i64;
-                let matching = self.opt_number(args, 4, 0.)?.trunc() as i64;
-                let found = self.xlookup_index(&target, &lookup, matching, search)?;
-                match found {
-                    Some(i) if down => Ok(self.part_value(&ret, i, 0, 1, ret.cols())),
-                    Some(i) => Ok(self.part_value(&ret, 0, i, ret.rows(), 1)),
-                    // `if_not_found` may be an array, which spills.
-                    None => match args.get(3) {
-                        Some(Arg::Value(Value::Blank)) | None => Err(CellError::NA),
-                        Some(a) => Ok(self.deref(a.clone())),
-                    },
-                }
             }
             _ => Err(CellError::Name),
         }

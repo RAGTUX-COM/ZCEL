@@ -10,7 +10,9 @@
 //! one put back after a save without it; `drawings.rs` sees to the
 //! stand-ins.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use zcel_core::{
@@ -25,8 +27,8 @@ use super::controls::{
 use super::drawings::copies::{Carrier, each_tag};
 use super::drawings::{Out, dir_of, marker, names_of, place_of, relationship_ids};
 use super::{
-    CONTENT_TYPES, Child, Doc, Rels, Tag, Types, children, escape, local, malformed, rels_part,
-    split_element, vml,
+    CONTENT_TYPES, Child, Doc, Rel, Rels, Tag, Types, TypesByPart, children, escape, local,
+    malformed, rels_part, split_element, vml,
 };
 use crate::Error;
 use crate::archive::Archive;
@@ -47,12 +49,64 @@ pub(super) struct Found {
     pub description: Option<String>,
 }
 
+/// The legacy drawing of a sheet, which the readers of its objects and of
+/// what is hidden share: it is read when one of them first asks, once for
+/// the sheet, and counts towards what a file may have read again when
+/// other sheets name it too.
+pub(super) struct Legacy<'a> {
+    archive: &'a Archive,
+    /// The part of the sheet.
+    sheet: &'a str,
+    rels: &'a Rels,
+    read: OnceCell<Option<(String, Option<Doc>)>>,
+}
+
+impl<'a> Legacy<'a> {
+    pub fn of(archive: &'a Archive, sheet: &'a str, rels: &'a Rels) -> Self {
+        Self {
+            archive,
+            sheet,
+            rels,
+            read: OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> Option<&(String, Option<Doc>)> {
+        let read = || {
+            let sheet = self.archive.read_entry(self.sheet)?;
+            let at = sheet.rfind("<legacyDrawing ")?;
+            let rel = self.rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
+            let part = Some(rel)
+                .filter(|rel| !rel.external)?
+                .part(dir_of(self.sheet));
+            let doc = self.archive.read_shared(&part);
+            let doc = doc.and_then(|xml| vml::read(&xml));
+            Some((part, doc))
+        };
+        self.read.get_or_init(read).as_ref()
+    }
+
+    /// The name of its part, if the sheet has one.
+    fn part(&self) -> Option<&str> {
+        self.get().map(|(part, _)| part.as_str())
+    }
+
+    /// Its shapes and their types.
+    pub fn shapes(&self) -> &[Child] {
+        let doc = self.get().and_then(|(_, doc)| doc.as_ref());
+        doc.map_or(&[], |doc| &doc.children)
+    }
+}
+
 /// The objects of the sheet in `part`, by the number of their shape.
-/// `image` reads the picture in a part.
+/// `image` reads the picture in a part, `known` is what the sheets before
+/// it had read, and `legacy` is the sheet's legacy drawing.
 pub(super) fn read(
     archive: &Archive,
+    known: &mut Known,
     part: &str,
     rels: &Rels,
+    legacy: &Legacy,
     image: &mut dyn FnMut(String) -> Option<Arc<Picture>>,
 ) -> HashMap<u32, Found> {
     let mut out = HashMap::new();
@@ -62,6 +116,7 @@ pub(super) fn read(
     let Some(sheet) = archive.read_entry(part) else {
         return out;
     };
+    let rels = &rels.by_ids();
     let items: Vec<(usize, String)> = (0..LISTS.len())
         .flat_map(|list| {
             let items = bounds(&sheet, LISTS[list].0)
@@ -74,55 +129,58 @@ pub(super) fn read(
         return out;
     }
     // The namespaces an element is in without its sheet.
-    let root = Tag::parse(&sheet);
-    let types = archive
-        .read_entry(CONTENT_TYPES)
-        .and_then(|xml| Types::parse(&xml));
-    let legacy = sheet
-        .rfind("<legacyDrawing ")
-        .and_then(|at| Tag::parse(&sheet[at..])?.get("r:id"))
-        .and_then(|id| rels.by_id(&id))
-        .filter(|rel| !rel.external)
-        .map(|rel| rel.part(dir_of(part)));
-    let shapes = legacy
-        .as_deref()
-        .and_then(|name| vml::read(&archive.read_entry(name)?));
+    let root = Tag::parse(&sheet).map(|root| Namespaces::of(&root));
+    let (mut shape_of, mut type_of) = (HashMap::new(), HashMap::new());
+    for child in legacy.shapes() {
+        if let Some(number) = shape_number(&child.xml) {
+            shape_of.entry(number).or_insert(child);
+        }
+        if local(&child.name) == "shapetype"
+            && let Some(id) = Tag::parse(&child.xml).and_then(|t| t.get("id"))
+        {
+            type_of
+                .entry(id)
+                .or_insert_with(|| Arc::<str>::from(child.xml.as_str()));
+        }
+    }
+    let legacy = legacy.part();
     let shape_rels = legacy
-        .as_deref()
-        .and_then(|name| Rels::parse(&archive.read_entry(&rels_part(name))?));
+        .and_then(|name| Rels::parse(&archive.read_shared(&rels_part(name))?))
+        .map(|rels| rels.by_ids());
     let mut reader = Reader {
         archive,
-        types,
-        read: HashMap::new(),
+        types: known.types.get_or_insert_with(|| {
+            let types = archive.read_entry(CONTENT_TYPES);
+            let types = types.and_then(|xml| Types::parse(&xml));
+            types.map_or_else(TypesByPart::default, |types| types.by_part())
+        }),
+        read: &mut known.read,
         deep: 0,
     };
     for (list, item) in items {
         let Some(entry) = Entry::parse(&item, list) else {
             continue;
         };
-        if entry.is_form_control(rels) || out.contains_key(&entry.shape) {
+        let is_form_control = entry
+            .rid
+            .as_ref()
+            .and_then(|id| rels.get(id))
+            .is_some_and(|rel| rel.kind == CONTROL_REL);
+        if is_form_control || out.contains_key(&entry.shape) {
             continue;
         }
         let picture = entry
             .look
             .as_ref()
-            .and_then(|look| rels.by_id(&look.get("r:id")?))
+            .and_then(|look| rels.get(&look.get("r:id")?))
             .filter(|rel| !rel.external && rel.kind.ends_with("/image"))
             .and_then(|rel| image(rel.part(dir_of(part))));
-        let shape = shapes.as_ref().and_then(|doc| {
-            let of = |c: &&Child| shape_number(&c.xml) == Some(entry.shape);
-            doc.children.iter().find(of)
-        });
+        let shape = shape_of.get(&entry.shape).copied();
         let shape_type = shape.and_then(|shape| {
             let kind = Tag::parse(&shape.xml)?.get("type")?;
-            let of = |c: &&Child| {
-                Tag::parse(&c.xml).and_then(|t| t.get("id")).as_deref()
-                    == Some(kind.trim_start_matches('#'))
-            };
-            let kinds = &mut shapes.as_ref()?.children_named("shapetype");
-            Some(Arc::from(kinds.find(of)?.xml.as_str()))
+            type_of.get(kind.trim_start_matches('#')).cloned()
         });
-        let shape_carried = match (&shape, &shape_rels, &legacy) {
+        let shape_carried = match (&shape, &shape_rels, legacy) {
             (Some(shape), Some(rels), Some(name)) => {
                 reader.carried(&relationship_ids(&shape.xml), rels, name)
             }
@@ -130,7 +188,13 @@ pub(super) fn read(
         };
         let element = root
             .as_ref()
-            .map_or_else(|| item.clone(), |root| with_used_namespaces(&item, root));
+            .map_or_else(|| item.clone(), |root| root.declared_in(&item));
+        // What a file made for it repeats for each object is what they all
+        // name; Excel's own declares a few names of a line each.
+        let declared = (element.len() - item.len()).saturating_sub(4096);
+        if archive.repeat(part, declared as u64).is_err() {
+            return out;
+        }
         out.insert(
             entry.shape,
             Found {
@@ -165,12 +229,29 @@ fn names_any(rels: &Rels) -> bool {
     })
 }
 
+/// The parts objects name that were read, which several may.
+#[derive(Default)]
+pub(super) struct Known {
+    types: Option<TypesByPart>,
+    /// By where they are in the file.
+    read: HashMap<usize, PartRead>,
+}
+
+/// A part an object names, as every object naming it has it.
+#[derive(Clone)]
+struct PartRead {
+    bytes: Arc<[u8]>,
+    content_type: Option<String>,
+    rels: Rc<[Rel]>,
+    /// About what it takes to hold it once more, without its bytes.
+    size: u64,
+}
+
 /// Reads what objects name.
 struct Reader<'a> {
     archive: &'a Archive,
-    types: Option<Types>,
-    /// The parts read, which several may name.
-    read: HashMap<String, Arc<[u8]>>,
+    types: &'a TypesByPart,
+    read: &'a mut HashMap<usize, PartRead>,
     /// How many parts lead to the one being read.
     deep: usize,
 }
@@ -181,15 +262,16 @@ const MOST_DEEP: usize = 32;
 
 impl Reader<'_> {
     /// What `ids`, relationships of `owner`, are to.
-    fn carried(&mut self, ids: &[String], rels: &Rels, owner: &str) -> Carried {
+    fn carried(&mut self, ids: &[String], rels: &HashMap<String, Rel>, owner: &str) -> Carried {
         let mut out = Carried::default();
         let mut done = HashMap::new();
+        let mut seen = HashSet::new();
         for id in ids {
-            if out.rels.iter().any(|r| r.id == *id) {
+            if !seen.insert(id) {
                 continue;
             }
-            if let Some(rel) = rels.by_id(id)
-                && let Some(rel) = self.rel(&rel, owner, &mut out.parts, &mut done)
+            if let Some(rel) = rels.get(id)
+                && let Some(rel) = self.rel(rel, owner, &mut out.parts, &mut done)
             {
                 out.rels.push(rel);
             }
@@ -199,10 +281,10 @@ impl Reader<'_> {
 
     fn rel(
         &mut self,
-        rel: &super::Rel,
+        rel: &Rel,
         owner: &str,
         parts: &mut Vec<CarriedPart>,
-        done: &mut HashMap<String, usize>,
+        done: &mut HashMap<usize, usize>,
     ) -> Option<CarriedRel> {
         let target = if rel.external {
             CarriedTarget::External(rel.target.clone())
@@ -220,69 +302,117 @@ impl Reader<'_> {
         &mut self,
         name: &str,
         parts: &mut Vec<CarriedPart>,
-        done: &mut HashMap<String, usize>,
+        done: &mut HashMap<usize, usize>,
     ) -> Option<usize> {
-        if let Some(at) = done.get(name) {
+        let entry = self.archive.index_of(name)?;
+        if let Some(at) = done.get(&entry) {
             return Some(*at);
         }
-        let bytes = match self.read.get(name) {
-            Some(bytes) => bytes.clone(),
+        let found = match self.read.get(&entry) {
+            Some(found) => {
+                // Every object has a list of its own of all it leads to,
+                // so many objects leading to the same many parts are not
+                // read to the end.
+                self.archive.repeat(name, found.size).ok()?;
+                found.clone()
+            }
             None => {
-                let bytes: Arc<[u8]> = self
-                    .archive
-                    .stream(name, |r| {
-                        let mut bytes = Vec::new();
-                        r.read_to_end(&mut bytes).ok().map(|_| bytes)
-                    })??
-                    .into();
-                self.read.insert(name.to_owned(), bytes.clone());
-                bytes
+                let found = self.read_part(name)?;
+                self.read.insert(entry, found.clone());
+                found
             }
         };
         let at = parts.len();
-        done.insert(name.to_owned(), at);
+        done.insert(entry, at);
         parts.push(CarriedPart {
             name: name.to_owned(),
-            content_type: self.types.as_ref().and_then(|t| t.type_of(name)),
-            bytes,
+            content_type: found.content_type,
+            bytes: found.bytes,
             rels: Vec::new(),
         });
-        let rels = self
-            .archive
-            .read_entry(&rels_part(name))
-            .and_then(|xml| Rels::parse(&xml))
-            .map_or_else(Vec::new, |rels| rels.all());
         // Parts that lead on to others without end are a file made to
         // overflow the stack: past this many, no further.
         if self.deep >= MOST_DEEP {
             return Some(at);
         }
         self.deep += 1;
-        for rel in rels {
-            if let Some(rel) = self.rel(&rel, name, parts, done) {
+        for rel in found.rels.iter() {
+            if let Some(rel) = self.rel(rel, name, parts, done) {
                 parts[at].rels.push(rel);
             }
         }
         self.deep -= 1;
         Some(at)
     }
+
+    fn read_part(&self, name: &str) -> Option<PartRead> {
+        let bytes: Arc<[u8]> = self
+            .archive
+            .stream(name, |r| {
+                let mut bytes = Vec::new();
+                r.read_to_end(&mut bytes).ok().map(|_| bytes)
+            })??
+            .into();
+        let content_type = self.types.type_of(name);
+        let rels = self
+            .archive
+            .read_entry(&rels_part(name))
+            .and_then(|xml| Rels::parse(&xml))
+            .map_or_else(Vec::new, |rels| rels.all());
+        let texts = rels
+            .iter()
+            .map(|r| 128 + r.id.len() + r.kind.len() + r.target.len());
+        let size = 128 + name.len() + content_type.as_ref().map_or(0, String::len);
+        Some(PartRead {
+            size: (size + texts.sum::<usize>()) as u64,
+            bytes,
+            content_type,
+            rels: rels.into(),
+        })
+    }
 }
 
-/// `xml` declaring those of the namespaces `root` declares that it uses.
-fn with_used_namespaces(xml: &str, root: &Tag) -> String {
-    let Some((mut tag, inner)) = split_element(xml) else {
-        return xml.to_owned();
-    };
-    for (key, value) in &root.attrs {
-        let used = key.strip_prefix("xmlns:").is_some_and(|prefix| {
-            // As the prefix of a name, or named by `Requires`.
-            xml.contains(&format!("{prefix}:")) || xml.contains(&format!("\"{prefix}\""))
-        });
-        if used && !tag.has(key) {
-            tag.attrs.push((key.clone(), value.clone()));
-        }
+/// The namespaces the root element of a part declares, by prefix, each
+/// with its place among the root's attributes.
+struct Namespaces(HashMap<String, (usize, String)>);
+
+impl Namespaces {
+    fn of(root: &Tag) -> Self {
+        let prefixes = root
+            .attrs
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (key, value))| {
+                Some((key.strip_prefix("xmlns:")?.to_owned(), (at, value.clone())))
+            });
+        Self(prefixes.collect())
     }
-    tag.to_xml(inner)
+
+    /// `xml` declaring those of them that it uses.
+    fn declared_in(&self, xml: &str) -> String {
+        let Some((mut tag, inner)) = split_element(xml) else {
+            return xml.to_owned();
+        };
+        // As the prefix of a name, or named by `Requires`: the words with
+        // a colon after them and those in quotes.
+        let mut used = BTreeMap::new();
+        let ends = |c: char| c.is_whitespace() || "<>/=\"':".contains(c);
+        for word in xml.split_inclusive(ends) {
+            if let Some(prefix) = word.strip_suffix([':', '"'])
+                && let Some((at, value)) = self.0.get(prefix)
+            {
+                used.insert(at, (prefix, value));
+            }
+        }
+        let own: HashSet<String> = tag.attrs.iter().map(|(key, _)| key.clone()).collect();
+        for (prefix, value) in used.into_values() {
+            let key = format!("xmlns:{prefix}");
+            if !own.contains(&key) {
+                tag.attrs.push((key, value.clone()));
+            }
+        }
+        tag.to_xml(inner)
+    }
 }
 
 /// Where the list `name` is in a sheet, or in one element of it.

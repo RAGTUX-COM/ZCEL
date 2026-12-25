@@ -245,16 +245,32 @@ impl Workbook {
     }
 
     /// Sets what was typed, and ends the typing. What is no number is let
-    /// go of, as Excel does, and so is what was typed for objects no
-    /// longer selected.
+    /// go of, as Excel does. What was typed for objects that are no longer
+    /// the ones selected is set for those it was typed for, as in Excel,
+    /// and the selection stays as it is now.
     fn commit_format(&mut self, cx: &mut Context<Self>) {
         let Some(typing) = self.task_panes.format.typing.take() else {
             return;
         };
         cx.notify();
-        if typing.text.text() == typing.was || typing.of != self.state.selected_drawings() {
+        if typing.text.text() == typing.was || self.is_modal() {
             return;
         }
+        let now = self.state.selected_drawings();
+        if typing.of == now {
+            self.commit_typed(&typing, cx);
+            return;
+        }
+        // For the time of the change they are the ones selected again; on
+        // another sheet, or gone, they are not to be had.
+        self.state.select_drawings(&typing.of);
+        if self.state.selected_drawings() == typing.of {
+            self.commit_typed(&typing, cx);
+        }
+        self.state.select_drawings(&now);
+    }
+
+    fn commit_typed(&mut self, typing: &Typing, cx: &mut Context<Self>) {
         let Some(number) = self.format_number(typing.what) else {
             return;
         };

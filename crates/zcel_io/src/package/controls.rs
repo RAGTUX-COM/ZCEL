@@ -24,6 +24,7 @@ use zcel_core::{
 
 use super::drawings::copies::each_tag;
 use super::drawings::{dir_of, names_of, relationship_ids, with_dependents};
+use super::objects::Legacy;
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, Zip,
     children, escape, inner_text, local, malformed, rels_part, required, resolve, rewrite_zip,
@@ -71,14 +72,15 @@ pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, F
             Some(items(&sheet[start..end]))
         })
         .unwrap_or_default();
+    let rels = rels.by_ids();
     // Many controls may name one part: its items are kept for each, up to
-    // so many for the sheet.
+    // so many for the sheet, and it is read again only so often.
     let mut room = MOST_ITEMS * 8;
     list.iter()
         .filter_map(|item| {
             let entry = Entry::parse(item)?;
-            let rel = rels.by_id(&entry.rid).filter(|r| !r.external)?;
-            let xml = archive.read_entry(&rel.part(dir_of(part)))?;
+            let rel = rels.get(&entry.rid).filter(|r| !r.external)?;
+            let xml = archive.read_shared(&rel.part(dir_of(part)))?;
             let mut control = read_props(&Doc::parse(&xml)?)?;
             control.items.truncate(room);
             room -= control.items.len();
@@ -93,9 +95,13 @@ pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, F
         .collect()
 }
 
-/// The numbers of the controls and objects of the sheet in `part` that are
-/// hidden, which only its legacy drawing says.
-pub(super) fn hidden_shapes(archive: &Archive, part: &str, rels: &Rels) -> HashSet<u32> {
+/// Blocks of shape numbers past this are not counted: a number that is the
+/// greatest leaves no room for the next.
+const MOST_BLOCKS: u32 = 1 << 21;
+
+/// The numbers of the controls and objects of a sheet that are hidden,
+/// which only its legacy drawing says.
+pub(super) fn hidden_shapes(rels: &Rels, legacy: &Legacy) -> HashSet<u32> {
     let has_any = |r: &super::Rel| {
         ["/ctrlProp", "/control", "/oleObject", "/package"]
             .iter()
@@ -104,16 +110,8 @@ pub(super) fn hidden_shapes(archive: &Archive, part: &str, rels: &Rels) -> HashS
     if !rels.all().iter().any(has_any) {
         return HashSet::new();
     }
-    let read = || {
-        let sheet = archive.read_entry(part)?;
-        let at = sheet.rfind("<legacyDrawing ")?;
-        let rel = rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
-        let name = Some(rel).filter(|r| !r.external)?.part(dir_of(part));
-        let shapes = vml::read(&archive.read_entry(&name)?)?.children;
-        let hidden = shapes.iter().filter(|s| is_hidden(&s.xml));
-        Some(hidden.filter_map(|s| shape_number(&s.xml)).collect())
-    };
-    read().unwrap_or_default()
+    let hidden = legacy.shapes().iter().filter(|s| is_hidden(&s.xml));
+    hidden.filter_map(|s| shape_number(&s.xml)).collect()
 }
 
 /// What a declaration of a shape's style says of `visibility`, if that is
@@ -440,7 +438,9 @@ impl Parts<'_, '_> {
                 .collect();
             claimed
         });
-        used.max().unwrap_or(0) + 1
+        // Of the shapes numbered in it there is room for so many.
+        let used = used.filter(|block| *block < MOST_BLOCKS);
+        zcel_core::free_number(used).min(MOST_BLOCKS)
     }
 }
 
@@ -611,6 +611,8 @@ impl VmlPart {
                 .iter()
                 .filter_map(|s| shape_number(&s.xml))
                 .chain(others.iter().copied())
+                .chain([1024])
+                .filter(|n| *n < MOST_BLOCKS * 1024)
                 .max()
                 .unwrap_or(1024),
             (None, None) => {

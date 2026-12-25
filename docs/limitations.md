@@ -91,18 +91,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   timelines, data connections, scenarios, custom views, the sort a table
   or sheet remembers, embedded objects, links to other programs, pictures
   and data types in cells and the errors newer than the format, such as
-  `#SPILL!` (which become `#VALUE!`), phonetic guides,
-  sheets of macros and dialogs, and the newer kind of password on a chart
+  `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
+  the cells of an array formula past the two million a sheet's arrays are
+  written out for (they keep their values), sheets of macros and dialogs, and the newer kind of password on a chart
   sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
   saves into; Excel, which loses nothing, does not ask.
-- **Data-loss risk: what the `.xlsb` question does not name.** Saving as
-  `.xlsb` also leaves out, without naming them: that a workbook is
-  recommended to be opened read-only and its password to modify, the
-  cells of an array formula past the two million a sheet's arrays are
-  written out for (they keep their values), the workbook's list of
-  custom views, phonetic guides in notes and in text kept with its cell,
-  and that a name is a function or a macro.
+- **Data-loss risk: what the `.xlsb` question does not name.** Phonetic
+  guides in notes are left out of an `.xlsb` without a word.
 - **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
   the format, for Excel either. Not in the file are: shapes, text boxes,
   form controls and embedded objects, PivotTables, slicers and what-if
@@ -113,24 +109,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   become `#VALUE!`), backgrounds of sheets, the styles of
   tables, patterns and gradients of fills, how pictures are cropped,
   turned, recoloured, outlined and given effects, pictures in headers and
-  footers, checkboxes in cells (which stay `TRUE` and `FALSE`), phonetic
-  guides, custom views, the sort a table or sheet remembers, panes that
+  footers, checkboxes in cells (which stay `TRUE` and `FALSE`), a link's
+  screen tip, links on empty cells, the company and the manager among the
+  properties, the advice to open the workbook read-only and the password
+  to modify it, manual calculation, whether an outline's summary rows are
+  above, phonetic guides, custom views, the sort a table or sheet remembers, panes that
   are split and not frozen, and the ranges of a protected sheet that may
   be edited. Names of tables in formulas become cells, conditional formats
   stop at the first rule that holds, formulas that spill become arrays of
-  the size they had, and threads of comments become notes. Colour scales,
+  the size they had, threads of comments become notes, and a sheet only a
+  macro can show becomes a hidden one. Colour scales,
   data bars and icon sets are written in LibreOffice's way, which Excel
   does not read. Saving in place asks each time, as Excel does; Save As
   asks only when something is left out, and names each of the things
   above that the workbook has, where Excel does not ask. Not named in the
   question, since nearly every workbook has them or little is lost: theme
-  colours become plain ones; a sheet only a macro can show becomes a
-  hidden one; a link's screen tip, a link on an empty cell, the company
-  and manager among the properties, manual calculation, whether an
-  outline's summary rows are above, and what of a chart is neither its
-  kind, its cells, its titles, its legend, its axes nor its colours are
-  left out; a chart series that reads a name and not cells is written
-  without values. A workbook with a password, to open it or on a
+  colours become plain ones; what of a chart is neither its kind, its
+  cells, its titles, its legend, its axes nor its colours is left out; a
+  chart series that reads a name reads the cells the name stands for, or
+  keeps its last values where the name is of no cells, as in Excel's
+  `.ods`. A cell with an error is written as Excel writes it, with a kind
+  of value (`error`) that ODF does not list. A workbook with a password, to open it or on a
   protected sheet, is refused, as in Excel.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
   read much like the `.xlsx` Excel saves of it, except for these, which the
@@ -370,6 +369,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   again. The password itself is held only in
   memory, while a window has the workbook open.
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Signs in a row.** A formula with more than 1,024 signs that have
+  another right after them (`--1`, `1%%`) is refused; Excel takes more.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512
@@ -573,8 +574,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
   spaced nor months apart are refused. The sheet is made off the
-  window's thread, and Stop leaves the book as it was; the work already
-  begun ends by itself, unseen.
+  window's thread, and Stop leaves the book as it was. The work ends at
+  the next 4,096 cells written; only the search for the season of a long
+  series, a few seconds at most, is not broken off. Excel holds its
+  window until the sheet is made and has no Stop.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
@@ -1532,6 +1535,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   set by hand. A chart written by zcel names its cells where Excel's
   reads them through hidden names; Excel opens both. Programs that do not
   know these kinds show a box that says so.
+- **Parts of a chart.** A 3-D chart, a surface chart and the kinds Excel
+  2016 brought (waterfall, treemap and the rest) offer only their chart
+  area, title, legend and data labels as parts to select. Tick marks, the
+  category labels of a radar chart, walls and floors cannot be selected.
+  A legend entry and a single data label can be selected and not deleted.
+  The arrow keys go through the parts in the order of the Chart Elements
+  box, which may not be the order Excel's go in. Format Selection is
+  disabled: there is no Format pane for charts yet. A part takes a solid
+  fill or none, an outline's colour, weight and dashes, and for its text
+  bold, a size and a colour: no gradients, pictures, effects, italics,
+  underline or another font. A chart title and an axis title take text
+  formats only, a single point a fill only, and trendlines, error bars,
+  a data table, a legend entry and a single data label none. A colour
+  picked from the theme is saved as the colour it shows, so it no longer
+  follows a change of theme. Parts cannot be moved or sized by dragging.
+  A dark fill given to the chart area does not turn the text of parts
+  the chart has not got yet light, as Excel does when it adds them.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text
@@ -1583,10 +1603,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   3-D rotation among the effects, no WordArt styles or
   text effects, no Edit Points and no scribble or
   curve drawn by hand. In the Format Shape pane those are shown and off,
-  as are Sketched style, Columns and the tiling of a picture fill; the
+  as are Sketched style, Columns and the tiling of a picture fill;
+  stacked text has no Order of lines, and goes from the left; the
   stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. A connector is not
-  joined to the shapes at its ends.
+  around letters is saved and not drawn. Measured against Excel's pane
+  on 2026-12-25 and left as they are: Gradient fill always starts from
+  the first preset, where Excel starts from the gradient last used in
+  the session; Linear chosen after another type goes down, where Excel
+  was seen to go from the top left; a gradient stop's Position has a
+  slider; Picture or texture fill can be chosen only for a shape that
+  has one, and such a shape gets no Picture page; the sizes of an arrow
+  wait for an arrowhead; a text outline has no compound, cap or join
+  type; the first of an effect's presets is named No Shadow and the
+  like, where Excel's is None, and a glow is named without its colour;
+  Depth and Contour have no colour, 3-D Format and 3-D Rotation no
+  bevel menus, Reset, Keep text flat or Distance from ground; a
+  picture has no Artistic Effects and no presets on its Picture page; a
+  timeline's first section is named as a slicer's; with nothing selected
+  every control is shown, off, where Excel shows only the choices of
+  fill and line. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
   shadow beside it and zcel does not, so the shadow goes.
@@ -1597,19 +1632,44 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
-- **Equations** in text boxes and shapes are drawn and typed, but there is
-  no Equation tab: no Structures or Symbols galleries, no Ink Equation,
-  no switch between Professional and Linear. An equation is typed in
-  linear form after Insert > Equation, and while its shape is typed in it
-  shows in that form, as typed; it is built up when the typing ends, not
-  at each space as in Excel. `\alpha` and the other names become their
-  sign at the space after them. An equation Excel made is opened in
-  linear form as well, and what that form does not say is lost if the
-  equation itself is changed: whether a sum's limits are beside or under
-  it, which sides of a box are drawn, a phantom's options, letters set
-  upright by hand. Several equations in one paragraph become one of
-  several lines then. Changing the text about an equation leaves it as it
-  was.
+- **Equations** in text boxes and shapes are drawn and typed, and the
+  Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
+  Math, Math to LaTeX or Equation Options, which are shown disabled. A
+  gallery of the tab opens as a dialog in the window, not as a list
+  under its button; its entries are Excel's, by Excel's names, drawn by
+  zcel and so not line for line as Excel pictures them. The Symbols
+  gallery in the ribbon shows the first rows of the set chosen and does
+  not scroll; the other signs and the other sets are in the gallery
+  opened. After an entry is put in the caret is after it. Normal Text
+  works on letters that are selected; with nothing selected it is
+  disabled, where Excel's sets what is typed next. Professional and
+  Linear rewrite the whole equation. An equation is typed in
+  linear form after Insert > Equation and is built up at each space, the
+  caret in what was built, as in Excel; `\alpha` and the other names
+  become their sign at the space after them. Excel also builds up at
+  some other keys (a sign after a power, a closing bracket), which zcel
+  does not: only a space builds, and it builds all that is before the
+  caret in its row. What was typed and not built is saved as the letters
+  typed, as Excel saves it. An equation Excel made is typed in as it is,
+  with everything Excel wrote in it kept; of the looks a letter can be
+  given by hand only ordinary text can be set (bold, script and the
+  other alphabets are kept where a file has them).
+  The arrow keys go through an equation in the order it is read
+  (numerator, denominator; base, subscript, superscript; lower limit,
+  upper limit, what is summed), Up and Down go to the row nearest above
+  or below, and Backspace or Delete at a structure selects it before it
+  is taken out. A selection that reaches from inside a structure out of
+  it takes all of the structure, and one that reaches out of the equation
+  all of the equation. Enter and Tab do nothing in an equation (Excel's
+  Enter starts a new line of it). In equations one under another the
+  caret is drawn, but where it stands is less exact than elsewhere.
+  Copying text with an equation puts the equation on the clipboard in
+  linear form with plain letters (`a/b`); what Excel's object model gives
+  as such a text box's text is the letters of the equation in the
+  mathematical alphabets with a space where each structure begins and
+  ends, and what Excel itself puts on the clipboard was not measured, as
+  that would have meant writing over the clipboard of the person at the
+  computer.
   An equation has one size and colour, those of its first letters, is
   not broken over lines (one wider than its shape runs over the edge),
   and is spelled past. zcel carries no math font: it uses Cambria Math
@@ -1636,9 +1696,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. Several objects selected are moved, sized, aligned, ordered,
-  formatted, grouped and deleted together, but only the last one selected
-  is copied.
+  Snap to Grid or Snap to Shape. Of several objects copied together,
+  other applications are given the image of the last one selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
   the file. It cannot be made, and its text, layout and colours cannot be
   changed. When it is sized zcel does not lay it out anew, as Excel does: the
@@ -1700,13 +1759,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Embedded objects** (Insert > Object) show the picture their program
   left and are kept in the file, moved, sized and deleted as in Excel,
   but cannot be opened, made or copied, except with their sheet.
-- **Cutting several drawings.** With several drawings selected, Cut takes
-  only the one that Copy copies, the one selected last; Excel cuts all of
-  them.
 - **Very large pictures.** A picture of more than 120 million dots is not
-  drawn where zcel has to unpack it itself (a shape filled with it, a
-  picture cropped, turned or given effects, and in a PDF); Excel draws
-  what memory allows.
+  drawn; Excel draws what memory allows.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
   between workbooks open in the same zcel, and slicers and timelines
   within their workbook; form controls are not copied. Another
@@ -1874,13 +1928,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel refuses such a file, before zcel saved it and after; take breaks
   out or shorten the header for Excel to open it. zcel does not say so
   when it opens the file.
-- A print area or titles made of a formula zcel does not read, such as
-  `Sheet1!$A$1:INDEX(Sheet1!$B:$B,9)`, are kept in the file but not used:
-  the whole sheet prints. The Name Manager lists a print area only when a
-  formula gives it, where Excel lists every one, and an `.ods` file has
-  such a print area as a name and not as the print range of its sheet.
-- A sheet used down to its last cells has millions of pages, and printing
-  it or making a PDF of it lays them all out first.
+- An `.ods` file has a print area that a formula gives as a name and not
+  as the print range of its sheet.
+- A formula cannot use a print area or titles that are plain ranges by
+  their names (`=ROWS(Print_Area)`), as it can in Excel; one that a
+  formula gives it can.
+- zcel prints or exports at most 100,000 pages at a time and says so for
+  more; Excel sets out to print them all, some 40 million for a sheet with
+  something in its last cell. The Print page shows any of them.
+- Excel also prints the pages past the used cells that a long text runs on
+  to; zcel cuts the text at the last used column. Which blank pages come
+  before a text that runs over is judged from its length and not measured,
+  so that zcel may print a blank page more at the end.
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in
   the text's own colour.
 - Printing to a real printer has not been tested on any platform; zcel

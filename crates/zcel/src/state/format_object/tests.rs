@@ -328,6 +328,16 @@ fn every_preset_gradient_is_found_again() {
         pane.set(What::GradientPreset(Part::Fill), Value::Choice(n));
         assert_eq!(pane.chosen(What::GradientPreset(Part::Fill)), Some(n));
     }
+    // The accent itself at the end of a spotlight is all of it, said so,
+    // as Excel writes it: <a:lumMod val="100000"/>.
+    pane.set(What::GradientPreset(Part::Fill), Value::Choice(6));
+    let Some(Fill::Gradient(top)) = &pane.shape().fill else {
+        panic!("no gradient");
+    };
+    assert_eq!(
+        top.stops[2].1.changes,
+        [zcel_core::shape::color::ColorChange::LumMod(1.)]
+    );
 }
 
 #[test]
@@ -493,4 +503,75 @@ fn a_protected_sheet_keeps_its_objects() {
         assert!(!pane.state.set_format(&mut pane.memory, what, value));
     }
     assert_eq!(pane.state.undo.len(), steps);
+}
+
+/// A workbook marked as final keeps its objects as they are, whatever page
+/// of the pane asks, and so does a sheet in a group, where no object is
+/// selected.
+#[test]
+fn a_final_workbook_and_a_group_keep_their_objects() {
+    let changes = [
+        (What::Height, Value::Number(3.)),
+        (What::Rotation, Value::Number(30.)),
+        (What::KeepRatio, Value::On(true)),
+        (What::Prints, Value::On(false)),
+        (What::Follows, Value::Choice(2)),
+        (What::Margin(0), Value::Number(1.)),
+        (What::Paint(Part::Fill), Value::Choice(2)),
+        (What::LineWidth(Part::Line), Value::Number(4.)),
+        (What::EffectPreset(EffectKind::Shadow), Value::Choice(1)),
+        (What::Paint(Part::TextLine), Value::Choice(1)),
+    ];
+    let mut pane = Pane::new(&["Rectangle"], FormatPage::Size);
+    let shape = pane.state.selected_drawings();
+    pane.state.set_final(true);
+    let (steps, was) = (pane.state.undo.len(), pane.state.book.drawing_snapshot());
+    for (what, value) in changes.clone() {
+        assert!(
+            !pane.state.set_format(&mut pane.memory, what, value),
+            "{what:?}"
+        );
+    }
+    assert_eq!(pane.state.undo.len(), steps);
+    assert!(pane.state.book.drawing_snapshot() == was);
+    pane.state.set_final(false);
+    // A second sheet, grouped with the first, which is shown again.
+    let first = pane.state.sheet();
+    pane.state.add_sheet();
+    pane.state.group_toward(-1);
+    assert_eq!(pane.state.sheet(), first);
+    assert!(pane.state.is_grouped());
+    pane.state.select_drawings(&shape);
+    assert!(pane.state.selected_drawings().is_empty());
+    let (steps, was) = (pane.state.undo.len(), pane.state.book.drawing_snapshot());
+    for (what, value) in changes {
+        assert!(
+            !pane.state.set_format(&mut pane.memory, what, value),
+            "{what:?}"
+        );
+    }
+    assert_eq!(pane.state.undo.len(), steps);
+    assert!(pane.state.book.drawing_snapshot() == was);
+}
+
+/// Text that is turned or stacked is placed across, under the name and
+/// with the choices Excel has for each direction.
+#[test]
+fn turned_text_is_aligned_across_as_excel_names_it() {
+    let mut pane = Pane::new(&["Rectangle"], FormatPage::TextBox);
+    let mut seen = |way: usize| {
+        pane.set(What::TextWay, Value::Choice(way));
+        let row = pane.row(What::TextPlace);
+        let Control::Combo(choices, _) = row.control else {
+            panic!("{:?}", row.control);
+        };
+        (row.label, choices[0], choices[2], choices[5])
+    };
+    let down = ("Horizontal alignment", "Right", "Left", "Left Middle");
+    let up = ("Horizontal alignment", "Left", "Right", "Right Middle");
+    assert_eq!(seen(1), down);
+    assert_eq!(seen(2), up);
+    assert_eq!(seen(3), up);
+    let across = ("Vertical alignment", "Top", "Bottom", "Bottom Centered");
+    assert_eq!(seen(0), across);
 }

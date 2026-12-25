@@ -107,6 +107,13 @@ pub enum Warning {
     /// A part of the file could not be read at all, so what it holds is
     /// missing.
     Unreadable(&'static str),
+    /// A part of the package, by its name, that could not be read at
+    /// all, so what it holds is missing.
+    PartUnreadable(String),
+    /// A part of the package, by its name, whose text was not valid
+    /// throughout: it was read with the bad characters replaced, and
+    /// stays as it was in the file until something in it is changed.
+    PartRepaired(String),
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
@@ -162,6 +169,15 @@ impl fmt::Display for Warning {
                 )
             }
             Self::Unreadable(what) => write!(f, "{what} could not be read"),
+            Self::PartUnreadable(part) => write!(
+                f,
+                "the part {part} of the file could not be read, so what it holds is missing"
+            ),
+            Self::PartRepaired(part) => write!(
+                f,
+                "the part {part} of the file holds text that is not valid; \
+                 it was read with the bad characters replaced"
+            ),
             Self::Changed => f.write_str(
                 "the file was damaged or changed after it was encrypted, so what it holds may not be what was saved",
             ),
@@ -283,6 +299,20 @@ impl LoadReport {
         }
     }
 
+    pub(crate) fn part_unreadable(&mut self, part: &str) {
+        let warning = Warning::PartUnreadable(part.to_owned());
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+
+    pub(crate) fn part_repaired(&mut self, part: &str) {
+        let warning = Warning::PartRepaired(part.to_owned());
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+
     /// Puts unsupported content first, then what was not understood, then
     /// the rest, each group in the order found.
     pub(crate) fn finish(&mut self) {
@@ -291,7 +321,7 @@ impl LoadReport {
             Warning::NotUnderstood { .. } => 1,
             Warning::KeptFormulas { .. } => 2,
             Warning::SheetRenamed { .. } => 3,
-            Warning::Unreadable(_) => 4,
+            Warning::Unreadable(_) | Warning::PartUnreadable(_) | Warning::PartRepaired(_) => 4,
             Warning::Changed => 5,
             Warning::ReadOnly(_) => 6,
         });

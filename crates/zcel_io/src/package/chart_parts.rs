@@ -32,6 +32,7 @@ use super::{Doc, Tag, children, local, split_element};
 
 mod details;
 mod edits;
+mod formats;
 mod looks;
 mod pivot;
 pub(crate) mod styles;
@@ -857,7 +858,39 @@ fn plot_area(
 /// of its plots is of a kind zcel can write.
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let xml = part_alone(chart, book, sheet)?;
-    Some(pivot::dressed(&xml, chart, book).unwrap_or(xml))
+    let xml = pivot::dressed(&xml, chart, book).unwrap_or(xml);
+    Some(formatted(&xml, chart).unwrap_or(xml))
+}
+
+/// `xml`, the part of `chart`, with what was set by hand on its parts.
+fn formatted(xml: &str, chart: &Chart) -> Option<String> {
+    formats::apply(xml, chart, &|xml| {
+        styles::restyle(xml, chart, look(chart)?, false)
+    })
+}
+
+/// `chart` with `part` put back as its style has it (Reset to Match
+/// Style): what is drawn of it, and what is written. `None` when zcel
+/// has no style for the chart.
+pub(crate) fn reset(
+    chart: &Chart,
+    part: zcel_core::chart::Part,
+    book: &Book,
+    sheet: SheetId,
+) -> Option<Chart> {
+    let id = look(chart).filter(|id| styles::has_style(chart, *id))?;
+    // In its style with nothing of its own: no colours set by hand.
+    let mut bare = chart.clone();
+    bare.formats.clear();
+    for s in bare.plots.iter_mut().flat_map(|p| &mut p.series) {
+        s.fill = None;
+        s.line = None;
+        s.point_fills.clear();
+    }
+    let styled = styled(&bare, id, false, book, sheet)?;
+    let mut out = chart.clone();
+    out.reset_part(part, &styled);
+    Some(out)
 }
 
 /// [`part`] but for what it says of a PivotChart's table.
@@ -911,6 +944,8 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
     if picked {
         out.legend = read.legend;
         out.title_overlay = read.title_overlay;
+        // The gallery takes away what was set by hand.
+        out.formats.clear();
     }
     for (axis, theirs) in [
         (&mut out.category_axis, &read.category_axis),
@@ -949,6 +984,8 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
             s.no_line = t.no_line;
         }
     }
+    // What was set by hand on parts is drawn over the style's look.
+    out.repaint_formats();
     out
 }
 
@@ -1388,7 +1425,8 @@ pub(crate) fn patched(
     };
     let new = patched_alone(from, now, book, sheet, palette, style);
     let new = new.or_else(|| moved.is_some().then(|| from.to_owned()));
-    pivot::dressed(new.as_deref().unwrap_or(xml), chart, book).or(new)
+    let new = pivot::dressed(new.as_deref().unwrap_or(xml), chart, book).or(new);
+    formatted(new.as_deref().unwrap_or(xml), chart).or(new)
 }
 
 /// [`patched`] but for what it says of a PivotChart's table.

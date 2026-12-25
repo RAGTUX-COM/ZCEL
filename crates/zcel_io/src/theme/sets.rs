@@ -128,6 +128,7 @@ pub fn effects_picture(
         theme: &theme,
         colors,
         linked: &|_| None,
+        equations: None,
     };
     // Each is over the one before, in hundredths of the picture.
     let shapes = [

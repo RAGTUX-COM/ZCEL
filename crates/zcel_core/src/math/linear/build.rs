@@ -22,6 +22,22 @@ enum Piece {
     Literal(char),
     /// Text in quotation marks.
     Text(String),
+    /// Something built up before, which stays as it is.
+    Built(Element),
+}
+
+/// What an equation being typed holds: letters as they were typed, to be
+/// built up, and what was built before.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Typed {
+    Text(String),
+    Built(Element),
+}
+
+/// Whether `name` is one of the functions, which are upright and applied
+/// to what follows them.
+pub fn is_function(name: &str) -> bool {
+    FUNCTIONS.contains(&name)
 }
 
 /// What the names after a backslash stand for.
@@ -461,17 +477,43 @@ struct Builder {
 
 /// The equation `linear` builds up to.
 pub fn build(linear: &str) -> Row {
-    let pieces = pieces(linear);
-    if pieces.len() > MAX_ELEMENTS {
-        return vec![run(linear)];
+    build_typed(vec![Typed::Text(linear.to_owned())])
+}
+
+/// The row that what was typed builds up to, among what was built
+/// before: that stands where it stood, as one thing, and is an operand
+/// of what is typed about it (`x^2` typed after a fraction built before
+/// is the fraction and a power; `/2` typed after it divides it).
+pub fn build_typed(typed: Vec<Typed>) -> Row {
+    // What it is when it cannot be built.
+    let as_typed = |typed: &[Typed]| -> Row {
+        let all = typed.iter().map(|t| match t {
+            Typed::Text(text) => run(text.as_str()),
+            Typed::Built(element) => element.clone(),
+        });
+        all.collect()
+    };
+    let mut all = Vec::new();
+    let mut long = 0;
+    for part in &typed {
+        match part {
+            Typed::Text(text) => {
+                long += text.len();
+                all.extend(pieces(text));
+            }
+            Typed::Built(element) => all.push(Piece::Built(element.clone())),
+        }
+    }
+    if all.len() > MAX_ELEMENTS {
+        return as_typed(&typed);
     }
     let mut builder = Builder {
-        pieces,
+        pieces: all,
         at: 0,
         depth: 0,
         stops: Vec::new(),
         aligning: false,
-        left: 64 * linear.len() + 4096,
+        left: 64 * (long + typed.len()) + 4096,
     };
     let mut out = Row::new();
     // A bracket that closes nothing is a sign like another.
@@ -484,7 +526,7 @@ pub fn build(linear: &str) -> Row {
         builder.at += 1;
     }
     if builder.left == 0 {
-        return vec![run(linear)];
+        return as_typed(&typed);
     }
     super::super::Equation {
         row: out,
@@ -523,7 +565,7 @@ impl Builder {
     fn goes_on(&self) -> bool {
         match self.pieces.get(self.at) {
             None => false,
-            Some(Piece::Literal(_) | Piece::Text(_)) => true,
+            Some(Piece::Literal(_) | Piece::Text(_) | Piece::Built(_)) => true,
             Some(Piece::Char(c)) => {
                 let c = *c;
                 let ends = c == ' '
@@ -641,8 +683,10 @@ impl Builder {
         self.left = self.left.saturating_sub(1);
         if self.depth > MAX_DEPTH || self.left == 0 {
             // Too deep: the rest is the letters typed.
-            if let Some(Piece::Char(c) | Piece::Literal(c)) = self.pieces.get(self.at) {
-                out.push(run(*c));
+            match self.pieces.get(self.at) {
+                Some(Piece::Char(c) | Piece::Literal(c)) => out.push(run(*c)),
+                Some(Piece::Built(element)) => out.push(element.clone()),
+                Some(Piece::Text(_)) | None => {}
             }
             self.at += 1;
             return Kind::Plain;
@@ -931,6 +975,21 @@ impl Builder {
                 let text = text.replace(' ', "\u{a0}");
                 return (vec![Element::Run(Run { text, style })], Kind::Built);
             }
+            Some(Piece::Built(mut element)) => {
+                self.at += 1;
+                // A sum built with its limits and nothing to range over
+                // ranges over what is typed after it.
+                if let Element::Nary { body, .. } = &mut element
+                    && body.is_empty()
+                    && self.goes_on()
+                {
+                    self.stops
+                        .push(self.stops.last().cloned().unwrap_or_default());
+                    *body = self.sequence(true);
+                    self.stops.pop();
+                }
+                return (vec![element], Kind::Built);
+            }
             Some(Piece::Char(c)) => c,
         };
         if c.is_ascii_digit() {
@@ -1041,7 +1100,10 @@ impl Builder {
             }
             '■' | '⒨' | '⒩' if self.peek() == Some('(') => {
                 self.at += 1;
-                let matrix = Element::Matrix { rows: self.rows() };
+                let matrix = Element::Matrix {
+                    rows: self.rows(),
+                    places: false,
+                };
                 let around = |open, close| Element::Delimited {
                     open: Some(open),
                     close: Some(close),
@@ -1263,7 +1325,7 @@ mod tests {
         assert!(matches!(body[..], [Element::Script { .. }]));
         assert_eq!(kinds(r"\int x"), ["run"]);
         assert_eq!(kinds(r"(\matrix(a&b@c&d))"), ["brackets"]);
-        let Element::Matrix { rows } = &build(r"\matrix(a&b@c&d)")[0] else {
+        let Element::Matrix { rows, .. } = &build(r"\matrix(a&b@c&d)")[0] else {
             panic!();
         };
         assert_eq!((rows.len(), rows[0].len()), (2, 2));

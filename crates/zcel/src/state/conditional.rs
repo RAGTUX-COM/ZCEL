@@ -68,6 +68,13 @@ impl GridState {
         self.book.conditional_rules(self.sheet)
     }
 
+    /// Refuses what Excel does not take in a rule's formula.
+    fn check_rule_formulas(&self, rule: &Rule) -> Result<(), String> {
+        rule.formulas()
+            .into_iter()
+            .try_for_each(|f| self.book.check_rule_formula(f))
+    }
+
     /// Adds a rule for the selection, ahead of the sheet's other rules, as
     /// one undoable step. Formulas are written for the selection's
     /// top-left cell.
@@ -77,6 +84,7 @@ impl GridState {
         format: StylePatch,
         stop_if_true: bool,
     ) -> Result<(), String> {
+        self.check_rule_formulas(&rule)?;
         let mut result = Ok(());
         // One rule over every area selected, as in Excel.
         let areas = self.areas();
@@ -103,6 +111,7 @@ impl GridState {
         format: StylePatch,
         stop_if_true: bool,
     ) -> Result<(), String> {
+        self.check_rule_formulas(&rule)?;
         let mut result = Ok(());
         self.restyle_if(|book, sheet, _| {
             let Some(existing) = book.conditional_rules(sheet).get(index).cloned() else {
@@ -299,6 +308,11 @@ mod tests {
             s.add_conditional_rule(Rule::Expression("1+".into()), red(), false)
                 .is_err()
         );
+        // Excel takes no such references in a rule.
+        for joined in ["SUM($A$1:INDEX($A:$A,3))>1", "SUM({1,2})>1"] {
+            let rule = Rule::Expression(joined.into());
+            assert!(s.add_conditional_rule(rule, red(), false).is_err());
+        }
         assert!(!s.can_undo(), "a bad formula changes nothing");
 
         s.add_conditional_rule(over("10"), red(), false).unwrap();

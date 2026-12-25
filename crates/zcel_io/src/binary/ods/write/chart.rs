@@ -75,6 +75,8 @@ fn color(fill: &Node, theme: &Theme) -> Option<String> {
 /// nothing in it.
 struct Document<'a> {
     theme: &'a Theme,
+    /// What a name in a formula of the chart stands for.
+    named: &'a dyn Fn(&str) -> Option<String>,
     styles: String,
     count: usize,
     /// Texts and numbers the chart has itself, one in each row.
@@ -219,19 +221,17 @@ impl Document<'_> {
     /// itself goes to the chart's own table.
     fn cells(&mut self, node: &Node) -> Option<String> {
         if let Some(of) = node.nodes().find(|n| local(n).ends_with("Ref")) {
-            let formula = part(of, "f")?.text();
-            let text = expression(formula.trim_start_matches('(').trim_end_matches(')')).ok()?;
-            let parts: Option<Vec<&str>> = text
-                .split('~')
-                .map(|p| p.strip_prefix('[')?.strip_suffix(']'))
-                .collect();
-            let parts = parts?;
-            if parts.iter().any(|p| p.contains(['#', '['])) {
-                return None;
+            let formula = part(of, "f").map(Node::text).unwrap_or_default();
+            // A name has no place here, but the cells it stands for do.
+            let cells = addresses(&formula).or_else(|| addresses(&(self.named)(&formula)?));
+            if cells.is_some() {
+                return cells;
             }
-            return Some(parts.join(" "));
+            // Of another file, say: the values last read stay, as they do
+            // in the files Excel writes.
+            self.lost = true;
         }
-        let numbers = part(node, "numLit").is_some();
+        let numbers = ["numLit", "numRef"].iter().any(|n| part(node, n).is_some());
         let list = cached(node)?;
         if list.is_empty() {
             return None;
@@ -277,6 +277,19 @@ impl Document<'_> {
         }
         out + "</table:table-rows></table:table>"
     }
+}
+
+/// The cells a chart's formula names, as a document says them; `None` for
+/// one that is more than cells.
+fn addresses(formula: &str) -> Option<String> {
+    let text = expression(formula.trim_start_matches(['(', '=']).trim_end_matches(')')).ok()?;
+    let parts: Option<Vec<&str>> = text
+        .split('~')
+        .map(|p| p.strip_prefix('[')?.strip_suffix(']'))
+        .collect();
+    let parts = parts?;
+    let bad = parts.iter().any(|p| p.contains(['#', '[']));
+    (!bad).then(|| parts.join(" "))
 }
 
 /// The letters of a column.
@@ -337,6 +350,7 @@ pub(super) fn document(
     space: &Node,
     theme: &Theme,
     (width, height): (f64, f64),
+    named: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(String, bool)> {
     let chart = part(space, "chart")?;
     let area = part(chart, "plotArea")?;
@@ -348,6 +362,7 @@ pub(super) fn document(
     let (first, main) = *plots.first()?;
     let mut out = Document {
         theme,
+        named,
         styles: String::new(),
         count: 0,
         own: Vec::new(),

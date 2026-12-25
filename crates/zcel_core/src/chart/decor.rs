@@ -2,6 +2,7 @@
 //! labels, placed as Excel 365 places them.
 
 use super::look::{self, Lettering, Surface};
+use super::parts::{self, Part};
 use super::{
     Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LINE, LabelPos, Mark,
     Plot, PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit,
@@ -440,6 +441,11 @@ pub(super) fn draw_error_bars(
                 continue;
             }
             marks.push(segment(place(from), place(to), color, width));
+            let part = Part::ErrorBars {
+                series: chart.plots[e.plot].series[e.series].index,
+                along_x: e.along_x,
+            };
+            parts::note_line(part, &[place(from), place(to)], width);
             if spec.no_end_cap {
                 continue;
             }
@@ -484,6 +490,11 @@ pub(super) fn draw_plot_lines(
         if drop {
             // To the axis.
             look::stroke(&[(x, at(high)), (x, base)], &look.drop, ground, marks);
+            parts::note_line(
+                Part::DropLines,
+                &[(x, at(high)), (x, base)],
+                look.drop.width,
+            );
         }
         if line_like && lines.high_low && high > low {
             look::stroke(
@@ -492,6 +503,8 @@ pub(super) fn draw_plot_lines(
                 ground,
                 marks,
             );
+            let ends = [(x, at(high)), (x, at(low))];
+            parts::note_line(Part::HighLowLines, &ends, look.high_low.width);
         }
         if let Some(bars) = lines.up_down.as_ref().filter(|_| line_like)
             && spans.len() > 1
@@ -517,6 +530,7 @@ pub(super) fn draw_plot_lines(
             }
             let place = (x - w / 2., a.min(z), w, (a - z).abs().max(1.));
             look::paint_rect(place, &body, ground, marks);
+            parts::note_box(if up { Part::UpBars } else { Part::DownBars }, place);
         }
     }
     if let PlotKind::Bar { gap, overlap, .. } = plot.kind
@@ -548,6 +562,8 @@ pub(super) fn draw_plot_lines(
                     ground,
                     marks,
                 );
+                let ends = [point(a, before), point(z, after)];
+                parts::note_line(Part::SeriesLines, &ends, look.drop.width);
             }
         }
     }
@@ -737,7 +753,9 @@ pub(super) fn draw_trendlines(
             }
         }
         runs.retain(|r| r.len() > 1);
+        let (series, n) = (chart.plots[f.plot].series[f.series].index, f.trend as u32);
         for run in &runs {
+            parts::note_line(Part::Trendline { series, n }, run, width);
             if spec.dashed {
                 for dash in dashes(run, width * 1.5, width * 1.5) {
                     marks.push(Mark::Line {
@@ -780,6 +798,13 @@ pub(super) fn draw_trendlines(
         // Above the end of the line and to its left, inside the plot.
         let right = end.0.clamp(frame.l + widest, frame.r.max(frame.l + widest));
         let mut y = (end.1 - 4. - block).clamp(frame.top, (frame.b - block).max(frame.top));
+        let place = (
+            right - widest - PAD.0,
+            y - PAD.1,
+            widest + PAD.0 * 2.,
+            block + PAD.1 * 2.,
+        );
+        parts::note_box(Part::TrendlineLabel { series, n }, place);
         for line in &lines {
             let mut x = right - width_of(line);
             for (text, up) in line {
@@ -909,6 +934,7 @@ fn draw_label(
     ground: u32,
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
+    part: Part,
 ) {
     let (w, h) = label_size(lines, text, measure);
     let left = match align {
@@ -916,8 +942,9 @@ fn draw_label(
         Align::Center => x - w / 2.,
         Align::End => x - w,
     };
+    let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
+    parts::note_box(part, place);
     if *surface != Surface::NONE {
-        let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
         look::paint_rect(place, surface, ground, marks);
     }
     let turn = text.turn.unwrap_or(0.);
@@ -1005,7 +1032,11 @@ pub(super) fn draw_labels(
                 }
             }
         };
-        draw_label(&lines, x, y, align, &look, ground, measure, marks);
+        let part = Part::DataLabel {
+            series: plot.series[at.series].index,
+            point: at.point as u32,
+        };
+        draw_label(&lines, x, y, align, &look, ground, measure, marks, part);
     }
 }
 
@@ -1082,6 +1113,10 @@ pub(super) fn pie_labels(
             half,
             lines,
             look,
+            part: Part::DataLabel {
+                series: plot.series[n].index,
+                point: i as u32,
+            },
         };
         if r.is_none() && position != LabelPos::OutsideEnd {
             around.push(label);
@@ -1120,6 +1155,7 @@ struct PieLabel {
     half: (f32, f32),
     lines: Vec<String>,
     look: (Lettering, Surface),
+    part: Part,
 }
 
 impl PieLabel {
@@ -1134,6 +1170,7 @@ impl PieLabel {
             ground,
             measure,
             marks,
+            self.part,
         );
     }
 }

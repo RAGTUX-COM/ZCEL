@@ -425,6 +425,9 @@ impl GridState {
     /// Whether objects may be put on the current sheet; refuses when they
     /// may not.
     pub fn may_add_drawing(&mut self) -> bool {
+        if self.refuse_group() {
+            return false;
+        }
         if self.keeps_objects() {
             self.refuse(OBJECTS);
             return false;
@@ -440,6 +443,9 @@ impl GridState {
 
     /// [`Self::may_change_drawings`] of the drawings `ids`.
     pub(super) fn may_change_all(&mut self, ids: &[DrawingId]) -> bool {
+        if self.refuse_group() {
+            return false;
+        }
         if ids.iter().any(|id| self.is_kept(*id)) {
             self.refuse(OBJECTS);
             return false;
@@ -450,6 +456,9 @@ impl GridState {
     /// Whether the text of a drawing may be typed; refuses when it may
     /// not.
     pub fn may_type_in_drawing(&mut self, id: DrawingId) -> bool {
+        if self.refuse_group() {
+            return false;
+        }
         if self.is_text_kept(id) {
             self.refuse(OBJECTS);
             return false;
