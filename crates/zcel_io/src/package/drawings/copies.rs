@@ -496,14 +496,11 @@ pub(super) fn with_ids(xml: &str, ids: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(xml.len());
     let mut rest = xml;
     while let Some(at) = rest.find("=\"") {
-        let (before, value) = (&rest[..at], &rest[at + 2..]);
+        let value = &rest[at + 2..];
         let Some(end) = value.find('"') else {
             break;
         };
-        let key = before
-            .rsplit([' ', '<', '\t', '\r', '\n'])
-            .next()
-            .unwrap_or_default();
+        let key = super::key_before(rest, at);
         out.push_str(&rest[..at + 2]);
         match ids.get(&value[..end]).filter(|_| names_relationship(key)) {
             Some(id) => out.push_str(id),
