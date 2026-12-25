@@ -76,6 +76,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Arrange > Group > Regroup groups again what was ungrouped, and Align has
+  Snap to Grid, Snap to Shape and View Gridlines. With a snap on, or Alt
+  held for the grid, a drawing dragged, sized or drawn goes to the lines
+  between cells or to the edges of other drawings.
 - Home > Find & Select > Select Objects: the pointer selects drawings, by
   a press or by a rectangle dragged round them, and not cells, until
   Escape.

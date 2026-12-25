@@ -1631,9 +1631,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
-  group, a group's members are not selected or changed inside it, and
-  there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. The Selection pane does not hide form
+  group, and a group's members are not selected or changed inside it.
+  Regroup knows the groups taken apart since the workbook was opened, as
+  Excel does. Snap to Grid, and Alt held, put the corner of a moved
+  object, or the side pulled, on the nearest line between cells, and Snap
+  to Shape an edge within 8 pixels on another object's; how near Excel
+  pulls was not measured. A turned object is not snapped while it is
+  sized, nor the arrow keys' steps. Select Objects selects what its
+  rectangle holds whole; it does not scroll the sheet at the window's
+  edge, and a press on a slicer's items still filters. The Selection pane
+  does not hide form
   controls. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.

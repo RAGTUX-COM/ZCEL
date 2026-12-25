@@ -1240,6 +1240,7 @@ impl Workbook {
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.snaps = self.snaps;
         facts.selects_objects = self.selects_objects();
         facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();
@@ -1348,6 +1349,7 @@ impl Workbook {
         facts.clipboard_open = self.task_pane_open(super::task_pane::PaneId::Clipboard);
         facts.navigation_open = self.task_pane_open(super::task_pane::PaneId::Navigation);
         facts.selection_open = self.task_pane_open(super::task_pane::PaneId::Selection);
+        facts.snaps = self.snaps;
         facts.selects_objects = self.selects_objects();
         facts.draws_text_box = self.shape_tools.draws.is_some_and(|s| s.text_box);
         facts.windows = self.window_facts.clone();

@@ -55,17 +55,21 @@ pub struct Facts {
     /// The shape selected can hold text: it is no line.
     pub shape_text: bool,
     pub can_ungroup: bool,
+    /// A selected drawing was in a group taken apart.
+    pub can_regroup: bool,
+    /// What a dragged drawing snaps to.
+    pub snaps: crate::state::Snaps,
     /// The height and the width of the selected object, as the Size boxes
     /// show them.
     pub object_size: Option<(SharedString, SharedString)>,
     /// A text box is waited for: the next drag on the sheet draws it.
     pub draws_text_box: bool,
+    /// Select Objects is on: the pointer selects drawings, not cells.
+    pub selects_objects: bool,
     /// The Selection pane is open in the dock.
     pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
-    /// Select Objects is on: the pointer selects drawings, not cells.
-    pub selects_objects: bool,
     /// It is a PivotChart with more than one field on its axis.
     pub chart_levels: bool,
     /// The selected slicer, if one is.
@@ -87,14 +91,14 @@ pub struct Facts {
     pub pivot_name: String,
     /// A value clicked in a formula is written as GETPIVOTDATA.
     pub pivot_formulas: bool,
+    /// The PivotTable has a report filter.
+    pub pivot_pages: bool,
     /// The first cells on circular references and what they are called:
     /// with their sheet where it is another than the one shown.
     pub circular: Vec<(zcel_core::SheetId, zcel_core::CellRef, SharedString)>,
     /// Whether the PivotTable in hand has a slicer or a timeline it is or
     /// can be connected to.
     pub pivot_filters: bool,
-    /// The PivotTable has a report filter.
-    pub pivot_pages: bool,
     pub pivot_field_name: String,
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
@@ -657,17 +661,19 @@ impl Facts {
             can_group: state.can_group(),
             shape_text: state.shape_has_text(),
             can_ungroup: state.can_ungroup(),
+            can_regroup: state.can_regroup(),
+            snaps: crate::state::Snaps::default(),
             object_size: state
                 .object_size()
                 .map(|(w, h)| (ra::inches(h).into(), ra::inches(w).into())),
             draws_text_box: false,
+            selects_objects: false,
             selection_open: false,
             chart: match drawing {
                 Some(DrawingKind::Chart(chart)) => {
                     let mut facts = ChartFacts::read(chart);
                     let name = state.selected_drawing().map(|d| d.name.clone());
                     facts.name = name.unwrap_or_default();
-            selects_objects: false,
                     Some(facts)
                 }
                 _ => None,
@@ -688,6 +694,7 @@ impl Facts {
                 .map(|i| state.book.pivot_tables()[i].name.clone())
                 .unwrap_or_default(),
             pivot_formulas: state.pivot_formulas(),
+            pivot_pages: state.has_pivot_pages(),
             circular: circular(state),
             pivot_filters: !state.filter_connections().is_empty(),
             pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
@@ -697,7 +704,6 @@ impl Facts {
             pivot_headers: state
                 .active_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
-            pivot_pages: state.has_pivot_pages(),
             pivot_style: PIVOT_STYLE_OPTIONS.map(|o| state.pivot_style_option(o) == Some(true)),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
@@ -1116,7 +1122,12 @@ pub fn crop(f: &Facts) -> ControlState {
 }
 
 pub fn group(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && (f.can_group || f.can_ungroup))
+    ControlState::enabled(f.idle() && (f.can_group || f.can_ungroup || f.can_regroup))
+}
+
+/// Align, which has the snaps and the gridlines with nothing selected.
+pub fn align(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
 }
 
 pub fn selection_pane(f: &Facts) -> ControlState {

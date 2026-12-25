@@ -252,16 +252,16 @@ macro_rules! arrange {
                     "Align",
                     "AA",
                     fluent("align_left"),
-                    |f| ra::align_menu(f.objects_selected),
+                    ra::align_menu,
                 )
-                .with(st::drawing)
+                .with(st::align)
                 .says("Line the selected objects up with each other, or space them evenly."),
                 dropdown(
                     concat!($tab, ".arrange.group"),
                     "Group",
                     "AG",
                     fluent("group"),
-                    |f| ra::group_menu(f.can_group, f.can_ungroup),
+                    ra::group_menu,
                 )
                 .with(st::group)
                 .says("Make the selected objects one, or take a group apart."),

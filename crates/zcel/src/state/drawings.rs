@@ -179,7 +179,7 @@ impl GridState {
     }
 
     /// The point in the cells at a position on the sheet, in pixels.
-    fn marker_at(&self, x: f32, y: f32) -> Marker {
+    pub(super) fn marker_at(&self, x: f32, y: f32) -> Marker {
         // In Page Layout view a page's first line has the page's margin
         // and the gap before it, which no drawing is anchored in.
         let paged = self.in_page_layout();

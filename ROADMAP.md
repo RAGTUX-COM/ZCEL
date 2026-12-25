@@ -7191,8 +7191,14 @@ dashed outline.
   one, which was measured. The pane is `workbook/selection_pane.rs`, in
   the dock. Tests: `state::shapes`, `workbook::shape_tools`,
   `workbook::selection_pane`, and grouping, names and visibility in
-  `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
-  in groups, pictures turned and flipped (with picture formatting), and
+  `made_shapes.rs`. Regroup, Snap to Grid, Snap to Shape and View
+  Gridlines followed on 2026-12-25 (`state/snapping.rs`,
+  `regroup_drawings` in `state/shapes.rs`): Regroup groups what is left of
+  each group a selected drawing was in, under a new name and where its
+  front member is, as measured over COM; both snaps are off at the start
+  and are greyed on a protected sheet and in a group of sheets, as
+  Excel's are. Where Excel's snaps put an edge was not measured, since no
+  object model drags. Left: charts and controls in groups, pictures turned and flipped (with picture formatting), and
   copying several at once.
 - **L** ~~EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
@@ -7657,14 +7663,6 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   item's; Refresh works out every table of the cache, as Excel does, and
   grouped dates and numbers that start or end by the data follow it.
   Left: Enable Selection, and pointing at cells from the dialogs.
-- **M** ~~The PivotTable Fields pane as Excel's: a field list with check
-  boxes and a search box, four areas with a chip for each field, changes
-  made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
-  are ticked, dragged from the list, between the areas, within one and
-  off the pane; each chip has Excel's menu; Values is a chip of its own
-  with two or more value fields; Defer Layout Update holds changes until
-  Update. Each change is one undo step, the grid stays usable, and the
-  pane shows while the selection is in a table or on a report filter of
 - **S** ~~Show Report Filter Pages. Done when the sheets are those
   `PivotTable.ShowPages` makes.~~ Done 2026-12-25
   (`zcel_core/src/book/pivot_pages.rs`, `state/pivot_pages.rs`,
@@ -7680,6 +7678,14 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   cannot undo it. Left: Excel's dialog was not looked at; conditional
   formats of the table do not go to the pages; the pages have a
   cache each in the file where Excel's share the table's.
+- **M** ~~The PivotTable Fields pane as Excel's: a field list with check
+  boxes and a search box, four areas with a chip for each field, changes
+  made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields
+  are ticked, dragged from the list, between the areas, within one and
+  off the pane; each chip has Excel's menu; Values is a chip of its own
+  with two or more value fields; Defer Layout Update holds changes until
+  Update. Each change is one undo step, the grid stays usable, and the
+  pane shows while the selection is in a table or on a report filter of
   it. An empty table has Excel's frame. Operated over UI Automation,
   light and dark; the tables of the same steps in Excel 365 are equal
   cell for cell (fields down the rows; a field and two value fields

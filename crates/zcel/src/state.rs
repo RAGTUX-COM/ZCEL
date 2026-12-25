@@ -113,6 +113,7 @@ mod protection;
 mod rich;
 mod shift;
 mod slicers;
+mod snapping;
 mod sparklines;
 mod table_styles;
 mod tables;
@@ -136,6 +137,7 @@ pub use slicers::{
     FilterConnection, SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot,
     SlicerView,
 };
+pub use snapping::Snaps;
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
@@ -645,6 +647,9 @@ pub struct GridState {
     /// The drawings selected besides one, and which one: they count only
     /// while that is the drawing selected.
     also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The members of each group taken apart, for Regroup. Those that
+    /// have gone since, or into another group, are not on their sheet.
+    old_groups: Vec<Vec<zcel_core::DrawingId>>,
     /// The shape last typed in, with how many steps there were to undo
     /// and the revision that made: typing on goes into the same step.
     typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
@@ -799,6 +804,7 @@ impl GridState {
             anchor: start.anchor,
             drawing: None,
             also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            old_groups: Vec::new(),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
             timing: timelines::TimelineSession::default(),

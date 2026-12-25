@@ -584,11 +584,54 @@ impl GridState {
         self.drawing_step(|s| {
             let mut all = Vec::new();
             for (id, parts) in parts {
-                all.extend(s.book.replace_drawings(s.sheet, &[id], parts));
+                let members = s.book.replace_drawings(s.sheet, &[id], parts);
+                all.extend(members.iter().copied());
+                s.old_groups.push(members);
             }
             if !all.is_empty() {
                 s.select_drawings(&all);
             }
+        })
+    }
+
+    /// The groups taken apart that a selected drawing was in, each by
+    /// those of its members that are still there, two at the least.
+    fn groups_to_make_again(&self) -> Vec<Vec<DrawingId>> {
+        if self.old_groups.is_empty() {
+            return Vec::new();
+        }
+        let selected = self.selected_drawings();
+        let there = |id: &DrawingId| self.book.drawing(self.sheet, *id).is_some();
+        let old = self.old_groups.iter();
+        old.map(|g| g.iter().copied().filter(there).collect::<Vec<_>>())
+            .filter(|g| g.len() > 1 && g.iter().any(|id| selected.contains(id)))
+            .collect()
+    }
+
+    /// Whether Regroup has something to group: a selected drawing was in a
+    /// group taken apart in this session, and another of it is left.
+    pub fn can_regroup(&self) -> bool {
+        !self.groups_to_make_again().is_empty()
+    }
+
+    /// Groups again what the selected drawings were grouped with, as one
+    /// undoable step. `package` is the file the book was read from.
+    pub fn regroup_drawings(&mut self, package: Option<&[u8]>) -> bool {
+        let groups = self.groups_to_make_again();
+        if groups.is_empty() || !self.may_drag_drawing() {
+            return false;
+        }
+        self.one_step(|s| {
+            let mut made = Vec::with_capacity(groups.len());
+            for members in &groups {
+                s.select_drawings(members);
+                if !s.group_drawings(package) {
+                    return false;
+                }
+                made.extend(s.selected_drawings());
+            }
+            s.select_drawings(&made);
+            true
         })
     }
 

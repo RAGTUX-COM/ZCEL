@@ -446,6 +446,7 @@ mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_manage;
+mod pivot_pages;
 mod pivot_recommend;
 mod pivot_settings;
 mod pivot_sort;
@@ -453,7 +454,6 @@ mod pivot_styles;
 mod pivots;
 mod plain;
 mod preview;
-mod pivot_pages;
 mod print;
 mod prompt;
 mod protection;
@@ -818,6 +818,8 @@ pub struct Workbook {
     state: GridState,
     focus: FocusHandle,
     drag: Drag,
+    /// What a dragged drawing's edges go to.
+    snaps: crate::state::Snaps,
     /// Select Objects is on.
     select_objects: bool,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
@@ -1051,6 +1053,7 @@ impl Workbook {
             waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
+            snaps: shape_tools::shared_snaps(cx),
             select_objects: false,
             asking_drop: None,
             scroll_remainder: (0., 0.),
@@ -1403,12 +1406,12 @@ impl Workbook {
             return;
         }
         window.focus(&self.focus, cx);
-        // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
-        if event.modifiers.platform
-            && event.click_count == 1
         if self.begin_objects(event, cx) {
             return;
         }
+        // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
+        if event.modifiers.platform
+            && event.click_count == 1
             && self.state.editor().is_none()
             && self.follow_link(cell, cx)
         {
@@ -1676,10 +1679,10 @@ impl Workbook {
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            Drag::Objects { from, to, add } => self.drop_objects(from, to, add, cx),
             // The whole image is drawn as large as it is now.
             Drag::Crop(_) => cx.notify(),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
-            Drag::Objects { from, to, add } => self.drop_objects(from, to, add, cx),
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
@@ -1800,10 +1803,10 @@ impl Workbook {
                     | Drag::TableResize { .. }
                     | Drag::PageBreak { .. }
                     | Drag::NewShape { .. }
+                    | Drag::Objects { .. }
                     | Drag::Turn { .. }
                     | Drag::Grip { .. }
                     | Drag::Crop(_)
-                    | Drag::Objects { .. }
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
@@ -1834,8 +1837,9 @@ impl Workbook {
         if self.drag_control(event.position, cx) {
             return;
         }
-        if self.drag_shape(event.position, event.modifiers.shift, cx)
-            || self.drag_drawing(event.position, event.modifiers.shift, cx)
+        let keys = (event.modifiers.shift, event.modifiers.alt);
+        if self.drag_shape(event.position, keys, cx)
+            || self.drag_drawing(event.position, keys, cx)
             || self.drag_slicer(event.position, cx)
             || self.drag_timeline(event.position, cx)
             || self.drag_note(event.position, cx)
@@ -3025,11 +3029,11 @@ impl Workbook {
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
+                    .children(self.objects_layer())
                     .children(break_lines)
                     .children(preview_layer)
                     .children(page_overlay)
                     .children(self.margin_guide())
-                    .children(self.objects_layer())
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
@@ -4195,11 +4199,11 @@ impl Workbook {
         let root = Self::on_create_names_actions(root, cx);
         let root = Self::on_apply_names_actions(root, cx);
         let root = Self::on_pivot_pages_actions(root, cx);
+        let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_cell_picture_actions(root, cx);
         let root = Self::on_background_actions(root, cx);
-        let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_toolpak_actions(root, cx);
