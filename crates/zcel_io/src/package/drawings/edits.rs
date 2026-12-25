@@ -312,6 +312,13 @@ pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
             change(object, edit);
         }
     }
+    if edits
+        .iter()
+        .any(|e| matches!(e, ShapeEdit::Text(_) | ShapeEdit::TextOf(..)))
+    {
+        super::retype::wrap_equations(&mut root);
+        super::retype::refresh_fallbacks(&mut root);
+    }
     let xml = root.to_xml();
     let mut object = super::super::shapes::read(&xml, &mut |id| image_of(object, id))?;
     object.hidden = drawing.hidden;
@@ -620,8 +627,18 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
                 EffectKind::Glow => &["glow"],
                 EffectKind::SoftEdges => &["softEdge"],
             };
-            if let Some(list) = look(object).child_mut("effectLst") {
+            // The theme gives a shape of some styles a shadow, which only a
+            // list of its own takes off: empty, as Excel writes it.
+            let of_theme = object
+                .child("style")
+                .and_then(|s| s.child("effectRef"))
+                .and_then(|r| r.tag.get("idx"))
+                .is_some_and(|idx| idx != "0");
+            let props = look(object);
+            if let Some(list) = props.child_mut("effectLst") {
                 list.remove(names);
+            } else if of_theme && props.child("effectDag").is_none() {
+                props.put(Element::new("a:effectLst"), LOOK);
             }
         }
         _ if is_picture => change_picture(object, edit),

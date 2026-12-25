@@ -276,7 +276,8 @@ const LARGEST_SOURCE: u64 = 1 << 30;
 
 /// Reads the workbook a link leads to. The path came from a file: only
 /// what [`links::reach`] calls here or on another computer is opened (it
-/// is the caller's to have asked about that one), only if it is a file,
+/// is the caller's to have asked about that one, and about a drive that is
+/// none of this one's), only if it is a file,
 /// and no more than a gigabyte of it is read. `stop` ends the reading
 /// between two parts of it.
 pub fn load_source(path: &Path, stop: &std::sync::atomic::AtomicBool) -> Result<Loaded, Error> {
@@ -286,7 +287,7 @@ pub fn load_source(path: &Path, stop: &std::sync::atomic::AtomicBool) -> Result<
     if !matches!(reach, links::Reach::Here | links::Reach::Computer(_)) {
         return Err(refused("not the path of a file"));
     }
-    if reach == links::Reach::Here && links::led_away(path).is_some() {
+    if reach == links::Reach::Here && links::led_away(path, links::is_own_disk).is_some() {
         return Err(refused("a link on the disk leads to another computer"));
     }
     Format::from_path(path)?;
@@ -519,7 +520,9 @@ pub mod themes {
 
 /// Where links to other workbooks lead.
 pub mod links {
-    pub use crate::package::links::{Reach, is_absolute, is_web, led_away, reach};
+    pub use crate::package::links::{
+        IsDisk, Reach, drive_of, is_absolute, is_own_disk, is_web, led_away, reach,
+    };
 }
 
 /// Making shapes and changing them, whatever the file says of them.

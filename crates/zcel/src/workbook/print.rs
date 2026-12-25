@@ -2070,8 +2070,7 @@ mod tests {
     #[test]
     fn pages_printed_a_while_ago_are_deleted() {
         use std::time::Duration;
-        let folder = std::env::temp_dir().join(format!("zcel-printed-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_folder::Folder::new("printed");
         for name in ["a.pdf", "b.txt"] {
             std::fs::write(folder.join(name), "x").unwrap();
         }
@@ -2080,7 +2079,6 @@ mod tests {
         super::clear_older(&folder, Duration::ZERO);
         assert!(!folder.join("a.pdf").exists());
         assert!(folder.join("b.txt").exists());
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// A sheet can be named to end the quotes of a command and go on with

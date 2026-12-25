@@ -338,6 +338,19 @@ fn exponential_smoothing_agrees_with_excel() {
     assert!(n >= 1200, "{n} cases");
 }
 
+/// A target a hair off a point of the timeline is that point, before the
+/// last one and after it; from a thousandth of a step on it is between
+/// two.
+#[test]
+fn exponential_smoothing_takes_a_target_beside_a_point_for_it() {
+    let n = run(
+        include_str!("oracle/forecast-ets-snap.txt"),
+        Close::USUAL,
+        &[],
+    );
+    assert!(n >= 1000, "{n} cases");
+}
+
 /// The step of a long timeline is looked for in time that grows with its
 /// length, not the square of it: this took a minute when it did.
 #[test]
@@ -356,6 +369,48 @@ fn exponential_smoothing_is_done_soon_with_a_long_uneven_timeline() {
     let formula = "=FORECAST.ETS(100000,B1:B60000,A1:A60000,7)";
     book.set_input(s, at("Z1"), formula).unwrap();
     assert_eq!(shown(&book, s), ["e:#N/A"]);
+}
+
+/// A column of forecasts of one series, as Forecast Sheet writes it, fits
+/// the series once: each cell did, and a long series held the window for
+/// minutes.
+#[test]
+fn a_column_of_forecasts_fits_its_series_once() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let rows = 6_000;
+    let cells = (0..rows).flat_map(|row| {
+        let value = f64::from(row % 12) * 3. + f64::from(row) / 50. + f64::from(row % 5);
+        let point = [(row + 1).to_string(), value.to_string()];
+        (0..)
+            .zip(point)
+            .map(move |(col, v)| (s, CellRef::new(row, col), v))
+    });
+    book.apply(&cells.collect::<Vec<_>>());
+    let forecast = |book: &mut Book, row: u32| {
+        let formula = format!("=FORECAST.ETS({},B1:B{rows},A1:A{rows},12)", rows + 1 + row);
+        book.set_input(s, CellRef::new(row, 25), &formula).unwrap();
+        assert!(matches!(
+            book.get(s, CellRef::new(row, 25)),
+            Some(CellValue::Number(_))
+        ));
+    };
+    let started = std::time::Instant::now();
+    forecast(&mut book, 0);
+    let one = started.elapsed();
+    let started = std::time::Instant::now();
+    for row in 1..=40 {
+        forecast(&mut book, row);
+    }
+    let forty = started.elapsed();
+    assert!(
+        forty < 8 * one + std::time::Duration::from_secs(1),
+        "one {one:?}, forty more {forty:?}"
+    );
+    // Another value is another series.
+    let before = book.get(s, CellRef::new(0, 25)).cloned();
+    book.set_input(s, at("B6000"), "500").unwrap();
+    assert_ne!(book.get(s, CellRef::new(0, 25)).cloned(), before);
 }
 
 /// Where zcel does not know what Excel does, a season to be found or a

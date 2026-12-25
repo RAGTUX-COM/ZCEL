@@ -363,6 +363,7 @@ mod cell_pictures;
 mod cell_styles;
 mod chart_design;
 mod chart_sheets;
+mod chart_styles;
 mod charts;
 mod checkboxes;
 mod chrome;
@@ -389,6 +390,7 @@ mod drawings;
 mod duplicates;
 mod edit_ranges;
 mod encryption;
+mod equation;
 mod error_checking;
 mod evaluate;
 mod filter;
@@ -961,6 +963,7 @@ pub struct Workbook {
     /// Where the last frame was scrolled and zoomed to.
     scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
+    chart_styles: chart_styles::ChartStylesUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -1134,6 +1137,7 @@ impl Workbook {
             window_facts: arrange::WindowFacts::default(),
             scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
+            chart_styles: chart_styles::ChartStylesUi::default(),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -3681,6 +3685,7 @@ impl Render for Workbook {
         self.settle_desk(window, cx);
         self.settle_links(window, cx);
         self.settle_shell();
+        self.sync_chart_styles(window);
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
         self.menu.bar_top = self.title_bar_height();
@@ -3933,6 +3938,7 @@ impl Workbook {
         let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::on_chart_styles_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
@@ -4181,6 +4187,7 @@ impl Workbook {
         let root = self.tab_actions(root, cx);
         let root = self.theme_actions(root, cx);
         let root = self.symbol_actions(root, cx);
+        let root = self.equation_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);

@@ -1,6 +1,5 @@
 //! The PivotTable Analyze and Design tabs, shown while the active cell
-//! is in a PivotTable. Left out of Analyze: Filter Connections and OLAP
-//! Tools.
+//! is in a PivotTable. Left out of Analyze: OLAP Tools.
 
 use super::*;
 use crate::state::PivotDesign;
@@ -216,11 +215,31 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                 )
                 .with(st::pivot)
                 .says("Put a line of dates on the sheet that filters the PivotTable by them."),
+                button(
+                    "pivot_analyze.filter.filter_connections",
+                    "Filter Connections...",
+                    "SC",
+                    fluent("table_settings"),
+                    act!(ra::FilterConnections),
+                )
+                .with(st::pivot_filters)
+                .says("Choose the slicers and timelines that filter the PivotTable."),
             ],
             launcher: None,
             templates: &[
-                Template(&[Large("insert_slicer"), Large("insert_timeline")]),
-                Template(&[Stack(3, &[Lab("insert_slicer"), Lab("insert_timeline")])]),
+                Template(&[
+                    Large("insert_slicer"),
+                    Large("insert_timeline"),
+                    Large("filter_connections"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("insert_slicer"),
+                        Lab("insert_timeline"),
+                        Lab("filter_connections"),
+                    ],
+                )]),
             ],
         },
         Group {

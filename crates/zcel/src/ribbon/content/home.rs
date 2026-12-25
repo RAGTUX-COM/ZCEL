@@ -760,7 +760,7 @@ pub const HOME: Tab = Tab {
                             ),
                             MenuItem::separator(),
                             ra::missing_item("Select Objects"),
-                            ra::missing_item("Selection Pane\u{2026}"),
+                            MenuItem::action("Selection Pane\u{2026}", ra::ToggleSelectionPane),
                         ];
                         // Find and Replace end the entry, as Ctrl+F does.
                         during_entry(f, items, &["Find\u{2026}", "Replace\u{2026}"])

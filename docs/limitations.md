@@ -307,8 +307,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - A source on the web (an `http` or `https` address, such as
     OneDrive's) is not read; the values the file has stay. Nor is one
     with a password, unless it is open in zcel.
-  - A source on another computer (`\\server\share`) is read only after a
-    question that names that computer, once for each workbook opened.
+  - A source on another computer (`\\server\share`, or a drive letter
+    mapped to such a folder) is read only after a question that names that
+    computer or drive, once for each workbook opened. A drive the workbook
+    itself was opened from is not asked about.
     Excel asks once for all of a file's links and names nothing. A source
     larger than 1 GB is not read; opened in zcel, it can be.
   - A file set to update its links without asking ("Always refresh" in
@@ -481,13 +483,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Results is kept in the file and disabled in the dialog. Its reports
   are headed "zcel" where Excel's name Excel and its version. A run that
   comes to its time or iteration limit ends there, where Excel asks
-  whether to go on. Of 44 models Excel solved, zcel ends all with the
-  same result or one as good, and one of them with "Solver found a
-  solution" where Excel says it has converged. Evolutionary draws other
-  random numbers than Excel's, so that its solutions differ from
-  Excel's in the last places and, for a hard model, may be others. A
-  model of more than 200 variables is solved, which Excel's add-in
-  refuses. The dialogs and messages follow Excel's documentation and
+  whether to go on. Of 75 models Excel solved, zcel ends 67 with the
+  same result or one as good. Four end with "Solver found a
+  solution" where Excel says it has converged, and one, at the best
+  whole numbers there are, with a solution "within tolerance" where
+  Excel says it found one. Text or TRUE in the cell a constraint is
+  compared with, or text as a variable's bound, is an error value in a
+  constraint cell to zcel; Excel calls the first a model error and
+  leaves the second out, finding no end to the objective. A linear
+  model with numbers twenty digits apart, which Excel's Simplex calls
+  unbounded unless Use Automatic Scaling is on, is solved. Evolutionary
+  draws other random numbers than Excel's, so that its solutions differ
+  from Excel's in the last places and, for a hard model, may be others;
+  it asks for bounds on every variable only with Multistart on, where
+  Excel's is said to ask whenever Require Bounds is on, which was not
+  tried in Excel. A model of
+  more than 200 variables is solved, which Excel's add-in refuses; GRG
+  Nonlinear takes up to 1,000, and says the problem is too large
+  beyond. The dialogs and messages follow Excel's documentation and
   were not read from its windows, nor was the Sensitivity report.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
@@ -546,7 +559,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   fine), for steps of four months and of two years or more, for steps in
   days that Excel at times counts by the calendar (30, 31, 90 to 92 and
   182 to 184 days over fewer than six dates, and more than 345 days), and
-  for more than 10,000 points with the season to be found. For a series
+  for more than 10,000 points with the season to be found. With values
+  near 1E+300, with two points only, at targets between the hours of a
+  timeline in hours, and for FORECAST.ETS.CONFINT far ahead of the
+  series, the last digits can differ (from the ninth on in a trial of
+  3,400 formulas). For a series
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
   differ from Excel's by rounding. A formula zcel gives `#N/A` for in a
   file Excel saved is kept with the value Excel stored, as one zcel cannot
@@ -558,11 +575,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
-  spaced nor months apart are refused.
+  spaced nor months apart are refused. The sheet is made while the
+  dialog waits, and looking for the season of several thousand points
+  takes seconds, which cannot be stopped.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
-    that is off at first. The labels and access keys of the dialogs were
-    not compared with Excel's on the screen.
+    that is off at first. The labels and access keys of the dialogs are
+    those of Excel's add-in; where things stand in them is zcel's own.
+  - A tool works while its dialog waits, and cannot be stopped. Random
+    Number Generation of hundreds of millions of numbers, which Excel's
+    takes minutes over too, holds the window as long.
+  - A report written over cells that have number formats shows in the
+    General format; Excel's keeps the formats that were there.
+  - A hypothesized mean difference below nought is refused by the three
+    t-tests and the z-test with Excel's message. Excel shows it for the
+    paired test; its z-test writes nothing and says nothing, and its
+    other two t-tests were not tried.
+  - Anova: Two-Factor Without Replication of rows that differ by the same
+    amounts in every column has no error left: zcel shows 0 for it, and
+    Excel what rounding leaves, 1E-30 or so, with an F of 1E+30.
+  - The z-Test's P values below 1E-10 or so are more exact than Excel's,
+    which loses digits in taking them from 1.
   - Random Number Generation with a seed gives Excel's numbers, normal
     ones to about four digits (Excel's inverse of the normal distribution
     is the rougher). Without a seed, and in Sampling at random, no two runs
@@ -594,7 +627,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or cut a word's last letters. Of 327 columns filled by Excel it fills
   294 the same, leaves 24 alone, and fills nine as the example meant where
   Excel's fill goes wrong further down (`one; two;three` for a list that
-  should read `one; two; three`).
+  should read `one; two; three`). A pattern not found in three seconds,
+  as among a dozen columns of long text, is given up.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it
@@ -1120,9 +1154,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs: a picture inserted selects Picture Format, which was not
   tried in Excel. The Font box takes any name typed, installed or
   not, and completes the first font that begins so; what Excel does
-  with a name it does not know was not tried. Table Design's and Sparkline's galleries show
-  one row of styles and Cell Styles two, without scroll buttons; the
-  chart styles are a button without previews. The
+  with a name it does not know was not tried. Table Design's, Sparkline's and Chart Design's galleries show
+  one row of styles and Cell Styles two, without scroll buttons. The
   colours Font Color, Fill Color and Borders repeat are each window's
   (in Excel all its windows share them) and are not kept between
   runs. The Font Size box takes whole and half sizes and refuses
@@ -1260,9 +1293,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); and in
-    PivotTable Options merged labels, the indent, the place of the
-    filters, texts for errors and empty cells, items with no data,
-    tooltips, custom lists, printing, retained items and alt text.
+    PivotTable Options the tooltips, refreshing as the data changes, and
+    what Excel itself has for OLAP sources only (subtotals of filtered
+    page items, items with no data on rows and columns, editing values).
+    The description under Alt Text is typed on one line.
     Connection Properties and Enable Selection are disabled too. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
@@ -1288,8 +1322,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or VoiceOver yet. The window itself is announced as a "region"
   (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
   a text field's caret and selection are not. A press of a control
-  behind an open dialog, or of a task pane behind the backstage view,
-  does nothing, where Excel's screen reader cannot reach it at all.
+  behind an open dialog, those of a dialog under another among them, or
+  of a task pane behind the backstage view, does nothing, where Excel's screen reader cannot reach it at all.
 - **Opening a file a window has open.** The window comes forward, and
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which
@@ -1464,7 +1498,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   label or trendline label, a legend or a plot moved by hand in Excel is
   drawn where it would be by itself. A bubble chart's value axis can
   start or step otherwise than Excel's. Error bars on percent-stacked
-  plots are not drawn. 3-D bubbles are drawn flat.
+  plots are not drawn. 3-D bubbles are drawn flat. The secondary
+  horizontal axis of a scatter chart is kept and not drawn, its points
+  being on the primary one's scale. A base outside Excel's 2 to 1000 is
+  taken as no logarithmic scale. Bubbles not above zero are left off a
+  logarithmic axis. In stacked columns and bars of more than 2,000 pieces
+  those too small to be told apart are drawn in the colour of one of
+  them. A 3-D column chart with its series one behind another still takes
+  a second or more to draw with tens of thousands of columns. A chart left without a series and changed to Line stays
+  without markers when it is given one, where Excel's has them.
   Text uses the window font.
 - **Charts in three dimensions** (columns, bars, lines, pies, areas and
   surfaces) are drawn close to Excel's but not to the pixel: the corners
@@ -1541,9 +1583,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no effects to choose, no
-  WordArt styles, no Format Shape pane, no Edit Points and no scribble or
+  gradient, picture or texture fills to choose, no presets, bevels or
+  3-D rotation among the effects, no WordArt styles, text outline or
+  text effects, no letters without a fill, no Format Shape pane, no Edit Points and no scribble or
   curve drawn by hand. A connector is not joined to the shapes at its ends.
+  The shadow the theme gives a shape of an intense style is not drawn;
+  when such a shape is given another effect, Excel writes the theme's
+  shadow beside it and zcel does not, so the shadow goes.
   Bevels and shapes turned in depth are drawn flat, and the effects of the
   letters in a shape are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and
@@ -1551,6 +1597,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
+- **Equations** in text boxes and shapes are drawn and typed, but there is
+  no Equation tab: no Structures or Symbols galleries, no Ink Equation,
+  no switch between Professional and Linear. An equation is typed in
+  linear form after Insert > Equation, and while its shape is typed in it
+  shows in that form, as typed; it is built up when the typing ends, not
+  at each space as in Excel. `\alpha` and the other names become their
+  sign at the space after them. An equation Excel made is opened in
+  linear form as well, and what that form does not say is lost if the
+  equation itself is changed: whether a sum's limits are beside or under
+  it, which sides of a box are drawn, a phantom's options, letters set
+  upright by hand. Several equations in one paragraph become one of
+  several lines then. Changing the text about an equation leaves it as it
+  was.
+  An equation has one size and colour, those of its first letters, is
+  not broken over lines (one wider than its shape runs over the edge),
+  and is spelled past. zcel carries no math font: it uses Cambria Math
+  when the computer has it, else STIX Two Math, Latin Modern Math or Noto
+  Sans Math, else the font of the text, in which some signs may be
+  missing. Distances are those measured from
+  Excel with Cambria Math and are not read from the font, so with
+  another font they are a little off; radicals, brackets, bars and
+  arrows over are drawn by zcel and not taken from the font, integral
+  signs are the font's sign made larger and so a little heavier than
+  Excel's, and a bar over is as wide as what is under it.
+  The text box Insert > Equation makes is a plain one in the middle of
+  the window, without Excel's "Type equation here."; an equation left
+  empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
   Format Control has the Control and Properties tabs only: not Size,
   Protection, or a label's and a button's font and alignment; its Alt Text
@@ -1574,9 +1647,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   shown. A
   diagram saved without that drawing shows as an outline with its name.
 - **Linked pictures and backgrounds.** A picture linked to a file is read
-  from this computer's drives (mapped ones among them) when the workbook is
-  opened, and not again until it is opened anew. One on a server
-  (`\\server\share`) or on the web is not asked for and shows Excel's box
+  from this computer's disks, and from the drive the workbook is on, when
+  the workbook is opened, and not again until it is opened anew. One on a
+  server (`\\server\share`, or another drive letter mapped or substituted to
+  such a folder) or on the web is not asked for and shows Excel's box
   for a picture that is not there, as do one that a link on the disk (a
   symbolic link or a junction) leads to on another computer, one larger
   than 64 MB, and what a workbook links to past 512 MB in all. A picture
@@ -1687,12 +1761,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   nothing until Excel refreshes the table. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
-  book's default table style); it does not follow the option of a file's
-  table that forbids it. Double-clicking an innermost label edits it
+  book's default table style). Double-clicking an innermost label edits it
   (Excel offers to put a field under it). Fields sort and
   filter from the buttons on the table's headings: items with equal
   values keep their field's order, where Excel leaves them in one that
-  follows no rule; labels do not sort by custom lists; and a field of
+  follows no rule; labels from several custom lists keep each list's
+  order and go by their text between lists, where Excel's order depends on
+  how they stood before; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
   wrote (AutoShow) is kept and not followed. A table is refreshed by
   command or when its file opens, not
@@ -1763,10 +1838,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   subtotals, as read from a file, lacks some styles' line between two
   groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
-  PivotTable Options has no merged
-  labels, indent, places of the filters, texts for errors and empty
-  cells, printing, retained items or alt text; a file's own settings of
-  these are kept.
+- PivotTable Options: a change of any of them works the table out again,
+  so a new number of items to retain takes effect at once, where Excel
+  waits for the next refresh. Labels are not merged over cells the user
+  merged beside the table, where the change is refused. Repeating row
+  labels on each printed page and printing the expand and collapse buttons
+  follow Excel's description of them and were not compared with a page
+  Excel printed; a label of the compact form is not repeated. Tooltips on
+  values are not shown and a table set to refresh as its data changes
+  waits for Refresh; both settings are kept in the file.
 - A PivotTable takes a number and text that looks the same (12 and "12")
   for one item, where Excel has two, and in a column that mixes dates
   with other values its date labels show as numbers.

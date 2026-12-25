@@ -51,6 +51,9 @@ winresource = "0.1.34"
 [dev-dependencies]
 # For the headless window tests (`TestAppContext`).
 gpui = { workspace = true, features = ["test-support"] }
+# A folder of each test's own, removed after it (`test_folder.rs`): what
+# zcel_io writes files through, so nothing more is built.
+tempfile = "3.27.0"
 # Reads the parts of a saved package, to compare two saves
 # (`workbook/integration_tests.rs`): what zcel_io reads packages with.
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }

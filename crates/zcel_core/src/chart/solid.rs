@@ -48,7 +48,7 @@ use super::look::{self, Stroke, Surface};
 use super::{
     Align, AxisOptions, BESIDE, Chart, ChartData, Grouping, LabelPos, LabelSide, MARGIN, Mark,
     PlotKind, SIDE, Span, TickMark, axis_label, axis_scale, axis_title, decor, runs_joined,
-    spans_of, steps, steps_along, surface,
+    spans_of, steps, steps_along, surface, thin,
 };
 
 /// The shape of the columns or bars of a 3-D chart.
@@ -437,13 +437,15 @@ struct Column {
     ends: (f32, f32),
     /// Its size at each end, as a share of the whole.
     sizes: (f32, f32),
-    round: bool,
+    /// The sides a round one is drawn with.
+    round: Option<usize>,
     /// It lies along the width rather than up.
     lying: bool,
 }
 
-/// The sides a cylinder is drawn with.
+/// The sides a cylinder is drawn with, and one of very many.
 const ROUNDED: usize = 32;
+const ROUNDED_OF_MANY: usize = 8;
 
 impl Column {
     fn point(&self, (u, w): (f32, f32), end: bool) -> P3 {
@@ -471,10 +473,10 @@ impl Column {
     /// Its faces, each running against the clock seen from outside, with
     /// whether it is one of many on a round side.
     fn faces(&self) -> Vec<(Vec<P3>, bool)> {
-        let round: Vec<(f32, f32)> = if self.round {
-            (0..ROUNDED)
+        let round: Vec<(f32, f32)> = if let Some(sides) = self.round {
+            (0..sides)
                 .map(|i| {
-                    let (sin, cos) = (i as f32 / ROUNDED as f32 * std::f32::consts::TAU).sin_cos();
+                    let (sin, cos) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
                     (cos, sin)
                 })
                 .collect()
@@ -490,7 +492,7 @@ impl Column {
             if flipped {
                 points.reverse();
             }
-            out.push((points, side && self.round));
+            out.push((points, side && self.round.is_some()));
         };
         for i in 0..n {
             let (a, b) = (round[i], round[(i + 1) % n]);
@@ -742,6 +744,15 @@ pub(super) fn draw(
     }
 }
 
+/// A distance as a whole number of the steps two columns are told apart
+/// by.
+fn steps_of(far: f32) -> i64 {
+    if far.is_nan() {
+        return 0;
+    }
+    (f64::from(far) * 1e5).round() as i64
+}
+
 /// Every how many of `texts` are written so that none meets the next.
 fn every(room: f32, apart: f32) -> usize {
     ((room / apart.max(0.01)).ceil() as usize).clamp(1, 1 << 20)
@@ -787,7 +798,7 @@ fn with_axes(
     let deep = in_depth(kind, view);
     let grouping = kind.grouping();
     let percent = grouping == Grouping::PercentStacked;
-    let spans = spans_of(chart, plot, series, count);
+    let mut spans = spans_of(chart, plot, series, count);
     // Areas and surfaces reach from the first category to the last.
     let edges = count > 1 && (surface || matches!(kind, PlotKind::Area { .. }));
 
@@ -799,6 +810,25 @@ fn with_axes(
             (lo.min(s.1), hi.max(s.1))
         });
     let axis = &chart.value_axis;
+    // On a logarithmic axis they are powers from here on; what is not above
+    // zero has no place, and a pile of bars stands on the end of the axis.
+    let log = super::log_base(axis).filter(|_| !surface);
+    let (mut lo, hi) = (lo, hi);
+    if let Some(base) = log {
+        let above = spans.iter().flatten().flatten().map(|s| s.1);
+        lo = above.filter(|v| *v > 0.).fold(f64::INFINITY, f64::min);
+        let piled = matches!(kind, PlotKind::Bar { .. }) && grouping != Grouping::Standard;
+        for span in spans.iter_mut().flatten() {
+            *span = span.filter(|s| s.1 > 0.).map(|(from, to)| {
+                let from = match from > 0. {
+                    true => from.log(base),
+                    false if piled => f64::MIN,
+                    false => 0.,
+                };
+                (from, to.log(base))
+            });
+        }
+    }
     let scale_for = |length: f32| {
         if surface {
             return surface::scale_in(chart, data, steps_seen(length));
@@ -808,17 +838,22 @@ fn with_axes(
         } else {
             steps_seen(length)
         };
-        if percent {
-            return (0., 1., if most >= 10 { 0.1 } else { 0.2 });
+        match log {
+            Some(base) => super::log_scale(lo, hi, axis, base, length),
+            None => axis_scale(lo, hi, axis, 0., most),
         }
-        axis_scale(lo, hi, axis, 0., most)
     };
+    let share = crate::NumberFormat::new(super::SHARE);
     let label = |scale: (f64, f64, f64), v: f64| {
-        if percent {
-            format!("{}%", (v * 100.).round())
-        } else {
-            axis_label(axis, data.value_format.as_ref(), scale.2, v)
-        }
+        let (v, step) = match log {
+            Some(base) => (base.powf(v), base.powf(v)),
+            None => (v, scale.2),
+        };
+        let format = match percent {
+            true => Some(&share),
+            false => data.value_format.as_ref(),
+        };
+        axis_label(axis, format, step, v)
     };
 
     // The titles of the axes: beside the plot and under it.
@@ -1008,7 +1043,7 @@ fn with_axes(
         }
     };
     if axis.minor_gridlines {
-        for v in super::minor_steps(scale) {
+        for v in super::minor_steps_of(scale, log) {
             rule(&mut scene, up(v), !lying, &looks[1].minor_gridlines);
         }
     }
@@ -1095,23 +1130,50 @@ fn with_axes(
             let row = if deep { 1. / series.len() as f32 } else { 1. };
             let length = if lying { frame.size[1] } else { frame.size[0] };
             let reach = if lying { frame.size[0] } else { frame.size[1] };
+            let foremost = if log.is_some() { f64::MIN } else { 0. };
             let top = |i: usize, below: bool| {
                 spans
                     .iter()
                     .filter_map(|s| s[i])
                     .map(|s| s.1)
-                    .fold(0., |a: f64, v| if below { a.min(v) } else { a.max(v) })
+                    .fold(
+                        foremost,
+                        |a: f64, v| if below { a.min(v) } else { a.max(v) },
+                    )
             };
-            let whole = (0..count).fold((0f64, 0f64), |a, i| {
+            let whole = (0..count).fold((0f64, foremost), |a, i| {
                 (a.0.min(top(i, true)), a.1.max(top(i, false)))
             });
+            // Of very many, those with something to see.
+            let many = count * series.len() > thin::MANY;
+            let long = value_edge(&frame).length(&frame.eye);
+            let across = match lying {
+                true => frame.upright(),
+                false => frame.foot(0.),
+            };
+            let category = across.length(&frame.eye) / count as f32;
+            let drawn = match (many, grouping) {
+                (false, _) => spans.clone(),
+                (true, Grouping::Standard) => {
+                    let strip = match deep {
+                        true => frame.deep().length(&frame.eye) * row,
+                        false => category * wide / slot,
+                    };
+                    thin::rows(&spans, strip)
+                }
+                _ => thin::piles(&spans, category, |v| up(v) * long),
+            };
             for (n, spans) in spans.iter().enumerate() {
                 for i in (0..count).step_by(step) {
-                    let Some((from, to)) = spans[i] else { continue };
+                    let Some(piece) = spans[i] else {
+                        continue;
+                    };
+                    let shown = drawn[n][i];
+                    let (from, to) = shown.unwrap_or(piece);
                     let place = if beside { n as f32 } else { 0. };
                     let at = along((i as f32 + 0.5) * slot + wide * (place + 0.5 - m as f32 / 2.));
                     let z = if deep { (n as f32 + 0.5) * row } else { 0.5 };
-                    let below = to < 0. || from < 0.;
+                    let below = log.is_none() && (to < 0. || from < 0.);
                     // What it comes to a point at.
                     let apex = match view.shape {
                         BarShape::ConeToMax | BarShape::PyramidToMax if below => Some(whole.0),
@@ -1122,8 +1184,12 @@ fn with_axes(
                         BarShape::Cone | BarShape::Pyramid => Some(top(i, below)),
                         _ => None,
                     };
+                    // From the end of the axis, where that is as low as goes.
+                    let foot = if log.is_some() { v0.min(v1) } else { 0. };
                     let size = |v: f64| match apex {
-                        Some(a) if a != 0. => ((1. - v / a) as f32).clamp(0., 1.),
+                        Some(a) if a != foot => {
+                            ((1. - (v - foot) / (a - foot)) as f32).clamp(0., 1.)
+                        }
                         _ => 1.,
                     };
                     let base = from.clamp(v0.min(v1), v0.max(v1));
@@ -1136,30 +1202,46 @@ fn with_axes(
                         round: matches!(
                             view.shape,
                             BarShape::Cylinder | BarShape::Cone | BarShape::ConeToMax
-                        ),
+                        )
+                        .then_some(if many {
+                            ROUNDED_OF_MANY
+                        } else {
+                            ROUNDED
+                        }),
                         lying,
                     };
-                    columns.push((column, n, i));
+                    // The next of a pile of many lies on this one's end.
+                    let covered = many
+                        && shown.is_some()
+                        && grouping != Grouping::Standard
+                        && !matches!(view.shape, BarShape::ConeToMax | BarShape::PyramidToMax)
+                        && drawn[n + 1..]
+                            .iter()
+                            .find_map(|s| s[i].filter(|s| (s.1 < s.0) == (to < from)))
+                            .is_some_and(|next| next.0 == to);
+                    columns.push((column, n, i, shown.map(|_| covered)));
                 }
             }
-            columns.sort_by(|(a, ..), (b, ..)| {
-                let (a, b) = (frame.eye.far(a.middle()), frame.eye.far(b.middle()));
-                let order = |k: usize| {
-                    // Rounding does not make two rows of one.
-                    if (a[k] - b[k]).abs() < 1e-5 {
-                        std::cmp::Ordering::Equal
-                    } else {
-                        b[k].total_cmp(&a[k])
-                    }
-                };
-                order(2).then(order(0)).then(order(1))
+            // Rounding does not make two rows of one: how far each is, in
+            // steps too small to see, which keeps the order one that any
+            // three columns agree on.
+            columns.sort_by_cached_key(|(column, ..)| {
+                let far = frame.eye.far(column.middle());
+                let step = |k: usize| std::cmp::Reverse(steps_of(far[k]));
+                (step(2), step(0), step(1))
             });
             let vary = plot.vary_colors && plot.series.len() == 1;
-            for (column, n, i) in columns {
-                let body = chart.point_body(plot, &plot.series[n], i, count, vary);
-                let body = Body::new(&body, ground);
-                for (points, closed) in column.faces() {
-                    scene.face(&points, &body, closed);
+            for (column, n, i, covered) in columns {
+                if let Some(covered) = covered {
+                    let body = chart.point_body(plot, &plot.series[n], i, count, vary);
+                    let body = Body::new(&body, ground);
+                    let mut faces = column.faces();
+                    if covered && column.sizes.1 > 0. && body.color.is_some() {
+                        faces.pop();
+                    }
+                    for (points, closed) in faces {
+                        scene.face(&points, &body, closed);
+                    }
                 }
                 // A label is where the face before it ends.
                 let near = |v: f32| {
@@ -2245,6 +2327,30 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Very many bars lie nearly as far from the eye as one another: the
+    /// order they are drawn in is one the sort can keep.
+    #[test]
+    fn bars_of_very_many_series_are_put_in_order() {
+        let mut book = Book::new();
+        let (rows, cols) = (60, 100);
+        let mut edits = Vec::new();
+        for r in 0..rows {
+            for c in 0..cols {
+                let value = (r * 7919 + c * 31) % 100;
+                edits.push((S, crate::CellRef::new(r, c), value.to_string()));
+            }
+        }
+        book.apply(&edits);
+        let range = CellRange::new(
+            crate::CellRef::new(0, 0),
+            crate::CellRef::new(rows - 1, cols - 1),
+        );
+        for form in [ChartForm::Percent3dBar, ChartForm::Stacked3dColumn] {
+            let chart = book.chart_from_range(S, range, form).unwrap();
+            assert!(!marks(&book, &chart).is_empty(), "{form:?}");
         }
     }
 

@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use zcel_core::{
     Aggregate, BaseItem, CellRange, CellRef, CellStyle, ColWidth, FieldLayout, Grouping, PivotDim,
-    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotPart, PivotSnapshot, PivotSource,
-    PivotStyleInfo, PivotSubtotals, PivotTable, SheetId, ShowAs,
+    PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOptions, PivotPart, PivotSnapshot,
+    PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, SheetId, ShowAs,
 };
 
 use super::drawings::DrawingStep;
@@ -147,7 +147,7 @@ impl PivotStep {
 }
 
 /// What PivotTable Options sets of a table besides its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PivotChoices {
     pub row_totals: bool,
     pub col_totals: bool,
@@ -159,6 +159,9 @@ pub struct PivotChoices {
     pub classic: bool,
     pub values_row: bool,
     pub refresh_on_open: bool,
+    /// What goes beyond the layout: merged labels, the filters' places,
+    /// what stands for empty cells and errors, printing, the alt text.
+    pub more: PivotOptions,
 }
 
 impl PivotChoices {
@@ -173,6 +176,7 @@ impl PivotChoices {
             classic: pivot.classic,
             values_row: pivot.values_row,
             refresh_on_open: pivot.refresh_on_open,
+            more: pivot.options.clone(),
         }
     }
 
@@ -190,6 +194,7 @@ impl PivotChoices {
             p.set_layout(PivotLayout::Tabular);
         }
         p.classic = self.classic;
+        p.options = self.more;
     }
 }
 
@@ -941,11 +946,25 @@ impl GridState {
         if pivot.name == name && PivotChoices::of(pivot) == options {
             return Ok(());
         }
+        if options.more.print_titles
+            && !pivot.options.print_titles
+            && self.book.pivot_titles_taken(index)
+        {
+            return Err(
+                "Another PivotTable on this sheet already sets its print titles.".to_owned(),
+            );
+        }
         self.change_pivot(index, |book| {
-            // When its cache is refreshed is every table's reading it.
+            // When its cache is refreshed, and what it keeps, is every
+            // table's reading it.
             for other in book.pivots_sharing_cache(index) {
-                if book.pivot_tables()[other].refresh_on_open != options.refresh_on_open {
-                    book.arrange_pivot(other, |p| p.refresh_on_open = options.refresh_on_open);
+                let p = &book.pivot_tables()[other];
+                let more = p.options.with_cache_of(&options.more);
+                if p.refresh_on_open != options.refresh_on_open || p.options != more {
+                    book.arrange_pivot(other, |p| {
+                        p.refresh_on_open = options.refresh_on_open;
+                        p.options = more;
+                    });
                 }
             }
             book.arrange_pivot(index, |p| {
@@ -1617,7 +1636,9 @@ mod tests {
             ..PivotChoices::of(&state.book.pivot_tables()[0])
         };
         let steps = state.undo.len();
-        state.set_pivot_options(0, "PivotTable1", choices).unwrap();
+        state
+            .set_pivot_options(0, "PivotTable1", choices.clone())
+            .unwrap();
         state.set_pivot_options(0, "PivotTable1", choices).unwrap();
         assert_eq!(state.undo.len(), steps + 1, "nothing changed twice");
         assert_eq!(
@@ -1653,6 +1674,46 @@ mod tests {
         assert!(kept[0].contains("PivotTable1"), "{kept:?}");
         opened.switch_sheet(sheet);
         assert_eq!(shown(&opened, "B7"), "35");
+    }
+
+    #[test]
+    fn the_other_options_are_one_step_and_the_caches_are_every_tables() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let sheet = state.sheet();
+        let plain = PivotChoices::of(&state.book.pivot_tables()[0]);
+        let mut choices = plain.clone();
+        choices.more.merge_labels = true;
+        choices.more.print_titles = true;
+        choices.more.show_details = false;
+        choices.more.retain_items = Some(0);
+        let steps = state.undo.len();
+        state
+            .set_pivot_options(0, "PivotTable1", choices.clone())
+            .unwrap();
+        assert_eq!(state.undo.len(), steps + 1);
+        assert_eq!(PivotChoices::of(&state.book.pivot_tables()[0]), choices);
+        assert!(state.book.page_setup(sheet).title_rows.is_some());
+        state.undo();
+        assert_eq!(PivotChoices::of(&state.book.pivot_tables()[0]), plain);
+        assert!(state.book.page_setup(sheet).title_rows.is_none());
+        state.redo();
+        assert!(state.book.page_setup(sheet).title_rows.is_some());
+
+        // A value is not asked for its records now.
+        state.select(state.book.pivot_tables()[0].range.end, false);
+        assert!(state.at_pivot_value());
+        assert!(state.show_pivot_details().is_err());
+
+        // Another table of the sheet has no titles of its own.
+        let mut other = state.book.pivot_tables()[0].clone();
+        other.name = "Other".to_owned();
+        other.options = PivotOptions::default();
+        other.range = CellRange::new(at("J3"), at("K6"));
+        state.book.add_pivot_table(other);
+        let refused = state.set_pivot_options(1, "Other", choices);
+        assert!(refused.unwrap_err().contains("print titles"));
     }
 
     #[test]
@@ -2503,7 +2564,7 @@ mod tests {
 
         // PivotTable Options: the name and the grand totals together.
         let choices = PivotChoices::of(&state.book.pivot_tables()[0]);
-        assert!(state.set_pivot_options(0, " ", choices).is_err());
+        assert!(state.set_pivot_options(0, " ", choices.clone()).is_err());
         state
             .set_pivot_options(
                 0,

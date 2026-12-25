@@ -7,9 +7,9 @@ all-features = true
 [advisories]
 # Vulnerabilities, unsound and yanked crates fail the check anywhere in the
 # graph. "Unmaintained" notices only fail for crates we depend on directly:
-# today every one of them (async-std, instant, paste, pin-utils,
-# proc-macro-error2, rustls-pemfile, ttf-parser, rustybuzz, zvariant...)
-# arrives through gpui or image, where we cannot replace it.
+# every other one arrives through gpui, usvg or image, where we cannot
+# replace it (on 2026-12-25 paste, rustybuzz, and on Linux zvariant,
+# zvariant_derive and zbus_names).
 unmaintained = "workspace"
 # Anything listed here needs a reason and a date.
 ignore = [
@@ -36,10 +36,10 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "CC0-1.0",
-    # LLVM's old licence, for libfuzzer-sys (pulled in by image's AVIF encoder).
-    "NCSA",
-    # File-level copyleft, compatible with distributing a binary: cbindgen
-    # (gpui's build), dwrote (fonts on Windows), option-ext (dirs).
+    # File-level copyleft, compatible with distributing a binary as long as
+    # the crate's own source stays available, which crates.io sees to; none
+    # is changed here: cbindgen (gpui's build), dwrote (fonts on Windows),
+    # option-ext (dirs), spellbook (the spelling checker, 2026-12-24).
     "MPL-2.0",
 ]
 

@@ -265,12 +265,12 @@ pub(super) fn folders(
 
 /// The user's Documents and Desktop folders, those that exist.
 fn known_folders() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else {
+    let Some(home) = crate::workbook::recent::home_dir() else {
         return Vec::new();
     };
     ["Documents", "Desktop"]
         .into_iter()
-        .map(|name| PathBuf::from(&home).join(name))
+        .map(|name| home.join(name))
         .filter(|p| p.is_dir())
         .collect()
 }

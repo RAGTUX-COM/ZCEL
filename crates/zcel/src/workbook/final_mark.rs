@@ -250,7 +250,8 @@ mod tests {
             });
         });
         let marked = wb.read_with(vcx, |wb, _| wb.state.book.clone());
-        let file = std::env::temp_dir().join(format!("zcel-final-{}.xlsx", std::process::id()));
+        let folder = crate::test_folder::Folder::new("final");
+        let file = folder.join("Book.xlsx");
         let saved = |book: &Book| {
             zcel_io::save(book, sheet, &file).unwrap();
             let parts = crate::workbook::integration_tests::undated_parts_of(&file);

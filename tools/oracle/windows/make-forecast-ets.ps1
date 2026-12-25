@@ -17,7 +17,7 @@ try {
     $s.Range('A1:B1').Value2=[object[]]('Month','Sales')
     $v=112,118,132,129,121,135,148,148,136,119,104,118,115,126,141,135,125,149,170,170,158,133,114,140,145,150,178,163,172,178,199,199,184,162,146,166,171,180,193,181,183,218,230,242,209,191,172,194
     for($i=0;$i -lt $v.Count;$i++){ $s.Cells($i+2,1).Formula="=DATE(2020,$($i+1),1)"; $s.Cells($i+2,2).Value2=[double]$v[$i]}
-    [void]$s.Range('A2:A49').Copy(); [void]$s.Range('A2:A49').PasteSpecial(-4163); $s.Range('A2:A49').NumberFormat='yyyy-mm-dd'
+    $s.Range('A2:A49').Value2=$s.Range('A2:A49').Value2; $s.Range('A2:A49').NumberFormat='yyyy-mm-dd'
     $f=@{
         D2='=FORECAST.ETS(DATE(2024,1,1),B2:B49,A2:A49)'
         D3='=FORECAST.ETS.CONFINT(DATE(2024,1,1),B2:B49,A2:A49)'

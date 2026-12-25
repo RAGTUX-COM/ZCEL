@@ -76,12 +76,47 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The rest of PivotTable Options. Labels can be merged and centred, row
+  labels of the compact form indented by any amount, report filters laid
+  down or over in several columns, and a text shown for empty values and
+  for errors. Items sort in the order of your custom lists, items the data
+  no longer has are kept or dropped, and formatting is kept or cleared at a
+  refresh. Row labels repeat on each printed page, the expand and collapse
+  buttons print, and the table's headings can be the sheet's print titles.
+  Showing details can be forbidden, the source data left out of the file,
+  and a title and description given for screen readers. Each is one undo
+  step and is saved as Excel saves it.
+- The cell menu of a PivotTable's label collapses or expands the item to a
+  field you name (Collapse to "Region", Expand to "City"). Show Details is
+  greyed where the table's options forbid it.
+- Sort and Filter in the cell menu of a PivotTable, with Keep Only Selected
+  Items and Hide Selected Items.
+- Equations in text boxes and shapes are drawn: fractions, scripts,
+  radicals, sums and integrals with their limits, brackets that grow,
+  matrices, accents and the rest of what Excel's equations hold, in the
+  line of the text or alone in the middle, on the sheet and in print and
+  PDF. They are set in Cambria Math when the computer has it, else in
+  another math font it has. Insert > Equation puts one in a text box,
+  typed in linear form (`a/b`, `x^2`, `\sqrt x`, `\sum_(i=1)^n i`,
+  `\alpha`) and built up as Excel builds it when the typing ends; it is
+  saved as Excel saves its own. An equation Excel wrote is kept in the
+  file as it was.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- Shape Format > Shape Effects gives the selected shapes, lines and
+  groups a shadow, a reflection, a glow or soft edges, each shown on the
+  shape before it is chosen, and WordArt Styles > Text Fill colours a
+  shape's text.
+- Chart Design > Chart Styles shows the styles on the chart itself.
+- PivotTable Analyze and PivotChart Analyze > Filter Connections choose
+  which slicers and timelines filter the PivotTable.
+- Formulas > Error Checking > Circular References lists the cells on
+  cycles and goes to the one chosen; Find & Select opens the Selection
+  Pane; Insert > PivotChart has PivotChart & PivotTable.
 - The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
   three Anovas, Correlation, Covariance, Descriptive Statistics,
   Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving
@@ -671,6 +706,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- PivotChart Analyze, Shape Format, Slicer and Timeline fold as Excel's
+  tabs do when the window narrows, measured from Excel.
 - A new chart has a title, as Excel gives it: the name of its only
   series, or Chart Title.
 - Charts of very many points with markers, and pies, doughnuts,
@@ -783,7 +820,10 @@ ordinary code changes meet the optimised build before a tag.
   first, gives that computer's name, and leaves the path alone until you
   answer; so does the second place a link may give, which was tried
   without being shown. A link to a device or a pipe is refused, and a
-  relative path cannot climb from one server to another.
+  relative path cannot climb from one server to another. A drive letter
+  that stands for another computer's folder is asked about in the same
+  way, unless the workbook was opened from that drive, and a picture linked
+  to a file on one is not read.
 - Agreeing to update one workbook's links could update those of another
   opened in the same window before the answer.
 - A linked source is read up to 1 GB, one source at a time, and reading can
@@ -880,6 +920,9 @@ ordinary code changes meet the optimised build before a tag.
   for the cells under it.
 - A screen reader is told the text in a shape, a text box and the shapes
   of a group, and that a drawing is marked as decorative.
+- A PivotTable with grand totals for rows or for columns alone keeps the
+  right ones: files name the two the other way round from Excel's dialog,
+  and zcel took one for the other when it opened and saved them.
 - LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
   combination of the others: that variable gets a coefficient of 0, as in
   Excel, where the whole result was #DIV/0!. A fit through every point
@@ -1134,6 +1177,9 @@ ordinary code changes meet the optimised build before a tag.
 - Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
   and the database functions, refuse an array or a number typed there, as
   Excel does. Files that have such a formula still open.
+- A screen reader, or another program through UI Automation, could press
+  the buttons of a dialog with another dialog open over it. Only the
+  dialog on top answers now, as with the mouse.
 - A screen reader can open a gallery of the ribbon in full: the button
   that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,
@@ -1209,6 +1255,20 @@ ordinary code changes meet the optimised build before a tag.
   refused, as in Excel. zcel took it for a sheet of blank cells and saved
   a workbook Excel could not open.
 - A chart title typed over keeps the size, colour and font it had.
+- A chart's secondary axes cross, run and have their labels where the file
+  says, on the grid and when saved again; they were put back to the usual
+  places. Columns on the secondary axes stand on their own horizontal axis,
+  and with one of the two value axes deleted all series are on the scale
+  of the other, as in Excel.
+- The value axis of a 100% stacked chart starts, ends and steps as Excel's,
+  and can be logarithmic.
+- Stacked columns and bars of tens of thousands of pieces, in three
+  dimensions above all, no longer hold the window up, nor does a chart with
+  a look of its own for each of very many points.
+- A chart in a file made to do harm no longer takes memory for points it
+  only claims to have, and a chart of any size is laid out.
+- A PivotChart whose table or file has a bracket in its name finds its
+  table.
 - Waterfalls, treemaps and the other kinds of 2016 keep the chart style
   Excel gave them when the workbook is saved, and an edit in zcel leaves
   what it did not touch as it was in the file.

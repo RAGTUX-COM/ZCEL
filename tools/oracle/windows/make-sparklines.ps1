@@ -29,14 +29,13 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 $CT = [System.Windows.Automation.ControlType]
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
-$x.Visible = $true
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
+Show-OwnExcel $x
 trap {
     "FAILED: " + $_.Exception.Message
     $_.InvocationInfo.PositionMessage
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
+    Stop-OwnExcel $x
     break
 }
 
@@ -123,5 +122,5 @@ $ws.Range("A40").Select()
 for ($r = 1; $r -le 36; $r++) { $ws.Range("H$r").Value2 = [string]$names[$r - 1] }
 $wb.SaveAs("$Out\sparkline-styles.xlsx", 51)
 $wb.Close($false)
-$x.Quit()
+Stop-OwnExcel $x
 "sparkline-groups-src.xlsx sparkline-grouped.xlsx sparkline-ungrouped.xlsx sparkline-groups-cleared.xlsx sparkline-styles.xlsx"

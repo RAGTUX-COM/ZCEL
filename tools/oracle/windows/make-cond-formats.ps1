@@ -22,8 +22,8 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 
 # XlConditionValueTypes, XlDataBarAxisPosition, XlReadingOrder.
 $Number = 0; $Lowest = 1; $Highest = 2; $Percent = 3; $Formula = 4; $Percentile = 5
@@ -163,6 +163,7 @@ try {
     if ($Images) {
         $Images = [IO.Path]::GetFullPath($Images)
         New-Item -ItemType Directory -Force $Images | Out-Null
+        Save-Clipboard
         foreach ($col in $cases.Keys) {
             $r = $s.Range("$($col)1:$($col)7")
             $r.CopyPicture(1, 2)
@@ -176,7 +177,5 @@ try {
     $wb.SaveAs("$Out\cf-bars.xlsx", 51)
     $wb.Close($false)
 } finally {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
-    [Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
+    Stop-OwnExcel $x
 }

@@ -95,6 +95,11 @@ impl Workbook {
     }
 
     fn expand_axis_of(&mut self, index: usize, expand: bool, cx: &mut Context<Self>) {
+        if self.state.is_grouped() {
+            self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+            cx.notify();
+            return;
+        }
         let mut result = Ok(());
         self.update(cx, |s| result = s.expand_pivot_axis(index, expand));
         if let Err(e) = result {

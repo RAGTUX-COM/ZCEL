@@ -9,7 +9,8 @@ use std::path::{Component, Path, PathBuf};
 /// Where a path leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
-    /// A drive or folder of this computer, or one the person has mapped.
+    /// A drive or folder of this computer, as far as the text tells: a
+    /// letter may stand for another one's folder ([`is_own_disk`]).
     Here,
     /// Another computer, by the name the path gives it.
     Computer(String),
@@ -105,19 +106,57 @@ pub fn reach(path: &str) -> Reach {
     Reach::Unknown
 }
 
+/// Tells whether a drive's letter stands for a disk of this computer:
+/// [`is_own_disk`], or what a test says.
+pub type IsDisk = fn(char) -> bool;
+
+/// Whether the drive `letter` is a disk of this computer, and not a
+/// folder of another one's mapped or substituted to a letter. Windows
+/// says so without asking that computer. Of a letter that stands for
+/// nothing there is nobody to ask.
+#[cfg(windows)]
+pub fn is_own_disk(letter: char) -> bool {
+    use winsafe::co::DRIVE;
+    let kind = winsafe::GetDriveType(Some(&format!("{letter}:\\")));
+    [
+        DRIVE::FIXED,
+        DRIVE::REMOVABLE,
+        DRIVE::CDROM,
+        DRIVE::RAMDISK,
+        DRIVE::NO_ROOT_DIR,
+    ]
+    .contains(&kind)
+}
+
+/// Only Windows has drives by letters.
+#[cfg(not(windows))]
+pub fn is_own_disk(_: char) -> bool {
+    true
+}
+
+/// The letter of the drive a path is on, a capital, if it names one.
+pub fn drive_of(path: &str) -> Option<char> {
+    let mut ahead = path.chars();
+    let letter = ahead.next().filter(char::is_ascii_alphabetic)?;
+    (ahead.next() == Some(':')).then(|| letter.to_ascii_uppercase())
+}
+
 /// The most links on a disk that one path is followed through.
 const MOST_LINKS: u32 = 40;
 
 /// The other computer a path of this one ends on, where a folder or file
 /// on the way is a link that leads there: one may come with the workbook,
 /// in a folder somebody sent. The links are read, and not followed off the
-/// computer. An empty name is of one that is not known.
-pub fn led_away(path: &Path) -> Option<String> {
+/// computer. An empty name is of one that is not known, and `Z:` of one
+/// known by the drive it is mapped to, unless `path` is on that drive.
+pub fn led_away(path: &Path, is_disk: IsDisk) -> Option<String> {
     let mut left = MOST_LINKS;
-    real(path, &mut left).err()
+    let own = drive_of(&path.to_string_lossy());
+    let near = |drive: char| own == Some(drive) || is_disk(drive);
+    real(path, &mut left, &near).err()
 }
 
-fn real(path: &Path, left: &mut u32) -> Result<PathBuf, String> {
+fn real(path: &Path, left: &mut u32, near: &dyn Fn(char) -> bool) -> Result<PathBuf, String> {
     let mut so_far = PathBuf::new();
     for part in path.components() {
         match part {
@@ -137,18 +176,19 @@ fn real(path: &Path, left: &mut u32) -> Result<PathBuf, String> {
         }
         *left = left.checked_sub(1).ok_or_else(String::new)?;
         let target = std::fs::read_link(&so_far).map_err(|_| String::new())?;
-        if let Some(host) = computer_of(&target.to_string_lossy()) {
+        if let Some(host) = computer_of(&target.to_string_lossy(), near) {
             return Err(host);
         }
         // A whole path takes the place of what came before.
         so_far.pop();
-        so_far = real(&so_far.join(target), left)?;
+        so_far = real(&so_far.join(target), left, near)?;
     }
     Ok(so_far)
 }
 
-/// The computer a link's target is on, if on another.
-fn computer_of(target: &str) -> Option<String> {
+/// The computer a link's target is on, if on another. `near` says which
+/// drives are not.
+fn computer_of(target: &str, near: &dyn Fn(char) -> bool) -> Option<String> {
     if !cfg!(windows) {
         return None;
     }
@@ -161,15 +201,29 @@ fn computer_of(target: &str) -> Option<String> {
             let unc = rest
                 .get(..4)
                 .filter(|r| r.to_ascii_lowercase().starts_with("unc"));
-            // Else a drive or a volume of this computer.
-            unc.filter(|r| r.ends_with(slash)).map(|_| &rest[4..])?
+            match unc.filter(|r| r.ends_with(slash)) {
+                Some(_) => &rest[4..],
+                None if drive_of(rest).is_some() => return mapped(rest, near),
+                None if rest.to_ascii_lowercase().starts_with("volume{") => return None,
+                // By the system's own names, which lead anywhere.
+                None => return Some(String::new()),
+            }
         }
         None => {
             let two = target.chars().take(2).filter(|c| slash(*c)).count() == 2;
-            two.then(|| &target[2..])?
+            if !two {
+                return mapped(target, near);
+            }
+            &target[2..]
         }
     };
     Some(rest.split(slash).next().unwrap_or_default().to_owned())
+}
+
+/// The drive `path` names, if it is none of this computer's.
+fn mapped(path: &str, near: &dyn Fn(char) -> bool) -> Option<String> {
+    let drive = drive_of(path).filter(|d| !near(*d))?;
+    Some(format!("{drive}:"))
 }
 
 #[cfg(test)]
@@ -188,15 +242,21 @@ mod tests {
                 (r"\\?\Volume{0f}\a", None),
                 (r"D:\a", None),
                 (r"..\a", None),
+                (r"z:\a", Some("Z:")),
+                (r"\\?\Z:\a", Some("Z:")),
+                (r"\??\Z:\a", Some("Z:")),
+                (r"\\?\GLOBALROOT\Device\Mup\nas\share", Some("")),
             ] {
-                assert_eq!(computer_of(target).as_deref(), host, "{target}");
+                let near = |drive| drive != 'Z';
+                assert_eq!(computer_of(target, &near).as_deref(), host, "{target}");
             }
         }
         let dir = tempfile::tempdir().unwrap();
         let plain = dir.path().join("x.xlsx");
         std::fs::write(&plain, "x").unwrap();
-        assert_eq!(led_away(&plain), None);
-        assert_eq!(led_away(&dir.path().join("none/../x.xlsx")), None);
+        assert_eq!(led_away(&plain, is_own_disk), None);
+        let round = dir.path().join("none/../x.xlsx");
+        assert_eq!(led_away(&round, is_own_disk), None);
         // Making a link takes a right on Windows not everybody has.
         #[cfg(windows)]
         {
@@ -218,16 +278,35 @@ mod tests {
             symlink_file("away.xlsx", &twice).unwrap();
             let started = std::time::Instant::now();
             for path in [away, folder.join("deep").join("x.xlsx"), twice] {
-                assert_eq!(led_away(&path).as_deref(), Some("no-such-computer"));
+                assert_eq!(
+                    led_away(&path, is_own_disk).as_deref(),
+                    Some("no-such-computer")
+                );
             }
             for (link, host) in &asked {
                 symlink_file(format!(r"\\{host}\share\x.xlsx"), link).unwrap();
-                assert_eq!(led_away(link).as_ref(), Some(host));
+                assert_eq!(led_away(link, is_own_disk).as_ref(), Some(host));
             }
             assert!(started.elapsed().as_secs() < 30, "nobody was asked");
             let near = dir.path().join("near.xlsx");
             symlink_file("x.xlsx", &near).unwrap();
-            assert_eq!(led_away(&near), None);
+            assert_eq!(led_away(&near, is_own_disk), None);
+            // A drive that is mapped, from another and from itself.
+            let mapped = dir.path().join("mapped.xlsx");
+            symlink_file(r"Q:\x.xlsx", &mapped).unwrap();
+            assert_eq!(led_away(&mapped, |d| d != 'Q').as_deref(), Some("Q:"));
+            assert_eq!(led_away(&mapped, |_| true), None);
+        }
+    }
+
+    #[test]
+    fn the_disk_the_system_is_on_is_its_own() {
+        assert_eq!(drive_of(r"z:\x.xlsx"), Some('Z'));
+        assert_eq!(drive_of(r"\\nas\share"), None);
+        assert_eq!(drive_of("/home/x"), None);
+        if cfg!(windows) {
+            let system = std::env::var("SystemDrive").unwrap();
+            assert!(is_own_disk(drive_of(&system).unwrap()));
         }
     }
 

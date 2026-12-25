@@ -20,6 +20,7 @@
 //!   calculated fields stay, naming `#NAME?` where a field is gone.
 
 use super::Book;
+use super::merges::encloses;
 use super::pivot_calc::without_fields;
 use super::pivot_formats::PivotFormatKind;
 use super::pivot_groups::{FieldGroup, GroupBy};
@@ -65,7 +66,7 @@ fn by_column(area: CellRange) -> impl Iterator<Item = CellRef> {
 impl PivotTable {
     /// The cells its filters take above it, if it has any.
     pub fn filter_area(&self) -> Option<CellRange> {
-        page_area(self.range, self.page_rows)
+        page_area(self.range, self.page_rows, self.page_cols)
     }
 
     /// The cells the table takes, its filters' first.
@@ -194,6 +195,8 @@ impl Book {
             .collect::<Option<_>>()
             .ok_or(PivotError::TooLarge)?;
         let own = |at: CellRef| sheet == from && old.iter().any(|a| a.contains(at));
+        let old_range = pivot.range;
+        let merging = pivot.labels_merged;
         for area in &new {
             let taken = self.inputs_in(sheet, *area);
             let cell = taken.into_iter().map(|(at, _)| at).find(|at| !own(*at));
@@ -207,7 +210,14 @@ impl Book {
                 self.tables_on(sheet)
                     .find_map(|t| t.range.intersection(area))
             };
-            if let Some(range) = cell.map(CellRange::single).or(other).or_else(table) {
+            let merged = || {
+                merging.then(|| {
+                    let mut merges = self.merges_in(sheet, *area);
+                    merges.find(|m| sheet != from || !encloses(&old_range, m))
+                })?
+            };
+            let cell = cell.map(CellRange::single);
+            if let Some(range) = cell.or(other).or_else(table).or_else(merged) {
                 return Err(PivotError::WouldOverwrite(range));
             }
         }
@@ -233,6 +243,20 @@ impl Book {
             .flat_map(|a| self.inputs_in(from, *a))
             .map(|(at, _)| (from, at, CellInput::Typed(String::new())))
             .collect();
+        // Its merged labels go along.
+        let labels: Vec<CellRange> = if self.pivots[index].labels_merged {
+            let merges = self.merges(from).iter();
+            merges
+                .filter(|m| encloses(&old_range, m))
+                .copied()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !labels.is_empty() {
+            let kept = self.merges(from).iter().filter(|m| !labels.contains(m));
+            self.set_merges(from, kept.copied().collect());
+        }
         let before = self.apply_inputs(&clear);
         let cells: Vec<(SheetId, CellRef, CellInput)> = before
             .iter()
@@ -250,6 +274,12 @@ impl Book {
             };
             self.set_style(sheet, run, StylePatch::from_style(style));
             self.set_format(sheet, run, format.unwrap_or_else(NumberFormat::general));
+        }
+        if !labels.is_empty() {
+            let mut merges = self.merges(sheet).to_vec();
+            let labels = labels.iter();
+            merges.extend(labels.filter_map(|m| shifted_range(*m, rows, cols)));
+            self.set_merges(sheet, merges);
         }
         // The rules of its conditional formats go with it.
         let (mut own_rules, others): (Vec<_>, Vec<_>) = {

@@ -569,10 +569,10 @@ mod tests {
         s.set_formula_locale(FormulaLocale::FrFr);
         s.type_text("=SI(VRAI;NB.SI(B1:B3;\">0,5\");{1.2;3.4})");
         assert!(s.commit());
-        let path = std::env::temp_dir().join(format!("zcel-locale-{}.xlsx", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Book.xlsx");
         zcel_io::save(&s.book, s.sheet(), &path).unwrap();
         let loaded = zcel_io::load(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
         let sheet = loaded.book.first_visible_sheet();
         assert_eq!(
             loaded.book.input(sheet, at("A1")).as_deref(),

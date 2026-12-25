@@ -219,9 +219,10 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
         .start
         .row
         .saturating_sub(pivot.page_rows + u32::from(pivot.page_rows > 0));
+    let filters = pivot.filter_area().map_or(0, |a| a.end.col);
     (top..=pivot.range.end.row)
         .map(|row| {
-            (pivot.range.start.col..=pivot.range.end.col)
+            (pivot.range.start.col..=pivot.range.end.col.max(filters))
                 .map(|col| {
                     book.display(pivot.sheet, CellRef::new(row, col))
                         .unwrap_or_default()
@@ -243,7 +244,8 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
 /// (`make-pivot-hand-groups.ps1`), and both tables of each file where two
 /// read one cache that one of them changed (`make-pivot-shared-cache.ps1`),
 /// tables moved, cleared and given other data (`make-pivot-manage.ps1`),
-/// the classic layout and the row "Values" (`make-pivot-classic.ps1`), and
+/// the classic layout and the row "Values" (`make-pivot-classic.ps1`),
+/// what PivotTable Options sets (`make-pivot-options.ps1`), and
 /// the first of each file of PivotCharts (`make-pivot-charts.ps1`).
 #[test]
 fn pivot_layouts_match_excel() {
@@ -259,7 +261,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 325);
+    assert_eq!(paths.len(), 376);
     let mut failed = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();

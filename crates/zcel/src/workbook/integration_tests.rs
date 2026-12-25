@@ -25,14 +25,9 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// A file of the test's own: the tests of a run each have a thread.
+/// A file of the test's own, gone after it.
 fn scratch(name: &str) -> PathBuf {
-    let thread = format!("{:?}", std::thread::current().id());
-    let thread: String = thread.chars().filter(char::is_ascii_digit).collect();
-    let dir =
-        std::env::temp_dir().join(format!("zcel-integration-{}-{thread}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join(name)
+    crate::test_folder::home().join(name)
 }
 
 /// A book in a headless window, the grid with the keyboard and every

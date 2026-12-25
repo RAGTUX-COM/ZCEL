@@ -182,14 +182,18 @@ pub(super) fn histogram(page: &mut Page, asked: &Histogram) -> Result<(), ToolEr
         return refuse("Bin range cannot be empty.");
     }
     bins.sort_by(f64::total_cmp);
+    // Counted from the values in order, for many bins of many values not
+    // to take the square of their number.
+    let mut sorted = values.clone();
+    sorted.sort_by(f64::total_cmp);
     let mut rows: Vec<(Option<f64>, usize)> = Vec::new();
-    let mut below = f64::NEG_INFINITY;
+    let mut below = 0;
     for &bin in &bins {
-        let count = values.iter().filter(|v| **v > below && **v <= bin).count();
-        rows.push((Some(bin), count));
-        below = bin;
+        let up_to = sorted.partition_point(|v| *v <= bin).max(below);
+        rows.push((Some(bin), up_to - below));
+        below = up_to;
     }
-    rows.push((None, values.iter().filter(|v| **v > below).count()));
+    rows.push((None, sorted.len() - below));
     let label = label.unwrap_or_else(|| "Bin".into());
     frequencies(page, 0, &label, &rows, values.len(), asked.cumulative);
     let width = 2 + u32::from(asked.cumulative);
@@ -297,8 +301,8 @@ pub(super) fn rank(
         let name = || format!("{}{}", by.word(), i + 1);
         page.put_some(0, col + 1, variable.name(labels, name));
         page.put_row(0, col + 2, &["Rank", "Percent"]);
-        let numbers = variable.numbers();
-        let list = [numbers.clone()];
+        let mut sorted = variable.numbers();
+        sorted.sort_by(f64::total_cmp);
         let mut points: Vec<(usize, Option<f64>)> =
             variable.values.iter().copied().enumerate().collect();
         // The blank cells after the rest.
@@ -312,13 +316,16 @@ pub(super) fn rank(
             match value {
                 Some(value) => {
                     page.put(row, col + 1, *value);
-                    page.put(
-                        row,
-                        col + 2,
-                        1 + numbers.iter().filter(|v| *v > value).count(),
-                    );
-                    let given = [Given::Columns(&list), Given::Number(*value)];
-                    page.put(row, col + 3, stat("PERCENTRANK.INC", &given));
+                    // The value is shown as its cell shows it.
+                    let start = variable.range.start;
+                    let from = match by {
+                        GroupedBy::Columns => CellRef::new(start.row + *point as u32, start.col),
+                        GroupedBy::Rows => CellRef::new(start.row, start.col + *point as u32),
+                    };
+                    page.format_of(row, col + 1, input, from);
+                    let above = sorted.len() - sorted.partition_point(|v| v <= value);
+                    page.put(row, col + 2, 1 + above);
+                    page.put(row, col + 3, percent_rank(&sorted, *value));
                 }
                 None => {
                     page.put(row, col + 2, Written::Error(CellError::NA));
@@ -331,4 +338,17 @@ pub(super) fn rank(
         page.foot(points.len() as u32, col, 4);
     }
     Ok(())
+}
+
+/// What PERCENTRANK.INC gives for one of the values themselves: the share
+/// of the others below it, cut to three digits. The values are in order,
+/// so that a long column is ranked without reading all of it for each of
+/// its cells.
+fn percent_rank(sorted: &[f64], value: f64) -> f64 {
+    let below = sorted.partition_point(|v| *v < value) as f64;
+    let share = match sorted.len() {
+        1 => 1.,
+        n => below / (n as f64 - 1.),
+    };
+    (share * 1000.).floor() / 1000.
 }

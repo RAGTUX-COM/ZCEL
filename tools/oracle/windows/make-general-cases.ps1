@@ -36,9 +36,6 @@ $ErrorActionPreference = 'Stop'
 $Out = [IO.Path]::GetFullPath($Out)
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
-Add-Type -Namespace GeneralCases -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 
 # The numbers.
 $digits = [Collections.Generic.List[string]]::new()
@@ -84,11 +81,8 @@ foreach ($exp in -22..22) {
 
 [double[]] $widths = 3, 4, 5, 6, 7, 8, 8.43, 9, 10, 11, 12, 13, 14, 20, 30
 
-$x = New-Object -ComObject Excel.Application
-$x.Visible = $false
-$x.DisplayAlerts = $false
-$ExcelPid = [uint32]0
-[GeneralCases.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 $csv = Join-Path ([IO.Path]::GetTempPath()) "zcel-general-$PID.csv"
 $other = Join-Path ([IO.Path]::GetTempPath()) "zcel-general-$PID-other.csv"
 try {
@@ -163,10 +157,6 @@ try {
     "wrote $($written.Count) numbers to $Out"
     $wb.Close($false)
 } finally {
-    try { $x.Quit() } catch {}
-    Start-Sleep -Milliseconds 500
-    if ($ExcelPid -ne 0) {
-        Stop-Process -Id $ExcelPid -Force -ErrorAction SilentlyContinue
-    }
+    Stop-OwnExcel $x
     Remove-Item $csv, $other -ErrorAction SilentlyContinue
 }

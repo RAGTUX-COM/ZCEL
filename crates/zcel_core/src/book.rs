@@ -96,6 +96,7 @@ mod pivot_groups;
 mod pivot_hand;
 mod pivot_items;
 mod pivot_manage;
+mod pivot_options;
 mod pivot_place;
 mod pivot_recommend;
 mod pivot_shared;
@@ -176,6 +177,7 @@ pub use notes::{
     comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub(crate) use pivot_details::BUTTON_ROOM;
 pub use pivot_details::{PivotDetails, PivotDrill};
 pub use pivot_filters::{
     PivotCompare, PivotLabelFilter, PivotLabelTest, PivotSort, PivotSortBy, PivotTopOf,
@@ -187,6 +189,7 @@ pub use pivot_formats::{
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
 pub use pivot_items::CalculatedItem;
 pub use pivot_manage::PivotPart;
+pub use pivot_options::PivotOptions;
 pub use pivot_recommend::RecommendedPivot;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
@@ -833,6 +836,8 @@ pub struct Book {
     next_drawing: u32,
     /// Pivot tables, in the order the file has them.
     pivots: Vec<PivotTable>,
+    /// The custom lists they sort their items by (see `pivot_options.rs`).
+    sort_lists: Arc<[Vec<String>]>,
     /// What the book's slicers filter (see `slicers.rs`).
     slicer_caches: Vec<slicers::SlicerCache>,
     /// What its timelines filter (see `timelines.rs`).
@@ -907,6 +912,7 @@ impl Book {
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
             pivots: Vec::new(),
+            sort_lists: crate::fill::default_lists().into(),
             slicer_caches: Vec::new(),
             timeline_caches: Vec::new(),
             kept_slicer_names: Vec::new(),

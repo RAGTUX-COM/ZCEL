@@ -95,6 +95,55 @@ impl GridState {
         })
     }
 
+    /// The fields the item labelled at the active cell can be shown up or
+    /// down to, outermost first: each with its name and whether it is
+    /// inside the item's own, to expand to.
+    pub fn pivot_drill_targets(&self) -> Vec<(usize, String, bool)> {
+        let Some((index, field)) = self.active_pivot_field() else {
+            return Vec::new();
+        };
+        let pivot = &self.book.pivot_tables()[index];
+        let axis = [&pivot.rows, &pivot.cols];
+        let Some(axis) = axis.into_iter().find(|a| a.contains(&field)) else {
+            return Vec::new();
+        };
+        let own = axis.iter().position(|f| *f == field).unwrap_or(0);
+        // A heading, a total and a blank line name no item.
+        if axis.len() < 2
+            || self
+                .book
+                .pivot_drilled_to(index, self.active, field)
+                .is_none()
+        {
+            return Vec::new();
+        }
+        axis.iter()
+            .enumerate()
+            .filter(|(level, f)| *level > own || pivot.field_can_collapse(**f))
+            .map(|(level, f)| (*f, pivot.fields[*f].shown_name().to_owned(), level > own))
+            .collect()
+    }
+
+    /// Collapse to and Expand to: shows the item labelled at the active
+    /// cell up or down to field `to` of its axis.
+    pub fn show_pivot_to(&mut self, to: usize) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        let changes = self
+            .book
+            .pivot_drilled_to(index, self.active, to)
+            .ok_or("Select the label of an item with others under it")?;
+        self.arrange_pivot(index, |p| {
+            for (field, items) in changes {
+                p.fields[field].collapsed = items;
+            }
+        })
+    }
+
     /// Shows or hides the buttons that expand and collapse items.
     pub fn toggle_pivot_buttons(&mut self) -> Result<(), String> {
         let index = self
@@ -128,6 +177,9 @@ impl GridState {
             return Err(NO_VALUE.to_owned());
         }
         let index = self.active_pivot().ok_or(NO_VALUE)?;
+        if !self.book.pivot_tables()[index].options.show_details {
+            return Err("We can\u{2019}t change this part of the PivotTable.".to_owned());
+        }
         let details = self
             .book
             .pivot_details(index, self.active)
@@ -320,6 +372,55 @@ mod tests {
         assert!(!state.active_pivot_field_can_collapse());
         assert!(state.expand_pivot_field(false).is_err());
         assert!(state.toggle_pivot_item().is_err());
+    }
+
+    /// As `PivotItem.DrillTo` did it in Excel (build 20625).
+    #[test]
+    fn an_item_is_shown_up_or_down_to_a_field() {
+        let mut state = state();
+        // Region, City and When down the side.
+        state.arrange_pivot(0, |p| p.rows = vec![0, 1, 3]).unwrap();
+        let targets = |state: &GridState| -> Vec<(usize, bool)> {
+            let found = state.pivot_drill_targets();
+            found
+                .into_iter()
+                .map(|(f, _, inside)| (f, inside))
+                .collect()
+        };
+        let lines = |state: &GridState| state.book.pivot_tables()[0].lines.len();
+        let all = lines(&state);
+        // Bergen, under North.
+        state.select(at("A5"), false);
+        assert_eq!(targets(&state), [(0, false), (1, false), (3, true)]);
+        state.show_pivot_to(0).unwrap();
+        assert_eq!(column(&state, "A")[..3], ["North", "South", "Rome"]);
+        assert_eq!(state.book.pivot_tables()[0].fields[0].collapsed, ["North"]);
+        // North down to its cities, which are collapsed; Rome, not under
+        // it, stays as it is.
+        state.select(at("A4"), false);
+        assert_eq!(targets(&state), [(0, false), (1, true), (3, true)]);
+        state.show_pivot_to(1).unwrap();
+        assert_eq!(
+            column(&state, "A")[..5],
+            ["North", "Bergen", "Oslo", "South", "Rome"]
+        );
+        let mut shut = state.book.pivot_tables()[0].fields[1].collapsed.clone();
+        shut.sort();
+        assert_eq!(shut, ["Bergen", "Oslo"]);
+        // And down to the innermost field.
+        state.select(at("A4"), false);
+        state.show_pivot_to(3).unwrap();
+        assert_eq!(lines(&state), all);
+        state.undo();
+        state.undo();
+        state.undo();
+        assert_eq!(lines(&state), all);
+        // A value and the grand total have none.
+        state.select(at("B4"), false);
+        assert!(state.show_pivot_to(0).is_err());
+        let total = state.book.pivot_tables()[0].range.end.row;
+        state.select(CellRef::new(total, 0), false);
+        assert!(targets(&state).is_empty());
     }
 
     #[test]

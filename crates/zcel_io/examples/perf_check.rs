@@ -39,8 +39,9 @@ fn main() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(1.);
-    let dir = std::env::temp_dir().join("zcel-perf");
-    let path = workload::big_file(&dir);
+    let folder = tempfile::tempdir().expect("a folder for the workbook");
+    let dir = folder.path();
+    let path = workload::big_file(dir);
     let ms = Duration::from_millis;
     let mut checks = Vec::new();
 
@@ -96,8 +97,7 @@ fn main() {
     });
 
     // Saving over a file merges into the package already there, as a
-    // save in place does; one save first, so every timed one does that
-    // whether or not an earlier run left a file behind.
+    // save in place does; one save first, so every timed one does that.
     let out = dir.join("zcel-perf-save.xlsx");
     zcel_io::save(&book, data, &out).expect("save");
     let (took, ()) = fastest(2, || zcel_io::save(&book, data, &out).expect("save"));
@@ -106,6 +106,9 @@ fn main() {
         budget: ms(5_000),
         took,
     });
+
+    // Leaving with `exit` below would leave the folder behind.
+    drop(folder);
 
     let mut failed = false;
     for check in &checks {

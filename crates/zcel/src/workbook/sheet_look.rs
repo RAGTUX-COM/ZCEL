@@ -17,7 +17,9 @@ pub(super) const DROPDOWN: f32 = 29. / 1.75;
 /// 17, 8 and 26 device pixels at 175 %.
 const DRILL: f32 = 17. / 1.75;
 const DRILL_LEFT: f32 = 8. / 1.75;
-const DRILL_STEP: f32 = 15.;
+/// How far an indent moves it, and the room one button takes.
+const DRILL_INDENT: f32 = 9.;
+const DRILL_ROOM: f32 = 15.;
 /// A note's mark: a right triangle with legs this long at 100 % (ten
 /// device pixels at 175 %).
 const NOTE_MARK: f32 = 10. / 1.75;
@@ -133,13 +135,20 @@ pub(super) fn dropdown_place(right: f32, row_h: f32, zoom: f32, outside: bool) -
 }
 
 /// Where the button beside a pivot table's label goes: the label's cell
-/// starts at `cell_left` in a row `row_h` tall, and the label is indented
-/// `indent` times. Its left edge, its top from the row's, and its side.
-pub(super) fn drill_place(cell_left: f32, indent: u8, row_h: f32, zoom: f32) -> (f32, f32, f32) {
+/// starts at `cell_left` in a row `row_h` tall, and the label, indented
+/// `indent` times, makes `room` pixels for buttons. Its left edge, its top from the row's, and its side.
+pub(super) fn drill_place(
+    cell_left: f32,
+    (indent, room): (u8, u8),
+    row_h: f32,
+    zoom: f32,
+) -> (f32, f32, f32) {
     let d = styling::hairline();
     let snap = |v: f32| (v / d).round() * d;
     let side = snap((DRILL * zoom).min(row_h - 2. * d)).max(3. * d);
-    let left = cell_left + (DRILL_LEFT + DRILL_STEP * f32::from(indent)) * zoom;
+    let left = cell_left
+        + (DRILL_LEFT + DRILL_INDENT * f32::from(indent) + (f32::from(room) - DRILL_ROOM).max(0.))
+            * zoom;
     (snap(left), snap((row_h - side) / 2.), side)
 }
 

@@ -267,8 +267,9 @@ impl Book {
         }
     }
 
-    /// Puts `names` in place of those of `sheet` that begin with `prefix`,
-    /// and returns the ones there were.
+    /// Puts `names` in place of the hidden ones of `sheet` that begin with
+    /// `prefix`, and returns the ones there were. A name the user sees is
+    /// the user's own, whatever it begins with.
     pub(super) fn swap_names(
         &mut self,
         sheet: SheetId,
@@ -277,6 +278,7 @@ impl Book {
     ) -> Vec<DefinedName> {
         let ours = |n: &DefinedName| {
             n.scope == Some(sheet)
+                && n.hidden
                 && n.name
                     .get(..prefix.len())
                     .is_some_and(|p| p.eq_ignore_ascii_case(prefix))

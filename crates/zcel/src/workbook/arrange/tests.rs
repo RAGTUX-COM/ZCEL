@@ -284,8 +284,7 @@ fn a_workbook_keeps_its_window(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_book_read_again_is_in_both_windows(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("zcel-read-again-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_folder::Folder::new("read-again");
     let path = dir.join("Book.xlsx");
     let write = |input: &str| {
         let mut book = Book::new();
@@ -317,7 +316,6 @@ fn a_book_read_again_is_in_both_windows(cx: &mut TestAppContext) {
     };
     assert_eq!(shown(one, cx).as_deref(), Some("2"));
     assert_eq!(shown(two, cx).as_deref(), Some("2"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]

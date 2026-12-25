@@ -470,6 +470,10 @@ impl Chart {
             ChartElement::Axis(part) => {
                 let axis = self.axis_mut(part);
                 axis.deleted = !axis.deleted;
+                // As Excel does, wherever it was before it was taken away.
+                if part == AxisPart::SecondaryCategory && !axis.deleted {
+                    axis.crosses = super::Crossing::Max;
+                }
             }
             ChartElement::AxisTitle(part) => {
                 let axis = self.axis_mut(part);

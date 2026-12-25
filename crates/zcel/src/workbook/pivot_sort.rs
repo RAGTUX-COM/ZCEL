@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Context, Div, ElementId, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    Action, Context, Div, ElementId, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
+    Stateful, Window, div, prelude::*, px,
 };
 use zcel_core::{
     CellRef, CellValue, DynamicKind, FieldKind, GroupBy, PivotCompare, PivotLabelTest, PivotSort,
@@ -174,6 +174,101 @@ impl HeadingDialog {
         };
         Ok((low, high))
     }
+}
+
+/// What the cell menu's Sort and Filter do in a PivotTable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldCommand {
+    Sort {
+        descending: bool,
+    },
+    MoreSort,
+    Clear,
+    /// Keep Only Selected Items.
+    Keep,
+    /// Hide Selected Items.
+    Hide,
+    Top,
+    Labels,
+    Values,
+}
+
+/// Does `command` to the field at the active cell.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct PivotFieldCommand {
+    pub command: FieldCommand,
+}
+
+/// The cell menu's Sort and Filter for a cell of a pivot table: on a value
+/// Sort alone, for the values, on a label both.
+pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
+    use FieldCommand::{Clear, Hide, Keep, Labels, MoreSort, Sort, Top, Values};
+    let item = |name: String, command: FieldCommand, disabled: bool| MenuItem::Action {
+        checked: false,
+        disabled,
+        name: name.into(),
+        action: Box::new(PivotFieldCommand { command }),
+        os_action: None,
+    };
+    let menu = |name: &'static str, items: Vec<MenuItem>| {
+        MenuItem::submenu(Menu {
+            disabled: false,
+            name: name.into(),
+            items,
+        })
+    };
+    let sorts = |up: &str, down: &str| {
+        vec![
+            item(up.to_owned(), Sort { descending: false }, false),
+            item(down.to_owned(), Sort { descending: true }, false),
+        ]
+    };
+    if state.at_pivot_value() {
+        let items = sorts("Sort Smallest to Largest", "Sort Largest to Smallest");
+        return vec![menu("Sort", items)];
+    }
+    let picked = state.selected_pivot_labels().map(|(_, items)| items);
+    let Some((index, field)) = state.active_pivot_field() else {
+        return Vec::new();
+    };
+    if !picked.is_some_and(|items| items.iter().any(|(f, _)| *f == field)) {
+        return Vec::new();
+    }
+    let pivot = &state.book.pivot_tables()[index];
+    let dates = state.book.pivot_field_kind(index, field) == FieldKind::Dates;
+    let mut sort = if dates {
+        sorts("Sort Oldest to Newest", "Sort Newest to Oldest")
+    } else {
+        sorts("Sort A to Z", "Sort Z to A")
+    };
+    sort.push(MenuItem::separator());
+    sort.push(item(
+        "More Sort Options\u{2026}".to_owned(),
+        MoreSort,
+        false,
+    ));
+    let clear = format!(
+        "Clear Filter From \u{201c}{}\u{201d}",
+        pivot.fields[field].shown_name()
+    );
+    let named = if dates {
+        "Date Filters\u{2026}"
+    } else {
+        "Label Filters\u{2026}"
+    };
+    let (labels, values) = (labels_filter(pivot, field), !pivot.data.is_empty());
+    let filter = vec![
+        item(clear, Clear, !pivot.filters_out(field)),
+        MenuItem::separator(),
+        item("Keep Only Selected Items".to_owned(), Keep, false),
+        item("Hide Selected Items".to_owned(), Hide, false),
+        MenuItem::separator(),
+        item("Top 10\u{2026}".to_owned(), Top, !values),
+        item(named.to_owned(), Labels, !labels),
+        item("Value Filters\u{2026}".to_owned(), Values, !values),
+    ];
+    vec![menu("Sort", sort), menu("Filter", filter)]
 }
 
 /// Whether the labels of `field` can be filtered: groups of dates cannot
@@ -416,6 +511,50 @@ impl Workbook {
             }
         }
         buttons
+    }
+
+    pub(super) fn on_pivot_sort_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, action: &PivotFieldCommand, window, cx| {
+            this.run_field_command(action.command, window, cx);
+        }))
+    }
+
+    /// Runs a command of the cell menu's Sort and Filter.
+    fn run_field_command(
+        &mut self,
+        command: FieldCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = match command {
+            FieldCommand::Sort { descending } => {
+                self.refusable(cx, |s| s.sort_pivot_by_active(descending).unwrap_or(Ok(())));
+                return;
+            }
+            FieldCommand::Clear => {
+                self.refusable(cx, |s| match s.active_pivot_field() {
+                    Some((index, field)) => s.clear_pivot_filter(index, field),
+                    None => Ok(()),
+                });
+                return;
+            }
+            FieldCommand::Keep | FieldCommand::Hide => {
+                let keep = command == FieldCommand::Keep;
+                self.refusable(cx, |s| s.hide_selected_pivot_items(keep));
+                return;
+            }
+            FieldCommand::MoreSort => Page::Sort,
+            FieldCommand::Top => Page::Top,
+            FieldCommand::Labels => Page::Labels,
+            FieldCommand::Values => Page::Values,
+        };
+        let Some((index, field)) = self.state.active_pivot_field() else {
+            return;
+        };
+        let under = Under::Cell(self.state.active());
+        self.open_field_menu(index, vec![field], under, window, cx);
+        let compare = matches!(page, Page::Labels | Page::Values).then_some(PivotCompare::Equal);
+        self.open_heading_page(page, compare, window, cx);
     }
 
     /// Alt+Down on a heading with a button: opens its menu.
@@ -1437,6 +1576,86 @@ mod tests {
         });
         let button = of(Role::Button, "Sort and filter Row Labels").unwrap();
         assert_eq!(button.description.as_deref(), Some("Filtered"));
+    }
+
+    #[gpui::test]
+    fn the_cell_menu_sorts_and_filters_the_field_of_a_label(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // The names in a menu, those of its submenus after it.
+        fn names(items: &[MenuItem]) -> Vec<String> {
+            let mut out = Vec::new();
+            for item in items {
+                match item {
+                    MenuItem::Submenu(menu) => {
+                        out.push(menu.name.to_string());
+                        out.extend(names(&menu.items));
+                    }
+                    MenuItem::Action { name, disabled, .. } => {
+                        out.push(format!("{name}{}", if *disabled { " -" } else { "" }));
+                    }
+                    _ => {}
+                }
+            }
+            out
+        }
+        let menu = |wb: &Workbook| names(&context_items(&wb.state));
+        let run = |wb: &mut Workbook, command, window: &mut Window, cx: &mut Context<Workbook>| {
+            wb.run_field_command(command, window, cx);
+        };
+        wb.update_in(vcx, |wb, window, cx| {
+            let first = labels(wb);
+            let label = CellRef::new(3, 0);
+            wb.state.select(label, false);
+            assert_eq!(
+                menu(wb),
+                [
+                    "Sort",
+                    "Sort A to Z",
+                    "Sort Z to A",
+                    "More Sort Options\u{2026}",
+                    "Filter",
+                    "Clear Filter From \u{201c}Region\u{201d} -",
+                    "Keep Only Selected Items",
+                    "Hide Selected Items",
+                    "Top 10\u{2026}",
+                    "Label Filters\u{2026}",
+                    "Value Filters\u{2026}",
+                ]
+            );
+            run(wb, FieldCommand::Sort { descending: true }, window, cx);
+            assert_ne!(labels(wb), first);
+            wb.update(cx, GridState::undo);
+            assert_eq!(labels(wb), first);
+
+            wb.state.select(label, false);
+            run(wb, FieldCommand::Hide, window, cx);
+            assert!(!labels(wb).contains(&first[0]));
+            assert!(menu(wb).contains(&"Clear Filter From \u{201c}Region\u{201d}".to_owned()));
+            wb.state.select(label, false);
+            run(wb, FieldCommand::Clear, window, cx);
+            assert_eq!(labels(wb), first);
+
+            // Each dialog opens on the field, with no menu before it.
+            run(wb, FieldCommand::Top, window, cx);
+            let d = wb.pivots.fields.heading.as_ref().unwrap();
+            assert_eq!((d.page, d.field), (Page::Top, 0));
+            wb.close_field_dialogs(window, cx);
+
+            // A value offers its sorts alone, and the grand total's label
+            // nothing.
+            wb.state.select(CellRef::new(3, 1), false);
+            assert_eq!(
+                menu(wb),
+                [
+                    "Sort",
+                    "Sort Smallest to Largest",
+                    "Sort Largest to Smallest"
+                ]
+            );
+            let total = wb.state.book.pivot_tables()[0].range.end.row;
+            wb.state.select(CellRef::new(total, 0), false);
+            assert!(menu(wb).is_empty());
+        });
     }
 
     #[gpui::test]

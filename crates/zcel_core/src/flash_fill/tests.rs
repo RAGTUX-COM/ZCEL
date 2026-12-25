@@ -16,6 +16,27 @@ const EXCEL_ODD: [&str; 9] = [
     "ip last",
 ];
 
+/// Long cells in many columns have more ways to be cut than there is time
+/// to try: the search gives up, and the window is not held for minutes.
+#[test]
+fn a_search_without_end_is_given_up() {
+    let word = "ab cd-ef, gh.ij/kl:mn;op_qr ";
+    let cell = word.repeat(9);
+    let rows: Vec<Vec<String>> = (0..300)
+        .map(|i| (0..12).map(|c| format!("{cell}{i}x{c}")).collect())
+        .collect();
+    let mut examples = vec![None; 300];
+    examples[0] = Some(cell[..250].to_owned());
+    examples[1] = Some(cell[..250].to_owned());
+    let started = std::time::Instant::now();
+    let _ = flash_fill(&rows, &examples);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(40),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 fn cells(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|t| (*t).to_owned()).collect()
 }

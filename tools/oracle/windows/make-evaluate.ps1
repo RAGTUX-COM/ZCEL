@@ -9,7 +9,9 @@
 # The dialog has no object model: it is opened with
 # Application.Dialogs(xlDialogEvaluateFormula).Show(), which returns when
 # it closes, and evaluate-dialog.ps1, started beside this script, reads
-# and presses it meanwhile (see there). Excel stays hidden.
+# and presses it meanwhile (see there). Excel stays hidden,
+# but its dialogs do not: set ZCEL_ORACLE_ON_SCREEN=1 to let them stand on
+# the desktop.
 #
 # The file holds the cells of the workbook, then for each formula
 #
@@ -28,6 +30,7 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
+Assert-OnScreen 'opens dialogs of Excel, which stand on the desktop though Excel is hidden'
 
 $cells = @(
     @('Sheet1!A1', '5'), @('Sheet1!A2', '10'), @('Sheet1!A3', 'abc'), @('Sheet1!A4', 'TRUE'), @('Sheet1!A6', '=1/0'), @('Sheet1!A7', '2.5'), @('Sheet1!A8', '0.1'),

@@ -24,6 +24,7 @@ use gpui::accesskit::{Action as A11yAction, ActionData, HasPopup, Node, Role, To
 use gpui::{App, Context, ElementId, SharedString, Window, prelude::*};
 
 use super::Workbook;
+use super::dialog;
 use super::keyboard::{self, Part};
 use super::text_input::TextTarget;
 
@@ -292,8 +293,8 @@ pub(super) type Press = Rc<dyn Fn(&mut Workbook, &mut Window, &mut Context<Workb
 /// Lets a screen reader press `el` (UI Automation's Invoke and Toggle,
 /// VoiceOver's press) as a click does, running `press`. While a dialog
 /// is open, only its own controls take a press, as only they take a
-/// click; while the question box is open, none of these do (see
-/// [`Workbook::press_waits`]).
+/// click, and of two dialogs only the one on top; while the question box
+/// is open, none of these do (see [`Workbook::is_out_of_reach`]).
 pub(super) fn on_press<E: StatefulInteractiveElement>(
     el: E,
     cx: &mut Context<Workbook>,
@@ -367,9 +368,9 @@ pub(super) fn on_set<E: StatefulInteractiveElement>(
     cx: &mut Context<Workbook>,
     set: SetText,
 ) -> E {
-    let part = keyboard::part_drawn();
+    let made = Made::now();
     let set: SetText = Rc::new(move |this, text, window, cx| {
-        if !this.press_waits(part, window) {
+        if !this.is_out_of_reach(made, window) {
             set(this, text, window, cx);
         }
     });
@@ -386,13 +387,31 @@ pub(super) fn on_set<E: StatefulInteractiveElement>(
     })
 }
 
+/// Where in the window a control is made: its part, and its dialog.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Made {
+    part: Option<Part>,
+    dialog: Option<usize>,
+}
+
+impl Made {
+    /// Where the control being drawn is.
+    pub(super) fn now() -> Self {
+        Self {
+            part: keyboard::part_drawn(),
+            dialog: dialog::drawn_now(),
+        }
+    }
+}
+
 /// `press`, which waits while a part of the window above the one it is
-/// made in is open (`keyboard.rs`), or the question box: a screen
+/// made in is open (`keyboard.rs`), another dialog over its own, or the
+/// question box: a screen
 /// reader's press reaches no control that a click cannot reach.
 pub(super) fn guarded(press: Press) -> Press {
-    let part = keyboard::part_drawn();
+    let made = Made::now();
     Rc::new(move |this, window, cx| {
-        if !this.press_waits(part, window) {
+        if !this.is_out_of_reach(made, window) {
             press(this, window, cx);
         }
     })
@@ -407,6 +426,13 @@ impl Workbook {
     pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
         let reading = self.loading.is_some().then_some(Part::TaskPane);
         keyboard::press_waits(part, self.modal_part(window).or(reading))
+    }
+
+    /// Whether a screen reader reaches a control made at `made` no more
+    /// than the mouse does: a part above its own is open, or a dialog
+    /// over its own.
+    pub(super) fn is_out_of_reach(&self, made: Made, window: &Window) -> bool {
+        self.press_waits(made.part, window) || self.is_covered(made.dialog)
     }
 
     /// Puts `text` in the field that has the keyboard, in place of what

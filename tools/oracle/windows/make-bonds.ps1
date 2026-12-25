@@ -55,8 +55,8 @@ foreach ($freq in 1, 2, 4) {
     }
 }
 
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     $ws = $wb.Worksheets.Item(1)
@@ -83,4 +83,4 @@ try {
     $wb.SaveAs($Out, 51)
     $wb.Close($false)
     "wrote $($rows.Count + $edges.Count) cases to $Out"
-} finally { $x.Quit() }
+} finally { Stop-OwnExcel $x }
