@@ -600,12 +600,11 @@ fn settings(now: LinkUpdate, cx: &mut Context<Workbook>) -> Stateful<Div> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use gpui::{Entity, TestAppContext, VisualTestContext, size};
     use zcel_core::{Book, CellRef};
 
     use super::*;
+    use crate::test_folder::Folder;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
@@ -633,40 +632,16 @@ mod tests {
         zcel_io::save(book, book.first_sheet(), path).unwrap();
     }
 
-    /// A folder of its own for each test, gone after it.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new() -> Self {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("zcel-book-links-{}-{n}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     /// A folder with `Source.xlsx`, whose A1 is 5, and `Book.xlsx`, whose
     /// A1 reads it and was saved when it was 1.
     fn pair(update: LinkUpdate) -> (Folder, PathBuf, PathBuf) {
-        let dir = Folder::new();
-        let (source, path) = (dir.path().join("Source.xlsx"), dir.path().join("Book.xlsx"));
+        let dir = Folder::new("book-links");
+        let (source, path) = (dir.join("Source.xlsx"), dir.join("Book.xlsx"));
         write(&numbers(5.), &source);
         let mut book = Book::new();
         let link = book.add_external(&link_path(&source));
         let sheet = book.first_sheet();
-        let folder = dir.path().display();
+        let folder = dir.display();
         let sep = std::path::MAIN_SEPARATOR;
         book.set_input(
             sheet,
@@ -762,7 +737,7 @@ mod tests {
         assert!(says("Refreshed."));
         assert_eq!(shown(&wb, "A1", vcx), "5");
 
-        let other = dir.path().join("Other.xlsx");
+        let other = dir.join("Other.xlsx");
         write(&numbers(9.), &other);
         wb.update_in(vcx, |wb, window, cx| {
             let link = wb.state.book_links()[0].path.clone();
@@ -837,8 +812,8 @@ mod tests {
     /// A workbook at a path of its own whose A1 reads the workbook at
     /// `source`, which is no file here, and says to update `update`.
     fn linked_to(source: &str, update: LinkUpdate) -> (Folder, PathBuf) {
-        let dir = Folder::new();
-        let path = dir.path().join("Book.xlsx");
+        let dir = Folder::new("book-links");
+        let path = dir.join("Book.xlsx");
         let mut book = Book::new();
         let link = book.add_external(source);
         let sheet = book.first_sheet();

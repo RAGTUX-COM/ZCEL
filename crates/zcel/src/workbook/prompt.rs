@@ -437,8 +437,8 @@ mod tests {
     #[gpui::test]
     fn a_file_changed_on_disk_waits_for_the_question_on_screen(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
-        let path =
-            std::env::temp_dir().join(format!("zcel-prompt-watch-{}.xlsx", std::process::id()));
+        let folder = crate::test_folder::Folder::new("prompt-watch");
+        let path = folder.join("Book.xlsx");
         std::fs::write(&path, b"changed by another program").unwrap();
         // The window's file, which has changed since it was read.
         wb.update_in(vcx, |wb, window, cx| {
@@ -471,7 +471,6 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(5));
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| wb.reload_prompt_open));
-        std::fs::remove_file(&path).ok();
     }
 
     #[gpui::test]

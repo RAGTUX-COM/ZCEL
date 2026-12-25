@@ -359,8 +359,7 @@ mod tests {
 
     #[test]
     fn dictionaries_of_the_system_are_found_and_read() {
-        let folder = std::env::temp_dir().join(format!("zcel-hunspell-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_folder::Folder::new("hunspell");
         let write = |name: &str, bytes: &[u8]| std::fs::write(folder.join(name), bytes).unwrap();
         write("de_DE.aff", b"SET ISO8859-1\n");
         write("de_DE.dic", b"2\nStra\xDFe\nM\xFCller\n");
@@ -372,7 +371,7 @@ mod tests {
         write("fr_FR.aff", b"SET UTF-8\n");
         write("en_US.aff", b"SET UTF-8\n");
         write("en_US.dic", b"1\nx\n");
-        let found = find(&[folder.join("none"), folder.clone()]);
+        let found = find(&[folder.join("none"), folder.to_path_buf()]);
         let names: Vec<&str> = found.iter().map(|l| l.name.as_ref()).collect();
         assert_eq!(
             names,
@@ -391,7 +390,6 @@ mod tests {
         assert!(!speller.is_right("Strasse"));
         let refused = read(found[3].file.as_deref().unwrap()).unwrap_err();
         assert!(refused.contains("KOI8-R"), "{refused}");
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
