@@ -551,18 +551,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
-  spaced nor months apart are refused. The sheet is made while the
-  dialog waits, and looking for the season of several thousand points
-  takes seconds, which cannot be stopped.
+  spaced nor months apart are refused. The sheet is made off the
+  window's thread, and Stop leaves the book as it was; the work already
+  begun ends by itself, unseen.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
     those of Excel's add-in; where things stand in them is zcel's own.
-  - A tool works while its dialog waits, and cannot be stopped. Random
-    Number Generation of hundreds of millions of numbers, which Excel's
-    takes minutes over too, holds the window as long.
-  - A report written over cells that have number formats shows in the
-    General format; Excel's keeps the formats that were there.
+  - A tool writes up to 4,194,304 cells and reads up to 16,777,216 filled
+    ones, and refuses more before it begins. Excel's goes on until the
+    sheet is full. A tool can be stopped while it works; Excel's cannot.
   - A hypothesized mean difference below nought is refused by the three
     t-tests and the z-test with Excel's message. Excel shows it for the
     paired test; its z-test writes nothing and says nothing, and its

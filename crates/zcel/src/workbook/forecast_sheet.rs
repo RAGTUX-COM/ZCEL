@@ -13,6 +13,7 @@ use crate::state::ForecastRanges;
 
 actions!(zcel, [ForecastSheetDialog]);
 
+const TITLE: &str = "Create Forecast Worksheet";
 const WIDTH: f32 = 380.;
 const LABEL_W: f32 = 180.;
 const FIELD_W: f32 = 160.;
@@ -224,25 +225,62 @@ impl Workbook {
     }
 
     fn apply_forecast(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Not again while the sheet is made.
+        if !matches!(self.forms.dialog, Some(Form::Forecast(_))) {
+            return;
+        }
         let Some(Form::Forecast(mut d)) = self.forms.dialog.take() else {
             return;
         };
-        let made = match self.forecast_asked(&mut d) {
-            Ok(ask) => {
-                let mut made = Ok(());
-                self.apply(cx, |s| made = s.make_forecast_sheet(&ask));
-                made.map_err(|e| (Field::End, e))
-            }
-            Err(refused) => Err(refused),
-        };
-        match made {
-            Ok(()) => self.close_form(window, cx),
+        match self.forecast_asked(&mut d) {
+            Ok(ask) => self.start_forecast(d, ask, window, cx),
             Err((field, e)) => {
                 d.refuse(field, e);
-                self.forms.dialog = Some(Form::Forecast(d));
-                cx.notify();
+                self.replace_form(Form::Forecast(d), window, cx);
             }
         }
+    }
+
+    /// Makes the sheet on another thread, and shows it.
+    fn start_forecast(
+        &mut self,
+        d: Box<ForecastForm>,
+        ask: ForecastSheet,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut job = None;
+        self.apply(cx, |s| job = s.prepare_forecast(ask));
+        let Some(job) = job else {
+            self.close_form(window, cx);
+            return;
+        };
+        self.work(
+            TITLE,
+            Form::Forecast(d),
+            move |_| job.run(),
+            |this, made, asked, window, cx| {
+                let Form::Forecast(mut d) = asked else {
+                    return;
+                };
+                match made {
+                    Ok(made) => {
+                        let mut again = None;
+                        this.apply(cx, |s| again = s.finish_forecast(made));
+                        match again {
+                            None => this.close_form(window, cx),
+                            Some(ask) => this.start_forecast(d, ask, window, cx),
+                        }
+                    }
+                    Err(e) => {
+                        d.refuse(Field::End, e);
+                        this.replace_form(Form::Forecast(d), window, cx);
+                    }
+                }
+            },
+            window,
+            cx,
+        );
     }
 
     fn forecast_field(
@@ -359,7 +397,7 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_forecast(cx, |d| d.statistics = !d.statistics),
         );
-        self.form_panel("Create Forecast Worksheet", WIDTH, window, cx)
+        self.form_panel(TITLE, WIDTH, window, cx)
             .child(
                 div()
                     .flex()

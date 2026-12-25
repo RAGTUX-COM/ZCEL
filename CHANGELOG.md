@@ -89,7 +89,9 @@ ordinary code changes meet the optimised build before a tag.
   Sampling, the three t-Tests and the z-Test. Each writes the table
   Excel writes, with its charts, to a range, a new sheet or a new
   workbook. It asks before it writes over anything, and one undo takes it
-  back.
+  back. The window stays responsive while a tool works, says how far it
+  is and offers to stop it; results that would not fit the sheet, or
+  would fill more than 4,194,304 cells, are refused at once.
 - Solver (Data > Analyze > Solver) finds the values of some cells that
   make a formula largest, smallest or a given number while constraints
   hold, integer, binary and all-different ones among them. It has
@@ -447,7 +449,8 @@ ordinary code changes meet the optimised build before a tag.
   forecast, the bounds of a confidence interval and a line or column
   chart, by Excel's formulas. Its dialog asks for the end and start, the
   confidence level, the seasonality, the ranges, how missing and repeated
-  dates count, and whether to add the statistics.
+  dates count, and whether to add the statistics. The window stays
+  responsive while the sheet is made, and that can be stopped.
 - Flash Fill (Ctrl+E, Data > Flash Fill and Home > Fill) fills a column
   from an example or two typed in it: parts of the cells beside it,
   joined, reordered or in another case. Where the examples could mean

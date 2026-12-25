@@ -6629,7 +6629,10 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   (`book/forecast_sheet/excel.txt`); the values are Excel's where the
   season is known, and Excel opens a sheet zcel made and works out the
   same values. Left: error bars on the column chart, which the chart
-  writer cannot add yet, and the dialog's preview.
+  writer cannot add yet, and the dialog's preview. Since 2026-12-25 the
+  sheet is made off the window's thread (`ForecastJob`, shown by
+  `workbook/working.rs`), and the forecasts of one series find its fit by
+  where the series is instead of each reading it again.
 
 ### 0.4-E. Views and windows
 
@@ -8111,7 +8114,12 @@ under "Not planned" with its reason.
   there, not off at first, for zcel has no add-ins to turn on. The
   dialogs' labels and access keys are those in the dialog tables of
   Excel's add-in file, read 2026-12-25 without a dialog shown; a review
-  that day added 54 inputs at the edges to the 236.
+  that day added 54 inputs at the edges to the 236. Later that day the
+  tools were moved off the window's thread: they run on a copy of the
+  book (`ToolJob`), `workbook/working.rs` shows how far they are with a
+  Stop, and what they made is one undo step when it ends. A book changed
+  meanwhile has the tool run again. The caps are `MOST_WRITTEN` and
+  `MOST_READ` in `toolpak.rs`.
 - **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's

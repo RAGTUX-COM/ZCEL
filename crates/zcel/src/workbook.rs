@@ -506,6 +506,7 @@ mod widgets;
 mod window_place;
 mod windows;
 mod workbook_links;
+mod working;
 mod zoom_dialog;
 
 use formula_aids::ToggleAbsolute;

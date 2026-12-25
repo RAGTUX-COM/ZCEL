@@ -17,7 +17,7 @@ use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, autocorrect, chart_design, commands,
     create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
     format_control, function_dialogs, series_dialog, special_dialog, spelling, toolpak, what_if,
-    zoom_dialog,
+    working, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -37,6 +37,7 @@ pub(super) enum Form {
     Forecast(Box<forecast_sheet::ForecastForm>),
     Tools(toolpak::ToolList),
     Tool(Box<toolpak::ToolForm>),
+    Working(working::Working),
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
     MoveChart(chart_design::MoveChartDialog),
@@ -96,6 +97,7 @@ impl FormsUi {
             Form::Tool(d) => Some(d.buffer()),
             Form::Special(_)
             | Form::Tools(_)
+            | Form::Working(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
@@ -128,6 +130,7 @@ impl FormsUi {
             Form::Tool(d) => Some(d.buffer_ref()),
             Form::Special(_)
             | Form::Tools(_)
+            | Form::Working(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
@@ -194,8 +197,13 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.forms.dialog = Some(form);
         self.forms.under = under;
+        self.replace_form(form, window, cx);
+    }
+
+    /// Shows `form` in the place of the one that is open, or was.
+    pub(super) fn replace_form(&mut self, form: Form, window: &mut Window, cx: &mut Context<Self>) {
+        self.forms.dialog = Some(form);
         self.dialog_keys.enter_field();
         window.focus(&self.forms.focus, cx);
         cx.notify();
@@ -249,7 +257,12 @@ impl Workbook {
     }
 
     pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        let panel = match self.forms.dialog.as_ref()? {
+        let open = self.forms.dialog.as_ref()?;
+        let shown = match open {
+            Form::Working(working) => working.in_front().unwrap_or(open),
+            _ => open,
+        };
+        let panel = match shown {
             Form::Series(d) => self.series_panel(d, window, cx),
             Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
             Form::AutoCorrect(d) => self.autocorrect_panel(d, window, cx),
@@ -265,6 +278,7 @@ impl Workbook {
             Form::Forecast(d) => self.forecast_panel(d, window, cx),
             Form::Tools(d) => self.tool_list_panel(d, window, cx),
             Form::Tool(d) => self.tool_panel(d, window, cx),
+            Form::Working(d) => self.working_panel(d, window, cx),
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
             Form::MoveChart(d) => self.move_chart_panel(d, window, cx),
