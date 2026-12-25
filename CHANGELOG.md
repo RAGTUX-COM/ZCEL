@@ -76,6 +76,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
+  OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
+  workbook opened from one of them is saved back into it. When the format
+  has no place for something in the workbook, zcel says what and asks
+  before it writes the file. Checkboxes in cells and the view and page
+  setup of chart sheets are now read from `.xlsb` files too.
 - The Analysis ToolPak. Data > Data Analysis lists its 19 tools: the
   three Anovas, Correlation, Covariance, Descriptive Statistics,
   Exponential Smoothing, the F-Test, Fourier Analysis, Histogram, Moving

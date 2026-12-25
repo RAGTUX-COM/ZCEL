@@ -2,6 +2,10 @@
 //! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
 //! the very parts an .xlsx file has.
 
+mod write;
+
+pub(crate) use write::write;
+
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
@@ -78,12 +82,16 @@ impl<'a> Iterator for Known<'a> {
             match kind {
                 35 | 37 => self.depth += 1,
                 36 | 38 => self.depth = self.depth.saturating_sub(1),
-                _ if self.depth == 0 => return Some((kind, data)),
+                _ if self.depth == 0 || kind == COMPLEMENT => return Some((kind, data)),
                 _ => {}
             }
         }
     }
 }
+
+/// What a cell's format has besides, a checkbox: written among what older
+/// programs skip.
+const COMPLEMENT: u16 = 5116;
 
 /// The parts of a package by name, in its order.
 #[derive(Default)]
@@ -715,6 +723,10 @@ impl Converter {
             if name.special {
                 continue;
             }
+            // One that refers to nothing is no name.
+            if name.formula.starts_with(&[0; 4]) {
+                continue;
+            }
             let mut r = Bytes(&name.formula);
             let Some(text) = self.formula_text(&mut r, (0, 0)) else {
                 continue;
@@ -840,6 +852,20 @@ impl Converter {
                             out.style_formats.push(xf.xml());
                         } else {
                             out.formats.push(xf.xml());
+                        }
+                    }
+                    // The checkbox of the format before.
+                    COMPLEMENT if !of_styles => {
+                        r.take(4)?;
+                        let which = r.u32()?;
+                        let xf = out.formats.last_mut()?;
+                        let inside = format!(
+                            r#"<extLst><ext uri="{{C7286773-470A-42A8-94C5-96B5CB345126}}" xmlns:xfpb="http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag"><xfpb:xfComplement i="{which}"/></ext></extLst></xf>"#
+                        );
+                        if let Some(open) = xf.strip_suffix("/>") {
+                            *xf = format!("{open}>{inside}");
+                        } else if let Some(open) = xf.strip_suffix("</xf>") {
+                            *xf = format!("{open}{inside}");
                         }
                     }
                     48 => {
@@ -1284,7 +1310,7 @@ impl Converter {
         let data = self.parts.get(name).unwrap_or_default();
         let mut color = String::new();
         let mut sheet = SheetXml::default();
-        let mut selected = false;
+        let (mut view, mut protection) = (String::new(), String::new());
         for (kind, mut r) in known(data) {
             let _ = (|| -> Option<()> {
                 match kind {
@@ -1292,7 +1318,45 @@ impl Converter {
                         r.u16()?;
                         color = read_color(&mut r)?.xml("tabColor");
                     }
-                    140 => selected = r.u16()? & 1 != 0,
+                    141 => {
+                        let flags = r.u16()?;
+                        let zoom = r.u32()?;
+                        view = flag("tabSelected", flags & 1 != 0);
+                        if zoom != 100 {
+                            view += &attr("zoomScale", zoom);
+                        }
+                        view += &flag("zoomToFit", flags & 2 != 0);
+                    }
+                    669 => {
+                        let password = r.u16()?;
+                        let mut out = String::from("<sheetProtection");
+                        if password != 0 {
+                            out += &format!(r#" password="{password:04X}""#);
+                        }
+                        out += &flag("content", r.u32()? != 0);
+                        out += &flag("objects", r.u32()? != 0);
+                        protection = out + "/>";
+                    }
+                    652 => {
+                        let paper = r.u32()?;
+                        r.take(8)?;
+                        let copies = r.u32()?;
+                        let first_page = i32::from(r.u16()?);
+                        let flags = r.u16()?;
+                        // The bits a chart sheet has, where others have them.
+                        let bit = |from: u16, to: u16| (flags >> from & 1) << to;
+                        sheet.page = Page {
+                            paper,
+                            scale: 100,
+                            first_page,
+                            wide: 1,
+                            tall: 1,
+                            copies,
+                            flags: bit(0, 1) | bit(2, 3) | bit(3, 6) | bit(4, 7) | bit(5, 4),
+                            printer: r.wide_or_none().flatten().filter(|id| !id.is_empty()),
+                        }
+                        .xml();
+                    }
                     _ => sheet_end(&mut sheet, kind, &mut r)?,
                 }
                 Some(())
@@ -1301,8 +1365,9 @@ impl Converter {
         [
             DECLARATION,
             &format!("<chartsheet {MAIN}><sheetPr>{color}</sheetPr><sheetViews><sheetView"),
-            &flag("tabSelected", selected),
+            &view,
             r#" workbookViewId="0"/></sheetViews>"#,
+            &protection,
             &sheet.margins,
             &sheet.page,
             &sheet.header_footer,

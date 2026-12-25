@@ -14,7 +14,7 @@ use zcel_core::{Book, SheetId};
 use zcel_io::SaveOptions;
 
 use super::document::Notice;
-use super::templates::{Source, write};
+use super::templates::{Source, prepare};
 use super::{Workbook, recent};
 
 /// How often unsaved changes are written to the recovery copy, and
@@ -204,9 +204,8 @@ fn write_copy(
     options: SaveOptions,
 ) {
     use zcel_io::Error;
-    if let Err(Error::Encrypted | Error::WrongPassword) =
-        write(book, sheet, copy, source, options.clone())
-    {
+    let made = prepare(book, sheet, copy, source, options.clone());
+    if let Err(Error::Encrypted | Error::WrongPassword) = made.and_then(|file| file.write(copy)) {
         let _ = zcel_io::save_from(book, sheet, copy, &[], options);
     }
 }

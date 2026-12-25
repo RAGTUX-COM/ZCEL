@@ -13,9 +13,14 @@ mod model;
 mod ods;
 mod older;
 mod reader;
+mod source;
 mod summary;
 mod xls;
 mod xlsb;
+mod xml;
+
+pub(crate) use ods::write as write_ods;
+pub(crate) use xlsb::write as write_xlsb;
 
 use std::io::Write;
 

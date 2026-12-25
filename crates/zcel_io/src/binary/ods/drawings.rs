@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use super::super::model::{DECLARATION, Font, MAIN, Rich, attr, range_text, text_value};
+use super::super::source::Lost;
+use super::super::xml::{Node, Pull};
 use super::looks::inches;
-use super::xml::{Node, Pull};
-use super::{Lost, OFFICE, chart};
+use super::{OFFICE, chart};
 use crate::archive::Archive;
 
 /// A picture or chart, as the sheet has it.

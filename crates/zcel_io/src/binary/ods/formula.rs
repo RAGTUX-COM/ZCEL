@@ -34,6 +34,10 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
     let mut rest = text;
     // Inside `{}`, where the two separators are others.
     let mut array = false;
+    // How deep it stands in parentheses, and where the arguments start of
+    // functions that have them in another order in Excel.
+    let mut depth = 0_usize;
+    let mut turned: Vec<(usize, usize)> = Vec::new();
     while let Some(c) = rest.chars().next() {
         let mut taken = c.len_utf8();
         match c {
@@ -42,8 +46,16 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
                 out.push_str(&rest[..taken]);
             }
             '\'' => {
-                // A name in quotes, which it has none of in Excel.
                 taken = quoted(rest, '\'');
+                // Excel's form for a name of one sheet: `'Sheet'.$$Name`.
+                if rest[taken..].starts_with(".$$") {
+                    let inner = rest[1..taken - 1].replace("''", "'");
+                    out.push_str(&quote_sheet_name(&sheet_name(&inner)));
+                    out.push('!');
+                    rest = &rest[taken + 3..];
+                    continue;
+                }
+                // A name in quotes, which it has none of in Excel.
                 let inner = rest[1..taken].strip_suffix('\'').unwrap_or(&rest[1..taken]);
                 out.push_str(&inner.replace("''", "'"));
             }
@@ -51,6 +63,23 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
                 let end = closing_bracket(rest).ok_or(Foreign::Broken)?;
                 taken = end + 1;
                 out.push_str(&reference(&rest[1..end])?);
+            }
+            '(' => {
+                depth += 1;
+                out.push(c);
+                if out.ends_with("BETA.DIST(") {
+                    turned.push((depth, out.len()));
+                }
+            }
+            ')' => {
+                if turned.last().is_some_and(|(at, _)| *at == depth)
+                    && let Some((_, start)) = turned.pop()
+                {
+                    let all = out.split_off(start);
+                    out.push_str(&bounds_last(&arguments(&all)));
+                }
+                depth = depth.saturating_sub(1);
+                out.push(c);
             }
             '{' | '}' => {
                 array = c == '{';
@@ -93,9 +122,18 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
     Ok(out)
 }
 
+/// The arguments of `BETADIST` as `BETA.DIST` has them: whether it sums up
+/// before the bounds. Without it the function does.
+fn bounds_last(all: &[&str]) -> String {
+    let mut all = all.to_vec();
+    let sums = if all.len() > 5 { all.remove(5) } else { "TRUE" };
+    all.insert(all.len().min(3), sums);
+    all.join(",")
+}
+
 /// How long the text in quotes at the start of `text` is, with them. A
 /// quote in it is written twice.
-fn quoted(text: &str, quote: char) -> usize {
+pub(super) fn quoted(text: &str, quote: char) -> usize {
     let bytes = text.as_bytes();
     let mut i = 1;
     while i < bytes.len() {
@@ -303,6 +341,8 @@ pub(super) fn sheet_name(name: &str) -> String {
 /// same.
 const NAMES: &[(&str, &str)] = &[
     ("B", "BINOM.DIST.RANGE"),
+    ("BETADIST", "BETA.DIST"),
+    ("BETAINV", "BETA.INV"),
     ("BINOMDIST", "BINOM.DIST"),
     ("CEILING", "CEILING.MATH"),
     ("CHISQDIST", "CHISQ.DIST"),
@@ -319,6 +359,8 @@ const NAMES: &[(&str, &str)] = &[
     ("FORMULA", "FORMULATEXT"),
     ("GAMMADIST", "GAMMA.DIST"),
     ("GAMMAINV", "GAMMA.INV"),
+    ("GAMMALN", "GAMMALN.PRECISE"),
+    ("HYPGEOMDIST", "HYPGEOM.DIST"),
     ("JIS", "DBCS"),
     ("LEGACY.CHIDIST", "CHISQ.DIST.RT"),
     ("LEGACY.CHIINV", "CHISQ.INV.RT"),
@@ -330,6 +372,7 @@ const NAMES: &[(&str, &str)] = &[
     ("LEGACY.NORMSINV", "NORM.S.INV"),
     ("LEGACY.TDIST", "TDIST"),
     ("LOGINV", "LOGNORM.INV"),
+    ("LOGNORMDIST", "LOGNORM.DIST"),
     ("MODE", "MODE.SNGL"),
     ("NORMDIST", "NORM.DIST"),
     ("NORMINV", "NORM.INV"),
@@ -340,6 +383,7 @@ const NAMES: &[(&str, &str)] = &[
     ("PERCENTRANK", "PERCENTRANK.INC"),
     ("POISSON", "POISSON.DIST"),
     ("QUARTILE", "QUARTILE.INC"),
+    ("RANK", "RANK.EQ"),
     ("SKEWP", "SKEW.P"),
     ("STDEV", "STDEV.S"),
     ("STDEVP", "STDEV.P"),
@@ -362,9 +406,8 @@ fn function(name: &str) -> Result<String, Foreign> {
     Ok(
         match NAMES.binary_search_by(|(odf, _)| (*odf).cmp(upper.as_str())) {
             Ok(i) => NAMES[i].1.to_owned(),
-            // A name for a parameter keeps its letters.
-            Err(_) if name.starts_with("_xl") => name.to_owned(),
-            Err(_) => upper,
+            // The name of one the workbook has itself keeps its letters.
+            Err(_) => name.to_owned(),
         },
     )
 }
@@ -382,6 +425,10 @@ pub(super) fn arguments(text: &str) -> Vec<&str> {
             }
             b'[' => {
                 i += closing_bracket(&text[i..]).map_or(1, |end| end + 1);
+                continue;
+            }
+            b'\'' => {
+                i += quoted(&text[i..], '\'');
                 continue;
             }
             b'(' | b'{' => depth += 1,

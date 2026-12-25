@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, CSV, PDF; read-only xls/xlsb/ods
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -122,7 +122,20 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
-- .xlsb, .xls and .ods files are read-only.
+- **Saving as .xlsb and .ods** goes the reader's way backwards: the
+  `.xlsx` package a save would write is made first, whole, and
+  `binary/xlsb/write.rs` or `binary/ods/write.rs` writes the other format
+  from it, a sheet at a time, so there is no second model of a workbook.
+  What the format has no place for is gathered in words
+  (`Written::lost`) and asked about before anything reaches the disk
+  (`Prepared::left_out`). `xlsb/write/tokens.rs` parses formulas into
+  Excel's tokens, with the kind of value each argument takes from
+  `classes.rs`; the kinds were measured from files Excel saved, and
+  `tests/fixtures/tokens` holds samples. Excel is unforgiving of an
+  `.xlsb`: a rule whose tokens have another kind, a name of another
+  workbook without its cells, or an array one of whose cells is missing
+  makes it refuse the file, or close.
+- .xls files are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

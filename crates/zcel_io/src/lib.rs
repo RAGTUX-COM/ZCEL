@@ -79,7 +79,7 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// A format zcel reads but does not write (.xls, .xlsb, .ods).
+    /// A format zcel reads but does not write (.xls, .xlsb).
     ReadOnlyFormat(String),
     /// The file is a zip archive larger than any workbook zcel can hold,
     /// as a zip bomb is.
@@ -91,6 +91,9 @@ pub enum Error {
     WrongPassword,
     /// The workbook is encrypted in a way zcel does not read.
     UnsupportedEncryption(String),
+    /// A sheet, the workbook or the file has a password, which an .ods file
+    /// cannot hold.
+    PasswordInOpenDocument,
     /// The file is an Excel 97-2003 workbook under another extension.
     LegacyWorkbook,
     /// The file is neither a zip package nor a compound file: damaged, or
@@ -128,6 +131,12 @@ impl fmt::Display for Error {
                     "the workbook is encrypted in a way zcel can't open: {detail}"
                 )
             }
+            // Excel's words.
+            Self::PasswordInOpenDocument => f.write_str(
+                "The workbook you are trying to save is password protected. Password protected \
+                 workbooks cannot be saved in an OpenDocument Spreadsheet. To save this file as an \
+                 OpenDocument Spreadsheet, you must first remove the password.",
+            ),
             Self::LegacyWorkbook => f.write_str(
                 "the file is an Excel 97-2003 workbook with an .xlsx name; rename it to .xls to \
                  open it",
@@ -169,9 +178,10 @@ pub enum Format {
     Xltm,
     /// Excel 97-2003, read only.
     Xls,
-    /// Excel binary, read only.
+    /// Excel binary: a package like .xlsx with its parts in records, which
+    /// may hold a VBA project under the same rule as [`Format::Xlsm`].
     Xlsb,
-    /// OpenDocument spreadsheet, read only.
+    /// OpenDocument spreadsheet, which holds less than a workbook does.
     Ods,
 }
 
@@ -194,12 +204,12 @@ impl Format {
 
     /// Whether zcel reads the format but cannot write it.
     pub fn is_read_only(self) -> bool {
-        matches!(self, Self::Xls | Self::Xlsb | Self::Ods)
+        self == Self::Xls
     }
 
-    /// Whether a file of the format keeps macros: .xlsm and .xltm.
+    /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
     pub fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb)
     }
 
     /// Whether a file of the format is a template, which a new workbook
@@ -333,7 +343,9 @@ fn load_bytes(
                 }
                 None => read_other(opened.bytes, path)?,
             };
-            loaded.report.read_only(&extension_of(path));
+            if format.is_read_only() {
+                loaded.report.read_only(&extension_of(path));
+            }
             loaded
         }
         _ => read_package_in(opened.bytes, Some(path), folder)?,
@@ -414,9 +426,53 @@ pub fn save_with(
     source: Option<&Path>,
     options: SaveOptions,
 ) -> Result<(), Error> {
-    save_over(book, sheet, path, options, || {
+    prepare_with(book, sheet, path, source, options)?.write(path)
+}
+
+/// A file that is made and not written yet, for the caller to ask first
+/// whether to go on without what its format cannot hold.
+#[derive(Debug)]
+pub struct Prepared {
+    bytes: Vec<u8>,
+    left_out: Vec<&'static str>,
+}
+
+impl Prepared {
+    /// What the workbook has that the file does not, each in a few words;
+    /// empty for the formats Excel keeps everything in.
+    pub fn left_out(&self) -> &[&'static str] {
+        &self.left_out
+    }
+
+    /// Writes the file to `path`, which should be the one it was made for:
+    /// links in it are said from there.
+    pub fn write(&self, path: &Path) -> Result<(), Error> {
+        replace_file(path, &self.bytes)
+    }
+}
+
+/// What [`save_with`] writes, not written yet.
+pub fn prepare_with(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: Option<&Path>,
+    options: SaveOptions,
+) -> Result<Prepared, Error> {
+    prepare_over(book, sheet, path, options, || {
         std::fs::read(source.unwrap_or(path)).ok()
     })
+}
+
+/// What [`save_from`] writes, not written yet.
+pub fn prepare_from(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: &[u8],
+    options: SaveOptions,
+) -> Result<Prepared, Error> {
+    prepare_over(book, sheet, path, options, || Some(source.to_vec()))
 }
 
 /// Like [`save_with`], for a book read from a package that is not a file
@@ -430,7 +486,7 @@ pub fn save_from(
     source: &[u8],
     options: SaveOptions,
 ) -> Result<(), Error> {
-    save_over(book, sheet, path, options, || Some(source.to_vec()))
+    prepare_from(book, sheet, path, source, options)?.write(path)
 }
 
 /// A copy of `drawing`, on `sheet` of `book`, to be pasted on any sheet of
@@ -468,19 +524,20 @@ pub mod shapes {
     pub use crate::package::drawings::edits::*;
 }
 
-/// Writes the file, into the package `source` gives when the book was
+/// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
-fn save_over(
+fn prepare_over(
     book: &Book,
     sheet: SheetId,
     path: &Path,
     options: SaveOptions,
     source: impl FnOnce() -> Option<Vec<u8>>,
-) -> Result<(), Error> {
+) -> Result<Prepared, Error> {
     let format = Format::from_path(path)?;
     if format.is_read_only() {
         return Err(Error::ReadOnlyFormat(extension_of(path)));
     }
+    let mut left_out = Vec::new();
     let bytes = match format {
         Format::Csv => {
             let text = write_delimited(book, sheet, delimiter_for(path));
@@ -491,10 +548,13 @@ fn save_over(
             };
             [bom, text.as_bytes()].concat()
         }
-        Format::Xls | Format::Xlsb | Format::Ods => {
-            unreachable!("read-only formats are refused above")
+        Format::Xls => {
+            unreachable!("the read-only format is refused above")
         }
-        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm => {
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm | Format::Xlsb | Format::Ods => {
+            if format == Format::Ods && options.password.is_some() {
+                return Err(Error::PasswordInOpenDocument);
+            }
             let file_ids: Vec<Option<u32>> = book
                 .sheet_ids()
                 .iter()
@@ -508,7 +568,13 @@ fn save_over(
                 .flatten()
                 .map(|bytes| open_source(bytes, &options))
                 .transpose()?
-                .filter(|bytes| package::is_package(bytes));
+                .filter(|(bytes, _)| package::is_package(bytes));
+            // What reading the file had to leave out is gone from it when
+            // it is saved over, which only its own kinds are.
+            let (original, unread) = original.unzip();
+            if matches!(format, Format::Xlsb | Format::Ods) {
+                left_out.extend(unread.unwrap_or_default());
+            }
             let merged = original.is_some();
             // A sheet from the file whose notes and threads did not change
             // keeps the file's comment parts as they were.
@@ -525,7 +591,7 @@ fn save_over(
                     archive::check_bytes(original)?;
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if format == Format::Xlsx => generated,
+                None if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) => generated,
                 None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
@@ -548,23 +614,42 @@ fn save_over(
                 &package::properties::now(),
                 original.as_deref(),
             )?;
+            let file = match format {
+                Format::Ods | Format::Xlsb => {
+                    let written = if format == Format::Ods {
+                        binary::write_ods(package)?
+                    } else {
+                        binary::write_xlsb(package)?
+                    };
+                    for what in written.lost {
+                        if !left_out.contains(&what) {
+                            left_out.push(what);
+                        }
+                    }
+                    written.bytes
+                }
+                _ => package,
+            };
             match &options.password {
-                Some(password) => encryption::encrypt(&package, password)?,
-                None => package,
+                Some(password) => encryption::encrypt(&file, password)?,
+                None => file,
             }
         }
     };
-    replace_file(path, &bytes)
+    Ok(Prepared { bytes, left_out })
 }
 
 /// The package a save goes into, opened with the passwords in `options`
-/// when it is encrypted.
-fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Error> {
+/// when it is encrypted, and what of a file of another format is not in it.
+fn open_source(
+    bytes: Vec<u8>,
+    options: &SaveOptions,
+) -> Result<(Vec<u8>, Vec<&'static str>), Error> {
     let bytes = decrypt_source(bytes, options)?;
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
-        Some(package) => package.bytes,
-        None => bytes,
+        Some(package) => (package.bytes, package.lost),
+        None => (bytes, Vec::new()),
     })
 }
 

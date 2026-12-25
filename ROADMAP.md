@@ -6019,8 +6019,7 @@ found") come back from zcel's save with nothing dropped, and
   to other files (the values stay), shapes, text boxes and form controls,
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
-  protection, files with a password to open; saving as `.ods` is an item
-  of 0.4-K.
+  protection, files with a password to open.
 
 ### 0.4-C. Everyday editing
 
@@ -8131,10 +8130,35 @@ under "Not planned" with its reason.
   the Sensitivity report read from Excel, whose add-in shows them only on
   the desktop; names Excel leaves out of a file, of which only
   `solver_neg` was measured.
-- **L** Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
-  corpus without repair.
-- **L** Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
-  corpus without repair.
+- **L** ~~Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
+  corpus without repair.~~ Done 2026-12-24: `binary/xlsb/write.rs` and
+  the files under it write BIFF12 from the `.xlsx` package a save makes,
+  with formulas as Excel's own tokens. Excel 365 opened, without repair,
+  the `.xlsb` of all 53 workbooks of the corpus and the twins and of 164
+  other fixtures, and read the same values, formulas and formats; zcel
+  reads the 53 back without a difference
+  (`save_xlsb.rs`), and the tokens equal those Excel saved for the
+  samples in `tests/fixtures/tokens`. A book of 500,000 cells is written
+  in 4.4 s, against 2.9 s as `.xlsx`, and needs no more memory at its
+  peak. Decided: zcel asks before it saves when the file leaves
+  something out, which Excel, leaving nothing out, never does. Left, and
+  said before saving: PivotTables, slicers and timelines, data
+  connections, scenarios, custom views, remembered sorts, embedded
+  objects, links to other programs, pictures and data types in cells,
+  phonetic guides, sheets of macros and dialogs.
+- **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
+  corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
+  the files under it write the format from the same package, in the
+  words Excel uses for it. Excel 365 opened the `.ods` of the corpus,
+  the twins and the other fixtures without repair, but for those with a
+  password, which the format refuses there as in Excel; `save_ods.rs`
+  lists what does not come back. The 500,000 cells take 5.9 s and no
+  more memory than an `.xlsx`. Decided: saving in place asks each time,
+  in Excel's words; Save As asks only when something is left out, and
+  says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
+  form controls, PivotTables, sparklines, links to other files, macros
+  and the rest listed in `docs/limitations.md`; LibreOffice shows
+  `#NAME?` for a name of another sheet used in a formula.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
