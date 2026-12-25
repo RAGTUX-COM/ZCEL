@@ -742,6 +742,15 @@ pub(super) fn draw(
     }
 }
 
+/// A distance as a whole number of the steps two columns are told apart
+/// by.
+fn steps_of(far: f32) -> i64 {
+    if far.is_nan() {
+        return 0;
+    }
+    (f64::from(far) * 1e5).round() as i64
+}
+
 /// Every how many of `texts` are written so that none meets the next.
 fn every(room: f32, apart: f32) -> usize {
     ((room / apart.max(0.01)).ceil() as usize).clamp(1, 1 << 20)
@@ -1142,17 +1151,13 @@ fn with_axes(
                     columns.push((column, n, i));
                 }
             }
-            columns.sort_by(|(a, ..), (b, ..)| {
-                let (a, b) = (frame.eye.far(a.middle()), frame.eye.far(b.middle()));
-                let order = |k: usize| {
-                    // Rounding does not make two rows of one.
-                    if (a[k] - b[k]).abs() < 1e-5 {
-                        std::cmp::Ordering::Equal
-                    } else {
-                        b[k].total_cmp(&a[k])
-                    }
-                };
-                order(2).then(order(0)).then(order(1))
+            // Rounding does not make two rows of one: how far each is, in
+            // steps too small to see, which keeps the order one that any
+            // three columns agree on.
+            columns.sort_by_cached_key(|(column, ..)| {
+                let far = frame.eye.far(column.middle());
+                let step = |k: usize| std::cmp::Reverse(steps_of(far[k]));
+                (step(2), step(0), step(1))
             });
             let vary = plot.vary_colors && plot.series.len() == 1;
             for (column, n, i) in columns {
@@ -2245,6 +2250,30 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Very many bars lie nearly as far from the eye as one another: the
+    /// order they are drawn in is one the sort can keep.
+    #[test]
+    fn bars_of_very_many_series_are_put_in_order() {
+        let mut book = Book::new();
+        let (rows, cols) = (60, 100);
+        let mut edits = Vec::new();
+        for r in 0..rows {
+            for c in 0..cols {
+                let value = (r * 7919 + c * 31) % 100;
+                edits.push((S, crate::CellRef::new(r, c), value.to_string()));
+            }
+        }
+        book.apply(&edits);
+        let range = CellRange::new(
+            crate::CellRef::new(0, 0),
+            crate::CellRef::new(rows - 1, cols - 1),
+        );
+        for form in [ChartForm::Percent3dBar, ChartForm::Stacked3dColumn] {
+            let chart = book.chart_from_range(S, range, form).unwrap();
+            assert!(!marks(&book, &chart).is_empty(), "{form:?}");
         }
     }
 
