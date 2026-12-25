@@ -102,9 +102,11 @@ impl Workbook {
         if let Some(shown) = shown.filter(|s| s.key == key) {
             return shown.reach;
         }
-        let drawing = match preview {
-            Some((drawing, _)) => drawing,
-            None => self.state.book.drawing(sheet, id)?,
+        let flat = typing.then(|| self.state.shape_unbent(id)).flatten();
+        let drawing = match (&flat, preview) {
+            (Some(flat), _) => flat,
+            (None, Some((drawing, _))) => drawing,
+            (None, None) => self.state.book.drawing(sheet, id)?,
         };
         let shapes = &mut self.drawings.shapes.shown;
         let size = (f64::from(size.0), f64::from(size.1));

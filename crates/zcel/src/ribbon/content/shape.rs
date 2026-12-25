@@ -1,7 +1,6 @@
 //! The Shape Format tab, shown while a shape is selected. Its
-//! launchers open the Format Shape pane (`workbook/format_pane.rs`). Of
-//! WordArt Styles the fill and the outline are there; the rest of the
-//! group is shown and off.
+//! launchers open the Format Shape pane (`workbook/format_pane.rs`). Bevel and 3-D
+//! Rotation of its Text Effects are shown and off.
 
 use super::*;
 
@@ -193,9 +192,10 @@ pub const SHAPE_FORMAT: Tab = Tab {
                         item: 56.,
                     },
                     fluent("text_effects"),
-                    Run::Missing,
+                    act!(ra::WordArtStylesGallery),
                 )
-                .missing(),
+                .with(st::shape_text)
+                .says("Give the letters one of Excel's looks: fill, outline and effects."),
                 split(
                     "shape_format.wordart_styles.text_fill",
                     "Text Fill",
@@ -237,9 +237,10 @@ pub const SHAPE_FORMAT: Tab = Tab {
                     "Text Effects",
                     "TX",
                     fluent("text_effects"),
-                    no_menu,
+                    |_| ra::text_effects_menu(),
                 )
-                .missing(),
+                .with(st::shape_text)
+                .says("Give the letters a shadow, a reflection or a glow, or bend them."),
             ],
             launcher: Some(
                 launcher(

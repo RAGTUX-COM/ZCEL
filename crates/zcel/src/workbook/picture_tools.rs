@@ -1,7 +1,8 @@
 //! The commands of the Picture Format tab: the galleries of what a picture
 //! can be made to look like, each shown on the picture itself, cropping by
 //! hand, Compress Pictures and Change Picture. The galleries of effects are
-//! Shape Format's too, shown on the shape. What they do to a picture is
+//! Shape Format's too, shown on the shape, and those of WordArt and of
+//! Text Effects are here, shown on a letter. What they do to a picture is
 //! in `state/pictures.rs`.
 
 use std::sync::Arc;
@@ -14,9 +15,10 @@ use gpui::{
 use zcel_core::shape::effect::Effects;
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Mark, Segment};
+use zcel_core::shape::text::{TextAlign, TextAnchor};
 use zcel_core::shape::{Fill, LineLook, Object, ObjectKind, Place};
-use zcel_core::{Drawing, DrawingKind, Picture};
-use zcel_io::shapes::{self, EffectKind, Look, Recolor, ShapeEdit};
+use zcel_core::{Anchor, Drawing, DrawingKind, Marker, Picture};
+use zcel_io::shapes::{self, BodyEdit, EffectKind, LetterEdit, Look, NewShape, Recolor, ShapeEdit};
 use zcel_io::{FontBook, raster};
 
 use super::document::Notice;
@@ -37,6 +39,13 @@ actions!(
         PictureReflections,
         PictureGlows,
         PictureSoftEdges,
+        /// Open the galleries of what letters can look like.
+        InsertWordArt,
+        WordArtStylesGallery,
+        TextShadows,
+        TextReflections,
+        TextGlows,
+        TextTransforms,
         /// The next press on the picture says which colour is clear.
         SetTransparentColor,
         CompressPictures,
@@ -67,6 +76,10 @@ const SAMPLE: (f32, f32) = (52., 38.);
 const SAMPLE_WIDTH: f32 = 176.;
 /// What a gallery cell takes beside its content.
 const CELL_EXTRA: f32 = 4. + 2.;
+/// What the letters a gallery shows are on, and how much smaller than at
+/// 100% they are.
+const LETTERS: (f32, f32) = (68., 52.);
+const LETTERS_SCALE: f32 = 0.5;
 const LIST_H: f32 = 460.;
 /// The black marks that crop: how long and how thick they are, and how far
 /// about them a press takes hold.
@@ -108,6 +121,13 @@ pub(super) enum Gallery {
     Reflection,
     Glow,
     SoftEdges,
+    /// The styles of new WordArt, and those for the text there is.
+    NewWordArt,
+    WordArt,
+    TextShadow,
+    TextReflection,
+    TextGlow,
+    Transform,
 }
 
 /// Something a gallery offers: its name and what it does to a picture.
@@ -139,7 +159,26 @@ impl Gallery {
             Self::Reflection => "Reflection",
             Self::Glow => "Glow",
             Self::SoftEdges => "Soft Edges",
+            Self::NewWordArt => "WordArt",
+            Self::WordArt => "WordArt Styles",
+            Self::TextShadow => "Text Shadow",
+            Self::TextReflection => "Text Reflection",
+            Self::TextGlow => "Text Glow",
+            Self::Transform => "Transform",
         }
+    }
+
+    /// Whether it is for letters, which its samples then show.
+    fn is_of_text(self) -> bool {
+        matches!(
+            self,
+            Self::NewWordArt
+                | Self::WordArt
+                | Self::TextShadow
+                | Self::TextReflection
+                | Self::TextGlow
+                | Self::Transform
+        )
     }
 
     /// Whether it is for shapes as well as for pictures.
@@ -153,9 +192,15 @@ impl Gallery {
     fn columns(self) -> usize {
         match self {
             Self::Styles | Self::Color | Self::Transparency => 7,
-            Self::Corrections => 5,
-            Self::Glow => 6,
-            Self::Shadow | Self::Reflection | Self::SoftEdges => 3,
+            Self::Corrections | Self::NewWordArt => 5,
+            Self::Glow | Self::TextGlow => 6,
+            Self::Transform => 4,
+            Self::Shadow
+            | Self::Reflection
+            | Self::SoftEdges
+            | Self::WordArt
+            | Self::TextShadow
+            | Self::TextReflection => 3,
         }
     }
 
@@ -168,6 +213,19 @@ impl Gallery {
                 .collect()
         };
         let none = |name, kind| vec![Choice::new(name, ShapeEdit::NoEffect(kind))];
+        let of_text = |looks: &[Look]| -> Vec<Choice> {
+            let edit = |look: &Look| ShapeEdit::Letters(LetterEdit::Look(*look));
+            let choice = |look: &Look| Choice::new(look.name, edit(look));
+            looks.iter().map(choice).collect()
+        };
+        let no_text = |name, kind| {
+            let edit = ShapeEdit::Letters(LetterEdit::NoEffect(kind));
+            vec![Choice::new(name, edit)]
+        };
+        let styles = || -> Vec<Choice> {
+            let choice = |look: &Look| Choice::new(look.name, ShapeEdit::WordArt(Some(*look)));
+            shapes::wordart_styles().iter().map(choice).collect()
+        };
         match self {
             Self::Styles => vec![("Picture Styles", looks(shapes::picture_styles()))],
             Self::Corrections => {
@@ -252,6 +310,40 @@ impl Gallery {
                 ),
                 ("Soft Edge Variations", looks(shapes::soft_edges())),
             ],
+            Self::NewWordArt => vec![("WordArt", styles())],
+            Self::WordArt => vec![
+                ("WordArt Styles", styles()),
+                (
+                    "No Style",
+                    vec![Choice::new("Clear WordArt", ShapeEdit::WordArt(None))],
+                ),
+            ],
+            Self::TextShadow => {
+                let mut out = vec![("No Shadow", no_text("No Shadow", EffectKind::Shadow))];
+                out.extend(shapes::text_shadows().map(|(name, all)| (name, of_text(all))));
+                out
+            }
+            Self::TextReflection => vec![
+                (
+                    "No Reflection",
+                    no_text("No Reflection", EffectKind::Reflection),
+                ),
+                ("Reflection Variations", of_text(shapes::text_reflections())),
+            ],
+            Self::TextGlow => vec![
+                ("No Glow", no_text("No Glow", EffectKind::Glow)),
+                ("Glow Variations", of_text(shapes::glows())),
+            ],
+            Self::Transform => {
+                let edit = |warp| ShapeEdit::Body(BodyEdit::Warp(warp));
+                let mut out = vec![("No Transform", vec![Choice::new("None", edit(None))])];
+                out.extend(shapes::TRANSFORMS.iter().map(|(group, all)| {
+                    let choice =
+                        |(name, warp): &shapes::Transform| Choice::new(*name, edit(Some(*warp)));
+                    (*group, all.iter().map(choice).collect())
+                }));
+                out
+            }
         }
     }
 }
@@ -338,6 +430,19 @@ pub fn effects_menu() -> Vec<MenuItem> {
     ]
 }
 
+/// The menu of Text Effects.
+pub fn text_effects_menu() -> Vec<MenuItem> {
+    use super::ribbon_actions::missing_item;
+    vec![
+        MenuItem::action("Shadow\u{2026}", TextShadows),
+        MenuItem::action("Reflection\u{2026}", TextReflections),
+        MenuItem::action("Glow\u{2026}", TextGlows),
+        missing_item("Bevel"),
+        missing_item("3-D Rotation"),
+        MenuItem::action("Transform\u{2026}", TextTransforms),
+    ]
+}
+
 /// The menu of Picture Border: its palette, then what the line is.
 pub fn border_menu() -> Vec<MenuItem> {
     let mut items = line_menus();
@@ -400,6 +505,7 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
         "picture_format.adjust.corrections" => Some(Box::new(PictureCorrections)),
         "picture_format.adjust.color" => Some(Box::new(PictureColors)),
         "picture_format.adjust.transparency" => Some(Box::new(PictureTransparency)),
+        "insert.text.wordart" => Some(Box::new(InsertWordArt)),
         _ => None,
     }
 }
@@ -428,6 +534,38 @@ fn sample_of(
         }
     }
     Some(new)
+}
+
+/// Letters `w` by `h` pixels large with `edits` made to them, for a
+/// gallery to show: an A, or a word for a transform to bend.
+fn letters_of(gallery: Gallery, edits: &[ShapeEdit], (w, h): (f32, f32)) -> Option<Drawing> {
+    let (text, size) = match gallery {
+        Gallery::Transform => ("abcde", 24.),
+        _ => ("A", 48.),
+    };
+    let side = [w, h].map(|v| (v * 9525.) as i64);
+    let new = shapes::new_shape(&NewShape {
+        preset: "rect",
+        name: String::new(),
+        text_box: true,
+        heads: (false, false),
+        flips: (false, false),
+        anchor: Anchor::OneCell {
+            from: Marker::default(),
+            size: (side[0], side[1]),
+        },
+        at: [0, 0, side[0], side[1]],
+    });
+    let mut all = vec![
+        ShapeEdit::Fill(None),
+        ShapeEdit::Line(None),
+        ShapeEdit::Text(text.to_owned()),
+        ShapeEdit::Letters(LetterEdit::Size(size)),
+        ShapeEdit::Align(TextAlign::Center),
+        ShapeEdit::Anchor(TextAnchor::Middle),
+    ];
+    all.extend_from_slice(edits);
+    shapes::edited(&new, &all)
 }
 
 /// The whole image of `crop`'s picture, with nothing around it.
@@ -479,6 +617,12 @@ impl Workbook {
             PictureReflections => |t, _, w, cx| t.open_gallery(Gallery::Reflection, w, cx),
             PictureGlows => |t, _, w, cx| t.open_gallery(Gallery::Glow, w, cx),
             PictureSoftEdges => |t, _, w, cx| t.open_gallery(Gallery::SoftEdges, w, cx),
+            InsertWordArt => |t, _, w, cx| t.open_gallery(Gallery::NewWordArt, w, cx),
+            WordArtStylesGallery => |t, _, w, cx| t.open_gallery(Gallery::WordArt, w, cx),
+            TextShadows => |t, _, w, cx| t.open_gallery(Gallery::TextShadow, w, cx),
+            TextReflections => |t, _, w, cx| t.open_gallery(Gallery::TextReflection, w, cx),
+            TextGlows => |t, _, w, cx| t.open_gallery(Gallery::TextGlow, w, cx),
+            TextTransforms => |t, _, w, cx| t.open_gallery(Gallery::Transform, w, cx),
             SetTransparentColor => |t, _, w, cx| t.wait_for_color(w, cx),
             CompressPictures => |t, _, w, cx| {
                 t.finish_crop(cx);
@@ -513,6 +657,15 @@ impl Workbook {
                 let drawing = self.state.selected_drawing();
                 drawing.is_some_and(|d| d.kind.object().is_some())
             }
+            Popup::Gallery(Gallery::NewWordArt) => {
+                // Refused at once, and not once a style is chosen.
+                let takes = !self.state.on_chart_sheet() && self.state.may_drag_drawing();
+                if !takes {
+                    self.apply(cx, |_| {});
+                }
+                takes
+            }
+            Popup::Gallery(gallery) if gallery.is_of_text() => self.state.shape_has_text(),
             _ => self.on_picture(),
         };
         if self.is_modal() || !takes || !self.state.commit() {
@@ -539,7 +692,19 @@ impl Workbook {
     }
 
     fn pick_look(&mut self, choice: &Choice, window: &mut Window, cx: &mut Context<Self>) {
+        let new = matches!(
+            self.pictures.popup,
+            Some(Popup::Gallery(Gallery::NewWordArt))
+        );
         self.close_picture_popup(window, cx);
+        if let (true, Some(ShapeEdit::WordArt(Some(style)))) = (new, choice.edits.first()) {
+            let mut made = false;
+            self.update(cx, |s| made = s.insert_wordart(style));
+            if made {
+                self.type_in_new_shape();
+            }
+            return;
+        }
         self.update(cx, |s| {
             s.edit_shapes(&choice.edits);
         });
@@ -1006,6 +1171,18 @@ impl Workbook {
         }
         // Of a shape only what is open is drawn: the ribbon has no more.
         let popup = self.pictures.popup.is_some();
+        if matches!(
+            self.pictures.popup,
+            Some(Popup::Gallery(Gallery::NewWordArt))
+        ) {
+            // There may be nothing selected: its samples are of no drawing.
+            let there = self.pictures.open.is_some();
+            let none = letters_of(Gallery::NewWordArt, &[], LETTERS);
+            if let Some(none) = none.filter(|_| !there) {
+                self.draw_samples(Gallery::NewWordArt, true, &none, window, cx);
+            }
+            return;
+        }
         let drawing = self.state.selected_drawing();
         let Some(drawing) = drawing.filter(|_| picture || popup).cloned() else {
             return;
@@ -1044,6 +1221,7 @@ impl Workbook {
         let Some(object) = drawing.kind.object().map(Arc::clone) else {
             return;
         };
+        let of_text = gallery.is_of_text();
         let (w, h) = box_of(self.state.anchor_rect(&drawing.anchor), &object.place);
         // A line lying flat has no height of its own.
         let own = (w.max(1.), h.max(1.));
@@ -1062,8 +1240,10 @@ impl Workbook {
             .collect();
         // As large as fits in the cell, in its own proportions.
         let fit = (SAMPLE.0 / own.0).min(SAMPLE.1 / own.1);
-        let side = (own.0 * fit, own.1 * fit);
-        let scale = SAMPLE.0 / SAMPLE_WIDTH;
+        let (side, scale) = match of_text {
+            true => (LETTERS, LETTERS_SCALE),
+            false => ((own.0 * fit, own.1 * fit), SAMPLE.0 / SAMPLE_WIDTH),
+        };
         let real = (side.0 / scale, side.1 / scale);
         let samples = Samples {
             gallery,
@@ -1089,7 +1269,10 @@ impl Workbook {
             let small = small.await;
             let Ok(marks) = this.update(cx, |wb, _| {
                 let marks_of = |(choice, _): &(Choice, bool)| {
-                    let sample = sample_of(&drawing, &choice.edits, small.as_ref(), real)?;
+                    let sample = match of_text {
+                        true => letters_of(gallery, &choice.edits, real)?,
+                        false => sample_of(&drawing, &choice.edits, small.as_ref(), real)?,
+                    };
                     let size = (f64::from(real.0), f64::from(real.1));
                     let fonts = FontBook::system();
                     wb.state.book.drawing_marks(sheet, &sample, size, fonts)
@@ -1497,6 +1680,95 @@ mod tests {
             let id = wb.state.drawings().next().unwrap().id;
             wb.update(cx, |s| s.select_drawing(Some(id)));
             assert_eq!(shown(wb).1, [0., 0., 0., 0.25]);
+        });
+    }
+
+    #[gpui::test]
+    fn wordart_is_inserted_styled_and_bent(cx: &mut TestAppContext) {
+        let (wb, vcx) = window(cx);
+        let open = |vcx: &mut VisualTestContext, gallery: Gallery| {
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.open_gallery(gallery, window, cx);
+            });
+            vcx.run_until_parked();
+        };
+        let pick = |vcx: &mut VisualTestContext, name: &str| {
+            wb.update_in(vcx, |wb, window, cx| {
+                let samples = wb.pictures.open.as_ref().expect("a gallery is open");
+                let drawn = samples.images.iter().filter(|i| i.is_some()).count();
+                assert_eq!(drawn, samples.choices.len(), "{name}");
+                let mut all = samples.choices.iter();
+                let choice = all.find(|(c, _)| c.name == name).unwrap().0.clone();
+                wb.pick_look(&choice, window, cx);
+            });
+            vcx.run_until_parked();
+        };
+        let say = |wb: &Workbook| {
+            let id = wb.state.selected_drawing().unwrap().id;
+            wb.state.shape_text(id).unwrap()
+        };
+        // A picture has no text to style, nor has nothing at all.
+        open(vcx, Gallery::WordArt);
+        wb.read_with(vcx, |wb, _| assert!(!wb.is_modal()));
+        open(vcx, Gallery::NewWordArt);
+        pick(vcx, "Fill: Accent color 2; Outline: Accent color 2");
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.drawings().count(), 2);
+            assert_eq!(say(wb), "Your text here");
+        });
+        // Its words are selected: what is typed takes their place.
+        vcx.simulate_input("Sale");
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| assert_eq!(say(wb), "Sale"));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        for (gallery, name) in [
+            (Gallery::WordArt, "Fill: Accent color 1; Shadow"),
+            (Gallery::TextShadow, "Offset: Bottom Right"),
+            (Gallery::TextReflection, "Half Reflection: Touching"),
+            (Gallery::TextGlow, "Glow: 5 point; Accent color 2"),
+            (Gallery::Transform, "Arch"),
+        ] {
+            let steps = wb.read_with(vcx, |wb, _| wb.state.undo_len());
+            open(vcx, gallery);
+            pick(vcx, name);
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(wb.state.undo_len(), steps + 1, "{name}");
+            });
+            // The gallery says which it has now.
+            open(vcx, gallery);
+            wb.update_in(vcx, |wb, window, cx| {
+                let choices = &wb.pictures.open.as_ref().unwrap().choices;
+                let has = choices.iter().filter(|(_, has)| *has);
+                let has: Vec<_> = has.map(|(c, _)| c.name.clone()).collect();
+                assert_eq!(has, [name]);
+                wb.close_picture_popup(window, cx);
+            });
+        }
+        // Bent text is typed in flat, and bent again afterwards.
+        wb.update_in(vcx, |wb, window, cx| {
+            let id = wb.state.selected_drawing().unwrap().id;
+            assert!(wb.state.shape_unbent(id).is_some());
+            assert!(wb.type_in_shape(id, Some("!"), window, cx));
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let id = wb.state.selected_drawing().unwrap().id;
+            assert_eq!(say(wb), "Sale!");
+            assert!(wb.state.shape_unbent(id).is_some(), "still bent");
+        });
+        // Marked as final, the workbook takes no more.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.set_final(true);
+            })
+        });
+        open(vcx, Gallery::NewWordArt);
+        wb.update_in(vcx, |wb, window, cx| {
+            let style = ShapeEdit::WordArt(Some(shapes::wordart_styles()[0]));
+            wb.pictures.popup = Some(Popup::Gallery(Gallery::NewWordArt));
+            wb.pick_look(&Choice::new("", style), window, cx);
+            assert_eq!(wb.state.drawings().count(), 2);
         });
     }
 

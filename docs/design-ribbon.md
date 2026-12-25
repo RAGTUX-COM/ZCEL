@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 391 run a zcel command, 47 are missing
-(23 shown disabled, 24 left out with their groups), and 28 are out of
+Counts over the 466 controls: 394 run a zcel command, 44 are missing
+(20 shown disabled, 24 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1693,7 +1693,7 @@ KeyTip N.
 | 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
 | 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
 | 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
-| 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
+| 33 |  | WordArt | dropdown | large | N, W | `picture_tools::InsertWordArt`, the 20 styles; the words are selected in the new shape | yes | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
 | 36 | Symbols | Equation | split | large | N, E | `InsertEquation`; menu: Insert New Equation (`InsertEquation`), Ink Equation (missing) | yes | `math_formula` 32/16 |
@@ -2073,10 +2073,10 @@ group.
 | 6 |  | Shape Outline | split | small | J D, S O | `shape_tools::ApplyShapeOutline` with the last colour; menu: Outline Colors (`ShapeOutlineGallery`), Weight, Dashes, Arrows (`SetShapeLine`) | yes | `color_line` 16; accent: `color_line_accent` |
 | 7 |  | Shape Effects | dropdown | small | J D, S E | menu: Shadow, Reflection, Glow, Soft Edges (the galleries of `picture_tools`); Preset, Bevel, 3-D Rotation missing | yes | `image_shadow` 20→16 |
 | 8 |  | Format Object... | launcher | small | J D, O | `format_pane::FormatObjectOn`, the Format pane on Fill & Line | yes | `launcher` (ours, 16) |
-| 9 | WordArt Styles | Quick Styles | gallery | inline | J D, Q | missing | disabled | none (gallery of previews) |
+| 9 | WordArt Styles | Quick Styles | gallery | inline | J D, Q | `picture_tools::WordArtStylesGallery`, the 20 styles and Clear WordArt; a button in the ribbon, as the shape styles are | yes | none (gallery of previews) |
 | 10 |  | Text Fill | split | small | J D, T I | `shape_tools::ApplyShapeText` with the last colour; its arrow opens `ShapeTextGallery`; No Fill, Picture, Gradient, Texture missing | yes | `text_color` 16; accent: `text_color_accent` |
 | 11 |  | Text Outline | split | small | J D, T O | `shape_tools::ApplyTextOutline` with the last colour; its arrow opens `TextOutlineGallery`; Weight, Dashes and Sketched missing (the first two are in the Format pane) | yes | `color_line` 16; accent: `color_line_accent` |
-| 12 |  | Text Effects | dropdown | small | J D, T X | missing | disabled | `text_effects` 20→16 |
+| 12 |  | Text Effects | dropdown | small | J D, T X | menu: Shadow, Reflection, Glow, Transform (galleries of `picture_tools`); Bevel, 3-D Rotation missing | yes | `text_effects` 20→16 |
 | 13 |  | Format Text Effects... | launcher | small | J D, G | `format_pane::FormatObjectOn`, the Format pane on Text Fill & Outline | yes | `launcher` (ours, 16) |
 | 14 | Accessibility | Alt Text | toggle | large | J D, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |

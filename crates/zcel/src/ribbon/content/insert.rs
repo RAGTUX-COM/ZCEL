@@ -458,9 +458,10 @@ pub const INSERT: Tab = Tab {
                     "WordArt",
                     "W",
                     fluent("text_effects"),
-                    no_menu,
+                    |_| vec![MenuItem::action("WordArt\u{2026}", ra::InsertWordArt)],
                 )
-                .missing(),
+                .with(st::insert_wordart)
+                .says("Put letters with a fill, an outline and effects on the sheet."),
                 split(
                     "insert.text.signature_line",
                     "Signature Line",

@@ -1598,23 +1598,43 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   groups change the whole text of a shape, not the letters selected.
   There are no
   picture or texture fills to choose, no presets, bevels or
-  3-D rotation among the effects, no WordArt styles or
-  text effects, no Edit Points and no scribble or
+  3-D rotation among the effects of a shape or of its letters, no Edit
+  Points and no scribble or
   curve drawn by hand. In the Format Shape pane those are shown and off,
   as are Sketched style, Columns and the tiling of a picture fill; the
-  stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. An object that is not Locked is
+  stops of a gradient are moved by their Position, not dragged. An object that is not Locked is
   kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
   shadow beside it and zcel does not, so the shadow goes.
-  Bevels and shapes turned in depth are drawn flat, and the effects of the
-  letters in a shape are not drawn; WordArt bent along a
-  path is set straight, a gradient in text shows as its first colour, and
-  charts, SmartArt and form controls inside a group are not drawn. A
+  Bevels and shapes turned in depth are drawn flat, and charts, SmartArt and form controls inside a group are not drawn. A
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
+- **WordArt** has Excel's twenty styles, its shadows, reflections and
+  glows and its forty transforms. A style, an effect or a transform is
+  given to the whole text of a shape, not to the letters selected. The
+  bevel of two of the styles (Soft Bevel, Sharp Bevel) is saved and not
+  drawn, so their letters look flat, as does everything Bevel and 3-D
+  Rotation do to letters in a file. The galleries name an accent colour
+  by its number ("Accent color 1") where Excel puts the colour's name
+  before it, and the ribbon shows a button for the WordArt styles where
+  Excel shows three of them. Compared with the PDFs Excel makes
+  (`zcel_io/tests/wordart.rs`), letters with a fill, an outline and effects
+  differ by at most 5.5 of 255 on average; dashes around letters begin
+  elsewhere, and where a letter hangs below its line the reflection runs
+  through it, which Excel cuts. All 40 transforms are drawn. Thirty-seven put
+  the letters of a line within two points of Excel's; Ring:
+  Outside, Warped Circle and Warp Up are up to 11, 6 and 5.5 points off
+  near the ends, because Excel stops short of its own paths there.
+  Several lines in Warped Button, three in Deflate: Top, Inflate: Bottom,
+  and text that wraps to more lines than Excel shows in a wave are
+  spaced otherwise along the line. A transform zcel does not know is kept
+  in the file and its text is set straight. Letters cut off at the sides
+  of a shape are cut in plain text only, not with an outline, a gradient
+  or a transform. Of one text no more than 20,000 letters are drawn with
+  more than a colour, and no more than 200 stretches with effects; the
+  rest is drawn plainly.
 - **Equations** in text boxes and shapes are drawn and typed, and the
   Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
   Math, Math to LaTeX or Equation Options, which are shown disabled. A

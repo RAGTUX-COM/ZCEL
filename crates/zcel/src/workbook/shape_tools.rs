@@ -1083,8 +1083,13 @@ impl Workbook {
         });
         // A text box is there to be typed in.
         if shape.text_box {
-            self.shape_tools.starts = self.state.selected_drawing().map(|d| d.id);
+            self.type_in_new_shape();
         }
+    }
+
+    /// The shape just made takes what is typed next.
+    pub(super) fn type_in_new_shape(&mut self) {
+        self.shape_tools.starts = self.state.selected_drawing().map(|d| d.id);
     }
 
     /// The shape being drawn, over the cells.

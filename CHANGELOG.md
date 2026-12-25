@@ -88,8 +88,19 @@ ordinary code changes meet the optimised build before a tag.
   shape can be turned, centred, given margins or left unwrapped, and a
   shape can grow with its text. Each change is one undo step and is saved
   as Excel saves it.
+- Insert > WordArt puts letters on the sheet in one of Excel's twenty
+  styles, with the words selected so that typing takes their place. Shape
+  Format > WordArt Styles gives any of them to the text of a shape, and
+  Clear WordArt takes it off.
+- Shape Format > Text Effects gives the letters of a shape a shadow, a
+  reflection or a glow, and Transform bends them along an arch, a circle
+  or a wave, or into any of Excel's forty forms. The Text Effects page of
+  the Format Shape pane sets the effects by numbers. Each is one undo step
+  and is saved as Excel saves it.
+- Letters in shapes show on the sheet, in print and in PDF with their
+  gradients, patterns, outlines, shadows, reflections, glows and
+  transforms, in files made by Excel too. Bevels are kept and not shown.
 - Shape Format > Text Outline draws a line around the letters of a shape.
-  It is saved for Excel; zcel does not show it yet.
 - The parts of a chart can be selected. Click a chart that is selected to
   pick the part under the pointer (the title, the legend, an axis, the
   gridlines, the plot area, a series), and click again for a single
