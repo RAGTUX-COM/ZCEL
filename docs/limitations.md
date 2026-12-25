@@ -1547,7 +1547,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   pane, where Excel's own menu writes the image again with the change made.
   Cropping by hand pulls one side or corner at a time (no Ctrl for two).
   SVG pictures are shown as they are: a crop or an effect set on one is
-  kept and not drawn. Compress Pictures leaves SVG, EMF, WMF and GIF
+  kept and not drawn. One that takes too much time or memory to draw, or
+  whose shapes reach very far off its page, shows "The picture can't be
+  displayed", and one near those limits is drawn with fewer pixels. An image
+  that an SVG names by a path or an address is left out; one written into
+  the SVG file is drawn. Compress Pictures leaves SVG, EMF, WMF and GIF
   pictures alone. Compress Pictures measures pictures on other sheets by the size
   their file gave. A shadow, a glow or a soft edge is a picture of 200 dots
   an inch in a PDF.

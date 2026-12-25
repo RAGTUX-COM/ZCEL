@@ -477,6 +477,7 @@ mod statistics;
 mod status;
 mod styling;
 mod subtotal;
+mod svgs;
 mod symbol;
 mod system;
 #[cfg(target_os = "windows")]

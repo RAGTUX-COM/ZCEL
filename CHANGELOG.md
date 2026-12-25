@@ -796,6 +796,14 @@ ordinary code changes meet the optimised build before a tag.
 - An EMF or WMF picture, or a shape, with lines that go millions of pixels
   off the page could end zcel when it was shown. Such lines are cut to the
   page first.
+- An SVG picture could end zcel when it was shown, with unsaved work: with
+  shapes far off its page, or parts that repeat or name one another without
+  end. One could also hang the window or use all the memory there is. SVG
+  pictures are now drawn away from the window's own work, and one that asks
+  for too much shows "The picture can't be displayed".
+- An SVG picture could name a file on this computer or another, which zcel
+  read when the picture was shown; Windows signs you in to the computer such
+  a path names. Only what is inside the SVG file is drawn now.
 
 ### Fixed
 
