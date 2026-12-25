@@ -1074,6 +1074,9 @@ ordinary code changes meet the optimised build before a tag.
   when it was copied.
 - An embedded object or a control renamed in the Selection pane has its
   new name everywhere the file gives it, as Excel writes it.
+- Formatting many separate cells or ranges in one go, such as those Go To
+  Special selects, takes a moment. Everything formatted on the sheet was
+  gone through again for each range, so thousands of them took minutes.
 
 ## [0.2.0] - 2026-12-15
 

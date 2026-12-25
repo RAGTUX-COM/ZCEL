@@ -2037,11 +2037,17 @@ impl Book {
     /// cells filled later. Applying General shows plain numbers, even in
     /// cells typed as `12%`.
     pub fn set_format(&mut self, sheet: SheetId, range: CellRange, format: NumberFormat) {
+        self.set_format_on(sheet, &[range], format);
+    }
+
+    /// [`Book::set_format`] of several ranges at once.
+    pub fn set_format_on(&mut self, sheet: SheetId, ranges: &[CellRange], format: NumberFormat) {
         if let Some(grid) = self.grid_mut(sheet) {
-            // Layers this one hides completely are no longer needed.
-            grid.formats
-                .retain(|(r, _)| !(range.contains(r.start) && range.contains(r.end)));
-            grid.formats.push((range, format));
+            // Layers these hide completely are no longer needed.
+            let hidden = spatial::held_by(ranges);
+            grid.formats.retain(|(r, _)| !hidden(r));
+            let laid = ranges.iter().map(|r| (*r, format.clone()));
+            grid.formats.extend(laid);
         }
         self.appearance_changed();
     }

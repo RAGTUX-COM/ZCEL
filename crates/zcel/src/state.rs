@@ -368,12 +368,12 @@ impl FormatStep {
         match self {
             Self::Layers(layers) => Self::Layers(layers.restore(book, sheet)),
             Self::Style(StyleStep::Undo(edit)) => {
-                let (range, patch) = (edit.range(), edit.patch());
+                let (ranges, patch) = (edit.ranges().to_vec(), edit.patch());
                 book.undo_style(edit);
-                Self::Style(StyleStep::Redo(range, patch))
+                Self::Style(StyleStep::Redo(ranges, patch))
             }
-            Self::Style(StyleStep::Redo(range, patch)) => {
-                Self::Style(StyleStep::Undo(book.set_style(sheet, range, patch)))
+            Self::Style(StyleStep::Redo(ranges, patch)) => {
+                Self::Style(StyleStep::Undo(book.set_style_on(sheet, &ranges, patch)))
             }
             Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
             Self::Names(was) => Self::Names(book.swap_named_styles(was)),
@@ -394,8 +394,8 @@ impl FormatStep {
 enum StyleStep {
     /// Reverse this edit.
     Undo(StyleEdit),
-    /// Apply this patch to this range again.
-    Redo(CellRange, StylePatch),
+    /// Apply this patch to these ranges again.
+    Redo(Vec<CellRange>, StylePatch),
 }
 
 /// Reversing a change to the book's sheets.
@@ -3312,11 +3312,9 @@ impl GridState {
         if self.over_group(|s| s.set_number_format(format.clone())) {
             return;
         }
-        if self.over_areas(|s| s.set_number_format(format.clone())) {
-            return;
-        }
         let previous = FormatLayers::capture(&self.book, self.sheet);
-        self.book.set_format(self.sheet, self.selection(), format);
+        let areas = self.areas_to_format();
+        self.book.set_format_on(self.sheet, &areas, format);
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
