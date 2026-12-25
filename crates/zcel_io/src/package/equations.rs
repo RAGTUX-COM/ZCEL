@@ -216,6 +216,11 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
             "groupChr" => Element::GroupChar {
                 mark: character(props, "chr", '⏟').unwrap_or('⏟'),
                 over: props.and_then(|p| p.val("pos")) == Some("top"),
+                // Which of the two is on the line, the upper or the lower:
+                // the body where the file does not say.
+                on_line: props
+                    .and_then(|p| p.val("vertJc"))
+                    .is_some_and(|at| at == props.and_then(|p| p.val("pos")).unwrap_or("bot")),
                 body: arg("e"),
             },
             "limLow" | "limUpp" => Element::Limit {

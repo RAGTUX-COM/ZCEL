@@ -108,6 +108,9 @@ pub enum Element {
     GroupChar {
         mark: char,
         over: bool,
+        /// The mark stands on the line, and the body over or under it, as
+        /// words over an arrow; else the body does.
+        on_line: bool,
         body: Row,
     },
     /// A limit under or over a base.

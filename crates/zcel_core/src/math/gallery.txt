@@ -161,10 +161,10 @@ S	Accent	Accents	Breve	1	{Ă|}
 S	Accent	Accents	Tilde	1	{Ã|}
 S	Accent	Accents	Bar	1	{A̅|}
 S	Accent	Accents	Double Overbar	1	{A̿|}
-S	Accent	Accents	Overbrace	1	{G⏞1|}
-S	Accent	Accents	Underbrace	1	{G⏟0|}
-S	Accent	Accents	Grouping Character Above	1	{L1|{G⏞1|};}
-S	Accent	Accents	Grouping Character Below	1	{L0|{G⏟0|};}
+S	Accent	Accents	Overbrace	1	{G⏞10|}
+S	Accent	Accents	Underbrace	1	{G⏟00|}
+S	Accent	Accents	Grouping Character Above	1	{L1|{G⏞10|};}
+S	Accent	Accents	Grouping Character Below	1	{L0|{G⏟00|};}
 S	Accent	Accents	Leftwards Arrow Above	1	{A⃖|}
 S	Accent	Accents	Rightwards Arrow Above	1	{A⃗|}
 S	Accent	Accents	Left-Right Arrow Above	1	{A⃡|}
@@ -192,20 +192,20 @@ S	Operator	Basic Operators	Minus Equal	1	{X|−=}
 S	Operator	Basic Operators	Equal To By Definition	1	≝
 S	Operator	Basic Operators	Measured By	1	≞
 S	Operator	Basic Operators	Delta Equal To	1	≜
-S	Operator	Operator Structures	Leftwards Arrow Above	1	{G←1|}
-S	Operator	Operator Structures	Rightwards Arrow Above	1	{G→1|}
-S	Operator	Operator Structures	Leftwards Arrow Below	1	{G←0|}
-S	Operator	Operator Structures	Rightwards Arrow Below	1	{G→0|}
-S	Operator	Operator Structures	Leftwards Double Arrow Above	1	{G⇐1|}
-S	Operator	Operator Structures	Rightwards Double Arrow Above	1	{G⇒1|}
-S	Operator	Operator Structures	Leftwards Double Arrow Below	1	{G⇐0|}
-S	Operator	Operator Structures	Rightwards Double Arrow Below	1	{G⇒0|}
-S	Operator	Operator Structures	Left-Right Arrow Above	1	{G↔1|}
-S	Operator	Operator Structures	Left-Right Arrow Below	1	{G↔0|}
-S	Operator	Operator Structures	Left-Right Double Arrow Above	1	{G⇔1|}
-S	Operator	Operator Structures	Left-Right Double Arrow Below	1	{G⇔0|}
-S	Operator	Common Operator Structures	Yields	2	{G→0|{T~s5.|yields}}
-S	Operator	Common Operator Structures	Delta Yields	1	{G→0|{T~s0.|Δ}}
+S	Operator	Operator Structures	Leftwards Arrow Above	1	{G←11|}
+S	Operator	Operator Structures	Rightwards Arrow Above	1	{G→11|}
+S	Operator	Operator Structures	Leftwards Arrow Below	1	{G←01|}
+S	Operator	Operator Structures	Rightwards Arrow Below	1	{G→01|}
+S	Operator	Operator Structures	Leftwards Double Arrow Above	1	{G⇐11|}
+S	Operator	Operator Structures	Rightwards Double Arrow Above	1	{G⇒11|}
+S	Operator	Operator Structures	Leftwards Double Arrow Below	1	{G⇐01|}
+S	Operator	Operator Structures	Rightwards Double Arrow Below	1	{G⇒01|}
+S	Operator	Operator Structures	Left-Right Arrow Above	1	{G↔11|}
+S	Operator	Operator Structures	Left-Right Arrow Below	1	{G↔01|}
+S	Operator	Operator Structures	Left-Right Double Arrow Above	1	{G⇔11|}
+S	Operator	Operator Structures	Left-Right Double Arrow Below	1	{G⇔01|}
+S	Operator	Common Operator Structures	Yields	2	{G→01|{T~s5.|yields}}
+S	Operator	Common Operator Structures	Delta Yields	1	{G→01|{T~s0.|Δ}}
 S	Matrix	Empty Matrices	1x2 Empty Matrix	1	{Mp2|;}
 S	Matrix	Empty Matrices	2x1 Empty Matrix	1	{Mp1|;}
 S	Matrix	Empty Matrices	1x3 Empty Matrix	1	{Mp3|;;}

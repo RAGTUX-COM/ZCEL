@@ -844,29 +844,33 @@ fn structure(element: &Element, at: At, setting: &Setting<'_>) -> Laid {
             out.marks.push(rule(0., y, out.width, thick, setting));
             out
         }
-        Element::GroupChar { mark, over, body } => {
+        Element::GroupChar {
+            mark,
+            over,
+            on_line,
+            body,
+        } => {
             let of = argument(body, at.inside(), setting);
             let along = group_mark(*mark, of.width.max(0.6 * em), em, setting);
             let (width, gap) = (of.width.max(along.width), 0.1 * em);
+            let (rise, fall) = (of.ascent, of.descent);
+            // How far the mark is under the body.
+            let apart = if *over {
+                -(rise + gap + along.descent)
+            } else {
+                fall + gap + along.ascent
+            };
+            let (body_at, mark_at) = if *on_line { (-apart, 0.) } else { (0., apart) };
             let mut out = Laid {
                 width,
-                ascent: of.ascent,
-                descent: of.descent,
+                ascent: (rise - body_at).max(along.ascent - mark_at),
+                descent: (fall + body_at).max(along.descent + mark_at),
                 marks: Vec::new(),
                 rows: Vec::new(),
             };
-            let (tall, low) = (along.height(), along.descent);
-            if *over {
-                let y = -(of.ascent + gap + low);
-                out.put(along, 0., y);
-                out.ascent += gap + tall;
-            } else {
-                let y = of.descent + gap + tall - low;
-                out.put(along, 0., y);
-                out.descent += gap + tall;
-            }
+            out.put(along, 0., mark_at);
             let x = (width - of.width) / 2.;
-            out.put(of, x, 0.);
+            out.put(of, x, body_at);
             out
         }
         Element::Limit { over, base, limit } => {

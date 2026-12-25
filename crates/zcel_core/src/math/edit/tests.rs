@@ -89,6 +89,13 @@ fn every() -> Row {
         Element::GroupChar {
             mark: '⏞',
             over: true,
+            on_line: false,
+            body: vec![r("x")],
+        },
+        Element::GroupChar {
+            mark: '→',
+            over: false,
+            on_line: true,
             body: vec![r("x")],
         },
         Element::Limit {
@@ -876,7 +883,7 @@ fn no_keys_leave_a_broken_tree() {
     let typed = [
         "a", "/", "^", "_", "(", ")", " ", "√", "∑", "&", "\n", "x+1", "\\alpha",
     ];
-    for _ in 0..60 {
+    for _ in 0..200 {
         let line = encode(&every());
         let mut buffer = TextBuffer::new(format!("So {ZONE_TREE}{line}{ZONE_END} it\nis"));
         let start = next(buffer.text().len());

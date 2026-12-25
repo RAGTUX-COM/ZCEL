@@ -309,9 +309,14 @@ fn write_element(element: &Element, out: &mut String) {
             open(out, &format!("B{}", flag(*over)));
             slots(out, &[body]);
         }
-        Element::GroupChar { mark, over, body } => {
+        Element::GroupChar {
+            mark,
+            over,
+            on_line,
+            body,
+        } => {
             let mark = if is_letter(*mark) { *mark } else { '⏟' };
-            open(out, &format!("G{mark}{}", flag(*over)));
+            open(out, &format!("G{mark}{}{}", flag(*over), flag(*on_line)));
             slots(out, &[body]);
         }
         Element::Limit { over, base, limit } => {
@@ -588,6 +593,7 @@ fn built(head: &[char], rows: Vec<Row>) -> Option<Element> {
         'G' => Element::GroupChar {
             mark: *says.first()?,
             over: on(1),
+            on_line: on(2),
             body: next(),
         },
         'L' => Element::Limit {
@@ -1330,6 +1336,11 @@ pub fn settle(was: &TextBuffer, now: &mut TextBuffer) {
         select(now, anchor, caret);
     }
     if caret == anchor {
+        // Nothing is selected any more: the caret is one that rests.
+        let to = rested(caret, forward);
+        if to != caret {
+            now.move_to(to, false);
+        }
         return;
     }
     let (mut start, mut end) = (anchor.min(caret), anchor.max(caret));

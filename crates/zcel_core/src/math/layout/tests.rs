@@ -254,6 +254,29 @@ fn delimiters_and_radicals_grow_with_what_they_hold() {
     assert!(degree.2 < 0. && degree.1 < 0.33 * SIZE);
 }
 
+/// Words over an arrow: the arrow is on the line, and a brace is not.
+#[test]
+fn an_arrow_is_on_the_line_and_its_words_are_not() {
+    let group = |mark, on_line| Element::GroupChar {
+        mark,
+        over: false,
+        on_line,
+        body: vec![r("x")],
+    };
+    let line_of = |row: Row| {
+        let laid = laid(row, true);
+        let x = texts(&laid).into_iter().find(|t| t.0 == "x");
+        (x.unwrap().2, laid.ascent, laid.descent)
+    };
+    let (alone, ascent, _) = line_of(vec![r("x")]);
+    let (braced, _, _) = line_of(vec![group('⏟', false)]);
+    assert!(near(braced, alone));
+    let (over, high, low) = line_of(vec![group('→', true)]);
+    let (under, _, deep) = line_of(vec![group('→', false)]);
+    assert!(near(under, alone) && over < alone - 2., "{over} {alone}");
+    assert!(high > ascent + 2. && low < deep);
+}
+
 #[test]
 fn matrices_and_arrays_are_set_in_columns() {
     let matrix = Element::Matrix {

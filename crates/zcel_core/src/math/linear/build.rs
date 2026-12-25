@@ -1207,6 +1207,7 @@ impl Builder {
             '⏞' | '⏟' => built(Element::GroupChar {
                 mark: c,
                 over: c == '⏞',
+                on_line: false,
                 body: self.held(),
             }),
             _ => (vec![letter(c)], Kind::Plain),

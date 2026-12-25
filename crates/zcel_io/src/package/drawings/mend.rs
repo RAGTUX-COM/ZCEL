@@ -216,12 +216,18 @@ fn same_head(a: &Math, b: &Math) -> bool {
         (Math::Bar { over: a, .. }, Math::Bar { over: b, .. }) => a == b,
         (
             Math::GroupChar {
-                mark: a, over: b, ..
+                mark: a,
+                over: b,
+                on_line: c,
+                ..
             },
             Math::GroupChar {
-                mark: x, over: y, ..
+                mark: x,
+                over: y,
+                on_line: z,
+                ..
             },
-        ) => (a, b) == (x, y),
+        ) => (a, b, c) == (x, y, z),
         (Math::Limit { over: a, .. }, Math::Limit { over: b, .. }) => a == b,
         (Math::Function { .. }, Math::Function { .. })
         | (Math::Array { .. }, Math::Array { .. })

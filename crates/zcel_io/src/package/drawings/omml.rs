@@ -351,12 +351,14 @@ impl Writer<'_> {
                         .holding(self.control()),
                 )
                 .holding(self.arg("e", body)),
-            Math::GroupChar { mark, over, body } => {
-                let (pos, lay) = if *over {
-                    ("top", "bot")
-                } else {
-                    ("bot", "top")
-                };
+            Math::GroupChar {
+                mark,
+                over,
+                on_line,
+                body,
+            } => {
+                let side = |top: bool| if top { "top" } else { "bot" };
+                let (pos, lay) = (side(*over), side(over == on_line));
                 child("groupChr")
                     .holding(
                         child("groupChrPr")

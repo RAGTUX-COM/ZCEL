@@ -1028,3 +1028,86 @@ fn an_equation_is_never_too_deep_for_its_part() {
     }
     assert!(refused > 0);
 }
+
+/// Every entry of the Equation tab's galleries in a text box of its own,
+/// named by its place, as the app puts it in: for comparing with what
+/// Excel puts in, and for Excel to open and save.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_gallery_entries_and_edits_for_excel() {
+    use zcel_core::math::{edit, gallery};
+
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut book = Book::new();
+    let first = book.first_sheet();
+    let built_in = gallery::built_in().iter().map(|e| ("B", e));
+    let structures = gallery::structures().iter().flat_map(|g| &g.entries);
+    let all: Vec<_> = built_in.chain(structures.map(|e| ("S", e))).collect();
+    for (i, (kind, entry)) in all.iter().enumerate() {
+        let (row, col) = ((i / 4) as u32 * 6, (i % 4) as u32 * 6);
+        let made = new_shape(&NewShape {
+            preset: "rect",
+            name: format!("{kind} {i} {}", entry.name),
+            text_box: true,
+            heads: (false, false),
+            flips: (false, false),
+            anchor: Anchor::TwoCell {
+                from: Marker::new(col, 0, row, 0),
+                to: Marker::new(col + 5, 0, row + 5, 0),
+                follows: Follows::MoveAndSize,
+                size: Some((3_048_000, 952_500)),
+            },
+            at: [0, 0, 3_048_000, 952_500],
+        });
+        let zone = edit::zone(&Equation {
+            display: true,
+            row: entry.row(),
+            ..Equation::default()
+        });
+        let new = edited(&made, &[ShapeEdit::Text(zone)]).unwrap();
+        book.paste_drawing(first, new).unwrap();
+    }
+    zcel_io::save(&book, first, &out.join("galleries.xlsx")).unwrap();
+    // And Excel's own equations with a letter typed at a place of each.
+    let mut typed = load();
+    let corpus = sheet(&typed, "Corpus");
+    let new: Vec<Drawing> = (typed.drawings(corpus).enumerate())
+        .map(|(i, drawing)| {
+            let text = text(drawing).typed();
+            let zone = edit::zones(&text)[0].clone();
+            typed_at(drawing, i % edit::places(&text[zone]).0.len(), "7")
+        })
+        .collect();
+    for drawing in new {
+        assert!(typed.set_drawing(corpus, drawing));
+    }
+    zcel_io::save_as(&typed, corpus, &out.join("edited.xlsx"), Some(&fixture())).unwrap();
+
+    let mut differ = Vec::new();
+    for (book, on, file) in [
+        (&book, first, "galleries-excel.xlsx"),
+        (&typed, corpus, "edited-excel.xlsx"),
+    ] {
+        if !out.join(file).exists() {
+            continue;
+        }
+        let back = zcel_io::load(&out.join(file)).unwrap().book;
+        let there = back.sheet_by_name(book.sheet_name(on)).unwrap();
+        assert_eq!(back.drawings(there).count(), book.drawings(on).count());
+        for (drawing, saved) in book.drawings(on).zip(back.drawings(there)) {
+            let (was, is) = (equations(drawing), equations(saved));
+            // A figure among upright letters Excel has as a slanted one,
+            // which looks the same.
+            let same = was.len() == is.len()
+                && was
+                    .iter()
+                    .zip(&is)
+                    .all(|(a, b)| a.joined() == b.joined() || linear::write(a) == linear::write(b));
+            if !same {
+                differ.push(format!("{file} {}: {was:?}\n  Excel {is:?}", drawing.name));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
