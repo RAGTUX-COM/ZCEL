@@ -1652,7 +1652,7 @@ KeyTip H.
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`) | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
-| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Selection Pane (`ToggleSelectionPane`); Select Objects missing | yes | `search` 32/16 |
+| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects (`select_objects::SelectObjects`), Selection Pane (`ToggleSelectionPane`) | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
 ### Insert

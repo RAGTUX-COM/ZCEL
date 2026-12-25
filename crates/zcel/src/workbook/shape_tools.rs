@@ -684,7 +684,9 @@ impl Workbook {
                 }
             },
             Cancel => |t, _, _, cx| {
-                if t.menu_open() || !(t.picture_key(cx) || t.drawing_key(false, cx)) {
+                if t.menu_open() || !(t.picture_key(cx)
+                    || t.drawing_key(false, cx)
+                    || t.leave_select_objects(cx)) {
                     cx.propagate();
                 }
             },
@@ -963,7 +965,7 @@ impl Workbook {
             Drag::Turn { id, from } => self.drag_turn(id, from, position, shift),
             Drag::Grip { id, index } => self.drag_grip(id, index, position),
             Drag::Crop(grab) => self.drag_crop(grab, position, shift),
-            _ => return false,
+            _ => return self.drag_objects(position, cx),
         }
         cx.notify();
         true

@@ -6463,8 +6463,10 @@ Names groups runs; none is shown disabled.
   `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
   sheet, for one cell and for a block selected. Every area found is
   selected since 2026-12-23. Left: Objects; Precedents and Dependents,
-  which wait for the calculation lane's search; Select Objects and the
-  Selection Pane.
+  which wait for the calculation lane's search; ~~Select Objects~~
+  (done 2026-12-25, `workbook/select_objects.rs`: a press selects a
+  drawing, a drag those it holds whole, Shift or Ctrl adds, Escape leaves
+  it; that Excel wants them held whole is from its use, not measured).
 - **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except
   Borders, All Using Source Theme, Picture and Linked Picture, and Copy
   as Picture. Done when Excel's pastes of the same copies, by

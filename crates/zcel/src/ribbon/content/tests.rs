@@ -215,9 +215,11 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 16] = [
+const OFF_ITEMS: [&str; 17] = [
     // While no name is defined.
     "Apply Names\u{2026}",
+    // In a group, where no drawing can be selected.
+    "Select Objects",
     // Without a report filter.
     "Show Report Filter Pages\u{2026}",
     "Across Worksheets\u{2026}",

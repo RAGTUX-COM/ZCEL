@@ -64,6 +64,8 @@ pub struct Facts {
     pub selection_open: bool,
     /// The selected chart, if one is.
     pub chart: Option<ChartFacts>,
+    /// Select Objects is on: the pointer selects drawings, not cells.
+    pub selects_objects: bool,
     /// It is a PivotChart with more than one field on its axis.
     pub chart_levels: bool,
     /// The selected slicer, if one is.
@@ -665,6 +667,7 @@ impl Facts {
                     let mut facts = ChartFacts::read(chart);
                     let name = state.selected_drawing().map(|d| d.name.clone());
                     facts.name = name.unwrap_or_default();
+            selects_objects: false,
                     Some(facts)
                 }
                 _ => None,

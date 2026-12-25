@@ -89,6 +89,13 @@ enum Drag {
         to: (f32, f32),
         even: bool,
     },
+    /// Dragging the rectangle of Select Objects from one place of the
+    /// sheet to another; `add` keeps what is selected.
+    Objects {
+        from: (f32, f32),
+        to: (f32, f32),
+        add: bool,
+    },
     /// Turning a shape by the handle over it, which was taken hold of
     /// `from` degrees round its middle.
     Turn {
@@ -457,6 +464,7 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod select_objects;
 mod selection_pane;
 mod series_dialog;
 mod settings;
@@ -810,6 +818,8 @@ pub struct Workbook {
     state: GridState,
     focus: FocusHandle,
     drag: Drag,
+    /// Select Objects is on.
+    select_objects: bool,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
     /// A drop of dragged cells that waits for Excel's question, where
@@ -1041,6 +1051,7 @@ impl Workbook {
             waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
+            select_objects: false,
             asking_drop: None,
             scroll_remainder: (0., 0.),
             painter_pressed: None,
@@ -1395,6 +1406,9 @@ impl Workbook {
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
             && event.click_count == 1
+        if self.begin_objects(event, cx) {
+            return;
+        }
             && self.state.editor().is_none()
             && self.follow_link(cell, cx)
         {
@@ -1665,6 +1679,7 @@ impl Workbook {
             // The whole image is drawn as large as it is now.
             Drag::Crop(_) => cx.notify(),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
+            Drag::Objects { from, to, add } => self.drop_objects(from, to, add, cx),
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
@@ -1788,6 +1803,7 @@ impl Workbook {
                     | Drag::Turn { .. }
                     | Drag::Grip { .. }
                     | Drag::Crop(_)
+                    | Drag::Objects { .. }
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
@@ -3013,6 +3029,7 @@ impl Workbook {
                     .children(preview_layer)
                     .children(page_overlay)
                     .children(self.margin_guide())
+                    .children(self.objects_layer())
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.error_marks((grid_w, grid_h)))
@@ -4182,6 +4199,7 @@ impl Workbook {
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_cell_picture_actions(root, cx);
         let root = Self::on_background_actions(root, cx);
+        let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_format_control_actions(root, cx);
         let root = Self::on_forecast_actions(root, cx);
         let root = Self::on_toolpak_actions(root, cx);

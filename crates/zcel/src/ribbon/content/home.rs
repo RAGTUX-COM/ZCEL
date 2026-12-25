@@ -759,7 +759,10 @@ pub const HOME: Tab = Tab {
                                 },
                             ),
                             MenuItem::separator(),
-                            ra::missing_item("Select Objects"),
+                            // Excel greys it in a group of sheets.
+                            MenuItem::action("Select Objects", ra::SelectObjects)
+                                .checked(f.selects_objects)
+                                .disabled(f.grouped || f.on_chart_sheet),
                             MenuItem::action("Selection Pane\u{2026}", ra::ToggleSelectionPane),
                         ];
                         // Find and Replace end the entry, as Ctrl+F does.

@@ -76,6 +76,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Home > Find & Select > Select Objects: the pointer selects drawings, by
+  a press or by a rectangle dragged round them, and not cells, until
+  Escape.
 - PivotTable Analyze > Options > Show Report Filter Pages makes a sheet
   for every item of a report filter, named after it, with a copy of the
   PivotTable that shows that item alone.
