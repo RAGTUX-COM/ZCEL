@@ -185,7 +185,7 @@ pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
         }
         setup.header_footer = h;
     }
-    let breaks = |name: &str| -> std::collections::BTreeSet<u32> {
+    let breaks = |name: &str, last: u32| -> std::collections::BTreeSet<u32> {
         doc.child(name)
             .map(|b| children(&b.xml))
             .unwrap_or_default()
@@ -195,11 +195,12 @@ pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
             // only the ones someone put in are the sheet's.
             .filter(|t| truthy(t.get("man")))
             .filter_map(|t| t.get("id")?.parse::<u32>().ok())
-            .filter(|&id| id > 0)
+            // One past the last line starts no page.
+            .filter(|&id| id > 0 && id <= last)
             .collect()
     };
-    setup.row_breaks = breaks("rowBreaks");
-    setup.col_breaks = breaks("colBreaks");
+    setup.row_breaks = breaks("rowBreaks", LAST_ROW);
+    setup.col_breaks = breaks("colBreaks", LAST_COL);
     setup
 }
 
@@ -622,6 +623,12 @@ pub(crate) fn merge_elements(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<
         .collect()
 }
 
+/// Whether the book holds what the print area or titles `formula` of the
+/// file's sheet `sheet` says: plain ranges of that sheet.
+pub(crate) fn reads_as_ranges(formula: &str, sheet: &str) -> bool {
+    parse_ranges(formula, |s: &str| s.eq_ignore_ascii_case(sheet)).is_some()
+}
+
 /// Whether a built-in name is one the book writes itself.
 pub(crate) fn is_print_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(PRINT_AREA) || name.eq_ignore_ascii_case(PRINT_TITLES)
@@ -634,6 +641,30 @@ mod tests {
     use zcel_core::print::parse_range;
 
     const SHEET: &str = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr><sheetData/><printOptions horizontalCentered="1" gridLines="1" gridLinesSet="0"/><pageMargins left="0.25" right="0.25" top="1" bottom="1" header="0.5" footer="0.5"/><pageSetup paperSize="9" scale="75" firstPageNumber="3" fitToWidth="2" fitToHeight="0" pageOrder="overThenDown" orientation="landscape" useFirstPageNumber="1" errors="dash" horizontalDpi="600" verticalDpi="600" r:id="rId1"/><headerFooter differentFirst="1" alignWithMargins="0"><oddHeader>&amp;LLeft&amp;CPage &amp;P of &amp;N</oddHeader><oddFooter>&amp;R&amp;D</oddFooter><firstHeader>&amp;CCover</firstHeader></headerFooter><rowBreaks count="2" manualBreakCount="1"><brk id="10" max="16383" man="1"/><brk id="40" max="16383"/></rowBreaks><colBreaks count="1" manualBreakCount="1"><brk id="4" max="1048575" man="1"/></colBreaks><legacyDrawingHF r:id="rId2"/></worksheet>"#;
+
+    #[test]
+    fn a_break_past_the_last_line_is_not_read() {
+        let brk = |id: u32| format!(r#"<brk id="{id}" man="1"/>"#);
+        let ids = [
+            0,
+            7,
+            LAST_COL,
+            LAST_COL + 1,
+            LAST_ROW,
+            LAST_ROW + 1,
+            u32::MAX,
+        ];
+        let brks: String = ids.into_iter().map(brk).collect();
+        let xml = format!(
+            "<worksheet><rowBreaks>{brks}</rowBreaks><colBreaks>{brks}</colBreaks></worksheet>"
+        );
+        let setup = read_sheet(&Doc::parse(&xml).unwrap());
+        assert_eq!(
+            setup.row_breaks,
+            [7, LAST_COL, LAST_COL + 1, LAST_ROW].into()
+        );
+        assert_eq!(setup.col_breaks, [7, LAST_COL].into());
+    }
 
     #[test]
     fn a_sheets_settings_read_in_full() {
