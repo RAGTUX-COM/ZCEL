@@ -9,6 +9,10 @@
 
 use super::{Element, Equation, FractionKind, Row, from_alphabet};
 
+mod build;
+
+pub use build::{build, named};
+
 /// Marks the start and the end of an equation in the plain text of a
 /// shape; what is between them is its linear form.
 pub const ZONE_START: char = '\u{FFF9}';
@@ -33,11 +37,20 @@ pub fn zone(equation: &Equation) -> String {
     format!("{ZONE_START}{}{ZONE_END}", write(equation))
 }
 
+/// Whether a character is one of the two marks about an equation.
+pub fn is_mark(c: char) -> bool {
+    c == ZONE_START || c == ZONE_END
+}
+
 /// Whether a character is part of a name or a number, which stay together
 /// as one operand: `2ab` in `1/2ab` is all under the bar.
 pub(super) fn is_operand(c: char) -> bool {
     let c = from_alphabet(c).map_or(c, |(plain, _)| plain);
-    c.is_alphanumeric() || matches!(c, '∞' | '∂' | '∇' | '∅' | '.' | 'ℏ' | 'ℓ' | '′' | '″' | '‴')
+    c.is_alphanumeric()
+        || matches!(
+            c,
+            '∞' | '∂' | '∇' | '∅' | '.' | '!' | 'ℏ' | 'ℓ' | '′' | '″' | '‴'
+        )
 }
 
 pub(super) fn is_open(c: char) -> bool {
@@ -83,7 +96,29 @@ pub fn is_nary(c: char) -> bool {
 
 fn row(row: &Row, out: &mut String) {
     for (i, element) in row.iter().enumerate() {
-        write_element(element, out);
+        // A fraction's numerator is all that stands before the sign
+        // without a space: one keeps what is before it out.
+        let glued = i.checked_sub(1).and_then(|i| row.get(i)).is_some_and(glues);
+        if glued && matches!(element, Element::Fraction { num, .. } if is_bare(num, true)) {
+            out.push(' ');
+        }
+        // What a sum ranges over ends at a space after letters; after
+        // something built up it would go on.
+        let on = row.get(i + 1).is_some_and(goes_on);
+        if let Element::Nary {
+            op, sub, sup, body, ..
+        } = element
+        {
+            out.push(*op);
+            scripts(sub.as_ref(), sup.as_ref(), out);
+            if !body.is_empty() {
+                out.push(NARY_AND);
+                let open = !matches!(body.last(), Some(Element::Run(_)));
+                ranged(body, is_ranged(body) && !(on && open), out);
+            }
+        } else {
+            write_element(element, out);
+        }
         // What ends in an operand without brackets is ended by a space
         // before anything that would go on in it.
         let open = matches!(
@@ -123,6 +158,89 @@ fn goes_on(element: &Element) -> bool {
         .is_none_or(|c| is_operand(c) || c.is_whitespace() || is_open(c) || is_bar(c))
 }
 
+/// Whether what follows `element` without a space would be read as one
+/// operand with it.
+fn glues(element: &Element) -> bool {
+    match element {
+        Element::Run(run) if run.style.literal => false,
+        Element::Run(run) if run.style.normal => true,
+        Element::Run(run) => run.text.chars().next_back().is_some_and(is_operand),
+        Element::Fraction { .. }
+        | Element::Script { .. }
+        | Element::Radical { .. }
+        | Element::Nary { .. }
+        | Element::Function { .. }
+        | Element::Limit { .. } => false,
+        _ => true,
+    }
+}
+
+/// Names and numbers.
+fn is_name(element: &Element) -> bool {
+    matches!(element, Element::Run(run)
+        if !run.style.normal && !run.style.literal && run.text.chars().all(is_operand))
+}
+
+/// Brackets as they are typed, about one thing.
+fn is_bracketed(element: &Element) -> bool {
+    match element {
+        Element::Delimited {
+            open: Some(open),
+            close: Some(close),
+            parts,
+            ..
+        } => {
+            let typed = (is_open(*open) && is_close(*close) && *open != GROUP.0)
+                || (is_bar(*open) && open == close);
+            typed && parts.len() == 1
+        }
+        _ => false,
+    }
+}
+
+/// Whether an operand of a fraction, a script or a root is written
+/// without brackets about it: a name, a number, one closed thing, or
+/// names and brackets side by side. `scripts` says that a script, a root
+/// or a function may be it as well.
+fn is_bare(of: &Row, scripts: bool) -> bool {
+    let quoted = matches!(of.as_slice(), [Element::Run(run)] if run.style.normal);
+    let last = |e: &Element| {
+        scripts
+            && matches!(
+                e,
+                Element::Script { before: false, .. }
+                    | Element::Radical { .. }
+                    | Element::Function { .. }
+            )
+    };
+    match of.as_slice() {
+        [] => false,
+        _ if quoted => true,
+        [one] if is_closed(one) || last(one) => true,
+        // Round brackets about all of it would vanish.
+        [Element::Delimited { open, .. }] => *open != Some('(') && is_bracketed(&of[0]),
+        all => all.iter().all(|e| is_name(e) || is_bracketed(e)),
+    }
+}
+
+/// Whether what a sum ranges over is written as it is: operands side by
+/// side, with no sign between them that would end it.
+fn is_ranged(body: &Row) -> bool {
+    match body.as_slice() {
+        [one] => !matches!(one, Element::Nary { .. } | Element::Array { .. }) && !glues_not(one),
+        all => all.iter().all(|e| is_name(e) || is_bracketed(e)),
+    }
+}
+
+/// A run with a sign or a space in it, or brackets not as they are typed.
+fn glues_not(element: &Element) -> bool {
+    match element {
+        Element::Run(_) => !is_name(element),
+        Element::Delimited { .. } => !is_bracketed(element),
+        _ => false,
+    }
+}
+
 /// Only names and numbers.
 fn is_simple(row: &Row) -> bool {
     !row.is_empty()
@@ -152,16 +270,7 @@ fn is_closed(element: &Element) -> bool {
 /// a number or one closed thing, in brackets that vanish otherwise.
 /// `scripts` says whether a script may stand bare too.
 fn operand(of: &Row, scripts: bool, out: &mut String) {
-    let quoted = matches!(of.as_slice(), [Element::Run(run)] if run.style.normal);
-    let bare = is_simple(of)
-        || quoted
-        || matches!(
-            of.as_slice(),
-            [one] if is_closed(one)
-                || (scripts
-                    && matches!(one, Element::Script { before: false, .. } | Element::Radical { .. }))
-        );
-    if bare {
+    if is_bare(of, scripts) {
         row(of, out);
     } else {
         out.push('(');
@@ -170,17 +279,26 @@ fn operand(of: &Row, scripts: bool, out: &mut String) {
     }
 }
 
-/// What something is applied to or ranges over: brackets in it are kept,
-/// so what must be held together is in invisible ones.
-/// A large operator takes a script or a root as it is, too.
-fn applied(to: &Row, scripts: bool, out: &mut String) {
+/// What a sum ranges over, as it is or held together by invisible
+/// brackets.
+fn ranged(body: &Row, bare: bool, out: &mut String) {
+    if bare {
+        row(body, out);
+    } else {
+        out.push(GROUP.0);
+        row(body, out);
+        out.push(GROUP.1);
+    }
+}
+
+/// What a function is applied to: brackets in it are kept, so what must
+/// be held together is in invisible ones.
+fn applied(to: &Row, out: &mut String) {
     let bare = is_simple(to)
         || matches!(
             to.as_slice(),
             [one] if is_closed(one)
-                || matches!(one, Element::Delimited { .. })
-                || (scripts
-                    && matches!(one, Element::Radical { .. } | Element::Script { before: false, .. }))
+                || matches!(one, Element::Delimited { .. } | Element::Function { .. })
         );
     if bare {
         row(to, out);
@@ -294,7 +412,7 @@ fn write_element(element: &Element, out: &mut String) {
             scripts(sub.as_ref(), sup.as_ref(), out);
             if !body.is_empty() {
                 out.push(NARY_AND);
-                applied(body, true, out);
+                ranged(body, false, out);
             }
         }
         Element::Delimited {
@@ -351,7 +469,7 @@ fn write_element(element: &Element, out: &mut String) {
                 _ => row(name, out),
             }
             out.push(APPLY);
-            applied(body, false, out);
+            applied(body, out);
         }
         Element::Array { rows } => {
             out.push_str("█(");

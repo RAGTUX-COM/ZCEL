@@ -6,7 +6,8 @@
 use super::color::{Rgba, ShapeColor};
 use super::mark::{Affine, Mark, Paint, Point, Segment};
 use super::{EMU, Look};
-use crate::math::Equation;
+use crate::math::layout::{self, Laid};
+use crate::math::{Equation, Justify};
 use crate::print::Font;
 use std::sync::Arc;
 
@@ -279,6 +280,8 @@ enum Kind {
     Space,
     Tab,
     Break,
+    /// An equation, by its place among those laid out.
+    Math(usize),
 }
 
 /// A line set: its pieces with where each starts, and how tall it is.
@@ -333,6 +336,7 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
     let column = ((room.0 - gap * f64::from(columns - 1)) / f64::from(columns)).max(1.);
 
     let mut faces = Vec::new();
+    let mut maths = Vec::new();
     let mut lines = Vec::new();
     let mut numbers: Vec<(String, u32)> = Vec::new();
     for paragraph in &body.paragraphs {
@@ -341,7 +345,7 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
             paragraph,
             column,
             look,
-            &mut faces,
+            (&mut faces, &mut maths),
             &mut numbers,
             &mut lines,
         );
@@ -401,7 +405,15 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         } else {
             line.room
         };
-        draw_line(line, line_room, origin, &faces, plane, clip, &mut out);
+        draw_line(
+            line,
+            line_room,
+            origin,
+            (&faces, &maths),
+            plane,
+            clip,
+            &mut out,
+        );
     }
     out
 }
@@ -412,7 +424,7 @@ fn lay_out_paragraph(
     paragraph: &Paragraph,
     column: f64,
     look: &Look<'_>,
-    faces: &mut Vec<Face>,
+    (faces, maths): (&mut Vec<Face>, &mut Vec<Laid>),
     numbers: &mut Vec<(String, u32)>,
     out: &mut Vec<Line>,
 ) {
@@ -420,7 +432,29 @@ fn lay_out_paragraph(
     let measure = |text: &str, face: &Face| {
         f64::from(look.measure.width(text, &face.font)) + face.spacing * text.chars().count() as f64
     };
+    // An equation alone in its paragraph lies where it says, whatever the
+    // paragraph does.
+    let mut align = paragraph.align;
     for run in &paragraph.runs {
+        if let Some(equation) = &run.math {
+            let (face, laid) = set_equation(equation, &run.look, body.font_scale, look);
+            if equation.display && paragraph.runs.len() == 1 {
+                align = match equation.justify {
+                    Justify::CenterGroup | Justify::Center => TextAlign::Center,
+                    Justify::Left => TextAlign::Left,
+                    Justify::Right => TextAlign::Right,
+                };
+            }
+            pieces.push(Piece {
+                face: faces.len(),
+                text: String::new(),
+                width: laid.width,
+                kind: Kind::Math(maths.len()),
+            });
+            faces.push(face);
+            maths.push(laid);
+            continue;
+        }
         let face = decide(&run.look, body.font_scale, look);
         let text = if run.look.capitals {
             run.text.to_uppercase()
@@ -478,7 +512,7 @@ fn lay_out_paragraph(
     let new = |is_first: bool| Line {
         left: indent(is_first),
         room: room(is_first),
-        align: paragraph.align,
+        align,
         ..Line::default()
     };
     let mut line = new(true);
@@ -609,7 +643,7 @@ fn lay_out_paragraph(
                 i += 1;
                 continue;
             }
-            Kind::Word | Kind::Loose => {}
+            Kind::Word | Kind::Loose | Kind::Math(_) => {}
         }
         // A word goes on over runs.
         let mut to = i + 1;
@@ -672,7 +706,7 @@ fn draw_line(
     line: &Line,
     room: f64,
     (x, y): Point,
-    faces: &[Face],
+    (faces, maths): (&[Face], &[Laid]),
     plane: Affine,
     clip: Option<[Point; 4]>,
     out: &mut Vec<Mark>,
@@ -699,10 +733,16 @@ fn draw_line(
     let mut added = 0.;
     // Pieces of one run side by side are drawn as one.
     let mut runs: Vec<(f64, f64, usize, String)> = Vec::new();
+    let left = x + line.left + shift;
     for (at, piece) in &line.pieces {
         let at = at + added;
         if piece.kind == Kind::Space {
             added += each * piece.text.chars().count() as f64;
+        }
+        if let Kind::Math(n) = piece.kind {
+            let to = Affine::translate(left + at, y).then(plane);
+            out.extend(maths[n].placed(to, clip));
+            continue;
         }
         let end = at + piece.width + if piece.kind == Kind::Space { each } else { 0. };
         match runs.last_mut() {
@@ -715,7 +755,6 @@ fn draw_line(
             _ => runs.push((at, end, piece.face, piece.text.clone())),
         }
     }
-    let left = x + line.left + shift;
     for (from, to, face, text) in runs {
         let face = &faces[face];
         let baseline = y - face.rise;
@@ -793,6 +832,36 @@ fn decide(run: &RunLook, scale: f64, look: &Look<'_>) -> Face {
         ascent,
         height,
     }
+}
+
+/// An equation set in a run's size and colour, and the room it takes on a
+/// line: as much as text of that size at least.
+fn set_equation(equation: &Equation, run: &RunLook, scale: f64, look: &Look<'_>) -> (Face, Laid) {
+    // The line is measured in the shape's own font: a font of mathematics
+    // says of its lines only how tall its tallest signs are.
+    let text = RunLook {
+        family: None,
+        raised: 0.,
+        ..run.clone()
+    };
+    let mut face = decide(&text, scale, look);
+    let text_font = face.font.family.clone();
+    let laid = layout::lay_out(
+        equation,
+        &layout::Setting {
+            measure: look.measure,
+            size: f64::from(face.font.size),
+            color: face.color,
+            math_font: layout::math_font(look.measure),
+            text_font: &text_font,
+        },
+    );
+    let below = (face.height - face.ascent).max(laid.descent);
+    face.ascent = face.ascent.max(laid.ascent);
+    face.height = face.ascent + below;
+    face.underline = Underline::None;
+    face.strike = false;
+    (face, laid)
 }
 
 /// How wide `word` is in one look, in pixels.
@@ -1030,5 +1099,58 @@ mod tests {
         assert_eq!(numbered("romanUcPeriod", 14), "XIV.");
         assert_eq!(numbered("arabicParenBoth", 2), "(2)");
         assert_eq!(numbered("alphaUcPlain", 28), "BB");
+    }
+
+    #[test]
+    fn an_equation_stands_in_its_line_and_alone_in_the_middle() {
+        use crate::math::{Element, FractionKind, Run};
+        let run = |text: &str| Element::Run(Run::new(text));
+        let equation = |display: bool| {
+            Arc::new(Equation {
+                display,
+                row: vec![Element::Fraction {
+                    kind: FractionKind::Bar,
+                    num: vec![run("a")],
+                    den: vec![run("b")],
+                }],
+                ..Equation::default()
+            })
+        };
+        // Between two words, in a line that is tall enough for it.
+        let mut text = body("in  it|next");
+        let look = text.paragraphs[0].runs[0].look.clone();
+        text.paragraphs[0].runs[0].text = "in ".into();
+        text.paragraphs[0].runs.push(TextRun {
+            text: crate::math::linear::zone(&equation(false)),
+            look: look.clone(),
+            math: Some(equation(false)),
+        });
+        text.paragraphs[0].runs.push(TextRun {
+            text: " it".into(),
+            look: look.clone(),
+            math: None,
+        });
+        let drawn = set(&text, 400., 200.);
+        let at = |text: &str| drawn.iter().find(|t| t.0.trim() == text).unwrap().clone();
+        // The fraction's parts are script size: 16 * 0.73 / 2 wide, in a
+        // box with a little air; the line's baseline is under the
+        // numerator and the next line under the denominator.
+        let (num, den) = (at("a"), at("b"));
+        assert!(num.1 > 24 && num.1 < 32 && num.1 == den.1);
+        assert!(num.2 < at("in").2 && den.2 > at("in").2);
+        assert!(at("it").1 > num.1 + 6);
+        assert_eq!(at("in").2, at("it").2);
+        assert!(at("next").2 > den.2);
+        // Alone in its paragraph a display equation is in the middle,
+        // though the paragraph starts at the left.
+        let mut alone = body("x");
+        alone.paragraphs[0].runs[0] = TextRun {
+            text: crate::math::linear::zone(&equation(true)),
+            look,
+            math: Some(equation(true)),
+        };
+        let drawn = set(&alone, 400., 200.);
+        assert_eq!(drawn.len(), 2);
+        assert!(drawn.iter().all(|t| t.1 == 196), "{drawn:?}");
     }
 }

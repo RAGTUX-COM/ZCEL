@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use zcel_core::chart::{AxisField, AxisPart, Chart};
+use zcel_core::math::linear;
 use zcel_core::print::{HeaderFooter, PageSetup, join_sections, split_sections};
 use zcel_core::shape::ObjectKind;
 use zcel_core::spelling::{Fault, Speller};
@@ -88,6 +89,23 @@ fn without_codes(section: &str) -> String {
     out + rest
 }
 
+/// The text of a shape with its equations blotted out by a sign words are
+/// cut at, each byte by one.
+fn without_equations(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut inside = false;
+    for c in text.chars() {
+        inside |= c == linear::ZONE_START;
+        if inside {
+            out.extend(std::iter::repeat_n('=', c.len_utf8()));
+        } else {
+            out.push(c);
+        }
+        inside &= c != linear::ZONE_END;
+    }
+    out
+}
+
 /// The text written in a chart as its title or an axis's; one read from a
 /// cell is that cell's.
 fn title(chart: &Chart, axis: Option<AxisPart>) -> Option<String> {
@@ -100,7 +118,19 @@ fn title(chart: &Chart, axis: Option<AxisPart>) -> Option<String> {
 
 impl Place {
     /// What it says, `None` when it is gone.
+    /// The text to check: what is no words (the codes of a header, an
+    /// equation) blotted out, each byte by one.
     fn text(self, book: &Book) -> Option<String> {
+        let text = self.written(book)?;
+        Some(match self {
+            Self::Shape(..) => without_equations(&text),
+            Self::Header(..) => without_codes(&text),
+            _ => text,
+        })
+    }
+
+    /// The text as it is.
+    fn written(self, book: &Book) -> Option<String> {
         match self {
             Self::Cell(sheet, at) => match book.get(sheet, at)? {
                 CellValue::Text(text) => Some(text.clone()),
@@ -129,9 +159,7 @@ impl Place {
             },
             Self::Header(sheet, which, section) => {
                 let mut hf = book.page_setup(sheet).header_footer.clone();
-                Some(without_codes(
-                    &split_sections(header(&mut hf, which))[section],
-                ))
+                Some(split_sections(header(&mut hf, which))[section].clone())
             }
         }
     }
@@ -629,7 +657,7 @@ impl GridState {
     }
 
     fn write_drawing(&mut self, place: Place, edits: &Edits) {
-        let Some(text) = place.text(&self.book) else {
+        let Some(text) = place.written(&self.book) else {
             return;
         };
         let text = replaced(&text, edits);

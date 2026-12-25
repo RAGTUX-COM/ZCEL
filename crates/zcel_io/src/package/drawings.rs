@@ -33,6 +33,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 pub(crate) mod copies;
 pub mod edits;
 mod looks;
+mod omml;
 mod retype;
 mod tree;
 

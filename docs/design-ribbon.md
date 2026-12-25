@@ -1467,8 +1467,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 357 run a zcel command, 61 are missing
-(19 shown disabled, 42 left out with their groups), and 28 are out of
+Counts over the 446 controls: 358 run a zcel command, 60 are missing
+(18 shown disabled, 42 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1581,7 +1581,7 @@ KeyTip N.
 | 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
 | 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
-| 36 | Symbols | Equation | split | large | N, E | missing | disabled | `math_formula` 32/16 |
+| 36 | Symbols | Equation | split | large | N, E | `InsertEquation`; menu: Insert New Equation (`InsertEquation`), Ink Equation (missing) | yes | `math_formula` 32/16 |
 | 37 |  | Symbol... | button | large | N, U | `symbol::InsertSymbol`; in an entry too, as in Excel | yes | `math_symbols` 32/16 |
 
 ### Page Layout

@@ -28,9 +28,9 @@ const REACH: f32 = 4.;
 /// long to wait for on the window's thread.
 static FONTS_READ: AtomicBool = AtomicBool::new(false);
 
-/// What a layout was made for: the revision of the book, and the shape's
-/// width and height in pixels at 100%.
-type LaidOutFor = (u64, f32, f32);
+/// What a layout was made for: the revision of the book, the shape's
+/// width and height in pixels at 100%, and whether it was being typed in.
+type LaidOutFor = (u64, f32, f32, bool);
 
 /// An image of marks, and where it goes.
 #[derive(Clone)]
@@ -96,15 +96,20 @@ impl Workbook {
         // be then.
         let preview = self.shape_tools.previewed(id);
         let revision = preview.map_or(self.state.revision(), |(_, look)| look);
-        let key = (revision, size.0, size.1);
-        let shapes = &mut self.drawings.shapes.shown;
-        if let Some(shown) = shapes.get(&(sheet, id)).filter(|s| s.key == key) {
+        let typing = self.typing_shape() == Some(id);
+        let key = (revision, size.0, size.1, typing);
+        let shown = self.drawings.shapes.shown.get(&(sheet, id));
+        if let Some(shown) = shown.filter(|s| s.key == key) {
             return shown.reach;
         }
-        let drawing = match preview {
-            Some((drawing, _)) => drawing,
-            None => self.state.book.drawing(sheet, id)?,
+        // While it is typed in, its equations are the letters typed.
+        let typed = self.typed_view(id);
+        let drawing = match (&typed, preview) {
+            (Some(drawing), _) => drawing,
+            (None, Some((drawing, _))) => drawing,
+            (None, None) => self.state.book.drawing(sheet, id)?,
         };
+        let shapes = &mut self.drawings.shapes.shown;
         let size = (f64::from(size.0), f64::from(size.1));
         let marks = self
             .state

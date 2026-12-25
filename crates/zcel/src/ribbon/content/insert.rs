@@ -506,10 +506,15 @@ pub const INSERT: Tab = Tab {
                     "Equation",
                     "E",
                     fluent("math_formula"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::InsertEquation),
+                    |_| {
+                        vec![
+                            MenuItem::action("Insert New Equation", ra::InsertEquation),
+                            ra::missing_item("Ink Equation"),
+                        ]
+                    },
                 )
-                .missing(),
+                .says("Put an equation in a text box, typed in linear form."),
                 button(
                     "insert.symbols.symbol",
                     "Symbol...",

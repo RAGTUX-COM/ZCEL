@@ -716,6 +716,8 @@ impl Shape {
         let room = (width - (body.insets[0] + body.insets[2]) as f64) / EMU;
         let look = self.look(scene);
         let runs = body.paragraphs.iter().flat_map(|p| &p.runs);
+        // An equation is no word to make fit.
+        let runs = runs.filter(|run| run.math.is_none());
         let widths = runs.flat_map(|run| {
             let words = run.text.split_whitespace();
             words.map(|word| text::word_width(word, &run.look, body.font_scale, &look))

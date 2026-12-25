@@ -316,6 +316,7 @@ pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
         .iter()
         .any(|e| matches!(e, ShapeEdit::Text(_) | ShapeEdit::TextOf(..)))
     {
+        super::retype::wrap_equations(&mut root);
         super::retype::refresh_fallbacks(&mut root);
     }
     let xml = root.to_xml();

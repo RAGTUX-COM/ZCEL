@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 
 use zcel_core::math::linear::{ZONE_END, ZONE_START};
 use zcel_core::math::{Element, Equation, from_alphabet, linear};
+use zcel_core::print::ApproxMeasure;
 use zcel_core::shape::ObjectKind;
+use zcel_core::shape::mark::Mark;
 use zcel_core::shape::text::TextBody;
-use zcel_core::{Book, Drawing, DrawingKind, SheetId};
-use zcel_io::shapes::{LetterEdit, ShapeEdit, edited};
+use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, Marker, SheetId};
+use zcel_io::shapes::{LetterEdit, NewShape, ShapeEdit, edited, new_shape};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/equations.xlsx")
@@ -73,7 +75,8 @@ fn fallback(xml: &str) -> String {
             &text
                 .replace("&amp;", "&")
                 .replace("&gt;", ">")
-                .replace("&lt;", "<"),
+                .replace("&lt;", "<")
+                .replace("&quot;", "\""),
         );
     }
     out
@@ -217,4 +220,272 @@ fn an_equation_goes_with_its_marks() {
     let new = edited(oval, &[ShapeEdit::Text(open)]).unwrap();
     assert!(equations(&new).is_empty());
     assert_eq!(text(&new).plain(), "e^iπ+1=0");
+}
+
+/// The text marks of a drawing as it is drawn `size` big: what each says,
+/// where its baseline starts and its size.
+fn drawn(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &Drawing,
+    size: (f64, f64),
+) -> Vec<(String, f64, f64, f32)> {
+    let marks = book
+        .drawing_marks(sheet, drawing, size, &ApproxMeasure)
+        .unwrap();
+    let texts = marks.into_iter().filter_map(|m| match m {
+        Mark::Text {
+            text, font, place, ..
+        } => {
+            let (x, y) = place.apply((0., 0.));
+            Some((text, x, y, font.size))
+        }
+        _ => None,
+    });
+    texts.collect()
+}
+
+#[test]
+fn an_equation_is_drawn_in_the_text_of_its_shape() {
+    let book = load();
+    let kept = sheet(&book, "Kept");
+    // In a line of text: after the words before it and before those after,
+    // on their baseline, its exponent smaller and higher.
+    let inline = drawn(&book, kept, named(&book, kept, "Inline"), (400., 80.));
+    let at = |text: &str| {
+        let found = inline.iter().find(|t| t.0.trim() == text);
+        found
+            .unwrap_or_else(|| panic!("no {text} in {inline:?}"))
+            .clone()
+    };
+    let (area, radius, two, exactly) = (at("Area"), at("r"), at("2"), at("exactly"));
+    assert!(area.1 < radius.1 && radius.1 < two.1 && two.1 < exactly.1);
+    assert_eq!((area.2, exactly.2), (radius.2, radius.2));
+    assert!(two.2 < radius.2 && two.3 < radius.3);
+    assert!(at("A second paragraph").2 > radius.2);
+    // Alone in its paragraph it stands in the middle, in the size and with
+    // the bar of its fraction.
+    let large = named(&book, kept, "Large");
+    let marks = book
+        .drawing_marks(kept, large, (400., 107.), &ApproxMeasure)
+        .unwrap();
+    let texts = drawn(&book, kept, large, (400., 107.));
+    let x = texts.iter().find(|t| t.0 == "x").unwrap();
+    let below = texts.iter().rfind(|t| t.0 == "a").unwrap();
+    assert!(x.1 > 60. && x.1 < 200. && below.2 > x.2);
+    assert!((x.3 - 20. * 96. / 72.).abs() < 0.1);
+    let bars = marks.iter().filter(|m| matches!(m, Mark::Fill { .. }));
+    assert!(bars.count() >= 2, "the shape's own fill and the bar");
+}
+
+/// What Excel builds otherwise than zcel does, with the reason.
+const BUILT_OTHERWISE: &[(&str, &str)] = &[(
+    r"\int_0^\infty e^(-x^2) dx",
+    "Excel takes the dx into the upper limit and leaves the integral over nothing",
+)];
+
+/// Every line of the corpus builds up in zcel to the tree Excel's own
+/// build-up of it was read as.
+#[test]
+fn a_linear_form_builds_up_to_what_excel_builds() {
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let mut differ = Vec::new();
+    for (n, case) in cases().iter().enumerate() {
+        let drawing = named(&book, corpus, &format!("E{}", n + 1));
+        let theirs = equations(drawing)[0].joined().row;
+        let ours = linear::build(case);
+        let known = BUILT_OTHERWISE.iter().any(|(k, _)| k == case);
+        if (ours != theirs) != known {
+            differ.push(format!("{case}:\n  zcel  {ours:?}\n  Excel {theirs:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// What is lost of an equation in its linear form, by the line of the
+/// corpus: built up again from it, it is not the tree it was.
+const LOST_IN_LINEAR: &[&str] = &[];
+
+/// An equation's linear form builds up to the equation again, so one whose
+/// text is edited is still the one it was but for the edit.
+#[test]
+fn the_linear_form_of_an_equation_builds_up_to_it_again() {
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let mut differ = Vec::new();
+    for (n, case) in cases().iter().enumerate() {
+        let drawing = named(&book, corpus, &format!("E{}", n + 1));
+        let was = equations(drawing)[0].joined().row;
+        let linear = linear::write(equations(drawing)[0]);
+        let again = linear::build(&linear);
+        if (again != was) != LOST_IN_LINEAR.contains(&case.as_str()) {
+            differ.push(format!("{case}: {linear}\n  now {again:?}\n  was {was:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// An equation typed in linear form is written as its structures, and read
+/// from them as it was built: for every line of the corpus, typed over
+/// the equation of a text box.
+#[test]
+fn a_typed_equation_is_written_as_it_is_built() {
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = named(&book, corpus, "E1");
+    for case in cases() {
+        let typed = format!("{ZONE_START}{case}{ZONE_END}");
+        let new = edited(first, &[ShapeEdit::Text(typed)]).unwrap();
+        let [equation] = equations(&new)[..] else {
+            panic!("{case}: {:?}", text(&new));
+        };
+        assert!(equation.display, "{case}");
+        assert_eq!(equation.joined().row, linear::build(&case), "{case}");
+        // What does not know equations is given the same in letters.
+        let plain = linear::write(equation);
+        assert_eq!(fallback(source(&new)), plain, "{case}");
+    }
+    // Greek letters and Latin ones are in runs of their own, as Excel
+    // writes them: it reads a run of both wrongly.
+    let typed = format!("{ZONE_START}2\\pi r{ZONE_END}");
+    let new = edited(first, &[ShapeEdit::Text(typed)]).unwrap();
+    let texts: Vec<&str> = written(source(&new))[0]
+        .split("<m:t>")
+        .skip(1)
+        .map(|t| t.split_once("</m:t>").unwrap().0)
+        .collect();
+    assert_eq!(texts, ["2", "𝜋", "𝑟"]);
+    // It looks as the equation before it did, and is saved so.
+    let typed = format!("{ZONE_START}a/b{ZONE_END}");
+    let large = named(&book, sheet(&book, "Kept"), "Large");
+    let new = edited(large, &[ShapeEdit::Text(typed.clone())]).unwrap();
+    let xml = source(&new);
+    assert!(xml.contains(r#"<m:f><m:fPr><m:ctrlPr><a:rPr lang="en-US" sz="2000" i="1">"#));
+    assert!(xml.contains(r#"<a:srgbClr val="C00000"/>"#) && xml.contains("Cambria Math"));
+    let kept = sheet(&book, "Kept");
+    let mut book = book;
+    assert!(book.set_drawing(kept, new.clone()));
+    let back = again(&book);
+    let saved = named(&back, sheet(&back, "Kept"), "Large");
+    assert_eq!(text(saved).plain(), typed);
+    assert_eq!(equations(saved), equations(&new));
+}
+
+#[test]
+fn an_equation_typed_in_a_text_box_made_here_is_written_in_both_ways() {
+    let mut book = load();
+    let kept = sheet(&book, "Kept");
+    let made = new_shape(&NewShape {
+        preset: "rect",
+        name: "TextBox 9".into(),
+        text_box: true,
+        heads: (false, false),
+        flips: (false, false),
+        anchor: Anchor::TwoCell {
+            from: Marker::new(8, 0, 2, 0),
+            to: Marker::new(12, 0, 6, 0),
+            follows: Follows::MoveAndSize,
+            size: Some((2_438_400, 762_000)),
+        },
+        at: [4_876_800, 381_000, 2_438_400, 762_000],
+    });
+    let typed = format!("Mass: {ZONE_START}E=mc^2{ZONE_END}\n{ZONE_START}{ZONE_END}");
+    let new = edited(&made, &[ShapeEdit::Text(typed.clone())]).unwrap();
+    // The shape for those that know equations, and the same in letters for
+    // those that do not.
+    let xml = source(&new);
+    assert!(xml.contains("<mc:AlternateContent xmlns:mc="));
+    assert!(xml.contains(r#"<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:sp "#));
+    assert_eq!(fallback(xml), "Mass: E=mc^2");
+    assert_eq!(text(&new).plain(), typed);
+    // In a line of text it is of the line; alone, and still empty, a
+    // display.
+    let [mass, empty] = equations(&new)[..] else {
+        panic!("{:?}", text(&new));
+    };
+    assert!(!mass.display && empty.display && empty.is_empty());
+    assert_eq!(mass.joined().row, linear::build("E=mc^2"));
+    // Typing on changes it; taking a mark away leaves its letters.
+    let more = typed.replace("mc^2", "mc^2/2");
+    let changed = edited(&new, &[ShapeEdit::Text(more)]).unwrap();
+    assert_eq!(
+        equations(&changed)[0].joined().row,
+        linear::build("E=mc^2/2")
+    );
+    assert_eq!(source(&changed).matches("<mc:AlternateContent").count(), 1);
+    let unmarked = typed.replacen(ZONE_START, "", 1);
+    let plain = edited(&new, &[ShapeEdit::Text(unmarked)]).unwrap();
+    assert_eq!(equations(&plain).len(), 1);
+    assert!(text(&plain).plain().starts_with("Mass: E=mc^2\n"));
+
+    let id = book.paste_drawing(kept, new.clone());
+    let back = again(&book);
+    let there = sheet(&back, "Kept");
+    let saved = back.drawings(there).find(|d| text(d).plain() == typed);
+    let saved = saved.unwrap_or_else(|| panic!("{id:?} is not saved"));
+    assert_eq!(text(saved).plain(), typed);
+    assert_eq!(equations(saved), equations(&new));
+}
+
+/// A workbook made here with every line of the corpus typed as an
+/// equation in a text box of its own, for Excel to open
+/// (`tools/oracle/windows/open-check.ps1`): with `ZCEL_ORACLE_DIR` set and
+/// `--ignored`. If Excel's own save of it is there too
+/// (`equations-typed-excel.xlsx`), the equations in that are the ones
+/// written.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_typed_equations_for_excel() {
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut typed = cases();
+    typed.push(String::new());
+    for (i, case) in typed.iter().enumerate() {
+        let (row, col) = ((i / 4) as u32 * 4, (i % 4) as u32 * 4);
+        let made = new_shape(&NewShape {
+            preset: "rect",
+            name: format!("TextBox {}", i + 1),
+            text_box: true,
+            heads: (false, false),
+            flips: (false, false),
+            anchor: Anchor::TwoCell {
+                from: Marker::new(col, 0, row, 0),
+                to: Marker::new(col + 3, 0, row + 3, 0),
+                follows: Follows::MoveAndSize,
+                size: Some((1_828_800, 571_500)),
+            },
+            at: [0, 0, 1_828_800, 571_500],
+        });
+        // Every third among text, the others alone.
+        let text = match i % 3 {
+            0 => format!("So {ZONE_START}{case}{ZONE_END} it is"),
+            _ => format!("{ZONE_START}{case}{ZONE_END}"),
+        };
+        let new = edited(&made, &[ShapeEdit::Text(text)]).unwrap();
+        book.paste_drawing(sheet, new).unwrap();
+    }
+    zcel_io::save(&book, sheet, &out.join("equations-typed.xlsx")).unwrap();
+
+    let excel = out.join("equations-typed-excel.xlsx");
+    if !excel.exists() {
+        return;
+    }
+    let back = zcel_io::load(&excel).unwrap().book;
+    let there = back.first_sheet();
+    let mut differ = Vec::new();
+    assert_eq!(back.drawings(there).count(), typed.len());
+    for (drawing, saved) in book.drawings(sheet).zip(back.drawings(there)) {
+        let (mut was, is) = (equations(drawing), equations(saved));
+        // An equation with nothing in it Excel leaves out.
+        was.retain(|e| !e.is_empty());
+        let same =
+            was.len() == is.len() && was.iter().zip(&is).all(|(a, b)| a.joined() == b.joined());
+        if !same {
+            differ.push(format!("{}: {was:?}\n  Excel {is:?}", drawing.name));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
