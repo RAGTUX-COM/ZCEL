@@ -310,7 +310,8 @@ impl GridState {
 
     /// The shape with `edits` made, for a drag to show before it ends.
     pub fn shape_with(&self, id: DrawingId, edits: &[ShapeEdit]) -> Option<Drawing> {
-        shapes::edited(self.book.drawing(self.sheet, id)?, edits)
+        let drawing = self.book.drawing(self.sheet, id)?;
+        shapes::edited_in(drawing, edits, &self.book.theme().effects)
     }
 
     /// Makes `edits` to the selected shapes.
@@ -329,7 +330,7 @@ impl GridState {
             .filter(|d| ids.contains(&d.id))
             .filter_map(|d| {
                 let was = self.is_sideways(d.id);
-                let new = shapes::edited(d, &edits(d))?;
+                let new = shapes::edited_in(d, &edits(d), &self.book.theme().effects)?;
                 let now = new.kind.object().is_some_and(|o| o.place.is_sideways());
                 Some((new, was != now))
             })

@@ -1623,9 +1623,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   every control is shown, off, where Excel shows only the choices of
   fill and line. An object that is not Locked is
   kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
-  The shadow the theme gives a shape of an intense style is not drawn;
-  when such a shape is given another effect, Excel writes the theme's
-  shadow beside it and zcel does not, so the shadow goes.
+  The shadow, glow or reflection the theme gives a shape of an intense
+  style is not drawn until another of the shape's effects is changed,
+  which writes them into the shape.
   Bevels and shapes turned in depth are drawn flat, and the effects of the
   letters in a shape are not drawn; WordArt bent along a
   path is set straight, a gradient in text shows as its first colour, and

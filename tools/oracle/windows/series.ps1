@@ -19,15 +19,8 @@ $ErrorActionPreference = 'Stop'
 $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 . "$PSScriptRoot\own-excel.ps1"
-$x = Start-OwnExcel -Seconds 3600
-
 # Should Excel stop answering, the run ends and takes its Excel with it.
-$watch = Start-Job -ArgumentList $OwnExcelPid {
-    param($p)
-    Start-Sleep 300
-    $q = Get-Process -Id $p -ErrorAction SilentlyContinue
-    if ($q -and $q.ProcessName -eq 'EXCEL') { Stop-Process -Id $p -Force }
-}
+$x = Start-OwnExcel -Seconds 300
 $types = @{ linear = -4132; growth = 2; date = 3; autofill = 4 }
 $units = @{ day = 1; weekday = 2; month = 3; year = 4 }
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -79,4 +72,4 @@ try {
     }
     [IO.File]::WriteAllLines($Out, $lines)
     "wrote $Out ($($lines.Count - 1) cases)"
-} finally { Stop-OwnExcel $x; Remove-Job $watch -Force }
+} finally { Stop-OwnExcel $x }

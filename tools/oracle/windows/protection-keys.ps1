@@ -101,9 +101,8 @@ function Attempt($ws, $cell, [string] $digit, $pw) {
 function At($col, [int] $row) { "$col$($row + $Shift)" }
 
 try {
-    Show-OwnExcel $x
-    # Alerts stay on: what Excel says to a key is what is read.
-    $x.DisplayAlerts = $true
+    # Alerts are on: what Excel says to a key is what is read.
+    Show-OwnExcel $x -Alerts
     $wb = $x.Workbooks.Open($File)
     $s = $wb.Sheets('Select'); $s.Activate()
     "-- Select: only unlocked cells may be selected"

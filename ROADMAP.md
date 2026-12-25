@@ -6136,6 +6136,14 @@ Names groups runs; none is shown disabled.
   read "missing" in the table); Margins > Last Custom Setting, the Scale
   box's arrows and Accounting's other currencies; when Excel offers
   PivotChart & PivotTable, for which no control name was found.
+  Since 2026-12-25 the first change to a shape's effects writes the ones
+  its style takes from the theme into the shape, as Excel does (read from
+  files it saved, over four themes;
+  `a_change_of_effects_keeps_the_others_of_the_theme`), and the previews of
+  Chart Styles, which are laid out on the window's thread, draw at most 24
+  series of 60 points
+  (`the_previews_of_a_large_chart_are_of_a_part_of_it`). Left: the theme's
+  effects are not drawn while the shape has no list of its own.
   Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
   (`GridState::align_vertical`), Decrease and Increase Indent
   (`change_indent`), Double Underline (`toggle_double_underline`), Comma
@@ -8276,7 +8284,8 @@ under "Not planned" with its reason.
   text only, where the person may not make one; ~~a mapped network drive
   counts as this computer~~ (2026-12-25: it is asked about like a server,
   and pictures linked to it are not read, unless the workbook is on the
-  same drive; Windows is asked what a letter stands for through `winsafe`);
+  same drive; Windows is asked what a letter stands for through `winsafe`;
+  a path that names no drive is taken on the one zcel is in, `rooted`);
   and a copy of a linked picture in another
   workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved

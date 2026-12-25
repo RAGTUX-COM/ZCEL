@@ -546,7 +546,7 @@ pub mod themes {
 /// Where links to other workbooks lead.
 pub mod links {
     pub use crate::package::links::{
-        IsDisk, Reach, drive_of, is_absolute, is_own_disk, is_web, led_away, reach,
+        IsDisk, Reach, drive_of, is_absolute, is_own_disk, is_web, led_away, reach, rooted,
     };
 }
 

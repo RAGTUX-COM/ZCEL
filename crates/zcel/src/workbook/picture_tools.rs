@@ -17,6 +17,7 @@ use zcel_core::shape::effect::{Effects, Tone};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Mark, Segment};
 use zcel_core::shape::{Fill, LineLook, Object, ObjectKind, Place};
+use zcel_core::theme::ThemeEffects;
 use zcel_core::{Drawing, DrawingId, DrawingKind, Picture, SheetId};
 use zcel_io::shapes::{self, EffectKind, Look, Recolor, ShapeEdit};
 use zcel_io::{FontBook, raster};
@@ -487,10 +488,11 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
 fn sample_of(
     drawing: &Drawing,
     edits: &[ShapeEdit],
+    effects: &ThemeEffects,
     image: Option<&Arc<Picture>>,
     (w, h): (f32, f32),
 ) -> Option<Drawing> {
-    let mut new = shapes::edited(drawing, edits)?;
+    let mut new = shapes::edited_in(drawing, edits, effects)?;
     let object = new.kind.object_mut()?;
     object.place = Place {
         w: f64::from(w) * 9525.,
@@ -1230,7 +1232,11 @@ impl Workbook {
         // A line lying flat has no height of its own.
         let own = (w.max(1.), h.max(1.));
         let image = drawing.kind.image().cloned();
+        let of_theme = self.state.book.theme().effects.clone();
         let now = shapes::edited(drawing, &[]).map(|d| d.kind);
+        // No Glow of a shape with a shadow of the theme's gives it that
+        // shadow for its own, which is no change to see.
+        let kept = shapes::with_own_effects(drawing, &of_theme).map(|d| d.kind);
         let effects = object
             .picture()
             .map_or_else(Vec::new, |f| f.effects.clone());
@@ -1256,8 +1262,9 @@ impl Workbook {
             .map(|choice| {
                 // One that would change nothing is what the picture has.
                 let has = if choice.effects.is_empty() {
-                    let new = shapes::edited(drawing, &choice.edits);
-                    new.is_some_and(|new| Some(new.kind) == now)
+                    let new = shapes::edited_in(drawing, &choice.edits, &of_theme);
+                    let new = new.map(|d| d.kind);
+                    new.is_some() && (new == now || new == kept)
                 } else {
                     let light = |e: &PictureEffect| matches!(e, PictureEffect::Light { .. });
                     let lit = lum && choice.effects.iter().any(light);
@@ -1328,7 +1335,7 @@ impl Workbook {
             let Ok(marks) = this.update(cx, |wb, _| {
                 let marks_of = |(n, (choice, _)): (usize, &(Choice, bool))| {
                     let image = small.as_ref().and_then(|all| all[n].as_ref());
-                    let sample = sample_of(&drawing, &choice.edits, image, real)?;
+                    let sample = sample_of(&drawing, &choice.edits, &of_theme, image, real)?;
                     let size = (f64::from(real.0), f64::from(real.1));
                     let fonts = FontBook::system();
                     wb.state.book.drawing_marks(sheet, &sample, size, fonts)

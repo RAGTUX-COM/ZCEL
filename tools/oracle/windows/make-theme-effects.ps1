@@ -54,7 +54,7 @@ if ($Check) {
             Show-Theme $file.Name $book
         }
     } finally {
-        Stop-OwnExcel $x
+        Stop-AllOwnExcel
     }
     return
 }
@@ -110,5 +110,5 @@ try {
     [IO.File]::WriteAllLines((Join-Path $Out 'media.txt'), $media)
     Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
 } finally {
-    Stop-OwnExcel $x
+    Stop-AllOwnExcel
 }

@@ -8,6 +8,7 @@ use zcel_core::shape::line::{Compound, Head, HeadKind};
 use zcel_core::shape::mark::{Cap, Join};
 use zcel_core::shape::text::{TextAlign, TextAnchor, TextWay};
 use zcel_core::shape::{Fill, Gradient, GradientWay, Object, ObjectKind, Place};
+use zcel_core::theme::ThemeEffects;
 
 use super::adjust::LAYER_ID;
 use super::tree::{Element, Item};
@@ -364,25 +365,52 @@ pub fn new_shape(new: &NewShape<'_>) -> Drawing {
 }
 
 /// `drawing`, a shape or a group of them, with `edits` made in turn; `None`
-/// for a drawing they cannot be made to.
+/// for a drawing they cannot be made to. The theme is a new book's:
+/// [`edited_in`] for another.
 pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
+    edited_in(drawing, edits, &ThemeEffects::default())
+}
+
+/// `drawing` with the effects its style takes from the theme's `effects`
+/// written into its own list, as the first change to them has it.
+pub fn with_own_effects(drawing: &Drawing, effects: &ThemeEffects) -> Option<Drawing> {
+    let own = |object: &mut Element| {
+        if let Some(list) = theme_effects(object, effects) {
+            look(object).put(list, LOOK);
+        }
+    };
+    changed(drawing, &|root| objects(root).into_iter().for_each(own))
+}
+
+/// As [`edited`], in a book whose theme has `effects`.
+pub fn edited_in(
+    drawing: &Drawing,
+    edits: &[ShapeEdit],
+    effects: &ThemeEffects,
+) -> Option<Drawing> {
+    changed(drawing, &|root| {
+        for edit in edits {
+            for object in objects(root) {
+                change(object, edit, effects);
+            }
+        }
+        if edits
+            .iter()
+            .any(|e| matches!(e, ShapeEdit::Text(_) | ShapeEdit::TextOf(..)))
+        {
+            super::retype::wrap_equations(root);
+            super::retype::refresh_fallbacks(root);
+        }
+    })
+}
+
+fn changed(drawing: &Drawing, change: &dyn Fn(&mut Element)) -> Option<Drawing> {
     let drawing = &with_element(drawing)?;
     let (Some(object), Some((xml, was))) = (drawing.kind.object(), &drawing.source) else {
         return None;
     };
     let mut root = Element::parse(&with_links(xml, object))?;
-    for edit in edits {
-        for object in objects(&mut root) {
-            change(object, edit);
-        }
-    }
-    if edits
-        .iter()
-        .any(|e| matches!(e, ShapeEdit::Text(_) | ShapeEdit::TextOf(..)))
-    {
-        super::retype::wrap_equations(&mut root);
-        super::retype::refresh_fallbacks(&mut root);
-    }
+    change(&mut root);
     let xml = root.to_xml();
     let mut object = super::super::shapes::read(&xml, &mut |id| image_of(object, id))?;
     object.hidden = drawing.hidden;
@@ -639,7 +667,7 @@ fn member<'a>(object: &'a mut Element, left: &mut usize) -> Option<&'a mut Eleme
     objects(object).into_iter().find_map(|o| member(o, left))
 }
 
-fn change(object: &mut Element, edit: &ShapeEdit) {
+fn change(object: &mut Element, edit: &ShapeEdit, effects: &ThemeEffects) {
     // What is one object's goes to it, a look to all in a group.
     let own = matches!(
         edit,
@@ -652,13 +680,13 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
     );
     if let ShapeEdit::TextOf(n, text) = edit {
         if let Some(member) = member(object, &mut { *n }) {
-            change(member, &ShapeEdit::Text(text.clone()));
+            change(member, &ShapeEdit::Text(text.clone()), effects);
         }
         return;
     }
     if object.name() == "grpSp" && !own {
         for member in objects(object) {
-            change(member, edit);
+            change(member, edit, effects);
         }
         return;
     }
@@ -694,7 +722,7 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
                 }) =>
         {
             line(object).put(paint(Some(&ShapeColor::theme(1))), LINE);
-            change(object, edit);
+            change(object, edit, effects);
         }
         ShapeEdit::LineWidth(points) => set_width(line(object), *points),
         ShapeEdit::LineDash(name) => {
@@ -820,15 +848,15 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
             change_body(props, *edit);
         }
         ShapeEdit::Effect(kind, part, value) => {
-            change_effect(effect(object, *kind), *part, *value);
+            change_effect(effect(object, *kind, effects), *part, *value);
         }
         ShapeEdit::EffectColor(kind, color) => {
-            let effect = effect(object, *kind);
+            let effect = effect(object, *kind, effects);
             if !matches!(effect.name(), "reflection" | "softEdge") {
                 effect.items = vec![Item::Element(color_xml(color))];
             }
         }
-        ShapeEdit::Look(look) => put_look(object, look),
+        ShapeEdit::Look(look) => put_look(object, look, effects),
         ShapeEdit::NoEffect(kind) => {
             let names: &[&str] = match kind {
                 EffectKind::Shadow => &["innerShdw", "outerShdw", "prstShdw"],
@@ -836,21 +864,16 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
                 EffectKind::Glow => &["glow"],
                 EffectKind::SoftEdges => &["softEdge"],
             };
-            // The theme gives a shape of some styles a shadow, which only a
-            // list of its own takes off: empty, as Excel writes it. Taking
-            // off another kind, which the shape has not, leaves that
-            // shadow, as Excel does.
-            let of_theme = matches!(kind, EffectKind::Shadow)
-                && object
-                    .child("style")
-                    .and_then(|s| s.child("effectRef"))
-                    .and_then(|r| r.tag.get("idx"))
-                    .is_some_and(|idx| idx != "0");
-            let props = look(object);
-            if let Some(list) = props.child_mut("effectLst") {
+            // What the theme gives a shape only a list of its own takes
+            // off. Excel writes the theme's others into it, and none for
+            // a shadow the theme does not give either.
+            if let Some(list) = theme_effects(object, effects)
+                && (*kind != EffectKind::Shadow || names.iter().any(|n| list.child(n).is_some()))
+            {
+                look(object).put(list, LOOK);
+            }
+            if let Some(list) = look(object).child_mut("effectLst") {
                 list.remove(names);
-            } else if of_theme && props.child("effectDag").is_none() {
-                props.put(Element::new("a:effectLst"), LOOK);
             }
         }
         _ if is_picture => change_picture(object, edit),
@@ -964,14 +987,64 @@ fn change_picture(object: &mut Element, edit: &ShapeEdit) {
     }
 }
 
+/// The effects the theme gives an object by its style, as a list of its
+/// own, in the colour the style asks for them in: `None` where it has a
+/// list already or the theme gives it nothing.
+fn theme_effects(object: &Element, effects: &ThemeEffects) -> Option<Element> {
+    if object.child("spPr").is_some_and(|look| {
+        look.child("effectLst")
+            .or(look.child("effectDag"))
+            .is_some()
+    }) {
+        return None;
+    }
+    let asked = object.child("style")?.child("effectRef")?;
+    let at: usize = asked.tag.get("idx")?.parse().ok()?;
+    if at == 0 {
+        return None;
+    }
+    let mut list = Element::parse(crate::theme::effect_list(effects, at)?)?;
+    let color = asked.items.iter().find_map(Item::element);
+    in_color(&mut list, color, &black());
+    list.items.iter().find_map(Item::element)?;
+    Some(list)
+}
+
+fn black() -> Element {
+    Element::new("a:srgbClr").with("val", "000000")
+}
+
+/// Puts `color`, or `without` where there is none, where `within` says the
+/// colour asked for (`phClr`), changed as is said there.
+fn in_color(within: &mut Element, color: Option<&Element>, without: &Element) {
+    for child in within.items.iter_mut().filter_map(Item::element_mut) {
+        in_color(child, color, without);
+        if child.name() == "schemeClr" && child.tag.get("val").as_deref() == Some("phClr") {
+            let changes = std::mem::take(&mut child.items);
+            *child = color.unwrap_or(without).clone();
+            child.items.extend(changes);
+        }
+    }
+}
+
+/// The list of an object's own effects, which starts as the theme's.
+fn effect_list<'a>(object: &'a mut Element, effects: &ThemeEffects) -> &'a mut Element {
+    let of_theme = theme_effects(object, effects);
+    let props = look(object);
+    props.remove(&["effectDag"]);
+    if let Some(list) = of_theme {
+        props.put(list, LOOK);
+    }
+    props.child_or("a:effectLst", LOOK)
+}
+
 /// The effect of a kind an object has, put in as Excel first makes it when
 /// there is none.
-fn effect(object: &mut Element, kind: EffectKind) -> &mut Element {
-    let black = || {
-        Element::new("a:srgbClr")
-            .with("val", "000000")
-            .holding(Element::new("a:alpha").with("val", "43137"))
-    };
+fn effect<'a>(
+    object: &'a mut Element,
+    kind: EffectKind,
+    effects: &ThemeEffects,
+) -> &'a mut Element {
     let (names, new): (&[&str], Element) = match kind {
         EffectKind::Shadow => (
             &["outerShdw", "innerShdw"],
@@ -981,7 +1054,7 @@ fn effect(object: &mut Element, kind: EffectKind) -> &mut Element {
                 .with("dir", "5400000")
                 .with("algn", "ctr")
                 .with("rotWithShape", "0")
-                .holding(black()),
+                .holding(black().holding(Element::new("a:alpha").with("val", "43137"))),
         ),
         EffectKind::Reflection => (
             &["reflection"],
@@ -1004,9 +1077,7 @@ fn effect(object: &mut Element, kind: EffectKind) -> &mut Element {
         ),
         EffectKind::SoftEdges => (&["softEdge"], Element::new("a:softEdge").with("rad", "0")),
     };
-    let props = look(object);
-    props.remove(&["effectDag"]);
-    let list = props.child_or("a:effectLst", LOOK);
+    let list = effect_list(object, effects);
     let held = names
         .iter()
         .copied()
@@ -1117,11 +1188,10 @@ fn set_transparency(blip: &mut Element, by: f64) {
 
 /// Gives an object what a look sets: a picture style in the place of all
 /// that is said of its looks, an effect in the place of one of its kind.
-fn put_look(object: &mut Element, new: &Look) {
+fn put_look(object: &mut Element, new: &Look, effects: &ThemeEffects) {
     let Some(set) = Element::parse(&format!("<set>{}</set>", new.xml)) else {
         return;
     };
-    let props = look(object);
     let elements: Vec<Element> = set
         .items
         .iter()
@@ -1130,13 +1200,13 @@ fn put_look(object: &mut Element, new: &Look) {
         .collect();
     let is_effect = |e: &Element| EFFECTS.iter().any(|names| names.contains(&e.name()));
     if elements.iter().all(is_effect) {
-        props.remove(&["effectDag"]);
-        let list = props.child_or("a:effectLst", LOOK);
+        let list = effect_list(object, effects);
         for element in elements {
             list.put(element, EFFECTS);
         }
         return;
     }
+    let props = look(object);
     props.items.retain(|item| {
         item.element()
             .is_some_and(|e| matches!(e.name(), "xfrm" | "extLst"))
@@ -1760,7 +1830,7 @@ pub fn ungrouped(
             _ => vec![&mut part],
         };
         for object in ways {
-            change(object, &ShapeEdit::Turn(turn));
+            change(object, &ShapeEdit::Turn(turn), &ThemeEffects::default());
             if own.flip_h {
                 flip(object, "flipH");
             }

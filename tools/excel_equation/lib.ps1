@@ -1,5 +1,5 @@
-# Shared helpers: an Excel of our own, shown off the left edge of the
-# screen, and UI Automation helpers. Sends no keys.
+# Shared helpers: an Excel of our own, shown on a private desktop, and UI
+# Automation helpers. Sends no keys.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
@@ -11,12 +11,6 @@ if (-not ('Gal.W' -as [type])) {
     Add-Type -Namespace Gal -Name W -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out RECT r);
-[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hWnd, out uint processId);
-[DllImport("user32.dll")] public static extern System.IntPtr GetThreadDesktop(uint tid);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetUserObjectInformation(System.IntPtr h, int idx, System.Text.StringBuilder sb, int len, out int needed);
-public static string DeskOfWindow(System.IntPtr hwnd) { uint p; uint tid = GetWindowThreadProcessId(hwnd, out p); var sb = new System.Text.StringBuilder(256); int n; GetUserObjectInformation(GetThreadDesktop(tid), 2, sb, 512, out n); return sb.ToString(); }
 '@
 }
 $A = [System.Windows.Automation.AutomationElement]
@@ -53,20 +47,24 @@ function Dump($e, $depth, $w, $max = 14) {
     foreach ($k in (Kids $e)) { Dump $k ($depth + 1) $w $max }
 }
 
-# Starts our Excel hidden, moves it off the left edge, shows it, and checks
-# that its window is wholly left of every screen; hides it and throws if not.
+# Starts our Excel on the private desktop rundesk.ps1 made, shows it there,
+# moves it off the left edge, and checks that its window is wholly left of
+# every screen. Whoever gets it stops it; if it cannot be given, it is
+# stopped here.
 function Start-OffscreenExcel([int] $Seconds = 540, [string] $Tag = '') {
-    $x = Start-OwnExcel -Seconds $Seconds
-    $script:XlPid = $script:OwnExcelPid
-    [IO.File]::WriteAllText((Join-Path $script:Galdir "pid$Tag.txt"), "excel pid=$($script:XlPid) started=$($script:OwnExcelStarted)`n")
-    # Only ever shown on a desktop of our own (see rundesk.ps1), never the user's.
-    $script:Desk = [Gal.W]::DeskOfWindow([IntPtr]$x.Hwnd)
-    if ($script:Desk -notlike 'zcelgal*') { Stop-OwnExcel $x; throw "Excel is on desktop '$($script:Desk)', not ours" }
-    $x.WindowState = -4143
-    $x.Left = -4000; $x.Top = 0; $x.Width = 1500; $x.Height = 600
-    $x.Visible = $true
-    Assert-Offscreen $x
-    $x
+    $x = Start-OwnExcel -Seconds $Seconds -PrivateDesktop
+    $given = $false
+    try {
+        $script:XlPid = $script:OwnExcelPid
+        [IO.File]::WriteAllText((Join-Path $script:Galdir "pid$Tag.txt"), "excel pid=$($script:XlPid) started=$($script:OwnExcelStarted)`n")
+        $script:Desk = [ZcelOracle.Win32]::DesktopOf([IntPtr]$x.Hwnd)
+        Show-OwnExcel $x
+        $x.WindowState = -4143
+        $x.Left = -4000; $x.Top = 0; $x.Width = 1500; $x.Height = 600
+        Assert-Offscreen $x
+        $given = $true
+        $x
+    } finally { if (-not $given) { Stop-OwnExcel $x } }
 }
 function Assert-Offscreen($x) {
     $r = New-Object Gal.W+RECT
