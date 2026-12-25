@@ -107,6 +107,21 @@ impl Workbook {
             )
     }
 
+    /// `enter` with the keyboard brought to the dialog that holds
+    /// `target` first: a screen reader enters a field of a pane, or of a
+    /// dialog that leaves the grid free, from anywhere.
+    fn entering(
+        &self,
+        target: TextTarget,
+        enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    ) -> Press {
+        let focus = self.focus_of(target).clone();
+        Rc::new(move |this, window, cx| {
+            window.focus(&focus, cx);
+            enter(this, window, cx);
+        })
+    }
+
     /// A text field of the dialog that holds `target`, named `name` (a
     /// row's label, its colon dropped) and showing `text`. `current` is
     /// whether it is the dialog's current field, and `enter` makes it
@@ -124,7 +139,7 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
-        let enter: Press = Rc::new(enter);
+        let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let el = self.dialog_field_text(
             target,
@@ -157,7 +172,7 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
-        let enter: Press = Rc::new(enter);
+        let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let el =
             self.dialog_field_text(target, text, false, active, true, window, cx, enter.clone());
@@ -188,7 +203,7 @@ impl Workbook {
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
         let target = TextTarget::Form;
-        let enter: Press = Rc::new(enter);
+        let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let text = buffer.text();
         let lines = text.split('\n').count();
@@ -232,7 +247,7 @@ impl Workbook {
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
         step: impl Fn(&mut Workbook, bool, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
-        let enter: Press = Rc::new(enter);
+        let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let content = self.dialog_field_text(
             target,

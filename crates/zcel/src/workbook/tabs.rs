@@ -11,7 +11,7 @@ use gpui::{
 };
 use zcel_core::{Color, SheetId, TextBuffer};
 
-use super::a11y_shell::{Access, Press, on_press};
+use super::a11y_shell::{Access, Press, on_press, on_set_text};
 use super::chrome::{self, BarButton, icon};
 use super::document::Notice;
 use super::sheet_group::{SelectAllSheets, UngroupSheets};
@@ -440,9 +440,12 @@ impl Workbook {
         let renaming = active && self.renaming.is_some();
         let el = if renaming {
             let text = self.renaming.as_ref().map(|b| b.text().to_owned());
-            Access::new(Role::TextInput, "Sheet Name")
+            let el = Access::new(Role::TextInput, "Sheet Name")
                 .value(text.unwrap_or_default())
-                .apply(el)
+                .editable()
+                .apply(el);
+            let enter: Press = Rc::new(|this, window, cx| window.focus(&this.rename_focus, cx));
+            on_set_text(el, cx, enter)
         } else {
             let switch: Press = Rc::new(move |this, window, cx| {
                 if this.charts.picking() {

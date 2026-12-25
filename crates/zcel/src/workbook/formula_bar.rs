@@ -215,12 +215,27 @@ impl Workbook {
     /// The formula bar's text field, without its text: the active cell's
     /// input, or the entry being typed, which has the focus (see
     /// `a11y_shell.rs`).
-    fn formula_field(&self) -> gpui::Stateful<Div> {
-        Access::new(Role::MultilineTextInput, "Formula Bar")
+    fn formula_field(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let el = Access::new(Role::MultilineTextInput, "Formula Bar")
             .value(self.state.formula_text().into_owned())
             .description(self.state.active().to_string())
+            .editable()
             .current(self.root_focus() == a11y_shell::RootFocus::Entry)
-            .apply(div().id("formula-bar"))
+            .apply(div().id("formula-bar"));
+        // A text set in it is an entry begun, for Enter to keep.
+        let set: a11y_shell::SetText = Rc::new(|this, text, window, cx| {
+            window.focus(&this.focus, cx);
+            let text = text.replace("\r\n", "\n");
+            let set = move |s: &mut GridState| {
+                s.begin_edit();
+                s.edit_text(|b| {
+                    b.select_all();
+                    b.insert(&text);
+                });
+            };
+            this.edit_active(set, window, cx);
+        });
+        a11y_shell::on_set(el, cx, set)
     }
 
     pub(super) fn render_formula_bar(
@@ -231,7 +246,7 @@ impl Workbook {
         if !self.formula_bar.shown {
             // The field stays for a screen reader, which follows the
             // entry in it, and takes no room.
-            return div().h_0().overflow_hidden().child(self.formula_field());
+            return div().h_0().overflow_hidden().child(self.formula_field(cx));
         }
         let editing = self.state.editor().is_some();
         let lines = self.bar_lines();
@@ -328,7 +343,7 @@ impl Workbook {
             );
 
         let field = self
-            .formula_field()
+            .formula_field(cx)
             .flex_1()
             .min_w_0()
             .h_full()

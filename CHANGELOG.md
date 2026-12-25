@@ -1064,6 +1064,11 @@ ordinary code changes meet the optimised build before a tag.
   on opening. Copying such a number, filling with it and pasting the values
   of formulas keep them too. What is typed and what a text file holds are
   cut to fifteen, as in Excel.
+- A screen reader, or another program through UI Automation, can set the
+  text of a dialog's box, of the Name Box, of the Search box and of the
+  ribbon's typed boxes, and begin an entry through the formula bar. It is
+  as if typed there: Enter or OK takes it, Esc does not. Boxes that cannot
+  be typed in say that they are read only.
 
 ## [0.2.0] - 2026-12-15
 

@@ -20,11 +20,12 @@
 
 use std::rc::Rc;
 
-use gpui::accesskit::{Action as A11yAction, HasPopup, Node, Role, Toggled};
+use gpui::accesskit::{Action as A11yAction, ActionData, HasPopup, Node, Role, Toggled};
 use gpui::{App, Context, ElementId, SharedString, Window, prelude::*};
 
 use super::Workbook;
 use super::keyboard::{self, Part};
+use super::text_input::TextTarget;
 
 /// What a widget tells a screen reader about itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +48,9 @@ pub(super) struct Access {
     pub place: Option<(usize, usize)>,
     /// How deep in a tree it is, from 1.
     pub level: Option<usize>,
+    /// Whether its value can be set (see [`on_set_text`]). A field that
+    /// is not says it is read-only.
+    pub editable: bool,
     /// Whether it is the current part of the container that has the
     /// keyboard, so a screen reader is told it has the focus.
     pub current: bool,
@@ -69,6 +73,7 @@ impl Access {
             access_key: None,
             place: None,
             level: None,
+            editable: false,
             current: false,
         }
     }
@@ -133,6 +138,12 @@ impl Access {
         self
     }
 
+    /// Its value can be set: pair it with [`on_set_text`].
+    pub fn editable(mut self) -> Self {
+        self.editable = true;
+        self
+    }
+
     pub fn current(mut self, current: bool) -> Self {
         self.current = current;
         self
@@ -181,6 +192,27 @@ impl Access {
         if let Some(level) = self.level {
             node.set_level(level);
         }
+        if self.is_read_only() {
+            node.set_read_only();
+        }
+    }
+
+    /// Whether this is of a role that is taken to be typed in, or set,
+    /// and cannot be: a field that only shows something or is greyed, a
+    /// list that is chosen from, a slider.
+    pub fn is_read_only(&self) -> bool {
+        let set = matches!(
+            self.role,
+            Role::TextInput
+                | Role::MultilineTextInput
+                | Role::SearchInput
+                | Role::PasswordInput
+                | Role::ComboBox
+                | Role::EditableComboBox
+                | Role::SpinButton
+                | Role::Slider
+        );
+        set && (self.disabled || !self.editable)
     }
 
     /// The node this makes, as a screen reader is given it.
@@ -303,6 +335,55 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
     })
 }
 
+/// What sets a field's text for a screen reader or another program.
+pub(super) type SetText = Rc<dyn Fn(&mut Workbook, &str, &mut Window, &mut Context<Workbook>)>;
+
+/// Lets a screen reader, dictation or another program set the text of
+/// the field `el` (UI Automation's ValuePattern), as selecting what it
+/// holds and typing over it does: `enter` puts the keyboard in the field,
+/// and what the field does with what it holds (Enter, OK) stays to be
+/// done. It waits as a press does. The field's [`Access`] says it is
+/// [`Access::editable`].
+pub(super) fn on_set_text<E: StatefulInteractiveElement>(
+    el: E,
+    cx: &mut Context<Workbook>,
+    enter: Press,
+) -> E {
+    on_set(
+        el,
+        cx,
+        Rc::new(move |this, text, window, cx| {
+            enter(this, window, cx);
+            this.set_focused_text(text, window, cx);
+        }),
+    )
+}
+
+/// [`on_set_text`] of a field that takes its text with `set`.
+pub(super) fn on_set<E: StatefulInteractiveElement>(
+    el: E,
+    cx: &mut Context<Workbook>,
+    set: SetText,
+) -> E {
+    let part = keyboard::part_drawn();
+    let set: SetText = Rc::new(move |this, text, window, cx| {
+        if !this.press_waits(part, window) {
+            set(this, text, window, cx);
+        }
+    });
+    #[cfg(test)]
+    seen::record_set(&set);
+    let listener = cx.listener(move |this, text: &String, window, cx| set(this, text, window, cx));
+    el.on_a11y_action(A11yAction::SetValue, move |data, window, cx: &mut App| {
+        let text = match data {
+            Some(ActionData::Value(text)) => text.to_string(),
+            Some(ActionData::NumericValue(n)) => n.to_string(),
+            _ => return,
+        };
+        listener(&text, window, cx)
+    })
+}
+
 /// `press`, which waits while a part of the window above the one it is
 /// made in is open (`keyboard.rs`), or the question box: a screen
 /// reader's press reaches no control that a click cannot reach.
@@ -325,6 +406,22 @@ impl Workbook {
         let reading = self.loading.is_some().then_some(Part::TaskPane);
         keyboard::press_waits(part, self.modal_part(window).or(reading))
     }
+
+    /// Puts `text` in the field that has the keyboard, in place of what
+    /// it holds. The grid is no field: a field that did not take the
+    /// keyboard leaves the cell as it is.
+    pub(super) fn set_focused_text(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.focused_text(window);
+        if let Some(target) = target.filter(|t| *t != TextTarget::Cell) {
+            self.replace_text(target, text, window, cx);
+            cx.notify();
+        }
+    }
 }
 
 /// In tests, every [`Access`] put on an element as the window is drawn,
@@ -337,7 +434,7 @@ pub(super) mod seen {
 
     use gpui::SharedString;
 
-    use super::{Access, Press};
+    use super::{Access, Press, SetText};
 
     thread_local! {
         static SEEN: RefCell<Vec<Access>> = const { RefCell::new(Vec::new()) };
@@ -345,6 +442,23 @@ pub(super) mod seen {
 
     thread_local! {
         static PRESSES: RefCell<Vec<(SharedString, Press)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    thread_local! {
+        static SETS: RefCell<Vec<(usize, Access, SetText)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Keeps what sets the text of the field just made.
+    pub fn record_set(set: &SetText) {
+        let frame = last_frame();
+        let at = frame.len() - 1;
+        SETS.with(|s| s.borrow_mut().push((at, frame[at].clone(), set.clone())));
+    }
+
+    /// The fields of the last frame drawn whose text can be set, each
+    /// with its place in [`last_frame`] and what sets it.
+    pub fn sets() -> Vec<(usize, Access, SetText)> {
+        SETS.with(|s| s.borrow().clone())
     }
 
     pub fn record(access: &Access) {
@@ -371,6 +485,7 @@ pub(super) mod seen {
     pub fn begin_frame() {
         SEEN.with(|s| s.borrow_mut().clear());
         PRESSES.with(|p| p.borrow_mut().clear());
+        SETS.with(|s| s.borrow_mut().clear());
     }
 
     /// What the last frame drawn put on its elements, in order.
@@ -452,6 +567,65 @@ mod tests {
         handle: impl Fn(&Workbook) -> FocusHandle,
     ) -> bool {
         vcx.update(|window, cx| handle(wb.read(cx)).is_focused(window))
+    }
+
+    /// Sets the text of the field called `name` as UI Automation does.
+    fn set(vcx: &mut VisualTestContext, wb: &Entity<Workbook>, name: &str, text: &str) {
+        let (_, field, set) = seen::sets()
+            .into_iter()
+            .find(|(_, a, _)| a.label == name)
+            .unwrap_or_else(|| panic!("{name:?} cannot be set"));
+        assert!(!field.is_read_only());
+        wb.update_in(vcx, |wb, window, cx| set(wb, text, window, cx));
+        vcx.run_until_parked();
+    }
+
+    #[test]
+    fn only_a_field_that_can_be_set_is_not_read_only() {
+        let field = |role| Access::new(role, "Name").value("Total");
+        for role in [Role::TextInput, Role::SpinButton, Role::ComboBox] {
+            assert!(field(role).node().is_read_only());
+            assert!(!field(role).editable().node().is_read_only());
+            assert!(field(role).editable().disabled(true).node().is_read_only());
+        }
+        assert!(!field(Role::Button).node().is_read_only());
+    }
+
+    /// The bars' fields set through UI Automation's ValuePattern: each
+    /// holds the text as if typed, and Enter does what it does with it.
+    #[gpui::test]
+    fn the_bars_fields_take_a_text_set_in_them(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        set(vcx, &wb, "Formula Bar", "=1+2");
+        assert_eq!(find("Formula Bar").value.as_deref(), Some("=1+2"));
+        // Set again while the entry is typed, it replaces it.
+        set(vcx, &wb, "Formula Bar", "=2+3");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let a1 = |wb: &Workbook| {
+            let sheet = wb.state.sheet();
+            wb.state
+                .book
+                .input(sheet, zcel_core::CellRef::new(0, 0))
+                .unwrap()
+                .into_owned()
+        };
+        assert_eq!(wb.read_with(vcx, |wb, _| a1(wb)), "=2+3");
+        set(vcx, &wb, "Name Box", "C5");
+        assert_eq!(find("Name Box").value.as_deref(), Some("C5"));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let active = wb.read_with(vcx, |wb, _| wb.state.active().to_string());
+        assert_eq!(active, "C5");
+        set(vcx, &wb, "Search", "bold");
+        assert_eq!(find("Search").value.as_deref(), Some("bold"));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        set(vcx, &wb, "Font Size", "18");
+        assert_eq!(find("Font Size").value.as_deref(), Some("18"));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(find("Font Size").value.as_deref(), Some("18"));
     }
 
     #[test]

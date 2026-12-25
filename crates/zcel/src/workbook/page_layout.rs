@@ -17,6 +17,8 @@
 //! footer margin, each in three sections a third of the room between
 //! the side margins.
 
+use std::rc::Rc;
+
 use gpui::{
     Action, AnyElement, Bounds, ContentMask, Context, CursorStyle, Div, FocusHandle, Hsla,
     MouseButton, MouseDownEvent, PromptLevel, Role, SharedString, Stateful, Window, actions,
@@ -27,7 +29,7 @@ use zcel_core::{
     Axis, CellStyle, Color, FontFamily, FontSize, SheetViewMode, TextBuffer, Underline,
 };
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, Press, on_set_text};
 use super::text_input::{Surface, TextTarget};
 use super::{
     Cancel, Confirm, MoveDown, MoveUp, SelectDown, SelectUp, TabNext, TabPrev, Workbook, colors,
@@ -737,10 +739,14 @@ impl Workbook {
                     (paper.down * 2048 + paper.across) * 6 + usize::from(is_footer) * 3 + section,
                 );
                 let shown = section_text(text, &ctx);
+                let field = Access::new(Role::TextInput, name)
+                    .value(shown)
+                    .editable()
+                    .apply(el.id(id));
+                let enter: Press =
+                    Rc::new(move |this, window, cx| this.edit_header(place, page, window, cx));
                 out.push(
-                    Access::new(Role::TextInput, name)
-                        .value(shown)
-                        .apply(el.id(id))
+                    on_set_text(field, cx, enter)
                         .text_color(colors::cell_text())
                         .hover(|d| d.bg(colors::selected_over(colors::cell_bg())))
                         .children(prompt)
@@ -790,9 +796,11 @@ impl Workbook {
         );
         let el: Stateful<Div> = Access::new(Role::TextInput, name.to_owned())
             .value(self.page_layout.text.text().to_owned())
+            .editable()
             .current(true)
             .apply(el.id("page-header-field"));
-        let el = el
+        let enter: Press = Rc::new(|this, window, cx| window.focus(&this.page_layout.focus, cx));
+        let el = on_set_text(el, cx, enter)
             .key_context(FIELD_CONTEXT)
             .track_focus(&self.page_layout.focus)
             .bg(colors::cell_bg())
