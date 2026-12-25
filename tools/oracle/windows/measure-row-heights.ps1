@@ -98,4 +98,4 @@ try {
     [IO.File]::WriteAllLines($Out, $lines)
     Remove-Item -Recurse -Force $scratch
     "wrote $($lines.Count)"
-} finally { Stop-OwnExcel }
+} finally { Stop-OwnExcel $x }
