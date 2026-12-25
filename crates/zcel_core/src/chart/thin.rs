@@ -102,6 +102,11 @@ const TEXT_PLACE: f32 = 3.;
 /// One cell past the last of the largest chart [`seen`] looks at.
 const FURTHEST: i32 = 8192 + 1;
 
+/// The cell `v` is in, from one before the first to one past the last.
+fn cell(v: f32) -> i32 {
+    (v.floor() as i32).clamp(-1, FURTHEST)
+}
+
 /// The cells from `a` to `b` have their middles in, or the one between
 /// them where none has.
 fn span(a: f32, b: f32) -> std::ops::Range<i32> {
@@ -112,7 +117,7 @@ fn span(a: f32, b: f32) -> std::ops::Range<i32> {
     if from < to {
         from..to
     } else {
-        let at = ((a + b) / 2.).floor() as i32;
+        let at = cell((a + b) / 2.);
         at..at + 1
     }
 }
@@ -184,7 +189,7 @@ fn cells(mark: &Mark, runs: &mut Vec<(i32, std::ops::Range<i32>)>) {
                     let steps = far.clamp(1., 1e4).ceil();
                     runs.extend((0..=steps as usize).map(|n| {
                         let share = n as f32 / steps;
-                        let at = |a: f32, b: f32| ((a + (b - a) * share) * CELLS).floor() as i32;
+                        let at = |a: f32, b: f32| cell((a + (b - a) * share) * CELLS);
                         let x = at(a.0, b.0);
                         (at(a.1, b.1), x..x + 1)
                     }));
@@ -246,7 +251,7 @@ impl Covered {
 fn seen(marks: Vec<Mark>) -> Vec<Mark> {
     // As large as a chart gets, and more is not worth its memory.
     const MOST: f32 = 8192.;
-    const SMALL: i32 = 1024;
+    const SMALL: i64 = 1024;
     let mut ends = (0f32, 0f32);
     let mut texts = 0;
     for mark in &marks {
@@ -277,13 +282,15 @@ fn seen(marks: Vec<Mark>) -> Vec<Mark> {
             continue;
         }
         cells(&mark, &mut runs);
-        let all: i32 = runs.iter().map(|(_, along)| along.end - along.start).sum();
+        // A shape of many corners goes over the same cells many times.
+        let long = |along: &std::ops::Range<i32>| i64::from(along.end - along.start);
+        let all: i64 = runs.iter().map(|(_, along)| long(along)).sum();
         let spared = if all <= SMALL { all / 8 } else { 0 };
-        let mut open = 0;
+        let mut open = 0i64;
         let hidden = !runs.is_empty()
             && runs.iter().all(|run| {
                 covered.each(run, |word, bits| {
-                    open += (bits & !*word).count_ones() as i32
+                    open += i64::from((bits & !*word).count_ones());
                 });
                 open <= spared && covered.holds(run)
             });
@@ -454,6 +461,71 @@ mod tests {
         marks.insert(0, huge.clone());
         let seen = seen(marks);
         assert!(seen.contains(&huge) && seen.contains(&stroke) && seen.contains(&shape));
+    }
+
+    /// Nothing that counts cells runs over, however large what is drawn.
+    #[test]
+    fn shapes_of_any_size_are_counted() {
+        let dot = |n: usize| Mark::Rect {
+            x: (n % 100) as f32,
+            y: (n / 100) as f32,
+            w: 1.,
+            h: 1.,
+            fill: Some(n as u32),
+            stroke: None,
+        };
+        let line = |points: Vec<(f32, f32)>| Mark::Line {
+            points,
+            color: 0,
+            width: 1.,
+        };
+        // Over the whole of the largest chart forty times.
+        let folds = (0..OUTLINE)
+            .map(|n| ([-1e6, 1e6, 1e6, -1e6][n % 4], [-1e6, -1e6, 1e6, 1e6][n % 4]))
+            .collect();
+        let mut marks: Vec<Mark> = (0..MANY + 10).map(dot).collect();
+        marks.extend([
+            Mark::Polygon {
+                points: folds,
+                fill: 9,
+            },
+            line(vec![(0., 0.), (3e9, 4e9)]),
+            line(vec![(3e9, 0.), (3e9, 5.)]),
+            line(vec![(0., 3e9), (5., 3e9)]),
+        ]);
+        assert!(seen(marks).len() > 3);
+    }
+
+    /// Every kind of chart, at sizes no window has but a file can give.
+    #[test]
+    fn a_chart_of_any_kind_is_laid_out_at_any_size() {
+        let mut book = Book::new();
+        let sheet: SheetId = book.first_sheet();
+        for row in 0..1200u32 {
+            let value = (row * 7919 % 1000).to_string();
+            for col in 0..4 {
+                let at = CellRef::new(row, col);
+                book.set_input(sheet, at, &value).unwrap();
+            }
+        }
+        let many = [
+            ChartForm::Histogram,
+            ChartForm::ClusteredBar,
+            ChartForm::LineMarkers,
+            ChartForm::Area3d,
+        ];
+        for (rows, forms) in [(6, &ChartForm::ALL[..]), (1200, &many)] {
+            let range = CellRange::new(CellRef::new(0, 0), CellRef::new(rows - 1, 3));
+            for &form in forms {
+                let Some(chart) = book.chart_from_range(sheet, range, form) else {
+                    continue;
+                };
+                let data = book.chart_data(sheet, &chart);
+                for size in [(1e6, 1e6), (1e9, 300.), (300., 1e9), (1e30, 1e30)] {
+                    layout(&chart, &data, size, &|t, s, _| t.len() as f32 * s / 2.);
+                }
+            }
+        }
     }
 
     #[test]

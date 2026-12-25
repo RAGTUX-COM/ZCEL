@@ -1044,7 +1044,9 @@ impl Book {
                                 .as_ref()
                                 .map(text)
                                 .filter(|n| !n.is_empty())
-                                .unwrap_or_else(|| format!("Series{}", series.index + 1)),
+                                .unwrap_or_else(|| {
+                                    format!("Series{}", u64::from(series.index) + 1)
+                                }),
                             // With a word among them the points are
                             // numbered, as Excel does.
                             xs: if cats.iter().any(|(n, t)| n.is_none() && !t.is_empty()) {

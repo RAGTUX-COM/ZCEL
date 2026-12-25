@@ -874,9 +874,12 @@ fn fill(points: &Points, paint: &Paint, under: u32, marks: &mut Vec<Mark>) {
             let ends = corners(l, t, r - l, b - t).map(across);
             let first = ends.into_iter().fold(f32::MAX, f32::min) / hatch.spacing;
             let last = ends.into_iter().fold(f32::MIN, f32::max) / hatch.spacing;
-            for n in first.ceil() as i32..=last.floor() as i32 {
+            // On a shape larger than any window, fewer.
+            let count = (last.floor() - first.ceil() + 1.).clamp(0., 10_000.);
+            let apart = ((last - first) / 10_000.).max(1.);
+            for n in 0..count as u32 {
                 // Where the line meets the edges, two by two.
-                let at = n as f32 * hatch.spacing;
+                let at = (first.ceil() + n as f32 * apart) * hatch.spacing;
                 let mut meets: Vec<f32> = Vec::new();
                 for (i, &a) in points.iter().enumerate() {
                     let b = points[(i + 1) % points.len()];
