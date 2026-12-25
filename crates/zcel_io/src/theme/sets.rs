@@ -103,6 +103,7 @@ pub fn font_set(at: usize) -> Option<ThemeFonts> {
 fn object(place: Place, kind: ObjectKind) -> Object {
     Object {
         name: String::new(),
+        description: None,
         hidden: false,
         place,
         kind,

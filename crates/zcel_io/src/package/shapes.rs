@@ -106,6 +106,7 @@ pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
     }
     let object = Object {
         name: String::new(),
+        description: None,
         hidden: false,
         place: Place::default(),
         kind: ObjectKind::Group {
@@ -141,6 +142,7 @@ fn with_text_apart(mut object: Object, room: Place) -> Object {
     };
     let words = Object {
         name: String::new(),
+        description: None,
         hidden: false,
         place: room,
         kind: ObjectKind::Shape(Box::new(Shape {
@@ -158,6 +160,7 @@ fn with_text_apart(mut object: Object, room: Place) -> Object {
     object.place = level;
     Object {
         name: String::new(),
+        description: None,
         hidden: object.hidden,
         place: own,
         kind: ObjectKind::Group {
@@ -243,6 +246,10 @@ fn object(node: &Node, images: Images<'_>) -> Object {
             .and_then(|p| p.attr("name"))
             .unwrap_or_default()
             .to_owned(),
+        description: props
+            .and_then(|p| p.attr("descr"))
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned),
         hidden: props.and_then(|p| flag(p, "hidden")).unwrap_or(false),
         place: xfrm.map(place).unwrap_or_default(),
         kind,
@@ -305,6 +312,10 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
             .unwrap_or_default(),
         behind: None,
         is_picture: node.name == "pic",
+        is_text_box: node
+            .at(&["nvSpPr", "cNvSpPr"])
+            .and_then(|p| flag(p, "txBox"))
+            .unwrap_or(false),
         tilt: look.and_then(tilt).unwrap_or(0.),
     };
     if out.is_picture {

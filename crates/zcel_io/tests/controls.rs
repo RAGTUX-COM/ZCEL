@@ -194,7 +194,12 @@ fn a_hidden_control_is_saved_hidden() {
     let (mut again, path) = saved(&book, &fixture(), "controls-hidden.xlsx");
     let sheets = again.sheet_ids();
     for sheet in [sheets[0], sheets[1]] {
-        assert_eq!(hidden(&again, sheet).len(), 2, "{:?}", hidden(&again, sheet));
+        assert_eq!(
+            hidden(&again, sheet).len(),
+            2,
+            "{:?}",
+            hidden(&again, sheet)
+        );
     }
     assert_eq!(hidden(&book, copy).len(), 2);
     let mut spin = again

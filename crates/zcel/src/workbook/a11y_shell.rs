@@ -35,6 +35,9 @@ pub(super) struct Access {
     pub label: SharedString,
     pub value: Option<SharedString>,
     pub description: Option<SharedString>,
+    /// What it is in words, where its role does not say it: "grouped
+    /// object" (UI Automation's LocalizedControlType).
+    pub kind: Option<SharedString>,
     pub toggled: Option<Toggled>,
     pub selected: Option<bool>,
     pub expanded: Option<bool>,
@@ -64,6 +67,7 @@ impl Access {
             label: label.into(),
             value: None,
             description: None,
+            kind: None,
             toggled: None,
             selected: None,
             expanded: None,
@@ -86,6 +90,11 @@ impl Access {
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    pub fn kind(mut self, kind: impl Into<SharedString>) -> Self {
+        self.kind = Some(kind.into());
         self
     }
 
@@ -161,6 +170,9 @@ impl Access {
         }
         if let Some(description) = &self.description {
             node.set_description(description.to_string());
+        }
+        if let Some(kind) = &self.kind {
+            node.set_role_description(kind.to_string());
         }
         if let Some(toggled) = self.toggled {
             node.set_toggled(toggled);

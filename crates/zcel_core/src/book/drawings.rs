@@ -532,6 +532,7 @@ impl Drawing {
         // was last read with.
         if let Some(was) = self.kind.object() {
             object.name.clone_from(&was.name);
+            object.description.clone_from(&was.description);
             object.hidden = was.hidden;
         }
         // The element it is written with has the text too.

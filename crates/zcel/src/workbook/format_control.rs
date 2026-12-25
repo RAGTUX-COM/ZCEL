@@ -303,9 +303,14 @@ impl Workbook {
             ("Control", Page::Control),
         ] {
             if page != Page::Control || d.has_control_tab() {
-                tabs.push(widgets::tab(name, d.page == page, cx, move |this, _, cx| {
-                    this.with_format_control(cx, |d| d.page = page);
-                }));
+                tabs.push(widgets::tab(
+                    name,
+                    d.page == page,
+                    cx,
+                    move |this, _, cx| {
+                        this.with_format_control(cx, |d| d.page = page);
+                    },
+                ));
             }
         }
         let page = match d.page {

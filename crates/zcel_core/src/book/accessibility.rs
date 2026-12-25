@@ -657,6 +657,7 @@ mod tests {
         let group = |inside: &str| LoadedDrawing {
             kind: DrawingKind::Shape(std::sync::Arc::new(crate::shape::Object {
                 name: String::new(),
+                description: None,
                 hidden: false,
                 place: crate::shape::Place::default(),
                 kind: ObjectKind::Group {

@@ -653,7 +653,13 @@ mod tests {
         assert_eq!(picked(&book), [2, 3, 4]);
         book.work_control(sheet, list, Work::Item(3, Pick::Toggle));
         assert_eq!(picked(&book), [2, 4]);
-        for (input, then) in [("3", "3"), ("7", "5"), ("2.7", "2"), ("-1", "0"), ("x", "0")] {
+        for (input, then) in [
+            ("3", "3"),
+            ("7", "5"),
+            ("2.7", "2"),
+            ("-1", "0"),
+            ("x", "0"),
+        ] {
             book.set_input(sheet, "K9".parse().unwrap(), input).unwrap();
             book.work_control(sheet, list, Work::Item(1, Pick::Only));
             assert_eq!(shown(&book, sheet, "K9"), then, "{input}");
