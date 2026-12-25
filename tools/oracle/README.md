@@ -396,6 +396,10 @@ makes each state in zcel from the one before and compares what is saved.
 A range handed back from a PowerShell function or an `if` used as a value
 comes back cell by cell, and `Group` on each single cell is "Cannot group
 that selection."; the script says where it guards against that.
+**make-adjustments** writes `picture-adjustments.xlsx` there: one picture
+of ours with each of Excel's corrections, saturations, tones and a few
+artistic effects, whose images `tests/picture_adjust.rs` compares with
+zcel's; **check-adjustments** has Excel read back what zcel wrote.
 **make-sparklines** drives a visible Excel's Sparkline tab and writes
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
