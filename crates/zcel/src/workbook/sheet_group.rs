@@ -49,6 +49,8 @@ thread_local! {
             Box::new(super::ribbon_actions::FillJustify),
             // What Protect Sheet is on a protected sheet.
             Box::new(super::ribbon_actions::UnprotectSheet),
+            // Insert and Remove Page Break stay on.
+            Box::new(super::print::ResetPageBreaks),
         ],
     );
 }
