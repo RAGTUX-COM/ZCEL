@@ -808,3 +808,27 @@ fn variables_that_hold_text_or_nothing_start_at_nought() {
     assert_eq!(answer.result, SolverResult::Found);
     assert_eq!(answer.objective.unwrap().1, Some(12.));
 }
+
+/// A name of the user's own that begins as Solver's do is not Solver's:
+/// keeping or clearing a model leaves it.
+#[test]
+fn a_name_of_the_users_that_begins_like_solvers_is_kept() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "1").unwrap();
+    book.define_name("Solver_Budget", Some(s), "40").unwrap();
+    book.set_input(s, at("B1"), "=A1*Solver_Budget").unwrap();
+    let model = SolverModel {
+        objective: Some(at("B1")),
+        variables: vec![range("A1")],
+        ..SolverModel::default()
+    };
+    book.set_solver_model(s, Some(&model));
+    assert_eq!(book.name_formula("Solver_Budget", Some(s)), Some("40"));
+    book.set_solver_model(s, None);
+    assert_eq!(book.name_formula("Solver_Budget", Some(s)), Some("40"));
+    assert_eq!(
+        book.get(s, at("B1")),
+        Some(&zcel_core::CellValue::Number(40.))
+    );
+}
