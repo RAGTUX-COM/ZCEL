@@ -156,8 +156,14 @@ pub(super) fn smoothing(
     if line.count < 4 {
         return refuse(TOO_FEW);
     }
-    let rest = crate::value::format_general(1. - damping);
-    let damping = crate::value::format_general(damping);
+    // Excel writes both factors as a cell of the usual width shows them:
+    // in ten digits, the 0 before the point among them.
+    let shown = |n: f64| {
+        let whole = (n.abs().log10().floor() + 1.).max(1.);
+        let scale = 10f64.powf((10. - whole).max(0.));
+        crate::value::format_general((n * scale).round() / scale)
+    };
+    let (rest, damping) = (shown(1. - damping), shown(damping));
     for i in 0..line.count {
         let before = |i: u32| page.relative(input, line.actual(i - 1), line.actual(i - 1));
         let smoothed = match i {

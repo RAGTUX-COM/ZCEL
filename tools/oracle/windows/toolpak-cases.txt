@@ -1123,3 +1123,15 @@ row A1 1.1 2.2 3.3
 row A2 2.1 3.2 4.3
 row A3 5.1 6.2 7.3
 run Anova3 A1:C3 E1 FALSE 0.05
+case rv smoothing long damping
+col A1 use one
+run Expon A1:A8 D1 0.123456789012345 TRUE FALSE FALSE
+case rv smoothing damping twelve
+col A1 use one
+run Expon A1:A8 D1 12.3456789012345 FALSE FALSE FALSE
+case rv smoothing damping small digits
+col A1 use one
+run Expon A1:A8 D1 0.000123456789012345 FALSE FALSE FALSE
+case rv smoothing damping third
+col A1 use one
+run Expon A1:A8 D1 0.333333333333333 FALSE FALSE FALSE
