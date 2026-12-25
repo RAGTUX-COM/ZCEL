@@ -559,13 +559,15 @@ impl Book {
             accents: self.chart_accents(),
             legend: Some(LegendPos::Right),
             pivot: Some(PivotLink::new(pivot.sheet, pivot.name.clone(), id)),
+            // Turned as Excel turns a new chart of the form, if it has depth.
+            view: form.view(),
             ..Chart::default()
         };
         chart.value_axis.gridlines = true;
         chart.plots = form.empty_plots();
         let plot = self.pivot_plot(index)?;
         // The formats it asks for are the table's once it is in the book.
-        chart.follow_pivot(pivot, &plot);
+        chart.follow_pivot_as(pivot, &plot, Some(form));
         chart.pivot.as_mut()?.worn.clear();
         Some(chart)
     }
@@ -672,6 +674,18 @@ impl Chart {
     /// drawn as the items it is of were. Returns the formats for new ones,
     /// which the table is to be given.
     fn follow_pivot(&mut self, pivot: &PivotTable, plot: &PivotPlot) -> Vec<PivotFormat> {
+        self.follow_pivot_as(pivot, plot, None)
+    }
+
+    /// [`Chart::follow_pivot`] for a chart of the form `new` where it has
+    /// no series yet: a radar's plot does not say whether its series have
+    /// markers.
+    fn follow_pivot_as(
+        &mut self,
+        pivot: &PivotTable,
+        plot: &PivotPlot,
+        new: Option<ChartForm>,
+    ) -> Vec<PivotFormat> {
         let (now, shown) = (self.pivot_formats(), self.shown_formats());
         let Some(mut link) = self.pivot.take() else {
             return Vec::new();
@@ -722,7 +736,10 @@ impl Chart {
             self.plots = ChartForm::ClusteredColumn.empty_plots();
         }
         if fresh {
-            plain = self.dressed_series();
+            plain = match new {
+                Some(form) => form.dressed_series(),
+                None => self.dressed_series(),
+            };
         }
         for p in &mut self.plots {
             p.series.clear();
@@ -930,6 +947,31 @@ mod tests {
     fn turn(book: &mut Book, change: impl FnOnce(&mut PivotTable)) {
         book.arrange_pivot(0, change);
         book.refresh_pivot(0).unwrap();
+    }
+
+    /// A chart of a table is of the form asked for: one in three
+    /// dimensions has its depth, and each has the markers of its form,
+    /// once it is in the book too.
+    #[test]
+    fn a_new_chart_is_of_the_form_asked_for() {
+        let (mut book, sheet, _) = charted();
+        for form in ChartForm::ALL {
+            let Some(new) = book.pivot_chart(0, form) else {
+                continue;
+            };
+            if !new.plots.iter().all(|p| Chart::pivot_takes(&p.kind)) {
+                continue;
+            }
+            assert_eq!(new.view.is_some(), form.is_solid(), "{form:?}");
+            let anchor = Anchor::Absolute {
+                pos: (0, 0),
+                size: (480 * 9525, 288 * 9525),
+            };
+            let kind = DrawingKind::Chart(Arc::new(new));
+            let id = book.add_drawing(sheet, anchor, kind, None).unwrap();
+            book.settle_pivot_chart(sheet, id);
+            assert_eq!(chart(&book, sheet, id).form(), Some(form));
+        }
     }
 
     #[test]
