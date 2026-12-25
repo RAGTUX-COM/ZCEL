@@ -1,7 +1,8 @@
 param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10, [string]$Only = "", [int]$From = 1500, [int]$To = 330)
 # Like fold2.ps1, with each control's position: starts its own Excel and,
 # for each tab (the contextual ones provoked by selecting a table, a
-# PivotTable, a chart, a picture and a sparkline), narrows the window
+# PivotTable, a PivotChart, a chart, a picture, a shape, a slicer, a
+# timeline, a sparkline and a new equation), narrows the window
 # $Step points at a time; at every width where anything in the tab moves
 # or resizes it records each group and each control with its place in its
 # group (x and y from the group's top-left corner) and its size, in
@@ -30,20 +31,23 @@ function Row($k, $g) {
 }
 
 $xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
+# Off the screen before it is shown, so that it covers nothing.
 $wb = $xl.Workbooks.Add()
+$was = @($xl.WindowState, $xl.Left, $xl.Top, $xl.Width, $xl.Height)
+$xl.WindowState = -4143
+$xl.Left = -4000
+$xl.Visible = $true
 $hwnd = $xl.Hwnd
 Add-Type -Namespace Zr -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
 $xpid = 0; [void][Zr.U]::GetWindowThreadProcessId([IntPtr]$hwnd, [ref]$xpid)
 $proc = Get-Process -Id $xpid
 "excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
-$was = @($xl.WindowState, $xl.Left, $xl.Top, $xl.Width, $xl.Height)
 try {
   $root = $A::FromHandle([IntPtr]$hwnd)
   $ws = $wb.Worksheets.Item(1)
-  $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"
-  for ($i = 2; $i -le 6; $i++) { $ws.Cells.Item($i,1).Value2 = "R$i"; $ws.Cells.Item($i,2).Value2 = $i*10; $ws.Cells.Item($i,3).Value2 = $i }
-  $lo = $ws.ListObjects.Add(1, $ws.Range("A1:C6"), $null, 1)
+  $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"; $ws.Range("D1").Value2 = "Day"
+  for ($i = 2; $i -le 6; $i++) { $ws.Cells.Item($i,1).Value2 = "R$i"; $ws.Cells.Item($i,2).Value2 = $i*10; $ws.Cells.Item($i,3).Value2 = $i; $ws.Cells.Item($i,4).Value2 = 46000 + $i; $ws.Cells.Item($i,4).NumberFormat = "yyyy-mm-dd" }
+  $lo = $ws.ListObjects.Add(1, $ws.Range("A1:D6"), $null, 1)
   $ws.Range("H1:H5").SparklineGroups.Add(1, "B2:C6") | Out-Null
   $chart = $ws.Shapes.AddChart2(-1, 51, 400, 120, 300, 200)
   $png = "$Out\pic.png"
@@ -56,15 +60,20 @@ try {
   $pt = $pc.CreatePivotTable($ws2.Range("A3"), "PT1")
   $pt.PivotFields("Region").Orientation = 1
   $pt.AddDataField($pt.PivotFields("Sales")) | Out-Null
+  $pchart = $ws2.Shapes.AddChart2(201, 51, 400, 20, 300, 200)
+  $pchart.Chart.SetSourceData($pt.TableRange1)
+  $slicer = $wb.SlicerCaches.Add2($pt, "Region").Slicers.Add($ws2, [Type]::Missing, "Region", "Region", 240, 20, 144, 180)
+  $timeline = $wb.SlicerCaches.Add2($pt, "Day", "Days", 2).Slicers.Add($ws2, [Type]::Missing, "Day", "Day", 240, 200, 260, 110)
 
   $xl.WindowState = -4143
-  $xl.Top = 0; $xl.Left = 0; $xl.Height = 500
+  $xl.Top = 0; $xl.Left = -4000; $xl.Height = 500
   $plan = @(
     @("Home", "cells"), @("Insert", "cells"), @("Page Layout", "cells"), @("Formulas", "cells"),
     @("Data", "cells"), @("Review", "cells"), @("View", "cells"),
     @("Table Design", "table"), @("PivotTable Analyze", "pivot"), @("Design", "pivot"),
     @("Chart Design", "chart"), @("Format", "chart"), @("Picture Format", "picture"), @("Sparkline", "spark"),
-    @("Shape Format", "shape")
+    @("Shape Format", "shape"), @("PivotChart Analyze", "pivotchart"), @("Slicer", "slicer"), @("Timeline", "timeline"),
+    @("Equation", "equation")
   )
   $ct = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
   foreach ($p in $plan) {
@@ -79,6 +88,10 @@ try {
       "picture" { $ws.Activate(); $pic.Select() }
       "shape" { $ws.Activate(); $box.Select() }
       "pivot" { $ws2.Activate(); $ws2.Range("A4").Select() }
+      "pivotchart" { $ws2.Activate(); $pchart.Select() }
+      "slicer" { $ws2.Activate(); $slicer.Shape.Select() }
+      "equation" { $ws.Activate(); $ws.Range("E30").Select(); $xl.CommandBars.ExecuteMso("EquationInsertNew") }
+      "timeline" { $ws2.Activate(); $timeline.Shape.Select() }
     }
     Start-Sleep 1.5
     $found = $false
@@ -94,7 +107,15 @@ try {
       Start-Sleep -Milliseconds 500
       $low = ByName $root "Lower Ribbon"
       if ($low -eq $null) { $w.WriteLine("W $pts none"); continue }
-      $lr = $low.Current.BoundingRectangle
+      $lr = $low.Current.BoundingRectangle; $rr = $root.Current.BoundingRectangle
+      # A window still being laid out has no rectangle yet.
+      for ($n = 0; $n -lt 20 -and ($lr.IsEmpty -or $rr.IsEmpty); $n++) {
+        Start-Sleep -Milliseconds 250
+        $low = ByName $root "Lower Ribbon"
+        if ($low -ne $null) { $lr = $low.Current.BoundingRectangle }
+        $rr = $root.Current.BoundingRectangle
+      }
+      if ($lr.IsEmpty -or $rr.IsEmpty) { $w.WriteLine("W $pts none"); continue }
       $og = (Kids $low) | Select-Object -First 1
       $lines = @()
       $sig = ""
@@ -110,7 +131,6 @@ try {
       }
       $sig = ($lines -join "|")
       if ($sig -ne $prev) {
-        $rr = $root.Current.BoundingRectangle
         $w.WriteLine("W $pts " + [int]$rr.Width + " lower " + [int]($lr.X - $rr.X) + " " + [int]$lr.Width)
         foreach ($l in $lines) { $w.WriteLine($l) }
         $w.Flush()

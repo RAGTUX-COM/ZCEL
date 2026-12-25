@@ -14,7 +14,7 @@ use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Affine, Segment};
 use zcel_core::shape::{Object, Place};
 use zcel_core::{Color, Drawing, DrawingId};
-use zcel_io::shapes::{ShapeEdit, ThemeStyle};
+use zcel_io::shapes::{LetterEdit, ShapeEdit, ThemeStyle};
 
 use super::document::Notice;
 use super::shape_text::Typing;
@@ -36,6 +36,8 @@ actions!(
         /// Give the selected shapes the colour chosen last.
         ApplyShapeFill,
         ApplyShapeOutline,
+        ShapeTextGallery,
+        ApplyShapeText,
         DrawTextBox,
         EditShapeText,
         /// Type in the Size boxes of the ribbon.
@@ -172,8 +174,16 @@ enum Popup {
         change: bool,
     },
     Styles,
+    Paint(Paint),
+}
+
+/// What of a shape a palette colours.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Paint {
     Fill,
-    Outline,
+    Line,
+    /// Its text (WordArt Styles' Text Fill).
+    Text,
 }
 
 /// What of the making and changing of shapes is going on in a window.
@@ -185,6 +195,7 @@ pub(super) struct ShapeTools {
     pub(super) draws: Option<GalleryShape>,
     fill: ShapeColor,
     line: ShapeColor,
+    text: ShapeColor,
     /// A shape shown otherwise than the book has it while it is dragged,
     /// what the drag has done to it, and a number for each such look.
     preview: Option<(Drawing, ShapeEdit)>,
@@ -207,6 +218,7 @@ impl ShapeTools {
             draws: None,
             fill: ShapeColor::theme(4),
             line: ShapeColor::theme(4),
+            text: ShapeColor::theme(1),
             preview: None,
             looks: 0,
             pressed: None,
@@ -616,6 +628,7 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
     match control {
         "insert.illustrations.shapes" => Some(Box::new(ShapesGallery)),
         "shape_format.shape_styles.shape_fill" => Some(Box::new(ShapeFillGallery)),
+        "shape_format.wordart_styles.text_fill" => Some(Box::new(ShapeTextGallery)),
         _ => None,
     }
 }
@@ -692,8 +705,13 @@ impl Workbook {
             ShapesGallery => |t, _, w, cx| t.open_shapes(Popup::Shapes { change: false }, w, cx),
             ChangeShapeGallery => |t, _, w, cx| t.open_shapes(Popup::Shapes { change: true }, w, cx),
             ShapeStylesGallery => |t, _, w, cx| t.open_shapes(Popup::Styles, w, cx),
-            ShapeFillGallery => |t, _, w, cx| t.open_shapes(Popup::Fill, w, cx),
-            ShapeOutlineGallery => |t, _, w, cx| t.open_shapes(Popup::Outline, w, cx),
+            ShapeFillGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Fill), w, cx),
+            ShapeOutlineGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Line), w, cx),
+            ShapeTextGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Text), w, cx),
+            ApplyShapeText => |t, _, _, cx| {
+                let color = t.shape_tools.text.clone();
+                t.edit_shapes(vec![ShapeEdit::Letters(LetterEdit::Color(Some(color)))], cx);
+            },
             ApplyShapeFill => |t, _, _, cx| {
                 let color = t.shape_tools.fill.clone();
                 t.edit_shapes(vec![ShapeEdit::Fill(Some(color))], cx);
@@ -1306,14 +1324,18 @@ impl Workbook {
                 let body = dialog::scrolled(&scroll, || vec![self.style_cells(width, cx)]);
                 ("Shape Styles", width, body, None)
             }
-            Popup::Fill | Popup::Outline => {
-                let line = matches!(popup, Popup::Outline);
+            Popup::Paint(paint) => {
+                let paint = *paint;
                 let width = 10. * (super::controls::SWATCH + super::controls::SWATCH_GAP);
-                let title = if line { "Shape Outline" } else { "Shape Fill" };
-                let none = if line { "&No Outline" } else { "&No Fill" };
-                let body = dialog::scrolled(&scroll, || self.color_cells(line, cx));
+                let (title, none) = match paint {
+                    Paint::Fill => ("Shape Fill", "&No Fill"),
+                    Paint::Line => ("Shape Outline", "&No Outline"),
+                    // The colour of the shape's style, as Font Color's.
+                    Paint::Text => ("Text Fill", "&Automatic"),
+                };
+                let body = dialog::scrolled(&scroll, || self.color_cells(paint, cx));
                 let none = dialog::button(none, cx, move |this, window, cx| {
-                    this.pick_shape_color(line, None, window, cx);
+                    this.pick_shape_color(paint, None, window, cx);
                 });
                 let more = dialog::button("&More Colors\u{2026}", cx, move |this, window, cx| {
                     let done = move |this: &mut Self,
@@ -1321,7 +1343,7 @@ impl Workbook {
                                      window: &mut Window,
                                      cx: &mut Context<Self>| {
                         let color = ShapeColor::rgb(color.to_rgb());
-                        this.pick_shape_color(line, Some(color), window, cx);
+                        this.pick_shape_color(paint, Some(color), window, cx);
                     };
                     this.open_more_colors(None, done, window, cx);
                 });
@@ -1384,33 +1406,36 @@ impl Workbook {
 
     fn pick_shape_color(
         &mut self,
-        line: bool,
+        paint: Paint,
         color: Option<ShapeColor>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.close_shapes(window, cx);
         if let Some(color) = &color {
-            let last = if line {
-                &mut self.shape_tools.line
-            } else {
-                &mut self.shape_tools.fill
+            let last = match paint {
+                Paint::Fill => &mut self.shape_tools.fill,
+                Paint::Line => &mut self.shape_tools.line,
+                Paint::Text => &mut self.shape_tools.text,
             };
             *last = color.clone();
         }
-        let edit = if line {
-            ShapeEdit::Line(color)
-        } else {
-            ShapeEdit::Fill(color)
+        let edit = match paint {
+            Paint::Fill => ShapeEdit::Fill(color),
+            Paint::Line => ShapeEdit::Line(color),
+            Paint::Text => ShapeEdit::Letters(LetterEdit::Color(color)),
         };
         self.edit_shapes(vec![edit], cx);
     }
 
-    /// The colour a press of Shape Fill, or with `line` of Shape Outline,
-    /// gives.
-    pub(super) fn last_shape_color(&self, line: bool) -> Color {
+    /// The colour a press of Shape Fill, Shape Outline or Text Fill gives.
+    pub(super) fn last_shape_color(&self, paint: Paint) -> Color {
         let tools = &self.shape_tools;
-        let color = if line { &tools.line } else { &tools.fill };
+        let color = match paint {
+            Paint::Fill => &tools.fill,
+            Paint::Line => &tools.line,
+            Paint::Text => &tools.text,
+        };
         let theme = self.state.book.theme().colors.colors;
         let black = zcel_core::shape::color::Rgba::BLACK;
         Color::rgb(color.resolve(&theme, black).rgb)
@@ -1423,7 +1448,7 @@ impl Workbook {
         gpui::rgb(c.rgb)
     }
 
-    fn color_cells(&self, line: bool, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn color_cells(&self, paint: Paint, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let theme = theme_palette();
         let standard = STANDARD
             .iter()
@@ -1437,7 +1462,7 @@ impl Workbook {
                         .map(|(name, color)| {
                             let shown = self.shown_color(&color);
                             widgets::swatch(name, Some(shown), false, 10, cx, move |t, w, cx| {
-                                t.pick_shape_color(line, Some(color.clone()), w, cx);
+                                t.pick_shape_color(paint, Some(color.clone()), w, cx);
                             })
                         })
                         .collect()
@@ -1759,7 +1784,7 @@ mod tests {
         vcx.run_until_parked();
         wb.update_in(vcx, |wb, window, cx| {
             assert!(wb.is_modal());
-            wb.pick_shape_color(false, Some(ShapeColor::rgb(0xFF_0000)), window, cx);
+            wb.pick_shape_color(Paint::Fill, Some(ShapeColor::rgb(0xFF_0000)), window, cx);
             wb.update(cx, |s| {
                 s.size_drawings(typed_length("2"), None);
             });
@@ -1774,6 +1799,65 @@ mod tests {
             assert_eq!(shape.fill, Some(Fill::Solid(ShapeColor::rgb(0xFF_0000))));
             let facts = wb.ribbon_facts_for_tests();
             assert_eq!(facts.object_size.unwrap().1, "2\"");
+        });
+    }
+
+    #[gpui::test]
+    fn the_text_and_the_effects_of_a_shape_are_chosen(cx: &mut TestAppContext) {
+        use crate::workbook::picture_tools::PictureShadows;
+        let (wb, vcx) = window(cx);
+        draw(&wb, vcx, "Rectangle");
+        drag(&wb, vcx, (50., 50.), (150., 100.), Modifiers::default());
+        let shape = |wb: &Workbook| {
+            let (drawing, _) = selected(wb);
+            let zcel_core::shape::ObjectKind::Shape(shape) = &object_of(&drawing).unwrap().kind
+            else {
+                panic!("no shape");
+            };
+            (**shape).clone()
+        };
+        // Undo lets go of the shape.
+        let again = |s: &mut crate::state::GridState| {
+            let id = s.drawings().next().unwrap().id;
+            s.select_drawing(Some(id));
+        };
+        let color = |wb: &Workbook| wb.state.shape_look().unwrap().color;
+        wb.update(vcx, |wb, cx| {
+            let text = ShapeEdit::Text("Hello".into());
+            wb.edit_shapes(vec![text], cx);
+        });
+        vcx.dispatch_action(ShapeTextGallery);
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, cx| {
+            assert!(wb.is_modal());
+            wb.pick_shape_color(Paint::Text, Some(ShapeColor::theme(5)), window, cx);
+            assert_eq!(color(wb), Some(ShapeColor::theme(5)));
+            wb.update(cx, |s| {
+                s.undo();
+                again(s);
+            });
+            assert_ne!(color(wb), Some(ShapeColor::theme(5)));
+        });
+        // The button gives the colour chosen last.
+        vcx.dispatch_action(ApplyShapeText);
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(color(wb), Some(ShapeColor::theme(5)));
+        });
+        vcx.dispatch_action(PictureShadows);
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, cx| {
+            assert!(wb.is_modal(), "the gallery of shadows opens for a shape");
+            let samples = wb.picture_samples_for_tests();
+            assert_eq!(samples.iter().filter(|has| **has).count(), 1, "No Shadow");
+            assert!(shape(wb).effects.shadow.is_none());
+            wb.pick_effect_for_tests(1, window, cx);
+            assert!(shape(wb).effects.shadow.is_some());
+            wb.update(cx, |s| {
+                s.undo();
+                again(s);
+            });
+            assert!(shape(wb).effects.shadow.is_none(), "one step");
         });
     }
 

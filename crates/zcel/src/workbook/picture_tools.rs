@@ -1,6 +1,7 @@
 //! The commands of the Picture Format tab: the galleries of what a picture
 //! can be made to look like, each shown on the picture itself, cropping by
-//! hand, Compress Pictures and Change Picture. What they do to a picture is
+//! hand, Compress Pictures and Change Picture. The galleries of effects are
+//! Shape Format's too, shown on the shape. What they do to a picture is
 //! in `state/pictures.rs`.
 
 use std::sync::Arc;
@@ -139,6 +140,14 @@ impl Gallery {
             Self::Glow => "Glow",
             Self::SoftEdges => "Soft Edges",
         }
+    }
+
+    /// Whether it is for shapes as well as for pictures.
+    fn is_effect(self) -> bool {
+        matches!(
+            self,
+            Self::Shadow | Self::Reflection | Self::Glow | Self::SoftEdges
+        )
     }
 
     fn columns(self) -> usize {
@@ -315,7 +324,7 @@ impl PictureTools {
     }
 }
 
-/// The menu of Picture Effects.
+/// The menu of Picture Effects, and of Shape Effects.
 pub fn effects_menu() -> Vec<MenuItem> {
     use super::ribbon_actions::missing_item;
     vec![
@@ -396,11 +405,12 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
 }
 
 /// `drawing` as a gallery shows it, `w` by `h` pixels large and upright,
-/// with `edits` made and `image` in the place of its own.
+/// with `edits` made and `image` in the place of its own; a shape's text,
+/// which would not be read at that size, left out.
 fn sample_of(
     drawing: &Drawing,
     edits: &[ShapeEdit],
-    image: &Arc<Picture>,
+    image: Option<&Arc<Picture>>,
     (w, h): (f32, f32),
 ) -> Option<Drawing> {
     let mut new = shapes::edited(drawing, edits)?;
@@ -411,10 +421,11 @@ fn sample_of(
         ..Place::default()
     };
     object.hidden = false;
-    if let ObjectKind::Shape(shape) = &mut object.kind
-        && let Some(Fill::Picture(fill)) = &mut shape.fill
-    {
-        fill.picture = Arc::clone(image);
+    if let ObjectKind::Shape(shape) = &mut object.kind {
+        shape.text = None;
+        if let (Some(Fill::Picture(fill)), Some(image)) = (&mut shape.fill, image) {
+            fill.picture = Arc::clone(image);
+        }
     }
     Some(new)
 }
@@ -497,7 +508,14 @@ impl Workbook {
     fn open_picture_popup(&mut self, popup: Popup, window: &mut Window, cx: &mut Context<Self>) {
         self.pictures.popup = None;
         self.pictures.open = None;
-        if self.is_modal() || !self.state.commit() || !self.on_picture() {
+        let takes = match popup {
+            Popup::Gallery(gallery) if gallery.is_effect() => {
+                let drawing = self.state.selected_drawing();
+                drawing.is_some_and(|d| d.kind.object().is_some())
+            }
+            _ => self.on_picture(),
+        };
+        if self.is_modal() || !takes || !self.state.commit() {
             cx.notify();
             return;
         }
@@ -982,20 +1000,22 @@ impl Workbook {
     /// Draws the samples the ribbon and the open gallery show, unless they
     /// are there.
     pub(super) fn sync_samples(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let drawing = self
-            .state
-            .selected_drawing()
-            .filter(|d| matches!(d.kind, DrawingKind::Picture(_)))
-            .cloned();
-        let Some(drawing) = drawing else {
+        let picture = self.on_picture();
+        if !picture {
             self.pictures.styles = None;
+        }
+        // Of a shape only what is open is drawn: the ribbon has no more.
+        let popup = self.pictures.popup.is_some();
+        let drawing = self.state.selected_drawing();
+        let Some(drawing) = drawing.filter(|_| picture || popup).cloned() else {
             return;
         };
+        let ribbon = picture.then_some(Gallery::Styles);
         let open = match self.pictures.popup {
             Some(Popup::Gallery(gallery)) => Some(gallery),
             _ => None,
         };
-        for (gallery, slot) in [(Some(Gallery::Styles), false), (open, true)] {
+        for (gallery, slot) in [(ribbon, false), (open, true)] {
             let Some(gallery) = gallery else { continue };
             let Some(object) = drawing.kind.object() else {
                 continue;
@@ -1021,15 +1041,13 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(object), Some((_, _, own))) =
-            (drawing.kind.object(), self.state.picture_box(drawing.id))
-        else {
+        let Some(object) = drawing.kind.object().map(Arc::clone) else {
             return;
         };
-        let object = Arc::clone(object);
-        let Some(image) = drawing.kind.image().cloned() else {
-            return;
-        };
+        let (w, h) = box_of(self.state.anchor_rect(&drawing.anchor), &object.place);
+        // A line lying flat has no height of its own.
+        let own = (w.max(1.), h.max(1.));
+        let image = drawing.kind.image().cloned();
         let now = shapes::edited(drawing, &[]).map(|d| d.kind);
         let choices: Vec<(Choice, bool)> = gallery
             .groups()
@@ -1043,8 +1061,8 @@ impl Workbook {
             })
             .collect();
         // As large as fits in the cell, in its own proportions.
-        let fit = (SAMPLE.0 / own.w.max(1.)).min(SAMPLE.1 / own.h.max(1.));
-        let side = (own.w * fit, own.h * fit);
+        let fit = (SAMPLE.0 / own.0).min(SAMPLE.1 / own.1);
+        let side = (own.0 * fit, own.1 * fit);
         let scale = SAMPLE.0 / SAMPLE_WIDTH;
         let real = (side.0 / scale, side.1 / scale);
         let samples = Samples {
@@ -1060,8 +1078,10 @@ impl Workbook {
         }
         // A large image is made small once, not for each sample.
         let small = cx.background_executor().spawn(async move {
+            let image = image?;
             let most = (real.0.ceil() as u32 * 2, real.1.ceil() as u32 * 2);
-            zcel_io::smaller_picture(&image, None, Some(most)).map_or(image, |(p, _)| Arc::new(p))
+            let small = zcel_io::smaller_picture(&image, None, Some(most));
+            Some(small.map_or(image, |(p, _)| Arc::new(p)))
         });
         let (drawing, sheet) = (drawing.clone(), self.state.sheet());
         let pixels = f64::from(scale * window.scale_factor());
@@ -1069,7 +1089,7 @@ impl Workbook {
             let small = small.await;
             let Ok(marks) = this.update(cx, |wb, _| {
                 let marks_of = |(choice, _): &(Choice, bool)| {
-                    let sample = sample_of(&drawing, &choice.edits, &small, real)?;
+                    let sample = sample_of(&drawing, &choice.edits, small.as_ref(), real)?;
                     let size = (f64::from(real.0), f64::from(real.1));
                     let fonts = FontBook::system();
                     wb.state.book.drawing_marks(sheet, &sample, size, fonts)
@@ -1105,6 +1125,25 @@ impl Workbook {
             });
         })
         .detach();
+    }
+
+    /// Which choices of the open gallery the drawing has.
+    #[cfg(test)]
+    pub(super) fn picture_samples_for_tests(&self) -> Vec<bool> {
+        let open = self.pictures.open.as_ref().expect("a gallery is open");
+        open.choices.iter().map(|(_, has)| *has).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn pick_effect_for_tests(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.pictures.open.as_ref().expect("a gallery is open");
+        let choice = open.choices[nth].0.clone();
+        self.pick_look(&choice, window, cx);
     }
 
     /// The picture styles the ribbon shows: their names, whether the

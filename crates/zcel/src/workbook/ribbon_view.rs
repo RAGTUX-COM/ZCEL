@@ -117,6 +117,7 @@ const MISSING: &str = "Not available in zcel yet";
 const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
+const CHART_STYLES: &str = "chart_design.chart_styles.quick_styles";
 const PICTURE_STYLES: &str = "picture_format.picture_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
@@ -254,6 +255,11 @@ pub(super) struct RibbonUi {
 }
 
 impl RibbonUi {
+    /// The tab selected.
+    pub(super) fn tab(&self) -> &'static str {
+        self.tabs.selected()
+    }
+
     pub(super) fn new(cx: &mut App) -> Self {
         // `ZCEL_RIBBON_TAB=insert` starts on another tab, for pictures
         // of the window taken without touching it.
@@ -521,9 +527,16 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
-                "shape_format.shape_styles.shape_fill" => wb.last_shape_color(false),
+                "shape_format.shape_styles.shape_fill" => {
+                    wb.last_shape_color(super::shape_tools::Paint::Fill)
+                }
+                "shape_format.wordart_styles.text_fill" => {
+                    wb.last_shape_color(super::shape_tools::Paint::Text)
+                }
                 "shape_format.shape_styles.shape_outline"
-                | "picture_format.picture_styles.picture_border" => wb.last_shape_color(true),
+                | "picture_format.picture_styles.picture_border" => {
+                    wb.last_shape_color(super::shape_tools::Paint::Line)
+                }
                 _ => zcel_core::Color::rgb(0xFF0000),
             });
         let accent = if state.enabled {
@@ -2394,6 +2407,25 @@ impl Workbook {
                     })
                     .collect()
             }
+            CHART_STYLES => {
+                let (styles, at) = self.chart_style_list();
+                row(at, styles.len())
+                    .map(|i| {
+                        let style = styles[i];
+                        GalleryPreview {
+                            name: super::chart_styles::style_name(i).into(),
+                            selected: at == Some(i),
+                            picture: self.chart_style_picture(i),
+                            pick: Rc::new(move |this, window, cx| {
+                                this.ribbon_ran(cx);
+                                window.focus(&this.focus, cx);
+                                this.pick_chart_style(style, cx);
+                            }),
+                            style: None,
+                        }
+                    })
+                    .collect()
+            }
             SPARKLINE_STYLES_BOX => {
                 let count = zcel_core::SPARKLINE_STYLES.len();
                 let at =
@@ -3604,6 +3636,7 @@ impl Workbook {
         if frame.tab.id != self.ribbon.tabs.selected() {
             self.ribbon.tabs.select(frame.tab.id);
         }
+        self.sync_chart_styles(window);
         if self.ribbon.folded.is_some() && self.open_popup(&frame).is_none() {
             self.ribbon.folded = None;
         }

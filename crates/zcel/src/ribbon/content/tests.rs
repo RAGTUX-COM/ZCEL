@@ -56,9 +56,11 @@ fn full_facts() -> Facts {
         drawing: true,
         has_book_links: true,
         can_group: true,
+        shape_text: true,
         pivot_value: true,
         pivot_collapses: true,
         chart_levels: true,
+        pivot_filters: true,
         table: Some(Default::default()),
         slicer: Some(crate::ribbon::facts::SlicerFacts {
             of_pivot: true,

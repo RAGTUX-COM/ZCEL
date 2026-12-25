@@ -130,7 +130,8 @@ pub use pivots::{
 };
 pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use slicers::{
-    SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
+    FilterConnection, SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot,
+    SlicerView,
 };
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;

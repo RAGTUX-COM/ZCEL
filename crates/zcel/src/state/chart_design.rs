@@ -48,6 +48,18 @@ impl GridState {
         self.change_chart(|c| c.apply_layout(n))
     }
 
+    /// Gives the selected chart style `id` of its kind's gallery (Chart
+    /// Styles), which clears colours set by hand, as Excel's does.
+    pub fn set_chart_style(&mut self, id: u32) -> Result<(), &'static str> {
+        let (drawing, chart) = self.selected_chart().ok_or(SELECT_CHART)?;
+        let styled = zcel_io::chart_in_style(&chart, id, &self.book, self.sheet)
+            .ok_or("This kind of chart has no such style")?;
+        if styled != *chart {
+            self.edit_chart(drawing, styled);
+        }
+        Ok(())
+    }
+
     /// The selected chart with `change` made, one undoable step, if it
     /// says it changed anything.
     fn change_chart(

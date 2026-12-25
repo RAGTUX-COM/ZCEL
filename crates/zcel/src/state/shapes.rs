@@ -576,6 +576,21 @@ impl GridState {
         })
     }
 
+    /// Whether the shape selected can have text to colour, or the group
+    /// selected has: Excel greys Text Fill for a line alone.
+    pub fn shape_has_text(&self) -> bool {
+        let Some(DrawingKind::Shape(object)) = self.selected_drawing().map(|d| &d.kind) else {
+            return false;
+        };
+        match &object.kind {
+            zcel_core::shape::ObjectKind::Shape(shape) => !matches!(
+                &shape.geometry,
+                Geometry::Preset { name, .. } if shapes::is_line(name)
+            ),
+            _ => true,
+        }
+    }
+
     /// The text of a shape, empty when it has none.
     pub fn shape_text(&self, id: DrawingId) -> Option<String> {
         let shape = self.shape_of(id)?;

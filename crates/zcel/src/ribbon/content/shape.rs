@@ -1,6 +1,7 @@
-//! The Shape Format tab, shown while a shape is selected. Left out:
-//! WordArt Styles (the letters of a shape take the colours of the Font
-//! group), and the launchers of the Format Shape pane, which zcel has not.
+//! The Shape Format tab, shown while a shape is selected. Left out: the
+//! launchers of Shape Styles and Size, which open the Format Shape pane
+//! zcel has not. Of WordArt Styles only the fill is there; the rest of the
+//! group is shown and off.
 
 use super::*;
 
@@ -123,10 +124,11 @@ pub const SHAPE_FORMAT: Tab = Tab {
                     "shape_format.shape_styles.shape_effects",
                     "Shape Effects",
                     "SE",
-                    Icon::None,
-                    no_menu,
+                    fluent("image_shadow"),
+                    |_| ra::picture_effects_menu(),
                 )
-                .missing(),
+                .with(st::shape)
+                .says("Give the shape a shadow, a reflection, a glow or soft edges."),
             ],
             launcher: None,
             templates: &[
@@ -161,6 +163,93 @@ pub const SHAPE_FORMAT: Tab = Tab {
                             Ico("shape_outline"),
                             Ico("shape_effects"),
                         ],
+                    ),
+                ]),
+            ],
+        },
+        Group {
+            id: "shape_format.wordart_styles",
+            label: "WordArt Styles",
+            keytip: "ZW",
+            icon: fluent("text_effects"),
+            controls: &[
+                new(
+                    "shape_format.wordart_styles.quick_styles",
+                    "Quick Styles",
+                    "Q",
+                    Kind::Gallery {
+                        columns: &[3],
+                        item: 56.,
+                    },
+                    fluent("text_effects"),
+                    Run::Missing,
+                )
+                .missing(),
+                split(
+                    "shape_format.wordart_styles.text_fill",
+                    "Text Fill",
+                    "TI",
+                    Icon::Accent {
+                        base: "text_color",
+                        accent: "text_color_accent",
+                    },
+                    act!(ra::ApplyShapeText),
+                    |_| {
+                        vec![MenuItem::action(
+                            "Text Colors\u{2026}",
+                            ra::ShapeTextGallery,
+                        )]
+                    },
+                )
+                .with(st::shape_text)
+                .says("Fill the letters of the shape's text with a colour."),
+                split(
+                    "shape_format.wordart_styles.text_outline",
+                    "Text Outline",
+                    "TO",
+                    Icon::None,
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    "shape_format.wordart_styles.text_effects",
+                    "Text Effects",
+                    "TX",
+                    fluent("text_effects"),
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: Some(
+                launcher(
+                    "shape_format.wordart_styles.launcher",
+                    "Format Text Effects...",
+                    "G",
+                    Run::Missing,
+                )
+                .missing(),
+            ),
+            templates: &[
+                Template(&[
+                    Gallery("quick_styles", 0),
+                    Stack(
+                        3,
+                        &[Lab("text_fill"), Lab("text_outline"), Lab("text_effects")],
+                    ),
+                ]),
+                Template(&[
+                    Gallery("quick_styles", 0),
+                    Stack(
+                        3,
+                        &[Ico("text_fill"), Ico("text_outline"), Ico("text_effects")],
+                    ),
+                ]),
+                Template(&[
+                    Large("quick_styles"),
+                    Stack(
+                        3,
+                        &[Ico("text_fill"), Ico("text_outline"), Ico("text_effects")],
                     ),
                 ]),
             ],
