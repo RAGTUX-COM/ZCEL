@@ -102,7 +102,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<gpui::MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::action("Insert Page Break", InsertPageBreak),
-        MenuItem::action("Reset All Page Breaks", ResetPageBreaks),
+        MenuItem::action("Reset All Page Breaks", ResetPageBreaks).disabled(state.is_grouped()),
         MenuItem::separator(),
         MenuItem::action("Set Print Area", SetPrintArea),
         MenuItem::action("Reset Print Area", ClearPrintArea),

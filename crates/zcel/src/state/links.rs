@@ -88,10 +88,10 @@ impl GridState {
         Ok(())
     }
 
-    /// Takes every link off the selection, as one undoable step. The
-    /// cells keep their text.
+    /// Takes every link off the selection, on every sheet of a group, as
+    /// one undoable step. The cells keep their text.
     pub fn clear_hyperlink(&mut self) {
-        if !self.commit() {
+        if !self.commit() || self.over_group(Self::clear_hyperlink) {
             return;
         }
         let before = LinkStep::capture(self);

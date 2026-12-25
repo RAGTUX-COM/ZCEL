@@ -108,33 +108,49 @@ pub struct Pagination {
     pub geometry: Geometry,
 }
 
-impl Pagination {
-    /// Where each band of rows starts, for showing page breaks: the first
-    /// row of every page after the first in each column of pages.
-    pub fn row_breaks(&self) -> BTreeSet<u32> {
-        self.pages
-            .iter()
-            .map(|p| p.rows.0)
-            .filter(|&r| self.pages.iter().any(|q| q.rows.0 < r))
-            .collect()
-    }
+/// The bands a sheet's print areas are cut into: its pages without the
+/// product of the bands down and across, which on a sheet with something
+/// in its last cell is millions of pages.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBands {
+    pub areas: Vec<AreaBands>,
+    /// The factor everything is drawn at.
+    pub scale: f32,
+}
 
-    pub fn col_breaks(&self) -> BTreeSet<u32> {
-        self.pages
-            .iter()
-            .map(|p| p.cols.0)
-            .filter(|&c| self.pages.iter().any(|q| q.cols.0 < c))
-            .collect()
-    }
+/// A print area and the bands of rows and of columns its pages take,
+/// each its first and last line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaBands {
+    pub range: CellRange,
+    pub rows: Vec<(u32, u32)>,
+    pub cols: Vec<(u32, u32)>,
 }
 
 /// The sizes of a run of lines, in points, from `first`.
 struct Lines {
     first: u32,
     sizes: Vec<f32>,
+    /// What the lines before each one take together, and all of them last.
+    before: Vec<f64>,
 }
 
 impl Lines {
+    fn new(first: u32, sizes: Vec<f32>) -> Self {
+        let mut before = Vec::with_capacity(sizes.len() + 1);
+        let mut sum = 0.;
+        before.push(sum);
+        for size in &sizes {
+            sum += f64::from(*size);
+            before.push(sum);
+        }
+        Self {
+            first,
+            sizes,
+            before,
+        }
+    }
+
     fn size(&self, line: u32) -> f32 {
         line.checked_sub(self.first)
             .and_then(|i| self.sizes.get(i as usize))
@@ -145,23 +161,20 @@ impl Lines {
     /// The total size of `lo..=hi`, lines outside the run counting as
     /// nothing.
     fn total(&self, lo: u32, hi: u32) -> f32 {
-        (lo..=hi).map(|l| self.size(l)).sum()
+        let at = |line: u32| (line.saturating_sub(self.first) as usize).min(self.sizes.len());
+        (self.before[at(hi + 1)] - self.before[at(lo)]) as f32
     }
 }
 
 /// The lines of a sheet's axis from `lo` to `hi` and their sizes.
 fn row_lines(book: &Book, sheet: SheetId, lo: u32, hi: u32, geo: &Geometry) -> Lines {
-    Lines {
-        first: lo,
-        sizes: (lo..=hi).map(|r| row_points(book, sheet, r, geo)).collect(),
-    }
+    let sizes = (lo..=hi).map(|r| row_points(book, sheet, r, geo));
+    Lines::new(lo, sizes.collect())
 }
 
 fn col_lines(book: &Book, sheet: SheetId, lo: u32, hi: u32, geo: &Geometry) -> Lines {
-    Lines {
-        first: lo,
-        sizes: (lo..=hi).map(|c| col_points(book, sheet, c, geo)).collect(),
-    }
+    let sizes = (lo..=hi).map(|c| col_points(book, sheet, c, geo));
+    Lines::new(lo, sizes.collect())
 }
 
 /// The height a row prints at before scaling, in points; nothing when it
@@ -301,6 +314,61 @@ pub fn paginate_with(
             geometry,
         };
     }
+    let PageBands { areas, scale } = page_bands_with(book, sheet, setup, geometry);
+    let mut pages = Vec::new();
+    for (index, area) in areas.iter().enumerate() {
+        let AreaBands { rows, cols, .. } = area;
+        let page = |r: (u32, u32), c: (u32, u32)| Page {
+            area: index,
+            rows: r,
+            cols: c,
+            title_rows: titles_before(setup.title_rows, r.0),
+            title_cols: titles_before(setup.title_cols, c.0),
+        };
+        match setup.page_order {
+            PageOrder::DownThenOver => {
+                for &c in cols {
+                    for &r in rows {
+                        pages.push(page(r, c));
+                    }
+                }
+            }
+            PageOrder::OverThenDown => {
+                for &r in rows {
+                    for &c in cols {
+                        pages.push(page(r, c));
+                    }
+                }
+            }
+        }
+    }
+    Pagination {
+        pages,
+        scale,
+        paper,
+        geometry,
+    }
+}
+
+/// What each of a sheet's print areas is cut into with `setup`, and the
+/// scale: nothing for a chart sheet, which is one page.
+pub fn page_bands(book: &Book, sheet: SheetId, setup: &PageSetup) -> PageBands {
+    page_bands_with(book, sheet, setup, Geometry::default())
+}
+
+fn page_bands_with(
+    book: &Book,
+    sheet: SheetId,
+    setup: &PageSetup,
+    geometry: Geometry,
+) -> PageBands {
+    if book.is_chart_sheet(sheet) {
+        return PageBands {
+            areas: Vec::new(),
+            scale: 1.,
+        };
+    }
+    let paper = setup.paper_points();
     let ranges = print_ranges(book, sheet, setup);
     let m = &setup.margins;
     let printable = (
@@ -318,38 +386,17 @@ pub fn paginate_with(
     };
     let row_breaks = pivot_breaks(book, sheet, setup);
     let breaks = Some(kept_breaks(setup, &row_breaks));
-    let mut pages = Vec::new();
-    for (index, area) in areas.iter().enumerate() {
+    let areas = areas.iter().map(|area| {
         let (rows, cols) = area.bands(setup, printable, scale, breaks);
-        let page = |r: (u32, u32), c: (u32, u32)| Page {
-            area: index,
-            rows: r,
-            cols: c,
-            title_rows: titles_before(setup.title_rows, r.0),
-            title_cols: titles_before(setup.title_cols, c.0),
-        };
-        match setup.page_order {
-            PageOrder::DownThenOver => {
-                for &c in &cols {
-                    for &r in &rows {
-                        pages.push(page(r, c));
-                    }
-                }
-            }
-            PageOrder::OverThenDown => {
-                for &r in &rows {
-                    for &c in &cols {
-                        pages.push(page(r, c));
-                    }
-                }
-            }
+        AreaBands {
+            range: area.range,
+            rows,
+            cols,
         }
-    }
-    Pagination {
-        pages,
+    });
+    PageBands {
+        areas: areas.collect(),
         scale,
-        paper,
-        geometry,
     }
 }
 
@@ -508,6 +555,24 @@ mod tests {
             }
         }
         (book, sheet)
+    }
+
+    #[test]
+    fn titles_longer_than_a_page_are_not_summed_line_by_line() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let last = CellRef::new(299_999, 0);
+        book.set_input(sheet, last, "1").unwrap();
+        let setup = PageSetup {
+            title_rows: Some((0, 299_999)),
+            ..PageSetup::default()
+        };
+        // A page of 45 rows, then one for each row, the titles leaving
+        // none of them room: summing them for each would take minutes.
+        let started = std::time::Instant::now();
+        let bands = page_bands(&book, sheet, &setup);
+        assert_eq!(bands.areas[0].rows.len(), 1 + 300_000 - 45);
+        assert!(started.elapsed().as_secs() < 20);
     }
 
     #[test]
