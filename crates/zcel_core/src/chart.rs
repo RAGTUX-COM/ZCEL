@@ -22,6 +22,7 @@ mod layouts;
 mod legend;
 pub mod look;
 pub mod palette;
+pub mod parts;
 pub mod pivot;
 mod radar;
 mod recommend;
@@ -39,6 +40,7 @@ pub use elements::{
 pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
+pub use parts::{Handles, Part, Parts, Step};
 pub use pivot::{
     ButtonKind, ButtonPlace, ButtonSet, ButtonSpec, ButtonsShown, FieldButton, FieldButtons,
     PivotLink,
@@ -1152,6 +1154,9 @@ const SIDE: f32 = 8.8;
 const BESIDE: f32 = 10.9;
 /// Height of a line of text as a multiple of its size.
 const LINE: f32 = 1.3;
+/// The room between the text of a title and the box a selection draws
+/// round it.
+const TITLE_PAD: (f32, f32) = (6., 3.);
 
 /// The automatic colour of the `index`th series or point in the default
 /// palette: the accents in turn, then darker and lighter rounds of them,
@@ -1387,6 +1392,7 @@ fn arranged(
     let look = chart.look();
     let mut marks = Vec::new();
     look::paint_rect((0., 0., w, h), &look.area, 0xFFFFFF, &mut marks);
+    parts::note_box(Part::ChartArea, (0., 0., w, h));
     if w < 24. || h < 24. {
         return (marks, Vec::new());
     }
@@ -1443,6 +1449,7 @@ fn arranged(
         let room = look.title.size * 1.24 + 11.6 * shrink;
         let y = area.1 + (room - 14. * shrink - look.title.line()) / 2.;
         marks.push(look.title.mark(w / 2., y, &title, Align::Center));
+        parts::note_text(Part::Title, &marks, TITLE_PAD, measure);
         if !chart.title_overlay {
             area.1 += room;
         }
@@ -1553,6 +1560,8 @@ fn pie(
     };
     let radius = ((r - l).min(b - t) / 2. * share).max(4.);
     let inner = radius * hole.clamp(0., 0.95);
+    let around = (cx - radius, cy - radius, radius * 2., radius * 2.);
+    parts::note_box(Part::PlotArea, around);
     // One shadow for the whole, under every slice.
     let plot = &chart.plots[0];
     if let Some(spec) = plot.series.last() {
@@ -1678,6 +1687,23 @@ fn ring(
         } else {
             points.push((cx, cy));
         }
+        parts::note(
+            Part::Point {
+                series: spec.index,
+                point: i as u32,
+            },
+            || {
+                let outer = [points[0], points[steps]];
+                let within = match inner > 0. {
+                    true => vec![points[steps + 1], points[points.len() - 1]],
+                    false => vec![(cx, cy)],
+                };
+                parts::Shape::Area {
+                    points: points.clone(),
+                    corners: outer.into_iter().chain(within).collect(),
+                }
+            },
+        );
         let mut body = chart.point_body(&chart.plots[0], spec, i, values.len(), true);
         let line = body.line.take();
         shapes.push((points, body, line));
@@ -2138,10 +2164,12 @@ fn cartesian(
     for (title, n, x, turn) in &beside_titles {
         let middle = (plot_top + b) / 2.;
         marks.push(looks[*n].title.about(*x, middle, title, *turn));
+        parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     for (title, n, y) in &level_titles {
         let middle = (l + r) / 2.;
         marks.push(looks[*n].title.mark(middle, *y, title, Align::Center));
+        parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     let x_scale = scatter.then(|| x_scale_for(r - l));
 
@@ -2163,6 +2191,7 @@ fn cartesian(
     let plot_box = (l, plot_top, r - l, b - plot_top);
     let outside = chart.look().area.fill.color(0xFFFFFF).unwrap_or(0xFFFFFF);
     look::paint_rect(plot_box, &chart.look().plot, outside, marks);
+    parts::note_box(Part::PlotArea, plot_box);
     let band = frame.band();
 
     // A line across the plot at a place along the category axis, or along
@@ -2178,24 +2207,37 @@ fn cartesian(
     let rule = |points: [(f32, f32); 2], line: &look::Stroke, marks: &mut Vec<Mark>| {
         look::stroke(&points, line, ground, marks);
     };
+    // A gridline of axis `n` ([`Chart::axes`]).
+    let grid = |points: [(f32, f32); 2], n: usize, minor: bool, marks: &mut Vec<Mark>| {
+        let look = &looks[n];
+        let line = if minor {
+            &look.minor_gridlines
+        } else {
+            &look.gridlines
+        };
+        rule(points, line, marks);
+        parts::note_line(Part::Gridlines { axis: n, minor }, &points, line.width);
+    };
+    // The line of axis `n`, or one of its tick marks.
+    let axis_rule =
+        |points: [(f32, f32); 2], n: usize, line: &look::Stroke, marks: &mut Vec<Mark>| {
+            rule(points, line, marks);
+            parts::note_line(Part::Axis(n), &points, line.width);
+        };
     let groups = if two_axes { 2 } else { 1 };
     let axes_from = marks.len();
     // Minor gridlines lie under everything, five to a step as Excel has it.
     for group in (0..groups).filter(|g| axes[*g].minor_gridlines) {
         for v in minor_steps_of(scales[group], logs[group]) {
             let at = frame.scaled_at(group, v);
-            rule(along(at), &looks[1 + group].minor_gridlines, marks);
+            grid(along(at), 1 + group, true, marks);
         }
     }
     if chart.category_axis.minor_gridlines
         && let Some(scale) = x_scale
     {
         for x in minor_steps_of(scale, x_log) {
-            rule(
-                across(frame.x_scaled_at(x)),
-                &looks[0].minor_gridlines,
-                marks,
-            );
+            grid(across(frame.x_scaled_at(x)), 0, true, marks);
         }
     }
     // The primary axes, each by how far along the other it is.
@@ -2225,7 +2267,7 @@ fn cartesian(
         for (v, label) in value_ticks[group].iter().zip(&value_labels[group]) {
             let at = frame.scaled_at(group, *v);
             if axis.gridlines {
-                rule(along(at), &look.gridlines, marks);
+                grid(along(at), 1 + group, false, marks);
             }
             if axis.deleted {
                 continue;
@@ -2246,6 +2288,7 @@ fn cartesian(
                 (false, true) => (r + BESIDE, at - line / 2., Align::Start),
             };
             marks.push(text.mark(x, y, label, align));
+            parts::note_text(Part::Axis(1 + group), marks, (2., 0.), measure);
         }
         if let Some(line) = look.line.filter(|_| !axis.deleted) {
             let at = match (horizontal, group == 1) {
@@ -2253,7 +2296,7 @@ fn cartesian(
                 (false, true) => r,
                 (true, true) => plot_top,
             };
-            rule(across(at), &line, marks);
+            axis_rule(across(at), 1 + group, &line, marks);
             // Its tick marks, away from the plot or from the axis' labels.
             if let Some((from, to)) = reach(axis) {
                 let beyond = group == 1 || value_place.beyond;
@@ -2283,27 +2326,27 @@ fn cartesian(
         // Whichever axis they are of.
         let owner = |f: fn(&AxisOptions) -> bool| {
             if f(&chart.category_axis) {
-                Some(&looks[0])
+                Some(0)
             } else {
-                (two_axes && f(&chart.secondary_category_axis)).then_some(&looks[3])
+                (two_axes && f(&chart.secondary_category_axis)).then_some(3)
             }
         };
-        if let Some(look) = owner(|a| a.minor_gridlines) {
+        if let Some(n) = owner(|a| a.minor_gridlines) {
             for at in (0..count).filter_map(edge_of) {
                 let at = at + band / 2.;
                 if !frame.edges || at < r {
-                    rule(across(at), &look.minor_gridlines, marks);
+                    grid(across(at), n, true, marks);
                 }
             }
         }
-        if let Some(look) = owner(|a| a.gridlines) {
+        if let Some(n) = owner(|a| a.gridlines) {
             for at in (0..=count).filter_map(edge_of) {
-                rule(across(at), &look.gridlines, marks);
+                grid(across(at), n, false, marks);
             }
         }
     } else if chart.category_axis.gridlines {
         for x in x_scale.map(steps).into_iter().flatten() {
-            rule(across(frame.x_scaled_at(x)), &looks[0].gridlines, marks);
+            grid(across(frame.x_scaled_at(x)), 0, false, marks);
         }
     }
     if let Some(table) = table {
@@ -2314,6 +2357,7 @@ fn cartesian(
             b
         };
         let bounds = (edge, top, row);
+        let from = marks.len();
         decor::draw_table(
             &frame,
             chart,
@@ -2324,6 +2368,7 @@ fn cartesian(
             measure,
             marks,
         );
+        parts::note_marks(Part::DataTable, &marks[from..], (0., 0.), measure);
     }
     // A category axis' tick marks, between the categories; `out` is the way
     // out of the plot from its line `at`.
@@ -2355,7 +2400,7 @@ fn cartesian(
     if far_categories {
         let far = if horizontal { r } else { plot_top };
         if let Some(line) = &looks[3].line {
-            rule(along(far), line, marks);
+            axis_rule(along(far), 3, line, marks);
             let out = if horizontal { 1. } else { -1. };
             ticks(&chart.secondary_category_axis, line, far, out, marks);
         }
@@ -2368,6 +2413,7 @@ fn cartesian(
                 (middle, far - 8. - text.line(), Align::Center)
             };
             marks.push(text.mark(x, y, name, align));
+            parts::note_text(Part::Axis(3), marks, (2., 0.), measure);
         }
     }
     // The category axis sits where the values cross zero, or where it is
@@ -2382,7 +2428,7 @@ fn cartesian(
     };
     if !chart.category_axis.deleted {
         if let Some(line) = &looks[0].line {
-            rule(along(zero), line, marks);
+            axis_rule(along(zero), 0, line, marks);
             if x_scale.is_none() {
                 ticks(&chart.category_axis, line, zero, outward, marks);
             } else if let (Some(scale), Some((from, to))) = (x_scale, reach(&chart.category_axis)) {
@@ -2405,6 +2451,7 @@ fn cartesian(
                 };
                 let label = axis_label(&chart.category_axis, None, step, v);
                 marks.push(text.mark(frame.x_scaled_at(x), level, &label, Align::Center));
+                parts::note_text(Part::Axis(0), marks, (2., 0.), measure);
             }
         } else if table.is_none() || horizontal {
             for (i, name) in categories.iter().enumerate().step_by(every(0)) {
@@ -2419,6 +2466,7 @@ fn cartesian(
                     (false, _) => (middle, level, Align::Center),
                 };
                 marks.push(text.mark(x, y, name, align));
+                parts::note_text(Part::Axis(0), marks, (2., 0.), measure);
             }
             let inner = match horizontal {
                 true => text.widest(&categories, measure) + BESIDE,
@@ -2508,6 +2556,11 @@ fn cartesian(
                         };
                         look::cast_rect(place, &body, ground, marks);
                         look::paint_box(place, &body, ground, &mut boxes);
+                        let point = Part::Point {
+                            series: s.index,
+                            point: i as u32,
+                        };
+                        parts::note_box(point, place);
                         placed.push(decor::Placed {
                             plot: p,
                             series: n,
@@ -2537,6 +2590,11 @@ fn cartesian(
                                 .map(|&(i, (from, _))| (x(i), base_at(from))),
                         );
                         look::paint(&points, &chart.body(plot, s), ground, marks);
+                        // An area has no points to select, as in Excel.
+                        parts::note(Part::Series(s.index), || parts::Shape::Area {
+                            corners: points[..run.len()].to_vec(),
+                            points: points.clone(),
+                        });
                         placed.extend(run.iter().map(|&(i, (from, to))| decor::Placed {
                             plot: p,
                             series: n,
@@ -2573,6 +2631,13 @@ fn cartesian(
                             for at in &points {
                                 look::paint_marker(*at, marker, ground, &mut lines);
                             }
+                        }
+                        if body.line.is_some() {
+                            parts::note_line(Part::Series(s.index), &path, line_width(s));
+                        }
+                        let reach = marker.as_ref().map_or(DOT, |m| m.1 / 2.);
+                        for (&(i, _), &(x, y)) in run.iter().zip(&points) {
+                            parts::note_dot(s.index, i, (x, y), reach);
                         }
                         placed.extend(run.iter().zip(&points).map(|(&(i, _), &(x, y))| {
                             decor::Placed {
@@ -2625,8 +2690,15 @@ fn cartesian(
                             };
                             look::cast_line(&path, &body, ground, marks);
                             look::paint_line(&path, &body, ground, &mut drawn);
+                            if body.line.is_some() {
+                                parts::note_line(Part::Series(s.index), &path, line_width(s));
+                            }
                         }
                         at.extend(run.iter().map(|r| r.0).zip(points));
+                    }
+                    let reach = marker.as_ref().map_or(DOT, |m| m.1 / 2.);
+                    for &(i, place) in &at {
+                        parts::note_dot(s.index, i, place, reach);
                     }
                     if let Some(marker) = marker {
                         for (_, at) in &at {
@@ -2679,6 +2751,7 @@ fn cartesian(
                         let radius = full * if *by_width { share } else { share.sqrt() };
                         let at = (frame.x_at(x), value_at(y));
                         drawn.push((radius, at));
+                        parts::note_dot(s.index, i, at, radius);
                         placed.push(decor::Placed {
                             plot: p,
                             series: n,
@@ -2721,6 +2794,10 @@ fn cartesian(
 
 /// How long tick marks are.
 const TICK: f32 = 5.;
+
+/// How far from a point of a line without markers a click still means the
+/// point.
+const DOT: f32 = 3.5;
 
 /// How much each outer level of a category axis takes beside the inner.
 const LEVEL: f32 = 22.8;
