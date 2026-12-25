@@ -1989,10 +1989,10 @@ mod tests {
     }
 
     /// A workbook in a headless window, with 1 in A1 and in `last`.
-    fn open<'a>(
-        cx: &'a mut gpui::TestAppContext,
+    fn open(
+        cx: &mut gpui::TestAppContext,
         last: zcel_core::CellRef,
-    ) -> (gpui::Entity<Workbook>, &'a mut gpui::VisualTestContext) {
+    ) -> (gpui::Entity<Workbook>, &mut gpui::VisualTestContext) {
         cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
         let mut book = zcel_core::Book::new();
         for at in [zcel_core::CellRef::new(0, 0), last] {
