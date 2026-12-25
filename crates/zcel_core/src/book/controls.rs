@@ -214,6 +214,9 @@ impl Book {
         };
         let mut link = control.link.clone();
         let count = self.control_items(sheet, &control).len() as i32;
+        // The number a list that takes several has from its cell.
+        let number = link.as_deref().and_then(|f| self.linked_number(sheet, f));
+        let number = number.map_or(0., |n| n.clamp(0., f64::from(count)));
         let value = match (control.kind, work) {
             (ControlKind::Check, Work::Press) => {
                 let on = control.checked == Checked::Off;
@@ -259,8 +262,8 @@ impl Book {
                     if pick != Pick::Through {
                         control.value = item;
                     }
-                    // Its cell never says which.
-                    CellValue::number(0.)
+                    // Its cell never says which: it keeps its number.
+                    CellValue::number(number)
                 }
             }
             (ControlKind::Spin | ControlKind::Scroll, Work::Value(value)) => {
@@ -656,7 +659,8 @@ mod tests {
             book.work_control(sheet, drop, Work::Item(6, Pick::Only))
                 .is_empty()
         );
-        // One that takes several says 0.
+        // One that takes several leaves the number its cell has, made one
+        // a list of its length can have.
         let picked = |book: &Book| book.control(sheet, list).unwrap().picked;
         book.work_control(sheet, list, Work::Item(2, Pick::Only));
         assert_eq!((picked(&book), &*shown(&book, sheet, "K9")), (vec![2], "0"));
@@ -664,6 +668,11 @@ mod tests {
         assert_eq!(picked(&book), [2, 3, 4]);
         book.work_control(sheet, list, Work::Item(3, Pick::Toggle));
         assert_eq!(picked(&book), [2, 4]);
+        for (input, then) in [("3", "3"), ("7", "5"), ("2.7", "2"), ("-1", "0"), ("x", "0")] {
+            book.set_input(sheet, "K9".parse().unwrap(), input).unwrap();
+            book.work_control(sheet, list, Work::Item(1, Pick::Only));
+            assert_eq!(shown(&book, sheet, "K9"), then, "{input}");
+        }
     }
 
     #[test]
