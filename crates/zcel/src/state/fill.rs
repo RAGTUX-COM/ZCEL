@@ -347,6 +347,8 @@ impl GridState {
     /// The lists the fill handle steps words through, in place of the
     /// days and months alone (the Custom Lists dialog sets them).
     pub fn set_custom_lists(&mut self, lists: Vec<Vec<String>>) {
+        // PivotTables sort their items by them too.
+        self.book.set_sort_lists(lists.clone());
         self.custom_lists = lists;
     }
 

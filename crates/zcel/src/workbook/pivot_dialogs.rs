@@ -229,6 +229,7 @@ impl FieldDialogs {
             .or_else(|| self.calc.as_ref().map(|d| d.current))
             .or_else(|| self.create.as_ref().map(|d| d.current))
             .or_else(|| self.heading.as_ref().map(|d| d.current))
+            .or_else(|| self.options.as_ref().map(|d| d.current))
             .unwrap_or(0)
     }
 
@@ -245,6 +246,9 @@ impl FieldDialogs {
         if let Some(d) = &mut self.heading {
             d.current = place;
         }
+        if let Some(d) = &mut self.options {
+            d.current = place;
+        }
     }
 
     /// The text being typed into, if a dialog has one.
@@ -255,7 +259,7 @@ impl FieldDialogs {
             .or_else(|| self.create.as_mut().map(|d| &mut d.texts[d.current]))
             .or_else(|| self.value.as_mut().map(|d| &mut d.text))
             .or_else(|| self.settings.as_mut().map(|d| &mut d.text))
-            .or_else(|| self.options.as_mut().map(|d| &mut d.text))
+            .or_else(|| self.options.as_mut().map(|d| &mut d.texts[d.current]))
             .or_else(|| self.filter.as_mut().map(|d| &mut d.search))
             .or_else(|| self.heading.as_mut().map(HeadingDialog::buffer))
             .or_else(|| self.manage.as_mut().map(|d| &mut d.text))
@@ -268,7 +272,7 @@ impl FieldDialogs {
             .or_else(|| self.create.as_ref().map(|d| &d.texts[d.current]))
             .or_else(|| self.value.as_ref().map(|d| &d.text))
             .or_else(|| self.settings.as_ref().map(|d| &d.text))
-            .or_else(|| self.options.as_ref().map(|d| &d.text))
+            .or_else(|| self.options.as_ref().map(|d| &d.texts[d.current]))
             .or_else(|| self.filter.as_ref().map(|d| &d.search))
             .or_else(|| self.heading.as_ref().map(HeadingDialog::buffer_ref))
             .or_else(|| self.manage.as_ref().map(|d| &d.text))

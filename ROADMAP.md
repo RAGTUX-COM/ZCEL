@@ -7437,10 +7437,18 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
   and are saved with Excel's lines and fields. Decision: Show Details
   reads the source as it is now, not the records of the last refresh,
-  since zcel keeps no records of its own. Left: Excel's Show Detail
-  dialog, which adds a field under an innermost item double-clicked;
-  Collapse to and Expand to a named field in the cell menu; the
-  PivotTable option that forbids Show Details.
+  since zcel keeps no records of its own. The
+  PivotTable option that forbids Show Details came 2026-12-25, and the
+  cell menu greys the command then. So did Collapse to and Expand to a
+  named field there (`Book::pivot_drilled_to`), which do what
+  `PivotItem.DrillTo` did in Excel: up to a field around the item, or its
+  own, that field's item is collapsed; down to one inside it, the item and
+  those under it are expanded as far as that field, whose items found
+  under it are collapsed, in every place they stand. Tests of
+  `state/pivot_drill.rs` hold it; no file of Excel's does. Left: Excel's
+  Show Detail dialog, which adds a field under an innermost item
+  double-clicked (`Range.ShowDetail`, `DrillTo` and the macro function
+  `SHOW.DETAIL` all refuse it, so it was not measured).
 - **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted
@@ -7453,9 +7461,15 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   orders the field at the cell once, as Excel's does. Decisions: items
   with equal values keep their field's order (Excel's sort leaves them in
   no order that follows a rule); More Sort Options has Excel's More
-  Options in the one dialog. Left: sorting by custom lists, filtering
-  grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, and dragging items by hand.
+  Options in the one dialog. Sorting by custom lists came 2026-12-25
+  with PivotTable Options, and so did the cell menu's Sort and Filter
+  submenus (`workbook/pivot_sort.rs`): on a label the sorts, More Sort
+  Options, Clear Filter, Keep Only Selected Items, Hide Selected Items and
+  the three filter dialogs, on a value its two sorts. Their words are
+  Excel's as known, not read from its menu this time. Decision: the last
+  item a field shows cannot be hidden. Left: filtering grouped dates by
+  date, More Sort Options on a value (Excel's Sort By Value dialog), and
+  dragging items by hand.
 - **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.~~
@@ -7480,10 +7494,10 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   tab, whose order of folding was not measured; reaching the field buttons
   from the keyboard (a screen reader and the mouse do; the keys open the
   table's own); Excel's name "Design" for Chart Design.
-- **M** PivotTable styles and options: ~~the style gallery with Excel's
+- **M** ~~PivotTable styles and options: the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
-  table's name~~, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it. The styles were done 2026-12-23
+  table's name, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it.~~ Done 2026-12-25. The styles were done 2026-12-23
   (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
   styles in the Design tab's gallery and a dialog, and the four options,
   each one undo step that does not refresh the table; the workbook's own
@@ -7495,9 +7509,41 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   on. The Options dialog is there (2026-12-14) with the name and the
   grand totals, and since 2026-12-23 with several filters on a field, the
   expand buttons, the captions, the classic layout, the row "Values" and
-  refreshing on open. Left: its other settings (merged labels, the
-  indent, the filters' places, texts for errors and empty cells, items
-  with no data, printing, retained items, alt text).
+  refreshing on open. The rest came 2026-12-25
+  (`book/pivot_options.rs`, `zcel_io/src/package/pivot_options.rs`,
+  `workbook/pivot_settings.rs`): merged labels, the indent, the filters'
+  places, texts for errors and empty cells, preserved formatting, custom
+  lists, printing, saved source data, Show Details, retained items and
+  the alternative text. 51 tables Excel set over COM
+  (`tools/oracle/windows/make-pivot-options.ps1`) refresh to Excel's
+  cells and merged labels, and their options, taken back to a new table's
+  and set again, are saved with Excel's attributes
+  (`zcel_io/tests/pivot_options.rs`); Excel opened the 51 files zcel saved
+  so and reported the same settings, cells and merges
+  (`read-pivot-options.ps1`). Measured there: `indent` is one less than
+  the dialog's number, 127 for 0, and 1 when left out; filters stand three
+  columns apart, their block ending one blank row above the table; text of
+  digits for empty cells is a number; `% Of`, Difference From and
+  `% Difference From` leave an empty cell empty whatever the text; tabular
+  items merge down to their last inner line, totals, collapsed items and
+  blank lines across, column items over what is under them, and compact
+  and outline labels not at all; of the items the data lost, the first so
+  many are kept; items in a custom list come first, in its order, then
+  numbers, then text; print titles are the labels' columns and the
+  headings' rows with the filters above, replace none of the user's and
+  stay when the option is taken off. `rowGrandTotals` in a file is the
+  total row at the bottom, the dialog's grand totals for columns: zcel had
+  the two crossed. Decisions: an option changed works the table out again
+  at once, retained items too, where Excel waits for the next refresh;
+  labels are not merged over the user's merged cells; Subtotal filtered
+  page items, items with no data on rows and columns, item labels without
+  values, properties in tooltips and cell editing stay disabled, since
+  Excel has them for OLAP sources alone. Not compared with Excel, whose
+  printing was kept away from: repeated row labels and printed buttons,
+  drawn from Excel's description; and the room between a label and its
+  button at an indent other than 1. Left: tooltips on values, and
+  refreshing as the source data changes (both kept in the file); a
+  description of several lines typed as one.
 - **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
   each gives Excel's result.~~ Done 2026-12-23

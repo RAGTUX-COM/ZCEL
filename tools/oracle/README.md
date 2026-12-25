@@ -174,6 +174,8 @@ pwsh tools/oracle/windows/make-pivot-charts.ps1  # PivotCharts of nine tables, t
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
 pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
+pwsh tools/oracle/windows/make-pivot-options.ps1 [-Like name]  # each setting of PivotTable Options, pivot-options-*.xlsx
+pwsh tools/oracle/windows/read-pivot-options.ps1 dir  # do the tables zcel saved (write_pivot_options_for_excel) have the settings and cells of Excel's?
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
 pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles.xlsx: every built-in cell style; tools/cell_styles/generate.py reads them
@@ -312,6 +314,12 @@ compares the charts.
 **make-pivot-subtotals** writes `pivot-subtotal-*.xlsx`,
 `pivot-newitems-*.xlsx` and `pivot-break.xlsx`, what Field Settings does,
 which the same two tests read.
+**make-pivot-options** writes `pivot-options-*.xlsx` there: the corpus
+table with labels merged in each form, indents, one to four report
+filters down and over, texts for errors and empty cells, items retained,
+custom lists, print titles and alternative text. `tests/pivot_options.rs`
+compares the merged labels and what is saved; `pivot_layouts_match_excel`
+the cells.
 **make-pivot-hand-groups** writes `pivot-hand-*.xlsx` there: one table of
 sales by city taken through what Group Selection and Ungroup do to the
 labels selected (`Range.Group` and `Range.Ungroup` on a union of label

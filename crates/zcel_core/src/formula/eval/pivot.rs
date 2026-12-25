@@ -10,7 +10,7 @@
 use super::{Arg, Eval, Result, Value};
 use crate::entry::{EntryLocale, Kind, Place, read_number};
 use crate::{
-    CellError, CellRange, CellRef, CellValue, DateUnit, GroupBy, PIVOT_ANY, PIVOT_FOLDED, PivotDim,
+    CellError, CellRef, CellValue, DateUnit, GroupBy, PIVOT_ANY, PIVOT_FOLDED, PivotDim,
     PivotField, PivotLine, PivotTable, format::serial_to_datetime, format_general,
 };
 
@@ -566,21 +566,7 @@ impl Eval<'_> {
             .iter()
             .position(|p| {
                 // The lines its filters take above it are the table's too.
-                let filters = p
-                    .range
-                    .start
-                    .row
-                    .checked_sub(p.page_rows + 1)
-                    .filter(|_| p.page_rows > 0)
-                    .map(|top| {
-                        CellRange::new(
-                            CellRef::new(top, p.range.start.col),
-                            CellRef::new(top + p.page_rows - 1, p.range.start.col + 1),
-                        )
-                    });
-                p.sheet == *sheet
-                    && (p.range.contains(range.start)
-                        || filters.is_some_and(|f| f.contains(range.start)))
+                p.sheet == *sheet && p.areas().iter().any(|a| a.contains(range.start))
             })
             .ok_or(CellError::Ref)?;
         let pivot = &pivots[index];
