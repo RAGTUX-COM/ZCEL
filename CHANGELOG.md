@@ -1083,6 +1083,9 @@ ordinary code changes meet the optimised build before a tag.
   with it where the file does not say what the name stands for, as in
   Excel, and `#NAME?` once it is worked out again without the link being
   updated. It showed `#REF!` on opening.
+- A sheet split into panes opens with the active cell of the pane that is
+  active. Where that was A1 of the top left pane, another pane's cell was
+  taken.
 
 ## [0.2.0] - 2026-12-15
 

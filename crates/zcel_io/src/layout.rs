@@ -478,17 +478,24 @@ fn sheet_layout(
                         layout.split = split_pane(&attrs, scrolled_to);
                     }
                     if in_first_view {
-                        pane_active = attrs.get("activePane").cloned();
+                        pane_active = attrs
+                            .get("activePane")
+                            .cloned()
+                            .or_else(|| Some("topLeft".to_owned()));
                         if let Some(at) = attrs.get("topLeftCell").and_then(|r| r.parse().ok()) {
                             top_left = Some(at);
                         }
                     }
                 }
-                // The selection of the pane that is active, else the first one.
+                // The selection of the pane that is active, else the first
+                // one. Excel leaves out the top left pane's when it is A1.
                 "selection" if in_first_view => {
                     let attrs = attributes(&e);
-                    let for_active_pane = attrs.get("pane") == pane_active.as_ref();
-                    if selected.is_none() || for_active_pane {
+                    let pane = attrs.get("pane").map_or("topLeft", String::as_str);
+                    let active_pane = pane_active.as_deref().unwrap_or("topLeft");
+                    let for_active_pane = pane == active_pane;
+                    let instead = selected.is_none() && active_pane != "topLeft";
+                    if instead || for_active_pane {
                         let active: Option<CellRef> =
                             attrs.get("activeCell").and_then(|c| c.parse().ok());
                         // Of several areas, the one `activeCellId` counts

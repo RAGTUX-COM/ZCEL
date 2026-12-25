@@ -150,6 +150,7 @@ pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text f
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx
 pwsh tools/oracle/windows/make-digits.ps1 -Folder dir  # numbers of more digits than typing keeps, as .xlsx, .xlsb, .xls and .ods, and what Excel reads back
+pwsh tools/oracle/windows/make-splits.ps1 -Folder dir  # sheets split into panes, another pane active on each, as .xlsx and .xls, and the cell Excel has active
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
 pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins
