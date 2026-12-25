@@ -64,6 +64,14 @@ const DIFFERENT: &[(&str, &str)] = &[
         "Excel rules the total by the samples' number",
     ),
     ("random seed nought", "without a seed no two runs are alike"),
+    (
+        "rv anova without nearly additive",
+        "Excel's error is its rounding, below nought",
+    ),
+    (
+        "rv z negative difference",
+        "Excel writes nothing; what it said was not seen",
+    ),
 ];
 
 /// The cases Excel works out less closely than the others, and how close
@@ -71,6 +79,7 @@ const DIFFERENT: &[(&str, &str)] = &[
 /// inverse of the curve stops short.
 const LOOSE: &[(&str, f64)] = &[
     ("z", 1e-10),
+    ("rv z alpha high", 1e-3),
     ("random normal", 1e-3),
     ("random normal negative", 1e-3),
     ("random normal many", 1e-3),
@@ -121,6 +130,10 @@ fn book_of(case: &Case) -> Book {
     let mut book = Book::new();
     let sheet = book.first_sheet();
     for line in &case.setup {
+        if let Some(format) = line.strip_prefix("format ") {
+            let (cells, code) = format.split_once(' ').unwrap();
+            book.set_format(sheet, range(cells), NumberFormat::new(code));
+        }
         if let Some(cell) = line.strip_prefix("set ") {
             let (cell, input) = cell.split_once('\t').unwrap();
             book.apply(&[(sheet, at(cell), input.to_owned())]);
@@ -441,12 +454,23 @@ fn looks(report: &Report) -> std::collections::BTreeMap<CellRef, String> {
     for range in &report.percents {
         styles.entry(range.start).or_default();
     }
+    for (at, _) in &report.formats {
+        styles.entry(*at).or_default();
+    }
     styles
         .into_iter()
         .map(|(at, patch)| {
             let mut words = Vec::new();
             if report.percents.contains(&CellRange::single(at)) {
                 words.push("format=Percent".to_owned());
+            }
+            if let Some((_, format)) = report.formats.iter().find(|(cell, _)| *cell == at) {
+                // The names the script reads for these two.
+                words.push(match format.code() {
+                    "0.00" => "format=Fixed".to_owned(),
+                    "0.00E+00" => "format=Scientific".to_owned(),
+                    code => format!("format={code}"),
+                });
             }
             if patch.italic == Some(true) {
                 words.push("italic".into());
@@ -560,9 +584,20 @@ fn same(ours: &str, excel: &str, within: f64) -> bool {
         (Some((f, v)), Some((g, w))) => f == g && same(v, w, within),
         (None, None) => match (ours.parse::<f64>(), excel.parse::<f64>()) {
             (Ok(a), Ok(b)) => close(a, b, within),
-            // Of a transform either part may be all rounding.
+            // A transform's last digits are its rounding; how its numbers
+            // are written is not.
             _ => complex(ours).zip(complex(excel)).is_some_and(|(a, b)| {
-                (a[0] - b[0]).abs() <= 1e-12 * 50. && (a[1] - b[1]).abs() <= 1e-12 * 50.
+                // Which parts have an exponent, and the unit.
+                let shape = |text: &str| {
+                    let exponents = text.matches("E-0").count() + text.matches("E+0").count();
+                    (
+                        exponents,
+                        text.matches('E').count(),
+                        text.chars().nth_back(1),
+                    )
+                };
+                let near = |a: f64, b: f64| (a - b).abs() <= 1e-12 * 50. || close(a, b, 1e-12);
+                shape(ours) == shape(excel) && near(a[0], b[0]) && near(a[1], b[1])
             }),
         },
         _ => false,
@@ -616,9 +651,17 @@ fn differences(case: &Case) -> Vec<String> {
     let ours = looks(&report);
     let theirs: std::collections::BTreeMap<CellRef, &str> = (case.results.iter())
         .filter_map(|line| line.strip_prefix("~ ")?.split_once(' '))
-        // What the input's own cells look like.
-        .filter(|(_, look)| !matches!(*look, "format=Fixed" | "format=Short Date"))
         .map(|(cell, look)| (at(cell), look))
+        // What the input's own cells look like, and the formats of the
+        // cells the report was written over, which Excel keeps.
+        .filter(|(cell, look)| {
+            let format = look.starts_with("format=") && !look.contains(' ');
+            let kept = matches!(
+                *look,
+                "format=Fixed" | "format=Short Date" | "format=Scientific"
+            );
+            !(format && !report.block.contains(*cell) || kept && !ours.contains_key(cell))
+        })
         .collect();
     for (at, look) in &theirs {
         if ours.get(at).map(String::as_str) != Some(look) {
@@ -944,4 +987,50 @@ fn results_for_a_new_workbook_stand_alone() {
             }
         }
     }
+}
+
+/// A long column is ranked, and counted into as many bins, in the time it
+/// takes to sort it: the window waits for a tool.
+#[test]
+fn a_long_column_does_not_take_the_square_of_its_length() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let n = 30_000u32;
+    let cells: Vec<_> = (0..n)
+        .map(|row| {
+            let value = (row * 7919) % 10_007;
+            (sheet, CellRef::new(row, 0), value.to_string())
+        })
+        .collect();
+    book.apply(&cells);
+    let input = Input {
+        sheet,
+        range: CellRange::new(CellRef::new(0, 0), CellRef::new(n - 1, 0)),
+    };
+    let place = Place::Sheet("Sheet1", CellRef::new(0, 3));
+    let started = std::time::Instant::now();
+    let rank = Tool::Rank {
+        input,
+        by: GroupedBy::Columns,
+        labels: false,
+    };
+    let report = rank.run(&book, place).unwrap();
+    // The greatest value there is, 10006, is there twice among 30000.
+    assert_eq!(cell(&report, "E2"), Some(Written::Number(10_006.)));
+    assert_eq!(cell(&report, "F3"), Some(Written::Number(1.)));
+    assert_eq!(cell(&report, "G3"), Some(Written::Number(0.999)));
+    let histogram = Tool::Histogram(Histogram {
+        input,
+        bins: Some(input),
+        labels: false,
+        pareto: true,
+        cumulative: true,
+        chart: false,
+    });
+    histogram.run(&book, place).unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
 }

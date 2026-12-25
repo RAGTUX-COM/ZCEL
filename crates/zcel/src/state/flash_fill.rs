@@ -51,6 +51,9 @@ impl GridState {
         if selection.rows() > 1 {
             edits.retain(|(_, at, _)| selection.contains(*at));
         }
+        // Rows that are hidden, by hand or by a filter, are left as they
+        // are, as Excel leaves them.
+        edits.retain(|(_, at, _)| !self.book.is_row_hidden(sheet, at.row));
         if edits.is_empty() {
             return Err(NO_PATTERN);
         }
@@ -143,6 +146,16 @@ mod tests {
         s.select(at("B2"), true);
         assert_eq!(s.try_flash_fill(), Ok(()));
         assert_eq!(column(&s, ["B1", "B2", "B3"]), ["Ada", "Grace", ""]);
+    }
+
+    /// Excel, with row 2 hidden, fills rows 1 and 3 and leaves 2 empty.
+    #[test]
+    fn a_hidden_row_is_not_filled() {
+        let mut s = state(&NAMES, "B3");
+        let sheet = s.sheet();
+        s.book.set_row_hidden(sheet, 1, true);
+        assert_eq!(s.try_flash_fill(), Ok(()));
+        assert_eq!(column(&s, ["B1", "B2", "B3"]), ["Ada", "", "Alan"]);
     }
 
     #[test]

@@ -236,6 +236,10 @@ impl Workbook {
             .drawings()
             .rev()
             .find(|drawing| {
+                // One that is hidden is not there to be pressed.
+                if drawing.hidden {
+                    return false;
+                }
                 // One that scrolls passes under the frozen cells.
                 let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
                 let left = if still_x { 0. } else { frozen.0 };
@@ -342,6 +346,44 @@ mod tests {
 
     use super::*;
     use crate::workbook::Workbook;
+
+    /// A shape hidden in the Selection Pane lets a press through to the
+    /// cell under it, as in Excel.
+    #[gpui::test]
+    fn a_hidden_shape_is_not_pressed(cx: &mut TestAppContext) {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle/shapes.xlsx");
+        let book = zcel_io::load(&file).unwrap().book;
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        for _ in 0..3 {
+            vcx.run_until_parked();
+            wb.update(vcx, |_, cx| cx.notify());
+        }
+        vcx.run_until_parked();
+        let (triangle, middle) = wb.read_with(vcx, |wb, _| {
+            let drawing = wb.state.drawings().find(|d| d.name == "T7").unwrap();
+            let rect = wb.state.drawing_rect(&drawing.anchor);
+            let (dx, dy) = wb.pane_shift();
+            let (header_w, header_h) = wb.header_size();
+            let place = point(
+                px(rect.x + rect.w * 0.5 + dx + wb.grid_left() + header_w),
+                px(rect.y + rect.h * 0.6 + dy + wb.grid_top() + header_h),
+            );
+            (drawing.id, place)
+        });
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.drawing_at(middle), Some(triangle))
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                assert!(s.show_drawing(triangle, false));
+            });
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| assert_eq!(wb.drawing_at(middle), None));
+        vcx.simulate_click(middle, Modifiers::default());
+        wb.read_with(vcx, |wb, _| assert!(wb.state.selected_drawing().is_none()));
+    }
 
     #[gpui::test]
     fn a_shape_is_pressed_where_it_is_drawn(cx: &mut TestAppContext) {

@@ -38,15 +38,10 @@ function Dump($e, $depth, $w) {
   }
 }
 
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$wb = $xl.Workbooks.Add()
-$xl.WindowState = -4137  # maximized
-$hwnd = $xl.Hwnd
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
-"excel pid=" + $proc.Id + " hwnd=" + $hwnd | Out-File "$Out\pid.txt"
-Start-Sleep 3
-$root = $A::FromHandle([IntPtr]$hwnd)
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
+"excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
+$root = $null
 
 function Find-Tabs {
   $cond = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
@@ -76,6 +71,11 @@ function Dump-AllTabs($prefix) {
 }
 
 try {
+  Show-OwnExcel $xl
+  $wb = $xl.Workbooks.Add()
+  $xl.WindowState = -4137  # maximized
+  Start-Sleep 3
+  $root = $A::FromHandle([IntPtr]$xl.Hwnd)
   # Plain workbook with some data.
   $ws = $wb.Worksheets.Item(1)
   $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"
@@ -113,10 +113,5 @@ try {
   $pic.Select(); Start-Sleep 1
   Dump-AllTabs "picture"
 } finally {
-  $wb.Saved = $true
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 2
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  Stop-OwnExcel $xl
 }

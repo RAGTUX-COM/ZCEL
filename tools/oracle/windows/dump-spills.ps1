@@ -1,7 +1,7 @@
 # Prints what Excel shows for the spill at A1 of each named sheet of a book.
 param([string] $Book, [string[]] $Sheets)
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Open($Book, 0, $true)
     $x.CalculateFull()
@@ -25,4 +25,4 @@ try {
         }
     }
     $wb.Close($false)
-} finally { $x.Quit() }
+} finally { Stop-OwnExcel $x }

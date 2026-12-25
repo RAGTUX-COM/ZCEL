@@ -140,6 +140,7 @@ python tools/oracle/windows/make-entry-corpus.py        # writes the cell entrie
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
+pwsh tools/oracle/windows/make-secondary-axes.ps1 [-Read file]  # where secondary axes cross, run and are labelled; or what Excel says of them in a file
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
@@ -174,6 +175,8 @@ pwsh tools/oracle/windows/make-pivot-charts.ps1  # PivotCharts of nine tables, t
 pwsh tools/oracle/windows/make-pivot-filters.ps1 [-Like name]  # pivot fields sorted (AutoSort) and filtered (PivotFilters.Add2)
 pwsh tools/oracle/windows/make-pivot-subtotals.ps1 [-Like name]  # subtotals by functions, new items in a manual filter, page breaks
 pwsh tools/oracle/windows/make-pivot-hand-groups.ps1     # pivot items grouped by hand (Group Selection), state by state, pivot-hand-*.xlsx
+pwsh tools/oracle/windows/make-pivot-options.ps1 [-Like name]  # each setting of PivotTable Options, pivot-options-*.xlsx
+pwsh tools/oracle/windows/read-pivot-options.ps1 dir  # do the tables zcel saved (write_pivot_options_for_excel) have the settings and cells of Excel's?
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
 pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles.xlsx: every built-in cell style; tools/cell_styles/generate.py reads them
@@ -192,6 +195,25 @@ pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbo
 pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
+
+Every script starts an Excel of its own through `own-excel.ps1` and closes
+that one only, by the process id taken when it started; `open-check.ps1`
+does the same in a job. They must reach nobody's printer, screen, keyboard
+or clipboard, so `own-excel.ps1` also holds what keeps them from it:
+
+- Excel stays hidden. A script that has to show it, or whose hidden Excel
+  opens dialogs (which stand on the desktop all the same), stops with a
+  message unless `ZCEL_ORACLE_ON_SCREEN` is 1. Set it for one run, when
+  nobody is using the machine. Excel's window is put back where it was.
+- Keys go to whatever window is in front, so a script that sends them
+  checks before each that a window of its own Excel is there.
+- A copy that goes through the clipboard is preceded by `Save-Clipboard`.
+  Nothing and plain text are put back at the end; with anything else on
+  the clipboard the script stops before it copies, and says so.
+- Nothing calls `PrintOut` or `PrintPreview`. A page is had with
+  `ExportAsFixedFormat`, which writes a PDF file.
+- Excel's settings are read and not set. What a script has to set for its
+  session (iterative calculation) it sets back.
 
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
 `groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
@@ -312,6 +334,12 @@ compares the charts.
 **make-pivot-subtotals** writes `pivot-subtotal-*.xlsx`,
 `pivot-newitems-*.xlsx` and `pivot-break.xlsx`, what Field Settings does,
 which the same two tests read.
+**make-pivot-options** writes `pivot-options-*.xlsx` there: the corpus
+table with labels merged in each form, indents, one to four report
+filters down and over, texts for errors and empty cells, items retained,
+custom lists, print titles and alternative text. `tests/pivot_options.rs`
+compares the merged labels and what is saved; `pivot_layouts_match_excel`
+the cells.
 **make-pivot-hand-groups** writes `pivot-hand-*.xlsx` there: one table of
 sales by city taken through what Group Selection and Ungroup do to the
 labels selected (`Range.Group` and `Range.Ungroup` on a union of label

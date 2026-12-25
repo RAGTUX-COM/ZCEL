@@ -4,10 +4,11 @@
 //! Excel has there and zcel does not work out is shown disabled.
 
 use gpui::{Context, Div, SharedString, Stateful, Window, div, prelude::*, px};
-use zcel_core::{Aggregate, FieldLayout, PivotLayout, PivotSubtotals, TextBuffer};
+use zcel_core::{Aggregate, FieldLayout, PivotLayout, PivotOptions, PivotSubtotals, TextBuffer};
 
 use super::dialog_field::{column, disabled_choice, disabled_field, heading, labelled, row};
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
+use super::text_input::TextTarget;
 use super::{Workbook, dialog, widgets};
 use crate::state::PivotChoices;
 
@@ -67,12 +68,24 @@ pub(super) struct SettingsDialog {
 pub(super) struct OptionsDialog {
     pub(super) index: usize,
     pub(super) name: String,
-    pub(super) text: TextBuffer,
+    /// The texts of its fields, by the places below, and the one typed
+    /// in.
+    pub(super) texts: [TextBuffer; 7],
+    pub(super) current: usize,
     choices: PivotChoices,
     by_name: bool,
     tab: usize,
     pub(super) error: Option<String>,
 }
+
+/// The places of the fields of PivotTable Options among its texts.
+const NAME: usize = 0;
+const COMPACT_INDENT: usize = 1;
+const FILTERS_WRAP: usize = 2;
+const ERROR_TEXT: usize = 3;
+const EMPTY_TEXT: usize = 4;
+const ALT_TITLE: usize = 5;
+const ALT_TEXT: usize = 6;
 
 const OPTION_TABS: [&str; 6] = [
     "Layout & Format",
@@ -93,6 +106,41 @@ fn selected(text: impl Into<String>) -> TextBuffer {
     let mut text = TextBuffer::new(text.into());
     text.select_all();
     text
+}
+
+impl OptionsDialog {
+    /// The choices with the texts of the fields put in; what is wrong
+    /// with a number that cannot be one.
+    fn chosen(&self) -> Result<PivotChoices, String> {
+        let mut choices = self.choices.clone();
+        let more = &mut choices.more;
+        let number = |place: usize, most: u32| {
+            let typed = self.texts[place].text().trim().parse::<u32>().ok();
+            typed
+                .filter(|n| *n <= most)
+                .ok_or_else(|| format!("Type a whole number from 0 to {most}."))
+        };
+        more.indent = number(COMPACT_INDENT, PivotOptions::MAX_INDENT.into())? as u8;
+        more.filters_wrap = number(FILTERS_WRAP, PivotOptions::MAX_WRAP)?;
+        let text = |place: usize| self.texts[place].text().to_owned();
+        more.error_text = text(ERROR_TEXT);
+        more.empty_text = text(EMPTY_TEXT);
+        more.alt_title = text(ALT_TITLE);
+        more.alt_text = text(ALT_TEXT);
+        Ok(choices)
+    }
+
+    /// Steps the number at `place` one up or down, up to `most`.
+    fn step(&mut self, place: usize, up: bool, most: u32) {
+        let now: u32 = self.texts[place].text().trim().parse().unwrap_or(0);
+        let to = if up {
+            now.saturating_add(1)
+        } else {
+            now.saturating_sub(1)
+        };
+        self.current = place;
+        self.texts[place] = selected(to.min(most).to_string());
+    }
 }
 
 impl Workbook {
@@ -605,7 +653,19 @@ impl Workbook {
             options: Some(OptionsDialog {
                 index,
                 name: pivot.name.clone(),
-                text: selected(pivot.name.clone()),
+                texts: {
+                    let o = &pivot.options;
+                    [
+                        selected(pivot.name.clone()),
+                        selected(o.indent.to_string()),
+                        selected(o.filters_wrap.to_string()),
+                        selected(o.error_text.clone()),
+                        selected(o.empty_text.clone()),
+                        selected(o.alt_title.clone()),
+                        selected(o.alt_text.clone()),
+                    ]
+                },
+                current: NAME,
                 choices: PivotChoices::of(pivot),
                 by_name: self.pivots.pane.sorted_by_name(),
                 tab: 0,
@@ -621,10 +681,15 @@ impl Workbook {
         let Some(d) = self.pivots.fields.options.as_ref() else {
             return;
         };
-        let (index, choices, by_name) = (d.index, d.choices, d.by_name);
-        let name = d.text.text().to_owned();
+        let (index, by_name) = (d.index, d.by_name);
+        let name = d.texts[NAME].text().to_owned();
         let mut result = Ok(());
-        self.apply(cx, |s| result = s.set_pivot_options(index, &name, choices));
+        match d.chosen() {
+            Ok(choices) => {
+                self.apply(cx, |s| result = s.set_pivot_options(index, &name, choices));
+            }
+            Err(e) => result = Err(e),
+        }
         match result {
             Ok(()) => {
                 self.pivots.pane.sort_by_name(by_name);
@@ -650,24 +715,24 @@ impl Workbook {
     pub(super) fn options_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.pivots.fields.options.as_ref()?;
         let label = dialog::label("PivotTable &Name:");
-        let name = self.pivot_text("PivotTable Name", &d.text, 0, window, cx);
+        let name = self.pivot_text("PivotTable Name", &d.texts[NAME], NAME, window, cx);
         let tabs: Vec<_> = OPTION_TABS
             .iter()
             .enumerate()
             .map(|(i, name)| {
                 widgets::tab(*name, d.tab == i, cx, move |this, _, cx| {
-                    this.edit_pivot_options(cx, |d| d.tab = i);
+                    this.edit_pivot_options(cx, |d| (d.tab, d.current) = (i, NAME));
                 })
             })
             .collect();
         let strip = widgets::tabs("PivotTable Options", tabs);
         let page = match d.tab {
-            0 => Self::options_layout_page(d, cx),
+            0 => self.options_layout_page(d, window, cx),
             1 => Self::options_totals_page(d, cx),
             2 => Self::options_display_page(d, cx),
-            3 => options_printing_page(),
+            3 => Self::options_printing_page(d, cx),
             4 => Self::options_data_page(d, cx),
-            _ => options_alt_page(),
+            _ => self.options_alt_page(d, window, cx),
         };
         let body = column()
             .gap_2()
@@ -708,13 +773,44 @@ impl Workbook {
     }
 
     fn options_data_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        const RETAIN: &str = "&Number of items to retain per field:";
+        let kept = ["Automatic", "None", "Max"].map(SharedString::from);
+        let retain = widgets::combo(
+            &RETAIN.replace('&', ""),
+            &kept,
+            match d.choices.more.retain_items {
+                None => Some(0),
+                Some(0) => Some(1),
+                Some(PivotOptions::MAX_RETAINED) => Some(2),
+                Some(_) => None,
+            },
+            &[],
+            90.,
+            cx,
+            |this, at, _, cx| {
+                this.edit_pivot_options(cx, |d| {
+                    d.choices.more.retain_items =
+                        [None, Some(0), Some(PivotOptions::MAX_RETAINED)][at];
+                });
+            },
+        );
         column()
             .gap_1()
             .child(heading("PivotTable Data"))
             .child(
                 inset()
-                    .child(off("&Save source data with file", true))
-                    .child(off("&Enable show details", true))
+                    .child(Self::option(
+                        "&Save source data with file",
+                        d.choices.more.save_data,
+                        cx,
+                        |c| c.more.save_data ^= true,
+                    ))
+                    .child(Self::option(
+                        "&Enable show details",
+                        d.choices.more.show_details,
+                        cx,
+                        |c| c.more.show_details ^= true,
+                    ))
                     .child(Self::option(
                         "&Refresh data when opening the file",
                         d.choices.refresh_on_open,
@@ -727,46 +823,154 @@ impl Workbook {
                     )),
             )
             .child(heading("Retain items deleted from the data source"))
-            .child(inset().child(off_line(
-                "&Number of items to retain per field:",
-                "Automatic",
-                82.,
-            )))
+            .child(inset().child(row().child(dialog::label(RETAIN)).child(retain)))
             .child(heading("What-If Analysis"))
             .child(inset().child(off("E&nable cell editing in the values area", false)))
     }
 
-    fn options_layout_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+    /// A spin box of PivotTable Options for the number at `place`.
+    #[track_caller]
+    fn pivot_options_spin(
+        &self,
+        d: &OptionsDialog,
+        name: &str,
+        place: usize,
+        most: u32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.dialog_spin(
+            TextTarget::Pivot,
+            name,
+            d.texts[place].text(),
+            d.current == place,
+            55.,
+            window,
+            cx,
+            move |this, _, cx| this.edit_pivot_options(cx, |d| d.current = place),
+            move |this, up, _, cx| this.edit_pivot_options(cx, |d| d.step(place, up, most)),
+        )
+    }
+
+    /// The text that goes with a check box of PivotTable Options, typed in
+    /// only while that is ticked (`on`).
+    #[track_caller]
+    fn pivot_options_text(
+        &self,
+        d: &OptionsDialog,
+        on: bool,
+        name: &str,
+        place: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let text = &d.texts[place];
+        let field = if on {
+            self.pivot_text(name, text, place, window, cx)
+        } else {
+            disabled_field(name, text.text().to_owned())
+        };
+        field.w(px(110.)).flex_none()
+    }
+
+    fn options_layout_page(
+        &self,
+        d: &OptionsDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        const FILTERS: &str = "&Display fields in report filter area:";
+        let more = &d.choices.more;
+        let orders = ["Down, Then Over", "Over, Then Down"].map(SharedString::from);
+        let order = widgets::combo(
+            &FILTERS.replace('&', ""),
+            &orders,
+            Some(usize::from(more.filters_over)),
+            &[],
+            126.,
+            cx,
+            |this, at, _, cx| {
+                this.edit_pivot_options(cx, |d| d.choices.more.filters_over = at == 1);
+            },
+        );
+        let most = u32::from(PivotOptions::MAX_INDENT);
+        let indent_label = dialog::label("When in &compact form indent row labels:");
+        let indent = self.pivot_options_spin(
+            d,
+            "When in compact form indent row labels",
+            COMPACT_INDENT,
+            most,
+            window,
+            cx,
+        );
+        let (wrap_label, wrap_name) = if more.filters_over {
+            (
+                "Report &filter fields per row:",
+                "Report filter fields per row",
+            )
+        } else {
+            (
+                "Report &filter fields per column:",
+                "Report filter fields per column",
+            )
+        };
+        let wrap_label = dialog::label(wrap_label);
+        let most = PivotOptions::MAX_WRAP;
+        let wrap = self.pivot_options_spin(d, wrap_name, FILTERS_WRAP, most, window, cx);
+        let errors = Self::option("For &error values show:", more.errors_as_text, cx, |c| {
+            c.more.errors_as_text ^= true;
+        });
+        let error_text = self.pivot_options_text(
+            d,
+            more.errors_as_text,
+            "Text for error values",
+            ERROR_TEXT,
+            window,
+            cx,
+        );
+        let empty = Self::option("For empty cell&s show:", more.empty_as_text, cx, |c| {
+            c.more.empty_as_text ^= true;
+        });
+        let empty_text = self.pivot_options_text(
+            d,
+            more.empty_as_text,
+            "Text for empty cells",
+            EMPTY_TEXT,
+            window,
+            cx,
+        );
         column()
             .gap_1()
             .child(heading("Layout"))
             .child(
                 inset()
-                    .child(off("&Merge and center cells with labels", false))
-                    .child(off_line(
-                        "When in &compact form indent row labels:",
-                        "1",
-                        55.,
+                    .child(Self::option(
+                        "&Merge and center cells with labels",
+                        more.merge_labels,
+                        cx,
+                        |c| c.more.merge_labels ^= true,
                     ))
-                    .child(off_line(
-                        "&Display fields in report filter area:",
-                        "Down, Then Over",
-                        116.,
-                    ))
-                    .child(off_line("Report &filter fields per column:", "0", 55.)),
+                    .child(row().child(indent_label).child(indent))
+                    .child(row().child(dialog::label(FILTERS)).child(order))
+                    .child(row().child(wrap_label).child(wrap)),
             )
             .child(heading("Format"))
             .child(
                 inset()
-                    .child(off("For &error values show:", false))
-                    .child(off("For empty cell&s show:", true))
+                    .child(row().child(errors).child(error_text))
+                    .child(row().child(empty).child(empty_text))
                     .child(Self::option(
                         "&Autofit column widths on update",
                         d.choices.autofit,
                         cx,
                         |c| c.autofit ^= true,
                     ))
-                    .child(off("&Preserve cell formatting on update", true)),
+                    .child(Self::option(
+                        "&Preserve cell formatting on update",
+                        more.preserve_formatting,
+                        cx,
+                        |c| c.more.preserve_formatting ^= true,
+                    )),
             )
     }
 
@@ -801,7 +1005,12 @@ impl Workbook {
                     )),
             )
             .child(heading("Sorting"))
-            .child(inset().child(off("Use Custom &Lists when sorting", false)))
+            .child(inset().child(Self::option(
+                "Use Custom &Lists when sorting",
+                d.choices.more.custom_lists,
+                cx,
+                |c| c.more.custom_lists ^= true,
+            )))
     }
 
     fn options_display_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
@@ -825,7 +1034,7 @@ impl Workbook {
                         cx,
                         |c| c.buttons ^= true,
                     ))
-                    .child(off("Show &contextual tooltips", false))
+                    .child(off("Show &contextual tooltips", d.choices.more.tooltips))
                     .child(off("Show proper&ties in tooltips", false))
                     .child(Self::option(
                         "&Display field captions and filter drop downs",
@@ -855,6 +1064,53 @@ impl Workbook {
             .child(heading("Field List"))
             .child(inset().child(dialog::group("Field List", sort).flex_col().items_start()))
     }
+
+    fn options_printing_page(d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
+        let more = &d.choices.more;
+        column().gap_1().child(heading("Print")).child(
+            inset()
+                .child(Self::option(
+                    "&Print expand/collapse buttons when displayed on PivotTable",
+                    more.print_buttons,
+                    cx,
+                    |c| c.more.print_buttons ^= true,
+                ))
+                .child(Self::option(
+                    "&Repeat row labels on each printed page",
+                    more.repeat_on_pages,
+                    cx,
+                    |c| c.more.repeat_on_pages ^= true,
+                ))
+                .child(Self::option(
+                    "&Set print titles",
+                    more.print_titles,
+                    cx,
+                    |c| c.more.print_titles ^= true,
+                )),
+        )
+    }
+
+    fn options_alt_page(&self, d: &OptionsDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let title_label = dialog::label("&Title");
+        let title = self.pivot_text("Title", &d.texts[ALT_TITLE], ALT_TITLE, window, cx);
+        let text_label = dialog::label("&Description");
+        let text = self.dialog_text_box(
+            TextTarget::Pivot,
+            "Description",
+            d.texts[ALT_TEXT].text(),
+            d.current == ALT_TEXT,
+            200.,
+            window,
+            cx,
+            |this, _, cx| this.edit_pivot_options(cx, |d| d.current = ALT_TEXT),
+        );
+        column()
+            .gap_1()
+            .child(title_label)
+            .child(title)
+            .child(text_label)
+            .child(text)
+    }
 }
 
 /// What Excel calls `function` in a list of functions: "Count" twice
@@ -872,31 +1128,94 @@ fn off(label: &'static str, checked: bool) -> Stateful<Div> {
     dialog::disabled_checkbox(label, checked)
 }
 
-/// A label and a field of Excel's that zcel has nothing behind.
-#[track_caller]
-fn off_line(label: &'static str, text: &'static str, width: f32) -> Div {
-    row()
-        .child(widgets::disabled_label(label))
-        .child(disabled_field(&label.replace('&', ""), text).w(px(width)))
-}
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::accesskit::Role;
+    use zcel_core::{Book, CellRef};
 
-fn options_printing_page() -> Div {
-    column().gap_1().child(heading("Print")).child(
-        inset()
-            .child(off(
-                "&Print expand/collapse buttons when displayed on PivotTable",
-                false,
-            ))
-            .child(off("&Repeat row labels on each printed page", false))
-            .child(off("&Set print titles", false)),
-    )
-}
+    use super::*;
+    use crate::workbook::a11y_shell::seen;
 
-fn options_alt_page() -> Div {
-    column()
-        .gap_1()
-        .child(widgets::disabled_label("&Title"))
-        .child(disabled_field("Title", ""))
-        .child(widgets::disabled_label("&Description"))
-        .child(disabled_field("Description", "").h(px(200.)))
+    #[gpui::test]
+    fn pivottable_options_sets_what_its_tabs_show(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(super::super::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            wb.update(cx, |wb, cx| {
+                let cells = [["Region", "Amount"], ["North", "10"], ["South", "20"]];
+                for (r, row) in cells.iter().enumerate() {
+                    for (c, text) in row.iter().enumerate() {
+                        wb.state.select(CellRef::new(r as u32, c as u32), false);
+                        wb.state.type_text(text);
+                        wb.state.commit();
+                    }
+                }
+                wb.state.insert_pivot_table().unwrap();
+                wb.open_pivot_options(window, cx);
+            });
+        });
+        vcx.run_until_parked();
+        let drawn = |role: Role, name: &str| {
+            let frame = seen::last_frame();
+            let found = frame
+                .into_iter()
+                .find(|a| a.role == role && a.label == name);
+            found.unwrap_or_else(|| panic!("no {name}"))
+        };
+        assert!(!drawn(Role::CheckBox, "Merge and center cells with labels").disabled);
+        assert!(drawn(Role::TextInput, "Text for error values").disabled);
+        drawn(Role::SpinButton, "Report filter fields per column");
+        let edit = |vcx: &mut gpui::VisualTestContext, f: fn(&mut OptionsDialog)| {
+            wb.update(vcx, |wb, cx| wb.edit_pivot_options(cx, f));
+            vcx.run_until_parked();
+        };
+        edit(vcx, |d| {
+            d.choices.more.errors_as_text = true;
+            d.choices.more.filters_over = true;
+            d.current = EMPTY_TEXT;
+        });
+        assert!(!drawn(Role::TextInput, "Text for error values").disabled);
+        drawn(Role::SpinButton, "Report filter fields per row");
+        // Typed into the field entered.
+        vcx.simulate_input("none");
+        edit(vcx, |d| d.step(COMPACT_INDENT, true, 127));
+        edit(vcx, |d| d.tab = 3);
+        assert!(!drawn(Role::CheckBox, "Set print titles").disabled);
+        edit(vcx, |d| d.tab = 4);
+        assert!(!drawn(Role::CheckBox, "Enable show details").disabled);
+        edit(vcx, |d| (d.tab, d.current) = (5, ALT_TITLE));
+        vcx.simulate_input("Sales");
+
+        // A number that is none keeps the dialog open.
+        edit(vcx, |d| d.texts[FILTERS_WRAP] = selected("x"));
+        let apply = |vcx: &mut gpui::VisualTestContext| {
+            vcx.update(|window, cx| {
+                wb.update(cx, |wb, cx| wb.apply_pivot_options(window, cx));
+            });
+        };
+        apply(vcx);
+        wb.read_with(vcx, |wb, _| {
+            let d = wb.pivots.fields.options.as_ref().unwrap();
+            assert!(d.error.as_ref().unwrap().contains("whole number"));
+        });
+        edit(vcx, |d| d.texts[FILTERS_WRAP] = selected("2"));
+        apply(vcx);
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.pivots.fields.options.is_none());
+            let options = &wb.state.book.pivot_tables()[0].options;
+            assert_eq!(
+                *options,
+                PivotOptions {
+                    indent: 2,
+                    filters_over: true,
+                    filters_wrap: 2,
+                    errors_as_text: true,
+                    empty_text: "none".to_owned(),
+                    alt_title: "Sales".to_owned(),
+                    ..PivotOptions::default()
+                }
+            );
+        });
+    }
 }

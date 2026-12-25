@@ -20,7 +20,8 @@ NAMES = {
     "data": "Data", "review": "Review", "view": "View", "table_design": "Table Design",
     "pivot_analyze": "PivotTable Analyze", "pivot_design": "PivotTable Design",
     "chart_design": "Chart Design", "chart_format": "Chart Format",
-    "picture_format": "Picture Format", "sparkline": "Sparkline",
+    "picture_format": "Picture Format", "sparkline": "Sparkline", "shape_format": "Shape Format",
+    "pivot_chart_analyze": "PivotChart Analyze", "slicer": "Slicer", "timeline": "Timeline", "equation": "Equation",
 }
 
 
@@ -63,7 +64,7 @@ def describe(before, after):
 
 def main(folder):
     sys.stdout.reconfigure(encoding="utf-8")
-    for file, tab in st.TABS:
+    for file, tab in st.swept(folder, st.TABS + st.NOT_YET):
         snaps = [s for s in st.parse(os.path.join(folder, file + ".txt")) if s["groups"]]
         first = snaps[0]
         print(f"### {NAMES[tab]} (folding)\n")

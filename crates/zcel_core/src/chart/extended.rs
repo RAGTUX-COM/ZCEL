@@ -266,8 +266,8 @@ fn value_scale(lo: f64, hi: f64, axis: &AxisOptions, most: u32) -> (f64, f64, f6
 /// it no colour.
 fn body(chart: &Chart, series: &Series, point: Option<u32>, automatic: u32) -> Surface {
     let own = point.and_then(|p| {
-        let fills = &series.point_fills;
-        Some((p, fills.iter().find(|(i, _)| *i == p)?.1))
+        let color = super::of_point(&series.point_fills, p)?;
+        Some((p, *color))
     });
     let (of, color) = match own {
         Some((p, color)) => (Some(p), color),
@@ -275,9 +275,8 @@ fn body(chart: &Chart, series: &Series, point: Option<u32>, automatic: u32) -> S
     };
     chart
         .look()
-        .series
-        .iter()
-        .find(|l| l.index == series.index && l.point == of && l.color == Some(color))
+        .of(series.index, of)
+        .find(|l| l.color == Some(color))
         .map_or_else(|| Surface::solid(color), |l| l.body.clone())
 }
 
@@ -441,9 +440,8 @@ fn label_text(series: &Series, data: &SeriesData, category: &str, value: f64) ->
 /// The text of the labels of a series.
 fn label_look(chart: &Chart, series: &Series, default: u32) -> Lettering {
     let look = chart.look();
-    look.series
-        .iter()
-        .find(|l| l.index == series.index && l.point.is_none())
+    look.of(series.index, None)
+        .next()
         .and_then(|l| Some(l.labels.as_ref()?.0))
         .unwrap_or(Lettering {
             color: default,
@@ -1495,7 +1493,7 @@ fn treemap(
         cell: &dyn Fn(Box4) -> Box4,
         marks: &mut Vec<Mark>,
     ) {
-        let own = |b: &Branch| on.spec.point_fills.iter().any(|(i, _)| *i == b.point);
+        let own = |b: &Branch| super::of_point(&on.spec.point_fills, b.point).is_some();
         let paint = &match own(branch) {
             true => body(on.chart, on.spec, Some(branch.point), 0),
             false => paint.clone(),
@@ -1638,7 +1636,7 @@ fn sunburst(
             continue;
         };
         let (from, to) = (from as f32, to as f32);
-        let paint = match spec.point_fills.iter().any(|(i, _)| *i == branch.point) {
+        let paint = match super::of_point(&spec.point_fills, branch.point).is_some() {
             true => body(chart, spec, Some(branch.point), 0),
             false => paint,
         };

@@ -15,6 +15,9 @@ use std::sync::Arc;
 const POINT: f64 = 4. / 3.;
 /// Where tabs stop when a paragraph sets none, in pixels (an inch).
 const TAB: f64 = 96.;
+/// The most lines a text is set in: beyond any text a shape holds, and
+/// within what there is memory for.
+const MOST_LINES: usize = 100_000;
 /// Raised and lowered text is set at this share of its size.
 const SCRIPT: f64 = 2. / 3.;
 
@@ -530,6 +533,7 @@ fn lay_out_paragraph(
                     [letter, next]
                 })
             })
+            .take(2 * MOST_LINES)
             .collect();
         pieces.pop();
     }
@@ -647,7 +651,13 @@ fn lay_out_paragraph(
     };
 
     let mut i = 0;
-    while i < pieces.len() {
+    // How much of the piece at `i` went onto lines before this one, in
+    // bytes, and where the word that piece is in ends: neither is worked
+    // out again for each line, since a file may hold one word of a
+    // million letters in a shape one letter wide.
+    let mut gone = 0;
+    let mut word_end = 0;
+    while i < pieces.len() && out.len() < MOST_LINES {
         let is_first = out.len() == start;
         let piece = &pieces[i];
         match piece.kind {
@@ -678,13 +688,24 @@ fn lay_out_paragraph(
         // A word goes on over runs.
         let mut to = i + 1;
         if piece.kind == Kind::Word {
+            if word_end > i {
+                to = word_end;
+            }
             while pieces.get(to).is_some_and(|p| p.kind == Kind::Word)
                 && !pieces[to - 1].text.ends_with('-')
             {
                 to += 1;
             }
+            word_end = to;
         }
-        let wide: f64 = pieces[i..to].iter().map(|p| p.width).sum();
+        // As much of it as shows whether it is too wide.
+        let mut wide = 0.;
+        for piece in &pieces[i..to] {
+            wide += piece.width;
+            if x + wide > line.room + 0.01 {
+                break;
+            }
+        }
         let empty = !line.pieces.iter().any(|(_, p)| p.kind != Kind::Space);
         if body.wrap && x + wide > line.room + 0.01 {
             if !empty {
@@ -692,11 +713,12 @@ fn lay_out_paragraph(
                 x = 0.;
                 continue;
             }
-            if x + pieces[i].width > line.room + 0.01 && pieces[i].text.chars().count() > 1 {
+            let left = &pieces[i].text[gone..];
+            if x + pieces[i].width > line.room + 0.01 && left.chars().nth(1).is_some() {
                 // A word wider than the line is cut where it must be.
                 let mut fits = 0;
                 let mut width = 0.;
-                for (at, c) in pieces[i].text.char_indices() {
+                for (at, c) in left.char_indices() {
                     let next = measure(&c.to_string(), &faces[pieces[i].face]);
                     if x + width + next > line.room && at > 0 {
                         break;
@@ -704,18 +726,21 @@ fn lay_out_paragraph(
                     width += next;
                     fits = at + c.len_utf8();
                 }
-                let rest = pieces[i].text.split_off(fits);
-                let left_over = (!rest.is_empty()).then(|| Piece {
-                    width: pieces[i].width - width,
-                    text: rest,
-                    ..pieces[i].clone()
-                });
-                pieces[i].width = width;
-                line.pieces.push((x, pieces[i].clone()));
+                let cut = Piece {
+                    width,
+                    text: left[..fits].to_owned(),
+                    ..pieces[i]
+                };
+                let is_whole = fits == left.len();
+                line.pieces.push((x, cut));
                 x += width;
-                i += 1;
-                if let Some(rest) = left_over {
-                    pieces.insert(i, rest);
+                if is_whole {
+                    i += 1;
+                    gone = 0;
+                } else {
+                    // The rest of it is the piece from here on.
+                    pieces[i].width -= width;
+                    gone += fits;
                     finish(&mut line, false, is_first, out);
                     x = 0.;
                 }
@@ -723,8 +748,14 @@ fn lay_out_paragraph(
             }
         }
         for piece in &pieces[i..to] {
-            line.pieces.push((x, piece.clone()));
+            let mut piece = piece.clone();
+            if gone > 0 {
+                piece.text.drain(..gone);
+                gone = 0;
+            }
+            let at = x;
             x += piece.width;
+            line.pieces.push((at, piece));
         }
         i = to;
     }
@@ -1067,6 +1098,31 @@ mod tests {
             ..body("one two three")
         };
         assert_eq!(words(&set(&wide, 64., 200.)), ["one two three"]);
+    }
+
+    /// One word of hundreds of thousands of letters in a shape a letter
+    /// wide is cut letter by letter without being copied whole each
+    /// time, and is set in no more lines than a text has.
+    #[test]
+    fn a_word_of_any_length_is_cut_in_reasonable_time() {
+        assert_eq!(
+            words(&set(&body("abcdefg hi"), 24., 200.)),
+            ["abc", "def", "g", "hi"]
+        );
+        let started = std::time::Instant::now();
+        let long = body(&"a".repeat(400_000));
+        assert_eq!(set(&long, 8., 200.).len(), MOST_LINES);
+        // In many runs, which are one word too.
+        let mut runs = body("ab");
+        let run = runs.paragraphs[0].runs[0].clone();
+        runs.paragraphs[0].runs = vec![run; 100_000];
+        assert!(set(&runs, 8., 200.).len() >= 2);
+        let stacked = TextBody {
+            way: TextWay::Stacked,
+            ..body(&"a".repeat(400_000))
+        };
+        assert!(set(&stacked, 8., 200.).len() <= MOST_LINES + 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
     }
 
     #[test]

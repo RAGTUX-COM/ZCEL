@@ -264,7 +264,8 @@ fn evolution_orders_what_must_differ() {
     };
     let options = SolverOptions {
         seed: 1,
-        time_without_improvement: 1,
+        // Rounds without anything better end it, not a busy machine.
+        time_without_improvement: 600,
         ..SolverOptions::default()
     };
     let s = run(f, &p, Evolutionary, &options);

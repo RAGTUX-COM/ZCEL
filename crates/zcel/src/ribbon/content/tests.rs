@@ -61,9 +61,11 @@ fn full_facts() -> Facts {
         drawing: true,
         has_book_links: true,
         can_group: true,
+        shape_text: true,
         pivot_value: true,
         pivot_collapses: true,
         chart_levels: true,
+        pivot_filters: true,
         table: Some(Default::default()),
         slicer: Some(crate::ribbon::facts::SlicerFacts {
             of_pivot: true,
@@ -218,7 +220,7 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 12] = [
+const OFF_ITEMS: [&str; 13] = [
     "Across Worksheets\u{2026}",
     "Justify",
     "Align Left",
@@ -231,6 +233,8 @@ const OFF_ITEMS: [&str; 12] = [
     "Distribute Vertically",
     "Group",
     "Ungroup",
+    // For a shape that can hold text, which a line cannot.
+    "Text Colors\u{2026}",
 ];
 
 /// Checks that `items` are zcel's commands, submenus included.

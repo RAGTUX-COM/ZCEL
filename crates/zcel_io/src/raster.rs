@@ -749,6 +749,27 @@ fn unmultiplied([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     [part(r), part(g), part(b), a]
 }
 
+/// The most dots a picture is unpacked to. A camera's largest are within
+/// it; a file of a thousand bytes can say it has many times as many, each
+/// of which would take four bytes.
+const MOST_DOTS: u64 = 120_000_000;
+
+/// The dots of a picture that is not a metafile or an SVG; `None` for one
+/// that cannot be read or says it is larger than any picture is.
+pub(crate) fn unpacked(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let reader = || {
+        image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()
+    };
+    // Its size first: unpacking it is what costs.
+    let (width, height) = reader()?.into_dimensions().ok()?;
+    if u64::from(width) * u64::from(height) > MOST_DOTS {
+        return None;
+    }
+    reader()?.decode().ok()
+}
+
 /// A picture's samples put through `tints`, those of a metafile at its own
 /// size; an SVG has none.
 fn decode(picture: &Picture, tints: &[Tint], fonts: &FontBook) -> Option<Samples> {
@@ -764,7 +785,7 @@ fn decode(picture: &Picture, tints: &[Tint], fonts: &FontBook) -> Option<Samples
             rgba: drawn.into_iter().flat_map(pixel).collect(),
         });
     }
-    let mut image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    let mut image = unpacked(&picture.bytes)?.into_rgba8();
     if !tints.is_empty() {
         for pixel in image.pixels_mut() {
             pixel.0 = put_through(tints, pixel.0);
@@ -857,6 +878,41 @@ impl Samples {
 
 #[cfg(test)]
 mod tests {
+    /// A bitmap of one colour, `side` dots each way, in a thousand bytes:
+    /// its lines are left out, which the format allows.
+    fn bare_bitmap(side: u32) -> Vec<u8> {
+        let mut out = b"BM".to_vec();
+        let start = 14 + 40 + 1024u32;
+        out.extend((start + 2).to_le_bytes());
+        out.extend([0; 4]);
+        out.extend(start.to_le_bytes());
+        out.extend(40u32.to_le_bytes());
+        out.extend(side.to_le_bytes());
+        out.extend(side.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(8u16.to_le_bytes());
+        // Run-length encoded, two bytes of it.
+        out.extend(1u32.to_le_bytes());
+        out.extend(2u32.to_le_bytes());
+        out.extend([0; 8]);
+        out.extend(256u32.to_le_bytes());
+        out.extend(0u32.to_le_bytes());
+        out.extend([0x40; 1024]);
+        // The end of the bitmap.
+        out.extend([0, 1]);
+        out
+    }
+
+    /// A picture that says it is larger than any is, in a file that is
+    /// small, is not unpacked: it would take a gigabyte.
+    #[test]
+    fn a_picture_of_too_many_dots_is_not_unpacked() {
+        let small = super::unpacked(&bare_bitmap(4)).unwrap();
+        assert_eq!((small.width(), small.height()), (4, 4));
+        assert!(super::unpacked(&bare_bitmap(12_000)).is_none());
+        assert!(super::unpacked(b"no picture").is_none());
+    }
+
     use super::*;
 
     const RED: Paint = Paint::Solid(Rgba::solid(0xff0000));

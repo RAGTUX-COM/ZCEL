@@ -2001,20 +2001,14 @@ fn macros(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
     )?;
     sheet.write(1, 0, 1)?;
     sheet.write_formula(2, 0, "=A2+1")?;
-    let dir = tempfile_dir();
-    let project = dir.join("vbaProject.bin");
+    let dir = tempfile::tempdir().map_err(XlsxError::IoError)?;
+    let project = dir.path().join("vbaProject.bin");
     std::fs::write(&project, include_bytes!("data/vbaProject.bin")).map_err(XlsxError::IoError)?;
     wb.add_vba_project(&project)?;
     wb.set_vba_name("ThisWorkbook")?;
     let sheet = wb.worksheet_from_index(0)?;
     sheet.set_vba_name("Sheet1")?;
     Ok(())
-}
-
-fn tempfile_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join("zcel-make-fixtures");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
 }
 
 /// `bytes` with `date1904="1"` on `<workbookPr>`, which the writer cannot

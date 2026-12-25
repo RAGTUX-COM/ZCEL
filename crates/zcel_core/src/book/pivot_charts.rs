@@ -179,7 +179,7 @@ impl PivotTable {
             .filter_map(|f| match f.kind {
                 PivotFormatKind::Chart {
                     chart: c, format, ..
-                } if c == chart => Some(format + 1),
+                } if c == chart => Some(format.saturating_add(1)),
                 _ => None,
             })
             .max()
@@ -364,10 +364,7 @@ impl Book {
             let Some(link) = chart.pivot.as_mut() else {
                 continue;
             };
-            let after = link
-                .source
-                .rsplit_once(']')
-                .map_or(&*link.source, |(_, s)| s);
+            let after = &link.source[link.source_file().len()..];
             let found = self.pivots.iter().position(|p| {
                 let name = format!("{}!{}", self.sheet_name(p.sheet), p.name);
                 name.eq_ignore_ascii_case(after)
@@ -548,9 +545,9 @@ impl Book {
             .linked_charts()
             .iter()
             .filter(|(_, _, c)| self.pivot_of_chart(c) == Some(index))
-            .filter_map(|(_, _, c)| Some(c.pivot.as_ref()?.id + 1))
+            .filter_map(|(_, _, c)| Some(c.pivot.as_ref()?.id.saturating_add(1)))
             .chain(pivot.formats.iter().filter_map(|f| match f.kind {
-                PivotFormatKind::Chart { chart, .. } => Some(chart + 1),
+                PivotFormatKind::Chart { chart, .. } => Some(chart.saturating_add(1)),
                 _ => None,
             }))
             .max()
@@ -559,13 +556,15 @@ impl Book {
             accents: self.chart_accents(),
             legend: Some(LegendPos::Right),
             pivot: Some(PivotLink::new(pivot.sheet, pivot.name.clone(), id)),
+            // Turned as Excel turns a new chart of the form, if it has depth.
+            view: form.view(),
             ..Chart::default()
         };
         chart.value_axis.gridlines = true;
         chart.plots = form.empty_plots();
         let plot = self.pivot_plot(index)?;
         // The formats it asks for are the table's once it is in the book.
-        chart.follow_pivot(pivot, &plot);
+        chart.follow_pivot_as(pivot, &plot, Some(form));
         chart.pivot.as_mut()?.worn.clear();
         Some(chart)
     }
@@ -672,6 +671,18 @@ impl Chart {
     /// drawn as the items it is of were. Returns the formats for new ones,
     /// which the table is to be given.
     fn follow_pivot(&mut self, pivot: &PivotTable, plot: &PivotPlot) -> Vec<PivotFormat> {
+        self.follow_pivot_as(pivot, plot, None)
+    }
+
+    /// [`Chart::follow_pivot`] for a chart of the form `new` where it has
+    /// no series yet: a radar's plot does not say whether its series have
+    /// markers.
+    fn follow_pivot_as(
+        &mut self,
+        pivot: &PivotTable,
+        plot: &PivotPlot,
+        new: Option<ChartForm>,
+    ) -> Vec<PivotFormat> {
         let (now, shown) = (self.pivot_formats(), self.shown_formats());
         let Some(mut link) = self.pivot.take() else {
             return Vec::new();
@@ -702,7 +713,7 @@ impl Chart {
         }
         // The looks of formats the table no longer has stay, unused, as
         // Excel leaves them; their numbers are not given again.
-        let looks = link.formats.iter().map(|(n, _, _)| n + 1);
+        let looks = link.formats.iter().map(|(n, _, _)| n.saturating_add(1));
         let unused = looks.max().unwrap_or(0);
         let mut formats = Vec::new();
         let mut table = pivot.clone();
@@ -722,7 +733,10 @@ impl Chart {
             self.plots = ChartForm::ClusteredColumn.empty_plots();
         }
         if fresh {
-            plain = self.dressed_series();
+            plain = match new {
+                Some(form) => form.dressed_series(),
+                None => self.dressed_series(),
+            };
         }
         for p in &mut self.plots {
             p.series.clear();
@@ -930,6 +944,47 @@ mod tests {
     fn turn(book: &mut Book, change: impl FnOnce(&mut PivotTable)) {
         book.arrange_pivot(0, change);
         book.refresh_pivot(0).unwrap();
+    }
+
+    /// A chart of a table is of the form asked for: one in three
+    /// dimensions has its depth, and each has the markers of its form,
+    /// once it is in the book too.
+    #[test]
+    fn a_new_chart_is_of_the_form_asked_for() {
+        let (mut book, sheet, _) = charted();
+        for form in ChartForm::ALL {
+            let Some(new) = book.pivot_chart(0, form) else {
+                continue;
+            };
+            if !new.plots.iter().all(|p| Chart::pivot_takes(&p.kind)) {
+                continue;
+            }
+            assert_eq!(new.view.is_some(), form.is_solid(), "{form:?}");
+            let anchor = Anchor::Absolute {
+                pos: (0, 0),
+                size: (480 * 9525, 288 * 9525),
+            };
+            let kind = DrawingKind::Chart(Arc::new(new));
+            let id = book.add_drawing(sheet, anchor, kind, None).unwrap();
+            book.settle_pivot_chart(sheet, id);
+            assert_eq!(chart(&book, sheet, id).form(), Some(form));
+        }
+    }
+
+    /// The numbers a file gives a chart and its formats may be the
+    /// largest there are.
+    #[test]
+    fn the_largest_numbers_of_a_file_are_counted_on_from() {
+        let (mut book, sheet, id) = charted();
+        let mut odd = chart(&book, sheet, id);
+        let link = odd.pivot.as_mut().unwrap();
+        link.id = u32::MAX;
+        link.formats.push((u32::MAX, 0, Default::default()));
+        assert!(book.set_chart(sheet, id, odd));
+        book.settle_pivot_chart(sheet, id);
+        assert!(book.pivot_chart(0, ChartForm::Line).is_some());
+        turn(&mut book, |p| p.fields[2].hidden = vec!["Q1".to_owned()]);
+        assert_eq!(drawn_series(&book, sheet, id).len(), 2);
     }
 
     #[test]

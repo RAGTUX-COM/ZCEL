@@ -31,8 +31,6 @@ python "$PSScriptRoot\picture-files.py" $Files
 if ($Pdf) { $Pdf = [IO.Path]::GetFullPath($Pdf); New-Item -ItemType Directory -Force $Pdf | Out-Null }
 
 $x = Start-OwnExcel -Seconds 1200
-# A command of the ribbon is there for what is selected in a window that shows.
-$x.Visible = $true
 function Book {
     $wb = $x.Workbooks.Add(); $wb.RemovePersonalInformation = $true
     $wb.Styles.Item('Normal').Font.Name = 'Calibri'
@@ -59,6 +57,8 @@ function Command($id) {
     throw "$id is not to be had"
 }
 try {
+    # A command of the ribbon is there for what is selected in a window that shows.
+    Show-OwnExcel $x
     foreach ($port in 0..15) {
         try { $x.ActivePrinter = 'Microsoft Print to PDF on Ne{0:00}:' -f $port; break } catch {}
     }

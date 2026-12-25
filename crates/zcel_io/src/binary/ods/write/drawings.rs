@@ -269,6 +269,21 @@ impl Writer<'_> {
                 {
                     self.lost.add("how pictures are cropped");
                 }
+                // Only where it lies and how large it is are written.
+                let turned = child(object, "spPr").is_some_and(|look| {
+                    let moved = child(look, "xfrm").is_some_and(|x| {
+                        ["rot", "flipH", "flipV"].iter().any(|a| x.get(a).is_some())
+                    });
+                    moved || child(look, "ln").is_some() || child(look, "effectLst").is_some()
+                });
+                // What its colours are put through is said inside the blip.
+                let tinted = child(object, "blipFill")
+                    .and_then(|b| child(b, "blip"))
+                    .is_some_and(|b| b.nodes().any(|n| local(n) != "extLst"));
+                if turned || tinted {
+                    self.lost
+                        .add("how pictures are turned, recolored, outlined and given effects");
+                }
                 Some(format!(
                     "<draw:image{}{SHOWN}",
                     attr("xlink:href", picture?)

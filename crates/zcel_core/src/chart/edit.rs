@@ -410,11 +410,13 @@ impl Chart {
             let has = |s: &Option<Source>| s.as_ref().map(|s| s.formula.is_some());
             // Slices Excel writes out in the palette's colours are none
             // of their own either.
-            let count = s
-                .values
-                .as_ref()
-                .map_or(0, |v| v.cached.len() as u32)
-                .max(s.point_fills.iter().map(|(i, _)| i + 1).max().unwrap_or(0));
+            let count = s.values.as_ref().map_or(0, |v| v.cached.len() as u32).max(
+                s.point_fills
+                    .iter()
+                    .map(|(i, _)| i.saturating_add(1))
+                    .max()
+                    .unwrap_or(0),
+            );
             let points: Vec<(u32, u32)> = s
                 .point_fills
                 .iter()
@@ -809,7 +811,7 @@ impl Chart {
     /// in: its own, or the one it takes from the series or the palette.
     pub fn point_color(&self, n: usize, point: u32, count: u32) -> Option<u32> {
         let s = self.all_series().nth(n)?;
-        if let Some((_, c)) = s.point_fills.iter().find(|(i, _)| *i == point) {
+        if let Some(c) = super::of_point(&s.point_fills, point) {
             return Some(*c);
         }
         if self.series_varies(n) {
@@ -824,7 +826,7 @@ impl Chart {
         let Some(s) = self.all_series().nth(n) else {
             return false;
         };
-        let Some((_, own)) = s.point_fills.iter().find(|(i, _)| *i == point) else {
+        let Some(own) = super::of_point(&s.point_fills, point) else {
             return false;
         };
         let taken = if self.series_varies(n) {
@@ -862,16 +864,18 @@ impl Chart {
             .map(|s| self.automatic_color(s.index))
             .collect();
         let varies: Vec<bool> = (0..autos.len()).map(|n| self.series_varies(n)).collect();
-        let tones = |chart: &Self, count: u32| -> Vec<u32> {
-            (0..count)
-                .map(|p| chart.automatic_point_tone(p, count).rgb(&chart.accents))
-                .collect()
-        };
-        let counts: Vec<u32> = self
+        // The points in a colour the palette does not give them.
+        let own: Vec<Vec<(u32, u32)>> = self
             .all_series()
-            .map(|s| s.point_fills.iter().map(|(i, _)| i + 1).max().unwrap_or(0))
+            .map(|s| {
+                let ends = s.point_fills.iter().map(|(i, _)| i.saturating_add(1));
+                let count = ends.max().unwrap_or(0);
+                let taken = |i| self.automatic_point_tone(i, count).rgb(&self.accents);
+                let mut fills = s.point_fills.clone();
+                fills.retain(|&(i, c)| taken(i) != c);
+                fills
+            })
             .collect();
-        let points: Vec<Vec<u32>> = counts.iter().map(|&c| tones(self, c)).collect();
         for (n, s) in self
             .plots
             .iter_mut()
@@ -886,8 +890,7 @@ impl Chart {
                 s.line = None;
             }
             if varies[n] {
-                s.point_fills
-                    .retain(|(i, c)| points[n].get(*i as usize) != Some(c));
+                s.point_fills.clone_from(&own[n]);
             }
         }
     }
@@ -1231,10 +1234,9 @@ impl Book {
             // A scatter chart's x axis has gridlines too, as Excel's style
             // for it gives them, and a stock chart's prices beside its
             // volume.
-            secondary_value_axis: if form.has_volume() {
-                gridlines.clone()
-            } else {
-                AxisOptions::default()
+            secondary_value_axis: AxisOptions {
+                gridlines: form.has_volume(),
+                ..AxisOptions::facing()
             },
             category_axis: if xy {
                 gridlines.clone()
@@ -1945,6 +1947,29 @@ mod tests {
         assert!(chart.remove_series(1));
         let after: Vec<u32> = (0..3).map(|n| chart.series_color(n).unwrap()).collect();
         assert_eq!(after, [before[0], before[2], before[3]]);
+    }
+
+    /// A file can number its series and points as it likes.
+    #[test]
+    fn a_point_and_a_series_numbered_past_every_other_are_only_that() {
+        let mut chart = three_columns();
+        chart.plots[0].series.truncate(1);
+        chart.plots[0].vary_colors = true;
+        for palette in [2, 14] {
+            chart.palette = palette;
+            let series = &mut chart.plots[0].series[0];
+            series.index = u32::MAX;
+            series.name = None;
+            series.point_fills = vec![(0, 0x123456), (u32::MAX, 0x654321)];
+            assert!(chart.same_plots(&chart.clone()));
+            chart.forget_automatic_colors();
+            assert_eq!(chart.plots[0].series[0].point_fills.len(), 2);
+            chart.automatic_point_tone(u32::MAX, u32::MAX);
+            chart.automatic_point_tone(u32::MAX, 3);
+        }
+        let book = crate::Book::new();
+        let data = book.chart_data(book.first_sheet(), &chart);
+        assert_eq!(data.plots[0][0].name, "Series4294967296");
     }
 
     #[test]

@@ -283,10 +283,15 @@ pub const INSERT: Tab = Tab {
                     "SZ",
                     fluent("data_histogram"),
                     act!(ra::InsertPivotChart),
-                    |_| {
+                    |f| {
                         vec![
                             MenuItem::action("PivotChart", ra::InsertPivotChart),
-                            ra::missing_item("PivotChart & PivotTable"),
+                            // Away from a PivotTable the command makes one
+                            // with its chart; in one it charts that.
+                            MenuItem::action("PivotChart & PivotTable", ra::InsertPivotChart)
+                                .disabled(
+                                    f.has(Context::PivotTable) || f.has(Context::PivotChart),
+                                ),
                         ]
                     },
                 )

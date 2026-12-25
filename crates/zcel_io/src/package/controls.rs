@@ -67,17 +67,25 @@ pub(super) fn read(
             Some(items(&sheet[start..end]))
         })
         .unwrap_or_default();
+    // Many controls may name one part: its items are kept for each, up to
+    // so many for the sheet.
+    let mut room = MOST_ITEMS * 8;
     list.iter()
         .filter_map(|item| {
             let entry = Entry::parse(item)?;
             let rel = rels.by_id(&entry.rid).filter(|r| !r.external)?;
             let xml = archive.read_entry(&rel.part(dir_of(part)))?;
             let mut control = read_props(&Doc::parse(&xml)?)?;
+            control.items.truncate(room);
+            room -= control.items.len();
             control.prints = entry.prints;
             Some((entry.shape, (control, entry.alt)))
         })
         .collect()
 }
+
+/// The most items a list keeps of its own; Excel's lists offer no more.
+const MOST_ITEMS: usize = 32_767;
 
 /// The elements of a `controls` element: each a control, or one wrapped
 /// with a fallback.
@@ -154,6 +162,7 @@ fn read_props(props: &Doc) -> Option<Control> {
             .unwrap_or_default()
             .iter()
             .filter_map(|item| Tag::parse(&item.xml)?.get("val"))
+            .take(MOST_ITEMS)
             .collect(),
         checked: match tag.get("checked").as_deref() {
             Some("Checked") => Checked::On,

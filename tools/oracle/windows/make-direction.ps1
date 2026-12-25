@@ -22,7 +22,7 @@ $lines = New-Object System.Collections.Generic.List[string]
 $x = Start-OwnExcel -Seconds 300
 Write-Host "excel pid $OwnExcelPid"
 try {
-    $x.Visible = $true
+    Show-OwnExcel $x
     $name = $x.UserName
     $b = $x.Workbooks.Add()
     while ($b.Worksheets.Count -lt 3) { [void] $b.Worksheets.Add() }

@@ -45,15 +45,9 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-Add-Type -Namespace SharedCache -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 # An Excel of its own, hidden: others may be running on this desktop.
-$x = New-Object -ComObject Excel.Application
-$x.Visible = $false
-$x.DisplayAlerts = $false
-$ExcelPid = [uint32]0
-[SharedCache.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 
 # Excel rejects calls while it is busy (refreshing after an open); retry.
 function Busy([scriptblock] $b) {
@@ -193,10 +187,5 @@ try {
     Keep $wb 'pivot-format-shifted'
     Done $wb
 } finally {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
-    [Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
-    # Only this script's Excel, should it linger.
-    $proc = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($proc -and $proc.ProcessName -eq 'EXCEL' -and -not $proc.WaitForExit(10000)) { $proc.Kill() }
+    Stop-OwnExcel $x
 }

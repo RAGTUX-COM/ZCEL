@@ -511,3 +511,41 @@ fn deleting_a_linked_object_leaves_its_link_as_excel_does() {
         assert_eq!(found.into_iter().collect::<Vec<_>>(), left);
     }
 }
+
+/// An object whose part names another, which names another, forty thousand
+/// times over: a file made to overflow the stack, which would end zcel
+/// without a word. It opens, and the chain is followed a little way only.
+#[test]
+fn parts_that_lead_on_without_end_are_not_followed() {
+    use std::io::Write;
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("objects-chained.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in parts(&fixture()) {
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    let leads_to = |next: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="{next}"/></Relationships>"#
+        )
+    };
+    out.start_file("xl/embeddings/_rels/oleObject1.bin.rels", options)
+        .unwrap();
+    out.write_all(leads_to("p0.bin").as_bytes()).unwrap();
+    for i in 0..40_000 {
+        out.start_file(format!("xl/embeddings/p{i}.bin"), options)
+            .unwrap();
+        out.write_all(b"x").unwrap();
+        out.start_file(format!("xl/embeddings/_rels/p{i}.bin.rels"), options)
+            .unwrap();
+        out.write_all(leads_to(&format!("p{}.bin", i + 1)).as_bytes())
+            .unwrap();
+    }
+    out.finish().unwrap();
+    let (book, sheet) = open(&path);
+    let DrawingKind::Embedded(object) = &named(&book, sheet, "Object 1").kind else {
+        panic!("an object");
+    };
+    assert!((2..100).contains(&object.carried.parts.len()));
+}

@@ -52,6 +52,8 @@ pub struct Facts {
     /// taken apart.
     pub objects_selected: usize,
     pub can_group: bool,
+    /// The shape selected can hold text: it is no line.
+    pub shape_text: bool,
     pub can_ungroup: bool,
     /// The height and the width of the selected object, as the Size boxes
     /// show them.
@@ -83,6 +85,12 @@ pub struct Facts {
     pub pivot_name: String,
     /// A value clicked in a formula is written as GETPIVOTDATA.
     pub pivot_formulas: bool,
+    /// The first cells on circular references and what they are called:
+    /// with their sheet where it is another than the one shown.
+    pub circular: Vec<(zcel_core::SheetId, zcel_core::CellRef, SharedString)>,
+    /// Whether the PivotTable in hand has a slicer or a timeline it is or
+    /// can be connected to.
+    pub pivot_filters: bool,
     pub pivot_field_name: String,
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
@@ -261,6 +269,8 @@ pub struct ChartFacts {
     pub layouts: Vec<SharedString>,
     /// It is of a kind Excel 2016 brought.
     pub newer: bool,
+    /// Its kind has a gallery of styles.
+    pub styled: bool,
     /// What it is called.
     pub name: String,
     /// The buttons a PivotChart shows.
@@ -285,6 +295,7 @@ impl ChartFacts {
                 .plots
                 .iter()
                 .any(|p| matches!(p.kind, PlotKind::Extended(_))),
+            styled: !chart.styles().is_empty(),
             layouts: (1..=chart.layout_count())
                 .map(|n| chart.layout_shows(n).join(", ").into())
                 .collect(),
@@ -300,6 +311,29 @@ impl ChartFacts {
         }
         facts
     }
+}
+
+/// How many cells the Circular References list names.
+const MOST_CIRCULAR: usize = 20;
+
+fn circular(state: &GridState) -> Vec<(zcel_core::SheetId, zcel_core::CellRef, SharedString)> {
+    let mut all = state.circular_references();
+    // Those of the sheet shown come first.
+    all.sort_by_key(|(sheet, _)| *sheet != state.sheet());
+    all.truncate(MOST_CIRCULAR);
+    all.into_iter()
+        .map(|(sheet, at)| {
+            let cell = format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
+            let name = match sheet == state.sheet() {
+                true => cell,
+                false => {
+                    let of = zcel_core::formula::quote_sheet_name(state.book.sheet_name(sheet));
+                    format!("{of}!{cell}")
+                }
+            };
+            (sheet, at, name.into())
+        })
+        .collect()
 }
 
 /// Every element of Add Chart Element's menu.
@@ -619,6 +653,7 @@ impl Facts {
             drawing: drawing.is_some(),
             objects_selected: state.selected_drawings().len(),
             can_group: state.can_group(),
+            shape_text: state.shape_has_text(),
             can_ungroup: state.can_ungroup(),
             object_size: state
                 .object_size()
@@ -650,6 +685,8 @@ impl Facts {
                 .map(|i| state.book.pivot_tables()[i].name.clone())
                 .unwrap_or_default(),
             pivot_formulas: state.pivot_formulas(),
+            circular: circular(state),
+            pivot_filters: !state.filter_connections().is_empty(),
             pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
             pivot_buttons: state
                 .active_pivot()
@@ -1076,6 +1113,11 @@ pub fn shape(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Shape))
 }
 
+/// What colours a shape's text, which a line has not got.
+pub fn shape_text(f: &Facts) -> ControlState {
+    ControlState::enabled(shape(f).enabled && f.shape_text)
+}
+
 /// Rotate, for what turns: a shape or a picture.
 pub fn turned(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && (f.has(Context::Shape) || f.has(Context::Picture)))
@@ -1240,6 +1282,12 @@ pub fn pivot(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::PivotTable))
 }
 
+/// Filter Connections: on while the PivotTable, or the PivotChart's, has
+/// a slicer or a timeline to connect to, as in Excel.
+pub fn pivot_filters(f: &Facts) -> ControlState {
+    ControlState::enabled((pivot(f).enabled || pivot_chart(f).enabled) && f.pivot_filters)
+}
+
 pub fn pivot_row_headers(f: &Facts) -> ControlState {
     pivot(f).toggled(f.pivot_style[0])
 }
@@ -1355,6 +1403,12 @@ pub fn chart(f: &Facts) -> ControlState {
 pub fn chart_with_layouts(f: &Facts) -> ControlState {
     let laid_out = f.chart.as_ref().is_none_or(|c| !c.layouts.is_empty());
     ControlState::enabled(chart(f).enabled && laid_out)
+}
+
+/// Chart Styles, for the kinds that have a gallery.
+pub fn chart_with_styles(f: &Facts) -> ControlState {
+    let styled = f.chart.as_ref().is_none_or(|c| c.styled);
+    ControlState::enabled(chart(f).enabled && styled)
 }
 
 /// Switch Row/Column, which Excel greys for the kinds it brought in 2016.

@@ -194,33 +194,38 @@ fn printer_settings_stay_bound_to_the_page_setup() {
     assert_eq!(bin, [1, 2, 3, 4]);
 }
 
+/// print.xlsx at `path` with the text of one part changed.
+fn with_part(path: &Path, part: &str, change: impl Fn(&str) -> String) {
+    let mut from = zip::ZipArchive::new(std::fs::File::open(print_xlsx()).unwrap()).unwrap();
+    let mut to = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        if name == part {
+            bytes = change(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+        }
+        to.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        to.write_all(&bytes).unwrap();
+    }
+    to.finish().unwrap();
+}
+
 /// print.xlsx with its print area and titles made of formulas, as a print
 /// area that grows with its data is.
 fn growing(dir: &Path) -> PathBuf {
     let path = dir.join("growing.xlsx");
-    let mut from = zip::ZipArchive::new(std::fs::File::open(print_xlsx()).unwrap()).unwrap();
-    let mut to = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    let options = zip::write::SimpleFileOptions::default();
-    for i in 0..from.len() {
-        let mut part = from.by_index(i).unwrap();
-        let mut bytes = Vec::new();
-        part.read_to_end(&mut bytes).unwrap();
-        let name = part.name().unwrap().into_owned();
-        if name == "xl/workbook.xml" {
-            let xml = String::from_utf8(bytes).unwrap();
-            let start = xml.find("<definedNames>").unwrap();
-            let end = xml.find("</definedNames>").unwrap();
-            bytes = format!(
-                r#"{}<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">{AREA}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">{TITLES}</definedName>{}"#,
-                &xml[..start],
-                &xml[end..]
-            )
-            .into_bytes();
-        }
-        to.start_file(name, options).unwrap();
-        to.write_all(&bytes).unwrap();
-    }
-    to.finish().unwrap();
+    with_part(&path, "xl/workbook.xml", |xml| {
+        let start = xml.find("<definedNames>").unwrap();
+        let end = xml.find("</definedNames>").unwrap();
+        format!(
+            r#"{}<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">{AREA}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">{TITLES}</definedName>{}"#,
+            &xml[..start],
+            &xml[end..]
+        )
+    });
     path
 }
 
@@ -235,6 +240,9 @@ fn a_print_area_made_of_a_formula_is_kept() {
     let mut book = loaded.book;
     let sheet = book.first_sheet();
     assert!(book.page_setup(sheet).print_area.is_empty());
+    assert!(loaded.report.summary().is_none(), "all of it is read");
+    let area = book.print_setup(sheet).print_area.clone();
+    assert_eq!(area, [parse_range("A1:B22").unwrap()]);
     let workbook = |book: &zcel_core::Book, name: &str| {
         let saved = dir.path().join(name);
         zcel_io::save_as(book, sheet, &saved, Some(&source)).unwrap();
@@ -249,12 +257,154 @@ fn a_print_area_made_of_a_formula_is_kept() {
             format!(r#"<definedName name="_xlnm.{name}" localSheetId="1">{formula}</definedName>"#);
         assert!(kept.contains(&whole), "{kept}");
     }
+    // They follow their cells and their sheet.
+    let mut moved = book.clone();
+    moved
+        .edit_lines(
+            sheet,
+            zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 0, 1),
+        )
+        .unwrap();
+    moved.rename_sheet(sheet, "Paper").unwrap();
+    let moved = workbook(&moved, "moved.xlsx");
+    assert!(
+        moved.contains(">OFFSET(Paper!$A$2,0,0,COUNTA(Paper!$A:$A),2)<"),
+        "{moved}"
+    );
     // One chosen since takes its place, and only its.
-    let mut setup = book.page_setup(sheet).clone();
+    let mut setup = book.print_setup(sheet).into_owned();
     setup.print_area = vec![parse_range("A1:B2").unwrap()];
-    book.set_page_setup(sheet, setup);
+    book.change_print_setup(sheet, setup);
     let chosen = workbook(&book, "chosen.xlsx");
     assert_eq!(chosen.matches("_xlnm.Print_Area").count(), 1, "{chosen}");
     assert!(!chosen.contains("COUNTA"), "{chosen}");
     assert!(chosen.contains(TITLES), "{chosen}");
+    // None at all is none in the file.
+    let mut setup = book.print_setup(sheet).into_owned();
+    setup.print_area.clear();
+    setup.title_rows = None;
+    book.change_print_setup(sheet, setup);
+    let cleared = workbook(&book, "cleared.xlsx");
+    assert!(!cleared.contains("_xlnm.Print"), "{cleared}");
+}
+
+#[test]
+fn a_print_area_made_of_a_formula_goes_into_a_new_file_of_each_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..9 {
+        book.set_input(sheet, zcel_core::CellRef::new(row, 0), "1")
+            .unwrap();
+    }
+    let area = "OFFSET(Sheet1!$A$1,0,0,COUNTA(Sheet1!$A:$A),2)";
+    let titles = "OFFSET(Sheet1!$1:$1,0,0,2),Sheet1!$A:$A";
+    for (name, formula) in [
+        (zcel_core::PRINT_AREA_NAME, area),
+        (zcel_core::PRINT_TITLES_NAME, titles),
+    ] {
+        book.define_name(name, Some(sheet), formula).unwrap();
+    }
+    for ext in ["xlsx", "xlsb", "ods"] {
+        let to = dir.path().join(format!("new.{ext}"));
+        zcel_io::save(&book, sheet, &to).unwrap();
+        let mut again = zcel_io::load(&to).unwrap().book;
+        let sheet = again.first_sheet();
+        again
+            .set_input(sheet, zcel_core::CellRef::new(9, 0), "1")
+            .unwrap();
+        let setup = again.print_setup(sheet);
+        assert_eq!(setup.print_area, [parse_range("A1:B10").unwrap()], "{ext}");
+        assert_eq!(setup.title_rows, Some((0, 1)), "{ext}");
+        assert_eq!(setup.title_cols, Some((0, 0)), "{ext}");
+    }
+}
+
+/// print.xlsx at `path` with `breaks` as the row breaks of its sheet.
+fn with_row_breaks(path: &Path, breaks: &str) {
+    with_part(path, "xl/worksheets/sheet1.xml", |xml| {
+        assert!(!xml.contains("<rowBreaks"));
+        let end = "</headerFooter>";
+        xml.replace(end, &format!("{end}<rowBreaks>{breaks}</rowBreaks>"))
+    });
+}
+
+/// Excel 365 refuses a file with more than 1,024 manual breaks across the
+/// rows or a header longer than 255 characters. zcel opens it, prints it
+/// as it says and writes it back as it was.
+#[test]
+fn more_breaks_and_a_longer_header_than_excel_takes_are_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("many.xlsx");
+    let breaks: String = (1..=5000)
+        .chain([5000, 0, 1_048_576, u32::MAX])
+        .map(|id| format!(r#"<brk id="{id}" max="16383" man="1"/>"#))
+        .collect();
+    let header = format!("&amp;L{}", "wide &amp;P ".repeat(20_000));
+    with_part(&from, "xl/worksheets/sheet1.xml", |xml| {
+        let start = xml.find("<oddHeader>").unwrap() + "<oddHeader>".len();
+        let end = xml.find("</oddHeader>").unwrap();
+        let xml = format!("{}{header}{}", &xml[..start], &xml[end..]);
+        let after = "</headerFooter>";
+        xml.replace(after, &format!("{after}<rowBreaks>{breaks}</rowBreaks>"))
+    });
+    let book = zcel_io::load(&from).unwrap().book;
+    let sheet = book.first_sheet();
+    let setup = book.page_setup(sheet).clone();
+    assert_eq!(setup.row_breaks, (1..=5000).collect());
+    assert_eq!(setup.header_footer.odd_header.len(), 2 + 20_000 * 8);
+    let job = zcel_core::print::print_job(&book, sheet, zcel_core::print::PrintWhat::Sheet);
+    assert!(!job[0].pagination.pages.is_empty());
+    for ext in ["xlsx", "xlsb"] {
+        let to = dir.path().join(format!("saved.{ext}"));
+        zcel_io::save_as(&book, sheet, &to, Some(&from)).unwrap();
+        let again = zcel_io::load(&to).unwrap().book;
+        let again = again.page_setup(again.first_sheet());
+        assert_eq!(again.row_breaks, setup.row_breaks, "{ext}");
+        assert_eq!(
+            again.header_footer.odd_header, setup.header_footer.odd_header,
+            "{ext}"
+        );
+    }
+}
+
+/// Excel 365 opens the breaks a file says a PivotTable made as manual
+/// ones, which rows inserted move and Remove Page Break takes away, and
+/// writes the mark back. One that is not manual it does not write.
+#[test]
+fn the_mark_of_a_pivot_tables_page_break_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("marked.xlsx");
+    with_row_breaks(
+        &from,
+        r#"<brk id="3" max="16383" man="1" pt="1"/><brk id="6" max="16383" man="1"/><brk id="9" max="16383" pt="1"/><brk id="12" max="16383" man="1" pt="1"/>"#,
+    );
+    let mut book = zcel_io::load(&from).unwrap().book;
+    let sheet = book.first_sheet();
+    assert_eq!(book.page_setup(sheet).row_breaks, [3, 6, 12].into());
+    book.edit_lines(
+        sheet,
+        zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 5, 2),
+    )
+    .unwrap();
+    let mut setup = book.page_setup(sheet).clone();
+    setup.row_breaks.remove(&14);
+    book.set_page_setup(sheet, setup.clone());
+    // A break put there since is the user's own.
+    setup.row_breaks.insert(14);
+    setup.pivot_row_breaks = book.page_setup(sheet).pivot_row_breaks.clone();
+    book.set_page_setup(sheet, setup);
+    for ext in ["xlsx", "xlsb"] {
+        let to = dir.path().join(format!("saved.{ext}"));
+        zcel_io::save_as(&book, sheet, &to, Some(&from)).unwrap();
+        let again = zcel_io::load(&to).unwrap().book;
+        let setup = again.page_setup(again.first_sheet());
+        assert_eq!(setup.row_breaks, [3, 8, 14].into(), "{ext}");
+        assert_eq!(setup.pivot_row_breaks, [3].into(), "{ext}");
+    }
+    let sheet = entry(&dir.path().join("saved.xlsx"), "xl/worksheets/sheet1.xml").unwrap();
+    assert!(
+        sheet.contains(r#"<rowBreaks count="3" manualBreakCount="3"><brk id="3" max="16383" man="1" pt="1"/><brk id="8" max="16383" man="1"/>"#),
+        "{sheet}"
+    );
 }

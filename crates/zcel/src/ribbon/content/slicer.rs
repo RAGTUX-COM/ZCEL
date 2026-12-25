@@ -70,6 +70,7 @@ pub const SLICER: Tab = Tab {
                         Lab("slicer_settings"),
                     ],
                 ),
+                Separator,
                 Large("report_connections"),
             ])],
         },

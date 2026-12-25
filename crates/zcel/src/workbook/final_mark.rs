@@ -250,16 +250,17 @@ mod tests {
             });
         });
         let marked = wb.read_with(vcx, |wb, _| wb.state.book.clone());
-        let file = std::env::temp_dir().join(format!("zcel-final-{}.xlsx", std::process::id()));
+        let folder = crate::test_folder::Folder::new("final");
+        let file = folder.join("Book.xlsx");
         let saved = |book: &Book| {
             zcel_io::save(book, sheet, &file).unwrap();
-            let bytes = std::fs::read(&file).unwrap();
+            let parts = crate::workbook::integration_tests::undated_parts_of(&file);
             let _ = std::fs::remove_file(&file);
-            bytes
+            parts
         };
-        // A save says the second it was made in: two that differ may only
-        // be of different ones.
-        let as_marked = |book: &Book| (0..5).any(|_| saved(book) == saved(&marked));
+        let was = saved(&marked);
+        assert!(was["docProps/custom.xml"].contains("_MarkAsFinal"));
+        let as_marked = |book: &Book| saved(book) == was;
         let chart = wb.read_with(vcx, |wb, _| wb.state.drawings().next().map(|d| d.id));
         let mut changed = Vec::new();
         for on_chart in [false, true] {

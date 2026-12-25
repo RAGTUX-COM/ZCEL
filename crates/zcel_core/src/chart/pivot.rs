@@ -42,6 +42,16 @@ pub struct PivotLink {
 }
 
 impl PivotLink {
+    /// The file `source` names, in brackets, or nothing. A file's name
+    /// holds no bracket, but a table's can, and a table's and a sheet's
+    /// can both hold the mark between them; Excel writes them as they are.
+    pub fn source_file(&self) -> &str {
+        match self.source.find(']') {
+            Some(end) if self.source.starts_with('[') => &self.source[..=end],
+            _ => "",
+        }
+    }
+
     /// The link of a new chart to the table `name` on `sheet`.
     pub fn new(sheet: SheetId, name: impl Into<String>, id: u32) -> Self {
         Self {
@@ -533,15 +543,20 @@ impl Chart {
 
     /// A series with no colour of its own, as the chart's form has them.
     pub(crate) fn dressed_series(&self) -> Series {
-        let mut series = Series::default();
         self.form()
             .unwrap_or(ChartForm::ClusteredColumn)
-            .dress(&mut series);
-        series
+            .dressed_series()
     }
 }
 
 impl ChartForm {
+    /// A series with no colour of its own, as the form has them.
+    pub(crate) fn dressed_series(self) -> Series {
+        let mut series = Series::default();
+        self.dress(&mut series);
+        series
+    }
+
     /// The form's plots without a series yet.
     pub(crate) fn empty_plots(self) -> Vec<Plot> {
         self.plots(Vec::new())

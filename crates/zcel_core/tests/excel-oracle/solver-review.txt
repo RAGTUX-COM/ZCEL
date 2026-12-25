@@ -1,0 +1,812 @@
+# Excel 16.0 build 20625; written as tools/oracle/windows/make-solver.ps1 writes solver.txt,
+# from more models with edge inputs: ties, text and errors among the cells, numbers far apart.
+case rv-tie
+A1 = 0
+A2 = 0
+B1 = =A1+A2
+max B1
+by A1:A2
+engine simplex
+st B1 <= 4
+st A1:A2 <= 3
+result 0
+report Answer Report 1
+after A1 3
+after A2 1
+after B1 4
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$1
+name solver_lhs2 =Sheet1!$A$1:$A$2
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rhs1 =4
+name solver_rhs2 =3
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-equality-only
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =2*A1+3*A2+A3
+B2 = =A1+A2+A3
+B3 = =A1-A2
+min B1
+by A1:A3
+engine simplex
+st B2 = 10
+st B3 = 2
+result 0
+report Answer Report 1
+after A1 2
+after A2 0
+after A3 8
+after B1 12
+name solver_adj =Sheet1!$A$1:$A$3
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_lhs2 =Sheet1!$B$3
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =2
+name solver_rel2 =2
+name solver_rhs1 =10
+name solver_rhs2 =2
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-variable-on-the-right
+A1 = 0
+A2 = 0
+B1 = =A1+0.5*A2
+max B1
+by A1:A2
+engine simplex
+st A1 <= A2
+st A2 <= 7
+result 0
+report Answer Report 1
+after A1 7
+after A2 7
+after B1 10.5
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$2
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rhs1 =Sheet1!$A$2
+name solver_rhs2 =7
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-bounds-twice
+A1 = 0
+B1 = =3*A1
+max B1
+by A1
+engine simplex
+st A1 <= 5
+st A1 <= 3
+st A1 >= 1
+st A1 >= 2
+result 0
+report Answer Report 1
+after A1 3
+after B1 9
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$1
+name solver_lhs3 =Sheet1!$A$1
+name solver_lhs4 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =4
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rel3 =3
+name solver_rel4 =3
+name solver_rhs1 =5
+name solver_rhs2 =3
+name solver_rhs3 =1
+name solver_rhs4 =2
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-bounds-twice-min
+A1 = 0
+B1 = =3*A1
+min B1
+by A1
+engine simplex
+st A1 <= 5
+st A1 <= 3
+st A1 >= 1
+st A1 >= 2
+result 0
+report Answer Report 1
+after A1 2
+after B1 6
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$1
+name solver_lhs3 =Sheet1!$A$1
+name solver_lhs4 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =4
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rel3 =3
+name solver_rel4 =3
+name solver_rhs1 =5
+name solver_rhs2 =3
+name solver_rhs3 =1
+name solver_rhs4 =2
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-constant-objective
+A1 = 2
+B1 = =5+0*A1
+max B1
+by A1
+engine simplex
+st A1 <= 4
+result 0
+report Answer Report 1
+after A1 0
+after B1 5
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rhs1 =4
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-text-right-side
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st B1 <= C1
+result 19
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rhs1 =Sheet1!$C$1
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-empty-right-side
+A1 = 1
+B1 = =2*A1
+B2 = =A1-3
+max B1
+by A1
+engine simplex
+st B2 <= C1
+result 0
+report Answer Report 1
+after A1 3
+after B1 6
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rhs1 =Sheet1!$C$1
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-boolean-right-side
+A1 = 1
+B1 = =2*A1
+C1 = TRUE
+max B1
+by A1
+engine simplex
+st B1 <= C1
+result 19
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rhs1 =Sheet1!$C$1
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-text-bound
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st A1 <= C1
+result 4
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rhs1 =Sheet1!$C$1
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-big-and-small
+A1 = 0
+A2 = 0
+B1 = =1000000000*A1+0.002*A2
+B2 = =0.000001*A1+1000000*A2
+B3 = =A1+A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 1000
+st B3 >= 0.0005
+st A2 >= 0.0001
+option Scaling FALSE
+result 4
+after A1 0.0004
+after A2 0.0001
+after B1 400000.0000002
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_lhs2 =Sheet1!$B$3
+name solver_lhs3 =Sheet1!$A$2
+name solver_neg =1
+name solver_num =3
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =3
+name solver_rel3 =3
+name solver_rhs1 =1000
+name solver_rhs2 =0.0005
+name solver_rhs3 =0.0001
+name solver_scl =0
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-abs
+A1 = 0
+A2 = 0
+B1 = =ABS(A1-3)+ABS(A2+2)
+min B1
+by A1:A2
+engine grg
+option AssumeNonNeg FALSE
+result 1
+report Answer Report 1
+after A1 2.999998059105454
+after A2 -2.0000000846131067
+after B1 2.0255076527142535E-06
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =1
+name solver_neg =2
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-max
+A1 = 5
+B1 = =MAX(A1^2,(A1-2)^2)
+min B1
+by A1
+engine grg
+result 0
+report Answer Report 1
+after A1 1
+after B1 1
+name solver_adj =Sheet1!$A$1
+name solver_eng =1
+name solver_neg =1
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-if-flat
+A1 = 0
+B1 = =IF(A1>2,(A1-5)^2,10)
+min B1
+by A1
+engine grg
+result 0
+report Answer Report 1
+after A1 0
+after B1 10
+name solver_adj =Sheet1!$A$1
+name solver_eng =1
+name solver_neg =1
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-if-slope
+A1 = 4
+B1 = =IF(A1>2,(A1-5)^2,10)
+min B1
+by A1
+engine grg
+result 1
+report Answer Report 1
+after A1 5
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =1
+name solver_neg =1
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-binary-conflict
+A1 = 0
+B1 = =A1
+max B1
+by A1
+engine simplex
+st A1 bin
+st A1 >= 2
+result 19
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =5
+name solver_rel2 =3
+name solver_rhs1 ="binary"
+name solver_rhs2 =2
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-no-room
+A1 = 0
+B1 = =A1
+max B1
+by A1
+engine simplex
+st A1 >= 5
+st A1 <= 3
+result 20
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =3
+name solver_rel2 =1
+name solver_rhs1 =5
+name solver_rhs2 =3
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-no-room-grg
+A1 = 0
+B1 = =A1^2
+max B1
+by A1
+engine grg
+st A1 >= 5
+st A1 <= 3
+result 20
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =1
+name solver_lhs1 =Sheet1!$A$1
+name solver_lhs2 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =3
+name solver_rel2 =1
+name solver_rhs1 =5
+name solver_rhs2 =3
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-dif-bound
+A1 = 1
+A2 = 2
+A3 = 3
+B1 = =5*A1+3*A2+9*A3
+max B1
+by A1:A3
+engine simplex
+st A1:A3 dif
+st A3 <= 2
+result 19
+after A1 0
+after A2 0
+after A3 0
+after B1 0
+name solver_adj =Sheet1!$A$1:$A$3
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1:$A$3
+name solver_lhs2 =Sheet1!$A$3
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =6
+name solver_rel2 =1
+name solver_rhs1 ="AllDifferent"
+name solver_rhs2 =2
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-value-of-integer
+A1 = 0
+A2 = 0
+B1 = =2*A1+2*A2
+value 7 B1
+by A1:A2
+engine simplex
+st A1:A2 int
+st A1:A2 <= 5
+result 5
+after A1 0
+after A2 0
+after B1 0
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1:$A$2
+name solver_lhs2 =Sheet1!$A$1:$A$2
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =4
+name solver_rel2 =1
+name solver_rhs1 ="integer"
+name solver_rhs2 =5
+name solver_typ =3
+name solver_val =7
+name solver_ver =3
+
+case rv-both-sides-vary
+A1 = 0
+A2 = 0
+B1 = =A1+A2
+B2 = =2*A1+A2
+B3 = =A2+6
+max B1
+by A1:A2
+engine simplex
+st B2 <= B3
+st A2 <= 4
+result 0
+report Answer Report 1
+after A1 3
+after A2 4
+after B1 7
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_lhs2 =Sheet1!$A$2
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rhs1 =Sheet1!$B$3
+name solver_rhs2 =4
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-redundant-equalities-grg
+A1 = 0
+A2 = 0
+B1 = =A1+A2
+B2 = =2*A1+2*A2
+A3 = =A1-A2
+max A3
+by A1:A2
+engine grg
+st B1 = 4
+st B2 = 8
+result 0
+report Answer Report 1
+after A1 4
+after A2 0
+after A3 4
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =1
+name solver_lhs1 =Sheet1!$B$1
+name solver_lhs2 =Sheet1!$B$2
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$A$3
+name solver_rel1 =2
+name solver_rel2 =2
+name solver_rhs1 =4
+name solver_rhs2 =8
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-unbounded-below
+A1 = 0
+B1 = =2*A1
+min B1
+by A1
+engine simplex
+option AssumeNonNeg FALSE
+result 4
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_neg =2
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-apart-variables
+A1 = 0
+A3 = 0
+A2 = 100
+B1 = =3*A1+2*A3+A2
+B2 = =A1+A3
+max B1
+by A1,A3
+engine simplex
+st B2 <= 4
+st A1 <= 3
+result 0
+report Answer Report 1
+after A1 3
+after A3 1
+after B1 111
+name solver_adj =Sheet1!$A$1,Sheet1!$A$3
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_lhs2 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =1
+name solver_rhs1 =4
+name solver_rhs2 =3
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-scales
+A1 = 0
+A2 = 0
+B1 = =(1000000*A1-2)^2+(0.001*A2-5)^2
+min B1
+by A1:A2
+engine grg
+result 1
+report Answer Report 1
+after A1 1.9999999809265137E-06
+after A2 6.666667186220395E-15
+after B1 25
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =1
+name solver_neg =1
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-integer-abs
+A1 = 0
+B1 = =ABS(A1-2.6)
+min B1
+by A1
+engine grg
+st A1 int
+result 0
+report Answer Report 1
+after A1 3
+after B1 0.3999999999999999
+name solver_adj =Sheet1!$A$1
+name solver_eng =1
+name solver_lhs1 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =4
+name solver_rhs1 ="integer"
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-integer-unbounded
+A1 = 0
+B1 = =A1
+max B1
+by A1
+engine simplex
+st A1 int
+result 4
+after A1 0
+after B1 0
+name solver_adj =Sheet1!$A$1
+name solver_eng =2
+name solver_lhs1 =Sheet1!$A$1
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =4
+name solver_rhs1 ="integer"
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-range-equal
+A1 = 0
+A2 = 0
+B1 = =A1+A2
+B2 = =A1+2*A2
+B3 = =3*A1+A2
+C2 = 8
+C3 = 9
+min B1
+by A1:A2
+engine simplex
+st B2:B3 = C2:C3
+result 0
+after A1 2
+after A2 3
+after B1 5
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2:$B$3
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =2
+name solver_rhs1 =Sheet1!$C$2:$C$3
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-integer-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17*A1+13*A2+11*A3
+B2 = =5*A1+4*A2+3.5*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 23.7
+st A1:A3 int
+result 0
+after A1 4
+after A2 0
+after A3 1
+after B1 79
+name solver_adj =Sheet1!$A$1:$A$3
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_lhs2 =Sheet1!$A$1:$A$3
+name solver_neg =1
+name solver_num =2
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =1
+name solver_rel2 =4
+name solver_rhs1 =23.7
+name solver_rhs2 ="integer"
+name solver_typ =1
+name solver_val =0
+name solver_ver =3
+
+case rv-grg-tie-ridge
+A1 = 1
+A2 = 1
+B1 = =(A1+A2-4)^2
+min B1
+by A1:A2
+engine grg
+result 1
+after A1 2
+after A2 2
+after B1 0
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =1
+name solver_neg =1
+name solver_num =0
+name solver_opt =Sheet1!$B$1
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+
+case rv-min-of-max-linear
+A1 = 0
+A2 = 0
+B1 = =MAX(A1,A2)
+B2 = =A1+A2
+min B1
+by A1:A2
+engine simplex
+st B2 >= 4
+result 7
+after A1 0
+after A2 0
+after B1 0
+name solver_adj =Sheet1!$A$1:$A$2
+name solver_eng =2
+name solver_lhs1 =Sheet1!$B$2
+name solver_neg =1
+name solver_num =1
+name solver_opt =Sheet1!$B$1
+name solver_rel1 =3
+name solver_rhs1 =4
+name solver_typ =2
+name solver_val =0
+name solver_ver =3
+

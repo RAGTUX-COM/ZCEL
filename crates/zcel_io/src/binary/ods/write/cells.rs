@@ -21,7 +21,11 @@ use crate::cells::unescape_excel;
 
 /// The workbook's texts.
 #[derive(Default)]
-pub(super) struct Strings(Vec<Text>);
+pub(super) struct Strings {
+    all: Vec<Text>,
+    /// Some text has how it is said beside it, which is not written.
+    pub(super) phonetic: bool,
+}
 
 pub(super) enum Text {
     Plain(Box<str>),
@@ -51,21 +55,24 @@ impl Text {
 
 impl Strings {
     pub(super) fn read(archive: &Archive) -> Self {
-        let mut out = Vec::new();
+        let mut all = Vec::new();
+        let mut phonetic = false;
         archive.stream("xl/sharedStrings.xml", |r| {
             let mut pull = Pull::new(r);
             loop {
                 match pull.next() {
                     Item::Open(tag) if tag.name == "si" => {
                         pull.refill();
-                        out.push(Text::read(&pull.node(tag)));
+                        let node = pull.node(tag);
+                        phonetic |= node.child("rPh").is_some();
+                        all.push(Text::read(&node));
                     }
                     Item::Over => break,
                     _ => {}
                 }
             }
         });
-        Self(out)
+        Self { all, phonetic }
     }
 }
 
@@ -198,7 +205,8 @@ impl Empty {
     }
 }
 
-/// `Print_Titles` as its first and last column and row.
+/// `Print_Titles` as its first and last column and row; neither when a
+/// formula gives them, which is kept as a name.
 fn titles(names: &[Name], place: usize) -> [Option<(u32, u32)>; 2] {
     let mut out = [None, None];
     let name = names
@@ -211,13 +219,15 @@ fn titles(names: &[Name], place: usize) -> [Option<(u32, u32)>; 2] {
         quoted ^= c == '\'';
         c == ',' && !quoted
     }) {
-        let cells = area.rsplit_once('!').map_or(area, |(_, c)| c);
-        if let Some([r1, r2, c1, c2]) = rect(cells) {
-            if (r1, r2) == (0, MAX_ROWS - 1) {
-                out[0] = Some((c1, c2));
-            } else if (c1, c2) == (0, MAX_COLS - 1) {
-                out[1] = Some((r1, r2));
-            }
+        let (on, cells) = area.rsplit_once('!').unwrap_or(("", area));
+        let plain = on.starts_with('\'') || !on.contains('(');
+        let Some([r1, r2, c1, c2]) = rect(cells).filter(|_| plain) else {
+            return [None, None];
+        };
+        if (r1, r2) == (0, MAX_ROWS - 1) {
+            out[0] = Some((c1, c2));
+        } else if (c1, c2) == (0, MAX_COLS - 1) {
+            out[1] = Some((r1, r2));
         }
     }
     out
@@ -278,12 +288,14 @@ impl Writer<'_> {
             .and_then(|n| formula::expression(&n.formula).ok())
             .into_iter()
             .flat_map(|t| t.split('~').map(str::to_owned).collect::<Vec<_>>())
-            .filter_map(|t| {
+            .map(|t| {
                 let range = t.trim_matches(['(', ')']);
                 let range = range.strip_prefix('[')?.strip_suffix(']')?;
-                Some(super::whole_address(range))
+                (!range.contains(['[', ']'])).then(|| super::whole_address(range))
             })
-            .collect();
+            // One made of a formula, in part or whole, is kept as a name.
+            .collect::<Option<_>>()
+            .unwrap_or_default();
         if !printed.is_empty() && !printed.iter().any(|p| p.contains('#')) {
             body.text += &attr("table:print-ranges", printed.join(" "));
         }
@@ -805,11 +817,11 @@ impl Writer<'_> {
         let text = match cell.get("t").unwrap_or("n") {
             "s" => {
                 let place = held.as_deref().and_then(|v| v.trim().parse::<usize>().ok());
-                match place.filter(|p| *p < self.strings.0.len()) {
+                match place.filter(|p| *p < self.strings.all.len()) {
                     Some(place) => {
                         out += r#" office:value-type="string""#;
                         let strings = std::mem::take(&mut self.strings);
-                        self.text(&strings.0[place], format, link, &mut shown);
+                        self.text(&strings.all[place], format, link, &mut shown);
                         self.strings = strings;
                         return (out, shown);
                     }

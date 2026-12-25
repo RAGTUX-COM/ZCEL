@@ -760,7 +760,7 @@ mod tests {
         let words = wb.read_with(vcx, |wb, _| {
             crate::workbook::drawings::shape_words(wb.state.drawings().next().unwrap())
         });
-        assert_eq!(words.as_deref(), Some(" and a^2"));
+        assert_eq!(words.as_deref(), Some("and a^2"));
     }
 
     #[gpui::test]

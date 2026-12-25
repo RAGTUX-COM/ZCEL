@@ -40,8 +40,9 @@ fn analysis(page: &mut Page, row: u32, terms: &[Term], alpha: f64) {
                 5,
                 f.and_then(|f| with("F.DIST.RT", &[f, df, error_df])),
             );
-            let critical = with("F.INV.RT", &[alpha, df, error_df]);
-            page.put(row, 6, f.and(critical));
+            // The critical value needs no F: it is there beside one that
+            // is an error.
+            page.put(row, 6, with("F.INV.RT", &[alpha, df, error_df]));
         }
     }
     // A line is left before the total.
@@ -229,6 +230,11 @@ pub(super) fn plain(
         for (value, column) in values.iter().zip(&columns) {
             error += (value - own - column + mean).powi(2);
         }
+    }
+    // Rows and columns that add up exactly leave no error, where the
+    // arithmetic leaves its rounding: Excel shows 0, and no F for it.
+    if error <= 1e-28 * all.iter().map(|v| v * v).sum::<f64>() {
+        error = 0.;
     }
     let terms = [
         ("Rows", by_rows, r - 1.),

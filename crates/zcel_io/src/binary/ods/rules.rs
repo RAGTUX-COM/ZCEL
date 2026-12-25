@@ -268,6 +268,9 @@ pub(super) struct Conditional {
     pub lost: bool,
 }
 
+/// The most XML a sheet's conditional formats are written as.
+const MOST_RULES: usize = 16 << 20;
+
 impl Conditional {
     fn rule(&mut self, text: &str, base: Option<CellRef>, at: CellRef, look: u32) -> Option<Rule> {
         let formulas = |list: &[&str]| -> Option<Vec<String>> {
@@ -338,6 +341,12 @@ impl Conditional {
             return;
         };
         rule.priority = self.priority;
+        // Each rule says all its ranges again, so a file's many rules for
+        // many ranges are as much as the two multiplied.
+        if self.xml.len() + self.extended.len() + ranges.len() > MOST_RULES {
+            self.lost = true;
+            return;
+        }
         let other_sheet = rule
             .formulas
             .iter()

@@ -177,6 +177,17 @@ pub struct SlicerConnection {
     pub connected: bool,
 }
 
+/// A slicer or timeline Filter Connections lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterConnection {
+    /// The cache it shows, which others of it show too.
+    pub cache: String,
+    pub caption: String,
+    pub name: String,
+    pub sheet: String,
+    pub connected: bool,
+}
+
 impl GridState {
     // ---- Reading -------------------------------------------------------
 
@@ -836,6 +847,77 @@ impl GridState {
         })
     }
 
+    /// The slicers and timelines the PivotTable in hand can be connected
+    /// to, in the order of the sheets, and which it is: what Filter
+    /// Connections lists. Excel has the command off when there is none.
+    pub fn filter_connections(&self) -> Vec<FilterConnection> {
+        let Some(index) = self.pivot_in_hand() else {
+            return Vec::new();
+        };
+        let book = &self.book;
+        let pivot = &book.pivot_tables()[index];
+        let slicers = book
+            .slicers()
+            .filter(|(_, _, s)| book.slicer_connections(&s.cache).contains(&index))
+            .map(|(sheet, _, s)| {
+                let on = pivot.slicers.contains(&s.cache);
+                (sheet, &s.cache, &s.caption, &s.name, on)
+            });
+        let timelines = book
+            .timelines()
+            .filter(|(_, _, t)| book.timeline_connections(&t.cache).contains(&index))
+            .map(|(sheet, _, t)| {
+                let on = pivot.timelines.contains(&t.cache);
+                (sheet, &t.cache, &t.caption, &t.name, on)
+            });
+        slicers
+            .chain(timelines)
+            .map(
+                |(sheet, cache, caption, name, connected)| FilterConnection {
+                    cache: cache.clone(),
+                    caption: caption.clone(),
+                    name: name.clone(),
+                    sheet: book.sheet_name(sheet).to_owned(),
+                    connected,
+                },
+            )
+            .collect()
+    }
+
+    /// Connects PivotTable `index` to the slicers and timelines of the
+    /// caches `to` and to none other of those there are, as one undoable
+    /// step.
+    pub fn connect_filters(&mut self, index: usize, to: &[String]) -> Result<(), String> {
+        let Some(pivot) = self.book.pivot_tables().get(index) else {
+            return Ok(());
+        };
+        let slicers = self.book.slicer_caches().iter().map(|c| (&c.name, true));
+        let timelines = self.book.timeline_caches().iter().map(|c| (&c.name, false));
+        let changed: Vec<(String, bool, bool)> = slicers
+            .chain(timelines)
+            .filter_map(|(cache, is_slicer)| {
+                let list = match is_slicer {
+                    true => &pivot.slicers,
+                    false => &pivot.timelines,
+                };
+                let on = to.contains(cache);
+                (list.contains(cache) != on).then(|| (cache.clone(), is_slicer, on))
+            })
+            .collect();
+        if changed.is_empty() || !self.pivots_open(&[index]) {
+            return Ok(());
+        }
+        self.slicer_step(&[], |book| {
+            for (cache, is_slicer, on) in &changed {
+                match is_slicer {
+                    true => book.connect_slicer(cache, index, *on),
+                    false => book.connect_timeline(cache, index, *on),
+                }
+            }
+            Ok(vec![index])
+        })
+    }
+
     /// Before a step is recorded: slicers and timelines whose table or column it took
     /// away go with it, in the same step.
     pub(super) fn settle_slicers(&mut self, change: &mut Change) {
@@ -1134,6 +1216,59 @@ mod tests {
         s.undo();
         assert_eq!(total(&s), "210");
         assert!(!s.slicer_connections(id)[1].connected);
+    }
+
+    #[test]
+    fn filter_connections_is_the_same_from_the_table_s_side() {
+        let mut s = pivot();
+        assert!(s.filter_connections().is_empty());
+        let quarter = make(&mut s, &["Quarter"]);
+        s.choose_in_slicer(quarter, 0, 0, PLAIN).unwrap();
+        s.select(at("A4"), false);
+        make(&mut s, &["Region"]);
+        let mut second = s.book.pivot_tables()[0].clone();
+        second.name = "Second".into();
+        second.slicers.clear();
+        second.range = zcel_core::CellRange::single(at("H3"));
+        for field in &mut second.fields {
+            field.hidden = Vec::new();
+        }
+        let index = s.book.add_pivot_table(second);
+        s.book.refresh_pivot(index).unwrap();
+        s.select_drawing(None);
+        s.select(at("H4"), false);
+        let listed = |s: &GridState| {
+            let all = s.filter_connections().into_iter();
+            all.map(|c| (c.caption, c.connected)).collect::<Vec<_>>()
+        };
+        let both = |quarter, region| {
+            vec![
+                ("Quarter".to_owned(), quarter),
+                ("Region".to_owned(), region),
+            ]
+        };
+        assert_eq!(listed(&s), both(false, false));
+        let total = |s: &GridState| {
+            let last = s.book.pivot_tables()[index].range.end;
+            s.book.display(s.sheet(), last).unwrap()
+        };
+        let caches: Vec<String> = s
+            .filter_connections()
+            .into_iter()
+            .map(|c| c.cache)
+            .collect();
+        s.connect_filters(index, &caches).unwrap();
+        assert_eq!((listed(&s), total(&s)), (both(true, true), "40".into()));
+        s.connect_filters(index, &caches[1..]).unwrap();
+        assert_eq!(listed(&s), both(false, true));
+        s.undo();
+        assert_eq!(listed(&s), both(true, true));
+        // Both connections were one step.
+        s.undo();
+        assert_eq!((listed(&s), total(&s)), (both(false, false), "210".into()));
+        // Away from a PivotTable there is nothing to list.
+        s.select(at("Z90"), false);
+        assert!(s.filter_connections().is_empty());
     }
 
     #[test]

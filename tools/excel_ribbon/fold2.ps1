@@ -20,13 +20,13 @@ function Row($k) {
   "{0}~{1}~{2}~{3}~{4}" -f $c.LocalizedControlType, $c.Name, $c.ClassName, [int]$r.Height, [int]$r.Width
 }
 
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$wb = $xl.Workbooks.Add()
-$hwnd = $xl.Hwnd
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
-"excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
+"excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
 try {
+  Show-OwnExcel $xl
+  $wb = $xl.Workbooks.Add()
+  $hwnd = $xl.Hwnd
   $root = $A::FromHandle([IntPtr]$hwnd)
   $ws = $wb.Worksheets.Item(1)
   $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"
@@ -94,10 +94,5 @@ try {
     $w.Close()
   }
 } finally {
-  $wb.Saved = $true
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 3
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  Stop-OwnExcel $xl
 }

@@ -38,9 +38,9 @@ $functions = [regex]::Matches($body, '\bf\(\s*"([^"]+)"') | ForEach-Object { $_.
 $extra = Get-Content -Encoding utf8 (Join-Path $PSScriptRoot 'formula-local-cases.txt') |
     Where-Object { $_ -and -not $_.StartsWith('#') }
 
-$excel = New-Object -ComObject Excel.Application
+. "$PSScriptRoot\own-excel.ps1"
+$excel = Start-OwnExcel -Seconds 3600
 try {
-    $excel.DisplayAlerts = $false
     $ui = $excel.LanguageSettings.LanguageID(2)   # msoLanguageIDUI
     $list = $excel.International(5)               # xlListSeparator
     $decimal = $excel.International(3)            # xlDecimalSeparator
@@ -85,6 +85,5 @@ try {
     Write-Host "$($lines.Count - 1) formulas written to $Out"
     if ($skipped) { Write-Host "Excel took none of: $($skipped -join ', ')" }
 } finally {
-    $excel.Quit()
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)
+    Stop-OwnExcel $excel
 }

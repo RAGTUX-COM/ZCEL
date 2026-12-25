@@ -211,6 +211,8 @@ pub struct Report {
     pub looks: Vec<(CellRange, StylePatch)>,
     /// Cells shown as percentages with two decimals.
     pub percents: Vec<CellRange>,
+    /// Cells that take the number format of the input's cell they show.
+    pub formats: Vec<(CellRef, NumberFormat)>,
     pub charts: Vec<PlacedChart>,
     /// The block the results take: what is in it goes, if the user agrees.
     pub block: CellRange,
@@ -264,6 +266,9 @@ impl Report {
         }
         for range in &self.percents {
             edits.push(SheetEdit::Format(*range, NumberFormat::new("0.00%")));
+        }
+        for (at, format) in &self.formats {
+            edits.push(SheetEdit::Format(CellRange::single(*at), format.clone()));
         }
         let (mut inputs, mut numbers) = (Vec::new(), Vec::new());
         for (at, what) in &self.cells {
@@ -486,6 +491,7 @@ struct Page<'a> {
     cells: Vec<(u32, u32, Written)>,
     looks: Vec<(u32, u32, u32, StylePatch)>,
     percents: Vec<(u32, u32)>,
+    formats: Vec<(u32, u32, NumberFormat)>,
     charts: Vec<(u32, u32, Chart)>,
     rows: u32,
     cols: u32,
@@ -505,6 +511,7 @@ impl<'a> Page<'a> {
             cells: Vec::new(),
             looks: Vec::new(),
             percents: Vec::new(),
+            formats: Vec::new(),
             charts: Vec::new(),
             rows: 1,
             cols: 1,
@@ -538,6 +545,15 @@ impl<'a> Page<'a> {
     fn percent(&mut self, row: u32, col: u32) {
         self.cover(row, col);
         self.percents.push((row, col));
+    }
+
+    /// Shows a cell of the report in the number format of a cell of the
+    /// input, if that has one.
+    fn format_of(&mut self, row: u32, col: u32, input: Input, from: CellRef) {
+        if let Some(format) = self.book.format_at(input.sheet, from) {
+            self.cover(row, col);
+            self.formats.push((row, col, format.clone()));
+        }
     }
 
     fn look(&mut self, row: u32, col: u32, count: u32, patch: StylePatch) {
@@ -713,6 +729,9 @@ impl<'a> Page<'a> {
                     let range = CellRange::new(cell(row, col), cell(row, col + count - 1));
                     (range, patch)
                 })
+                .collect(),
+            formats: (self.formats.into_iter())
+                .map(|(row, col, format)| (cell(row, col), format))
                 .collect(),
             percents: (self.percents.into_iter())
                 .map(|(row, col)| CellRange::single(cell(row, col)))
