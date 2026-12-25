@@ -20,10 +20,11 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
-    LegendPos, Plot, PlotKind, Series, Source, TickMark,
+    LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -334,29 +335,25 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
     } else {
         0
     };
-    let mut points: Vec<(u32, String)> = series
+    let mut points: BTreeMap<u32, String> = series
         .point_fills
         .iter()
         .map(|(i, fill)| (*i, color(*fill)))
         .collect();
     for p in 0..count {
-        if !points.iter().any(|(i, _)| *i == p) {
+        points.entry(p).or_insert_with(|| {
             let tone = chart.automatic_point_tone(p, count).xml();
-            points.push((p, format!("<a:solidFill>{tone}</a:solidFill>")));
-        }
+            format!("<a:solidFill>{tone}</a:solidFill>")
+        });
     }
     // And slices pulled out by themselves.
     for (p, _) in series.detail.exploded.iter().filter(|_| pie) {
-        if !points.iter().any(|(i, _)| i == p) {
-            points.push((*p, String::new()));
-        }
+        points.entry(*p).or_default();
     }
-    points.sort_by_key(|(i, _)| *i);
     for (index, fill) in points {
-        let own = series.detail.exploded.iter().find(|(p, _)| *p == index);
-        let pulled = own
+        let pulled = of_point(&series.detail.exploded, index)
             .filter(|_| pie)
-            .map(|(_, by)| format!(r#"<c:explosion val="{by}"/>"#))
+            .map(|by| format!(r#"<c:explosion val="{by}"/>"#))
             .unwrap_or_default();
         let fill = match fill.is_empty() {
             true => fill,
@@ -651,14 +648,19 @@ fn tick_mark(ticks: TickMark) -> &'static str {
     }
 }
 
-fn ticks(opts: &AxisOptions, cross: u32) -> String {
-    let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
-    let labels = match opts.labels {
+/// Which side of the plot the labels of an axis are on.
+fn label_side(side: LabelSide) -> &'static str {
+    match side {
         LabelSide::Near => "nextTo",
         LabelSide::Low => "low",
         LabelSide::High => "high",
         LabelSide::None => "none",
-    };
+    }
+}
+
+fn ticks(opts: &AxisOptions, cross: u32) -> String {
+    let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
+    let labels = label_side(opts.labels);
     let crosses = crosses(opts.crosses);
     format!(
         r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="{labels}"/><c:crossAx val="{cross}"/>{crosses}"#
@@ -1296,8 +1298,8 @@ fn ext_for(xml: &str, kind: &PlotKind) -> String {
     }
 }
 
-/// The axes of the plots on the secondary axes: a value axis on the side
-/// facing the primary one, keeping the scale and look of `carried` (the
+/// The axes of the plots on the secondary axes: a value axis, on the side
+/// facing the primary one unless told otherwise, keeping the scale and look of `carried` (the
 /// secondary value axis the part had) when there is one, and a category
 /// (or, for a scatter chart, x) axis it crosses, hidden unless the chart
 /// shows it, as Excel makes them. What else the chart says of them is
@@ -1311,7 +1313,14 @@ fn secondary_axes(
     data: &Data<'_>,
 ) -> String {
     let opts = &chart.secondary_value_axis;
-    let (cat_pos, val_pos) = if sideways { ("l", "t") } else { ("b", "r") };
+    let hidden = chart.secondary_category_axis.deleted;
+    let crossed = chart.secondary_category_axis.crosses;
+    let across = |crosses: Crossing| if crosses == Crossing::Max { "r" } else { "l" };
+    let up = |crosses: Crossing| if crosses == Crossing::Max { "t" } else { "b" };
+    let (cat_pos, val_pos) = match sideways {
+        true => (across(crossed), up(opts.crosses)),
+        false => (up(crossed), across(opts.crosses)),
+    };
     let cross_between = if between { "between" } else { "midCat" };
     let value = carried
         .and_then(|xml| {
@@ -1353,20 +1362,15 @@ fn secondary_axes(
                 .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
                 .unwrap_or_default();
             format!(
-                r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling>{scaling}</c:scaling><c:delete val="{}"/><c:axPos val="{val_pos}"/>{grid}{title}{format}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/><c:crosses val="max"/><c:crossBetween val="{cross_between}"/>{unit}</c:valAx>"#,
-                bool_val(opts.deleted)
+                r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling>{scaling}</c:scaling><c:delete val="{}"/><c:axPos val="{val_pos}"/>{grid}{title}{format}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/>{}<c:crossBetween val="{cross_between}"/>{unit}</c:valAx>"#,
+                bool_val(opts.deleted),
+                crosses(opts.crosses)
             )
         });
-    let hidden = chart.secondary_category_axis.deleted;
-    let cat_pos = match (hidden, cat_pos) {
-        (true, near) => near,
-        (false, "l") => "r",
-        (false, _) => "t",
-    };
-    let crosses = if hidden {
-        ""
-    } else {
-        r#"<c:crosses val="max"/>"#
+    // One never shown does not say where it crosses.
+    let crosses = match (hidden, crossed) {
+        (true, Crossing::Auto) => String::new(),
+        _ => crosses(crossed),
     };
     let common = format!(
         r#"<c:axId val="{SECONDARY_CATEGORY_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="{}"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_VALUE_AXIS}"/>{crosses}"#,

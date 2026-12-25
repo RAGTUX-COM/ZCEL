@@ -391,6 +391,7 @@ mod drawings;
 mod duplicates;
 mod edit_ranges;
 mod encryption;
+mod equation;
 mod error_checking;
 mod evaluate;
 mod filter;
@@ -4186,6 +4187,7 @@ impl Workbook {
         let root = self.tab_actions(root, cx);
         let root = self.theme_actions(root, cx);
         let root = self.symbol_actions(root, cx);
+        let root = self.equation_actions(root, cx);
         let root = self.status_actions(root, cx);
         let root = self.search_actions(root, cx);
         let root = self.shell_actions(root, cx);

@@ -14,7 +14,8 @@ use crate::{Error, package};
 
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007, and the ranges of an advanced
-/// filter by the names they have in the book.
+/// filter, a print area and print titles by the names they have in the
+/// book.
 pub(crate) fn strip_prefixes(text: &str) -> String {
     let text = text
         .replace("_xlfn._xlws.", "")
@@ -22,7 +23,9 @@ pub(crate) fn strip_prefixes(text: &str) -> String {
         .replace("_xlpm.", "")
         .replace("_xleta.", "")
         .replace("_xlnm.Criteria", zcel_core::CRITERIA_NAME)
-        .replace("_xlnm.Extract", zcel_core::EXTRACT_NAME);
+        .replace("_xlnm.Extract", zcel_core::EXTRACT_NAME)
+        .replace("_xlnm.Print_Area", zcel_core::PRINT_AREA_NAME)
+        .replace("_xlnm.Print_Titles", zcel_core::PRINT_TITLES_NAME);
     formula::optional_params_from_file(&text)
 }
 

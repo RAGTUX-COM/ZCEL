@@ -19,9 +19,6 @@
 # of the list below, for trying one out. PowerShell 7 and a desktop Excel.
 param([string] $Cases)
 $ErrorActionPreference = 'Stop'
-Add-Type -Namespace AutoOutline -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 
 $builtin = @'
 case column total
@@ -680,11 +677,8 @@ on A1
 $text = if ($Cases) { Get-Content $Cases -Raw } else { $builtin }
 
 # An Excel of its own, hidden: others may be running on this desktop.
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[AutoOutline.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-$x.Visible = $false
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     $blocks = ($text -replace "`r", '') -split "`n`n+" | Where-Object { $_.Trim() }
@@ -725,9 +719,5 @@ try {
     }
     $wb.Close($false)
 } finally {
-    try { $x.Quit() } catch {}
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x)
-    Start-Sleep -Seconds 2
-    $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'EXCEL') { Stop-Process -Id $ExcelPid -Force }
+    Stop-OwnExcel $x
 }

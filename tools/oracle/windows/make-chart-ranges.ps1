@@ -25,13 +25,12 @@ param(
 )
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 trap {
     "FAILED: " + $_.Exception.Message
     $_.InvocationInfo.PositionMessage
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
+    Stop-OwnExcel $x
     break
 }
 
@@ -86,4 +85,4 @@ foreach ($name in $edits.Keys) {
     $wb.Close($false)
     "chart-ranges-$name.xlsx"
 }
-$x.Quit()
+Stop-OwnExcel $x

@@ -69,6 +69,8 @@ $refusing = 'cut', 'sort', 'filter', 'table', 'remove-duplicates', 'text-to-colu
 
 $x = Start-OwnExcel -Seconds 600
 try {
+    # The copies and cuts of the commands go through the clipboard.
+    Save-Clipboard
     $book = $x.Workbooks.Add()
     $lines = @('# Written by tools/oracle/windows/multi-areas.ps1 from Excel; do not edit.')
     foreach ($name in $commands.Keys) {

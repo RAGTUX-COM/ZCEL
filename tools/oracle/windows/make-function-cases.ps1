@@ -37,9 +37,6 @@ if (-not $Family) {
     $Family = Get-ChildItem $Cases -Filter *.txt | ForEach-Object { $_.BaseName }
 }
 
-Add-Type -Namespace FunctionCases -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 
 $errors = @{
     -2146826288 = '#NULL!'; -2146826281 = '#DIV/0!'; -2146826273 = '#VALUE!'
@@ -66,11 +63,8 @@ function Encode($v) {
     return "?:$($v.GetType().Name):$v"
 }
 
-$x = New-Object -ComObject Excel.Application
-$x.Visible = $false
-$x.DisplayAlerts = $false
-$ExcelPid = [uint32]0
-[FunctionCases.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     foreach ($name in $Family) {
@@ -162,9 +156,5 @@ try {
     }
     $wb.Close($false)
 } finally {
-    try { $x.Quit() } catch {}
-    Start-Sleep -Milliseconds 500
-    if ($ExcelPid -ne 0) {
-        Stop-Process -Id $ExcelPid -Force -ErrorAction SilentlyContinue
-    }
+    Stop-OwnExcel $x
 }

@@ -9,11 +9,11 @@
 //! again, the elements zcel does not read (text, lines, fills and
 //! extensions) carried over from the old one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use zcel_core::chart::{
     AxisOptions, Bins, BoxOptions, Chart, DataLabels, Datum, Extended, LabelPos, LegendPos,
-    ParentLabels, Plot, PlotKind, Series, Source, TickMark,
+    ParentLabels, Plot, PlotKind, Series, Source, TickMark, by_point, of_point,
 };
 use zcel_core::{Book, SheetId};
 
@@ -79,7 +79,9 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
         };
         (!text.is_empty()).then(|| Source::text(text))
     };
-    // A dimension of the data: its formula, with what the file cached.
+    // A dimension of the data: its formula, with what the file cached. A
+    // file can claim any place for its points, and have any number of these.
+    let room = crate::charts::Room::new();
     let dimension = |data: &Node, kinds: &[&str]| -> Option<Source> {
         let dim = data.children.iter().find(|d| {
             matches!(d.name.as_str(), "strDim" | "numDim")
@@ -93,17 +95,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
                 let Some(at) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok()) else {
                     continue;
                 };
-                // A file can claim any place.
-                if at >= 1 << 20 {
-                    continue;
-                }
-                if source.cached.len() <= at {
-                    source.cached.resize(at + 1, None);
-                }
-                source.cached[at] = Some(match pt.text.trim().parse::<f64>() {
+                let value = match pt.text.trim().parse::<f64>() {
                     Ok(n) if dim.name == "numDim" => Datum::Number(n),
                     _ => Datum::Text(pt.text.clone()),
-                });
+                };
+                room.put(&mut source.cached, at, value);
             }
         }
         Some(source)
@@ -200,10 +196,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
                 categories: data.and_then(|d| dimension(d, &["cat"])),
                 values: data.and_then(|d| dimension(d, &["val", "size"])),
                 fill: fill(node),
-                point_fills: node
-                    .all("dataPt")
-                    .filter_map(|p| Some((p.attr("idx")?.parse().ok()?, fill(p)?)))
-                    .collect(),
+                point_fills: by_point(
+                    node.all("dataPt")
+                        .filter_map(|p| Some((p.attr("idx")?.parse().ok()?, fill(p)?)))
+                        .collect(),
+                ),
                 ..Series::default()
             };
             series.set_labels(node.child("dataLabels").map(labels));
@@ -328,10 +325,10 @@ fn labels(node: &Node) -> DataLabels {
         }),
         separator: node.child("separator").map(|s| s.text.clone()),
         format: own_format(node),
-        hidden: node
-            .all("dataLabelHidden")
-            .filter_map(|l| l.attr("idx")?.parse().ok())
-            .collect(),
+        hidden: crate::charts::in_order(
+            node.all("dataLabelHidden")
+                .filter_map(|l| l.attr("idx")?.parse().ok()),
+        ),
     }
 }
 
@@ -912,12 +909,13 @@ fn write(
             .filter(|c| local(&c.name) == "dataPt")
             .filter_map(|c| Some((Tag::parse(&c.xml)?.get("idx")?.parse().ok()?, c.xml.clone())))
             .filter(|(p, _)| {
-                let fill = |s: &Series| s.point_fills.iter().find(|(i, _)| i == p).map(|f| f.1);
+                let fill = |s: &Series| of_point(&s.point_fills, *p).copied();
                 old.is_some_and(|old| fill(old) == fill(s))
             })
             .collect();
+        let said: HashSet<u32> = points.iter().map(|(p, _)| *p).collect();
         for (p, rgb) in &s.point_fills {
-            if !points.iter().any(|(i, _)| i == p) {
+            if !said.contains(p) {
                 let paint = solid(*rgb);
                 points.push((*p, format!(r#"<cx:dataPt idx="{p}">{paint}</cx:dataPt>"#)));
             }

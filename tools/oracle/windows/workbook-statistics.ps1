@@ -54,7 +54,7 @@ $read = {
 $lines = @()
 $x = Start-OwnExcel -Seconds 900
 try {
-    $x.Visible = $true
+    Show-OwnExcel $x
     foreach ($f in $Files) {
         $f = (Resolve-Path $f).Path
         $b = $x.Workbooks.Open($f, 0, $true)

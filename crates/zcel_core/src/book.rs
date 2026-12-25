@@ -197,6 +197,7 @@ pub use pivots::{
     PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource,
     PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
 };
+pub use print::{PRINT_AREA_NAME, PRINT_TITLES_NAME};
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
@@ -1314,6 +1315,7 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
+        self.copy_print_names(sheet, id, &base);
         let mut touched = Vec::with_capacity(cells.len());
         for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };

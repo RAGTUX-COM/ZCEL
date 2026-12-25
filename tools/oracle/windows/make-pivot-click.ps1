@@ -106,7 +106,7 @@ function Click-Case([string] $name, [string[]] $cells, $rows, $cols, [scriptbloc
     }
     if ($more) { . $more }
     Busy { $pt.RefreshTable() } | Out-Null
-    Busy { $x.Visible = $true }
+    Busy { Show-OwnExcel $x }
     Busy { $ws.Activate() }
     foreach ($cell in $cells) { $lines.Add("pivot-click-$name`t$cell`t$(Read-Click $ws $cell)") }
     Busy { $ws.Range($Home_).Clear() } | Out-Null

@@ -117,6 +117,7 @@ try {
     # Copied to the first column, the cell on the left is the sheet's last.
     Set-Column $s 'L' @(1, 2, 3); Set-Column $s 'M' @(2, 1, 3)
     (Add-Rule $s 'M1:M3' '=M1>L1').Font.Italic = $true
+    Save-Clipboard
     $s.Range('M1:M3').Copy() | Out-Null
     $s.Range('A1').PasteSpecial(-4122) | Out-Null
     $x.CutCopyMode = 0

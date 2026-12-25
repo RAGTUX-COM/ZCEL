@@ -994,9 +994,8 @@ mod tests {
 
     #[test]
     fn the_office_theme_round_trips_through_the_file() {
-        let dir = std::env::temp_dir().join(format!("zcel-theme-{}", std::process::id()));
+        let dir = crate::test_folder::Folder::new("theme");
         let file = || Some(dir.join("settings.txt"));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(theme_in(read_settings(file())), None);
         write_setting(file(), FORMULA_LANGUAGE, "de-DE");
         for theme in [Choice::Dark, Choice::Light, Choice::System] {
@@ -1011,7 +1010,6 @@ mod tests {
             write_setting(file(), OFFICE_THEME, word);
             assert_eq!(theme_in(read_settings(file())), None);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1047,9 +1045,10 @@ mod tests {
 
     #[test]
     fn the_setting_round_trips_through_the_file() {
-        let dir = std::env::temp_dir().join(format!("zcel-settings-{}", std::process::id()));
+        // The folder zcel keeps the file in is made when a setting is.
+        let folder = crate::test_folder::Folder::new("settings");
+        let dir = folder.join("zcel");
         let file = || Some(dir.join("settings.txt"));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(chosen_in(read_settings(file())), None);
         write_setting(file(), FORMULA_LANGUAGE, "de-DE");
         write_setting(file(), "other", "x");
@@ -1063,7 +1062,6 @@ mod tests {
 other = x
 "
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1120,9 +1118,8 @@ other = x
 
     #[test]
     fn autorecover_round_trips_and_defaults_to_every_minute() {
-        let dir = std::env::temp_dir().join(format!("zcel-autorecover-{}", std::process::id()));
+        let dir = crate::test_folder::Folder::new("autorecover");
         let file = || Some(dir.join("settings.txt"));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             autorecover_in(read_settings(file())),
             AutoRecover {
@@ -1146,7 +1143,6 @@ other = x
             autorecover_in(read_settings(file())),
             AutoRecover::default()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1205,8 +1201,7 @@ other = x
 
     #[test]
     fn a_file_is_kept_or_left_alone_when_a_setting_is_written() {
-        let dir = std::env::temp_dir().join(format!("zcel-unreadable-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_folder::Folder::new("unreadable");
         // A folder where the file would be: reading it fails, and so
         // must writing over it.
         let file = dir.join("settings.txt");
@@ -1228,7 +1223,6 @@ other = x
             std::fs::read_to_string(&other).unwrap(),
             "autorecover = off\n"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

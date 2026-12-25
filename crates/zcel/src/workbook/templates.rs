@@ -89,12 +89,8 @@ pub(super) fn is_template(path: &Path) -> bool {
 /// The folder Office keeps a person's templates in, which Save As offers
 /// for a template and New lists.
 pub(super) fn folder() -> Option<PathBuf> {
-    if cfg!(test) {
-        return super::recent::config_dir().map(|d| d.join("templates"));
-    }
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     Some(
-        PathBuf::from(home)
+        super::recent::home_dir()?
             .join("Documents")
             .join("Custom Office Templates"),
     )
@@ -234,13 +230,11 @@ mod tests {
 
     #[test]
     fn a_folders_templates_are_listed_by_name() {
-        let dir = std::env::temp_dir().join(format!("zcel-templates-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_folder::Folder::new("templates");
         for name in ["b.xltx", "A.xltm", "book.xlsx", "~$b.xltx", "c.txt"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         assert_eq!(templates_in(&dir), [dir.join("A.xltm"), dir.join("b.xltx")]);
         assert!(templates_in(&dir.join("none")).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

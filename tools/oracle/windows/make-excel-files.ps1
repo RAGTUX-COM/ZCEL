@@ -35,13 +35,12 @@ param(
 $Out = [IO.Path]::GetFullPath($Out); $Corpus = [IO.Path]::GetFullPath($Corpus)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 trap {
     "FAILED: " + $_.Exception.Message
     $_.InvocationInfo.PositionMessage
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
+    Stop-OwnExcel $x
     break
 }
 
@@ -695,6 +694,7 @@ $lo.ShowHeaders = $true
 $wb.SaveAs("$Out\table-rows-header.xlsx", 51)
 $wb.Close($false)
 $wb, $d, $lo = TableRowsSource
+Save-Clipboard
 $d.Range('H1:I2').Copy() | Out-Null
 $d.Paste($d.Range('B6'))
 $wb.SaveAs("$Out\table-rows-pasted.xlsx", 51)
@@ -865,6 +865,7 @@ $null = $s.Hyperlinks.Add($s.Range('N1'), 'https://n.example/')
 $wb.SaveAs("$Out\links-src.xlsx", 51)
 $null = $s.Range('A1:C6').Sort($s.Range('A1'), 2)
 $null = $s.Range('A2:B3').Copy($s.Range('F1'))
+Save-Clipboard
 $null = $s.Range('B3:B5').Copy(); $null = $s.Range('H1').PasteSpecial(-4163)
 $x.CutCopyMode = 0
 $null = $s.Range('F1:F4').FillDown()
@@ -878,4 +879,4 @@ $null = $s.Range('N1:N2').AutoFill($s.Range('N1:N6'), 0)
 $wb.SaveAs("$Out\links-edited.xlsx", 51)
 $wb.Close($false)
 "links-src.xlsx, links-edited.xlsx"
-$x.Quit()
+Stop-OwnExcel $x

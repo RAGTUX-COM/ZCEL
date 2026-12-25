@@ -29,7 +29,7 @@
 //!   when a series is added; the chart's `c:style` follows.
 
 use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
-use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source};
+use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source, of_point};
 
 use super::super::{Child, Tag, children, local};
 use super::{
@@ -297,10 +297,8 @@ fn patch_points(
         }
     };
     let own = |chart: &Chart, s: &Series, p: u32| {
-        s.point_fills
-            .iter()
-            .find(|(i, _)| *i == p)
-            .map(|(_, c)| *c)
+        of_point(&s.point_fills, p)
+            .copied()
             .filter(|c| *c != taken(chart, s, p))
     };
     let mut points: Vec<u32> = old
@@ -920,13 +918,14 @@ pub(super) fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str)
 
 /// An axis element changed to show `new` where it differs from `old`:
 /// whether it shows, its title, bounds, unit, format, tick marks and
-/// gridlines. `far` for the secondary category axis, which is along the
-/// far side when it is shown. `None` if nothing changed.
+/// gridlines, which way it runs, where it crosses and the side its labels
+/// are on. `secondary` for the axes that change sides with where they
+/// cross. `None` if nothing changed.
 fn patch_axis(
     xml: &str,
     old: &AxisOptions,
     new: &AxisOptions,
-    far: bool,
+    secondary: bool,
     data: &Data<'_>,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
@@ -958,6 +957,17 @@ fn patch_axis(
         kids[i].xml = rebuilt_or_empty(&kids[i].xml, &parts)?;
         changed = true;
     }
+    if old.reversed != new.reversed {
+        let i = find(&kids, "scaling")?;
+        let mut parts = children(&kids[i].xml);
+        parts.retain(|p| local(&p.name) != "orientation");
+        let way = if new.reversed { "maxMin" } else { "minMax" };
+        let at = after(&parts, &["logBase"], 0);
+        let xml = format!(r#"<c:orientation val="{way}"/>"#);
+        parts.insert(at, ctx.el("c:orientation", xml));
+        kids[i].xml = rebuilt_or_empty(&kids[i].xml, &parts)?;
+        changed = true;
+    }
     if old.deleted != new.deleted {
         let xml = format!(r#"<c:delete val="{}"/>"#, u8::from(new.deleted));
         match find(&kids, "delete") {
@@ -978,37 +988,15 @@ fn patch_axis(
             let name = if values { "valAx" } else { "catAx" };
             kids.splice(at..at, looks::parts(name, ctx.decls));
         }
-        if far {
-            let sides = [("b", "t"), ("l", "r")].map(|(near, far)| {
-                if new.deleted {
-                    (far, near)
-                } else {
-                    (near, far)
-                }
-            });
-            if let Some(i) = find(&kids, "axPos")
-                && let Some(pos) = super::val_of(&kids[i].xml)
-                && let Some((_, side)) = sides.iter().find(|(from, _)| *from == pos)
-            {
-                kids[i].xml = with_val(&kids[i].xml, side);
-            }
-            // One not shown does not say where it crosses.
-            match find(&kids, "crosses") {
-                Some(i) if new.deleted => {
-                    kids.remove(i);
-                }
-                Some(i) => kids[i].xml = with_val(&kids[i].xml, "max"),
-                None => {
-                    if let Some(at) = find(&kids, "crossAx").filter(|_| !new.deleted) {
-                        let crosses = ctx.el("c:crosses", r#"<c:crosses val="max"/>"#.to_owned());
-                        kids.insert(at + 1, crosses);
-                    }
-                }
-            }
-        }
         changed = true;
     }
-    if old.crosses != new.crosses
+    // One shown says where it crosses, wherever that is.
+    let unsaid = old.deleted
+        && !new.deleted
+        && !kids
+            .iter()
+            .any(|k| matches!(local(&k.name), "crosses" | "crossesAt"));
+    if (old.crosses != new.crosses || unsaid)
         && let Some(at) = find(&kids, "crossAx")
     {
         kids.retain(|k| !matches!(local(&k.name), "crosses" | "crossesAt"));
@@ -1017,7 +1005,38 @@ fn patch_axis(
             Crossing::At(_) => "c:crossesAt",
             _ => "c:crosses",
         };
-        kids.insert(at + 1, ctx.el(name, xml));
+        // One never shown does not say where it crosses.
+        if !(secondary && new.deleted && new.crosses == Crossing::Auto) {
+            kids.insert(at + 1, ctx.el(name, xml));
+        }
+        let far = new.crosses == Crossing::Max;
+        if secondary
+            && (old.crosses == Crossing::Max) != far
+            && let Some(i) = find(&kids, "axPos")
+        {
+            let side = match (super::val_of(&kids[i].xml)?.as_str(), far) {
+                ("l" | "r", true) => "r",
+                ("l" | "r", false) => "l",
+                (_, true) => "t",
+                (_, false) => "b",
+            };
+            kids[i].xml = with_val(&kids[i].xml, side);
+        }
+        changed = true;
+    }
+    if old.labels != new.labels {
+        let side = super::label_side(new.labels);
+        match find(&kids, "tickLblPos") {
+            Some(i) => kids[i].xml = with_val(&kids[i].xml, side),
+            None => {
+                let at = kids
+                    .iter()
+                    .position(|k| matches!(local(&k.name), "spPr" | "txPr" | "crossAx"));
+                let xml = format!(r#"<c:tickLblPos val="{side}"/>"#);
+                let el = ctx.el("c:tickLblPos", xml);
+                kids.insert(at.unwrap_or(kids.len()), el);
+            }
+        }
         changed = true;
     }
     for (name, was, shown) in [
@@ -1366,7 +1385,7 @@ pub(super) fn apply(
             .enumerate()
         {
             if let Some(i) = i
-                && let Some(xml) = patch_axis(&area[i].xml, old, new, n == 3, data, &ctx)
+                && let Some(xml) = patch_axis(&area[i].xml, old, new, n >= 2, data, &ctx)
             {
                 area[i].xml = xml;
                 changed = true;

@@ -4,12 +4,12 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use zcel_core::Book;
 
 use super::*;
+use crate::test_folder::Folder;
 use crate::workbook::key_bindings;
 
 /// A folder of its own for a test, with a file `name` in it.
-fn file_in(test: &str, name: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("zcel-{test}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+fn file_in(test: &str, name: &str) -> (Folder, PathBuf) {
+    let dir = Folder::new(test);
     let file = dir.join(name);
     std::fs::write(&file, b"x").unwrap();
     (dir, file)
@@ -33,7 +33,6 @@ fn a_file_is_the_same_whatever_its_path_looks_like() {
         assert!(same_file(&file, &slashed));
     }
     assert!(!same_file(&file, &dir.join("Other.xlsx")));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The UNC path of a file on a local drive, through the drive's
@@ -49,7 +48,7 @@ fn unc_of(path: &Path) -> Option<PathBuf> {
 #[cfg(windows)]
 #[test]
 fn a_drive_and_its_unc_path_reach_one_file() {
-    let (dir, file) = file_in("unc", "Book.xlsx");
+    let (_dir, file) = file_in("unc", "Book.xlsx");
     match unc_of(&file) {
         Some(unc) => assert!(same_file(&file, &unc), "{unc:?}"),
         None => eprintln!("no administrative share here: the UNC case was not run"),
@@ -61,7 +60,6 @@ fn a_drive_and_its_unc_path_reach_one_file() {
     {
         assert!(same_file(Path::new(a), Path::new(b)), "{pair}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
@@ -77,7 +75,6 @@ fn a_symbolic_link_and_its_file_are_one_file() {
         }
         Err(e) => eprintln!("no symbolic link could be made ({e}): the case was not run"),
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn open(cx: &mut TestAppContext) -> (WindowHandle<Workbook>, &mut VisualTestContext) {
@@ -149,7 +146,6 @@ fn a_file_open_in_a_window_is_not_opened_again_however_it_is_reached(cx: &mut Te
         .read_with(vcx, |wb, _| wb.loading.is_none() && wb.path.is_none())
         .unwrap();
     assert!(idle);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
@@ -171,12 +167,11 @@ fn a_launch_from_explorer_brings_the_window_with_the_file_forward(cx: &mut TestA
     assert_eq!(windows(vcx), count);
     let has = first.read_with(vcx, |wb, _| wb.path.clone()).unwrap();
     assert_eq!(has.as_deref(), Some(other.as_path()));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]
 fn a_file_open_with_changes_asks_before_it_is_read_again(cx: &mut TestAppContext) {
-    let (dir, file) = file_in("reopen", "Edited.xlsx");
+    let (_dir, file) = file_in("reopen", "Edited.xlsx");
     let (_first, vcx) = open(cx);
     let edited = window_on(vcx, &file, true);
     let count = windows(vcx);
@@ -200,7 +195,6 @@ fn a_file_open_with_changes_asks_before_it_is_read_again(cx: &mut TestAppContext
         drawn
     };
     assert!(asked && dirty);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]
@@ -265,14 +259,13 @@ fn a_template_starts_a_new_workbook_and_open_opens_the_template(cx: &mut TestApp
     vcx.run_until_parked();
     let on_it = vcx.update(|_, cx| window_with_file(cx, &template).is_some());
     assert!(on_it);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A book read in place of another starts none of its caches from the
 /// other's: a sparkline shows the numbers of the file read last.
 #[gpui::test]
 fn a_file_read_again_is_drawn_again(cx: &mut TestAppContext) {
-    let (dir, file) = file_in("read-again", "Trend.xlsx");
+    let (_dir, file) = file_in("read-again", "Trend.xlsx");
     let write = |numbers: [&str; 3]| {
         let mut state = crate::state::GridState::new(Book::new());
         for (row, number) in numbers.into_iter().enumerate() {
@@ -307,7 +300,6 @@ fn a_file_read_again_is_drawn_again(cx: &mut TestAppContext) {
     let down = read(vcx);
     assert_eq!(down.len(), 1);
     assert_ne!(up, down);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An OpenDocument spreadsheet saved where it is asks each time, as Excel
@@ -381,14 +373,13 @@ fn saving_as_ods_asks_what_excel_asks(cx: &mut TestAppContext) {
     vcx.simulate_prompt_answer("Yes");
     vcx.run_until_parked();
     assert!(!dirty(vcx) && dir.join("Copy.ods").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An .xlsb holds what an .xlsx does, so it is saved without a question,
 /// in place too.
 #[gpui::test]
 fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
-    let (dir, file) = file_in("xlsb", "Plan.xlsb");
+    let (_dir, file) = file_in("xlsb", "Plan.xlsb");
     let _ = std::fs::remove_file(&file);
     let (window, vcx) = open(cx);
     vcx.update(|_, cx| cx.reset_prompt_builder());
@@ -417,5 +408,4 @@ fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
     save(vcx, "second", None);
     assert!(!vcx.has_pending_prompt());
     assert_eq!(held().as_deref(), Some("second"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
