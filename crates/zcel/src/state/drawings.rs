@@ -427,6 +427,24 @@ impl GridState {
         id.is_some()
     }
 
+    /// Puts pictures chosen together on the sheet, each as
+    /// [`GridState::insert_picture`] does, as one undoable step, and
+    /// selects them all.
+    pub fn insert_pictures(&mut self, pictures: Vec<Picture>) -> bool {
+        let mut made = Vec::new();
+        let done = self.one_step(|s| {
+            pictures.into_iter().all(|picture| {
+                let there = s.insert_picture(picture, None);
+                made.extend(s.drawing.filter(|_| there));
+                there
+            })
+        });
+        if done {
+            self.select_drawings(&made);
+        }
+        done
+    }
+
     /// What Insert Chart draws: the selection, or the block of data
     /// around the active cell.
     pub fn chart_scope(&self) -> CellRange {

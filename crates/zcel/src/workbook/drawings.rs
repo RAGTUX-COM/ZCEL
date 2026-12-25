@@ -881,38 +881,45 @@ impl Workbook {
                 return;
             };
             let _ = this.update(cx, |wb, cx| {
-                for path in paths {
-                    wb.insert_picture_file(path, in_cell, cx);
-                }
+                wb.insert_picture_files(&paths, in_cell, cx);
             });
         })
         .detach();
     }
 
-    /// Puts the image in `path` in the active cell, or on the sheet there.
-    pub(super) fn insert_picture_file(
+    /// Puts the images in `paths` on the sheet at the active cell, as one
+    /// step, or in the cell itself.
+    pub(super) fn insert_picture_files(
         &mut self,
-        path: PathBuf,
+        paths: &[PathBuf],
         in_cell: bool,
         cx: &mut Context<Self>,
     ) {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        match read_picture(&path) {
-            Ok(picture) => {
-                self.update(cx, |s: &mut GridState| {
-                    match in_cell {
-                        true => s.insert_picture_in_cell(picture, None),
-                        false => s.insert_picture(picture, None),
-                    };
-                });
+        let mut pictures = Vec::new();
+        let mut unread = None;
+        for path in paths {
+            match read_picture(path) {
+                Ok(picture) => pictures.push(picture),
+                Err(e) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    unread = Some(Notice::error(format!("Couldn't insert {name}: {e}")));
+                }
             }
-            Err(e) => {
-                self.notice = Some(Notice::error(format!("Couldn't insert {name}: {e}")));
-                cx.notify();
-            }
+        }
+        if !pictures.is_empty() {
+            self.update(cx, |s: &mut GridState| {
+                if in_cell {
+                    for picture in pictures {
+                        s.insert_picture_in_cell(picture, None);
+                    }
+                } else {
+                    s.insert_pictures(pictures);
+                }
+            });
+        }
+        if unread.is_some() {
+            self.notice = unread;
+            cx.notify();
         }
     }
 }
@@ -1392,11 +1399,42 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
     use zcel_core::Book;
     use zcel_core::shape::gallery::by_label;
 
     use super::*;
     use crate::state::GridState;
+
+    /// The files chosen in Insert Picture are one step to undo.
+    #[gpui::test]
+    fn pictures_chosen_together_are_one_step(cx: &mut TestAppContext) {
+        let dot = zcel_core::raster::Raster {
+            width: 2,
+            height: 2,
+            rect: [0.; 4],
+            rgba: [200, 30, 30, 255].repeat(4),
+        };
+        let dir = std::env::temp_dir().join(format!("zcel-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = ["one.png", "two.png", "three.png"].map(|name| dir.join(name));
+        for file in &files {
+            std::fs::write(file, dot.png().unwrap()).unwrap();
+        }
+        let dropped = gpui::ExternalPaths(files.to_vec().into());
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| wb.open_dropped(&dropped, window, cx));
+        let count = |wb: &Workbook| wb.state.drawings().count();
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(count(wb), 3);
+            assert_eq!(wb.state.selected_drawings().len(), 3);
+        });
+        wb.update(vcx, |wb, cx| wb.update(cx, GridState::undo));
+        wb.read_with(vcx, |wb, _| assert_eq!(count(wb), 0));
+        wb.update(vcx, |wb, cx| wb.update(cx, GridState::redo));
+        wb.read_with(vcx, |wb, _| assert_eq!(count(wb), 3));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A screen reader is told what a shape says, and of one marked as
     /// decorative that it is.
