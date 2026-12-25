@@ -103,6 +103,10 @@ pub(crate) fn read(
                 .or_insert_with(|| image_in(archive, &name))
                 .clone()
         };
+        let hidden = super::controls::hidden_shapes(archive, &sheet.part, &sheet_rels);
+        let hides = |child: &Child| {
+            super::controls::stands_for(&child.xml).is_some_and(|n| hidden.contains(&n))
+        };
         // What stands for each object of another program's.
         let mut objects = super::objects::read(archive, &sheet.part, &sheet_rels, &mut held);
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
@@ -220,6 +224,7 @@ pub(crate) fn read(
                     description,
                     anchor,
                     kind,
+                    hidden: hides(child),
                     xml: Arc::from(child.xml.as_str()),
                 }
             })
@@ -2605,6 +2610,7 @@ mod tests {
                     description,
                     anchor,
                     kind,
+                    hidden: false,
                     xml: xml.into(),
                 }],
             );

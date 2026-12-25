@@ -479,6 +479,7 @@ mod tests {
                 description: None,
                 anchor,
                 kind: DrawingKind::Control(Arc::new(control)),
+                hidden: false,
                 xml: Arc::from(""),
             })
             .collect();

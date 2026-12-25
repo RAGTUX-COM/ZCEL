@@ -84,6 +84,69 @@ pub(super) fn read(
         .collect()
 }
 
+/// The numbers of the controls and objects of the sheet in `part` that are
+/// hidden, which only its legacy drawing says.
+pub(super) fn hidden_shapes(archive: &Archive, part: &str, rels: &Rels) -> HashSet<u32> {
+    let has_any = |r: &super::Rel| {
+        ["/ctrlProp", "/control", "/oleObject", "/package"]
+            .iter()
+            .any(|kind| r.kind.ends_with(kind))
+    };
+    if !rels.all().iter().any(has_any) {
+        return HashSet::new();
+    }
+    let read = || {
+        let sheet = archive.read_entry(part)?;
+        let at = sheet.rfind("<legacyDrawing ")?;
+        let rel = rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
+        let name = Some(rel).filter(|r| !r.external)?.part(dir_of(part));
+        let shapes = vml::read(&archive.read_entry(&name)?)?.children;
+        let hidden = shapes.iter().filter(|s| is_hidden(&s.xml));
+        Some(hidden.filter_map(|s| shape_number(&s.xml)).collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// What a declaration of a shape's style says of `visibility`, if that is
+/// what it is about.
+fn visibility(declaration: &str) -> Option<&str> {
+    let (name, value) = declaration.split_once(':')?;
+    (name.trim() == "visibility").then_some(value.trim())
+}
+
+/// Whether the style of a VML shape hides it.
+fn is_hidden(shape: &str) -> bool {
+    let style = Tag::parse(shape).and_then(|t| t.get("style"));
+    style.is_some_and(|s| s.split(';').filter_map(visibility).next_back() == Some("hidden"))
+}
+
+/// A VML shape hidden or shown, if it is not so already.
+pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
+    if is_hidden(shape) == hidden {
+        return None;
+    }
+    let open = &shape[..=shape.find('>')?];
+    let mut tag = Tag::parse(open)?;
+    let old = format!(" style=\"{}\"", tag.get_raw("style").unwrap_or_default());
+    let style = tag.get("style").unwrap_or_default();
+    let mut kept: Vec<&str> = style
+        .split(';')
+        .filter(|d| !d.trim().is_empty() && visibility(d).is_none())
+        .collect();
+    if hidden {
+        kept.push("visibility:hidden");
+    }
+    let new = format!(" style=\"{}\"", escape(&kept.join(";")));
+    if open.contains(&old) {
+        return Some(open.replacen(&old, &new, 1) + &shape[open.len()..]);
+    }
+    // One written with other quotes, or without a style.
+    tag.set("style", escape(&kept.join(";")));
+    let whole = tag.to_xml(" ");
+    let end = whole.find('>')? + 1;
+    Some(whole[..end].to_owned() + &shape[open.len()..])
+}
+
 /// The most items a list keeps of its own; Excel's lists offer no more.
 const MOST_ITEMS: usize = 32_767;
 
@@ -490,6 +553,11 @@ impl VmlPart {
         }
     }
 
+    /// Whether anything of it is to be written.
+    pub fn is_changed(&self) -> bool {
+        self.changed
+    }
+
     /// Takes the shape `number` out, with what it alone names.
     pub fn remove(&mut self, number: u32, out: &mut Parts<'_, '_>) {
         let (Some(doc), Some(name)) = (&mut self.shapes, &self.name) else {
@@ -725,6 +793,7 @@ fn write_sheet(
                     first: book.starts_option_group(sheet, drawing.id),
                 };
                 legacy.change(entry.shape, |shape| with_data(shape, &data));
+                legacy.change(entry.shape, |shape| with_visibility(shape, drawing.hidden));
                 if renamed {
                     legacy.change(entry.shape, |shape| {
                         named_shape(shape, &drawing.name, entry.shape)
@@ -1342,9 +1411,14 @@ fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> Stri
         }
     }
     let fields: String = fields.into_iter().map(|f| f.xml).collect();
+    let hides = if drawing.hidden {
+        ";visibility:hidden"
+    } else {
+        ""
+    };
     format!(
         "<v:shape id=\"{}\" o:spid=\"_x0000_s{number}\" type=\"#_x0000_t201\" \
-         style=\"position:absolute\"{fill} o:insetmode=\"auto\">\
+         style=\"position:absolute{hides}\"{fill} o:insetmode=\"auto\">\
          <o:lock v:ext=\"edit\" rotation=\"t\"/>{words}\
          <x:ClientData ObjectType=\"{object}\">{fields}</x:ClientData></v:shape>",
         shape_id(&drawing.name)

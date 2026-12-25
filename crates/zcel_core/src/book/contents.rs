@@ -403,6 +403,7 @@ mod tests {
                     size: (100, 100),
                 },
                 kind: DrawingKind::Other("sp".into()),
+                hidden: false,
                 xml: format!("<a><xdr:cNvPr id=\"2\" name=\"x\"{attributes}/></a>").into(),
             }
         };

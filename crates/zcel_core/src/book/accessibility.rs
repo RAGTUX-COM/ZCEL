@@ -630,6 +630,7 @@ mod tests {
             description: text.map(Into::into),
             anchor,
             kind: DrawingKind::Other(kind.into()),
+            hidden: false,
             xml: format!("<a><xdr:cNvPr id=\"1\">{inside}</xdr:cNvPr></a>").into(),
         };
         let mut book = Book::new();

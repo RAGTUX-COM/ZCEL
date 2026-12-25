@@ -648,7 +648,7 @@ impl GridState {
     /// Shows a drawing or hides it. A form control's visibility is not the
     /// drawing's to say (docs/limitations.md).
     pub fn show_drawing(&mut self, id: DrawingId, shown: bool) -> bool {
-        !self.is_control(id) && self.describe(id, |d| d.hidden = !shown)
+        self.describe(id, |d| d.hidden = !shown)
     }
 
     /// Shows every drawing of the sheet, or hides them all.
@@ -656,9 +656,6 @@ impl GridState {
         let all: Vec<Drawing> = self.drawings().cloned().collect();
         self.drawing_step(|s| {
             for mut drawing in all {
-                if matches!(drawing.kind, DrawingKind::Control(_)) {
-                    continue;
-                }
                 drawing.hidden = !shown;
                 if let DrawingKind::Shape(object) = &mut drawing.kind {
                     Arc::make_mut(object).hidden = !shown;

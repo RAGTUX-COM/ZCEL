@@ -656,6 +656,9 @@ pub struct LoadedDrawing {
     pub description: Option<String>,
     pub anchor: Anchor,
     pub kind: DrawingKind,
+    /// Whether another part hides it than its anchor element: a form
+    /// control and an embedded object are hidden in the legacy drawing.
+    pub hidden: bool,
     /// The anchor element as written.
     pub xml: Arc<str>,
 }
@@ -760,6 +763,7 @@ impl Book {
                     description,
                     anchor,
                     kind,
+                    hidden,
                     xml,
                 } = loaded;
                 next += 1;
@@ -767,7 +771,7 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
-                    hidden: hides(&xml),
+                    hidden: hidden || hides(&xml),
                     decorative: marked_decorative(&xml),
                     rules: Rules::of(&xml),
                     anchor,
@@ -1751,6 +1755,7 @@ mod tests {
             description: None,
             anchor,
             kind,
+            hidden: false,
             xml: xml.into(),
         };
         book.load_drawings(

@@ -228,6 +228,20 @@ mod tests {
         assert!(s.control(unlocked).is_none() && s.take_refusal().is_none());
     }
 
+    /// The eye beside a control in the Selection Pane.
+    #[test]
+    fn a_control_is_hidden_and_shown() {
+        let mut s = state();
+        let spin = id(&s, "Spin");
+        let hidden = |s: &GridState| s.book.drawing(s.sheet, spin).unwrap().hidden;
+        assert!(s.show_drawing(spin, false) && hidden(&s));
+        s.undo();
+        assert!(!hidden(&s));
+        s.show_drawings(false);
+        assert!(s.drawings().all(|d| d.hidden));
+        assert!(s.show_drawing(spin, true) && !hidden(&s));
+    }
+
     #[test]
     fn a_control_keeps_references_as_excel_writes_them() {
         let s = state();

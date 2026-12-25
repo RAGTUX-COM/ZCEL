@@ -430,6 +430,9 @@ pub(super) fn write_sheet(
                         moved_shape(shape, &entry, drawing, book, sheet)
                     });
                 }
+                legacy.change(entry.shape, |shape| {
+                    controls::with_visibility(shape, drawing.hidden)
+                });
                 if controls::is_renamed(drawing, was_read.get(&entry.shape)) {
                     differs = true;
                     new = controls::named_item(&new, &drawing.name);
@@ -499,6 +502,7 @@ pub(super) fn write_sheet(
             };
             let named = renamed.then(|| controls::named_shape(&xml, &drawing.name, number));
             let xml = named.flatten().unwrap_or(xml);
+            let xml = controls::with_visibility(&xml, drawing.hidden).unwrap_or(xml);
             legacy.add(xml, object.shape_type.as_deref());
         }
         let list = usize::from(object.is_control);
@@ -520,7 +524,7 @@ pub(super) fn write_sheet(
         };
         add_item(&mut doc, list, &element);
     }
-    if !changed {
+    if !changed && !legacy.is_changed() {
         return Ok(());
     }
     legacy.write(out, &mut doc, &mut rels, part);

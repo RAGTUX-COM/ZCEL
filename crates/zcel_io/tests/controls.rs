@@ -172,6 +172,41 @@ fn controls_changed_moved_and_deleted_are_saved_so() {
     );
 }
 
+/// A control hidden in the Selection Pane is hidden in the file where
+/// Excel looks for it, one written anew too, and is shown again.
+#[test]
+fn a_hidden_control_is_saved_hidden() {
+    let mut book = zcel_io::load(&fixture()).unwrap().book;
+    let sheet = book.first_sheet();
+    let hidden = |book: &Book, sheet: SheetId| -> Vec<String> {
+        let hidden = book.drawings(sheet).filter(|d| d.hidden);
+        hidden.map(|d| d.name.clone()).collect()
+    };
+    assert!(hidden(&book, sheet).is_empty());
+    let hide = |book: &mut Book, name: &str, hide: bool| {
+        let mut drawing = book.drawing(sheet, id(book, sheet, name)).unwrap().clone();
+        drawing.hidden = hide;
+        book.set_drawing(sheet, drawing);
+    };
+    hide(&mut book, "Spin", true);
+    hide(&mut book, "Check on", true);
+    let copy = book.duplicate_sheet(sheet).unwrap();
+    let (mut again, path) = saved(&book, &fixture(), "controls-hidden.xlsx");
+    let sheets = again.sheet_ids();
+    for sheet in [sheets[0], sheets[1]] {
+        assert_eq!(hidden(&again, sheet).len(), 2, "{:?}", hidden(&again, sheet));
+    }
+    assert_eq!(hidden(&book, copy).len(), 2);
+    let mut spin = again
+        .drawing(sheets[0], id(&again, sheets[0], "Spin"))
+        .unwrap()
+        .clone();
+    spin.hidden = false;
+    again.set_drawing(sheets[0], spin);
+    let (last, _) = saved(&again, &path, "controls-shown.xlsx");
+    assert_eq!(hidden(&last, last.first_sheet()), ["Check on"]);
+}
+
 #[test]
 fn a_copied_sheet_has_controls_of_its_own() {
     let mut book = zcel_io::load(&fixture()).unwrap().book;
