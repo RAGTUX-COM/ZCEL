@@ -393,6 +393,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
         painted: Default::default(),
+        formats: Vec::new(),
         pivot: pivot_link(space, &accents),
         view: view(chart, area),
     };

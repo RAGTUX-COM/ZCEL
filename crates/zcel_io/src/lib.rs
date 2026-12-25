@@ -708,6 +708,18 @@ pub fn chart_in_style(
     package::chart_parts::styled(chart, id, true, book, sheet)
 }
 
+/// `chart` with `part` put back as the chart's style has it (Reset to
+/// Match Style): its fill, outline and text as the style gives them,
+/// drawn and written so. `None` when zcel has no style for the chart.
+pub fn chart_part_reset(
+    chart: &zcel_core::chart::Chart,
+    part: zcel_core::chart::Part,
+    book: &Book,
+    sheet: SheetId,
+) -> Option<zcel_core::chart::Chart> {
+    package::chart_parts::reset(chart, part, book, sheet)
+}
+
 /// `chart` drawn as its style draws its kind (gaps, line widths,
 /// markers), what it shows kept: for a chart given another kind, which
 /// keeps its style ([`Chart::set_type`](zcel_core::chart::Chart::set_type)).

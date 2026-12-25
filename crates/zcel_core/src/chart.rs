@@ -17,6 +17,7 @@ mod edit;
 mod elements;
 mod extended;
 mod fit;
+pub mod format;
 mod forms;
 mod layouts;
 mod legend;
@@ -39,6 +40,7 @@ pub use elements::{
 };
 pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
+pub use format::{Dash, FormatEdit, PartFormat, Takes};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 pub use parts::{Handles, Part, Parts, Step};
 pub use pivot::{
@@ -603,6 +605,10 @@ pub struct Chart {
     pub data_table: Option<DataTable>,
     /// How its parts are painted, as its file or its style says.
     pub painted: look::Painted,
+    /// What was set by hand on single parts since the chart was read or
+    /// made, which a writer puts into those parts of its file
+    /// ([`Chart::format_part`]).
+    pub formats: Vec<(Part, PartFormat)>,
     /// The PivotTable it is a PivotChart of. Its series then draw what
     /// was last read from the table, not the cells of their formulas,
     /// which take in the table's totals.
@@ -745,6 +751,7 @@ impl Default for Chart {
             other_formulas: Vec::new(),
             data_table: None,
             painted: look::Painted::default(),
+            formats: Vec::new(),
             pivot: None,
             view: None,
         }
