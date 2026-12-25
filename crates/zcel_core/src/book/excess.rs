@@ -8,7 +8,8 @@
 //!   other formatted one is excess. So a coloured gap in a table is left,
 //!   and the same gap across two blocks is not.
 //! - Whole rows without data are excess with their heights and when they
-//!   are hidden. Whole columns, and the width of columns, never are.
+//!   are hidden. Whole columns, and the width of columns, never are, nor
+//!   are rows hidden to the end of the sheet, which a file says once.
 //! - Cells in the print area, in merged cells and in tables are left, and
 //!   so is a protected sheet.
 //! - Only the formatting goes: notes, validation and conditional formats
@@ -177,6 +178,16 @@ struct Kept {
     merged: BTreeSet<u32>,
 }
 
+/// The first of the rows hidden to the end of the sheet, where they are
+/// most of it: the file has them in one attribute, so they cost nothing,
+/// and clearing them would show a million empty rows.
+fn hidden_rest(grid: &Grid) -> u32 {
+    match grid.hidden_rows.run_at(MAX_ROWS - 1) {
+        Some((first, _)) if first <= MAX_ROWS / 2 => first,
+        _ => MAX_ROWS,
+    }
+}
+
 impl Kept {
     fn add(&mut self, range: CellRange) {
         for block in range.start.row / BLOCK..=range.end.row / BLOCK {
@@ -316,7 +327,7 @@ impl Book {
         for (row, height) in &grid.row_heights {
             add(*row, if height.custom { Excess::HEIGHT } else { 0 });
         }
-        for row in grid.hidden_rows.iter() {
+        for row in grid.hidden_rows.range(..hidden_rest(grid)) {
             add(row, Excess::HIDDEN);
         }
         let plain = CellStyle::default();
@@ -369,6 +380,7 @@ impl Book {
                 by_row.entry(row).or_default().push(*hole);
             }
         }
+        let rest = hidden_rest(grid);
         let gone = |at: &CellRef| {
             by_row
                 .get(&at.row)
@@ -389,7 +401,9 @@ impl Book {
                 grid.row_styles.remove(row);
                 grid.line_formats.rows.remove(row);
                 grid.row_heights.remove(row);
-                grid.hidden_rows.remove(row);
+                if *row < rest {
+                    grid.hidden_rows.remove(row);
+                }
             }
         }
         self.appearance_changed();
@@ -566,5 +580,19 @@ mod tests {
         page.print_area = vec![range("A1:P40")];
         book.set_page_setup(S, page);
         assert!(found(&book).is_empty());
+    }
+
+    #[test]
+    fn rows_hidden_to_the_end_are_no_excess() {
+        let mut book = Book::new();
+        book.set_input(S, CellRef::new(0, 0), "1").unwrap();
+        book.set_lines_hidden(S, crate::Axis::Rows, 10..MAX_ROWS, true);
+        book.set_row_height(S, 20, Some(RowHeight::custom(30.)));
+        let found = book.excess_formatting(S);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].range, CellRange::rows_span(20, 20));
+        book.clear_excess(S, &found);
+        assert!(book.is_row_hidden(S, 20) && book.is_row_hidden(S, MAX_ROWS - 1));
+        assert!(book.excess_formatting(S).is_empty());
     }
 }

@@ -60,7 +60,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Check Performance.** The cells found are those Excel found in the
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
-  clearing; zcel can.
+  clearing; zcel can. Rows hidden to the end of the sheet, which cost a
+  file nothing, are left hidden and not listed; what Excel does with them
+  there was not tried.
 - **Inspect Document.** Excel Surveys are not looked for. More than 2,000
   separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be

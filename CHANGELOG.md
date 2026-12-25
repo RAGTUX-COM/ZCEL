@@ -775,6 +775,7 @@ ordinary code changes meet the optimised build before a tag.
   in them were, and saving showed the rest in Excel too. zcel writes them
   as Excel does, so that such a file no longer has an element for each of
   a million rows. Rows hidden to the end stay so when rows are deleted.
+  Check Performance leaves them hidden.
 - A chart, drawing, shape, note or theme in a file made to do harm, with
   elements nested hundreds of thousands deep, or parts that name each
   other in a chain without end, ended zcel. Past 128 levels, far more than
