@@ -712,6 +712,11 @@ impl GridState {
         Some(shape.text.as_ref().map_or_else(String::new, |t| t.plain()))
     }
 
+    /// What is typed in a shape from now on is a step of its own.
+    pub fn begin_shape_text(&mut self) {
+        self.typing_step = None;
+    }
+
     /// Makes `text` a shape's. What is typed without anything else between
     /// is one step.
     pub fn type_in_shape(&mut self, id: DrawingId, text: &str) -> bool {
