@@ -437,6 +437,8 @@ mod tests {
             ("MyArea", "A1:C70"),
             ("CHOOSE(2,Sheet1!$A$1,Sheet1!$C$1:$D$70)", "C1:D70"),
             ("Sheet1!$A$1:$B$5 Sheet1!$B$2:$C$9", "B2:B5"),
+            ("Sheet1!$A$1:INDEX(Sheet1!$A:$D,9,4)", "A1:D9"),
+            ("Sheet1!$A$1:Sheet1!$C$9", "A1:C9"),
         ] {
             book.define_name(PRINT_AREA_NAME, Some(sheet), formula)
                 .unwrap();

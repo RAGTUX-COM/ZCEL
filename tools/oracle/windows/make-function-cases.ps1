@@ -11,7 +11,10 @@
 # `centerContinuous`); a `P` line makes a PivotTable (its top-left cell,
 # source range, row fields, column fields, `Sum:Field` value fields and
 # options: `tabular`, `outline`, `nosub`, `nogrand`, `datarows`,
-# `page:Field=Item`; `-` for none); an `F` line is a formula without its `=`. The results go to
+# `page:Field=Item`; `-` for none); an `S` line makes another sheet of that
+# name, whose cells the `C` and `H` lines after it fill; an `N` line gives
+# the block's sheet a name (the name, what it refers to with its `=`);
+# an `F` line is a formula without its `=`. The results go to
 # crates/zcel_core/src/formula/eval/tests/oracle/<family>.txt: the same
 # lines, each `F` line followed by what Excel gave, which the test
 # `functions_agree_with_excel` compares with zcel.
@@ -77,18 +80,23 @@ try {
         $source = Join-Path $Cases "$name.txt"
         $lines = Get-Content $source -Encoding utf8
         $result = [Collections.Generic.List[string]]::new()
-        $ws = $null
+        $ws = $cells = $null
+        $others = @()
         $count = 0
         foreach ($line in $lines) {
             if ($line.StartsWith('=== ')) {
-                $ws = $wb.Worksheets.Add()
+                # The other sheets of the block before, whose names this
+                # one may give its own.
+                foreach ($other in $others) { [void]$other.Delete() }
+                $others = @()
+                $ws = $cells = $wb.Worksheets.Add()
                 $result.Add($line)
                 continue
             }
             $parts = $line -split "`t"
             if ($parts[0] -eq 'C' -and $parts.Count -ge 3) {
-                # Formula, not Value2: it reads the text as typing does.
-                $ws.Range($parts[1]).Formula = $parts[2]
+                # Formula2, not Value2: it reads the text as typing does.
+                $cells.Range($parts[1]).Formula2 = $parts[2]
                 $result.Add($line)
             } elseif ($parts[0] -eq 'H' -and $parts.Count -ge 3) {
                 # A cell's horizontal alignment, by its name in the file format.
@@ -96,7 +104,7 @@ try {
                     general = 1; left = -4131; center = -4108; right = -4152; fill = 5
                     justify = -4130; centerContinuous = 7; distributed = -4117
                 }
-                $ws.Range($parts[1]).HorizontalAlignment = $alignments[$parts[2]]
+                $cells.Range($parts[1]).HorizontalAlignment = $alignments[$parts[2]]
                 $result.Add($line)
             } elseif ($parts[0] -eq 'P' -and $parts.Count -ge 7) {
                 # A PivotTable: where, source, row fields, column fields,
@@ -128,6 +136,15 @@ try {
                         if ($item) { $pt.PivotFields($f).CurrentPage = $item }
                     }
                 }
+                $result.Add($line)
+            } elseif ($parts[0] -eq 'S' -and $parts.Count -ge 2) {
+                $cells = $wb.Worksheets.Add([Type]::Missing, $ws)
+                $cells.Name = $parts[1]
+                $others += $cells
+                $result.Add($line)
+            } elseif ($parts[0] -eq 'N' -and $parts.Count -ge 3) {
+                $ws.Activate()
+                [void]$ws.Names.Add($parts[1], $parts[2])
                 $result.Add($line)
             } elseif ($parts[0] -eq 'F' -and $parts.Count -ge 2) {
                 $cell = $ws.Range('Z1')

@@ -211,6 +211,9 @@ impl GridState {
             self.clear_validation();
             return Ok(());
         }
+        for f in validation.formulas() {
+            self.book.check_rule_formula(f)?;
+        }
         let before = ValidationStep::capture(self);
         let undo_len = self.undo.len();
         // One rule over every area selected, as in Excel.
@@ -453,6 +456,36 @@ mod tests {
     fn type_and_enter(s: &mut GridState, text: &str) {
         s.type_text(text);
         s.confirm(true);
+    }
+
+    /// Read from Excel 365: a rule takes a name for such a range, and not
+    /// the range.
+    #[test]
+    fn a_rule_takes_no_joined_references() {
+        let mut s = state();
+        for refused in [
+            "$A$1:INDEX($A:$A,3)",
+            "$A$1:$A$3 $A$2:$A$9",
+            "($A$1,$A$3)",
+            "OFFSET($A$1:INDEX($A:$A,3),0,0)",
+        ] {
+            let rule = DataValidation {
+                formula1: refused.to_owned(),
+                ..DataValidation::new(ValidationKind::List)
+            };
+            assert!(s.set_validation(rule).is_err(), "{refused}");
+        }
+        assert!(!s.can_undo());
+        s.book
+            .define_name("Rng", None, "Sheet1!$A$1:INDEX(Sheet1!$A:$A,3)")
+            .unwrap();
+        for taken in ["Rng", "OFFSET($A$1,0,0,3,1)", "$A$1:$A$3"] {
+            let rule = DataValidation {
+                formula1: taken.to_owned(),
+                ..DataValidation::new(ValidationKind::List)
+            };
+            s.set_validation(rule).unwrap();
+        }
     }
 
     #[test]

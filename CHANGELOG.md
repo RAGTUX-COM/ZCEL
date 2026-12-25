@@ -813,6 +813,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A range can go between references of every kind, as in Excel:
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`, `A1:Total`,
+  `(A1):(B2)`, `A1:B2:C3`, `Data!A1:Data!C3`, or `x:y` in a LET, in cells,
+  names and print areas. zcel refused most of them, showed the value a file
+  had for them and did not calculate it again. XLOOKUP, TAKE, DROP and
+  REDUCE give cells where they found cells, for `ROW`, `ISREF` and ranges.
+- A data validation or a conditional format no longer takes a formula with
+  a union, an intersection, a range between calculated references or an
+  array constant, which Excel does not take there; a name for it does.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

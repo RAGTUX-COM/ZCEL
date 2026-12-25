@@ -5241,6 +5241,22 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
+- **S** ~~The range operator between references of every kind, as in
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`.~~ Done
+  2026-12-25: either side of `:` is a cell, whole lines, a name, a spill,
+  brackets, or a call of one of the functions Excel lets give a reference
+  (`may_be_reference`, the same list its arguments go by); anything else is
+  refused as it is typed. `Parser::ranges` reads it, tighter than a space,
+  a comma and `@`, and XLOOKUP, TAKE, DROP, REDUCE and `@` now give the
+  cells they find and not only their values (`Eval::returned`). A
+  parameter of LET or LAMBDA at the start of a range is no column
+  (`Token::Param`). 203 cases Excel computed
+  (`function-cases/range-operator.txt`) agree, and
+  `crates/zcel_io/tests/range_operator.rs` compares what is saved with
+  what Excel saved. Excel does not take such ranges, unions, intersections
+  or array constants typed in the formula of a data validation or a
+  conditional format, and so neither does zcel
+  (`Book::check_rule_formula`); a file's are worked out.
 - **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
