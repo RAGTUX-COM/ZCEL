@@ -12716,3 +12716,55 @@ run Anova1 A1:C3 E1 "C" FALSE 0.05
 ~ I15 bottom=Continuous/2
 ~ J15 bottom=Continuous/2
 ~ K15 bottom=Continuous/2
+case rv t equal alpha high
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ttestm A1:A8 B1:B8 D1 FALSE 0.75 3
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	5.375
+= F4	11.28125
+= D5	"Variance"
+= E5	5.982142857142857
+= F5	4.347098214285714
+= D6	"Observations"
+= E6	8
+= F6	8
+= D7	"Pooled Variance"
+= E7	5.164620535714286
+= D8	"Hypothesized Mean Difference"
+= E8	3
+= D9	"df"
+= E9	14
+= D10	"t Stat"
+= E10	-7.838007387436589
+= D11	"P(T<=t) one-tail"
+= E11	8.681276842743922E-07
+= D12	"t Critical one-tail"
+= E12	-0.6924170695700054
+= D13	"P(T<=t) two-tail"
+= E13	1.7362553685487845E-06
+= D14	"t Critical two-tail"
+= E14	0.3249822233625122
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2

@@ -183,9 +183,14 @@ pub(super) fn t_test(
         }
         with("T.INV.2T", &[alpha, df?])
     };
+    // Past one half the one-tailed value lies below nought.
+    let one_tail = match asked.alpha > 0.5 && asked.alpha < 1. {
+        true => critical(2. * (1. - asked.alpha)).map(|t| -t),
+        false => critical(2. * asked.alpha),
+    };
     rows.push(("t Stat", t, None));
     rows.push(("P(T<=t) one-tail", two.map(|p| p / 2.), None));
-    rows.push(("t Critical one-tail", critical(2. * asked.alpha), None));
+    rows.push(("t Critical one-tail", one_tail, None));
     rows.push(("P(T<=t) two-tail", two, None));
     rows.push(("t Critical two-tail", critical(asked.alpha), None));
     table(page, rows);

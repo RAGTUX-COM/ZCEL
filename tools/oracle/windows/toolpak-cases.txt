@@ -1074,3 +1074,7 @@ col A1 0.1 0.2 0.3
 col B1 0.1 0.2 0.3
 col C1 0.1 0.2 0.3
 run Anova1 A1:C3 E1 "C" FALSE 0.05
+case rv t equal alpha high
+col A1 use one
+col B1 use two
+run Ttestm A1:A8 B1:B8 D1 FALSE 0.75 3
