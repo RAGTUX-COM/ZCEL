@@ -86,7 +86,18 @@ impl Pane {
     /// Sets it, and checks that it was one step.
     fn set(&mut self, what: What, value: Value) {
         let before = self.state.undo.len();
-        let changed = self.state.set_format(&mut self.memory, what, value.clone());
+        let picture = self.state.selected_drawing().and_then(|d| {
+            let object = d.kind.object()?;
+            format_effects(object.picture()?, what, &value)
+        });
+        let changed = match picture {
+            Some(effects) => {
+                let of = (self.state.sheet(), &self.state.selected_drawings()[..]);
+                let work = self.state.begin_effects(of, None, &effects);
+                self.state.end_pictures(work.make())
+            }
+            None => self.state.set_format(&mut self.memory, what, value.clone()),
+        };
         assert!(changed, "{what:?} {value:?}");
         assert_eq!(self.state.undo.len(), before + 1, "{what:?}");
     }
@@ -455,10 +466,18 @@ fn a_picture_is_cropped_and_corrected_by_numbers() {
     pane.set(What::Brightness, Value::Number(20.));
     pane.set(What::Contrast, Value::Number(-10.));
     assert_eq!(pane.number(What::Brightness), Some(20.));
+    pane.set(What::Sharpness, Value::Number(50.));
+    pane.set(What::Saturation, Value::Number(200.));
+    pane.set(What::Temperature, Value::Number(4700.));
+    assert_eq!(pane.number(What::Sharpness), Some(50.));
+    assert_eq!(pane.number(What::Contrast), Some(-10.));
     pane.set(What::PictureTransparency, Value::Number(35.));
     assert_eq!(pane.number(What::PictureTransparency), Some(35.));
     pane.set(What::ResetCorrections, Value::Press);
     assert_eq!(pane.number(What::Contrast), Some(0.));
+    assert_eq!(pane.number(What::Sharpness), Some(0.));
+    assert_eq!(pane.number(What::Saturation), Some(200.));
+    assert_eq!(pane.number(What::Temperature), Some(4700.));
     assert_eq!(pane.number(What::ImageWidth), Some(2.));
     pane.set(What::CropWidth, Value::Number(1.));
     assert_eq!(pane.number(What::ImageWidth), Some(2.));

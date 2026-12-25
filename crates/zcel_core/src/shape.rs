@@ -3,6 +3,7 @@
 //! colours by their names in the theme, and drawn as a list of marks
 //! ([`Object::draw`]) that the window and the PDF paint alike.
 
+pub mod adjust;
 pub mod color;
 pub mod effect;
 pub mod gallery;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use crate::print::Measure;
 use crate::{Picture, PictureFormat};
+use adjust::PictureEffect;
 use color::{Rgba, ShapeColor};
 use effect::{Effects, Tone};
 use geometry::{Geometry, PathFill};
@@ -80,6 +82,9 @@ pub struct PictureFill {
     pub alpha: f32,
     /// What its colours are put through, in order.
     pub tones: Vec<Tone>,
+    /// What `picture` was made with, from the image the file keeps beside
+    /// it: it is in `picture` already.
+    pub effects: Vec<PictureEffect>,
 }
 
 impl PictureFill {
@@ -92,6 +97,7 @@ impl PictureFill {
             lay: PictureLay::Stretch([0.; 4]),
             alpha: 1.,
             tones: Vec::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -1178,6 +1184,7 @@ mod tests {
             lay: PictureLay::Stretch([0.; 4]),
             alpha: 1.,
             tones: Vec::new(),
+            effects: Vec::new(),
         }));
         let drawn = marks(&object(place(0., 0., 100., 50., 0.), filled), (100., 50.));
         let Mark::Fill {

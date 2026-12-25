@@ -20,6 +20,7 @@ use super::GridState;
 mod effects;
 mod paint;
 mod picture;
+pub use picture::format_effects;
 mod size;
 
 pub(crate) use paint::{PATTERNS, same_color};
@@ -126,8 +127,11 @@ pub enum What {
     EffectPreset(EffectKind),
     EffectColor(EffectKind),
     Effect(EffectKind, EffectPart),
+    Sharpness,
     Brightness,
     Contrast,
+    Saturation,
+    Temperature,
     PictureTransparency,
     ResetCorrections,
     ImageWidth,
@@ -508,10 +512,14 @@ impl GridState {
             What::EffectPreset(_) | What::EffectColor(_) | What::Effect(..) => {
                 self.set_effect(what, value)
             }
-            What::Brightness
+            // Its image is made anew: `format_effects`.
+            What::Sharpness
+            | What::Brightness
             | What::Contrast
-            | What::PictureTransparency
-            | What::ResetCorrections
+            | What::Saturation
+            | What::Temperature
+            | What::ResetCorrections => false,
+            What::PictureTransparency
             | What::ImageWidth
             | What::ImageHeight
             | What::ImageAcross

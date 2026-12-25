@@ -1724,14 +1724,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a picture becomes part of its image when it goes in a cell, as in Excel,
   so taking it out again gives the image as it looked. A picture saved to a
   delimited file is an empty field.
-- **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
-  Preset, Bevel and 3-D Rotation effects and Sketched borders
-  are not there, nor are sharpen and soften, saturation and
-  tone, which the Format Picture pane shows off; what a file has of them is kept. Bevels and pictures turned in
+- **Pictures.** Remove Background, Picture Layout, the Preset, Bevel and
+  3-D Rotation effects and Sketched borders are not there; what a file
+  has of them is kept. Bevels and pictures turned in
   depth are drawn flat, so five of the picture styles look plainer than in
-  Excel. Corrections are written as the brightness and contrast of the
-  picture (`a:lum`), which Excel shows and changes in its Format Picture
-  pane, where Excel's own menu writes the image again with the change made.
+  Excel.
+- **Corrections, Color and Artistic Effects** make a picture's image anew
+  from the one that was, as Excel's do, and keep both in the file. The
+  lights zcel makes differ from Excel's by less than one of 255 on the
+  whole. zcel keeps the image that was as the PNG or JPEG it is, where Excel
+  writes JPEG XR; Excel reads both. Of Artistic Effects only Blur is there.
+  A picture that has another of them in the file shows as Excel left it
+  until something is done to its image; then it is made without that
+  effect, which stays in the file, and zcel says so. A picture whose
+  background Excel removed keeps what Excel removed, whatever else is
+  changed; Remove Background is disabled, since zcel has no way to
+  tell a picture's subject from what is behind it that is good enough to
+  offer. An image of more than 50 million dots is not made
+  anew, and nor is an SVG, EMF or WMF picture, of which the last two can
+  still be made lighter and darker. An image of more than 600,000 dots is made
+  on another thread: the picture shows as it was until that is done, and a
+  save before then is without the change. Compress Pictures and Change
+  Picture drop the image that was, so that what was made of it cannot be
+  taken off afterwards.
   Cropping by hand pulls one side or corner at a time (no Ctrl for two).
   SVG pictures are shown as they are: a crop or an effect set on one is
   kept and not drawn. One that takes too much time or memory to draw, or

@@ -20,13 +20,15 @@ use super::a11y_shell::Access;
 use super::chrome::icon;
 use super::controls::{self, Button};
 use super::dialog_field::disabled_choice;
+use super::picture_tools::PictureChange;
 use super::shape_tools::{STANDARD, theme_palette};
 use super::task_pane::{self, PaneId};
 use super::text_input::TextTarget;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::state::format_object::{
-    Control, FormatMemory, FormatPage, Number, PATTERNS, Row, Section, Value, What, same_color,
+    Control, FormatMemory, FormatPage, Number, PATTERNS, Row, Section, Value, What, format_effects,
+    same_color,
 };
 
 /// Opens the pane on `page`, as the dialog launchers of the ribbon and the
@@ -193,6 +195,15 @@ impl Workbook {
 
     /// Does what a control of the pane was asked for.
     fn set_format(&mut self, what: What, value: Value, cx: &mut Context<Self>) {
+        // What a picture's image is made with may take a while to make.
+        let picture = self.state.selected_drawing().and_then(|d| {
+            let object = d.kind.object()?;
+            format_effects(object.picture()?, what, &value)
+        });
+        if picture.is_some() {
+            self.change_images(PictureChange::Format(what, value), cx);
+            return;
+        }
         let mut memory = std::mem::take(&mut self.task_panes.format.memory);
         self.update(cx, |s| {
             s.set_format(&mut memory, what, value);

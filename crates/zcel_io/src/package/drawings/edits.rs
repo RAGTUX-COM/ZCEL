@@ -9,9 +9,11 @@ use zcel_core::shape::mark::{Cap, Join};
 use zcel_core::shape::text::{TextAlign, TextAnchor, TextWay};
 use zcel_core::shape::{Fill, Gradient, GradientWay, Object, ObjectKind, Place};
 
+use super::adjust::LAYER_ID;
 use super::tree::{Element, Item};
 use super::*;
 
+pub use super::adjust::{Adjusting, ImageBefore, adjusting, image_before, restoring};
 pub use super::looks::{
     Look, effects_of, glows, look as look_called, picture_styles, reflections, shadows, soft_edges,
 };
@@ -68,8 +70,9 @@ pub enum ShapeEdit {
     /// and at the bottom, as shares of the image; below 0 it is given room.
     Crop([f64; 4]),
     Recolor(Recolor),
-    /// How much lighter a picture is, and with how much more contrast:
-    /// shares from -1 to 1.
+    /// How much lighter a picture is, and with how much more contrast, as
+    /// it is drawn (`a:lum`): shares from -1 to 1. Excel 365's Corrections
+    /// make the image anew instead: [`adjusting`].
     Light {
         bright: f64,
         contrast: f64,
@@ -401,7 +404,7 @@ pub fn edited(drawing: &Drawing, edits: &[ShapeEdit]) -> Option<Drawing> {
 
 /// `drawing` with an element to change. A picture put in since the file
 /// was opened has none until then.
-fn with_element(drawing: &Drawing) -> Option<Drawing> {
+pub(super) fn with_element(drawing: &Drawing) -> Option<Drawing> {
     let mut out = drawing.clone();
     if let (DrawingKind::Picture(_), None) = (&drawing.kind, &drawing.source) {
         let picture = drawing.kind.image()?;
@@ -443,7 +446,21 @@ pub fn with_image(
     let (Some((xml, was)), Some(carried)) = (&copy.source, &copy.carried) else {
         return None;
     };
-    let mut root = Element::parse(xml)?;
+    showing(Element::parse(xml)?, drawing, *was, carried, picture, None)
+}
+
+/// `drawing`, a picture whose element is `root` and which `carried` goes
+/// with, showing `picture`. `made` is the list of the effects that image
+/// was made with, `a14:imgProps`, and the image it was made from.
+pub(super) fn showing(
+    mut root: Element,
+    drawing: &Drawing,
+    was: Anchor,
+    carried: &Carried,
+    picture: Arc<Picture>,
+    made: Option<(Element, &CarriedPart)>,
+) -> Option<Drawing> {
+    let (list, layer) = made.unzip();
     for object in objects(&mut root) {
         let blip = blip(object);
         // The image a link or an effect of Excel's would make again, and
@@ -461,33 +478,40 @@ pub fn with_image(
                 blip.remove(&["extLst"]);
             }
         }
+        if let Some(props) = &list {
+            let ext = Element::new("a:ext")
+                .with("uri", "{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}")
+                .holding(props.clone());
+            let all = blip.child_or("a:extLst", BLIP);
+            all.items.insert(0, Item::Element(ext));
+        }
     }
     let xml = root.to_xml();
     let named = relationship_ids(&xml);
     let mut rels: Vec<CarriedRel> = carried
         .rels
         .iter()
-        .filter(|r| named.contains(&r.id))
+        .filter(|r| named.contains(&r.id) && !matches!(&*r.id, "zcelImage" | LAYER_ID))
         .cloned()
         .collect();
-    let mut parts = carried.parts.clone();
-    let CarriedPart {
-        name,
-        content_type,
-        bytes,
-        ..
-    } = carrying(&picture).parts.remove(0);
-    rels.push(CarriedRel {
-        id: "zcelImage".to_owned(),
-        kind: IMAGE_REL.to_owned(),
-        target: CarriedTarget::Part(parts.len()),
-    });
-    parts.push(CarriedPart {
-        name,
-        content_type,
-        bytes,
-        rels: Vec::new(),
-    });
+    // What only the old image went with is let go.
+    let mut parts = match rels.is_empty() {
+        true => Vec::new(),
+        false => carried.parts.clone(),
+    };
+    let image = carrying(&picture).parts.remove(0);
+    let new = [
+        Some(("zcelImage", IMAGE_REL, image)),
+        layer.map(|part| (LAYER_ID, HD_PHOTO_REL, part.clone())),
+    ];
+    for (id, kind, part) in new.into_iter().flatten() {
+        rels.push(CarriedRel {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            target: CarriedTarget::Part(parts.len()),
+        });
+        parts.push(part);
+    }
     let mut object =
         super::super::shapes::read(&xml, &mut |id| (id == "zcelImage").then(|| picture.clone()))?;
     object.picture()?;
@@ -495,7 +519,7 @@ pub fn with_image(
     object.name.clear();
     Some(Drawing {
         kind: DrawingKind::Picture(Arc::new(object)),
-        source: Some((xml.into(), *was)),
+        source: Some((xml.into(), was)),
         carried: Some(Arc::new(Carried { rels, parts })),
         ..drawing.clone()
     })
@@ -589,7 +613,7 @@ const OBJECTS: [&str; 6] = ["sp", "cxnSp", "pic", "grpSp", "graphicFrame", "cont
 
 /// The objects an anchor holds: one, or one in each way a wrapped one is
 /// written.
-fn objects(anchor: &mut Element) -> Vec<&mut Element> {
+pub(super) fn objects(anchor: &mut Element) -> Vec<&mut Element> {
     let mut out = Vec::new();
     for item in &mut anchor.items {
         let Item::Element(child) = item else { continue };
@@ -855,10 +879,7 @@ fn change_picture(object: &mut Element, edit: &ShapeEdit) {
             let blip = blip(object);
             blip.remove(BLIP[1]);
             // What washes a picture out is its light.
-            if blip.child_mut("lum").is_some_and(|l| {
-                l.tag.get("bright").as_deref() == Some("70000")
-                    && l.tag.get("contrast").as_deref() == Some("-70000")
-            }) {
+            if blip.child("lum").is_some_and(washes_out) {
                 blip.remove(&["lum"]);
             }
             let color = |tag: &str, of: &str, changes: [(&str, &str); 2]| {
@@ -1125,8 +1146,14 @@ fn put_look(object: &mut Element, new: &Look) {
     }
 }
 
+/// Whether an `a:lum` is what Recolor > Washout writes.
+pub(super) fn washes_out(light: &Element) -> bool {
+    light.tag.get("bright").as_deref() == Some("70000")
+        && light.tag.get("contrast").as_deref() == Some("-70000")
+}
+
 /// A picture's `blip`, which names its image.
-fn blip(object: &mut Element) -> &mut Element {
+pub(super) fn blip(object: &mut Element) -> &mut Element {
     object
         .child_or("xdr:blipFill", PICTURE)
         .child_or("a:blip", IMAGE_FILL)

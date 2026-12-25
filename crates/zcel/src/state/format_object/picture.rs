@@ -1,17 +1,25 @@
 //! The Picture page: how light a picture is, how much shows through it,
-//! and how it is cropped. Its sharpness and the presets of its colours are
-//! shown as Excel has them and cannot be set here.
+//! and how it is cropped. What its image is made with is worked out here
+//! ([`format_effects`]) and made by the workbook, as for the ribbon.
 
 use zcel_core::shape::PictureFill;
+use zcel_core::shape::adjust::PictureEffect;
 use zcel_core::shape::effect::Tone;
 use zcel_io::shapes::ShapeEdit;
 
 use super::super::pictures::whole_box;
 use super::super::{GridState, Rect};
-use super::{Control, PIXELS, Section, Unit, Value, What, missing, number, row, same, slider};
+use super::{Control, PIXELS, Section, Unit, Value, What, number, row, same, slider};
 
 /// How much lighter a picture is and with how much more contrast.
 fn light(fill: &PictureFill) -> (f64, f64) {
+    let made = fill.effects.iter().find_map(|e| match e {
+        PictureEffect::Light { bright, contrast } => Some((*bright, *contrast)),
+        _ => None,
+    });
+    if let Some(made) = made {
+        return made;
+    }
     let tones = fill.tones.iter();
     tones
         .filter_map(|t| match t {
@@ -20,6 +28,66 @@ fn light(fill: &PictureFill) -> (f64, f64) {
         })
         .next()
         .unwrap_or((0., 0.))
+}
+
+fn sharpness(fill: &PictureFill) -> f64 {
+    let mut all = fill.effects.iter();
+    all.find_map(|e| match e {
+        PictureEffect::Sharpen(by) => Some(*by),
+        _ => None,
+    })
+    .unwrap_or(0.)
+}
+
+fn saturation(fill: &PictureFill) -> f64 {
+    let mut all = fill.effects.iter();
+    all.find_map(|e| match e {
+        PictureEffect::Saturation(by) => Some(*by),
+        _ => None,
+    })
+    .unwrap_or(1.)
+}
+
+fn temperature(fill: &PictureFill) -> f64 {
+    let mut all = fill.effects.iter();
+    all.find_map(|e| match e {
+        PictureEffect::Temperature(kelvins) => Some(*kelvins),
+        _ => None,
+    })
+    .unwrap_or(PictureEffect::DAYLIGHT)
+}
+
+/// What a control of the pane has the image of the picture `now` made
+/// with; `None` for a control that does something else.
+pub fn format_effects(now: &PictureFill, what: What, value: &Value) -> Option<Vec<PictureEffect>> {
+    let v = match value {
+        Value::Number(v) => *v,
+        Value::Press if what == What::ResetCorrections => 0.,
+        _ => return None,
+    };
+    let share = (v / 100.).clamp(-1., 1.);
+    let (bright, contrast) = light(now);
+    Some(match what {
+        What::Sharpness => vec![PictureEffect::Sharpen(share)],
+        What::Brightness => vec![PictureEffect::Light {
+            bright: share,
+            contrast,
+        }],
+        What::Contrast => vec![PictureEffect::Light {
+            bright,
+            contrast: share,
+        }],
+        What::ResetCorrections => vec![
+            PictureEffect::Sharpen(0.),
+            PictureEffect::Light {
+                bright: 0.,
+                contrast: 0.,
+            },
+        ],
+        What::Saturation => vec![PictureEffect::Saturation((v / 100.).clamp(0., 4.))],
+        What::Temperature => vec![PictureEffect::Temperature(v.clamp(1500., 11_500.))],
+        _ => return None,
+    })
 }
 
 impl GridState {
@@ -53,7 +121,11 @@ impl GridState {
             |of: &dyn Fn(&PictureFill) -> f64| same(fills.iter().map(|f| (of(f) * 100.).round()));
         let signed = |value| slider(value, Unit::Percent, (-100., 100.), 1.);
         let mut corrections = vec![row(What::Words, "Sharpen/Soften", Control::Heading)];
-        corrections.extend(missing(&[("Sharpness", signed(Some(0.)))]));
+        corrections.push(row(
+            What::Sharpness,
+            "Sharpness",
+            signed(percent(&sharpness)),
+        ));
         corrections.extend([
             row(What::Words, "Brightness/Contrast", Control::Heading),
             row(
@@ -62,19 +134,25 @@ impl GridState {
                 signed(percent(&|f| light(f).0)),
             ),
             row(What::Contrast, "Contrast", signed(percent(&|f| light(f).1))),
-            row(What::ResetCorrections, "Reset", Control::Button)
-                .enabled(fills.iter().any(|f| light(f) != (0., 0.))),
+            row(What::ResetCorrections, "Reset", Control::Button).enabled(
+                fills
+                    .iter()
+                    .any(|f| light(f) != (0., 0.) || sharpness(f) != 0.),
+            ),
         ]);
         let mut color = vec![row(What::Words, "Color Saturation", Control::Heading)];
-        color.extend(missing(&[(
+        color.push(row(
+            What::Saturation,
             "Saturation",
-            slider(Some(100.), Unit::Percent, (0., 400.), 1.),
-        )]));
+            slider(percent(&saturation), Unit::Percent, (0., 400.), 1.),
+        ));
         color.push(row(What::Words, "Color Tone", Control::Heading));
-        color.extend(missing(&[(
+        let kelvins = same(fills.iter().copied().map(temperature));
+        color.push(row(
+            What::Temperature,
             "Temperature",
-            slider(Some(6500.), Unit::Count, (1500., 11_500.), 100.),
-        )]));
+            slider(kelvins, Unit::Count, (1500., 11_500.), 100.),
+        ));
         let transparency = vec![row(
             What::PictureTransparency,
             "Transparency",
@@ -127,26 +205,12 @@ impl GridState {
     }
 
     pub(super) fn set_picture_format(&mut self, what: What, value: Value) -> bool {
-        let v = match value {
-            Value::Number(v) => v,
-            Value::Press if what == What::ResetCorrections => 0.,
-            _ => return false,
+        let Value::Number(v) = value else {
+            return false;
         };
-        let share = v / 100.;
         match what {
-            What::Brightness | What::Contrast | What::ResetCorrections => {
-                let Some(now) = self.picture_fills().first().map(|f| light(f)) else {
-                    return false;
-                };
-                let (bright, contrast) = match what {
-                    What::Brightness => (share.clamp(-1., 1.), now.1),
-                    What::Contrast => (now.0, share.clamp(-1., 1.)),
-                    _ => (0., 0.),
-                };
-                self.edit_shapes(&[ShapeEdit::Light { bright, contrast }])
-            }
             What::PictureTransparency => {
-                self.edit_shapes(&[ShapeEdit::Transparency(share.clamp(0., 1.))])
+                self.edit_shapes(&[ShapeEdit::Transparency((v / 100.).clamp(0., 1.))])
             }
             _ => self.set_crop(what, (v * PIXELS) as f32),
         }

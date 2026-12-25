@@ -19,11 +19,16 @@ use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bou
 use crate::pdf::FontBook;
 use decodes::Decodes;
 
+pub use adjust::with_effects;
+pub(crate) use adjust::{Original, adjusted};
+pub use guard::is_guarded;
 pub use smaller::{picture_color, smaller_picture};
-pub use svg::{DrawnSvg, Fineness, draw_svg, is_guarded};
+pub use svg::{DrawnSvg, Fineness, draw_svg};
 
+mod adjust;
 mod decodes;
 mod effects;
+mod guard;
 mod smaller;
 mod svg;
 
