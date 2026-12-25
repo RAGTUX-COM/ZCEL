@@ -3,6 +3,8 @@
 //! expanded and collapsed. The order of the records is the one Excel 365
 //! gave the tables of `tools/oracle/windows/make-pivot-drill.ps1`.
 
+use std::collections::HashSet;
+
 use super::pivot_hand::label_in;
 use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
 use super::rich::text_input;
@@ -266,6 +268,84 @@ impl Book {
         self.apply(&headings);
         self.add_table(table)?;
         Ok(range)
+    }
+
+    /// The collapsed items each field of pivot table `index` has once the
+    /// item labelled at `at` is shown down to field `to` of its axis, or
+    /// up to it (Excel's Expand to and Collapse to, asked of it as
+    /// `PivotItem.DrillTo`): to a field around it, or its own, the item of
+    /// that field there is collapsed; to one inside it, the item and those
+    /// under it are expanded as far as that field, whose items under it
+    /// are collapsed. `None` where no item is or `to` is not on its axis.
+    pub fn pivot_drilled_to(
+        &self,
+        index: usize,
+        at: CellRef,
+        to: usize,
+    ) -> Option<Vec<(usize, Vec<String>)>> {
+        let pivot = self.pivots.get(index)?;
+        if !pivot.range.contains(at) {
+            return None;
+        }
+        let (lines, columns) = self.pivot_keys(index)?;
+        let (field, _) = label_in(pivot, &lines, &columns, at)?;
+        let down = pivot.rows.contains(&field);
+        let (axis, dims, key) = if down {
+            let line = at
+                .row
+                .checked_sub(pivot.range.start.row + pivot.header_rows)?;
+            (&pivot.rows, pivot.row_dims(), lines.get(line as usize)?)
+        } else {
+            let column = at
+                .col
+                .checked_sub(pivot.range.start.col + pivot.label_cols)?;
+            (&pivot.cols, pivot.col_dims(), columns.get(column as usize)?)
+        };
+        let item_of = |field: usize| {
+            let level = dims.iter().position(|d| *d == PivotDim::Field(field))?;
+            key.get(level).cloned()
+        };
+        let own = axis.iter().position(|f| *f == field)?;
+        let target = axis.iter().position(|f| *f == to)?;
+        let collapsed = |level: usize| pivot.fields[axis[level]].collapsed.clone();
+        if target <= own {
+            let (mut items, item) = (collapsed(target), item_of(to)?);
+            if !items.contains(&item) {
+                items.push(item);
+            }
+            return Some(vec![(to, items)]);
+        }
+        let path: Vec<String> = axis[..=own]
+            .iter()
+            .map(|f| item_of(*f))
+            .collect::<Option<_>>()?;
+        let worked = self.pivot_output(index).ok()?;
+        let mut under: Vec<HashSet<&String>> = vec![HashSet::new(); axis.len()];
+        for (rows, cols, _) in &worked.records {
+            let items = if down { rows } else { cols };
+            if items.starts_with(&path) {
+                for (level, item) in items.iter().enumerate() {
+                    under[level].insert(item);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for level in own..target {
+            let mut items = collapsed(level);
+            items.retain(|i| !under[level].contains(i));
+            out.push((axis[level], items));
+        }
+        if pivot.field_can_collapse(to) {
+            let mut items = collapsed(target);
+            let new = pivot.fields[to].items.iter();
+            let new: Vec<String> = new
+                .filter(|i| under[target].contains(i) && !items.contains(i))
+                .cloned()
+                .collect();
+            items.extend(new);
+            out.push((to, items));
+        }
+        Some(out)
     }
 
     /// The labels of pivot table `index` whose items can be expanded and

@@ -86,6 +86,9 @@ ordinary code changes meet the optimised build before a tag.
   Showing details can be forbidden, the source data left out of the file,
   and a title and description given for screen readers. Each is one undo
   step and is saved as Excel saves it.
+- The cell menu of a PivotTable's label collapses or expands the item to a
+  field you name (Collapse to "Region", Expand to "City"). Show Details is
+  greyed where the table's options forbid it.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format

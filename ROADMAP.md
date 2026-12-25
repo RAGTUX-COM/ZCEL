@@ -7399,10 +7399,18 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
   and are saved with Excel's lines and fields. Decision: Show Details
   reads the source as it is now, not the records of the last refresh,
-  since zcel keeps no records of its own. Left: Excel's Show Detail
-  dialog, which adds a field under an innermost item double-clicked;
-  Collapse to and Expand to a named field in the cell menu. The
-  PivotTable option that forbids Show Details came 2026-12-25.
+  since zcel keeps no records of its own. The
+  PivotTable option that forbids Show Details came 2026-12-25, and the
+  cell menu greys the command then. So did Collapse to and Expand to a
+  named field there (`Book::pivot_drilled_to`), which do what
+  `PivotItem.DrillTo` did in Excel: up to a field around the item, or its
+  own, that field's item is collapsed; down to one inside it, the item and
+  those under it are expanded as far as that field, whose items found
+  under it are collapsed, in every place they stand. Tests of
+  `state/pivot_drill.rs` hold it; no file of Excel's does. Left: Excel's
+  Show Detail dialog, which adds a field under an innermost item
+  double-clicked (`Range.ShowDetail`, `DrillTo` and the macro function
+  `SHOW.DETAIL` all refuse it, so it was not measured).
 - **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted

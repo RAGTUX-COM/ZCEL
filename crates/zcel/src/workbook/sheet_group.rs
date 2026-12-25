@@ -49,6 +49,8 @@ thread_local! {
             Box::new(super::ribbon_actions::FillJustify),
             // What Protect Sheet is on a protected sheet.
             Box::new(super::ribbon_actions::UnprotectSheet),
+            // The cell menu's own commands on a PivotTable's label.
+            Box::new(super::pivot_drill::PivotShowTo { field: 0 }),
         ],
     );
 }
