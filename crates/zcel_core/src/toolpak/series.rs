@@ -207,6 +207,7 @@ pub(super) fn fourier(
         );
     }
     let mut values = Vec::new();
+    let mut unit = 'i';
     for i in (0..count).map(|i| i + u32::from(labels)) {
         let at = match by {
             GroupedBy::Columns => CellRef::new(start.row + i, start.col),
@@ -217,6 +218,9 @@ pub(super) fn fourier(
             Some(CellValue::Number(n)) => Some((*n, 0.)),
             Some(CellValue::Text(text)) => {
                 let parts = part("IMREAL", text).ok().zip(part("IMAGINARY", text).ok());
+                if parts.is_some() && text.trim_end().ends_with('j') {
+                    unit = 'j';
+                }
                 parts.filter(|_| !text.trim().is_empty())
             }
             _ => None,
@@ -230,10 +234,9 @@ pub(super) fn fourier(
         values.push(value);
     }
     for (i, (re, im)) in transform(&values, inverse).into_iter().enumerate() {
-        let args = [Given::Number(re), Given::Number(im)];
-        let text = match call_function("COMPLEX", &args).map(|rows| rows[0][0].clone()) {
-            Ok(value) => Written::Text(value.to_string()),
-            Err(e) => Written::Error(e),
+        let text = match re.is_finite() && im.is_finite() {
+            true => Written::Text(complex_text(re, im, unit)),
+            false => Written::Error(CellError::Num),
         };
         match by {
             GroupedBy::Columns => page.put(i as u32, 0, text),
@@ -241,6 +244,46 @@ pub(super) fn fourier(
         }
     }
     Ok(())
+}
+
+/// A complex number as the tool writes it, which is not as COMPLEX does:
+/// a part of less than 1E-10 is nought, and one below a tenth, or of more
+/// than fifteen digits before the point, has an exponent of three digits
+/// (`5E-002`).
+fn complex_text(re: f64, im: f64, unit: char) -> String {
+    let part = |n: f64| -> Option<String> {
+        if n.abs() < 1e-10 {
+            return None;
+        }
+        // The exponent of the number itself decides, before it is rounded
+        // to fifteen digits.
+        let exponent: i32 = format!("{n:e}").split_once('e')?.1.parse().ok()?;
+        if (-1..=14).contains(&exponent) {
+            let text = format!("{n:.*}", (14 - exponent) as usize);
+            return Some(text.trim_end_matches('0').trim_end_matches('.').to_owned());
+        }
+        let text = format!("{n:.14e}");
+        let (digits, exponent) = text.split_once('e')?;
+        let digits = digits.trim_end_matches('0').trim_end_matches('.');
+        let exponent: i32 = exponent.parse().ok()?;
+        let sign = if exponent < 0 { '-' } else { '+' };
+        Some(format!("{digits}E{sign}{:03}", exponent.abs()))
+    };
+    match (part(re), part(im)) {
+        (None, None) => "0".to_owned(),
+        (Some(re), None) => re,
+        (re, Some(im)) => {
+            // 1 and -1 are not written before the unit.
+            let im = match im.as_str() {
+                "1" if re.is_some() => "+".to_owned(),
+                "1" => String::new(),
+                "-1" => "-".to_owned(),
+                _ if re.is_some() && !im.starts_with('-') => format!("+{im}"),
+                _ => im,
+            };
+            format!("{}{im}{unit}", re.unwrap_or_default())
+        }
+    }
 }
 
 /// The discrete Fourier transform of a power of 2 of complex numbers, or

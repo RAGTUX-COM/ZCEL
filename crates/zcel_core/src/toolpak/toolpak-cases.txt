@@ -13633,3 +13633,437 @@ set B6	13.5
 set B7	8
 set B8	12
 run Ztestm A1:A8 B1:B8 D1 FALSE 0.0001 -6 2 3
+case rv fourier complex
+set A1	1+2i
+set A2	3
+set A3	-i
+set A4	2.5-0.5i
+run Fourier A1:A4 D1 FALSE FALSE
+= D1	"6.5+0.5i"
+= D2	"1.5+2.5i"
+= D3	"-4.5+1.5i"
+= D4	"0.5+3.5i"
+case rv fourier inverse complex
+set A1	1+2i
+set A2	3
+set A3	-i
+set A4	2.5-0.5i
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"1.625+0.125i"
+= D2	"0.125+0.875i"
+= D3	"-1.125+0.375i"
+= D4	"0.375+0.625i"
+case rv fourier fractions
+set A1	0.1
+set A2	0.2
+set A3	0.3
+set A4	0.4
+set A5	0.5
+set A6	0.6
+set A7	0.7
+set A8	0.8
+run Fourier A1:A8 D1 TRUE FALSE
+= D1	"0.45"
+= D2	"-4.99999999999999E-002-0.120710678118655i"
+= D3	"-5E-002-5E-002i"
+= D4	"-4.99999999999999E-002-2.07106781186548E-002i"
+= D5	"-5E-002"
+= D6	"-5E-002+2.07106781186547E-002i"
+= D7	"-5E-002+5E-002i"
+= D8	"-5.00000000000001E-002+0.120710678118655i"
+case rv fourier tenth
+set A1	0.1
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0.1"
+= D2	"0.1"
+case rv fourier below tenth
+set A1	0.09
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"9E-002"
+= D2	"9E-002"
+case rv fourier tiny
+set A1	1E-20
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier very tiny
+set A1	1.5E-120
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier fifteen digits
+set A1	123456789012345
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"123456789012345"
+= D2	"123456789012345"
+case rv fourier sixteen digits
+set A1	1234567890123456
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.23456789012345E+015"
+= D2	"1.23456789012345E+015"
+case rv fourier quadrillion
+set A1	1000000000000000
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E+015"
+= D2	"1E+015"
+case rv fourier mixed small
+set A1	0.05i
+set A2	-0.25
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-0.25+5E-002i"
+= D2	"0.25+5E-002i"
+case rv fourier seventeen digits
+set A1	0.123456789012345678
+set A2	1
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.12345678901235"
+= D2	"-0.876543210987655"
+case rv fourier j
+set A1	1+2j
+set A2	3
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"4+2j"
+= D2	"-2+2j"
+case rv fourier small e5
+set A1	1.5E-5
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.5E-005"
+= D2	"1.5E-005"
+~ A1 format=Scientific
+case rv fourier small e10
+set A1	1.5E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.5E-010"
+= D2	"1.5E-010"
+~ A1 format=Scientific
+case rv fourier small e14
+set A1	1.5E-14
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e15
+set A1	1.5E-15
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e16
+set A1	1.5E-16
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e17
+set A1	1.5E-17
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e18
+set A1	1.5E-18
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e19
+set A1	1.5E-19
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier residue
+set A1	0.1
+set A2	0.2
+set A3	0.3
+set A4	0.4
+set A5	0.5
+set A6	0.6
+set A7	0.7
+set A8	0.9
+run Fourier A1:A8 D1 FALSE FALSE
+= D1	"3.7"
+= D2	"-0.329289321881344+1.03639610306789i"
+= D3	"-0.4+0.5i"
+= D4	"-0.470710678118654+0.236396103067893i"
+= D5	"-0.5"
+= D6	"-0.470710678118655-0.236396103067892i"
+= D7	"-0.4-0.5i"
+= D8	"-0.329289321881347-1.03639610306789i"
+case rv fourier residue inverse
+set A1	0.1
+set A2	0.7
+set A3	0.3
+set A4	0.4
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"0.375"
+= D2	"-5E-002+7.5E-002i"
+= D3	"-0.175"
+= D4	"-4.99999999999999E-002-7.5E-002i"
+case rv fourier text small
+set A1	1E-17i
+set A2	3E-18
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A2 format=Scientific
+case rv fourier small 1.5E-11
+set A1	1.5E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.5E-12
+set A1	1.5E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.5E-13
+set A1	1.5E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-13
+set A1	9.9E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-12
+set A1	1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.1E-12
+set A1	1.1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-14
+set A1	9.9E-14
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-13
+set A1	1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.1E-13
+set A1	1.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 4.9E-13
+set A1	4.9E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-13
+set A1	5E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5.1E-13
+set A1	5.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 4.9E-12
+set A1	4.9E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-12
+set A1	5E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5.1E-12
+set A1	5.1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small -5.1E-13
+set A1	-5.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small beside large
+set A1	1000000
+set A2	1000000.000000001
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2000000"
+= D2	"0"
+case rv fourier small imaginary
+set A1	3+2E-13i
+set A2	1
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"4"
+= D2	"2"
+case rv fourier small 2E-11
+set A1	2E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-11
+set A1	5E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9E-11
+set A1	9E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-11
+set A1	9.9E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-10
+set A1	1E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E-010"
+= D2	"1E-010"
+~ A1 format=Scientific
+case rv fourier small 1.1E-10
+set A1	1.1E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.1E-010"
+= D2	"1.1E-010"
+~ A1 format=Scientific
+case rv fourier computed small
+set A1	1
+set A2	1.00000000005
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2.00000000005"
+= D2	"0"
+case rv fourier computed less small
+set A1	1
+set A2	1.0000000005
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2.0000000005"
+= D2	"-5.00000041370185E-010"
+case rv fourier computed inverse small
+set A1	4E-10
+set A2	0
+set A3	0
+set A4	0
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"1E-010"
+= D2	"1E-010"
+= D3	"1E-010"
+= D4	"1E-010"
+~ A1 format=Scientific
+case rv fourier unit i
+set A1	i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"i"
+= D2	"i"
+case rv fourier unit -i
+set A1	-i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-i"
+= D2	"-i"
+case rv fourier unit 1+i
+set A1	1+i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1+i"
+= D2	"1+i"
+case rv fourier unit 3-i
+set A1	3-i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"3-i"
+= D2	"3-i"
+case rv fourier unit 2i
+set A1	2i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2i"
+= D2	"2i"
+case rv fourier unit 0.05i
+set A1	0.05i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"5E-002i"
+= D2	"5E-002i"
+case rv fourier unit -1.5E-7i
+set A1	-1.5E-7i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-1.5E-007i"
+= D2	"-1.5E-007i"
+case rv fourier unit 1E+20+1E+20i
+set A1	1E+20+1E+20i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E+020+1E+020i"
+= D2	"1E+020+1E+020i"
+case rv fourier unit 0
+set A1	0
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"

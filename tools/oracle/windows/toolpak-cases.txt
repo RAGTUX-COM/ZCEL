@@ -1148,3 +1148,183 @@ case rv z negative difference
 col A1 use one
 col B1 use two
 run Ztestm A1:A8 B1:B8 D1 FALSE 0.0001 -6 2 3
+case rv fourier complex
+col A1 1+2i 3 -i 2.5-0.5i
+run Fourier A1:A4 D1 FALSE FALSE
+case rv fourier inverse complex
+col A1 1+2i 3 -i 2.5-0.5i
+run Fourier A1:A4 D1 TRUE FALSE
+case rv fourier fractions
+col A1 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8
+run Fourier A1:A8 D1 TRUE FALSE
+case rv fourier tenth
+col A1 0.1 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier below tenth
+col A1 0.09 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier tiny
+col A1 1E-20 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier very tiny
+col A1 1.5E-120 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier fifteen digits
+col A1 123456789012345 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier sixteen digits
+col A1 1234567890123456 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier quadrillion
+col A1 1000000000000000 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier mixed small
+col A1 0.05i -0.25
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier seventeen digits
+col A1 0.123456789012345678 1
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier j
+col A1 1+2j 3
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e5
+col A1 1.5E-5 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e10
+col A1 1.5E-10 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e14
+col A1 1.5E-14 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e15
+col A1 1.5E-15 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e16
+col A1 1.5E-16 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e17
+col A1 1.5E-17 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e18
+col A1 1.5E-18 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small e19
+col A1 1.5E-19 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier residue
+col A1 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.9
+run Fourier A1:A8 D1 FALSE FALSE
+case rv fourier residue inverse
+col A1 0.1 0.7 0.3 0.4
+run Fourier A1:A4 D1 TRUE FALSE
+case rv fourier text small
+col A1 1E-17i 3E-18
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.5E-11
+col A1 1.5E-11 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.5E-12
+col A1 1.5E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.5E-13
+col A1 1.5E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 9.9E-13
+col A1 9.9E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1E-12
+col A1 1E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.1E-12
+col A1 1.1E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 9.9E-14
+col A1 9.9E-14 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1E-13
+col A1 1E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.1E-13
+col A1 1.1E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 4.9E-13
+col A1 4.9E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 5E-13
+col A1 5E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 5.1E-13
+col A1 5.1E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 4.9E-12
+col A1 4.9E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 5E-12
+col A1 5E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 5.1E-12
+col A1 5.1E-12 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small -5.1E-13
+col A1 -5.1E-13 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small beside large
+col A1 1000000 1000000.000000001
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small imaginary
+col A1 3+2E-13i 1
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 2E-11
+col A1 2E-11 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 5E-11
+col A1 5E-11 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 9E-11
+col A1 9E-11 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 9.9E-11
+col A1 9.9E-11 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1E-10
+col A1 1E-10 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier small 1.1E-10
+col A1 1.1E-10 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier computed small
+col A1 1 1.00000000005
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier computed less small
+col A1 1 1.0000000005
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier computed inverse small
+col A1 4E-10 0 0 0
+run Fourier A1:A4 D1 TRUE FALSE
+case rv fourier unit i
+col A1 i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit -i
+col A1 -i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 1+i
+col A1 1+i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 3-i
+col A1 3-i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 2i
+col A1 2i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 0.05i
+col A1 0.05i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit -1.5E-7i
+col A1 -1.5E-7i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 1E+20+1E+20i
+col A1 1E+20+1E+20i 0
+run Fourier A1:A2 D1 FALSE FALSE
+case rv fourier unit 0
+col A1 0 0
+run Fourier A1:A2 D1 FALSE FALSE

@@ -569,9 +569,20 @@ fn same(ours: &str, excel: &str, within: f64) -> bool {
         (Some((f, v)), Some((g, w))) => f == g && same(v, w, within),
         (None, None) => match (ours.parse::<f64>(), excel.parse::<f64>()) {
             (Ok(a), Ok(b)) => close(a, b, within),
-            // Of a transform either part may be all rounding.
+            // A transform's last digits are its rounding; how its numbers
+            // are written is not.
             _ => complex(ours).zip(complex(excel)).is_some_and(|(a, b)| {
-                (a[0] - b[0]).abs() <= 1e-12 * 50. && (a[1] - b[1]).abs() <= 1e-12 * 50.
+                // Which parts have an exponent, and the unit.
+                let shape = |text: &str| {
+                    let exponents = text.matches("E-0").count() + text.matches("E+0").count();
+                    (
+                        exponents,
+                        text.matches('E').count(),
+                        text.chars().nth_back(1),
+                    )
+                };
+                let near = |a: f64, b: f64| (a - b).abs() <= 1e-12 * 50. || close(a, b, 1e-12);
+                shape(ours) == shape(excel) && near(a[0], b[0]) && near(a[1], b[1])
             }),
         },
         _ => false,
