@@ -120,3 +120,50 @@ fn ranges_between_references_are_kept_as_they_are() {
         assert_eq!(list.validation().formula1, DYNAMIC);
     }
 }
+
+/// The other kinds of file have their own way of writing a formula.
+#[test]
+fn ranges_between_references_survive_the_other_kinds_of_file() {
+    let formulas = [
+        "SUM(A1:INDEX(A1:D6,3,3))",
+        "SUM(Data!A1:INDEX(Data!A1:D6,3,3))",
+        "SUM(INDEX(A1:D6,3,3):A1)",
+        "SUM(Corner:A1)",
+        "SUM(A1:Corner)",
+        "SUM((A1):(C3))",
+        "SUM(A1:B2:C3)",
+    ];
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let data = book.add_sheet(Some("Data"), None).unwrap();
+    for row in 0..6 {
+        for col in 0..4 {
+            for sheet in [s, data] {
+                let value = ((row + 1) * 10 + col + 1).to_string();
+                let at = CellRef::new(row, col);
+                book.set_input(sheet, at, &value).unwrap();
+            }
+        }
+    }
+    book.define_name("Corner", None, "Sheet1!$B$2").unwrap();
+    for (row, formula) in (0..).zip(formulas) {
+        let at = CellRef::new(row, 20);
+        book.set_input(s, at, &format!("={formula}")).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for kind in ["xlsb", "ods"] {
+        let path = dir.path().join(format!("ranges.{kind}"));
+        zcel_io::save(&book, s, &path).unwrap();
+        let read = zcel_io::load(&path).unwrap().book;
+        let sheet = read.first_sheet();
+        for (row, formula) in (0..).zip(formulas) {
+            let at = CellRef::new(row, 20);
+            assert_eq!(
+                read.input(sheet, at).as_deref(),
+                Some(format!("={formula}").as_str()),
+                "{kind}"
+            );
+            assert_eq!(read.get(sheet, at), book.get(s, at), "{kind} {formula}");
+        }
+    }
+}
