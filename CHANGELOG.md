@@ -903,6 +903,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Backspace and Delete after a selection made and taken back with Shift and
+  the arrow keys, in a cell or any other field, leave nothing selected; the
+  next letter could end zcel.
 - Opening a file with a damaged part (cut short, or with tags that do not
   match) says which part it is, whatever it holds; what comes before the
   damage in a sheet, the texts, the styles and the list of sheets is read,
