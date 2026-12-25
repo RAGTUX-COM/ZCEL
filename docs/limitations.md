@@ -1588,7 +1588,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as are Sketched style, Columns and the tiling of a picture fill;
   stacked text has no Order of lines, and goes from the left; the
   stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. An object that is not Locked is
+  around letters is saved and not drawn. Measured against Excel's pane
+  on 2026-12-25 and left as they are: Gradient fill always starts from
+  the first preset, where Excel starts from the gradient last used in
+  the session; Linear chosen after another type goes down, where Excel
+  was seen to go from the top left; a gradient stop's Position has a
+  slider; Picture or texture fill can be chosen only for a shape that
+  has one, and such a shape gets no Picture page; the sizes of an arrow
+  wait for an arrowhead; a text outline has no compound, cap or join
+  type; the first of an effect's presets is named No Shadow and the
+  like, where Excel's is None, and a glow is named without its colour;
+  Depth and Contour have no colour, 3-D Format and 3-D Rotation no
+  bevel menus, Reset, Keep text flat or Distance from ground; a
+  picture has no Artistic Effects and no presets on its Picture page; a
+  timeline's first section is named as a slicer's; with nothing selected
+  every control is shown, off, where Excel shows only the choices of
+  fill and line. An object that is not Locked is
   kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's

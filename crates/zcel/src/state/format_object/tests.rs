@@ -328,6 +328,16 @@ fn every_preset_gradient_is_found_again() {
         pane.set(What::GradientPreset(Part::Fill), Value::Choice(n));
         assert_eq!(pane.chosen(What::GradientPreset(Part::Fill)), Some(n));
     }
+    // The accent itself at the end of a spotlight is all of it, said so,
+    // as Excel writes it: <a:lumMod val="100000"/>.
+    pane.set(What::GradientPreset(Part::Fill), Value::Choice(6));
+    let Some(Fill::Gradient(top)) = &pane.shape().fill else {
+        panic!("no gradient");
+    };
+    assert_eq!(
+        top.stops[2].1.changes,
+        [zcel_core::shape::color::ColorChange::LumMod(1.)]
+    );
 }
 
 #[test]
