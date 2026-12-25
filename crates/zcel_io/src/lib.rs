@@ -2337,7 +2337,9 @@ fn data_to_input(data: &Data) -> Option<CellInput> {
 /// Typed input that gives the text `s`: quoted when it would otherwise be
 /// taken for a number, date, boolean, error or formula.
 pub(crate) fn text_input(s: &str) -> String {
-    let is_text = CellValue::parse_input(s) == Some(CellValue::Text(s.to_owned()));
+    // A number too large to type is text, but gives its cell a format.
+    let is_text = CellValue::parse_input_with_format(s)
+        .is_some_and(|(value, format)| format.is_none() && value == CellValue::Text(s.to_owned()));
     if is_text && !s.starts_with('=') {
         s.to_owned()
     } else {

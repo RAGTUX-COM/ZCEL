@@ -1077,6 +1077,8 @@ ordinary code changes meet the optimised build before a tag.
 - Formatting many separate cells or ranges in one go, such as those Go To
   Special selects, takes a moment. Everything formatted on the sheet was
   gone through again for each range, so thousands of them took minutes.
+- Text in a workbook that reads like a number too large to type, such as
+  1.79E308, is loaded as plain text and gives its cell no number format.
 
 ## [0.2.0] - 2026-12-15
 

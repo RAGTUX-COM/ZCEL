@@ -96,3 +96,50 @@ fn a_text_file_keeps_fifteen_digits_as_excel_does() {
     assert_eq!(bits(&book, "A1"), 0x3FE47785887FC2F6);
     assert_eq!(bits(&book, "A2"), 0x3FD3333333333333);
 }
+
+#[test]
+fn text_that_reads_like_a_number_stays_text() {
+    let texts = [
+        "1.79E308",
+        "1.7976931348623157E308",
+        "-1E999",
+        "1E-400",
+        "1e5",
+        "12%",
+        "$5",
+        "1/2/2026",
+        "1/1/1900",
+        "0:00",
+        "2 1/2",
+        "'1",
+        "=1",
+        "TRUE",
+        "#N/A",
+        "1,000",
+        "(5)",
+        "+",
+        " 7 ",
+    ];
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let edits: Vec<_> = texts
+        .iter()
+        .enumerate()
+        .map(|(row, text)| {
+            let typed = CellInput::Typed(format!("'{text}"));
+            (sheet, CellRef::new(row as u32, 0), typed)
+        })
+        .collect();
+    book.apply_inputs(&edits);
+    let again = saved(&saved(&book));
+    let sheet = again.first_sheet();
+    for (row, text) in texts.iter().enumerate() {
+        let at = CellRef::new(row as u32, 0);
+        assert_eq!(again.get(sheet, at), Some(&CellValue::Text((*text).into())));
+        assert_eq!(
+            again.style_at(sheet, at),
+            book.style_at(sheet, at),
+            "{text}"
+        );
+    }
+}
