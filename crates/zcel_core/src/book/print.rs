@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-use super::{Book, Grid};
+use super::{Book, Grid, NameError};
 use crate::formula;
 use crate::print::{PageSetup, absolute_range, cols_of, cols_range, rows_of, rows_range};
 use crate::{CellRange, CellRef, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
@@ -23,6 +23,15 @@ pub const PRINT_TITLES_NAME: &str = "Print_Titles";
 
 /// What [`PRINT_AREA_NAME`] and [`PRINT_TITLES_NAME`] of a sheet say.
 pub(super) type PrintNames = [Option<String>; 2];
+
+/// The sheet whose print area or titles `name` is in `scope`, and which of
+/// the two.
+fn print_name_of(name: &str, scope: Option<SheetId>) -> Option<(&'static str, SheetId)> {
+    [PRINT_AREA_NAME, PRINT_TITLES_NAME]
+        .into_iter()
+        .find(|n| n.eq_ignore_ascii_case(name))
+        .zip(scope)
+}
 
 /// The part of `range`, which has a fill or a border, that prints as empty
 /// cells do, `last_row` being the last that holds something: as in Excel
@@ -139,6 +148,112 @@ impl Book {
         }
         self.set_page_setup(sheet, kept);
         true
+    }
+
+    /// The ranges a print area or titles kept in `setup` are, as Excel
+    /// writes them as a name of `sheet`: `Sheet1!$A:$B,Sheet1!$1:$2`.
+    fn print_ranges_text(&self, sheet: SheetId, setup: &PageSetup, name: &str) -> Option<String> {
+        let ranges = if name == PRINT_AREA_NAME {
+            setup.print_area.clone()
+        } else {
+            let cols = setup.title_cols.map(cols_range);
+            cols.into_iter()
+                .chain(setup.title_rows.map(rows_range))
+                .collect()
+        };
+        let on = formula::quote_sheet_name(self.sheet_name(sheet));
+        let ranges: Vec<String> = ranges
+            .iter()
+            .map(|r| format!("{on}!{}", absolute_range(*r)))
+            .collect();
+        (!ranges.is_empty()).then(|| ranges.join(","))
+    }
+
+    /// The print areas and titles that are plain ranges, as the names Excel
+    /// has for them: the name, its sheet and what it refers to. Those that
+    /// formulas give are among [`Book::names`].
+    pub fn plain_print_names(&self) -> Vec<(&'static str, SheetId, String)> {
+        let mut out = Vec::new();
+        for sheet in self.sheet_ids() {
+            for name in [PRINT_AREA_NAME, PRINT_TITLES_NAME] {
+                if self.name_formula(name, Some(sheet)).is_none()
+                    && let Some(is) = self.print_ranges_text(sheet, self.page_setup(sheet), name)
+                {
+                    out.push((name, sheet, is));
+                }
+            }
+        }
+        out
+    }
+
+    /// The definition of `name` in exactly `scope`, as
+    /// [`Book::name_formula`] has it, a print area and titles that are
+    /// plain ranges among them.
+    pub fn definition(&self, name: &str, scope: Option<SheetId>) -> Option<Cow<'_, str>> {
+        if let Some(formula) = self.name_formula(name, scope) {
+            return Some(Cow::Borrowed(formula));
+        }
+        let (name, sheet) = print_name_of(name, scope)?;
+        self.print_ranges_text(sheet, self.page_setup(sheet), name)
+            .map(Cow::Owned)
+    }
+
+    /// Defines a name as [`Book::define_name`] does, a print area and
+    /// titles among them: those given as plain ranges of their sheet are
+    /// its [`PageSetup`]'s. Returns the previous definition.
+    pub fn redefine(
+        &mut self,
+        name: &str,
+        scope: Option<SheetId>,
+        formula: &str,
+    ) -> Result<Option<String>, NameError> {
+        let Some((name, sheet)) = print_name_of(name, scope) else {
+            return self.define_name(name, scope, formula);
+        };
+        let was = self.definition(name, scope).map(Cow::into_owned);
+        self.define_name(name, scope, formula)?;
+        self.clear_plain(sheet, name);
+        let now = self.print_setup(sheet).into_owned();
+        let commented = self
+            .names
+            .iter()
+            .any(|n| n.scope() == scope && n.name() == name && n.comment().is_some());
+        let plain = self.print_ranges_text(sheet, &now, name);
+        if !commented && plain.as_deref() == self.name_formula(name, scope) {
+            self.remove_name(name, scope);
+            let mut setup = self.page_setup(sheet).clone();
+            if name == PRINT_AREA_NAME {
+                setup.print_area = now.print_area;
+            } else {
+                (setup.title_rows, setup.title_cols) = (now.title_rows, now.title_cols);
+            }
+            self.set_page_setup(sheet, setup);
+        }
+        Ok(was)
+    }
+
+    /// Removes a name as [`Book::remove_name`] does, a print area and
+    /// titles among them, returning its definition.
+    pub fn undefine(&mut self, name: &str, scope: Option<SheetId>) -> Option<String> {
+        let was = self.definition(name, scope).map(Cow::into_owned);
+        self.remove_name(name, scope);
+        if let Some((name, sheet)) = print_name_of(name, scope) {
+            self.clear_plain(sheet, name);
+        }
+        was
+    }
+
+    /// Takes the plain ranges of the print area or titles `name` away.
+    fn clear_plain(&mut self, sheet: SheetId, name: &str) {
+        let mut setup = self.page_setup(sheet).clone();
+        if name == PRINT_AREA_NAME {
+            setup.print_area.clear();
+        } else {
+            (setup.title_rows, setup.title_cols) = (None, None);
+        }
+        if setup != *self.page_setup(sheet) {
+            self.set_page_setup(sheet, setup);
+        }
     }
 
     pub(super) fn print_names(&self, sheet: SheetId) -> PrintNames {

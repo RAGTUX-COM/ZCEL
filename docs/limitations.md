@@ -1790,9 +1790,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel refuses such a file, before zcel saved it and after; take breaks
   out or shorten the header for Excel to open it. zcel does not say so
   when it opens the file.
-- The Name Manager lists a print area only when a
-  formula gives it, where Excel lists every one, and an `.ods` file has
-  such a print area as a name and not as the print range of its sheet.
+- An `.ods` file has a print area that a formula gives as a name and not
+  as the print range of its sheet.
+- A formula cannot use a print area or titles that are plain ranges by
+  their names (`=ROWS(Print_Area)`), as it can in Excel; one that a
+  formula gives it can.
 - zcel prints or exports at most 100,000 pages at a time and says so for
   more; Excel sets out to print them all, some 40 million for a sheet with
   something in its last cell. The Print page shows any of them.

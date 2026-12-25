@@ -833,6 +833,12 @@ ordinary code changes meet the optimised build before a tag.
   time, shows how many are done and can be cancelled. A sheet with
   something in its last cell, which has some 40 million pages, took all
   the memory there was; more than 100,000 pages are now refused.
+- The Name Manager lists the print area and the print titles of every
+  sheet (`Print_Area` and `Print_Titles`), as Excel does; it had only those
+  that a formula gives. Editing one changes what prints, renaming or
+  deleting it takes it away, and each can be undone. Go To and the name
+  box know a sheet's `Print_Area` too, and Go To lists no names of other
+  sheets.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

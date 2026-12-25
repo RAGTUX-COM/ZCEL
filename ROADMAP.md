@@ -6728,7 +6728,8 @@ right to left, zeros and headings) shows as the file has it.
   Excel 365 was seen to do through `PageSetup`: new page breaks leave the
   formulas, a new area or titles replace their own, and any other setting
   puts the ranges the formulas give then in their place, or no name where
-  they give none. A formula that gives cells of another sheet, a value, an
+  they give none. The Name Manager lists plain ones as well, and what it
+  does with either goes through `Book::redefine` and `Book::undefine`. A formula that gives cells of another sheet, a value, an
   error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
