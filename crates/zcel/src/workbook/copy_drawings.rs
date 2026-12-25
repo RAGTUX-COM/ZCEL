@@ -119,7 +119,7 @@ impl Workbook {
         }
         if cut {
             self.update(cx, |s| {
-                s.delete_drawing();
+                s.cut_drawing();
             });
         }
         cx.notify();
