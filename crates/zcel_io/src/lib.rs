@@ -874,14 +874,17 @@ fn kept_as_filed(
 }
 
 /// Whether zcel may decline to work out the formula `src`, whose file
-/// value is then kept: whether it calls FORECAST.ETS or a companion.
-fn may_decline(src: &str) -> bool {
-    src.contains("FORECAST.ETS")
+/// value is then kept: whether it calls FORECAST.ETS or a companion, or
+/// reads a name of another workbook the file says nothing of.
+fn may_decline(book: &Book, src: &str) -> bool {
+    src.contains("FORECAST.ETS") || book.reads_unread_name(src)
 }
 
 /// Whether working out any formula with a name in it may.
 fn names_may_decline(book: &Book) -> bool {
-    book.names().iter().any(|name| may_decline(name.formula()))
+    book.names()
+        .iter()
+        .any(|name| may_decline(book, name.formula()))
 }
 
 /// Blocks taller than this are checked for every cell rather than indexed
@@ -1090,7 +1093,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
-                    if stored.is_some() && (names_may_decline || may_decline(&src)) {
+                    if stored.is_some() && (names_may_decline || may_decline(&book, &src)) {
                         if array.is_some() {
                             result_at.insert(at, results.len());
                         }
@@ -1657,7 +1660,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
                     })
                     .unwrap_or_else(|| CellValue::Text(String::new()))
             };
-            if names_may_decline || may_decline(&src) {
+            if names_may_decline || may_decline(&book, &src) {
                 let value = cached();
                 // Empty text stands for no value stored.
                 if value != CellValue::Text(String::new()) {

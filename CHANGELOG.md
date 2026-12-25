@@ -1079,6 +1079,10 @@ ordinary code changes meet the optimised build before a tag.
   gone through again for each range, so thousands of them took minutes.
 - Text in a workbook that reads like a number too large to type, such as
   1.79E308, is loaded as plain text and gives its cell no number format.
+- A formula that reads a name of another workbook shows the value saved
+  with it where the file does not say what the name stands for, as in
+  Excel, and `#NAME?` once it is worked out again without the link being
+  updated. It showed `#REF!` on opening.
 
 ## [0.2.0] - 2026-12-15
 

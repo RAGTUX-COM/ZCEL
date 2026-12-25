@@ -809,11 +809,12 @@ fn part_xml(link: &ExternalBook, targets: &Targets) -> String {
     if !link.names.is_empty() {
         out.push_str("<definedNames>");
         for name in &link.names {
-            out.push_str(&format!(
-                r#"<definedName name="{}" refersTo="={}"/>"#,
-                escape(&name.name),
-                escape(&name.formula)
-            ));
+            out.push_str(&format!(r#"<definedName name="{}""#, escape(&name.name)));
+            // Excel leaves out what it does not know.
+            if !name.formula.is_empty() {
+                out.push_str(&format!(r#" refersTo="={}""#, escape(&name.formula)));
+            }
+            out.push_str("/>");
         }
         out.push_str("</definedNames>");
     }
