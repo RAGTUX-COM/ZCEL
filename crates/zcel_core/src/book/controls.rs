@@ -142,15 +142,20 @@ impl Book {
         else {
             return control.items.clone();
         };
-        // A whole column stops where the sheet's cells do.
-        let last = self.used_range(s).map_or(0, |u| u.end.row);
-        (range.start.row..=range.end.row.min(last.max(range.start.row)))
-            .take(MAX_ITEMS)
+        // Every cell of the range is one, the empty ones too; past the
+        // sheet's cells they need no looking up.
+        let count = ((range.end.row - range.start.row) as usize + 1).min(MAX_ITEMS);
+        let last = self.used_range(s).map(|u| u.end.row);
+        let mut items: Vec<String> = (range.start.row..=range.end.row)
+            .take(count)
+            .take_while(|row| last.is_some_and(|last| *row <= last))
             .map(|row| {
                 self.display(s, CellRef::new(row, range.start.col))
                     .unwrap_or_default()
             })
-            .collect()
+            .collect();
+        items.resize(count, String::new());
+        items
     }
 
     /// The option buttons that go together with `id`, itself among them,
@@ -673,6 +678,24 @@ mod tests {
             book.work_control(sheet, list, Work::Item(1, Pick::Only));
             assert_eq!(shown(&book, sheet, "K9"), then, "{input}");
         }
+    }
+
+    #[test]
+    fn a_list_has_an_item_for_every_cell_of_its_range() {
+        let list = |range: &str| Control {
+            range: Some(range.to_owned()),
+            ..linked(ControlKind::List, "$K$1")
+        };
+        let ranges = ["$Z$1:$Z$20", "$Z:$Z", "$Y$1:$Y$10", "$Z$4:$AA$6"];
+        let controls = ranges.map(|r| (list(r), anchor(0, 0, 1, 1)));
+        let (mut book, sheet) = book(controls.into());
+        for (id, count) in [(1, 20), (2, 32_767), (3, 10), (4, 3)] {
+            let control = book.control(sheet, DrawingId(id)).unwrap();
+            assert_eq!(book.control_items(sheet, &control).len(), count, "{id}");
+        }
+        // An empty one can be chosen.
+        book.work_control(sheet, DrawingId(1), Work::Item(12, Pick::Only));
+        assert_eq!(shown(&book, sheet, "K1"), "12");
     }
 
     #[test]
