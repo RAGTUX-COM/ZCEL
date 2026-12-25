@@ -843,6 +843,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable whose file says its report filters take more lines and
+  columns than it has filters, or its headings more rows than a sheet has,
+  is read with counts a table can have, where the places worked out from
+  them ran off the sheet.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
