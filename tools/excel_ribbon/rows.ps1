@@ -29,16 +29,13 @@ function Row($k, $g) {
   "{0}~{1}~{2}~{3}~{4}~{5}~{6}~{7}" -f $c.LocalizedControlType, $c.Name, $c.ClassName, [int]($r.X - $g.X), [int]($r.Y - $g.Y), [int]$r.Width, [int]$r.Height, $c.IsEnabled
 }
 
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$wb = $xl.Workbooks.Add()
-$hwnd = $xl.Hwnd
-Add-Type -Namespace Zr -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
-$xpid = 0; [void][Zr.U]::GetWindowThreadProcessId([IntPtr]$hwnd, [ref]$xpid)
-$proc = Get-Process -Id $xpid
-"excel pid=" + $proc.Id | Out-File "$Out\pid.txt"
-$was = @($xl.WindowState, $xl.Left, $xl.Top, $xl.Width, $xl.Height)
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
+"excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
 try {
+  Show-OwnExcel $xl
+  $wb = $xl.Workbooks.Add()
+  $hwnd = $xl.Hwnd
   $root = $A::FromHandle([IntPtr]$hwnd)
   $ws = $wb.Worksheets.Item(1)
   $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"
@@ -120,11 +117,5 @@ try {
     $w.Close()
   }
 } finally {
-  try { $xl.WindowState = -4143; $xl.Left = $was[1]; $xl.Top = $was[2]; $xl.Width = $was[3]; $xl.Height = $was[4]; $xl.WindowState = $was[0] } catch {}
-  $wb.Saved = $true
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 3
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  Stop-OwnExcel $xl
 }

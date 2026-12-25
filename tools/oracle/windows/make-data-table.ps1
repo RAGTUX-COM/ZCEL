@@ -42,15 +42,9 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-Add-Type -Namespace DataTable -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 # An Excel of its own, hidden: others may be running on this desktop.
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[DataTable.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-$x.Visible = $false
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 
 if (-not $Cases) {
     $Cases = @(
@@ -181,10 +175,5 @@ try {
     $wb.Close($false)
     'data-table-ops.xlsx'
 } finally {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
-    [Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
-    # Only this script's Excel, should it linger.
-    $proc = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($proc -and $proc.ProcessName -eq 'EXCEL' -and -not $proc.WaitForExit(10000)) { $proc.Kill() }
+    Stop-OwnExcel $x
 }

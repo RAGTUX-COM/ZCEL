@@ -27,7 +27,7 @@ try {
     Start-Sleep 3
     $wb = $x.Workbooks.Open([IO.Path]::GetFullPath($Book), 0, $true)
     $s = $wb.Sheets.Item(1)
-    $x.Visible = $true
+    Show-OwnExcel $x
     $x.ActiveWindow.Zoom = 100
     Start-Sleep 2
     $desk = [ZcelClick.Win32]::FindWindowEx([IntPtr] $x.Hwnd, [IntPtr]::Zero, 'XLDESK', [NullString]::Value)

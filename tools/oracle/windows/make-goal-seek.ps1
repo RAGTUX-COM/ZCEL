@@ -51,11 +51,13 @@ $limits = @(
 
 $x = Start-OwnExcel -Seconds 900
 $lines = [Collections.Generic.List[string]]::new()
+$was = $null
 try {
     $lines.Add("# Excel $($x.Version) build $($x.Build); written by tools/oracle/windows/make-goal-seek.ps1")
     $lines.Add("# formula`tstart`ttarget`titerations`tchange`tfound`tvalue`tresult")
     $wb = $x.Workbooks.Add()
     $s = $wb.Sheets(1)
+    $was = $x.MaxIterations, $x.MaxChange
     $inv = [Globalization.CultureInfo]::InvariantCulture
     foreach ($case in $cases) {
         foreach ($limit in $limits) {
@@ -73,6 +75,9 @@ try {
             }
         }
     }
-} finally { Stop-OwnExcel $x }
+} finally {
+    if ($was) { try { $x.MaxIterations = $was[0]; $x.MaxChange = $was[1] } catch {} }
+    Stop-OwnExcel $x
+}
 [IO.File]::WriteAllLines($Out, $lines, [Text.UTF8Encoding]::new($false))
 "wrote $Out ($($lines.Count) lines)"

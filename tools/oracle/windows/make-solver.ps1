@@ -32,6 +32,7 @@ $cases = [Collections.Generic.List[object]]::new()
 foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot\solver-cases.txt")) {
     if ($line -eq '' -or $line.StartsWith('#')) { continue }
     if ($line.StartsWith('case ')) { $cases.Add([Collections.Generic.List[string]]::new()) }
+    if ($line -eq 'engine evolutionary') { throw "$($cases[$cases.Count - 1][0]): the Evolutionary engine ends in a dialog on the desktop" }
     $cases[$cases.Count - 1].Add($line)
 }
 

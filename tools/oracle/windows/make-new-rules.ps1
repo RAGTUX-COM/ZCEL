@@ -80,6 +80,7 @@ $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force $Out | Out-Null
 if ($Log) { $Log = [IO.Path]::GetFullPath($Log); Remove-Item -LiteralPath $Log -ErrorAction SilentlyContinue }
 . "$PSScriptRoot\own-excel.ps1"
+Assert-OnScreen 'opens dialogs of Excel, which stand on the desktop though Excel is hidden'
 $x = Start-OwnExcel -Seconds 240
 try {
     $book = $x.Workbooks.Add()

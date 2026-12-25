@@ -29,8 +29,8 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     while ($wb.Sheets.Count -gt 1) { $wb.Sheets($wb.Sheets.Count).Delete() }
@@ -106,6 +106,5 @@ try {
     $wb.Close($false)
     "rich-edit.xlsx"
 } finally {
-    $x.Quit()
-    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
+    Stop-OwnExcel $x
 }
