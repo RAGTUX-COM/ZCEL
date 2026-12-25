@@ -1,11 +1,13 @@
 //! Data > Data Analysis over the grid: a tool of the Analysis ToolPak run,
 //! and what it gives written to a range, a new sheet or a new workbook as
-//! one undoable step.
+//! one undoable step. The tool runs on a copy of the book, which may be on
+//! another thread ([`ToolJob::run`]), and writes its results there too;
+//! the grid then takes that copy for its own book.
 
 use std::sync::Arc;
 
-use zcel_core::toolpak::{Place, Report, Tool};
-use zcel_core::{Anchor, Book, CellRef, DrawingKind, Follows, Marker, SheetId};
+use zcel_core::toolpak::{Place, PlacedChart, Report, Tool};
+use zcel_core::{Anchor, BatchUndo, Book, CellRef, DrawingKind, Follows, Marker, SheetId};
 
 use super::drawings::{DrawingStep, Rect};
 use super::protection::DATA_TOOL;
@@ -27,117 +29,192 @@ pub enum ToolOutput {
     Book,
 }
 
-/// How a tool ended.
+/// A tool ready to run, with the book as it was when it was asked for.
+#[derive(Debug)]
+pub struct ToolJob {
+    tool: Tool,
+    output: ToolOutput,
+    book: Book,
+    /// The sheet shown, which a new one goes before.
+    shown: SheetId,
+    revision: u64,
+    /// What the tool gave, once it was found to go over something: it goes
+    /// there now.
+    agreed: Option<Report>,
+}
+
+/// What a tool's run came to.
+#[derive(Debug)]
+pub enum ToolMade {
+    /// The results are written in the job's copy of the book.
+    Written(Box<Written>),
+    /// There is something where they would go: what to ask first, and the
+    /// job that writes them all the same.
+    Overwrites(String, Box<ToolJob>),
+}
+
+#[derive(Debug)]
+pub struct Written {
+    job: ToolJob,
+    /// The sheet the results are on.
+    sheet: SheetId,
+    undo: BatchUndo,
+    charts: Vec<PlacedChart>,
+}
+
+/// How the results ended up.
 #[derive(Debug)]
 pub enum ToolEnd {
-    /// The results are there, or the workbook did not allow them and says
-    /// so itself.
     Done,
-    /// There is something where they would go: what to ask first.
-    Overwrites(String),
     /// They are in a workbook of their own, to be shown.
     Book(Box<Book>),
+    /// The workbook was changed meanwhile, in another of its windows: the
+    /// tool has to run again.
+    Changed(Tool, ToolOutput),
+}
+
+impl ToolJob {
+    /// The tool's name.
+    pub fn name(&self) -> &'static str {
+        self.tool.name()
+    }
+
+    /// Runs the tool and writes its results in the job's own book, calling
+    /// `watch` with the share of the work that is done; `None` once that
+    /// says to stop. The error is the message for the tool's dialog.
+    pub fn run(mut self, watch: &mut dyn FnMut(f64) -> bool) -> Result<Option<ToolMade>, String> {
+        let sheet = match &self.output {
+            ToolOutput::Range(sheet, _) => *sheet,
+            // Made first, for the results to be able to name it.
+            ToolOutput::Sheet(name) => {
+                let name = Some(name.trim())
+                    .filter(|name| !name.is_empty() && self.book.sheet_by_name(name).is_none());
+                let made =
+                    (self.book.add_sheet(name, Some(self.shown))).map_err(|e| format!("{e}."))?;
+                let index = self.book.sheet_index(self.shown).unwrap_or(0);
+                self.book.move_sheet(made, index);
+                made
+            }
+            ToolOutput::Book => Book::new().first_sheet(),
+        };
+        let mut apart = matches!(self.output, ToolOutput::Book).then(Book::new);
+        let name = apart.as_ref().unwrap_or(&self.book).sheet_name(sheet);
+        let place = match &self.output {
+            ToolOutput::Range(_, at) => Place::Sheet(name, *at),
+            ToolOutput::Sheet(_) => Place::Sheet(name, CellRef::new(0, 0)),
+            ToolOutput::Book => Place::Book(name),
+        };
+        let agreed = self.agreed.is_some();
+        let report = match self.agreed.take() {
+            Some(report) => Some(report),
+            None => (self.tool.run_watched(&self.book, place, watch)).map_err(|e| e.to_string())?,
+        };
+        let Some(report) = report.filter(|_| watch(1.)) else {
+            return Ok(None);
+        };
+        if !agreed
+            && matches!(self.output, ToolOutput::Range(..))
+            && report.overwrites(&self.book, sheet)
+        {
+            let question = format!(
+                "Output range will overwrite existing data. Press OK to overwrite data in \
+                 range: {}",
+                zcel_core::toolpak::absolute(name, report.block)
+            );
+            self.agreed = Some(report);
+            return Ok(Some(ToolMade::Overwrites(question, Box::new(self))));
+        }
+        let book = apart.as_mut().unwrap_or(&mut self.book);
+        let edits = report.edits(book, sheet);
+        let undo = (book.apply_batch(sheet, edits)).map_err(|e| e.to_string())?;
+        if let Some(apart) = apart {
+            self.book = apart;
+        }
+        Ok(Some(ToolMade::Written(Box::new(Written {
+            job: self,
+            sheet,
+            undo,
+            charts: report.charts,
+        }))))
+    }
 }
 
 impl GridState {
-    /// Runs `tool` and writes its results to `output`: over what is there
-    /// only when `overwrite` says so. The error is the message for the
-    /// tool's dialog.
-    pub fn run_tool(
+    /// Makes `tool` ready to write its results to `output`; `None` when
+    /// the workbook does not allow it and says so itself. The error is the
+    /// message for the tool's dialog.
+    pub fn prepare_tool(
         &mut self,
-        tool: &Tool,
-        output: &ToolOutput,
-        overwrite: bool,
-    ) -> Result<ToolEnd, String> {
-        match output {
-            ToolOutput::Range(sheet, at) => self.tool_to_range(tool, *sheet, *at, overwrite),
-            ToolOutput::Sheet(name) => self.tool_to_sheet(tool, name).map(|()| ToolEnd::Done),
-            ToolOutput::Book => {
-                let mut made = GridState::new(Book::new());
-                let name = made.book.sheet_name(made.sheet).to_owned();
-                let report =
-                    (tool.run(&self.book, Place::Book(&name))).map_err(|e| e.to_string())?;
-                made.write_report(&report)?;
-                Ok(ToolEnd::Book(Box::new(made.book)))
-            }
-        }
-    }
-
-    fn tool_to_range(
-        &mut self,
-        tool: &Tool,
-        sheet: SheetId,
-        at: CellRef,
-        overwrite: bool,
-    ) -> Result<ToolEnd, String> {
-        if self.refuse_final() || !self.commit() {
-            return Ok(ToolEnd::Done);
+        tool: Tool,
+        output: ToolOutput,
+    ) -> Result<Option<ToolJob>, String> {
+        let refused = match &output {
+            ToolOutput::Range(..) => self.refuse_final(),
+            ToolOutput::Sheet(_) => self.refuse_structure(),
+            ToolOutput::Book => false,
+        };
+        if refused || !self.commit() {
+            return Ok(None);
         }
         // Refused before it is made, so the dialog can say why.
-        if self.book.active_protection(sheet).is_some() {
+        if let ToolOutput::Range(sheet, _) = &output
+            && self.book.active_protection(*sheet).is_some()
+        {
             return Err(DATA_TOOL.to_owned());
         }
-        let name = self.book.sheet_name(sheet).to_owned();
-        let report = (tool.run(&self.book, Place::Sheet(&name, at))).map_err(|e| e.to_string())?;
-        if !overwrite && report.overwrites(&self.book, sheet) {
-            return Ok(ToolEnd::Overwrites(format!(
-                "Output range will overwrite existing data. Press OK to overwrite data in \
-                 range: {}",
-                zcel_core::toolpak::absolute(&name, report.block)
-            )));
+        Ok(Some(ToolJob {
+            tool,
+            output,
+            book: self.book.clone(),
+            shown: self.sheet,
+            revision: self.revision,
+            agreed: None,
+        }))
+    }
+
+    /// Takes the book a tool has written its results in, as one step.
+    pub fn finish_tool(&mut self, made: Written) -> ToolEnd {
+        let Written {
+            job,
+            sheet,
+            undo,
+            charts,
+        } = made;
+        if job.output == ToolOutput::Book {
+            let mut made = GridState::new(job.book);
+            made.place_tool_charts(&charts);
+            return ToolEnd::Book(Box::new(made.book));
         }
+        if job.revision != self.revision {
+            return ToolEnd::Changed(job.tool, job.output);
+        }
+        let from = self.view();
+        let mut book = job.book;
+        book.look_as(&self.book);
+        self.book = book;
         self.switch_sheet(sheet);
+        if let ToolOutput::Sheet(_) = job.output {
+            self.place_tool_charts(&charts);
+            self.record_sheet(SheetStep::Added(sheet), from);
+            return ToolEnd::Done;
+        }
         let view = self.view();
         let drawings = DrawingStep::capture(self);
-        let batch = self.write_report(&report)?;
+        self.place_tool_charts(&charts);
         self.revision += 1;
         self.clip = None;
         self.push_change(Change {
-            batch: Some(batch),
-            drawings: (!report.charts.is_empty()).then_some(drawings),
+            batch: Some(undo),
+            drawings: (!charts.is_empty()).then_some(drawings),
             ..Change::at(view)
         });
-        Ok(ToolEnd::Done)
+        ToolEnd::Done
     }
 
-    fn tool_to_sheet(&mut self, tool: &Tool, name: &str) -> Result<(), String> {
-        if self.refuse_structure() || !self.commit() {
-            return Ok(());
-        }
-        let name = match name.trim() {
-            "" => None,
-            name => Some(name).filter(|name| self.book.sheet_by_name(name).is_none()),
-        };
-        let view = self.view();
-        // Made first, for the results to be able to name it.
-        let here = self.sheet;
-        let made = self
-            .book
-            .add_sheet(name, Some(here))
-            .map_err(|e| format!("{e}."))?;
-        let index = self.book.sheet_index(here).unwrap_or(0);
-        self.book.move_sheet(made, index);
-        let called = self.book.sheet_name(made).to_owned();
-        let place = Place::Sheet(&called, CellRef::new(0, 0));
-        let report = match tool.run(&self.book, place) {
-            Ok(report) => report,
-            Err(e) => {
-                let _ = self.revert_sheet(SheetStep::Added(made));
-                return Err(e.to_string());
-            }
-        };
-        self.switch_sheet(made);
-        self.write_report(&report)?;
-        self.record_sheet(SheetStep::Added(made), view);
-        Ok(())
-    }
-
-    /// Writes `report` on the sheet shown, its charts over it.
-    fn write_report(&mut self, report: &Report) -> Result<zcel_core::BatchUndo, String> {
+    /// Puts the charts of a report over the sheet shown.
+    fn place_tool_charts(&mut self, charts: &[PlacedChart]) {
         let sheet = self.sheet;
-        let edits = report.edits(&self.book, sheet);
-        let undo = (self.book.apply_batch(sheet, edits)).map_err(|e| e.to_string())?;
-        for placed in &report.charts {
+        for placed in charts {
             let chart = zcel_io::chart_in_its_style(&placed.chart, &self.book, sheet);
             let col = self.default_col_width();
             let rect = Rect {
@@ -156,7 +233,6 @@ impl GridState {
             let kind = DrawingKind::Chart(Arc::new(chart));
             self.book.add_drawing(sheet, anchor, kind, None);
         }
-        Ok(undo)
     }
 }
 
@@ -210,6 +286,22 @@ mod tests {
         })
     }
 
+    /// Runs a tool to its end, agreeing to what it goes over.
+    fn run(s: &mut GridState, tool: &Tool, output: &ToolOutput) -> Result<ToolEnd, String> {
+        match made(s, tool, output)? {
+            ToolMade::Written(written) => Ok(s.finish_tool(*written)),
+            ToolMade::Overwrites(_, job) => match job.run(&mut |_| true)? {
+                Some(ToolMade::Written(written)) => Ok(s.finish_tool(*written)),
+                other => panic!("{other:?}"),
+            },
+        }
+    }
+
+    fn made(s: &mut GridState, tool: &Tool, output: &ToolOutput) -> Result<ToolMade, String> {
+        let job = s.prepare_tool(tool.clone(), output.clone())?.unwrap();
+        Ok(job.run(&mut |_| true)?.expect("nothing stopped it"))
+    }
+
     fn charts(s: &GridState) -> usize {
         s.book.drawings(s.sheet()).count()
     }
@@ -220,10 +312,7 @@ mod tests {
         let tool = histogram(&s);
         let output = ToolOutput::Range(s.sheet(), at("D1"));
         let steps = s.undo.len();
-        assert!(matches!(
-            s.run_tool(&tool, &output, false),
-            Ok(ToolEnd::Done)
-        ));
+        assert!(matches!(run(&mut s, &tool, &output), Ok(ToolEnd::Done)));
         assert_eq!(s.undo.len(), steps + 1);
         assert_eq!(s.value(at("D1")), Some(&CellValue::Text("Bin".into())));
         assert_eq!(s.display(at("F4")), Some("100.00%".to_owned()));
@@ -241,12 +330,12 @@ mod tests {
         s.set_cell(at("E3"), "mine").unwrap();
         let tool = largest(&s);
         let output = ToolOutput::Range(s.sheet(), at("D1"));
-        let Ok(ToolEnd::Overwrites(question)) = s.run_tool(&tool, &output, false) else {
+        let Ok(ToolMade::Overwrites(question, _)) = made(&mut s, &tool, &output) else {
             panic!("not asked");
         };
         assert!(question.ends_with("range: Sheet1!$D$1:$E$3"), "{question}");
         assert_eq!(s.value(at("E3")), Some(&CellValue::Text("mine".into())));
-        s.run_tool(&tool, &output, true).unwrap();
+        run(&mut s, &tool, &output).unwrap();
         assert_eq!(s.value(at("E3")), Some(&CellValue::Number(9.)));
         s.undo();
         assert_eq!(s.value(at("E3")), Some(&CellValue::Text("mine".into())));
@@ -258,8 +347,7 @@ mod tests {
         let source = s.sheet();
         let tool = largest(&s);
         let steps = s.undo.len();
-        s.run_tool(&tool, &ToolOutput::Sheet("Results".into()), false)
-            .unwrap();
+        run(&mut s, &tool, &ToolOutput::Sheet("Results".into())).unwrap();
         let made = s.sheet();
         assert_eq!(s.book.sheet_ids(), [made, source]);
         assert_eq!(s.book.sheet_name(made), "Results");
@@ -270,8 +358,7 @@ mod tests {
         assert_eq!(s.book.sheet_ids().len(), 2);
         // A name that is taken gives way to the next free one.
         s.switch_sheet(source);
-        s.run_tool(&tool, &ToolOutput::Sheet("results".into()), false)
-            .unwrap();
+        run(&mut s, &tool, &ToolOutput::Sheet("results".into())).unwrap();
         assert_eq!(s.book.sheet_name(s.sheet()), "Sheet3");
     }
 
@@ -286,7 +373,7 @@ mod tests {
             ToolOutput::Sheet(String::new()),
             ToolOutput::Book,
         ] {
-            let refused = s.run_tool(&tool, &output, false).unwrap_err();
+            let refused = run(&mut s, &tool, &output).unwrap_err();
             assert_eq!(refused, "Input range contains non-numeric data.");
         }
         assert_eq!((s.undo.len(), s.book.sheet_ids().len()), (steps, 1));
@@ -297,7 +384,7 @@ mod tests {
         let mut s = data();
         let tool = histogram(&s);
         let steps = s.undo.len();
-        let Ok(ToolEnd::Book(book)) = s.run_tool(&tool, &ToolOutput::Book, false) else {
+        let Ok(ToolEnd::Book(book)) = run(&mut s, &tool, &ToolOutput::Book) else {
             panic!("no workbook");
         };
         let sheet = book.first_sheet();
@@ -317,8 +404,36 @@ mod tests {
             .set_sheet_protection(s.sheet, Some(zcel_core::SheetProtection::default()));
         let output = ToolOutput::Range(s.sheet(), at("D1"));
         assert_eq!(
-            s.run_tool(&tool, &output, false).unwrap_err(),
+            run(&mut s, &tool, &output).unwrap_err(),
             DATA_TOOL.to_owned()
         );
+    }
+
+    /// Stopped, or overtaken by a change in another window of the
+    /// workbook, a tool has written nothing.
+    #[test]
+    fn a_tool_writes_only_to_the_book_it_read() {
+        let mut s = data();
+        let tool = largest(&s);
+        let steps = s.undo.len();
+        for output in [
+            ToolOutput::Range(s.sheet(), at("D1")),
+            ToolOutput::Sheet(String::new()),
+        ] {
+            let stopped = s.prepare_tool(tool.clone(), output.clone()).unwrap();
+            assert!(stopped.unwrap().run(&mut |_| false).unwrap().is_none());
+            let Ok(ToolMade::Written(late)) = made(&mut s, &tool, &output) else {
+                panic!("not written");
+            };
+            let changed = format!("{}", 30 + s.undo.len());
+            s.select(at("A1"), false);
+            s.type_text(&changed);
+            assert!(s.commit());
+            assert!(matches!(s.finish_tool(*late), ToolEnd::Changed(..)));
+            assert_eq!(s.value(at("D1")), None);
+            assert_eq!(s.book.sheet_ids().len(), 1);
+            assert_eq!(s.input(at("A1")).as_deref(), Some(&*changed));
+        }
+        assert_eq!(s.undo.len(), steps + 2);
     }
 }

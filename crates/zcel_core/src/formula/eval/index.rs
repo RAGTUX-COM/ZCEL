@@ -124,6 +124,7 @@ impl LookupCache {
     /// Forgets what is known about ranges overlapping `range`.
     pub fn invalidate_range(&mut self, sheet: SheetId, range: CellRange) {
         self.groups.invalidate_range(sheet, range);
+        self.ets.invalidate(|s, r| s == sheet && overlaps(r, range));
         let entries = self.entries.get_mut().unwrap_or_else(|e| e.into_inner());
         if !entries.bounds.is_some_and(|b| overlaps(b, range)) {
             return;
@@ -134,6 +135,7 @@ impl LookupCache {
     /// Forgets what is known about the ranges of a sheet.
     pub fn invalidate_sheet(&mut self, sheet: SheetId) {
         self.groups.invalidate_sheet(sheet);
+        self.ets.invalidate(|s, _| s == sheet);
         self.entries
             .get_mut()
             .unwrap_or_else(|e| e.into_inner())

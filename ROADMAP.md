@@ -6619,6 +6619,8 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   left alone. Nine are filled as the example meant where Excel's own fill
   goes wrong; the tests name them. 69 of the columns were written after
   the engine's costs were settled: 65 the same, two left, two of the nine.
+  Since 2026-12-25 a search gives up after a count of work (`Work`), not
+  after three seconds, so that a slow computer fills what a fast one does.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6660,7 +6662,10 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   (`book/forecast_sheet/excel.txt`); the values are Excel's where the
   season is known, and Excel opens a sheet zcel made and works out the
   same values. Left: error bars on the column chart, which the chart
-  writer cannot add yet, and the dialog's preview.
+  writer cannot add yet, and the dialog's preview. Since 2026-12-25 the
+  sheet is made off the window's thread (`ForecastJob`, shown by
+  `workbook/working.rs`), and the forecasts of one series find its fit by
+  where the series is instead of each reading it again.
 
 ### 0.4-E. Views and windows
 
@@ -7072,7 +7077,7 @@ dashed outline.
   and every picture style from a file zcel wrote. Decided: Corrections
   write `a:lum`, where Excel's menu writes the image again. Left: Remove
   Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, the Format Picture pane.
+  bevels and depth, ~~the Format Picture pane~~ (done 2026-12-25).
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7093,6 +7098,26 @@ dashed outline.
   chart holds its values, where Excel links it to the first book. Left:
   form controls, slicers and timelines, and Excel's own drawings off the
   clipboard, which come as images.
+- **L** ~~The Format Shape and Format Picture pane: its tabs, pages and
+  sections, size and properties, fill and line, effects, text options, the
+  picture page, and the launchers and menu items that open it.~~ Done
+  2026-12-25: what a page shows and what a control does is
+  `state/format_object.rs` (tests in its `tests.rs`), drawn by
+  `workbook/format_pane.rs`; the settings are written by
+  `zcel_io/src/package/drawings/edits.rs`. `zcel_io/tests/format_pane.rs`
+  reads each setting from a file Excel made
+  (`make-format-pane.ps1`) and keeps each through a save; a hidden Excel
+  read them back from zcel's file (`check-format-pane.ps1`), but for a
+  line's cap and join, which its object model does not say. Text
+  Outline of the ribbon runs too. Decided: what zcel lacks is shown and
+  off; Undo keeps the drawing selected, so the pane goes on showing it
+  (`docs/design.md`, 3.19). Left: a picture or texture put in as a fill
+  and its tiling, Sketched style, Columns, stops dragged on their bar,
+  text effects, the line around letters drawn on the sheet, 3-D format and
+  rotation, sharpness, saturation, tone and recolour in the Picture page,
+  Alt with a letter for the pane's controls, unlocked objects on a
+  protected sheet, and the names in the menus of Direction, Compound type,
+  Dash type, Preset gradients and Vertical alignment read from Excel.
 - **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
@@ -7111,7 +7136,8 @@ dashed outline.
   (`write_files_for_excel`). Decided: typing is one step to undo, and the
   Font group changes all the text of a shape. Left: ~~effects~~ (done
   2026-12-25 but for presets, bevels and rotation in depth), WordArt
-  styles, gradient and picture fills, the Format Shape pane, Edit Points,
+  styles, ~~gradient~~ (done 2026-12-25) and picture fills, ~~the Format Shape
+  pane~~ (done 2026-12-25), Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
   of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
   rest of 0.4-G, by reading and with files made to do harm. Fixed, each
@@ -8319,7 +8345,12 @@ under "Not planned" with its reason.
   there, not off at first, for zcel has no add-ins to turn on. The
   dialogs' labels and access keys are those in the dialog tables of
   Excel's add-in file, read 2026-12-25 without a dialog shown; a review
-  that day added 54 inputs at the edges to the 236.
+  that day added 54 inputs at the edges to the 236. Later that day the
+  tools were moved off the window's thread: they run on a copy of the
+  book (`ToolJob`), `workbook/working.rs` shows how far they are with a
+  Stop, and what they made is one undo step when it ends. A book changed
+  meanwhile has the tool run again. The caps are `MOST_WRITTEN` and
+  `MOST_READ` in `toolpak.rs`.
 - **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's
@@ -8341,7 +8372,13 @@ under "Not planned" with its reason.
   Results; the question at a limit; the dialogs, their access keys and
   the Sensitivity report read from Excel, whose add-in shows them only on
   the desktop; names Excel leaves out of a file, of which only
-  `solver_neg` was measured.
+  `solver_neg` was measured. Later, 2026-12-25: the messages were
+  measured on 148 more models, now in the case file. Require Bounds
+  asks for bounds in every Evolutionary model; a constraint compared with
+  text or TRUE ends in message 19 and such a bound is no bound; without
+  their names the integer tolerance is 0 and the derivatives forward,
+  whatever the reports say; and with forward derivatives GRG has only
+  converged where nothing holds the optimum.
 - **L** ~~Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
   corpus without repair.~~ Done 2026-12-24: `binary/xlsb/write.rs` and
   the files under it write BIFF12 from the `.xlsx` package a save makes,

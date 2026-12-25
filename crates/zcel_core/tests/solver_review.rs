@@ -558,9 +558,10 @@ fn cases() -> Vec<Case> {
                 ..Case::default()
             });
             let options = &mut cases.last_mut().unwrap().model.options;
-            options.central = true;
+            options.central = false;
             options.scaling = false;
             options.require_bounds = false;
+            options.integer_tolerance = 0.;
             continue;
         }
         let case = cases.last_mut().unwrap();
@@ -642,26 +643,10 @@ fn book_of(case: &Case) -> (Book, SheetId) {
 }
 
 /// Models zcel ends with another message than Excel, each with zcel's.
-const OTHER_MESSAGE: [(&str, SolverResult); 8] = [
-    // Text or TRUE where a constraint's right side is read: Excel says
-    // "Variable bounds conflict in binary or alldifferent constraint"
-    // (19), of a model with neither.
-    ("rv-text-right-side", SolverResult::ErrorValue),
-    ("rv-boolean-right-side", SolverResult::ErrorValue),
-    // Text as a variable's bound: Excel leaves the bound out and finds
-    // the objective without end (4).
-    ("rv-text-bound", SolverResult::ErrorValue),
+const OTHER_MESSAGE: [(&str, SolverResult); 1] = [
     // Without scaling Excel's Simplex calls this bounded model unbounded
     // (4); its optimum is 9E+17, which zcel finds.
     ("rv-big-and-small", SolverResult::Found),
-    // Excel says "converged" (1) where zcel says "found" (0), at an
-    // answer as good.
-    ("rv-grg-if-slope", SolverResult::Found),
-    ("rv-grg-scales", SolverResult::Found),
-    ("rv-grg-tie-ridge", SolverResult::Found),
-    // The same answer, 79, which is the best there is: Excel says so (0),
-    // zcel that it is within tolerance (14).
-    ("rv-integer-tolerance", SolverResult::WithinTolerance),
 ];
 
 #[test]

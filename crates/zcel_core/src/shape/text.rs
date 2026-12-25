@@ -91,6 +91,11 @@ pub struct RunLook {
     pub strike: bool,
     /// The shape's style decides when there is none.
     pub color: Option<ShapeColor>,
+    /// What the file says the letters are painted with, all of it: they
+    /// are drawn in one colour, `color`.
+    pub fill: Option<super::Fill>,
+    /// The line around the letters.
+    pub outline: Option<super::LineLook>,
     /// How far it is raised, as a share of its size; lowered when below
     /// zero.
     pub raised: f64,
@@ -109,6 +114,8 @@ impl Default for RunLook {
             underline: Underline::None,
             strike: false,
             color: None,
+            fill: None,
+            outline: None,
             raised: 0.,
             spacing: 0.,
             capitals: false,
@@ -163,6 +170,17 @@ impl Default for Paragraph {
     }
 }
 
+/// What is done when the text and its shape are not of a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextFit {
+    #[default]
+    None,
+    /// The text is made smaller.
+    Shrink,
+    /// The shape is made as high as the text (Resize shape to fit text).
+    Grow,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextBody {
     pub paragraphs: Vec<Paragraph>,
@@ -174,6 +192,7 @@ pub struct TextBody {
     pub centered: bool,
     pub way: TextWay,
     pub wrap: bool,
+    pub fit: TextFit,
     /// What fitting the text to the shape made its size and its line
     /// spacing: shares of what the runs say.
     pub font_scale: f64,
@@ -200,6 +219,7 @@ impl Default for TextBody {
             centered: false,
             way: TextWay::Across,
             wrap: true,
+            fit: TextFit::None,
             font_scale: 1.,
             line_scale: 1.,
             columns: 1,
@@ -419,6 +439,54 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
         );
     }
     out
+}
+
+/// The width and the height that hold all of `body`, in the plane its
+/// lines are level in, with its margins, when that is `width` wide (which
+/// text that does not wrap does not mind). Empty text is a line high.
+pub(super) fn needed(body: &TextBody, width: f64, look: &Look<'_>) -> (f64, f64) {
+    let [l, t, r, b] = body.insets.map(|v| v as f64 / EMU);
+    let [l, t, r, b] = match body.way {
+        TextWay::Across | TextWay::Stacked => [l, t, r, b],
+        TextWay::Down => [t, r, b, l],
+        TextWay::Up => [b, l, t, r],
+    };
+    let columns = f64::from(body.columns.max(1));
+    let gap = body.column_gap as f64 / EMU * (columns - 1.);
+    let column = ((width - l - r - gap) / columns).max(1.);
+    let empty = [Paragraph {
+        end: RunLook {
+            size: 11.,
+            ..RunLook::default()
+        },
+        ..Paragraph::default()
+    }];
+    let paragraphs = match body.paragraphs.is_empty() {
+        true => &empty[..],
+        false => &body.paragraphs[..],
+    };
+    let (mut faces, mut maths) = (Vec::new(), Vec::new());
+    let (mut numbers, mut lines) = (Vec::new(), Vec::new());
+    for paragraph in paragraphs {
+        lay_out_paragraph(
+            body,
+            paragraph,
+            column,
+            look,
+            (&mut faces, &mut maths),
+            &mut numbers,
+            &mut lines,
+        );
+    }
+    let widest = lines.iter().map(|l| l.left + l.width).fold(0f64, f64::max);
+    let (mut y, mut tallest) = (0., 0f64);
+    for (n, line) in lines.iter().enumerate() {
+        y += if n == 0 { 0. } else { line.before } + line.height;
+        tallest = tallest.max(y);
+        y += line.after;
+    }
+    // Columns share the lines as evenly as they go.
+    (widest + l + r, tallest / columns + t + b)
 }
 
 /// Breaks a paragraph into lines `column` wide.

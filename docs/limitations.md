@@ -483,21 +483,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Results is kept in the file and disabled in the dialog. Its reports
   are headed "zcel" where Excel's name Excel and its version. A run that
   comes to its time or iteration limit ends there, where Excel asks
-  whether to go on. Of 75 models Excel solved, zcel ends 67 with the
-  same result or one as good. Four end with "Solver found a
-  solution" where Excel says it has converged, and one, at the best
-  whole numbers there are, with a solution "within tolerance" where
-  Excel says it found one. Text or TRUE in the cell a constraint is
-  compared with, or text as a variable's bound, is an error value in a
-  constraint cell to zcel; Excel calls the first a model error and
-  leaves the second out, finding no end to the objective. A linear
+  whether to go on. A linear
   model with numbers twenty digits apart, which Excel's Simplex calls
-  unbounded unless Use Automatic Scaling is on, is solved. Evolutionary
+  unbounded unless Use Automatic Scaling is on, is solved. With an error
+  value in the cell a constraint is compared with, Excel's Solver does
+  not end; zcel says that there is an error value. GRG may say that it
+  found a solution where Excel's says that it converged to one, at the
+  same answer, and of the best whole numbers there are it may say that
+  they are within tolerance where Excel's says that it found them.
+  Evolutionary
   draws other random numbers than Excel's, so that its solutions differ
-  from Excel's in the last places and, for a hard model, may be others;
-  it asks for bounds on every variable only with Multistart on, where
-  Excel's is said to ask whenever Require Bounds is on, which was not
-  tried in Excel. A model of
+  from Excel's in the last places and, for a hard model, may be others.
+  A model of
   more than 200 variables is solved, which Excel's add-in refuses; GRG
   Nonlinear takes up to 1,000, and says the problem is too large
   beyond. The dialogs and messages follow Excel's documentation and
@@ -575,18 +572,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
-  spaced nor months apart are refused. The sheet is made while the
-  dialog waits, and looking for the season of several thousand points
-  takes seconds, which cannot be stopped.
+  spaced nor months apart are refused. The sheet is made off the
+  window's thread, and Stop leaves the book as it was; the work already
+  begun ends by itself, unseen.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
     those of Excel's add-in; where things stand in them is zcel's own.
-  - A tool works while its dialog waits, and cannot be stopped. Random
-    Number Generation of hundreds of millions of numbers, which Excel's
-    takes minutes over too, holds the window as long.
-  - A report written over cells that have number formats shows in the
-    General format; Excel's keeps the formats that were there.
+  - A tool writes up to 4,194,304 cells and reads up to 16,777,216 filled
+    ones, and refuses more before it begins. Excel's goes on until the
+    sheet is full. A tool can be stopped while it works; Excel's cannot.
   - A hypothesized mean difference below nought is refused by the three
     t-tests and the z-test with Excel's message. Excel shows it for the
     paired test; its z-test writes nothing and says nothing, and its
@@ -627,8 +622,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or cut a word's last letters. Of 327 columns filled by Excel it fills
   294 the same, leaves 24 alone, and fills nine as the example meant where
   Excel's fill goes wrong further down (`one; two;three` for a list that
-  should read `one; two; three`). A pattern not found in three seconds,
-  as among a dozen columns of long text, is given up.
+  should read `one; two; three`). A pattern that takes more than a set
+  amount of work to find, as among a dozen columns of long text, is given
+  up: the same cells on every computer.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it
@@ -1600,10 +1596,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no presets, bevels or
-  3-D rotation among the effects, no WordArt styles, text outline or
-  text effects, no letters without a fill, no Format Shape pane, no Edit Points and no scribble or
-  curve drawn by hand. A connector is not joined to the shapes at its ends.
+  picture or texture fills to choose, no presets, bevels or
+  3-D rotation among the effects, no WordArt styles or
+  text effects, no Edit Points and no scribble or
+  curve drawn by hand. In the Format Shape pane those are shown and off,
+  as are Sketched style, Columns and the tiling of a picture fill; the
+  stops of a gradient are moved by their Position, not dragged. The line
+  around letters is saved and not drawn. An object that is not Locked is
+  kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
   shadow beside it and zcel does not, so the shadow goes.
@@ -1682,9 +1682,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   so taking it out again gives the image as it looked. A picture saved to a
   delimited file is an empty field.
 - **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
-  Preset, Bevel and 3-D Rotation effects, Sketched borders and the Format
-  Picture pane are not there, nor are sharpen and soften, saturation and
-  tone; what a file has of them is kept. Bevels and pictures turned in
+  Preset, Bevel and 3-D Rotation effects and Sketched borders
+  are not there, nor are sharpen and soften, saturation and
+  tone, which the Format Picture pane shows off; what a file has of them is kept. Bevels and pictures turned in
   depth are drawn flat, so five of the picture styles look plainer than in
   Excel. Corrections are written as the brightness and contrast of the
   picture (`a:lum`), which Excel shows and changes in its Format Picture
@@ -1801,7 +1801,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   timeline is scrolled to is each window's and is not saved. Timelines are
   not copied with their sheet, whose PivotTables are not either. Pasted in
   another workbook a timeline is a picture, where Excel puts one there
-  that filters nothing. Size and Properties has no pane. With the cursor
+  that filters nothing. With the cursor
   in no table or PivotTable, Insert Timeline and Insert Slicer ask for one,
   where Excel lists the connections and the data model.
 - Slicers: those of tables and PivotTables are drawn, filter and are

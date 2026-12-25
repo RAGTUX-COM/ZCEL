@@ -4,7 +4,8 @@
 //! The labels and their access keys are Excel's, read from the tables its
 //! add-in keeps its dialogs in (`Library\Analysis\PROCDB.XLAM`, the sheet
 //! `RES_en-US`); how the boxes are laid out is zcel's.
-//! The grid runs the tool (`state/toolpak.rs`).
+//! The tool runs on another thread (`state/toolpak.rs`) while its dialog
+//! waits (`working.rs`).
 
 use gpui::{
     Context, Div, PromptLevel, SharedString, Stateful, Window, actions, div, prelude::*, px,
@@ -18,7 +19,7 @@ use super::dialog_field::{column, disabled_choice, error_line, heading, labelled
 use super::forms::Form;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, widgets};
-use crate::state::{ToolEnd, ToolOutput};
+use crate::state::{ToolEnd, ToolJob, ToolMade, ToolOutput};
 
 actions!(zcel, [DataAnalysis]);
 
@@ -386,7 +387,7 @@ pub(super) struct ToolForm {
 }
 
 impl ToolForm {
-    fn new(kind: Kind, selected: Option<String>) -> Self {
+    pub(super) fn new(kind: Kind, selected: Option<String>) -> Self {
         let mut d = Self {
             kind,
             texts: Default::default(),
@@ -815,67 +816,119 @@ impl Workbook {
 
     /// OK in a tool's dialog.
     fn apply_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Form::Tool(mut d)) = self.forms.dialog.take() else {
+        // Not again while it works.
+        let Some(Form::Tool(d)) = &self.forms.dialog else {
             return;
         };
-        let field = d.field;
         let asked = self
-            .tool_output(&d)
-            .and_then(|output| Ok((self.tool_asked(&d)?, output)));
-        let refused = match asked {
-            Ok((tool, output)) => self.run_tool(tool, output, false, window, cx).err(),
-            Err((field, e)) => Some((Some(field), e)),
+            .tool_output(d)
+            .and_then(|output| Ok((self.tool_asked(d)?, output)));
+        let Some(Form::Tool(d)) = self.forms.dialog.take() else {
+            return;
         };
-        match refused {
-            None => self.close_form(window, cx),
-            Some((at, e)) => {
-                d.refuse(at.unwrap_or(field), e);
-                self.forms.dialog = Some(Form::Tool(d));
-                self.dialog_keys.enter_field();
-                cx.notify();
-            }
+        match asked {
+            Ok((tool, output)) => self.start_tool(d, tool, output, window, cx),
+            Err((field, e)) => self.refuse_tool(d, Some(field), e, window, cx),
         }
     }
 
-    /// Runs `tool`, asking first where its results would go over
-    /// something.
-    fn run_tool(
+    /// Shows a tool's dialog again with why it cannot run.
+    fn refuse_tool(
         &mut self,
-        tool: Tool,
-        output: ToolOutput,
-        overwrite: bool,
+        mut d: Box<ToolForm>,
+        field: Option<Field>,
+        error: String,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<(), (Option<Field>, String)> {
-        let mut end = Ok(ToolEnd::Done);
-        self.apply(cx, |s| end = s.run_tool(&tool, &output, overwrite));
-        match end.map_err(|e| (None, e))? {
-            ToolEnd::Done => {}
-            ToolEnd::Book(book) => {
-                cx.defer(move |cx| super::document::open_window(cx, *book, None, None));
-            }
-            ToolEnd::Overwrites(question) => {
-                let answer = window.prompt(
-                    PromptLevel::Warning,
-                    tool.name(),
-                    Some(&question),
-                    &["OK", "Cancel"],
-                    cx,
-                );
-                cx.spawn_in(window, async move |this, cx| {
-                    if answer.await == Ok(0) {
-                        let _ = this.update_in(cx, |wb, window, cx| {
-                            if let Err((_, e)) = wb.run_tool(tool, output, true, window, cx) {
-                                wb.notice = Some(super::document::Notice::error(e));
-                                cx.notify();
-                            }
-                        });
-                    }
-                })
-                .detach();
-            }
+    ) {
+        d.refuse(field.unwrap_or(d.field), error);
+        self.replace_form(Form::Tool(d), window, cx);
+    }
+
+    fn start_tool(
+        &mut self,
+        d: Box<ToolForm>,
+        tool: Tool,
+        output: ToolOutput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut job = Ok(None);
+        self.apply(cx, |s| job = s.prepare_tool(tool, output));
+        match job {
+            Ok(Some(job)) => self.work_tool(d, job, window, cx),
+            Ok(None) => self.close_form(window, cx),
+            Err(e) => self.refuse_tool(d, None, e, window, cx),
         }
-        Ok(())
+    }
+
+    /// Runs a tool, asking first where its results would go over
+    /// something.
+    fn work_tool(
+        &mut self,
+        d: Box<ToolForm>,
+        job: ToolJob,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = job.name();
+        self.work(
+            title,
+            Form::Tool(d),
+            move |watch| job.run(watch),
+            |this, made, asked, window, cx| {
+                let Form::Tool(d) = asked else { return };
+                match made {
+                    Ok(Some(ToolMade::Written(written))) => {
+                        let mut end = ToolEnd::Done;
+                        this.apply(cx, |s| end = s.finish_tool(*written));
+                        match end {
+                            ToolEnd::Done => this.close_form(window, cx),
+                            ToolEnd::Book(book) => {
+                                this.close_form(window, cx);
+                                cx.defer(move |cx| {
+                                    super::document::open_window(cx, *book, None, None);
+                                });
+                            }
+                            ToolEnd::Changed(tool, output) => {
+                                this.start_tool(d, tool, output, window, cx);
+                            }
+                        }
+                    }
+                    Ok(Some(ToolMade::Overwrites(question, job))) => {
+                        this.close_form(window, cx);
+                        this.ask_to_overwrite(d, question, *job, window, cx);
+                    }
+                    Ok(None) => this.replace_form(Form::Tool(d), window, cx),
+                    Err(e) => this.refuse_tool(d, None, e, window, cx),
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn ask_to_overwrite(
+        &mut self,
+        d: Box<ToolForm>,
+        question: String,
+        job: ToolJob,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            job.name(),
+            Some(&question),
+            &["OK", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update_in(cx, |this, window, cx| this.work_tool(d, job, window, cx));
+            }
+        })
+        .detach();
     }
 
     fn tool_field(

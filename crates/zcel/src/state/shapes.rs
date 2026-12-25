@@ -32,6 +32,60 @@ pub enum AlignWay {
 }
 
 impl GridState {
+    /// Changes what may be done with the selected drawings.
+    pub fn set_rules(&mut self, change: impl Fn(&mut zcel_core::Rules)) -> bool {
+        self.each_drawing(|d| change(&mut d.rules))
+    }
+
+    /// Says what the selected drawings do when the cells under them move
+    /// or change size.
+    pub fn set_follows(&mut self, follows: Follows) -> bool {
+        let anchors: Vec<(DrawingId, Anchor)> = self
+            .drawings()
+            .map(|d| {
+                let rect = self.anchor_rect(&d.anchor);
+                let size = (self.pixels_to_emu(rect.w), self.pixels_to_emu(rect.h));
+                let anchor = match d.anchor {
+                    Anchor::TwoCell { from, to, .. } => Anchor::TwoCell {
+                        from,
+                        to,
+                        follows,
+                        size: Some(size),
+                    },
+                    // The other two ways of placing one do neither.
+                    _ => match self.shape_anchor(rect) {
+                        Anchor::TwoCell { from, to, .. } => Anchor::TwoCell {
+                            from,
+                            to,
+                            follows,
+                            size: Some(size),
+                        },
+                        other => other,
+                    },
+                };
+                (d.id, anchor)
+            })
+            .collect();
+        self.each_drawing(|d| {
+            if let Some((_, anchor)) = anchors.iter().find(|(id, _)| *id == d.id) {
+                d.anchor = *anchor;
+            }
+        })
+    }
+
+    /// Makes `change` to each selected drawing, as one undoable step.
+    fn each_drawing(&mut self, change: impl Fn(&mut Drawing)) -> bool {
+        let ids = self.selected_drawings();
+        self.drawing_step(|s| {
+            for id in ids {
+                if let Some(mut drawing) = s.book.drawing(s.sheet, id).cloned() {
+                    change(&mut drawing);
+                    s.book.set_drawing(s.sheet, drawing);
+                }
+            }
+        })
+    }
+
     /// The drawings that are selected, back to front.
     pub fn selected_drawings(&self) -> Vec<DrawingId> {
         let Some(first) = self.selected_drawing().map(|d| d.id) else {
@@ -142,10 +196,20 @@ impl GridState {
 
     /// Gives the selected drawings a width or a height, in pixels at 100%.
     pub fn size_drawings(&mut self, width: Option<f32>, height: Option<f32>) -> bool {
+        self.size_each(&|_| (width, height))
+    }
+
+    /// Gives each selected drawing the width or the height `size` says, in
+    /// pixels at 100%.
+    pub(super) fn size_each(
+        &mut self,
+        size: &dyn Fn(DrawingId) -> (Option<f32>, Option<f32>),
+    ) -> bool {
         let zoom = self.zoom();
         let rects = self.rects_of(&self.selected_drawings());
         self.drawing_step(|s| {
             for (id, rect) in rects {
+                let (width, height) = size(id);
                 let side = |new: Option<f32>, old: f32| new.map_or(old, |v| v * zoom);
                 // A shape on its side is as wide as its box is high.
                 let sideways = s.is_sideways(id);
@@ -155,15 +219,16 @@ impl GridState {
                     (width, height)
                 };
                 let (mut w, mut h) = (side(w, rect.w), side(h, rect.h));
-                // A picture keeps its proportions.
-                let picture = matches!(
-                    s.book.drawing(s.sheet, id).map(|d| &d.kind),
-                    Some(DrawingKind::Picture(_))
-                );
-                if picture && rect.w > 0. && rect.h > 0. {
-                    match width {
-                        Some(_) => h = rect.h * w / rect.w,
-                        None => w = rect.w * h / rect.h,
+                // One that keeps its proportions, as a picture does.
+                let drawing = s.book.drawing(s.sheet, id);
+                let keeps = drawing.is_some_and(|d| d.rules.keeps_ratio);
+                if keeps && rect.w > 0. && rect.h > 0. {
+                    // What the box has across is the height of one on its
+                    // side.
+                    match (width.is_some() != sideways, width, height) {
+                        (_, Some(_), Some(_)) => {}
+                        (true, ..) => h = rect.h * w / rect.w,
+                        (false, ..) => w = rect.w * h / rect.h,
                     }
                 }
                 let at = match sideways {
@@ -260,6 +325,7 @@ impl GridState {
             .collect();
         self.drawing_step(|s| {
             for (mut new, tips) in new {
+                let grown = s.grown(&new);
                 if tips {
                     // The box around it turns about its middle.
                     let r = s.anchor_rect(&new.anchor);
@@ -271,9 +337,56 @@ impl GridState {
                     };
                     new.anchor = s.anchor_at(&new.anchor, rect);
                 }
+                if let Some(rect) = grown.filter(|_| !tips) {
+                    new.anchor = s.anchor_at(&new.anchor, rect);
+                }
                 s.book.set_drawing(s.sheet, new);
             }
         })
+    }
+
+    /// The box on the sheet of `drawing`, a shape made as high as its text,
+    /// when that is not the one it has.
+    fn grown(&self, drawing: &Drawing) -> Option<Rect> {
+        let object = drawing.kind.object()?;
+        let (rect, zoom) = (self.anchor_rect(&drawing.anchor), self.zoom());
+        let side = object.place.is_sideways();
+        let own = if side {
+            (rect.h, rect.w)
+        } else {
+            (rect.w, rect.h)
+        };
+        let at_full = |v: f32| f64::from(v / zoom);
+        let size = (at_full(own.0), at_full(own.1));
+        let fonts = zcel_io::FontBook::system();
+        let new = self
+            .book
+            .grown_shape(self.sheet, drawing, size, fonts)
+            .filter(|new| (new.0 - size.0).abs() > 0.5 || (new.1 - size.1).abs() > 0.5)?;
+        let (w, h) = (new.0 as f32 * zoom, new.1 as f32 * zoom);
+        let (w, h) = if side { (h, w) } else { (w, h) };
+        // It grows away from where its text is held.
+        let anchor = self.anchor_of_text(object);
+        let spare = rect.h - h;
+        let y = match anchor {
+            _ if side => rect.y,
+            TextAnchor::Top => rect.y,
+            TextAnchor::Middle => rect.y + spare / 2.,
+            TextAnchor::Bottom => rect.y + spare,
+        };
+        Some(Rect {
+            x: rect.x,
+            y: y.max(0.),
+            w,
+            h,
+        })
+    }
+
+    fn anchor_of_text(&self, object: &zcel_core::shape::Object) -> TextAnchor {
+        match &object.kind {
+            ObjectKind::Shape(shape) => shape.text.as_ref().map_or(TextAnchor::Top, |t| t.anchor),
+            _ => TextAnchor::Top,
+        }
     }
 
     /// Turns the selected shapes by `degrees`, clockwise.
@@ -610,9 +723,12 @@ impl GridState {
             return false;
         }
         let edits = [ShapeEdit::Text(text.to_owned())];
-        let Some(new) = self.shape_with(id, &edits) else {
+        let Some(mut new) = self.shape_with(id, &edits) else {
             return false;
         };
+        if let Some(rect) = self.grown(&new) {
+            new.anchor = self.anchor_at(&new.anchor, rect);
+        }
         if self.typing_step == Some((id, self.undo.len(), self.revision)) {
             self.book.set_drawing(self.sheet, new);
             self.revision += 1;

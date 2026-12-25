@@ -109,13 +109,23 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
         width,
     } = parts;
     let access = pending_access();
+    // Where the keys start when none is selected.
+    let start = (0..list.count)
+        .find(|i| !list.skip.contains(i))
+        .unwrap_or(0);
     // The press needs the id the stop is given, which is known after it.
     let stop_id: Rc<OnceCell<ElementId>> = Rc::new(OnceCell::new());
     let press: Press = {
         let (stop_id, pick, list) = (stop_id.clone(), pick.clone(), list.clone());
         Rc::new(move |this, _, cx| {
             if let Some(id) = stop_id.get() {
-                this.toggle_combo(id, selected.unwrap_or(0), list.clone(), pick.clone(), cx);
+                this.toggle_combo(
+                    id,
+                    selected.unwrap_or(start),
+                    list.clone(),
+                    pick.clone(),
+                    cx,
+                );
             }
         })
     };
@@ -129,7 +139,7 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
             };
             let key = if forward { Key::Down } else { Key::Up };
             let to = match selected {
-                None => 0,
+                None => start,
                 Some(i) => plain.step(i, key),
             };
             if Some(to) != selected && to < plain.count && !plain.skip.contains(&to) {
@@ -284,6 +294,7 @@ pub(super) type Swatch = (SharedString, Rgba);
 /// Color") and under it `colors`, `columns` to a row. `selected` is the
 /// place of the current colour, 0 for `automatic` and from 1 on for
 /// `colors`; one that is not in the palette (`None`) is shown as `other`.
+/// Without an `automatic` ("") there are only the colours.
 /// With `more` the last item is "More Colors…", at the place after the
 /// colours'. `pick` runs with the place chosen.
 #[track_caller]
@@ -327,7 +338,11 @@ pub(super) fn color_combo(
         selected,
         list: ComboList {
             count: colors.len() + 1 + usize::from(more),
-            skip: Rc::from([]),
+            skip: if automatic.is_empty() {
+                Rc::from([0])
+            } else {
+                Rc::from([])
+            },
             stride: columns,
             more,
         },
@@ -347,7 +362,7 @@ pub(super) fn color_combo(
             .h(px(tokens::CONTROL_H))
             .child(text)
     };
-    let first = word(automatic, 0, cx);
+    let first = (!automatic.is_empty()).then(|| word(automatic, 0, cx));
     let last = more.then(|| word("More Colors\u{2026}", colors.len() + 1, cx));
     let cells = colors.iter().enumerate().map(|(i, (label, color))| {
         let at = i + 1;
@@ -371,7 +386,7 @@ pub(super) fn color_combo(
         .gap(px(controls::SWATCH_GAP))
         .children(cells);
     let list = controls::dropdown_list(list)
-        .child(first)
+        .children(first)
         .child(grid)
         .children(last);
     dropped(el, list)
@@ -637,11 +652,7 @@ pub(super) fn disabled_spin(
 /// A slider named `name` at `value` between `min` and `max`: the arrows
 /// move it by `step` and a press of the mouse puts the thumb under the
 /// pointer; `set` runs with the new value.
-///
-/// No dialog has one yet: the zoom slider of the status bar is the
-/// shell's, and Excel's dialogs that have sliders are not
-/// built.
-#[allow(dead_code, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub(super) fn slider(
     name: &str,

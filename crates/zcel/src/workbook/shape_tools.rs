@@ -12,7 +12,7 @@ use zcel_core::shape::color::{ColorChange, ShapeColor};
 use zcel_core::shape::gallery::{GALLERY, GalleryShape, TEXT_BOX};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Affine, Segment};
-use zcel_core::shape::{Object, Place};
+use zcel_core::shape::{Fill, Object, Place};
 use zcel_core::{Color, Drawing, DrawingId};
 use zcel_io::shapes::{LetterEdit, ShapeEdit, ThemeStyle};
 
@@ -38,6 +38,8 @@ actions!(
         ApplyShapeOutline,
         ShapeTextGallery,
         ApplyShapeText,
+        TextOutlineGallery,
+        ApplyTextOutline,
         DrawTextBox,
         EditShapeText,
         /// Type in the Size boxes of the ribbon.
@@ -130,7 +132,7 @@ const THEME: [(u8, &str); 10] = [
     (8, "Accent 5"),
     (9, "Accent 6"),
 ];
-const STANDARD: [(&str, u32); 10] = [
+pub(super) const STANDARD: [(&str, u32); 10] = [
     ("Dark Red", 0xC0_0000),
     ("Red", 0xFF_0000),
     ("Orange", 0xFF_C000),
@@ -184,6 +186,8 @@ pub(super) enum Paint {
     Line,
     /// Its text (WordArt Styles' Text Fill).
     Text,
+    /// The line around its letters (Text Outline).
+    TextLine,
 }
 
 /// What of the making and changing of shapes is going on in a window.
@@ -196,6 +200,7 @@ pub(super) struct ShapeTools {
     fill: ShapeColor,
     line: ShapeColor,
     text: ShapeColor,
+    text_line: ShapeColor,
     /// A shape shown otherwise than the book has it while it is dragged,
     /// what the drag has done to it, and a number for each such look.
     preview: Option<(Drawing, ShapeEdit)>,
@@ -219,6 +224,7 @@ impl ShapeTools {
             fill: ShapeColor::theme(4),
             line: ShapeColor::theme(4),
             text: ShapeColor::theme(1),
+            text_line: ShapeColor::theme(4),
             preview: None,
             looks: 0,
             pressed: None,
@@ -365,7 +371,7 @@ fn shade_of(theme: u8, row: usize) -> (&'static str, ShapeColor) {
 
 /// The palette's colours of the theme by their names, a row of ten at a
 /// time.
-fn theme_palette() -> Vec<(String, ShapeColor)> {
+pub(super) fn theme_palette() -> Vec<(String, ShapeColor)> {
     let mut out: Vec<(String, ShapeColor)> = THEME
         .iter()
         .map(|(theme, name)| ((*name).to_owned(), ShapeColor::theme(*theme)))
@@ -631,6 +637,7 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
             Some(Box::new(ShapeFillGallery))
         }
         "shape_format.wordart_styles.text_fill" => Some(Box::new(ShapeTextGallery)),
+        "shape_format.wordart_styles.text_outline" => Some(Box::new(TextOutlineGallery)),
         _ => None,
     }
 }
@@ -710,6 +717,11 @@ impl Workbook {
             ShapeFillGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Fill), w, cx),
             ShapeOutlineGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Line), w, cx),
             ShapeTextGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::Text), w, cx),
+            TextOutlineGallery => |t, _, w, cx| t.open_shapes(Popup::Paint(Paint::TextLine), w, cx),
+            ApplyTextOutline => |t, _, _, cx| {
+                let line = Fill::Solid(t.shape_tools.text_line.clone());
+                t.edit_shapes(vec![ShapeEdit::Letters(LetterEdit::Line(line))], cx);
+            },
             ApplyShapeText => |t, _, _, cx| {
                 let color = t.shape_tools.text.clone();
                 t.edit_shapes(vec![ShapeEdit::Letters(LetterEdit::Color(Some(color)))], cx);
@@ -1334,6 +1346,7 @@ impl Workbook {
                     Paint::Line => ("Shape Outline", "&No Outline"),
                     // The colour of the shape's style, as Font Color's.
                     Paint::Text => ("Text Fill", "&Automatic"),
+                    Paint::TextLine => ("Text Outline", "&No Outline"),
                 };
                 let body = dialog::scrolled(&scroll, || self.color_cells(paint, cx));
                 let none = dialog::button(none, cx, move |this, window, cx| {
@@ -1419,6 +1432,7 @@ impl Workbook {
                 Paint::Fill => &mut self.shape_tools.fill,
                 Paint::Line => &mut self.shape_tools.line,
                 Paint::Text => &mut self.shape_tools.text,
+                Paint::TextLine => &mut self.shape_tools.text_line,
             };
             *last = color.clone();
         }
@@ -1426,6 +1440,9 @@ impl Workbook {
             Paint::Fill => ShapeEdit::Fill(color),
             Paint::Line => ShapeEdit::Line(color),
             Paint::Text => ShapeEdit::Letters(LetterEdit::Color(color)),
+            Paint::TextLine => {
+                ShapeEdit::Letters(LetterEdit::Line(color.map_or(Fill::None, Fill::Solid)))
+            }
         };
         self.edit_shapes(vec![edit], cx);
     }
@@ -1437,6 +1454,7 @@ impl Workbook {
             Paint::Fill => &tools.fill,
             Paint::Line => &tools.line,
             Paint::Text => &tools.text,
+            Paint::TextLine => &tools.text_line,
         };
         let theme = self.state.book.theme().colors.colors;
         let black = zcel_core::shape::color::Rgba::BLACK;
@@ -1444,7 +1462,7 @@ impl Workbook {
     }
 
     /// What a colour of the theme shows as in this book.
-    fn shown_color(&self, color: &ShapeColor) -> gpui::Rgba {
+    pub(super) fn shown_color(&self, color: &ShapeColor) -> gpui::Rgba {
         let colors = self.state.book.theme().colors.colors;
         let c = color.resolve(&colors, zcel_core::shape::color::Rgba::BLACK);
         gpui::rgb(c.rgb)
@@ -1576,7 +1594,6 @@ pub(super) fn turned_cursor(handle: Handle, turn: f64) -> gpui::CursorStyle {
 mod tests {
     use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, size};
     use zcel_core::Book;
-    use zcel_core::shape::Fill;
     use zcel_core::shape::gallery::by_label;
 
     use super::*;

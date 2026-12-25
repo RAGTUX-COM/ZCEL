@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::distributions::normal_inv;
 use super::{Arg, Eval, Result, Value};
-use crate::CellError;
-use crate::format::{date_serial, serial_to_datetime};
+use crate::format::{DateSystem, date_serial, serial_to_datetime};
+use crate::{CellError, CellRange, SheetId};
 
 /// Smoothing parameters: level, trend, season.
 type Parameters = (f64, f64, f64);
@@ -606,6 +606,30 @@ struct Spectrum {
     alike: Vec<f64>,
 }
 
+/// How many lags [`products`] takes at once.
+const LAGS: usize = 8;
+
+/// The sums of the products of a series with itself moved by `first`
+/// places and by each of the lags after it: together, for the processor to
+/// do several in a step, and each the same to the last bit as alone.
+fn products(v: &[f64], first: usize) -> [f64; LAGS] {
+    let mut sums = [0.; LAGS];
+    for (moved, x) in v[first..].windows(LAGS).zip(v) {
+        for (sum, y) in sums.iter_mut().zip(moved) {
+            *sum += y * x;
+        }
+    }
+    // The last terms of the lags short of the longest.
+    let together = (v.len() - first + 1).saturating_sub(LAGS);
+    for (j, sum) in sums.iter_mut().enumerate() {
+        let moved = v.get(first + j + together..).unwrap_or_default();
+        for (y, x) in moved.iter().zip(&v[together..]) {
+            *sum += y * x;
+        }
+    }
+    sums
+}
+
 impl Spectrum {
     /// `None` for a series that is a straight line.
     fn new(v: &[f64]) -> Option<Self> {
@@ -633,20 +657,31 @@ impl Spectrum {
         let wave: Vec<(f64, f64)> = (0..n)
             .map(|i| (std::f64::consts::TAU * i as f64 / n as f64).sin_cos())
             .collect();
+        // The sums are taken term by term, not by a fast transform: series
+        // that repeat exactly are told by likenesses exactly equal.
         let mut power = vec![0.; n / 2 + 1];
         for (k, p) in power.iter_mut().enumerate().skip(1) {
             let (mut re, mut im) = (0., 0.);
-            for (i, x) in faded.iter().enumerate() {
-                let (sin, cos) = wave[i * k % n];
+            // Where term `i` is in the wave, `i * k % n`.
+            let mut at = 0;
+            for x in &faded {
+                let (sin, cos) = wave[at];
                 re += x * cos;
                 im += x * sin;
+                at += k;
+                if at >= n {
+                    at -= n;
+                }
             }
             *p = re * re + im * im;
         }
         let mut alike = vec![1.];
-        for lag in 1..n - 1 {
-            let sum: f64 = rest[lag..].iter().zip(&rest).map(|(a, b)| a * b).sum();
-            alike.push(sum * n as f64 / (n - lag) as f64 / size);
+        for first in (1..n - 1).step_by(LAGS) {
+            let lags = first..(first + LAGS).min(n - 1);
+            let sums = products(&rest, first);
+            alike.extend(
+                (lags.zip(sums)).map(|(lag, sum)| sum * n as f64 / (n - lag) as f64 / size),
+            );
         }
         Some(Self { n, power, alike })
     }
@@ -1079,11 +1114,24 @@ impl Fitted {
 /// The series fitted last. A column of forecasts, as Forecast Sheet
 /// writes it, asks for the same series in every cell, and finding the
 /// season and the fit of a long one takes a moment each time. A series
-/// is known by its dates and values themselves, so nothing here has to
-/// be told when cells change.
+/// is known by its dates and values themselves, and while its cells do not
+/// change by where they are, so that each forecast need not read them all
+/// again: [`EtsCache::invalidate`] is told when they do.
 #[derive(Default)]
 pub(super) struct EtsCache {
     fitted: Mutex<Vec<Arc<Fitted>>>,
+    placed: Mutex<Vec<(Place, Arc<Fitted>)>>,
+}
+
+/// Where the series of a call is, and how it is to be read.
+#[derive(Clone, PartialEq)]
+struct Place {
+    timeline: (SheetId, CellRange),
+    values: (SheetId, CellRange),
+    dates: DateSystem,
+    season: usize,
+    complete: bool,
+    aggregation: usize,
 }
 
 impl EtsCache {
@@ -1108,7 +1156,32 @@ impl EtsCache {
         made
     }
 
+    fn at(&self, place: &Place) -> Option<Arc<Fitted>> {
+        let placed = self.placed.lock().unwrap_or_else(|e| e.into_inner());
+        let found = placed.iter().find(|(p, _)| p == place);
+        found.map(|(_, fitted)| fitted.clone())
+    }
+
+    fn put(&self, place: Place, fitted: Arc<Fitted>) {
+        let mut placed = self.placed.lock().unwrap_or_else(|e| e.into_inner());
+        placed.retain(|(p, _)| *p != place);
+        placed.insert(0, (place, fitted));
+        placed.truncate(Self::KEPT);
+    }
+
+    /// Forgets where the series are that have cells `changed` says are not
+    /// what they were.
+    pub(super) fn invalidate(&mut self, changed: impl Fn(SheetId, CellRange) -> bool) {
+        let placed = self.placed.get_mut().unwrap_or_else(|e| e.into_inner());
+        placed.retain(|(p, _)| {
+            ![p.timeline, p.values]
+                .into_iter()
+                .any(|(sheet, range)| changed(sheet, range))
+        });
+    }
+
     pub(super) fn clear(&mut self) {
+        self.invalidate(|_, _| true);
         self.fitted
             .get_mut()
             .unwrap_or_else(|e| e.into_inner())
@@ -1130,15 +1203,30 @@ impl Eval<'_> {
         aggregation: f64,
         valid: bool,
     ) -> Result<Arc<Fitted>> {
-        let (dates, values) = self.pairs(timeline, values)?;
         let season = season.unwrap_or(1.);
-        if !valid
-            || season.fract() != 0.
-            || !(0. ..=LONGEST_SEASON).contains(&season)
-            || !(completion == 0. || completion == 1.)
-            || aggregation.fract() != 0.
-            || !(1. ..=7.).contains(&aggregation)
-        {
+        let valid = valid
+            && season.fract() == 0.
+            && (0. ..=LONGEST_SEASON).contains(&season)
+            && (completion == 0. || completion == 1.)
+            && aggregation.fract() == 0.
+            && (1. ..=7.).contains(&aggregation);
+        let cache = self.cells.lookup_cache();
+        let place = match (timeline, values) {
+            (Arg::Range(s, timeline), Arg::Range(t, values)) if valid => Some(Place {
+                timeline: (*s, *timeline),
+                values: (*t, *values),
+                dates: self.cells.date_system(),
+                season: season as usize,
+                complete: completion == 1.,
+                aggregation: aggregation as usize,
+            }),
+            _ => None,
+        };
+        if let Some(found) = place.as_ref().zip(cache).and_then(|(p, c)| c.ets().at(p)) {
+            return self.ets_known(found);
+        }
+        let (dates, values) = self.pairs(timeline, values)?;
+        if !valid {
             return Err(CellError::Num);
         }
         if dates.len() < 2 {
@@ -1153,10 +1241,18 @@ impl Eval<'_> {
             aggregation: aggregation as usize,
         };
         let build = |given: Given| Fitted::new(given, dates, values);
-        let fitted = match self.cells.lookup_cache() {
+        let fitted = match cache {
             Some(cache) => cache.ets().fitted(given, build),
             None => Arc::new(build(given)),
         };
+        if let Some((place, cache)) = place.zip(cache) {
+            cache.ets().put(place, fitted.clone());
+        }
+        self.ets_known(fitted)
+    }
+
+    /// A series made ready, or the error of the call that is given it.
+    fn ets_known(&self, fitted: Arc<Fitted>) -> Result<Arc<Fitted>> {
         if let Err((e, declined)) = fitted.series {
             if declined {
                 self.declined.set(true);

@@ -533,6 +533,9 @@ impl<'a> Drawn<'a> {
                 "shape_format.wordart_styles.text_fill" => {
                     wb.last_shape_color(super::shape_tools::Paint::Text)
                 }
+                "shape_format.wordart_styles.text_outline" => {
+                    wb.last_shape_color(super::shape_tools::Paint::TextLine)
+                }
                 "shape_format.shape_styles.shape_outline"
                 | "chart_format.shape_styles.shape_outline"
                 | "picture_format.picture_styles.picture_border" => {

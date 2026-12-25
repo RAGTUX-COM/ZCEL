@@ -223,7 +223,7 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 13] = [
+const OFF_ITEMS: [&str; 14] = [
     "Across Worksheets\u{2026}",
     "Justify",
     "Align Left",
@@ -236,8 +236,9 @@ const OFF_ITEMS: [&str; 13] = [
     "Distribute Vertically",
     "Group",
     "Ungroup",
-    // For a shape that can hold text, which a line cannot.
+    // These two for a shape that can hold text, which a line cannot.
     "Text Colors\u{2026}",
+    "Outline Colors\u{2026}",
 ];
 
 /// Checks that `items` are zcel's commands, submenus included.
