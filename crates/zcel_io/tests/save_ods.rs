@@ -350,3 +350,51 @@ fn what_is_left_out_is_said_first() {
             .contains("read only")
     );
 }
+
+/// What Excel's files have that the format has no place for, each named
+/// in the question before the save: none goes without a word.
+#[test]
+fn each_thing_left_out_has_its_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.ods");
+    for (name, what) in [
+        ("excel-oracle/pictures.xlsx", "the backgrounds of sheets"),
+        (
+            "excel-oracle/picture-colors.xlsx",
+            "how pictures are turned, recolored, outlined and given effects",
+        ),
+        (
+            "excel-oracle/header-picture.xlsx",
+            "pictures in headers and footers",
+        ),
+        ("metafiles/objects.xlsx", "embedded objects"),
+        ("excel-oracle/phonetic.xlsx", "phonetic guides"),
+        ("excel-oracle/views.xlsx", "custom views"),
+        ("other/splits.xlsx", "panes that are split and not frozen"),
+        (
+            "excel-oracle/cell-formats.xlsx",
+            "checkboxes in cells, which become TRUE and FALSE",
+        ),
+        (
+            "corpus/structured.xlsx",
+            "names of tables in formulas, which become cells",
+        ),
+        (
+            "corpus/conditional.xlsx",
+            "conditional formats after the first that holds for a cell",
+        ),
+        (
+            "excel-oracle/outline-ops.xlsx",
+            "the sorting a table or a sheet remembers",
+        ),
+    ] {
+        let book = zcel_io::load(&fixture(name)).unwrap().book;
+        let options = zcel_io::SaveOptions::default();
+        let source = fixture(name);
+        let prepared =
+            zcel_io::prepare_with(&book, book.first_sheet(), &path, Some(&source), options);
+        let left_out = prepared.unwrap().left_out().to_vec();
+        assert!(left_out.contains(&what), "{name}: {left_out:?}");
+    }
+}
+
