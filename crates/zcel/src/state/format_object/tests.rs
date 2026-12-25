@@ -494,3 +494,52 @@ fn a_protected_sheet_keeps_its_objects() {
     }
     assert_eq!(pane.state.undo.len(), steps);
 }
+
+/// A workbook marked as final keeps its objects as they are, whatever page
+/// of the pane asks, and so does a sheet in a group, where no object is
+/// selected.
+#[test]
+fn a_final_workbook_and_a_group_keep_their_objects() {
+    let changes = [
+        (What::Height, Value::Number(3.)),
+        (What::Rotation, Value::Number(30.)),
+        (What::KeepRatio, Value::On(true)),
+        (What::Prints, Value::On(false)),
+        (What::Follows, Value::Choice(2)),
+        (What::Margin(0), Value::Number(1.)),
+        (What::Paint(Part::Fill), Value::Choice(2)),
+        (What::LineWidth(Part::Line), Value::Number(4.)),
+        (What::EffectPreset(EffectKind::Shadow), Value::Choice(1)),
+        (What::Paint(Part::TextLine), Value::Choice(1)),
+    ];
+    let mut pane = Pane::new(&["Rectangle"], FormatPage::Size);
+    let shape = pane.state.selected_drawings();
+    pane.state.set_final(true);
+    let (steps, was) = (pane.state.undo.len(), pane.state.book.drawing_snapshot());
+    for (what, value) in changes.clone() {
+        assert!(
+            !pane.state.set_format(&mut pane.memory, what, value),
+            "{what:?}"
+        );
+    }
+    assert_eq!(pane.state.undo.len(), steps);
+    assert!(pane.state.book.drawing_snapshot() == was);
+    pane.state.set_final(false);
+    // A second sheet, grouped with the first, which is shown again.
+    let first = pane.state.sheet();
+    pane.state.add_sheet();
+    pane.state.group_toward(-1);
+    assert_eq!(pane.state.sheet(), first);
+    assert!(pane.state.is_grouped());
+    pane.state.select_drawings(&shape);
+    assert!(pane.state.selected_drawings().is_empty());
+    let (steps, was) = (pane.state.undo.len(), pane.state.book.drawing_snapshot());
+    for (what, value) in changes {
+        assert!(
+            !pane.state.set_format(&mut pane.memory, what, value),
+            "{what:?}"
+        );
+    }
+    assert_eq!(pane.state.undo.len(), steps);
+    assert!(pane.state.book.drawing_snapshot() == was);
+}
