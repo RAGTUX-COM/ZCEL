@@ -526,11 +526,7 @@ impl Workbook {
             .collect();
         let list = widgets::list_box("Analysis Tools", LIST_HEIGHT).children(rows);
         self.form_panel("Data Analysis", LIST_WIDTH, window, cx)
-            .child(
-                column()
-                    .child(dialog::label("&Analysis Tools"))
-                    .child(list),
-            )
+            .child(column().child(dialog::label("&Analysis Tools")).child(list))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::open_tool),
                 dialog::button("Cancel", cx, Self::close_form),
