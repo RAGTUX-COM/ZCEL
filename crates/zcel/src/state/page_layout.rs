@@ -20,8 +20,8 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use zcel_core::print::{
-    POINTS_PER_INCH, PageOrder, PageSetup, join_sections, page_bands, section_from_edit,
-    section_to_edit, split_sections,
+    HEADER_LIMIT, POINTS_PER_INCH, PageOrder, PageSetup, cut_header, fits_header, header_length,
+    join_sections, page_bands, section_from_edit, section_to_edit, split_sections,
 };
 use zcel_core::{Axis, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, SheetViewMode};
 
@@ -462,6 +462,10 @@ pub struct MarginGrip {
     pub leading: bool,
 }
 
+/// What is said when a header typed in place is cut.
+const HEADER_CUT: &str =
+    "A header or footer holds 255 characters, its codes among them. The rest was left out.";
+
 /// The least a page keeps for its cells between two margins, in inches.
 const MIN_ROOM: f64 = 0.5;
 
@@ -760,7 +764,21 @@ impl GridState {
     }
 
     fn write_header(&mut self, sheet: SheetId, place: HeaderPlace, sections: &[String; 3]) {
-        let joined = join_sections(sections);
+        let mut sections = sections.clone();
+        let whole = join_sections(&sections);
+        // Excel does not open a file with a longer one.
+        if !fits_header(&whole) {
+            let at = place.section.min(2);
+            sections[at] = String::new();
+            let others = join_sections(&sections);
+            let own = split_sections(&whole)[at].clone();
+            let room = HEADER_LIMIT.saturating_sub(header_length(&others) + 2);
+            sections[at] = cut_header(&own, room).to_owned();
+        }
+        let joined = join_sections(&sections);
+        if joined != whole {
+            self.refuse(HEADER_CUT);
+        }
         if self.header_string(sheet, place) == joined {
             return;
         }
@@ -1361,6 +1379,31 @@ mod tests {
         // Emptied, the section goes.
         s.set_header_section(place(false, 1, 1), "");
         assert_eq!(s.page_setup().header_footer.first_header, "");
+    }
+
+    /// Excel 365 opens a file whose header has 255 characters and not one
+    /// with 256.
+    #[test]
+    fn a_header_too_long_for_a_file_is_cut() {
+        let mut s = state();
+        let place = |section| HeaderPlace {
+            footer: false,
+            section,
+            page: 1,
+        };
+        s.set_header_section(place(0), "left");
+        s.set_header_section(place(1), &"x".repeat(247));
+        assert!(s.take_refusal().is_none());
+        s.set_header_section(place(1), &format!("{}&[Page]", "x".repeat(246)));
+        assert!(s.take_refusal().is_some());
+        let header = &s.page_setup().header_footer.odd_header;
+        assert_eq!(*header, format!("&Lleft&C{}", "x".repeat(246)));
+        // Page Setup's is refused.
+        let mut setup = s.page_setup().clone();
+        setup.header_footer.odd_footer = "x".repeat(256);
+        s.set_page_setup(setup);
+        assert!(s.take_refusal().is_some());
+        assert_eq!(s.page_setup().header_footer.odd_footer, "");
     }
 
     #[test]

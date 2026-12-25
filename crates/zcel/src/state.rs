@@ -128,6 +128,7 @@ use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
 };
+pub use print::too_much;
 pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use slicers::{
     SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,

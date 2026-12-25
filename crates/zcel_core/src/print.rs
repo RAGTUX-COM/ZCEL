@@ -18,8 +18,8 @@ mod preview;
 use std::collections::BTreeSet;
 
 pub use headers::{
-    HeaderContext, HeaderRun, join_sections, render_section, section_from_edit, section_to_edit,
-    split_sections,
+    HEADER_LIMIT, HeaderContext, HeaderRun, cut_header, fits_header, header_length, join_sections,
+    render_section, section_from_edit, section_to_edit, split_sections,
 };
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page};
@@ -530,6 +530,9 @@ pub fn cols_of(range: CellRange) -> Option<(u32, u32)> {
 pub const LAST_COL: u32 = MAX_COLS - 1;
 /// The last row index, for a row break's `max`.
 pub const LAST_ROW: u32 = MAX_ROWS - 1;
+/// The most page breaks a sheet has across its rows, and across its
+/// columns: Excel 365 opens a file with 1,024 and not one with 1,025.
+pub const MAX_BREAKS: usize = 1024;
 
 #[cfg(test)]
 mod tests {
