@@ -1135,3 +1135,8 @@ run Expon A1:A8 D1 0.000123456789012345 FALSE FALSE FALSE
 case rv smoothing damping third
 col A1 use one
 run Expon A1:A8 D1 0.333333333333333 FALSE FALSE FALSE
+case rv regression ranges overlap
+col A1 use one
+col B1 use two
+col C1 1 4 2 8 5 7 3 6
+run Regress B1:B8 A1:C8 TRUE FALSE 95 E1 TRUE TRUE FALSE FALSE - FALSE -

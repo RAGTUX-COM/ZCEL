@@ -25,6 +25,9 @@ pub struct Regression {
 const MAX_VARIABLES: usize = 16;
 
 pub(super) fn run(page: &mut Page, asked: &Regression) -> Result<(), ToolError> {
+    if asked.y.sheet == asked.x.sheet && asked.y.range.intersection(&asked.x.range).is_some() {
+        return refuse("X range and Y range cannot overlap.");
+    }
     let y = page.one_line(asked.y, asked.labels)?;
     // The y may lie across; the x then do too.
     let by = lies(asked.y.range)
