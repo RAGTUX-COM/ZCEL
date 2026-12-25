@@ -1161,16 +1161,29 @@ fn loss_question(
     file: &zcel_io::Prepared,
 ) -> Option<(String, Option<String>)> {
     let left_out = file.left_out();
+    // Excel has no such question: it opens a damaged file repaired, or not
+    // at all, and says so then.
+    if left_out.is_empty() && !file.damaged().is_empty() {
+        let question = format!(
+            "Parts of {} are damaged, and zcel could not read all they hold.  Do you want to \
+             save it without that?",
+            file_name(path)
+        );
+        let detail = format!("The file will not hold: {}.", file.damaged().join("; "));
+        return Some((question, Some(detail)));
+    }
     let ods = Format::from_path(path).is_ok_and(|f| f == Format::Ods);
     let asks = !left_out.is_empty() || (ods && in_place);
+    let damaged = file.damaged().iter().map(String::as_str);
+    let all: Vec<&str> = left_out.iter().copied().chain(damaged).collect();
     asks.then(|| {
         let question = format!(
             "{} may contain features that are not compatible with this format.  Do you want to \
              continue to save in this format?",
             file_name(path)
         );
-        let detail = (!left_out.is_empty())
-            .then(|| format!("The file will not hold: {}.", left_out.join("; ")));
+        let detail =
+            (!all.is_empty()).then(|| format!("The file will not hold: {}.", all.join("; ")));
         (question, detail)
     })
 }

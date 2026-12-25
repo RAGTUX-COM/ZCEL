@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use super::super::model::{DECLARATION, Font, MAIN, Rich, attr, range_text, text_value};
 use super::super::source::Lost;
-use super::super::xml::{Node, Pull};
+use super::super::xml::Node;
 use super::looks::inches;
 use super::{OFFICE, chart};
 use crate::archive::Archive;
@@ -176,7 +176,7 @@ impl Drawings {
             .charts
             .entry(archive.index_of(&name)?)
             .or_insert_with(|| {
-                let whole = archive.stream(&name, |r| Pull::new(r).all())?;
+                let whole = super::pulled(archive, &name, |pull| pull.all())?;
                 chart::part(&whole)
             })
             .clone()?;

@@ -341,7 +341,10 @@ fn a_file_cut_short_is_read_as_far_as_it_goes() {
     let book = &loaded.book;
     assert!(book.len(book.first_sheet()) > 30);
     let said = loaded.report.summary().unwrap();
-    assert!(said.contains("The end of the damaged file"), "{said}");
+    assert!(
+        said.contains("content.xml of the file is damaged"),
+        "{said}"
+    );
 }
 
 /// Entities a file declares itself are not looked at, however deep.

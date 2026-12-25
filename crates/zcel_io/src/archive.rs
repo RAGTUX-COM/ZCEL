@@ -18,6 +18,7 @@ use zip::ZipArchive;
 
 use crate::Error;
 use crate::layout::elements;
+use crate::package::damage::{self, Reading};
 
 /// Most entries a package may have. A workbook has a part per sheet,
 /// drawing, chart, table and comment list and a few more for the book;
@@ -109,6 +110,11 @@ pub(crate) struct Archive {
     /// Parts the package has that could not be read at all: the entry
     /// does not inflate, or a reader found it is not XML.
     unreadable: RefCell<BTreeSet<String>>,
+    /// Parts that are damaged, of which what is before the damage was read.
+    damaged: RefCell<BTreeSet<String>>,
+    /// Parts a reader that says itself which are damaged read as they
+    /// streamed by.
+    streamed: RefCell<HashSet<usize>>,
     /// Worksheets whose cells were read already, as they are without the
     /// rows of their `<sheetData>`, which is all the other readers need.
     skeletons: RefCell<HashMap<usize, Rc<str>>>,
@@ -198,6 +204,8 @@ impl Archive {
             texts: RefCell::default(),
             repaired: RefCell::default(),
             unreadable: RefCell::default(),
+            damaged: RefCell::default(),
+            streamed: RefCell::default(),
             skeletons: RefCell::default(),
             shared: RefCell::default(),
             inflated: Cell::new(0),
@@ -292,7 +300,7 @@ impl Archive {
                 if !whole {
                     self.repaired.borrow_mut().insert(name.to_owned());
                 }
-                Some(Rc::from(text))
+                self.readable(name, text).map(Rc::from)
             }
         };
         self.texts.borrow_mut().insert(index, text.clone());
@@ -321,6 +329,77 @@ impl Archive {
         Ok(())
     }
 
+    /// `text`, all of the part `name`, as the readers are given it: where
+    /// it is damaged, what can be read stands in for it (see [`damage`]),
+    /// and loading says so.
+    fn readable(&self, name: &str, text: String) -> Option<String> {
+        match damage::read(name, &text) {
+            Reading::Whole => Some(text),
+            Reading::Cut(cut) => {
+                self.damaged.borrow_mut().insert(name.to_owned());
+                Some(cut)
+            }
+            Reading::Empty(empty) => {
+                self.note_unreadable(name);
+                Some(empty)
+            }
+            Reading::Nothing => {
+                self.note_unreadable(name);
+                None
+            }
+        }
+    }
+
+    /// Records that a part was read as it streamed by, and whether it was
+    /// whole.
+    pub(crate) fn note_streamed(&self, name: &str, whole: bool) {
+        self.streamed.borrow_mut().extend(self.index_of(name));
+        if !whole {
+            self.note_damaged(name);
+        }
+    }
+
+    /// Records that a part read as it streamed by ended before its end.
+    pub(crate) fn note_damaged(&self, name: &str) {
+        self.damaged.borrow_mut().insert(name.to_owned());
+    }
+
+    /// Reads through the parts no reader asked for, to say which of them
+    /// are damaged: a save keeps them as they are.
+    pub(crate) fn check_unread(&self) {
+        for name in self.entry_names() {
+            let read = self.index_of(&name).is_none_or(|index| {
+                self.texts.borrow().contains_key(&index)
+                    || self.streamed.borrow().contains(&index)
+                    || self.skeletons.borrow().contains_key(&index)
+            });
+            if !read && damage::is_xml(&name) {
+                let text = self.stream(&name, |r| {
+                    let mut bytes = Vec::new();
+                    r.read_to_end(&mut bytes).ok()?;
+                    Some(lenient(bytes).0)
+                });
+                if let Some(text) = text.flatten() {
+                    self.readable(&name, text);
+                }
+            }
+        }
+    }
+
+    /// The parts of which only what is before the damage was read, by
+    /// name.
+    pub(crate) fn damaged(&self) -> Vec<String> {
+        let unreadable = self.unreadable.borrow();
+        let damaged = self.damaged.borrow();
+        damaged.difference(&unreadable).cloned().collect()
+    }
+
+    /// All parts that are damaged or could not be read, by name.
+    pub(crate) fn not_whole(&self) -> Vec<String> {
+        let unreadable = self.unreadable.borrow();
+        self.damaged.borrow().union(&unreadable).cloned().collect()
+    }
+
     /// Records that part `name`, which the package has, could not be
     /// read, so that loading says so instead of leaving out what it
     /// holds without a word.
@@ -341,7 +420,9 @@ impl Archive {
     /// Records what a worksheet is without its cells, once they are read,
     /// for the readers that come after.
     pub(crate) fn set_skeleton(&self, name: &str, xml: String) {
-        if let Some(index) = self.index_of(name) {
+        if let Some(index) = self.index_of(name)
+            && let Some(xml) = self.readable(name, xml)
+        {
             self.skeletons.borrow_mut().insert(index, xml.into());
         }
     }
@@ -549,13 +630,16 @@ mod tests {
 
     #[test]
     fn reads_parts_once_and_finds_them_in_any_case() {
-        let bytes = zip_of(&[("xl/workbook.xml", b"<workbook/>"), ("xl/Other.xml", b"x")]);
+        let bytes = zip_of(&[
+            ("xl/workbook.xml", b"<workbook/>"),
+            ("xl/Other.xml", b"<x/>"),
+        ]);
         let archive = Archive::from_bytes(bytes).unwrap();
         assert_eq!(
             archive.read_entry("xl/workbook.xml").as_deref(),
             Some("<workbook/>")
         );
-        assert_eq!(archive.read_entry("xl/other.xml").as_deref(), Some("x"));
+        assert_eq!(archive.read_entry("xl/other.xml").as_deref(), Some("<x/>"));
         assert_eq!(archive.read_entry("xl/missing.xml"), None);
         let inflated = archive.inflated.get();
         archive.read_entry("xl/workbook.xml");
@@ -574,7 +658,7 @@ mod tests {
 
     #[test]
     fn a_part_shared_by_many_is_not_given_out_without_end() {
-        let part = vec![b' '; 5 << 20];
+        let part = [b"<a>".as_slice(), &vec![b' '; 5 << 20], b"</a>"].concat();
         let archive = Archive::from_bytes(zip_of(&[("a.xml", &part)])).unwrap();
         for _ in 0..7 {
             assert!(archive.read_shared("a.xml").is_some());

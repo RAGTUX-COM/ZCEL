@@ -31,6 +31,9 @@ pub(crate) struct Converted {
     pub bytes: Vec<u8>,
     /// What of the file could not be read, as the load report says it.
     pub lost: Vec<&'static str>,
+    /// The parts of the file that are damaged, by name: what comes after
+    /// the damage is not in the package.
+    pub damaged: Vec<String>,
     /// Form controls that are in the package but not as .xlsx has them, so
     /// that they are kept and not drawn.
     pub controls: usize,

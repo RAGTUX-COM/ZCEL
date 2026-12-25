@@ -694,6 +694,10 @@ fn write_sheet(
     for (rid, part) in &parts {
         let xml = out.read(part).ok_or_else(|| malformed(part))?;
         let mut timelines = Doc::parse(&xml).ok_or_else(|| malformed(part))?;
+        if timelines.children.is_empty() {
+            // Nothing in it is the book's: it may stand for a damaged one.
+            continue;
+        }
         let mut kept: Vec<String> = Vec::new();
         for child in &timelines.children {
             let name =

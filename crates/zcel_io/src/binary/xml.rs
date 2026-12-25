@@ -164,6 +164,10 @@ pub(super) struct Pull<R> {
     /// The last element was empty, so its end comes next.
     empty: bool,
     depth: usize,
+    /// The names of the elements that are open, one after another, and
+    /// where each starts.
+    names: Vec<u8>,
+    starts: Vec<usize>,
     /// How many elements more may be gathered now.
     nodes: usize,
     /// How many more of those that are kept.
@@ -173,6 +177,8 @@ pub(super) struct Pull<R> {
     /// The part broke off, or held what no workbook does.
     pub damaged: bool,
     over: bool,
+    /// It has an element at all.
+    any: bool,
 }
 
 impl<R: BufRead> Pull<R> {
@@ -187,11 +193,14 @@ impl<R: BufRead> Pull<R> {
             buffer: Vec::new(),
             empty: false,
             depth: 0,
+            names: Vec::new(),
+            starts: Vec::new(),
             nodes: MAX_NODES,
             kept: MAX_NODES,
             renamed: Vec::new(),
             damaged: false,
             over: false,
+            any: false,
         }
     }
 
@@ -204,9 +213,18 @@ impl<R: BufRead> Pull<R> {
         while !self.over {
             self.buffer.clear();
             let (tag, empty) = match self.reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(e)) => (tag(&e, &mut self.renamed), false),
+                Ok(Event::Start(e)) => {
+                    self.starts.push(self.names.len());
+                    self.names.extend_from_slice(e.name().as_ref().as_bytes());
+                    (tag(&e, &mut self.renamed), false)
+                }
                 Ok(Event::Empty(e)) => (tag(&e, &mut self.renamed), true),
-                Ok(Event::End(_)) => {
+                Ok(Event::End(e)) => {
+                    // An end that is another element's ends this one.
+                    let start = self.starts.pop();
+                    let open = start.map(|start| &self.names[start..]);
+                    self.damaged |= open != Some(e.name().as_ref().as_bytes());
+                    self.names.truncate(start.unwrap_or_default());
                     if self.depth == 0 {
                         continue;
                     }
@@ -223,7 +241,7 @@ impl<R: BufRead> Pull<R> {
                     return Item::Text(text);
                 }
                 Ok(Event::Eof) => {
-                    self.damaged |= self.depth > 0;
+                    self.damaged |= self.depth > 0 || !self.any;
                     self.over = true;
                     continue;
                 }
@@ -234,6 +252,7 @@ impl<R: BufRead> Pull<R> {
                 }
                 _ => continue,
             };
+            self.any = true;
             self.depth += 1;
             if self.depth > MAX_DEPTH {
                 self.damaged = true;

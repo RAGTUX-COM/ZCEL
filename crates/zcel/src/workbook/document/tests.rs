@@ -409,3 +409,66 @@ fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
     assert!(!vcx.has_pending_prompt());
     assert_eq!(held().as_deref(), Some("second"));
 }
+
+/// Before a save that writes a damaged part anew the question says what
+/// goes; No leaves the file as it was, and once saved it asks nothing.
+#[gpui::test]
+fn saving_a_damaged_file_says_what_is_lost(cx: &mut TestAppContext) {
+    use std::io::{Read, Write};
+
+    let (_dir, file) = file_in("damaged", "Plan.xlsx");
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..50 {
+        let _ = book.set_input(sheet, zcel_core::CellRef::new(row, 0), "7");
+    }
+    zcel_io::save_as(&book, sheet, &file, None).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for at in 0..zip.len() {
+        let mut part = zip.by_index(at).unwrap();
+        let name = part.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        if name == "xl/worksheets/sheet1.xml" {
+            bytes.truncate(bytes.len() / 2);
+        }
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    drop(zip);
+    let damaged = out.finish().unwrap().into_inner();
+    std::fs::write(&file, &damaged).unwrap();
+
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let _ = window.update(vcx, |wb, window, cx| {
+        wb.load_in_place(file.clone(), window, cx);
+    });
+    vcx.run_until_parked();
+    let save = |vcx: &mut VisualTestContext| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select("B1".parse().unwrap(), false);
+                s.type_text("8");
+                s.commit();
+            });
+            wb.save(false, window, cx).detach();
+        });
+        vcx.run_until_parked();
+    };
+    save(vcx);
+    let (question, detail) = vcx.pending_prompt().unwrap();
+    assert!(question.starts_with("Parts of Plan.xlsx are damaged"));
+    assert!(detail.contains("xl/worksheets/sheet1.xml"), "{detail}");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    assert_eq!(std::fs::read(&file).unwrap(), damaged);
+    save(vcx);
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert!(zcel_io::load(&file).unwrap().report.is_empty());
+    save(vcx);
+    assert!(!vcx.has_pending_prompt());
+}

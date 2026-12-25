@@ -43,6 +43,7 @@ pub(crate) mod cell_pictures;
 pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod controls;
+pub(crate) mod damage;
 pub(crate) mod drawings;
 mod equations;
 pub(crate) mod links;
@@ -75,7 +76,7 @@ const XLTX_MAIN: &str =
 const XLTM_MAIN: &str = "application/vnd.ms-excel.template.macroEnabled.main+xml";
 pub(crate) const WORKBOOK: &str = "xl/workbook.xml";
 const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
-const CONTENT_TYPES: &str = "[Content_Types].xml";
+pub(crate) const CONTENT_TYPES: &str = "[Content_Types].xml";
 pub(crate) const STYLES: &str = "xl/styles.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 const METADATA: &str = "xl/metadata.xml";

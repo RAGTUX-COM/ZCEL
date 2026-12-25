@@ -290,16 +290,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
-- **A notes' drawing that cannot be read blocks saving changed notes.**
-  On a sheet whose notes or threads changed, the other shapes in the
-  sheet's VML are kept as written, VML that is not
-  well-formed XML included (Excel 2007 and 2010 write unclosed `<br>`
-  tags, and zcel reads it as loosely as Excel does). A VML that cannot be
-  read even so, where a shape is never closed or the part is not UTF-8,
-  makes the save fail with a message naming the sheet, rather than lose
-  what it holds; saving with that sheet's notes as the file had them
-  works. (Header and footer pictures, in a VML of their own, are kept
-  since 0.2.)
+- **Damaged parts of a file.** Excel offers to repair a damaged file and
+  lists what it took out. zcel opens it with what it can read and says
+  which parts are damaged. A save keeps a damaged part as it is unless
+  something of what it holds is changed or it is written at every save (a
+  sheet's cells, the texts, the styles, the list of sheets); then zcel
+  asks first and names what is lost. Of a damaged part of another kind,
+  such as a drawing or a PivotTable, nothing is shown, even if part of it
+  could be read. A file whose list of the workbook's parts
+  (`xl/_rels/workbook.xml.rels`) is damaged is not opened.
 - **Links to other workbooks** are typed, updated from their sources,
   led to another file and broken (Data > Workbook Links), with these
   differences from Excel:

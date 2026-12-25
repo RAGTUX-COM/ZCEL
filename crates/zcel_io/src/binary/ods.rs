@@ -96,7 +96,7 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     }
     let archive = Archive::from_bytes(bytes.to_vec())?;
     if archive
-        .stream("META-INF/manifest.xml", encrypted)
+        .stream("META-INF/manifest.xml", |r| encrypted(&mut Pull::new(r)))
         .unwrap_or(false)
     {
         return Err(Error::UnsupportedEncryption(
@@ -107,11 +107,8 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
         settings: Settings::read(&archive),
         ..Converter::default()
     };
-    archive.stream("styles.xml", |r| reader.styles(Pull::new(r)));
-    if archive
-        .stream("content.xml", |r| reader.content(Pull::new(r)))
-        .is_none()
-    {
+    pulled(&archive, "styles.xml", |pull| reader.styles(pull));
+    if pulled(&archive, "content.xml", |pull| reader.content(pull)).is_none() {
         return Err(Error::Corrupt("it holds no workbook".into()));
     }
     archive.check()?;
@@ -125,14 +122,31 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     {
         reader.lost.add("macros");
     }
-    let made = reader.finish(&archive)?;
+    let mut made = reader.finish(&archive)?;
+    archive.check_unread();
+    made.damaged = archive.not_whole();
     archive.check()?;
     Ok(Some(made))
 }
 
+/// What `read` makes of the part `name`, which is among the damaged ones
+/// when it breaks off.
+fn pulled<T>(
+    archive: &Archive,
+    name: &str,
+    read: impl FnOnce(&mut Pull<&mut dyn BufRead>) -> T,
+) -> Option<T> {
+    let (read, damaged) = archive.stream(name, |r| {
+        let mut pull = Pull::new(r);
+        let read = read(&mut pull);
+        (read, pull.damaged)
+    })?;
+    archive.note_streamed(name, !damaged);
+    Some(read)
+}
+
 /// Whether the manifest says that some part is encrypted.
-fn encrypted(r: &mut dyn BufRead) -> bool {
-    let mut pull = Pull::new(r);
+fn encrypted<R: BufRead>(pull: &mut Pull<R>) -> bool {
     loop {
         match pull.next() {
             Item::Open(tag) if tag.name == "manifest:encryption-data" => return true,
@@ -152,7 +166,7 @@ struct Settings {
 impl Settings {
     fn read(archive: &Archive) -> Self {
         let mut out = Self::default();
-        let Some(whole) = archive.stream("settings.xml", |r| Pull::new(r).all()) else {
+        let Some(whole) = pulled(archive, "settings.xml", |pull| pull.all()) else {
             return out;
         };
         let views = whole
@@ -323,7 +337,7 @@ struct Converter {
 }
 
 impl Converter {
-    fn styles<R: BufRead>(&mut self, mut pull: Pull<R>) {
+    fn styles<R: BufRead>(&mut self, pull: &mut Pull<R>) {
         loop {
             match pull.next() {
                 Item::Open(tag) => match tag.name.as_str() {
@@ -346,12 +360,9 @@ impl Converter {
                 Item::Close | Item::Text(_) => {}
             }
         }
-        if pull.damaged {
-            self.lost.add("some styles");
-        }
     }
 
-    fn content<R: BufRead>(&mut self, mut pull: Pull<R>) {
+    fn content<R: BufRead>(&mut self, pull: &mut Pull<R>) {
         loop {
             pull.refill();
             match pull.next() {
@@ -378,7 +389,7 @@ impl Converter {
                             self.lost.add("macros");
                         }
                     }
-                    "table:table" if self.found => self.table(&mut pull, &tag),
+                    "table:table" if self.found => self.table(pull, &tag),
                     "table:calculation-settings" => {
                         let node = pull.node(tag);
                         self.calculation(&node);
@@ -429,9 +440,6 @@ impl Converter {
                 Item::Over => break,
                 Item::Close | Item::Text(_) => {}
             }
-        }
-        if pull.damaged {
-            self.lost.add("the end of the damaged file");
         }
         self.start();
     }
@@ -1894,6 +1902,7 @@ impl Converter {
         Ok(Converted {
             bytes: zip_parts(head.into_iter().chain(rest))?,
             lost: self.lost.0,
+            damaged: Vec::new(),
             controls: 0,
         })
     }
@@ -2122,7 +2131,7 @@ fn day(text: &str, from_1904: bool) -> Option<f64> {
 /// name, relationship, content type and XML.
 fn properties(archive: &Archive) -> Vec<(&'static str, &'static str, &'static str, String)> {
     let mut out = Vec::new();
-    let Some(whole) = archive.stream("meta.xml", |r| Pull::new(r).all()) else {
+    let Some(whole) = pulled(archive, "meta.xml", |pull| pull.all()) else {
         return out;
     };
     let Some(meta) = whole
@@ -2249,7 +2258,7 @@ mod tests {
         let xml = format!(
             "<office:document-content><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:spreadsheet>{before}<table:table table:name=\"A\">{inside}</table:table></office:spreadsheet></office:body></office:document-content>"
         );
-        reader.content(Pull::new(xml.as_bytes()));
+        reader.content(&mut Pull::new(xml.as_bytes()));
         reader
     }
 

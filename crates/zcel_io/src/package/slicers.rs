@@ -1199,6 +1199,10 @@ fn write_sheet(
         let kind = usize::from(!of_tables);
         let xml = out.read(part).ok_or_else(|| malformed(part))?;
         let mut slicers = Doc::parse(&xml).ok_or_else(|| malformed(part))?;
+        if slicers.children.is_empty() {
+            // Nothing in it is the book's: it may stand for a damaged one.
+            continue;
+        }
         let mut kept: Vec<String> = Vec::new();
         for child in &slicers.children {
             let name =
