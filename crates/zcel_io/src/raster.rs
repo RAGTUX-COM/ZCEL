@@ -333,6 +333,10 @@ pub(crate) fn length_of(segments: &[Segment]) -> f64 {
     sum
 }
 
+/// The widest line, in pixels, whose curves are followed to a part of a
+/// pixel. Those of a wider one would be cut in thousands of pieces each.
+const WIDEST: f64 = 65_536.;
+
 /// The most dashes and gaps of one line; with more it is drawn whole. A line
 /// all round the largest image has a twentieth of them.
 const DASHES: f64 = 100_000.;
@@ -359,6 +363,7 @@ pub(crate) fn outline_from(
     scale: f64,
 ) -> Option<Path> {
     let mut path = path(segments)?;
+    let scale = scale.min(WIDEST / width);
     let pattern: f64 = dash.iter().map(|d| d.max(0.01)).sum();
     if !dash.is_empty() && length_of(segments) * dash.len() as f64 / pattern <= DASHES {
         // A dash of no length still has its round ends.
@@ -881,6 +886,21 @@ mod tests {
             let most = LONGEST as u32 + 2;
             assert!(made.width <= most && made.height <= most, "{size} {scale}");
         }
+    }
+
+    /// Curves and a pen as a damaged picture had them.
+    #[test]
+    fn a_pen_wider_than_any_page_makes_no_endless_outline() {
+        let mut path = vec![Segment::Move((1.66e-7, 2.74e-5))];
+        for _ in 0..20 {
+            path.extend([
+                Segment::Cubic((1.89e-7, 1.06e-6), (2.13e-7, 1.11e-7), (3.53e-7, 1.67e-7)),
+                Segment::Cubic((2.02e-7, 2.2e-7), (7.46e-8, 3.02e-9), (3.41e-7, -2.11e-5)),
+            ]);
+        }
+        let made = outline(&path, 779., &[], Cap::Flat, Join::Miter, 4.7e8);
+        let steps = made.map_or(0, |line| line.len());
+        assert!(steps < 20_000, "{steps}");
     }
 
     #[test]
