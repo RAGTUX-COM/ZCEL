@@ -830,7 +830,8 @@ ordinary code changes meet the optimised build before a tag.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
-  can show, the company and the manager, manual calculation and the
+  can show, the company and the manager, the advice to open the workbook
+  read-only and its password to modify, manual calculation and the
   summary direction of outlines.
 - A formula of thousands of operators, brackets or signs no longer ends
   zcel. Brackets go 256 deep, as in Excel.

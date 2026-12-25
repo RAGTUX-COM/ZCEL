@@ -111,7 +111,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   turned, recoloured, outlined and given effects, pictures in headers and
   footers, checkboxes in cells (which stay `TRUE` and `FALSE`), a link's
   screen tip, links on empty cells, the company and the manager among the
-  properties, manual calculation, whether an outline's summary rows are
+  properties, the advice to open the workbook read-only and the password
+  to modify it, manual calculation, whether an outline's summary rows are
   above, phonetic guides, custom views, the sort a table or sheet remembers, panes that
   are split and not frozen, and the ranges of a protected sheet that may
   be edited. Names of tables in formulas become cells, conditional formats

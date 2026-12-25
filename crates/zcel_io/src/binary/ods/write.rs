@@ -498,6 +498,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     if calculated.is_some_and(|mode| mode != "auto") {
         lost.add("that formulas are calculated by hand");
     }
+    if workbook.child("fileSharing").is_some() {
+        lost.add("the advice to open it read-only and the password to change it");
+    }
     let app = part(&archive, "docProps/app.xml").unwrap_or_default();
     let is_said = |name: &str| app.child(name).is_some_and(|n| !n.text().trim().is_empty());
     if is_said("Company") || is_said("Manager") {

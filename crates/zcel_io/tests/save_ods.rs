@@ -476,7 +476,7 @@ fn small_things_left_out_are_named() {
         ),
         (
             "xl/workbook.xml",
-            format!(r#"<workbook xmlns="{main}" xmlns:r="{office}"><sheets><sheet name="A" sheetId="1" r:id="r1"/><sheet name="B" sheetId="2" state="veryHidden" r:id="r2"/></sheets><calcPr calcMode="manual"/></workbook>"#),
+            format!(r#"<workbook xmlns="{main}" xmlns:r="{office}"><fileSharing readOnlyRecommended="1"/><sheets><sheet name="A" sheetId="1" r:id="r1"/><sheet name="B" sheetId="2" state="veryHidden" r:id="r2"/></sheets><calcPr calcMode="manual"/></workbook>"#),
         ),
         (
             "xl/_rels/workbook.xml.rels",
@@ -504,6 +504,7 @@ fn small_things_left_out_are_named() {
     for what in [
         "that Unhide does not list some hidden sheets",
         "that formulas are calculated by hand",
+        "the advice to open it read-only and the password to change it",
         "the company and the manager in the properties",
         "that the summaries of an outline are above or left of it",
         "the tips of links",
