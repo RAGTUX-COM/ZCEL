@@ -3,6 +3,7 @@
 //! trendlines, and the lines and bars a chart draws between its series.
 
 use super::decor::label_position;
+use super::parts::Part;
 use super::{
     AxisPart, Chart, ChartForm, DataLabels, DataTable, ErrorAmount, ErrorBars, Grouping, LabelPos,
     LegendPos, Plot, PlotKind, Series, Source, TrendKind, Trendline, UpDownBars,
@@ -245,6 +246,30 @@ pub(super) const AXIS_TITLE: &str = "Axis Title";
 const MARKED_LINES: (u32, f32) = (332, 2.19);
 
 impl Chart {
+    /// Where the labels of the series of `index` can be, as Excel lists
+    /// the places, and where they are.
+    pub fn label_places(&self, index: u32) -> (Vec<LabelPos>, Option<LabelPos>) {
+        use LabelPos::{
+            Above, Below, BestFit, Center, InsideBase, InsideEnd, Left, OutsideEnd, Right,
+        };
+        let Some((plot, at)) = self.series_at(index) else {
+            return (Vec::new(), None);
+        };
+        let plot = &self.plots[plot];
+        let places = [
+            Center, Left, Right, Above, Below, InsideEnd, InsideBase, OutsideEnd, BestFit,
+        ]
+        .into_iter()
+        .filter(|p| label_position(&plot.kind, Some(*p)) == *p)
+        .collect::<Vec<_>>();
+        // A kind with one place has none to choose.
+        if places.len() < 2 {
+            return (Vec::new(), None);
+        }
+        let given = plot.series[at].labels().and_then(|l| l.position);
+        (places, Some(label_position(&plot.kind, given)))
+    }
+
     /// Whether a title that says nothing of its own shows a series' name:
     /// the only series', or the first of a pie's, if it has one. The
     /// others' says [`CHART_TITLE`], as do the kinds Excel 2016 brought.
@@ -498,12 +523,17 @@ impl Chart {
             ChartElement::Title(Some(place)) => {
                 self.auto_title_deleted = false;
                 self.title_overlay = place == TitlePlace::Overlay;
+                // A place picked is where it goes, wherever it was put.
+                self.set_place(Part::Title, None);
                 // The only series' name is the title by itself.
                 if self.title.is_none() && !self.takes_series_name() {
                     self.title = Some(Source::text(CHART_TITLE));
                 }
             }
-            ChartElement::Legend(pos) => self.legend = pos,
+            ChartElement::Legend(pos) => {
+                self.legend = pos;
+                self.set_place(Part::Legend, None);
+            }
             ChartElement::DataTable(table) => self.data_table = table,
             ChartElement::DataLabels(choice) => {
                 for plot in &mut self.plots {
@@ -878,7 +908,8 @@ mod tests {
         // As many rows as columns make series of the rows.
         chart = book.chart_switched(sheet, &chart).unwrap();
         let draw = |chart: &Chart| {
-            let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size / 2.;
+            let measure =
+                |t: &str, size: f32, _: crate::chart::Face| t.chars().count() as f32 * size / 2.;
             layout(
                 chart,
                 &book.chart_data(sheet, chart),

@@ -1,6 +1,7 @@
 //! Radar charts: the categories around a middle, each series a line (or
 //! a filled shape) through its values on them.
 
+use super::Face;
 use super::decor::{self, Anchor, Placed};
 use super::parts::{self, Part};
 use super::{
@@ -14,7 +15,7 @@ pub(super) fn draw(
     chart: &Chart,
     data: &ChartData,
     (l, t, r, b): (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let all = || data.plots.iter().flatten();

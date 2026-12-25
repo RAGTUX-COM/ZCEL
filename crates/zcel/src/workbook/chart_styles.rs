@@ -5,6 +5,7 @@
 //! (`state/chart_design.rs`).
 
 use std::rc::Rc;
+use zcel_core::chart::Face;
 
 use gpui::{Context, Div, Window, actions, div, prelude::*, px};
 use zcel_core::chart::Mark;
@@ -67,8 +68,8 @@ impl Workbook {
         // The styles are those of the whole chart.
         let styles = chart.styles();
         let chart = book.chart_sample(sheet, &chart, MOST_SERIES, MOST_POINTS);
-        let measure = |text: &str, size: f32, bold: bool| {
-            f32::from(chart_line(window, text, size, bold, 0).width)
+        let measure = |text: &str, size: f32, face: Face| {
+            f32::from(chart_line(window, text, size, face, 0).width)
         };
         let previews = styles
             .iter()

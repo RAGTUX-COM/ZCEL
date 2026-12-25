@@ -44,6 +44,7 @@
 //! comes from the side of the box that is seen, but always from the right
 //! with right angle axes. Pies and surfaces are lit from beside the eye.
 
+use super::Face;
 use super::look::{self, Stroke, Surface};
 use super::{
     Align, AxisOptions, BESIDE, Chart, ChartData, Grouping, LabelPos, LabelSide, MARGIN, Mark,
@@ -728,7 +729,7 @@ pub(super) fn draw(
     chart: &Chart,
     data: &ChartData,
     (l, t, r, b): Area,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let Some(view) = chart.view.map(View3d::held) else {
@@ -767,7 +768,7 @@ fn with_axes(
     data: &ChartData,
     view: &View3d,
     (mut l, t, r, mut b): Area,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let (plot, series) = (&chart.plots[0], &data.plots[0]);
@@ -1043,7 +1044,7 @@ fn with_axes(
         }
     };
     if axis.minor_gridlines {
-        for v in super::minor_steps_of(scale, log) {
+        for v in super::minor_steps_of(scale, axis) {
             rule(&mut scene, up(v), !lying, &looks[1].minor_gridlines);
         }
     }
@@ -1713,7 +1714,7 @@ fn pie(
     data: &ChartData,
     view: &View3d,
     area: Area,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let plot = &chart.plots[0];
@@ -1909,7 +1910,7 @@ mod tests {
 
     const S: SheetId = SheetId(0);
 
-    fn measure(text: &str, size: f32, _: bool) -> f32 {
+    fn measure(text: &str, size: f32, _: Face) -> f32 {
         text.chars().count() as f32 * size * 0.5
     }
 

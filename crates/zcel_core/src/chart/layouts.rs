@@ -358,6 +358,7 @@ impl Chart {
         let Some(&layout) = n.checked_sub(1).and_then(|n| self.layouts().get(n)) else {
             return false;
         };
+        self.places.clear();
         self.pick_element(ChartElement::Title(
             layout.title.then_some(TitlePlace::Above),
         ));

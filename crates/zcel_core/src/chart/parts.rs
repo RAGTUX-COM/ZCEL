@@ -12,6 +12,7 @@
 //! thread that draws. Nothing is kept otherwise, and the marks are the
 //! same either way.
 
+use super::Face;
 use std::cell::RefCell;
 
 use super::look::Lettering;
@@ -22,7 +23,7 @@ use super::{
 
 /// A part of a chart. Series are told apart by their index in the file
 /// ([`Series::index`]), axes by their place in [`Chart::axes`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
     ChartArea,
     PlotArea,
@@ -146,6 +147,26 @@ thread_local! {
     static NOTES: RefCell<Option<Vec<(Part, Shape)>>> = const { RefCell::new(None) };
 }
 
+/// What a value axis runs from and to, and how far apart its labels are
+/// (on a logarithmic one the base their steps multiply by).
+pub type Scale = (f64, f64, f64);
+
+thread_local! {
+    /// The scales of the axes, by their place in [`Chart::axes`], while
+    /// [`parts`] asks.
+    static SCALES: RefCell<[Option<Scale>; 4]> = const { RefCell::new([None; 4]) };
+}
+
+/// Keeps the scale axis `n` is drawn with, in powers of `log` if it has
+/// one, if anybody asks.
+pub(super) fn note_scale(n: usize, (start, end, step): Scale, log: Option<f64>) {
+    let scale = match log {
+        Some(base) => (base.powf(start), base.powf(end), base),
+        None => (start, end, step),
+    };
+    SCALES.with_borrow_mut(|scales| scales[n % 4] = Some(scale));
+}
+
 /// Keeps where `part`, or a piece of it, is drawn, if anybody asks.
 pub(super) fn note(part: Part, shape: impl FnOnce() -> Shape) {
     NOTES.with_borrow_mut(|notes| {
@@ -183,7 +204,7 @@ pub(super) fn note_text(
     part: Part,
     marks: &[Mark],
     pad: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) {
     note_marks(part, &marks[marks.len().saturating_sub(1)..], pad, measure);
 }
@@ -193,7 +214,7 @@ pub(super) fn note_marks(
     part: Part,
     marks: &[Mark],
     pad: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) {
     if !noting() {
         return;
@@ -214,7 +235,10 @@ pub(super) fn noting() -> bool {
 }
 
 /// The box round a mark: left, top, right, bottom.
-fn mark_box(mark: &Mark, measure: &dyn Fn(&str, f32, bool) -> f32) -> Option<(f32, f32, f32, f32)> {
+pub(super) fn mark_box(
+    mark: &Mark,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
+) -> Option<(f32, f32, f32, f32)> {
     Some(match mark {
         Mark::Rect { x, y, w, h, .. } => (*x, *y, x + w, y + h),
         Mark::Line { points, .. } | Mark::Polygon { points, .. } => {
@@ -228,11 +252,11 @@ fn mark_box(mark: &Mark, measure: &dyn Fn(&str, f32, bool) -> f32) -> Option<(f3
             y,
             text,
             size,
-            bold,
+            face,
             align,
             ..
         } => {
-            let w = measure(text, *size, *bold);
+            let w = measure(text, *size, *face);
             let left = match align {
                 super::Align::Start => *x,
                 super::Align::Center => x - w / 2.,
@@ -245,11 +269,11 @@ fn mark_box(mark: &Mark, measure: &dyn Fn(&str, f32, bool) -> f32) -> Option<(f3
             y,
             text,
             size,
-            bold,
+            face,
             degrees,
             ..
         } => {
-            let flat = (measure(text, *size, *bold), size * LINE);
+            let flat = (measure(text, *size, *face), size * LINE);
             let (w, h) = Lettering::turned_box(flat, *degrees);
             (x - w / 2., y - h / 2., x + w / 2., y + h / 2.)
         }
@@ -273,6 +297,7 @@ pub struct Parts {
     /// The parts the Chart Elements box lists, in its order, with their
     /// names.
     listed: Vec<(Part, String)>,
+    scales: [Option<Scale>; 4],
 }
 
 /// The parts of a chart laid out in a box `size` pixels wide and high,
@@ -281,15 +306,17 @@ pub fn parts(
     chart: &Chart,
     data: &ChartData,
     size: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Parts {
     // A layout that asks within one that asks is not known here; the
     // notes of the outer one are kept apart all the same.
     let outer = NOTES.replace(Some(Vec::new()));
+    let others = SCALES.replace([None; 4]);
     let _ = arranged(chart, data, size, measure);
     let regions = NOTES.replace(outer).unwrap_or_default();
     let mut parts = Parts {
         regions,
+        scales: SCALES.replace(others),
         listed: Vec::new(),
     };
     parts.list(chart, data);
@@ -304,6 +331,20 @@ impl Part {
             Self::Point { series, .. } => Some(Self::Series(series)),
             Self::DataLabel { series, .. } => Some(Self::DataLabels(series)),
             Self::LegendEntry(_) => Some(Self::Legend),
+            _ => None,
+        }
+    }
+
+    /// The index of the series it is of, or a part of.
+    pub fn series(self) -> Option<u32> {
+        match self {
+            Self::Series(series)
+            | Self::DataLabels(series)
+            | Self::Point { series, .. }
+            | Self::DataLabel { series, .. }
+            | Self::Trendline { series, .. }
+            | Self::TrendlineLabel { series, .. }
+            | Self::ErrorBars { series, .. } => Some(series),
             _ => None,
         }
     }
@@ -518,13 +559,16 @@ impl Chart {
                     labels.hidden.sort_unstable();
                 }
             }),
-            Part::Trendline { series: index, n } => series(self, index, &mut |s| {
-                let mut lines = s.trendlines().to_vec();
-                if (n as usize) < lines.len() {
-                    lines.remove(n as usize);
-                    s.set_trendlines(lines);
-                }
-            }),
+            Part::Trendline { series: index, n } => {
+                series(self, index, &mut |s| {
+                    let mut lines = s.trendlines().to_vec();
+                    if (n as usize) < lines.len() {
+                        lines.remove(n as usize);
+                        s.set_trendlines(lines);
+                    }
+                });
+                self.forget_trendline(index, n);
+            }
             Part::TrendlineLabel { series: index, n } => series(self, index, &mut |s| {
                 if let Some(line) = s.detail.trendlines.get_mut(n as usize) {
                     line.equation = false;
@@ -618,6 +662,11 @@ fn axis_name(chart: &Chart, n: usize) -> String {
 const NEAR: f32 = 3.;
 
 impl Parts {
+    /// The scale value axis `n` ([`Chart::axes`]) is drawn with.
+    pub fn scale(&self, n: usize) -> Option<Scale> {
+        self.scales[n % 4]
+    }
+
     /// Fills in what the Chart Elements box lists: the parts that are no
     /// series' by name, then each series with its labels, error bars and
     /// trendlines.
@@ -868,7 +917,7 @@ mod tests {
 
     const S: SheetId = SheetId(0);
 
-    fn measure(text: &str, size: f32, _: bool) -> f32 {
+    fn measure(text: &str, size: f32, _: Face) -> f32 {
         text.chars().count() as f32 * size * 0.5
     }
 

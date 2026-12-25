@@ -1,19 +1,15 @@
 //! What a chart draws over its series: error bars, trendlines and data
 //! labels, placed as Excel 365 places them.
 
-use super::look::{self, Lettering, Surface};
+use super::Face;
+use super::look::{self, Lettering, Stroke, Surface};
 use super::parts::{self, Part};
+use super::places::Place;
 use super::{
-    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LINE, LabelPos, Mark,
-    Plot, PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit,
-    series_color,
+    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LabelPos, Mark, Plot,
+    PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit, series_color,
 };
 use crate::{NumberFormat, format_general};
-
-/// Error bars are drawn in Excel's text colour at 65%.
-const ERROR_BAR: u32 = 0x595959;
-/// Data labels and trendline labels are 9pt, as Excel's.
-const SIZE: f32 = 12.;
 
 /// The plot area of a chart with axes, and where values fall in it.
 pub(super) struct Frame {
@@ -375,20 +371,6 @@ pub(super) fn error_ends(
     out
 }
 
-/// A straight line between two points.
-fn segment(a: (f32, f32), b: (f32, f32), color: u32, width: f32) -> Mark {
-    Mark::Line {
-        points: vec![a, b],
-        color,
-        width,
-    }
-}
-
-/// Pixels from a width in points.
-fn pixels(points: f32) -> f32 {
-    points.clamp(0.25, 12.) * 96. / 72.
-}
-
 /// The error bars, with their caps.
 pub(super) fn draw_error_bars(
     frame: &Frame,
@@ -407,8 +389,15 @@ pub(super) fn draw_error_bars(
         .collect();
     for e in errors {
         let spec: &ErrorBars = &chart.plots[e.plot].series[e.series].detail.error_bars[e.bars];
-        let color = spec.color.unwrap_or(ERROR_BAR);
-        let width = spec.width.map_or(1., pixels);
+        let part = Part::ErrorBars {
+            series: chart.plots[e.plot].series[e.series].index,
+            along_x: e.along_x,
+        };
+        let Some(Some(line)) = chart.detail_line(part) else {
+            continue;
+        };
+        let width = line.width;
+        let ground = chart.ground();
         let group = group_of(e.plot);
         let cap = 3.5;
         for &(i, stands, lo, hi) in &e.points {
@@ -440,11 +429,7 @@ pub(super) fn draw_error_bars(
             if (from - to).abs() < 0.01 {
                 continue;
             }
-            marks.push(segment(place(from), place(to), color, width));
-            let part = Part::ErrorBars {
-                series: chart.plots[e.plot].series[e.series].index,
-                along_x: e.along_x,
-            };
+            look::stroke(&[place(from), place(to)], &line, ground, marks);
             parts::note_line(part, &[place(from), place(to)], width);
             if spec.no_end_cap {
                 continue;
@@ -454,11 +439,14 @@ pub(super) fn draw_error_bars(
                     continue;
                 }
                 let (cx, cy) = place(end);
-                marks.push(if sideways {
-                    segment((cx, cy - cap), (cx, cy + cap), color, width)
+                let ends = if sideways {
+                    [(cx, cy - cap), (cx, cy + cap)]
                 } else {
-                    segment((cx - cap, cy), (cx + cap, cy), color, width)
-                });
+                    [(cx - cap, cy), (cx + cap, cy)]
+                };
+                // A cap is too short for dashes.
+                let cap = Stroke { dash: None, ..line };
+                look::stroke(&ends, &cap, ground, marks);
             }
         }
     }
@@ -581,7 +569,7 @@ pub(super) fn draw_table(
     categories: &[String],
     table: DataTable,
     (edge, top, row): (f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let mut series: Vec<_> = chart
@@ -604,6 +592,15 @@ pub(super) fn draw_table(
     let bottom = top + row * (series.len() + 1) as f32;
     let (lettering, line) = chart.look().table;
     let ground = chart.ground();
+    let body = chart.look().body_of(Part::DataTable);
+    if body.fill != look::Paint::None {
+        let body = Surface { line: None, ..body };
+        // The names have no cell above them.
+        let names = (edge, top + row, frame.l - edge, bottom - top - row);
+        let cells = (frame.l, top, right - frame.l, bottom - top);
+        look::paint_rect(names, &body, ground, marks);
+        look::paint_rect(cells, &body, ground, marks);
+    }
     let mut rule =
         |from: (f32, f32), to: (f32, f32)| look::stroke(&[from, to], &line, ground, marks);
     for n in 0..=series.len() + 1 {
@@ -703,7 +700,7 @@ pub(super) fn dashes(points: &[(f32, f32)], on: f32, off: f32) -> Vec<Vec<(f32, 
 }
 
 /// The name a trendline goes by in the legend, as Excel names it.
-pub(super) fn trend_name(trend: &Trendline, series: &str) -> String {
+pub fn trend_name(trend: &Trendline, series: &str) -> String {
     if let Some(name) = &trend.name {
         return name.clone();
     }
@@ -733,13 +730,12 @@ pub(super) fn draw_trendlines(
     chart: &Chart,
     fits: &[TrendDraw],
     group_of: &dyn Fn(usize) -> usize,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
+    let ground = chart.ground();
     for f in fits {
         let spec = &chart.plots[f.plot].series[f.series].detail.trendlines[f.trend];
-        let color = trend_color(chart, f.plot, f.series, spec);
-        let width = spec.width.map_or(2., pixels);
         let group = group_of(f.plot);
         // Runs of the line inside the plot area.
         let mut runs: Vec<Vec<(f32, f32)>> = vec![Vec::new()];
@@ -754,22 +750,10 @@ pub(super) fn draw_trendlines(
         }
         runs.retain(|r| r.len() > 1);
         let (series, n) = (chart.plots[f.plot].series[f.series].index, f.trend as u32);
-        for run in &runs {
-            parts::note_line(Part::Trendline { series, n }, run, width);
-            if spec.dashed {
-                for dash in dashes(run, width * 1.5, width * 1.5) {
-                    marks.push(Mark::Line {
-                        points: dash,
-                        color,
-                        width,
-                    });
-                }
-            } else {
-                marks.push(Mark::Line {
-                    points: run.clone(),
-                    color,
-                    width,
-                });
+        if let Some(Some(line)) = chart.detail_line(Part::Trendline { series, n }) {
+            for run in &runs {
+                parts::note_line(Part::Trendline { series, n }, run, line.width);
+                look::stroke(run, &line, ground, marks);
             }
         }
         if !(spec.equation || spec.r_squared) || matches!(f.fit.kind, TrendKind::MovingAverage(_)) {
@@ -786,39 +770,44 @@ pub(super) fn draw_trendlines(
         if spec.r_squared {
             lines.push(vec![(f.fit.r_squared_text(format.as_ref()), false)]);
         }
-        let raised = SIZE * 0.7;
-        let width_of = |line: &Vec<(String, bool)>| -> f32 {
-            line.iter()
-                .map(|(t, up)| measure(t, if *up { raised } else { SIZE }, false))
-                .sum()
+        let part = Part::TrendlineLabel { series, n };
+        let (text, around) = chart.trend_label(part);
+        let raised = Lettering {
+            size: text.size * 0.7,
+            ..text
         };
-        let height = SIZE * LINE;
+        let set = |up: bool| if up { raised } else { text };
+        let width_of = |line: &Vec<(String, bool)>| -> f32 {
+            line.iter().map(|(t, up)| set(*up).width(t, measure)).sum()
+        };
+        let height = text.line();
         let block = height * lines.len() as f32;
         let widest = lines.iter().map(width_of).fold(0., f32::max);
         // Above the end of the line and to its left, inside the plot.
         let right = end.0.clamp(frame.l + widest, frame.r.max(frame.l + widest));
         let mut y = (end.1 - 4. - block).clamp(frame.top, (frame.b - block).max(frame.top));
+        let mut right = right;
+        if let Some(own) = chart.place(part) {
+            let (left, top) = own.from((right - widest - PAD.0, y - PAD.1));
+            (right, y) = (left + widest + PAD.0, top + PAD.1);
+        }
         let place = (
             right - widest - PAD.0,
             y - PAD.1,
             widest + PAD.0 * 2.,
             block + PAD.1 * 2.,
         );
-        parts::note_box(Part::TrendlineLabel { series, n }, place);
+        parts::note_box(part, place);
+        if around != Surface::NONE {
+            look::paint_rect(place, &around, ground, marks);
+        }
         for line in &lines {
             let mut x = right - width_of(line);
-            for (text, up) in line {
-                let size = if *up { raised } else { SIZE };
-                marks.push(Mark::Text {
-                    x,
-                    y: if *up { y - 1. } else { y },
-                    text: text.clone(),
-                    size,
-                    bold: false,
-                    color: chart.look().label.color,
-                    align: Align::Start,
-                });
-                x += measure(text, size, false);
+            for (words, up) in line {
+                let set = set(*up);
+                let top = if *up { y - 1. } else { y };
+                marks.push(set.mark(x, top, words, Align::Start));
+                x += set.width(words, measure);
             }
             y += height;
         }
@@ -912,7 +901,7 @@ pub(super) fn label_text(
 fn label_size(
     lines: &[String],
     text: &Lettering,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> (f32, f32) {
     let flat = (
         text.widest(lines, measure),
@@ -932,15 +921,23 @@ fn draw_label(
     align: Align,
     (text, surface): &(Lettering, Surface),
     ground: u32,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
     part: Part,
+    own: Option<&Place>,
 ) {
     let (w, h) = label_size(lines, text, measure);
     let left = match align {
         Align::Start => x,
         Align::Center => x - w / 2.,
         Align::End => x - w,
+    };
+    let (x, y, left) = match own {
+        Some(own) => {
+            let (to, top) = own.from((left - PAD.0, y - PAD.1));
+            (x + to + PAD.0 - left, top + PAD.1, to + PAD.0)
+        }
+        None => (x, y, left),
     };
     let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
     parts::note_box(part, place);
@@ -972,7 +969,7 @@ pub(super) fn draw_labels(
     chart: &Chart,
     data: &ChartData,
     placed: &[Placed],
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let ground = chart.ground();
@@ -1036,7 +1033,10 @@ pub(super) fn draw_labels(
             series: plot.series[at.series].index,
             point: at.point as u32,
         };
-        draw_label(&lines, x, y, align, &look, ground, measure, marks, part);
+        let own = chart.place(part);
+        draw_label(
+            &lines, x, y, align, &look, ground, measure, marks, part, own,
+        );
     }
 }
 
@@ -1054,7 +1054,7 @@ pub(super) fn pie_labels(
     squash: f32,
     slices: &[(usize, f64)],
     room: (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let plot = &chart.plots[0];
@@ -1064,6 +1064,8 @@ pub(super) fn pie_labels(
     let ground = chart.ground();
     let position = label_position(&plot.kind, labels.position);
     let mut around: Vec<PieLabel> = Vec::new();
+    // Those put somewhere by hand.
+    let mut put: Vec<PieLabel> = Vec::new();
     for &(i, angle) in slices {
         let share = d.values.get(i).copied().flatten().map(|v| v.abs() / total);
         let Some(lines) = label_text(labels, d, i, share, true) else {
@@ -1118,18 +1120,16 @@ pub(super) fn pie_labels(
                 point: i as u32,
             },
         };
-        if r.is_none() && position != LabelPos::OutsideEnd {
+        if chart.place(label.part).is_some() {
+            put.push(label);
+        } else if r.is_none() && position != LabelPos::OutsideEnd {
             around.push(label);
         } else {
             label.draw(ground, measure, marks);
         }
     }
-    // Those outside keep clear of one another, with a line to its slice
-    // for one that had to move away.
-    let mut taken: Vec<PieLabel> = Vec::new();
-    for mut label in around {
-        let home = label.middle;
-        label.middle = clear_place(&label, &taken, (cx, cy), radius, room);
+    // A line to its slice for a label that is away from `home`.
+    let lead = |label: &PieLabel, home: (f32, f32), marks: &mut Vec<Mark>| {
         let moved = (label.middle.0 - home.0).hypot(label.middle.1 - home.1);
         if moved > 10. {
             let edge = (cx + radius * label.dir.0, cy + radius * label.dir.1);
@@ -1142,8 +1142,35 @@ pub(super) fn pie_labels(
             };
             look::stroke(&[edge, side], &chart.look().leader, ground, marks);
         }
+    };
+    // Those outside keep clear of one another.
+    let mut taken: Vec<PieLabel> = Vec::new();
+    for mut label in around {
+        let home = label.middle;
+        label.middle = clear_place(&label, &taken, (cx, cy), radius, room);
+        lead(&label, home, marks);
         label.draw(ground, measure, marks);
         taken.push(label);
+    }
+    for mut label in put {
+        let home = label.middle;
+        if let Some(place) = chart.place(label.part) {
+            let corner = (home.0 - label.half.0, home.1 - label.half.1);
+            let (x, y) = place.from(corner);
+            label.middle = (x + label.half.0, y + label.half.1);
+        }
+        // Over its slice it needs none.
+        let (dx, dy) = (label.middle.0 - cx, (label.middle.1 - cy) / squash);
+        let outside = dx.hypot(dy) > radius;
+        if outside {
+            lead(&label, home, marks);
+        }
+        let ground = if outside {
+            ground
+        } else {
+            look::seen(marks, label.middle, ground)
+        };
+        label.draw(ground, measure, marks);
     }
 }
 
@@ -1159,7 +1186,7 @@ struct PieLabel {
 }
 
 impl PieLabel {
-    fn draw(&self, ground: u32, measure: &dyn Fn(&str, f32, bool) -> f32, marks: &mut Vec<Mark>) {
+    fn draw(&self, ground: u32, measure: &dyn Fn(&str, f32, Face) -> f32, marks: &mut Vec<Mark>) {
         let (x, y) = (self.middle.0, self.middle.1 - self.half.1 + PAD.1);
         draw_label(
             &self.lines,
@@ -1171,6 +1198,7 @@ impl PieLabel {
             measure,
             marks,
             self.part,
+            None,
         );
     }
 }

@@ -9,7 +9,7 @@ use zcel_core::chart::{
 };
 
 use super::super::{Child, children, local};
-use super::edits::{Ctx, after, find};
+use super::edits::{Ctx, after, find, index_of};
 use super::{esc, label_positions, looks, num, rebuilt, with_val};
 
 /// The name of a label's place in the file (`ST_DLblPos`).
@@ -68,7 +68,11 @@ fn trendlines(chart: &Chart, plot: &Plot, s: &Series) -> Vec<Trendline> {
 /// from are patched with the other formulas.
 fn same_bars(a: &ErrorBars, b: &ErrorBars) -> bool {
     let custom = |e: &ErrorBars| matches!(e.amount, ErrorAmount::Custom { .. });
-    (custom(a) && custom(b)) || a == b
+    let rest = |e: &ErrorBars| ErrorBars {
+        amount: ErrorAmount::StdErr,
+        ..e.clone()
+    };
+    a == b || (custom(a) && custom(b) && rest(a) == rest(b))
 }
 
 /// Whether `new` has the labels, trendlines and error bars of `old`, each
@@ -166,6 +170,19 @@ fn new_labels(labels: &DataLabels, pie: bool) -> String {
 fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
     let mut kids = children(xml);
     kids.retain(|k| !matches!(local(&k.name), "delete" | "dLblPos"));
+    // The labels taken away on their own, and those that are back.
+    let point = |k: &Child| index_of(&k.xml).filter(|_| local(&k.name) == "dLbl");
+    let deleted = |k: &Child| find(&children(&k.xml), "delete").is_some();
+    kids.retain(|k| point(k).is_none_or(|p| deleted(k) == labels.hidden.contains(&p)));
+    for p in &labels.hidden {
+        if kids.iter().any(|k| point(k) == Some(*p)) {
+            continue;
+        }
+        let before = |k: &Child| point(k).is_some_and(|at| at < *p);
+        let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+        let xml = format!(r#"<c:dLbl><c:idx val="{p}"/><c:delete val="1"/></c:dLbl>"#);
+        kids.insert(at, ctx.el("c:dLbl", xml));
+    }
     let before = ["dLbl", "numFmt", "spPr", "txPr"];
     let at = after(&kids, &before, 0);
     if let Some(pos) = labels.position {
@@ -193,6 +210,17 @@ fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
                 kids.insert(at, ctx.el(&format!("c:{name}"), xml));
             }
         }
+    }
+    kids.retain(|k| local(&k.name) != "separator");
+    if let Some(text) = &labels.separator {
+        let before = |k: &Child| {
+            let name = local(&k.name);
+            matches!(name, "dLbl" | "numFmt" | "spPr" | "txPr" | "dLblPos")
+                || (name.starts_with("show") && name != "showLeaderLines")
+        };
+        let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+        let xml = format!("<c:separator>{}</c:separator>", esc(text));
+        kids.insert(at, ctx.el("c:separator", xml));
     }
     rebuilt(xml, &kids)
 }
@@ -294,6 +322,29 @@ fn new_bars(e: &ErrorBars, kind: &PlotKind, ctx: &Ctx<'_>) -> String {
     )
 }
 
+/// `new`, a trendline or error bars written afresh, with the children
+/// `names` of `old`, the one in the file whose place it takes.
+fn keeping(old: Option<&Child>, new: String, names: &[&str]) -> String {
+    let Some(old) = old else {
+        return new;
+    };
+    let mut kids = children(&new);
+    for kept in children(&old.xml) {
+        let name = local(&kept.name);
+        match find(&kids, name) {
+            _ if !names.contains(&name) => {}
+            Some(at) => kids[at] = kept,
+            // The cells of custom error bars, which are written nowhere
+            // else, before their look.
+            None => {
+                let at = find(&kids, "spPr").unwrap_or(kids.len());
+                kids.insert(at, kept);
+            }
+        }
+    }
+    rebuilt(&new, &kids).unwrap_or(new)
+}
+
 /// What a series starts with, before each of its details.
 const BEFORE: [&str; 11] = [
     "idx",
@@ -308,6 +359,12 @@ const BEFORE: [&str; 11] = [
     "dLbls",
     "trendline",
 ];
+
+/// The elements `name` of `kids`.
+fn named(kids: &[Child], name: &str) -> Vec<Child> {
+    let of = |k: &&Child| local(&k.name) == name;
+    kids.iter().filter(of).cloned().collect()
+}
 
 /// Makes the elements `name` of `kids` the `wanted` ones: each given as
 /// the place of the one it is among those there are, or written.
@@ -352,12 +409,26 @@ pub(super) fn patch_series(
     let there = trendlines(ctx.was, was, old);
     let wanted = trendlines(ctx.chart, plot, new);
     if there != wanted {
+        let file = named(kids, "trendline");
         let each = wanted.iter().enumerate().map(|(i, t)| {
             if there.get(i) == Some(t) {
-                Ok(i)
-            } else {
-                Err(new_trendline(t, ctx.chart, plot, new, ctx))
+                return Ok(i);
             }
+            let xml = new_trendline(t, ctx.chart, plot, new, ctx);
+            // One changed in what it is, and no other taken away, keeps
+            // its look and its label's.
+            let was = there.get(i).filter(|_| there.len() == wanted.len());
+            let Some(was) = was else {
+                return Err(xml);
+            };
+            let mut kept = Vec::new();
+            if (was.color, was.width, was.dashed) == (t.color, t.width, t.dashed) {
+                kept.push("spPr");
+            }
+            if was.format == t.format {
+                kept.push("trendlineLbl");
+            }
+            Err(keeping(file.get(i), xml, &kept))
         });
         put(kids, "trendline", each, ctx);
         changed = true;
@@ -369,12 +440,26 @@ pub(super) fn patch_series(
         _ => false,
     };
     if there.len() != wanted.len() || !(0..wanted.len()).all(same) {
+        let file = named(kids, "errBars");
         let each = wanted.iter().enumerate().map(|(i, e)| {
             if same(i) {
-                Ok(i)
-            } else {
-                Err(new_bars(e, &plot.kind, ctx))
+                return Ok(i);
             }
+            let xml = new_bars(e, &plot.kind, ctx);
+            let look = |e: &ErrorBars| (e.along_x, e.color, e.width);
+            let was = there
+                .get(i)
+                .filter(|was| there.len() == wanted.len() && look(was) == look(e));
+            Err(match was {
+                Some(_) => {
+                    let mut kept = vec!["spPr"];
+                    if matches!(e.amount, ErrorAmount::Custom { .. }) {
+                        kept.extend(["errValType", "plus", "minus"]);
+                    }
+                    keeping(file.get(i), xml, &kept)
+                }
+                None => xml,
+            })
         });
         put(kids, "errBars", each, ctx);
         changed = true;
@@ -446,7 +531,11 @@ pub(super) fn patch_labels(
         let first = plot.series.first().and_then(of);
         let all = plot.series.iter().all(|s| of(s) == first);
         let xml = match first.filter(|_| all) {
-            Some(labels) => relabelled(&kids[i].xml, &labels, ctx),
+            // Each series says which of its own are gone.
+            Some(labels) => {
+                let hidden = Vec::new();
+                relabelled(&kids[i].xml, &DataLabels { hidden, ..labels }, ctx)
+            }
             None => cleared(&kids[i].xml, ctx),
         };
         if let Some(xml) = xml {

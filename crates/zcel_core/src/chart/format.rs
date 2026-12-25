@@ -4,8 +4,12 @@
 //! into that part of its file, and its look ([`Chart::look`]) is changed
 //! with it, which is what is drawn.
 
-use super::look::{Lettering, Look, Paint, Painted, SeriesLook, Shade, Stroke, Surface};
-use super::{Chart, Part, PlotKind};
+use super::look::{
+    Family, Lettering, Look, Paint, Painted, PartLook, SeriesLook, Shade, Stroke, Surface,
+};
+use super::parts::mark_box;
+use super::{Chart, Face, Mark, Part, PlotKind, PlotLines, Series, look};
+use crate::shape::color::ShapeColor;
 
 /// Pixels to the point.
 const PX: f32 = 96. / 72.;
@@ -54,7 +58,7 @@ impl Dash {
     }
 
     /// A dash and a gap, in widths of the line.
-    fn lengths(self) -> Option<(f32, f32)> {
+    pub fn lengths(self) -> Option<(f32, f32)> {
         match self {
             Self::Solid => None,
             Self::RoundDot => Some((1., 1.)),
@@ -65,21 +69,40 @@ impl Dash {
     }
 }
 
+/// A colour set by hand: the one it shows, and for one picked from the
+/// theme which of the theme's it is, for the file to say so.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ink {
+    /// `0xRRGGBB`.
+    pub rgb: u32,
+    pub theme: Option<ShapeColor>,
+}
+
+impl Ink {
+    pub const fn rgb(rgb: u32) -> Self {
+        Self { rgb, theme: None }
+    }
+}
+
 /// One thing set on a part.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FormatEdit {
     /// A colour inside it, or no fill.
-    Fill(Option<u32>),
+    Fill(Option<Ink>),
     /// The colour of its outline, or no outline.
-    Line(Option<u32>),
+    Line(Option<Ink>),
     /// The outline's weight in points.
     Weight(f32),
     Dash(Dash),
     Bold(bool),
+    Italic(bool),
+    Underline(bool),
+    /// The font of its text, or the theme's.
+    Family(Option<Family>),
     /// The size of its text in points.
     Size(f32),
     /// The colour of its text.
-    Color(u32),
+    Color(Ink),
 }
 
 /// What is set on a part: nothing of what is `None`.
@@ -88,13 +111,16 @@ pub struct PartFormat {
     /// The part is first put back as the chart's style has it (Reset to
     /// Match Style).
     pub reset: bool,
-    pub fill: Option<Option<u32>>,
-    pub line: Option<Option<u32>>,
+    pub fill: Option<Option<Ink>>,
+    pub line: Option<Option<Ink>>,
     pub weight: Option<f32>,
     pub dash: Option<Dash>,
     pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub family: Option<Option<Family>>,
     pub size: Option<f32>,
-    pub color: Option<u32>,
+    pub color: Option<Ink>,
 }
 
 impl PartFormat {
@@ -105,6 +131,9 @@ impl PartFormat {
             FormatEdit::Weight(weight) => self.weight = Some(weight),
             FormatEdit::Dash(dash) => self.dash = Some(dash),
             FormatEdit::Bold(bold) => self.bold = Some(bold),
+            FormatEdit::Italic(italic) => self.italic = Some(italic),
+            FormatEdit::Underline(underline) => self.underline = Some(underline),
+            FormatEdit::Family(family) => self.family = Some(family),
             FormatEdit::Size(size) => self.size = Some(size),
             FormatEdit::Color(color) => self.color = Some(color),
         }
@@ -113,13 +142,16 @@ impl PartFormat {
     /// Each thing it sets.
     fn edits(&self) -> Vec<FormatEdit> {
         [
-            self.fill.map(FormatEdit::Fill),
-            self.line.map(FormatEdit::Line),
+            self.fill.clone().map(FormatEdit::Fill),
+            self.line.clone().map(FormatEdit::Line),
             self.weight.map(FormatEdit::Weight),
             self.dash.map(FormatEdit::Dash),
             self.bold.map(FormatEdit::Bold),
+            self.italic.map(FormatEdit::Italic),
+            self.underline.map(FormatEdit::Underline),
+            self.family.map(FormatEdit::Family),
             self.size.map(FormatEdit::Size),
-            self.color.map(FormatEdit::Color),
+            self.color.clone().map(FormatEdit::Color),
         ]
         .into_iter()
         .flatten()
@@ -133,7 +165,12 @@ impl PartFormat {
 
     /// Whether it says anything of text.
     pub fn letters(&self) -> bool {
-        self.bold.is_some() || self.size.is_some() || self.color.is_some()
+        self.bold.is_some()
+            || self.italic.is_some()
+            || self.underline.is_some()
+            || self.family.is_some()
+            || self.size.is_some()
+            || self.color.is_some()
     }
 }
 
@@ -152,27 +189,27 @@ impl Takes {
         text: false,
     };
 
-    fn takes(self, edit: FormatEdit) -> bool {
+    fn takes(self, edit: &FormatEdit) -> bool {
         match edit {
             FormatEdit::Fill(_) => self.fill,
             FormatEdit::Line(_) | FormatEdit::Weight(_) | FormatEdit::Dash(_) => self.line,
-            FormatEdit::Bold(_) | FormatEdit::Size(_) | FormatEdit::Color(_) => self.text,
+            _ => self.text,
         }
     }
 }
 
-fn fill(surface: &mut Surface, fill: Option<u32>) {
-    surface.fill = fill.map_or(Paint::None, |rgb| Paint::Solid(Shade::solid(rgb)));
+fn fill(surface: &mut Surface, fill: Option<&Ink>) {
+    surface.fill = fill.map_or(Paint::None, |ink| Paint::Solid(Shade::solid(ink.rgb)));
 }
 
 /// `line` after `edit`. A weight or dashes given to no line make one, in
 /// black.
-fn outline(line: Option<Stroke>, edit: FormatEdit) -> Option<Stroke> {
+fn outline(line: Option<Stroke>, edit: &FormatEdit) -> Option<Stroke> {
     let drawn = line.unwrap_or(Stroke::new(0, 0.75 * PX));
     match edit {
         FormatEdit::Line(None) => None,
-        FormatEdit::Line(Some(rgb)) => Some(Stroke {
-            shade: Shade::solid(rgb),
+        FormatEdit::Line(Some(ink)) => Some(Stroke {
+            shade: Shade::solid(ink.rgb),
             ..drawn
         }),
         FormatEdit::Weight(points) => Some(Stroke {
@@ -188,15 +225,15 @@ fn outline(line: Option<Stroke>, edit: FormatEdit) -> Option<Stroke> {
     }
 }
 
-fn shape(surface: &mut Surface, edit: FormatEdit) {
+fn shape(surface: &mut Surface, edit: &FormatEdit) {
     match edit {
-        FormatEdit::Fill(rgb) => fill(surface, rgb),
+        FormatEdit::Fill(ink) => fill(surface, ink.as_ref()),
         _ => surface.line = outline(surface.line, edit),
     }
 }
 
 /// A line that is always there: with no outline it is seen through.
-fn rule(stroke: &mut Stroke, edit: FormatEdit) {
+fn rule(stroke: &mut Stroke, edit: &FormatEdit) {
     *stroke = outline(Some(*stroke), edit).unwrap_or(Stroke {
         shade: Shade {
             alpha: 0.,
@@ -206,12 +243,43 @@ fn rule(stroke: &mut Stroke, edit: FormatEdit) {
     });
 }
 
-fn letters(text: &mut Lettering, edit: FormatEdit) {
+fn letters(text: &mut Lettering, edit: &FormatEdit) {
     match edit {
-        FormatEdit::Bold(bold) => text.bold = bold,
+        FormatEdit::Bold(bold) => text.face.bold = *bold,
+        FormatEdit::Italic(italic) => text.face.italic = *italic,
+        FormatEdit::Underline(underline) => text.face.underline = *underline,
+        FormatEdit::Family(family) => text.face.family = *family,
         FormatEdit::Size(points) => text.size = points * 96. / 72.,
-        FormatEdit::Color(rgb) => text.color = rgb,
+        FormatEdit::Color(ink) => text.color = ink.rgb,
         _ => {}
+    }
+}
+
+/// The look of point `point` of the series of `index` in `look`, one that
+/// says nothing yet when it had none.
+fn point_entry(look: &mut Look, index: u32, point: u32) -> &mut SeriesLook {
+    let is = |l: &SeriesLook| (l.index, l.point) == (index, Some(point));
+    let at = look.series.iter().position(is).unwrap_or_else(|| {
+        look.series.push(SeriesLook {
+            index,
+            point: Some(point),
+            color: None,
+            body: Surface::NONE,
+            marker: None,
+            labels: None,
+        });
+        look.series.len() - 1
+    });
+    &mut look.series[at]
+}
+
+impl super::Plot {
+    /// How many points `series` has, and whether they vary in colour.
+    fn varied(&self, series: &Series) -> (usize, bool) {
+        let vary = matches!(self.kind, PlotKind::Pie { .. })
+            || (self.vary_colors && self.series.len() == 1);
+        let count = series.values.as_ref().map_or(0, |v| v.cached.len());
+        (count, vary)
     }
 }
 
@@ -228,23 +296,50 @@ impl Chart {
         }
         let (fill, line, text) = match part {
             Part::ChartArea | Part::PlotArea | Part::UpBars | Part::DownBars => (true, true, false),
-            Part::Legend | Part::DataLabels(_) => (true, true, true),
-            Part::Title | Part::AxisTitle(_) => (false, false, true),
+            Part::Legend
+            | Part::DataLabels(_)
+            | Part::DataLabel { .. }
+            | Part::Title
+            | Part::AxisTitle(_)
+            | Part::TrendlineLabel { .. }
+            | Part::DataTable => (true, true, true),
+            Part::LegendEntry(_) => (false, false, true),
             Part::Axis(_) => (false, true, true),
-            Part::Gridlines { .. } | Part::DropLines | Part::HighLowLines => (false, true, false),
+            Part::Gridlines { .. }
+            | Part::DropLines
+            | Part::HighLowLines
+            | Part::SeriesLines
+            | Part::Trendline { .. }
+            | Part::ErrorBars { .. } => (false, true, false),
             Part::Series(index) => match self.series_at(index) {
                 Some((plot, _)) if self.is_lined(&self.plots[plot]) => (false, true, false),
                 Some(_) => (true, true, false),
                 None => (false, false, false),
             },
-            // A point's colour is the one thing kept of it.
+            // Of a line's points nothing is kept of its own.
             Part::Point { series, .. } => match self.series_at(series) {
-                Some((plot, _)) => (!self.is_lined(&self.plots[plot]), false, false),
+                Some((plot, _)) => {
+                    let solid = !self.is_lined(&self.plots[plot]);
+                    (solid, solid, false)
+                }
                 None => (false, false, false),
             },
-            _ => (false, false, false),
         };
         Takes { fill, line, text }
+    }
+
+    /// Fills the series of `index` with the colour its place gives it, as
+    /// Excel's Automatic does. Says whether it could.
+    pub fn fill_automatically(&mut self, index: u32) -> bool {
+        let color = Ink::rgb(self.automatic_color(index));
+        if !self.format_part(Part::Series(index), &FormatEdit::Fill(Some(color))) {
+            return false;
+        }
+        let Some((plot, at)) = self.series_at(index) else {
+            return false;
+        };
+        self.plots[plot].series[at].fill = None;
+        true
     }
 
     /// What was set by hand on `part`.
@@ -263,18 +358,171 @@ impl Chart {
             Part::Legend => look.legend,
             Part::Axis(n) => look.axes[n % 4].text,
             Part::AxisTitle(n) => look.axes[n % 4].title,
-            Part::DataLabels(index) => {
-                let (plot, series) = self.series_at(index)?;
-                let plot = &self.plots[plot];
-                self.label_look(plot, &plot.series[series], usize::MAX).0
-            }
+            Part::DataLabels(index) => self.labels_of(index, None)?.0,
+            Part::DataLabel { series, point } => self.labels_of(series, Some(point))?.0,
+            Part::LegendEntry(n) => self.entry_text(n),
+            Part::TrendlineLabel { .. } => self.trend_label(part).0,
+            Part::DataTable => look.table.0,
             _ => return None,
         })
     }
 
+    /// The fill and the outline of `part` as it is drawn, for a part that
+    /// has them: with no outline none is said, and of a line its outline
+    /// alone.
+    pub fn part_surface(&self, part: Part) -> Option<Surface> {
+        let look = self.look();
+        let line = |line: Option<Stroke>| Surface {
+            line: line.filter(|l| l.shade.alpha > 0.),
+            ..Surface::NONE
+        };
+        Some(match part {
+            Part::ChartArea => look.area.clone(),
+            Part::PlotArea => look.plot.clone(),
+            Part::UpBars => look.up.clone(),
+            Part::DownBars => look.down.clone(),
+            Part::Legend => look.legend_box.clone(),
+            Part::Title | Part::AxisTitle(_) => look.body_of(part),
+            Part::TrendlineLabel { .. } => self.trend_label(part).1,
+            Part::DataTable => Surface {
+                fill: look.body_of(part).fill,
+                ..line(Some(look.table.1))
+            },
+            Part::Axis(n) => line(look.axes[n % 4].line),
+            Part::Gridlines { axis, minor: false } => line(Some(look.axes[axis % 4].gridlines)),
+            Part::Gridlines { axis, minor: true } => {
+                line(Some(look.axes[axis % 4].minor_gridlines))
+            }
+            Part::DropLines | Part::SeriesLines => line(Some(look.drop)),
+            Part::HighLowLines => line(Some(look.high_low)),
+            Part::Trendline { .. } | Part::ErrorBars { .. } => line(self.detail_line(part)?),
+            Part::Series(index) => {
+                let (plot, at) = self.series_at(index)?;
+                let plot = &self.plots[plot];
+                self.body(plot, &plot.series[at])
+            }
+            Part::Point { series, point } => {
+                let (plot, at) = self.series_at(series)?;
+                let plot = &self.plots[plot];
+                let (count, vary) = plot.varied(&plot.series[at]);
+                self.point_body(plot, &plot.series[at], point as usize, count, vary)
+            }
+            Part::DataLabels(index) => self.labels_of(index, None)?.1,
+            Part::DataLabel { series, point } => self.labels_of(series, Some(point))?.1,
+            Part::LegendEntry(_) => return None,
+        })
+    }
+
+    /// The text and the box of the labels of the series of `index`, or of
+    /// one of them.
+    fn labels_of(&self, index: u32, point: Option<u32>) -> Option<(Lettering, Surface)> {
+        let (plot, series) = self.series_at(index)?;
+        let plot = &self.plots[plot];
+        let point = point.map_or(usize::MAX, |p| p as usize);
+        Some(self.label_look(plot, &plot.series[series], point))
+    }
+
+    /// The text of entry `n` of the legend.
+    pub(super) fn entry_text(&self, n: u32) -> Lettering {
+        let look = self.look();
+        look.part(Part::LegendEntry(n))
+            .and_then(|l| l.text)
+            .unwrap_or(look.legend)
+    }
+
+    /// The text and the box of a trendline's label.
+    pub(super) fn trend_label(&self, part: Part) -> (Lettering, Surface) {
+        let look = self.look();
+        let own = look.part(part);
+        let text = own.and_then(|l| l.text).unwrap_or(Lettering {
+            size: super::LABEL_SIZE,
+            face: Face::PLAIN,
+            caps: false,
+            turn: None,
+            ..look.label
+        });
+        (text, look.body_of(part))
+    }
+
+    /// The colour, if it has one of its own, and the weight a trendline or
+    /// error bars have beside their look.
+    fn detail_spec(&self, part: Part) -> Option<(Option<u32>, Option<f32>)> {
+        match part {
+            Part::Trendline { series, n } => {
+                let trend = self.series_of(series)?.detail.trendlines.get(n as usize)?;
+                Some((trend.color, trend.width))
+            }
+            Part::ErrorBars { series, along_x } => {
+                let bars = &self.series_of(series)?.detail.error_bars;
+                let bars = bars.iter().find(|b| b.along_x == along_x)?;
+                Some((bars.color, bars.width))
+            }
+            _ => None,
+        }
+    }
+
+    /// The line a trendline or error bars are drawn in, `None` inside for
+    /// those that are not seen.
+    pub(super) fn detail_line(&self, part: Part) -> Option<Option<Stroke>> {
+        let spec = self.detail_spec(part)?;
+        // Changed since its look was read, it has the look it says.
+        if let Some(look) = self.look().part(part).filter(|l| l.spec == spec)
+            && let Some(body) = &look.body
+        {
+            return Some(body.line);
+        }
+        let (color, width) = spec;
+        Some(Some(match part {
+            Part::Trendline { series, n } => {
+                let (plot, at) = self.series_at(series)?;
+                let plot = &self.plots[plot];
+                let own = &plot.series[at];
+                let dashed = own.detail.trendlines[n as usize].dashed;
+                Stroke {
+                    dash: dashed.then_some((1.5, 1.5)),
+                    ..Stroke::new(
+                        color.unwrap_or_else(|| self.drawn_color(plot, own)),
+                        width.map_or(2., |w| w * PX),
+                    )
+                }
+            }
+            _ => Stroke::new(
+                color.unwrap_or(super::ErrorBars::COLOR),
+                width.map_or(1., |w| w * PX),
+            ),
+        }))
+    }
+
+    /// Paints the box of a title, whose text is the last of `marks`, under
+    /// that text.
+    pub(super) fn paint_title_box(
+        &self,
+        part: Part,
+        marks: &mut Vec<Mark>,
+        pad: (f32, f32),
+        measure: &dyn Fn(&str, f32, Face) -> f32,
+    ) {
+        let look = self.look();
+        let Some(body) = look.part(part).and_then(|l| l.body.as_ref()) else {
+            return;
+        };
+        if *body == Surface::NONE {
+            return;
+        }
+        let Some(text) = marks.pop() else {
+            return;
+        };
+        if let Some((l, t, r, b)) = mark_box(&text, measure) {
+            let place = (l - pad.0, t - pad.1, r - l + pad.0 * 2., b - t + pad.1 * 2.);
+            let ground = look.area.fill.color(0xFFFFFF).unwrap_or(0xFFFFFF);
+            look::paint_rect(place, body, ground, marks);
+        }
+        marks.push(text);
+    }
+
     /// Sets one thing on `part`; `false` if the part does not take it.
-    pub fn format_part(&mut self, part: Part, edit: FormatEdit) -> bool {
-        if !self.part_takes(part).takes(edit) {
+    pub fn format_part(&mut self, part: Part, edit: &FormatEdit) -> bool {
+        if !self.part_takes(part).takes(edit) || !self.has_part(part) {
             return false;
         }
         let mut look = self.look().clone();
@@ -287,8 +535,50 @@ impl Chart {
                 shape(&mut look.legend_box, edit);
                 letters(&mut look.legend, edit);
             }
-            Part::Title => letters(&mut look.title, edit),
-            Part::AxisTitle(n) => letters(&mut look.axes[n % 4].title, edit),
+            Part::Title | Part::AxisTitle(_) => {
+                match part {
+                    Part::AxisTitle(n) => letters(&mut look.axes[n % 4].title, edit),
+                    _ => letters(&mut look.title, edit),
+                }
+                let mut body = look.body_of(part);
+                shape(&mut body, edit);
+                look.part_mut(part).body = Some(body);
+            }
+            Part::LegendEntry(n) => {
+                let mut text = self.entry_text(n);
+                letters(&mut text, edit);
+                look.part_mut(part).text = Some(text);
+            }
+            Part::TrendlineLabel { .. } => {
+                let (mut text, mut body) = self.trend_label(part);
+                letters(&mut text, edit);
+                shape(&mut body, edit);
+                let own = look.part_mut(part);
+                (own.text, own.body) = (Some(text), Some(body));
+            }
+            Part::Trendline { .. } | Part::ErrorBars { .. } => {
+                let (Some(line), Some(spec)) = (self.detail_line(part), self.detail_spec(part))
+                else {
+                    return false;
+                };
+                let line = outline(line, edit);
+                let own = look.part_mut(part);
+                own.spec = spec;
+                own.body = Some(Surface {
+                    line,
+                    ..Surface::NONE
+                });
+            }
+            Part::DataTable => {
+                letters(&mut look.table.0, edit);
+                if let FormatEdit::Fill(_) = edit {
+                    let mut body = look.body_of(part);
+                    shape(&mut body, edit);
+                    look.part_mut(part).body = Some(body);
+                } else {
+                    rule(&mut look.table.1, edit);
+                }
+            }
             Part::Axis(n) => {
                 let axis = &mut look.axes[n % 4];
                 axis.line = outline(axis.line, edit);
@@ -300,7 +590,7 @@ impl Chart {
             Part::Gridlines { axis, minor: true } => {
                 rule(&mut look.axes[axis % 4].minor_gridlines, edit);
             }
-            Part::DropLines => rule(&mut look.drop, edit),
+            Part::DropLines | Part::SeriesLines => rule(&mut look.drop, edit),
             Part::HighLowLines => rule(&mut look.high_low, edit),
             Part::Series(index) => self.format_series(&mut look, index, edit),
             Part::DataLabels(index) => {
@@ -316,31 +606,33 @@ impl Chart {
                 letters(&mut labels.0, edit);
                 shape(&mut labels.1, edit);
             }
-            Part::Point { series, point } => {
-                let (Some((plot, at)), FormatEdit::Fill(Some(rgb))) =
-                    (self.series_at(series), edit)
-                else {
+            Part::DataLabel { series, point } => {
+                let Some(mut labels) = self.labels_of(series, Some(point)) else {
                     return false;
                 };
-                let fills = &mut self.plots[plot].series[at].point_fills;
-                fills.retain(|(i, _)| *i != point);
-                fills.push((point, rgb));
-                fills.sort_unstable_by_key(|(i, _)| *i);
-                // Drawn in its colour alone, as one coloured in Edit Chart.
-                look.series
-                    .retain(|l| !(l.index == series && l.point == Some(point)));
-                return true;
+                letters(&mut labels.0, edit);
+                shape(&mut labels.1, edit);
+                point_entry(&mut look, series, point).labels = Some(labels);
             }
-            _ => return false,
+            Part::Point { series, point } => self.format_point(&mut look, series, point, edit),
         }
         self.painted = Painted::new(look);
-        // The fill of a series is the series' own (`Series::fill`), and
-        // so are a line's colour and weight: the rest is kept here.
-        let own = match (part, edit) {
-            (Part::Series(_), FormatEdit::Fill(Some(_))) => true,
-            (Part::Series(index), FormatEdit::Line(_) | FormatEdit::Weight(_)) => self
+        // The fill of a series and of a point is the series' own
+        // (`Series::fill`, `Series::point_fills`), and so are a line's
+        // colour and weight: the rest is kept here, with which of the
+        // theme's colours it is.
+        let lined = || match part {
+            Part::Series(index) => self
                 .series_at(index)
                 .is_some_and(|(plot, _)| self.is_lined(&self.plots[plot])),
+            _ => false,
+        };
+        let own = match edit {
+            FormatEdit::Fill(Some(ink)) => {
+                matches!(part, Part::Series(_) | Part::Point { .. }) && ink.theme.is_none()
+            }
+            FormatEdit::Line(ink) => lined() && ink.as_ref().is_none_or(|i| i.theme.is_none()),
+            FormatEdit::Weight(_) => lined(),
             _ => false,
         };
         let at = match self.formats.iter().position(|(p, _)| *p == part) {
@@ -356,12 +648,37 @@ impl Chart {
             (true, FormatEdit::Fill(_)) => format.fill = None,
             (true, FormatEdit::Line(_)) => format.line = None,
             (true, _) => {}
-            (false, _) => format.set(edit),
+            (false, _) => format.set(edit.clone()),
         }
         if *format == PartFormat::default() {
             self.formats.remove(at);
         }
         true
+    }
+
+    fn format_point(&mut self, look: &mut Look, index: u32, point: u32, edit: &FormatEdit) {
+        let Some((plot, at)) = self.series_at(index) else {
+            return;
+        };
+        let (count, vary) = self.plots[plot].varied(&self.plots[plot].series[at]);
+        let mut body = {
+            let plot = &self.plots[plot];
+            self.point_body(plot, &plot.series[at], point as usize, count, vary)
+        };
+        shape(&mut body, edit);
+        if let FormatEdit::Fill(fill) = edit {
+            let fills = &mut self.plots[plot].series[at].point_fills;
+            fills.retain(|(i, _)| *i != point);
+            if let Some(ink) = fill {
+                let to = fills.partition_point(|(i, _)| *i < point);
+                fills.insert(to, (point, ink.rgb));
+            }
+        }
+        let series = &self.plots[plot].series[at];
+        let color = self.drawn_point_color(series, point, count, vary);
+        let entry = point_entry(look, index, point);
+        entry.color = Some(color);
+        entry.body = body;
     }
 
     /// The look of series `series` of plot `plot` in `look`, as the
@@ -399,7 +716,7 @@ impl Chart {
         entry
     }
 
-    fn format_series(&mut self, look: &mut Look, index: u32, edit: FormatEdit) {
+    fn format_series(&mut self, look: &mut Look, index: u32, edit: &FormatEdit) {
         let Some((plot, at)) = self.series_at(index) else {
             return;
         };
@@ -408,16 +725,16 @@ impl Chart {
         {
             let series = &mut self.plots[plot].series[at];
             match edit {
-                FormatEdit::Fill(Some(rgb)) => series.fill = Some(rgb),
+                FormatEdit::Fill(Some(ink)) => series.fill = Some(ink.rgb),
                 // With no fill it has no colour of its own, as a reader
                 // has it.
                 FormatEdit::Fill(None) => series.fill = None,
-                FormatEdit::Line(Some(rgb)) if lined => {
-                    series.line = Some(rgb);
+                FormatEdit::Line(Some(ink)) if lined => {
+                    series.line = Some(ink.rgb);
                     series.no_line = false;
                 }
                 FormatEdit::Line(None) if lined => series.no_line = true,
-                FormatEdit::Weight(points) if lined => series.line_width = Some(points),
+                FormatEdit::Weight(points) if lined => series.line_width = Some(*points),
                 _ => {}
             }
         }
@@ -438,6 +755,229 @@ impl Chart {
         entry.color = Some(color);
     }
 
+    /// Whether the chart has `part` for a format to be kept for: an axis
+    /// that is hidden keeps its own, as in Excel's file.
+    pub fn has_part(&self, part: Part) -> bool {
+        let any = |test: &dyn Fn(&PlotLines) -> bool| self.plots.iter().any(|p| test(&p.lines));
+        let axis = |n: usize| self.axes()[n % 4];
+        let of =
+            |index: u32, test: &dyn Fn(&Series) -> bool| self.series_of(index).is_some_and(test);
+        match part {
+            Part::ChartArea | Part::PlotArea | Part::Axis(_) => true,
+            Part::Title => self.title.is_some() || !self.auto_title_deleted,
+            Part::Legend | Part::LegendEntry(_) => self.legend.is_some(),
+            Part::AxisTitle(n) => axis(n).title.is_some(),
+            Part::Gridlines { axis: n, minor } => {
+                if minor {
+                    axis(n).minor_gridlines
+                } else {
+                    axis(n).gridlines
+                }
+            }
+            Part::Series(index) | Part::Point { series: index, .. } => of(index, &|_| true),
+            Part::DataLabels(index) => of(index, &|s| s.labels().is_some()),
+            Part::DataLabel { series, point } => of(series, &|s| {
+                s.labels().is_some_and(|l| !l.hidden.contains(&point))
+            }),
+            Part::Trendline { series, n } => of(series, &|s| (n as usize) < s.trendlines().len()),
+            Part::TrendlineLabel { series, n } => of(series, &|s| {
+                let line = s.trendlines().get(n as usize);
+                line.is_some_and(|l| l.equation || l.r_squared)
+            }),
+            Part::ErrorBars { series, along_x } => {
+                of(series, &|s| s.error_bars().any(|e| e.along_x == along_x))
+            }
+            Part::DataTable => self.data_table.is_some(),
+            Part::DropLines => any(&|l| l.drop),
+            Part::SeriesLines => any(&|l| l.series),
+            Part::HighLowLines => any(&|l| l.high_low),
+            Part::UpBars | Part::DownBars => any(&|l| l.up_down.is_some()),
+        }
+    }
+
+    /// Settles what is kept of the parts by hand after the chart was
+    /// changed from `was`: what was set on a part it no longer has goes,
+    /// so another in its place (a title taken away and added again) does
+    /// not take it; and a part it did not have is drawn in Excel's default
+    /// look, which is what it is written with, whatever the file had made
+    /// of a part it did not have. (Excel's stays dark on a chart area
+    /// darkened by hand: `chart-part-formats-more.xlsx`, `DarkTitles`.)
+    pub(crate) fn settle_parts(&mut self, was: &Self) {
+        let formats = std::mem::take(&mut self.formats);
+        self.formats = formats
+            .into_iter()
+            .filter(|(part, _)| self.has_part(*part))
+            .map(|(part, format)| (part, self.still(part, format)))
+            .filter(|(_, format)| *format != PartFormat::default())
+            .collect();
+        let places = std::mem::take(&mut self.places);
+        self.places = places
+            .into_iter()
+            .filter(|(part, _)| self.has_part(*part))
+            .collect();
+        // The look of a part taken away is not that of the next like it,
+        // unless that was formatted with it.
+        let formatted: Vec<Part> = self.formats.iter().map(|(p, _)| *p).collect();
+        let kept =
+            |part: Part| self.has_part(part) && (was.has_part(part) || formatted.contains(&part));
+        let staying: Vec<Part> = self.look().parts.iter().map(|l| l.part).collect();
+        let staying: Vec<Part> = staying.into_iter().filter(|p| kept(*p)).collect();
+        let stays = |part: Part| staying.binary_search(&part).is_ok();
+        if self.look().parts.iter().any(|l| !stays(l.part)) {
+            let mut look = self.look().clone();
+            look.parts.retain(|l| stays(l.part));
+            let same = self.painted.is(&was.painted);
+            self.painted = Painted::new(look);
+            if same {
+                return self.settle_added(was);
+            }
+        }
+        if self.painted.is(&was.painted) {
+            self.settle_added(was);
+        }
+    }
+
+    /// Gives the parts that `was` did not have Excel's default look.
+    fn settle_added(&mut self, was: &Self) {
+        // Without a style an added part is written bare, for the reader to
+        // give a look.
+        if self.style.is_none() {
+            return;
+        }
+        let mut parts = vec![
+            Part::Title,
+            Part::Legend,
+            Part::DataTable,
+            Part::DropLines,
+            Part::HighLowLines,
+            Part::UpBars,
+        ];
+        for axis in 0..4 {
+            parts.push(Part::AxisTitle(axis));
+            parts.push(Part::Gridlines { axis, minor: false });
+            parts.push(Part::Gridlines { axis, minor: true });
+        }
+        parts.extend(self.all_series().map(|s| Part::DataLabels(s.index)));
+        parts.retain(|p| self.has_part(*p) && !was.has_part(*p));
+        if parts.is_empty() {
+            return;
+        }
+        let mut look = self.look().clone();
+        let plain = Look::default();
+        for part in parts {
+            match part {
+                Part::Title => look.title = plain.title,
+                Part::Legend => {
+                    look.legend = plain.legend;
+                    look.legend_box = plain.legend_box.clone();
+                }
+                Part::DataTable => look.table = plain.table,
+                Part::DropLines => look.drop = plain.drop,
+                Part::HighLowLines => look.high_low = plain.high_low,
+                Part::UpBars => {
+                    look.up = plain.up.clone();
+                    look.down = plain.down.clone();
+                }
+                Part::AxisTitle(n) => look.axes[n].title = plain.axes[n].title,
+                Part::Gridlines { axis, minor: false } => {
+                    look.axes[axis].gridlines = plain.axes[axis].gridlines;
+                }
+                Part::Gridlines { axis, minor: true } => {
+                    look.axes[axis].minor_gridlines = plain.axes[axis].minor_gridlines;
+                }
+                Part::DataLabels(index) => {
+                    let Some((plot, series)) = self.series_at(index) else {
+                        continue;
+                    };
+                    // Only one whose look the series would not say needs
+                    // an entry of its own.
+                    look.series
+                        .retain(|l| !(l.index == index && l.point.is_some() && l.color.is_none()));
+                    for l in look.series.iter_mut().filter(|l| l.index == index) {
+                        l.labels = None;
+                    }
+                    if look.label != plain.label {
+                        self.series_entry(&mut look, plot, series).labels =
+                            Some((plain.label, Surface::NONE));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.painted = Painted::new(look);
+    }
+
+    /// `format` of `part` without the colours of the theme that another has
+    /// taken the place of since, where the chart keeps them itself.
+    fn still(&self, part: Part, mut format: PartFormat) -> PartFormat {
+        let shown = |ink: &Option<Option<Ink>>, now: Option<u32>| match ink {
+            Some(Some(ink)) => now == Some(ink.rgb),
+            _ => true,
+        };
+        let (index, point) = match part {
+            Part::Series(index) => (index, None),
+            Part::Point { series, point } => (series, Some(point)),
+            _ => return format,
+        };
+        let Some((plot, at)) = self.series_at(index) else {
+            return format;
+        };
+        let series = &self.plots[plot].series[at];
+        let fill = match point {
+            Some(point) => super::of_point(&series.point_fills, point).copied(),
+            None => series.fill,
+        };
+        if !shown(&format.fill, fill) {
+            format.fill = None;
+        }
+        if point.is_none() && self.is_lined(&self.plots[plot]) {
+            let line = series.line.filter(|_| !series.no_line);
+            if !shown(&format.line, line) {
+                format.line = None;
+            }
+        }
+        format
+    }
+
+    /// The parts of the series of `index` after its trendline `n` was
+    /// taken away: what was kept of that one goes, and what was of those
+    /// after it is theirs still.
+    pub(super) fn forget_trendline(&mut self, index: u32, n: u32) {
+        let moved = |part: Part| match part {
+            Part::Trendline { series, n: at } if series == index => match at.cmp(&n) {
+                std::cmp::Ordering::Less => Some(part),
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(Part::Trendline { series, n: at - 1 }),
+            },
+            Part::TrendlineLabel { series, n: at } if series == index => match at.cmp(&n) {
+                std::cmp::Ordering::Less => Some(part),
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(Part::TrendlineLabel { series, n: at - 1 }),
+            },
+            _ => Some(part),
+        };
+        let formats = std::mem::take(&mut self.formats);
+        let kept = formats.into_iter();
+        self.formats = kept.filter_map(|(p, f)| Some((moved(p)?, f))).collect();
+        let places = std::mem::take(&mut self.places);
+        let kept = places.into_iter();
+        self.places = kept.filter_map(|(p, f)| Some((moved(p)?, f))).collect();
+        if !self.look().parts.is_empty() {
+            let mut look = self.look().clone();
+            let parts = std::mem::take(&mut look.parts);
+            let kept = parts.into_iter();
+            look.parts = kept
+                .filter_map(|l| {
+                    Some(PartLook {
+                        part: moved(l.part)?,
+                        ..l
+                    })
+                })
+                .collect();
+            self.painted = Painted::new(look);
+        }
+    }
+
     /// Draws again what was set by hand on its parts, over a look the
     /// chart was just given (its style's, for another kind of chart): a
     /// part the chart no longer has, or that no longer takes it, loses
@@ -452,7 +992,7 @@ impl Chart {
                 self.formats.push((part, reset));
             }
             for edit in format.edits() {
-                self.format_part(part, edit);
+                self.format_part(part, &edit);
             }
         }
     }
@@ -471,8 +1011,50 @@ impl Chart {
                 look.legend_box = theirs.legend_box.clone();
                 look.legend = theirs.legend;
             }
-            Part::Title => look.title = theirs.title,
-            Part::AxisTitle(n) => look.axes[n % 4].title = theirs.axes[n % 4].title,
+            Part::Title | Part::AxisTitle(_) => {
+                match part {
+                    Part::AxisTitle(n) => look.axes[n % 4].title = theirs.axes[n % 4].title,
+                    _ => look.title = theirs.title,
+                }
+                look.part_mut(part).body = Some(theirs.body_of(part));
+            }
+            Part::DataTable => {
+                look.table = theirs.table;
+                look.part_mut(part).body = Some(theirs.body_of(part));
+            }
+            Part::LegendEntry(_) => look.parts.retain(|l| l.part != part),
+            Part::TrendlineLabel { .. } => look.parts.retain(|l| l.part != part),
+            // As Excel adds them.
+            Part::Trendline { series, .. } => {
+                let line = Stroke {
+                    dash: Dash::RoundDot.lengths(),
+                    ..Stroke::new(self.automatic_color(series), 1.5 * PX)
+                };
+                let spec = self.detail_spec(part).unwrap_or_default();
+                let own = look.part_mut(part);
+                own.spec = spec;
+                own.body = Some(Surface {
+                    line: Some(line),
+                    ..Surface::NONE
+                });
+            }
+            Part::ErrorBars { .. } => {
+                let spec = self.detail_spec(part).unwrap_or_default();
+                let own = look.part_mut(part);
+                own.spec = spec;
+                own.body = Some(Surface {
+                    line: Some(Stroke::new(super::ErrorBars::COLOR, 1.)),
+                    ..Surface::NONE
+                });
+            }
+            Part::DataLabel { series, point } => {
+                // As the reset of a series' labels has them.
+                let plain = Lettering {
+                    turn: Some(0.),
+                    ..theirs.label
+                };
+                point_entry(&mut look, series, point).labels = Some((plain, Surface::NONE));
+            }
             Part::Axis(n) => {
                 look.axes[n % 4].line = theirs.axes[n % 4].line;
                 look.axes[n % 4].text = theirs.axes[n % 4].text;
@@ -483,7 +1065,7 @@ impl Chart {
             Part::Gridlines { axis, minor: true } => {
                 look.axes[axis % 4].minor_gridlines = theirs.axes[axis % 4].minor_gridlines;
             }
-            Part::DropLines => look.drop = theirs.drop,
+            Part::DropLines | Part::SeriesLines => look.drop = theirs.drop,
             Part::HighLowLines => look.high_low = theirs.high_low,
             Part::Series(index) | Part::DataLabels(index) => {
                 let labels = matches!(part, Part::DataLabels(_));
@@ -523,12 +1105,23 @@ impl Chart {
                     let fills = &mut self.plots[plot].series[at].point_fills;
                     fills.retain(|(i, _)| *i != point);
                 }
+                // Its label keeps its look.
+                for l in &mut look.series {
+                    if (l.index, l.point) == (series, Some(point)) {
+                        l.color = None;
+                    }
+                }
                 look.series
-                    .retain(|l| !(l.index == series && l.point == Some(point)));
-                self.painted = Painted::new(look);
-                return;
+                    .retain(|l| l.point.is_none() || l.color.is_some() || l.labels.is_some());
+                // The look of its style, for a slice.
+                if let Some(styled) = theirs.of(series, Some(point)).next()
+                    && styled.color.is_some()
+                {
+                    let mine = point_entry(&mut look, series, point);
+                    mine.color = styled.color;
+                    mine.body = styled.body.clone();
+                }
             }
-            _ => return,
         }
         self.painted = Painted::new(look);
         self.formats.retain(|(p, _)| *p != part);

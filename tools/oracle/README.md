@@ -154,6 +154,10 @@ pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 
 pwsh tools/oracle/windows/object-names.ps1              # what Excel tells a screen reader of shapes, groups, charts, pictures and SmartArt (Excel is shown on a desktop of its own, own-desktop.ps1)
 pwsh tools/oracle/windows/protected-objects.ps1         # what a press and typing do to locked and free objects and form controls of a protected sheet (the same)
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
+pwsh tools/oracle/windows/make-chart-part-formats-more.ps1   # the same of more parts and formats: boxes of titles, single labels, trendlines, error bars, data tables, fonts, colours of the theme, parts added to a dark chart, fixtures/excel-oracle; -Check file too
+pwsh tools/oracle/windows/make-chart-part-options.ps1   # charts before and after an option of a part is set (units, tick marks, display units, gap, secondary axis, what labels say), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/chart-format-pane.ps1 -Log log.txt -Seconds 600   # the pages, sections and controls of Excel's Format pane for each part of a chart (Excel is shown, on a private desktop)
+pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and after a title, the legend, the plot area or a label is moved or sized, and where Excel has each part, fixtures/excel-oracle; -Check file says where the parts of a file zcel wrote are
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx

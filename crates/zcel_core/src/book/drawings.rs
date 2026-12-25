@@ -1049,13 +1049,17 @@ impl Book {
 
     /// Puts `chart` in place of what a chart drawing shows. Says whether
     /// the drawing is a chart.
-    pub fn set_chart(&mut self, sheet: SheetId, id: DrawingId, chart: Chart) -> bool {
+    pub fn set_chart(&mut self, sheet: SheetId, id: DrawingId, mut chart: Chart) -> bool {
         match self.drawing_mut(sheet, id) {
-            Some(drawing) if matches!(drawing.kind, DrawingKind::Chart(_)) => {
+            Some(drawing) => {
+                let DrawingKind::Chart(was) = &drawing.kind else {
+                    return false;
+                };
+                chart.settle_parts(was);
                 drawing.kind = DrawingKind::Chart(Arc::new(chart));
                 true
             }
-            _ => false,
+            None => false,
         }
     }
 

@@ -33,7 +33,8 @@ use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Sou
 
 use super::super::{Child, Tag, children, local};
 use super::{
-    Data, child, declared, details, esc, looks, num, rebuilt, series_xml, title_is, with_val,
+    Data, child, declared, details, esc, formats, looks, num, rebuilt, series_xml, styles,
+    title_is, with_val,
 };
 
 /// The fill elements a shape or a line has one of.
@@ -45,6 +46,9 @@ pub(super) const FILLS: [&str; 6] = [
     "pattFill",
     "grpFill",
 ];
+
+/// The fill of a shape or a line that has none.
+const NO_FILL: &str = "<a:noFill/>";
 
 pub(super) fn find(kids: &[Child], name: &str) -> Option<usize> {
     kids.iter().position(|k| local(&k.name) == name)
@@ -117,7 +121,12 @@ impl Ctx<'_> {
             kids.remove(i);
         }
         if let Some(fill) = fill {
-            kids.insert(at, self.el("a:solidFill", fill.to_owned()));
+            let name = if fill == NO_FILL {
+                "a:noFill"
+            } else {
+                "a:solidFill"
+            };
+            kids.insert(at, self.el(name, fill.to_owned()));
         }
     }
 
@@ -225,8 +234,22 @@ fn patch_series(
         (own_new.is_none() && used && old_auto != new_auto).then(|| Some(tone.clone()))
     };
     let fill = paint(old.fill, new.fill, !on_line);
-    let line = paint(old.line, new.line, on_line);
-    let width = (lined && old.line_width != new.line_width).then_some(new.line_width);
+    let was_drawn = old.drawn_line(ctx.was.is_lined(was));
+    let line = if lined && old.no_line != new.no_line {
+        // The line turned off, or on again in the colour it has.
+        let color = match new.line.filter(|c| *c != new_auto) {
+            Some(c) => solid(c, ctx.accents),
+            None => tone.clone(),
+        };
+        Some(Some(if new.no_line {
+            NO_FILL.to_owned()
+        } else {
+            color
+        }))
+    } else {
+        paint(was_drawn, new.drawn_line(lined), on_line)
+    };
+    let width = (old.line_width != new.line_width).then_some(new.line_width);
     let markers = (lined && old.markers != new.markers).then_some(new.markers);
     let mut kids = children(xml);
     let mut changed = false;
@@ -238,6 +261,23 @@ fn patch_series(
             line.as_ref().map(Option::as_deref),
             width,
         );
+        // What Excel keeps of a line turned off, and of a fill until there
+        // is one again.
+        let sp = sp.and_then(|sp| {
+            let mut now = children(&sp);
+            let was = i.map(|i| children(&kids[i].xml)).unwrap_or_default();
+            if let Some(Some(line)) = &line {
+                if line == NO_FILL {
+                    formats::keep_line_of(&was, &mut now, ctx.accents, ctx.decls);
+                } else {
+                    formats::forget_line(&mut now);
+                }
+            }
+            if let Some(Some(_)) = &fill {
+                formats::forget_fill(&mut now);
+            }
+            rebuilt(&sp, &now)
+        });
         match (i, sp) {
             (Some(i), Some(sp)) => kids[i].xml = sp,
             (Some(i), None) => {
@@ -256,7 +296,10 @@ fn patch_series(
             &mut kids,
             new,
             fill.as_ref().map(Option::as_deref),
-            line.as_ref().map(Option::as_deref),
+            // The points keep their outline when the line goes.
+            line.as_ref()
+                .map(Option::as_deref)
+                .filter(|line| *line != Some(NO_FILL)),
             markers,
             ctx,
         );
@@ -850,8 +893,14 @@ const TITLE_FONT: &str = r#"<a:defRPr sz="1000" b="0" i="0" u="none" strike="noS
 /// them makes Excel take the chart for one of no style (`ChartStyle` and
 /// `ChartColor` read 2).
 pub(super) fn title_look(turned: bool) -> String {
+    format!(r#"<c:overlay val="0"/>{}"#, title_text(turned))
+}
+
+/// The box and the font of such a title, and of the label of an axis'
+/// units.
+pub(super) fn title_text(turned: bool) -> String {
     format!(
-        r#"<c:overlay val="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/></c:spPr><c:txPr>{}<a:p><a:pPr>{TITLE_FONT}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
+        r#"<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/></c:spPr><c:txPr>{}<a:p><a:pPr>{TITLE_FONT}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
         title_body(turned)
     )
 }
@@ -1060,26 +1109,21 @@ fn patch_axis(
         }
         changed = true;
     }
-    if let Some(ticks) = new.ticks
-        && old.ticks != new.ticks
-    {
+    for (name, was, ticks) in [
+        ("majorTickMark", old.ticks, new.ticks),
+        ("minorTickMark", old.minor_ticks, new.minor_ticks),
+    ] {
+        let Some(ticks) = ticks.filter(|_| was != ticks) else {
+            continue;
+        };
         let val = super::tick_mark(ticks);
-        match find(&kids, "majorTickMark") {
+        match find(&kids, name) {
             Some(i) => kids[i].xml = with_val(&kids[i].xml, val),
             None => {
-                let before = [
-                    "axId",
-                    "scaling",
-                    "delete",
-                    "axPos",
-                    "majorGridlines",
-                    "minorGridlines",
-                    "title",
-                    "numFmt",
-                ];
-                let at = after(&kids, &before, 0);
-                let xml = format!(r#"<c:majorTickMark val="{val}"/>"#);
-                kids.insert(at, ctx.el("c:majorTickMark", xml));
+                let end = styles::AXIS.iter().position(|n| *n == name).unwrap_or(0);
+                let at = after(&kids, &styles::AXIS[..end], 0);
+                let xml = format!(r#"<c:{name} val="{val}"/>"#);
+                kids.insert(at, ctx.el(&format!("c:{name}"), xml));
             }
         }
         changed = true;
@@ -1169,25 +1213,28 @@ fn patch_axis(
         }
         changed = true;
     }
-    if values && old.major_unit != new.major_unit {
-        let i = find(&kids, "majorUnit");
-        match (new.major_unit, i) {
-            (None, Some(i)) => {
-                kids.remove(i);
-            }
-            (Some(u), i) => {
-                let unit = ctx.el("c:majorUnit", format!(r#"<c:majorUnit val="{}"/>"#, num(u)));
-                match i {
-                    Some(i) => kids[i] = unit,
-                    None => {
-                        let at = after(&kids, &["crossBetween"], kids.len());
-                        kids.insert(at, unit);
-                    }
-                }
-            }
-            (None, None) => {}
+    let mut put = |name: &str, xml: Option<String>| {
+        kids.retain(|k| local(&k.name) != name);
+        if let Some(xml) = xml {
+            let end = styles::AXIS.iter().position(|n| *n == name).unwrap_or(0);
+            let at = after(&kids, &styles::AXIS[..end], kids.len());
+            kids.insert(at, ctx.el(&format!("c:{name}"), xml));
         }
         changed = true;
+    };
+    for (name, was, unit) in [
+        ("majorUnit", old.major_unit, new.major_unit),
+        ("minorUnit", old.minor_unit, new.minor_unit),
+    ] {
+        if values && was != unit {
+            put(
+                name,
+                unit.map(|u| format!(r#"<c:{name} val="{}"/>"#, num(u))),
+            );
+        }
+    }
+    if values && (old.units, old.units_label) != (new.units, new.units_label) {
+        put("dispUnits", super::display_units(new));
     }
     if !changed {
         return None;
@@ -1389,6 +1436,29 @@ pub(super) fn apply(
             {
                 area[i].xml = xml;
                 changed = true;
+            }
+        }
+    }
+
+    // An axis turned about has the one that crosses it at its other side.
+    if chart.has_axes() {
+        let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
+        let (category, value) = primary_axes(&area, scatter);
+        let turned = |n: usize| was.axes()[n].reversed != chart.axes()[n].reversed;
+        for (n, of) in [(0, value), (1, category)] {
+            let Some(i) = of.filter(|_| turned(n)) else {
+                continue;
+            };
+            let mut parts = children(&area[i].xml);
+            if let Some(at) = find(&parts, "axPos") {
+                let side = match super::val_of(&parts[at].xml).as_deref() {
+                    Some("l") => "r",
+                    Some("r") => "l",
+                    Some("b") => "t",
+                    _ => "b",
+                };
+                parts[at].xml = with_val(&parts[at].xml, side);
+                area[i].xml = rebuilt(&area[i].xml, &parts)?;
             }
         }
     }

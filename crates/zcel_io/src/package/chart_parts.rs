@@ -35,6 +35,7 @@ mod edits;
 mod formats;
 mod looks;
 mod pivot;
+pub(crate) mod places;
 pub(crate) mod styles;
 mod views;
 
@@ -245,10 +246,11 @@ fn legend_pos(pos: LegendPos) -> &'static str {
     }
 }
 
-fn legend(pos: LegendPos) -> String {
+fn legend(pos: LegendPos, overlay: bool) -> String {
     format!(
-        r#"<c:legend><c:legendPos val="{}"/><c:overlay val="0"/></c:legend>"#,
-        legend_pos(pos)
+        r#"<c:legend><c:legendPos val="{}"/><c:overlay val="{}"/></c:legend>"#,
+        legend_pos(pos),
+        bool_val(overlay)
     )
 }
 
@@ -307,7 +309,10 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
         out += &data.series_name(name);
     }
     let lined = data.chart.is_lined(plot);
-    out += &shape(series, lined, data.chart);
+    match carried.shapes.iter().find(|(i, _)| *i == series.index) {
+        Some((_, kept)) => out += kept,
+        None => out += &shape(series, lined, data.chart),
+    }
     let pie = matches!(plot.kind, PlotKind::Pie { .. });
     if pie && series.detail.explosion > 0 {
         out += &format!(r#"<c:explosion val="{}"/>"#, series.detail.explosion);
@@ -660,10 +665,11 @@ fn label_side(side: LabelSide) -> &'static str {
 
 fn ticks(opts: &AxisOptions, cross: u32) -> String {
     let marks = tick_mark(opts.ticks.unwrap_or(TickMark::None));
+    let minor = tick_mark(opts.minor_ticks.unwrap_or(TickMark::None));
     let labels = label_side(opts.labels);
     let crosses = crosses(opts.crosses);
     format!(
-        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="none"/><c:tickLblPos val="{labels}"/><c:crossAx val="{cross}"/>{crosses}"#
+        r#"<c:majorTickMark val="{marks}"/><c:minorTickMark val="{minor}"/><c:tickLblPos val="{labels}"/><c:crossAx val="{cross}"/>{crosses}"#
     )
 }
 
@@ -672,7 +678,8 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
         .format
         .as_deref()
         .map(|f| format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)))
-        .unwrap_or_default();
+        // Those of the cells.
+        .unwrap_or_else(|| r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned());
     format!(
         r#"<c:catAx>{}{format}{}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#,
         axis_common(CATEGORY_AXIS, opts, side, data),
@@ -700,6 +707,38 @@ fn value_format(opts: &AxisOptions, percent: bool) -> String {
     }
 }
 
+/// How far apart a value axis' marks are, and what its labels count in.
+fn units(opts: &AxisOptions) -> String {
+    let mut out = String::new();
+    for (name, unit) in [
+        ("majorUnit", opts.major_unit),
+        ("minorUnit", opts.minor_unit),
+    ] {
+        if let Some(unit) = unit {
+            out += &format!(r#"<c:{name} val="{}"/>"#, num(unit));
+        }
+    }
+    out + &display_units(opts).unwrap_or_default()
+}
+
+/// What a value axis' labels count in, as Excel writes it with its label.
+fn display_units(opts: &AxisOptions) -> Option<String> {
+    let units = opts.counted_in()?;
+    let named = zcel_core::chart::UNITS.iter().find(|u| u.2 == units);
+    let units = match named {
+        Some((name, ..)) => format!(r#"<c:builtInUnit val="{name}"/>"#),
+        None => format!(r#"<c:custUnit val="{}"/>"#, num(units)),
+    };
+    let label = match opts.units_label {
+        true => format!(
+            "<c:dispUnitsLbl>{}</c:dispUnitsLbl>",
+            edits::title_text(true)
+        ),
+        false => String::new(),
+    };
+    Some(format!("<c:dispUnits>{units}{label}</c:dispUnits>"))
+}
+
 fn value_axis(
     id: u32,
     cross: u32,
@@ -709,10 +748,7 @@ fn value_axis(
     data: &Data<'_>,
 ) -> String {
     let format = value_format(opts, percent(data.chart, id == SECONDARY_VALUE_AXIS));
-    let unit = opts
-        .major_unit
-        .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
-        .unwrap_or_default();
+    let unit = units(opts);
     format!(
         r#"<c:valAx>{}{format}{}<c:crossBetween val="{}"/>{unit}</c:valAx>"#,
         axis_common(id, opts, side, data),
@@ -859,7 +895,8 @@ fn plot_area(
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let xml = part_alone(chart, book, sheet)?;
     let xml = pivot::dressed(&xml, chart, book).unwrap_or(xml);
-    Some(formatted(&xml, chart).unwrap_or(xml))
+    let xml = formatted(&xml, chart).unwrap_or(xml);
+    Some(places::apply(&xml, chart).unwrap_or(xml))
 }
 
 /// `xml`, the part of `chart`, with what was set by hand on its parts.
@@ -910,7 +947,7 @@ fn part_alone(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
 /// places the part has them.
 fn placed(chart: &Chart, xml: &str) -> Chart {
     let mut placed = chart.clone();
-    if let Some(read) = crate::charts::read(xml, chart.accents) {
+    if let Some(read) = crate::charts::read_like(xml, chart) {
         for (s, t) in placed
             .plots
             .iter_mut()
@@ -944,6 +981,7 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
     if picked {
         out.legend = read.legend;
         out.title_overlay = read.title_overlay;
+        out.legend_overlay = read.legend_overlay;
         // The gallery takes away what was set by hand.
         out.formats.clear();
     }
@@ -962,6 +1000,7 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
             axis.minor_gridlines = theirs.minor_gridlines;
         }
         axis.ticks = theirs.ticks;
+        axis.minor_ticks = theirs.minor_ticks;
     }
     for (plot, theirs) in out.plots.iter_mut().zip(&read.plots) {
         plot.kind = theirs.kind.clone();
@@ -1012,7 +1051,7 @@ pub(crate) fn styled(
     }
     let plain = plain_part(&chart, book, sheet)?;
     let xml = styles::restyle(&plain, &chart, id, picked)?;
-    let read = crate::charts::read(&xml, chart.accents)?;
+    let read = crate::charts::read_like(&xml, &chart)?;
     Some(as_styled(&chart, &read, picked))
 }
 
@@ -1025,7 +1064,10 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     };
     let plot_area = plot_area(chart, &data, None, None, &Carried::default())?;
     let title = title(&data).unwrap_or_default();
-    let legend = chart.legend.map(legend).unwrap_or_default();
+    let legend = chart
+        .legend
+        .map(|pos| legend(pos, chart.legend_overlay))
+        .unwrap_or_default();
     Some(format!(
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
@@ -1065,6 +1107,9 @@ struct Carried {
     series: Vec<(u32, Vec<super::Child>)>,
     /// The data labels of the primary plot, and of the secondary one.
     labels: [Option<String>; 2],
+    /// The look (`spPr`) of each series that is drawn as it was, by its
+    /// index.
+    shapes: Vec<(u32, String)>,
     /// The secondary value axis, which holds its scale and look.
     secondary_value_axis: Option<String>,
 }
@@ -1146,6 +1191,35 @@ impl Carried {
             }
         }
         carried
+    }
+
+    /// Keeps the look of the series that `chart` has in plots of the kind
+    /// they had in `was`, with the colours and lines they had.
+    fn keep_shapes(&mut self, was: &Chart, chart: &Chart, area: &[super::Child]) {
+        if (was.view, was.palette, was.accents) != (chart.view, chart.palette, chart.accents) {
+            return;
+        }
+        let look = |s: &Series| (s.fill, s.line, s.no_line, s.line_width);
+        let of = |chart: &Chart, index: u32| {
+            chart.plots.iter().find_map(|p| {
+                let s = p.series.iter().find(|s| s.index == index)?;
+                Some((std::mem::discriminant(&p.kind), look(s)))
+            })
+        };
+        for plot in area.iter().filter(|c| local(&c.name).ends_with("Chart")) {
+            for ser in children(&plot.xml) {
+                let parts = children(&ser.xml);
+                let Some(index) = edits::index_of(&ser.xml).filter(|_| local(&ser.name) == "ser")
+                else {
+                    continue;
+                };
+                let drawn = of(was, index);
+                if drawn.is_some() && drawn == of(chart, index) {
+                    let shape = parts.into_iter().find(|p| local(&p.name) == "spPr");
+                    self.shapes.extend(shape.map(|p| (index, p.xml)));
+                }
+            }
+        }
     }
 
     /// The parts the series of `index` keeps in a plot of `kind`, `solid`
@@ -1357,10 +1431,7 @@ fn secondary_axes(
                 .map(|t| axis_title(t, !sideways, data))
                 .unwrap_or_default();
             let format = value_format(opts, percent(data.chart, true));
-            let unit = opts
-                .major_unit
-                .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
-                .unwrap_or_default();
+            let unit = units(opts);
             format!(
                 r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling>{scaling}</c:scaling><c:delete val="{}"/><c:axPos val="{val_pos}"/>{grid}{title}{format}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/>{}<c:crossBetween val="{cross_between}"/>{unit}</c:valAx>"#,
                 bool_val(opts.deleted),
@@ -1405,6 +1476,30 @@ fn title_is(title: Option<&Source>) -> TitleIs {
     }
 }
 
+/// What a save writes for `chart` where the file has `xml`; `None` when
+/// that is what it has. The file's part can be what an earlier save made
+/// of it, with what was set by hand then and undone since, so the chart
+/// is written into the part it was read from, and one made in zcel is
+/// written whole each time. `beside` are the palette and the style the
+/// file's parts name.
+pub(crate) fn saved(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: SheetId,
+    beside: (u32, Option<u32>),
+) -> Option<String> {
+    let new = match chart.origin.part() {
+        Some(from) => patched(&from.xml, chart, book, sheet, from.palette, from.style)
+            .unwrap_or_else(|| from.xml.clone()),
+        None => match part(chart, book, sheet) {
+            Some(whole) => whole,
+            None => return patched(xml, chart, book, sheet, beside.0, beside.1),
+        },
+    };
+    (new != xml).then_some(new)
+}
+
 /// `xml`, a chart part the file had, changed to show `chart`; `None` if
 /// it already does, or cannot be read. `palette` and `style` are the ones
 /// the file's colours and style parts name for it. A chart given another
@@ -1426,7 +1521,8 @@ pub(crate) fn patched(
     let new = patched_alone(from, now, book, sheet, palette, style);
     let new = new.or_else(|| moved.is_some().then(|| from.to_owned()));
     let new = pivot::dressed(new.as_deref().unwrap_or(xml), chart, book).or(new);
-    formatted(new.as_deref().unwrap_or(xml), chart).or(new)
+    let new = formatted(new.as_deref().unwrap_or(xml), chart).or(new);
+    places::apply(new.as_deref().unwrap_or(xml), chart).or(new)
 }
 
 /// [`patched`] but for what it says of a PivotChart's table.
@@ -1458,7 +1554,7 @@ fn patched_alone(
             .collect::<Vec<_>>()
     };
     let mut new = false;
-    let rekinded = crate::charts::read(xml, chart.accents).is_some_and(|was| {
+    let rekinded = crate::charts::read_like(xml, chart).is_some_and(|was| {
         // Lines made in their first style and since given markers, or
         // rid of them, are in the first style of what they are now.
         let remarked = was.form() != chart.form()
@@ -1505,7 +1601,7 @@ fn reconciled(
     sheet: SheetId,
     palette: u32,
 ) -> Option<String> {
-    let mut was = crate::charts::read(xml, chart.accents)?;
+    let mut was = crate::charts::read_like(xml, chart)?;
     was.palette = palette;
 
     // Formulas, in the places the part has them now, with the sources
@@ -1590,14 +1686,15 @@ fn reconciled(
     if let Some(edited) = edits::apply(&out, &was, chart, &data, &namespaces(&out)) {
         out = edited;
     }
-    let mut now = crate::charts::read(&out, chart.accents)?;
+    let mut now = crate::charts::read_like(&out, chart)?;
     now.palette = chart.palette;
     let same_plots = chart.same_plots(&now);
 
     let overlay_changed = chart.title.is_some() && was.title_overlay != chart.title_overlay;
     let title_changed = title_is(was.title.as_ref()) != title_is(chart.title.as_ref())
         || was.auto_title_deleted != chart.auto_title_deleted;
-    let legend_changed = was.legend != chart.legend;
+    let legend_changed = was.legend != chart.legend
+        || (chart.legend.is_some() && was.legend_overlay != chart.legend_overlay);
     if !same_plots || title_changed || overlay_changed || legend_changed {
         out = restructure(
             &out,
@@ -1610,7 +1707,7 @@ fn reconciled(
     }
     // Labels, trendlines and error bars the chart was given with a new
     // kind (or before it was first written) go on the plots written.
-    let mut now = crate::charts::read(&out, chart.accents)?;
+    let mut now = crate::charts::read_like(&out, chart)?;
     if !same_plots || !details::same(&now, chart) {
         now.palette = chart.palette;
         let placed = placed(chart, &out);
@@ -1788,12 +1885,13 @@ fn restructure(
                 .map(|k| k.xml.clone())
         };
         let (layout, fill) = (keep("layout"), keep("spPr"));
-        let carried = Carried::from_plot_area(&old);
+        let was = crate::charts::read_like(xml, chart)?;
+        let mut carried = Carried::from_plot_area(&old);
+        carried.keep_shapes(&was, chart, &old);
         if let Some(area) = plot_area(chart, data, layout.as_deref(), fill.as_deref(), &carried) {
             kids[i].xml = declared(&area, &decls);
             // Turned as it is when it has depth, flat when not; its walls
             // as they were if it had them.
-            let was = crate::charts::read(xml, chart.accents)?;
             let turned = was.view == chart.view && is_surface(&was) == is_surface(chart);
             let parts = views::chart_xml(chart);
             let mut wanted = Vec::new();
@@ -1826,11 +1924,24 @@ fn restructure(
                     Some(p) => parts[p].xml = xml,
                     None => parts.insert(0, child("c:legendPos", xml)),
                 }
+                let over = bool_val(chart.legend_overlay).to_string();
+                match find(&parts, "overlay") {
+                    Some(o) => parts[o].xml = with_val(&parts[o].xml, &over),
+                    None if chart.legend_overlay => {
+                        let named = |p: &super::Child| {
+                            matches!(local(&p.name), "legendPos" | "legendEntry" | "layout")
+                        };
+                        let at = parts.iter().rposition(named).map_or(0, |at| at + 1);
+                        let xml = declared(r#"<c:overlay val="1"/>"#, &decls);
+                        parts.insert(at, child("c:overlay", xml));
+                    }
+                    None => {}
+                }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
             (Some(pos), None) => {
                 let after = find(&kids, "plotArea").map_or(kids.len(), |i| i + 1);
-                let legend = declared(&legend(pos), &decls);
+                let legend = declared(&legend(pos, chart.legend_overlay), &decls);
                 kids.insert(after, child("c:legend", with_look(legend)));
             }
             (None, None) => {}
@@ -1909,6 +2020,7 @@ mod tests {
             &mut chart.secondary_category_axis,
         ] {
             axis.ticks = None;
+            axis.minor_ticks = None;
         }
         // A series' automatic colour, which a part in a style writes out,
         // is none of its own.
@@ -2623,7 +2735,7 @@ mod tests {
         for kept in [
             r#"<a:schemeClr val="accent1"><a:shade val="76000"/></a:schemeClr>"#,
             r#"<a:schemeClr val="accent1"><a:tint val="77000"/></a:schemeClr>"#,
-            r#"<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/>"#,
+            r#"<c:dPt><c:idx val="2"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/>"#,
             r#"<c:title><c:tx><c:strRef><c:f>Sheet1!$C$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>South &amp; east</c:v>"#,
         ] {
             assert!(xml.contains(kept), "{kept}");

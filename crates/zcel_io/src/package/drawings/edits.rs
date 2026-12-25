@@ -1460,6 +1460,11 @@ fn paint(color: Option<&ShapeColor>) -> Element {
     }
 }
 
+/// A solid fill of `color`, as a file has it.
+pub(crate) fn paint_xml(color: &ShapeColor) -> String {
+    paint(Some(color)).to_xml()
+}
+
 /// The theme's colours by the names a shape gives them.
 const THEME: [&str; 12] = [
     "bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",

@@ -101,6 +101,42 @@ ordinary code changes meet the optimised build before a tag.
   sheet's, with Excel's choices: ignore relative and absolute, use the
   names of a cell's row and column, and which of the two to leave out and
   to write first.
+- The parts of a chart can be selected. Click a chart that is selected to
+  pick the part under the pointer (the title, the legend, an axis, the
+  gridlines, the plot area, a series), and click again for a single
+  point, data label or legend entry. The arrow keys go from part to part,
+  Esc steps back out, and Delete removes the part. The Chart Elements box
+  on the Chart Format tab lists the parts by Excel's names and selects
+  the one you choose. Screen readers hear each part by its name.
+- Parts of a chart can be dragged. The title, the axis titles, the legend,
+  the plot area and a single data label go where they are dropped, inside
+  the chart, and the legend and the plot area are sized by their handles.
+  Each drag is one undo step, saved as Excel saves it, and places set in
+  Excel are drawn.
+- The selected part of a chart can be formatted. Shape Fill and Shape
+  Outline on the Chart Format tab give it a colour, no fill or no outline,
+  a line weight and dashes; Bold, Italic, Underline, the font, its size and
+  Font Color on the Home tab format its text. Titles have a box to fill and
+  outline, and single points, data labels and legend entries, trendlines,
+  error bars and the data table are formatted on their own. A colour picked
+  from the theme is saved by its name and follows a change of theme in
+  Excel. Reset to Match Style puts the part back as the
+  chart's style has it. Each is one undo step and is saved as Excel saves
+  it.
+- Format Selection on the Chart Format tab opens the Format pane on the
+  selected part of a chart, called after it as in Excel: Format Data
+  Series, Format Axis, Format Legend. Besides fill and line it sets the
+  gap and overlap of bars and the axis a series is on; the bounds, units,
+  display units, logarithmic scale, crossing, tick marks, label position
+  and number format of an axis; where the legend is and whether the plot
+  makes room for it; what data labels say, where and how; and trendlines,
+  error bars and the data table. The pane follows the selection, each
+  change is one undo step, and all of it is saved as Excel saves it. The
+  launchers of Shape Styles and Size open the pane too, and so does the
+  chart's own menu.
+- Charts draw the minor tick marks, the minor units and the display units
+  of an axis, with the label that says them, and a legend laid over the
+  plot.
 - Picture Format > Corrections has Sharpen/Soften, and Color has Color
   Saturation and Color Tone; Artistic Effects has Blur. They look as they
   do in Excel, are saved as Excel saves them with the original image kept,
@@ -132,19 +168,6 @@ ordinary code changes meet the optimised build before a tag.
   as Excel saves it.
 - Shape Format > Text Outline draws a line around the letters of a shape.
   It is saved for Excel; zcel does not show it yet.
-- The parts of a chart can be selected. Click a chart that is selected to
-  pick the part under the pointer (the title, the legend, an axis, the
-  gridlines, the plot area, a series), and click again for a single
-  point, data label or legend entry. The arrow keys go from part to part,
-  Esc steps back out, and Delete removes the part. The Chart Elements box
-  on the Chart Format tab lists the parts by Excel's names and selects
-  the one you choose. Screen readers hear each part by its name.
-- The selected part of a chart can be formatted. Shape Fill and Shape
-  Outline on the Chart Format tab give it a colour, no fill or no outline,
-  a line weight and dashes; Bold, the font size and Font Color on the Home
-  tab format its text. Reset to Match Style puts the part back as the
-  chart's style has it. Each is one undo step and is saved as Excel saves
-  it.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and
@@ -952,6 +975,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Formatting one series of a chart no longer writes the others anew: a
+  bar's outline or a line turned off is changed where the file has it, and
+  the rest of the chart keeps the look Excel gave it. What was set on a
+  chart and undone after a save is gone from the file at the next one. A
+  single data label deleted stays deleted in the saved file, a part added
+  again does not take what was set on the one before, and titles, labels
+  and a legend added to a dark chart are drawn in the colour they are
+  saved in.
+- Undo and redo keep the part of a chart that is selected selected.
 - A shape of an intense style given a glow, soft edges or a reflection
   keeps the shadow the theme gives it, and No Glow takes off a glow that
   comes from the theme: the first change to a shape's effects writes the

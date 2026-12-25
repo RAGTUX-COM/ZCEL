@@ -193,9 +193,12 @@ pub const CHART_FORMAT: Tab = Tab {
                     "Format Selection",
                     "M",
                     fluent("paint_brush"),
-                    Run::Missing,
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::Options
+                    }),
                 )
-                .missing(),
+                .with(st::chart)
+                .says("Set everything about the selected part of the chart by numbers."),
                 button(
                     "chart_format.current_selection.reset_to_match_style",
                     "Reset to Match Style",
@@ -254,7 +257,18 @@ pub const CHART_FORMAT: Tab = Tab {
                 .with(st::chart_line)
                 .says("Choose the colour, the weight and the dashes of the part's line."),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "chart_format.shape_styles.launcher",
+                    "Format Object...",
+                    "O",
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::FillLine
+                    }),
+                )
+                .with(st::chart)
+                .says("Set everything about how the selected part looks by numbers."),
+            ),
             templates: &[
                 Template(&[Stack(3, &[Lab("shape_fill"), Lab("shape_outline")])]),
                 Template(&[Stack(3, &[Lab("shape_fill"), Lab("shape_outline")])]),
@@ -263,6 +277,6 @@ pub const CHART_FORMAT: Tab = Tab {
         },
         alt_text!("chart_format"),
         arrange!("chart_format"),
-        size!("chart_format", None),
+        size!("chart_format"),
     ],
 };

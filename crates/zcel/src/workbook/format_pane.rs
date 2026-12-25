@@ -12,6 +12,7 @@ use gpui::{
     Action, AnyElement, Context, Div, ElementId, SharedString, Stateful, Window, canvas, div, fill,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
+use zcel_core::chart::Part;
 use zcel_core::shape::color::ShapeColor;
 use zcel_core::shape::pattern;
 use zcel_core::{DrawingId, TextBuffer};
@@ -64,14 +65,14 @@ const STOP_H: f32 = 18.;
 const PATTERN_COLUMNS: usize = 8;
 const DOT: f32 = 2.;
 
-/// A number being typed.
+/// A number or words being typed.
 struct Typing {
     what: What,
     text: TextBuffer,
     /// What the box had before.
     was: String,
-    /// The objects it is of.
-    of: Vec<DrawingId>,
+    /// The objects it is of, and the part of a chart.
+    of: (Vec<DrawingId>, Option<Part>),
 }
 
 /// What the pane keeps between frames.
@@ -120,6 +121,7 @@ fn page_icon(page: FormatPage) -> &'static str {
         FormatPage::TextFill => "text_color",
         FormatPage::TextEffects => "text_effects",
         FormatPage::TextBox => "textbox",
+        FormatPage::Options => "data_bar_vertical",
     }
 }
 
@@ -138,6 +140,10 @@ impl Workbook {
         if self.is_modal() {
             return;
         }
+        // The size is the whole chart's, whichever part is selected.
+        if page == FormatPage::Size && self.state.chart_part().is_some() {
+            self.update(cx, |s| s.select_chart_part(Some(Part::ChartArea)));
+        }
         self.show_format_page(page);
         self.open_task_pane(PaneId::FormatShape, window, cx);
     }
@@ -153,7 +159,10 @@ impl Workbook {
             let letters = title.chars().filter(|c| c.is_ascii_alphabetic());
             letters.collect::<String>().to_lowercase()
         };
-        let Some(page) = pages.into_iter().find(|p| letters(p.title()) == word) else {
+        let Some(page) = pages
+            .into_iter()
+            .find(|p| letters(self.state.format_page_title(*p)) == word)
+        else {
             return;
         };
         self.show_format_page(page);
@@ -228,7 +237,29 @@ impl Workbook {
             })
     }
 
-    /// Puts the caret in the box of `what`, its number selected.
+    /// What is typed in now, in the box of `what`: a number or words.
+    fn format_text(&self, what: What) -> Option<String> {
+        if let Some(number) = self.format_number(what) {
+            return Some(number.shown());
+        }
+        let (_, page) = self.format_view();
+        let memory = &self.task_panes.format.memory;
+        let sections = self.state.format_sections(page, memory);
+        sections
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .find_map(|row| match row.control {
+                Control::Edit(text) if row.what == what && row.enabled => Some(text),
+                _ => None,
+            })
+    }
+
+    /// What the pane is of: the objects selected, and the part of a chart.
+    fn format_of(&self) -> (Vec<DrawingId>, Option<Part>) {
+        (self.state.selected_drawings(), self.state.chart_part())
+    }
+
+    /// Puts the caret in the box of `what`, what it has selected.
     fn type_format(&mut self, what: What, cx: &mut Context<Self>) {
         if self
             .task_panes
@@ -240,17 +271,16 @@ impl Workbook {
             return;
         }
         self.commit_format(cx);
-        let Some(number) = self.format_number(what) else {
+        let Some(was) = self.format_text(what) else {
             return;
         };
-        let was = number.shown();
         let mut text = TextBuffer::new(was.clone());
         text.select_all();
         self.task_panes.format.typing = Some(Typing {
             what,
             text,
             was,
-            of: self.state.selected_drawings(),
+            of: self.format_of(),
         });
         cx.notify();
     }
@@ -267,22 +297,26 @@ impl Workbook {
         if typing.text.text() == typing.was || self.is_modal() {
             return;
         }
-        let now = self.state.selected_drawings();
+        let now = self.format_of();
         if typing.of == now {
             self.commit_typed(&typing, cx);
             return;
         }
         // For the time of the change they are the ones selected again; on
         // another sheet, or gone, they are not to be had.
-        self.state.select_drawings(&typing.of);
-        if self.state.selected_drawings() == typing.of {
+        self.state.select_drawings(&typing.of.0);
+        self.state.select_chart_part(typing.of.1);
+        if self.format_of() == typing.of {
             self.commit_typed(&typing, cx);
         }
-        self.state.select_drawings(&now);
+        self.state.select_drawings(&now.0);
+        self.state.select_chart_part(now.1);
     }
 
     fn commit_typed(&mut self, typing: &Typing, cx: &mut Context<Self>) {
         let Some(number) = self.format_number(typing.what) else {
+            let text = Value::Text(typing.text.text().to_owned());
+            self.set_format(typing.what, text, cx);
             return;
         };
         if let Some(value) = number.unit.parse(typing.text.text()) {
@@ -314,8 +348,8 @@ impl Workbook {
             cx.defer(move |cx| this.update(cx, |this, cx| this.commit_format(cx)));
         } else if typing.text.text() == typing.was {
             // Undone, say, or another object of the same kind.
-            let now = self.format_number(typing.what).map(|n| n.shown());
-            let of = self.state.selected_drawings();
+            let now = self.format_text(typing.what);
+            let of = self.format_of();
             if let Some((typing, now)) = self.task_panes.format.typing.as_mut().zip(now)
                 && (typing.was != now || typing.of != of)
             {
@@ -356,7 +390,7 @@ impl Workbook {
                 .h(px(TABS_H))
             };
             let tabs = [
-                tab("Shape Options", first, cx),
+                tab(self.state.format_options(), first, cx),
                 tab("Text Options", second, cx),
             ];
             widgets::tabs("Options", tabs)
@@ -368,7 +402,8 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(i, &to)| {
-                let access = Access::new(Role::Tab, to.title())
+                let title = self.state.format_page_title(to);
+                let access = Access::new(Role::Tab, title)
                     .selected(to == page)
                     .place(i, count);
                 let el = task_pane::button(
@@ -384,7 +419,7 @@ impl Workbook {
                 )
                 .size(px(PAGE_BUTTON))
                 .child(icon(page_icon(to), tokens::ICON, colors::fg2()));
-                controls::tooltip(el, to.title())
+                controls::tooltip(el, title)
             })
             .collect();
         let pictures = Access::new(Role::TabList, "Pages")
@@ -555,6 +590,26 @@ impl Workbook {
             }
             Control::Number(number) => {
                 named(self.number_box(what, label, enabled, number, window, cx))
+            }
+            Control::Edit(text) if !enabled => {
+                under(widgets::disabled_combo(label, text, WIDE_W).into_any_element())
+            }
+            Control::Edit(text) => {
+                let typing = self.task_panes.format.typing.as_ref();
+                let typing = typing.filter(|t| t.what == what);
+                let text = typing.map_or(text, |t| t.text.text().to_owned());
+                let current = typing.is_some() && !self.dialog_keys.on_control();
+                let el = self.dialog_field(
+                    TextTarget::FormatPane,
+                    label,
+                    &text,
+                    current,
+                    false,
+                    window,
+                    cx,
+                    move |this, _, cx| this.type_format(what, cx),
+                );
+                under(el.w(px(WIDE_W)).into_any_element())
             }
             Control::Check(state) if enabled => line().child(dialog::tri_checkbox(
                 label,
@@ -849,5 +904,7 @@ impl Workbook {
     }
 }
 
+#[cfg(test)]
+mod chart_tests;
 #[cfg(test)]
 mod tests;

@@ -12,7 +12,7 @@ use zcel_core::chart::solid::{BarShape, View3d};
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
     FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
-    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UNITS, UpDownBars,
     by_point,
 };
 
@@ -110,6 +110,26 @@ impl Node {
         (stack.len() == 1).then(|| stack.pop())?
     }
 
+    /// Says the colours named as the theme's lights and darks as the
+    /// colours they are.
+    fn color_grounds(&mut self, grounds: &[u32; 4]) {
+        for node in &mut self.children {
+            if node.name == "schemeClr" {
+                let n = match node.attr("val") {
+                    Some("bg1" | "lt1") => 0,
+                    Some("tx1" | "dk1") => 1,
+                    Some("bg2" | "lt2") => 2,
+                    Some("tx2" | "dk2") => 3,
+                    _ => continue,
+                };
+                node.name = "srgbClr".to_owned();
+                node.attrs = vec![("val".to_owned(), format!("{:06X}", grounds[n]))];
+            } else {
+                node.color_grounds(grounds);
+            }
+        }
+    }
+
     /// For a formula: its place among the part's formulas.
     pub(crate) fn slot(&self) -> u32 {
         self.slot
@@ -173,11 +193,32 @@ impl Node {
     }
 }
 
+/// Where an axis has its tick marks, by the word for it.
+fn tick_mark(word: &str) -> TickMark {
+    match word {
+        "in" => TickMark::Inside,
+        "out" => TickMark::Outside,
+        "none" => TickMark::None,
+        _ => TickMark::Cross,
+    }
+}
+
 /// The chart a chart part describes. `accents` are the theme's accent
 /// colours, which the chart's automatic and scheme colours come from.
 /// `None` if the part is not a chart zcel can read at all.
 pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
-    read_within(xml, accents, &Cell::new(BLANKS))
+    read_in(xml, accents, Chart::default().grounds)
+}
+
+/// [`read`] in the colours `chart` was read in.
+pub(crate) fn read_like(xml: &str, chart: &Chart) -> Option<Chart> {
+    read_in(xml, chart.accents, chart.grounds)
+}
+
+/// [`read`] with the theme's lights and darks, in the order of
+/// [`Chart::grounds`].
+pub(crate) fn read_in(xml: &str, accents: [u32; 6], grounds: [u32; 4]) -> Option<Chart> {
+    read_within(xml, accents, grounds, &Cell::new(BLANKS))
 }
 
 /// Points with nothing in them that the charts of a file may say they
@@ -185,10 +226,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
 /// cells have their points from there.
 pub(crate) const BLANKS: usize = 4 << 20;
 
-/// [`read`] with room for so many more points with nothing in them.
-pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) -> Option<Chart> {
+/// [`read_in`] with room for so many more points with nothing in them.
+pub(crate) fn read_within(
+    xml: &str,
+    accents: [u32; 6],
+    grounds: [u32; 4],
+    blanks: &Cell<usize>,
+) -> Option<Chart> {
     let mut root = Node::parse(xml)?;
     root.limit_points(blanks);
+    root.color_grounds(&grounds);
     let space = root.child("chartSpace")?;
     let chart = space.child("chart")?;
     let area = chart.child("plotArea")?;
@@ -323,14 +370,19 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
             .at(&["scaling", "max"])
             .and_then(|n| n.attr("val")?.parse().ok()),
         major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
+        minor_unit: node.val("minorUnit").and_then(|v| v.parse().ok()),
+        units: node.child("dispUnits").and_then(|units| {
+            let named = units.val("builtInUnit");
+            match UNITS.iter().find(|u| Some(u.0) == named) {
+                Some((_, _, of)) => Some(*of),
+                None => units.val("custUnit")?.parse().ok(),
+            }
+        }),
+        units_label: node.at(&["dispUnits", "dispUnitsLbl"]).is_some(),
         gridlines: node.child("majorGridlines").is_some(),
         minor_gridlines: node.child("minorGridlines").is_some(),
-        ticks: node.val("majorTickMark").map(|m| match m {
-            "in" => TickMark::Inside,
-            "out" => TickMark::Outside,
-            "none" => TickMark::None,
-            _ => TickMark::Cross,
-        }),
+        ticks: node.val("majorTickMark").map(tick_mark),
+        minor_ticks: node.val("minorTickMark").map(tick_mark),
         format: node
             .child("numFmt")
             .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
@@ -412,7 +464,11 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
     let title_overlay = chart
         .child("title")
         .is_some_and(|t| t.flag("overlay") == Some(true));
+    let legend_overlay = chart
+        .child("legend")
+        .is_some_and(|l| l.flag("overlay") == Some(true));
     let mut chart = Chart {
+        legend_overlay,
         title: None,
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         title_overlay,
@@ -428,6 +484,7 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
         secondary_value_axis: secondary_value_axis.unwrap_or_else(AxisOptions::facing),
         secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
+        grounds,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
@@ -442,9 +499,17 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
         }),
         painted: Default::default(),
         formats: Vec::new(),
+        places: Vec::new(),
+        origin: Default::default(),
         pivot: pivot_link(space, &accents, &room),
         view: view(chart, area),
     };
+    // Bars, areas and slices with no outline are no lines turned off.
+    let solid = chart.view.is_some();
+    for plot in &mut chart.plots {
+        let lined = plot.kind.is_lined() && !solid;
+        plot.series.iter_mut().for_each(|s| s.no_line &= lined);
+    }
     // One that says nothing shows the only series' name, or Excel's words
     // where there are several.
     chart.title = title.and_then(|t| {
@@ -454,6 +519,7 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
             false => (!chart.takes_series_name()).then(|| Source::text("Chart Title")),
         }
     });
+    crate::package::chart_parts::places::read(space, &mut chart, axis_nodes);
     let look = crate::chart_look::read(space, &chart, axis_nodes);
     chart.painted = zcel_core::chart::look::Painted::new(look);
     // The formulas nothing above took: they are kept to follow the cells.

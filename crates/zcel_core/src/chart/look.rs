@@ -7,9 +7,12 @@
 //! pattern in lines, and what is seen through is mixed with what lies
 //! under it.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use super::{Align, Chart, LABEL_SIZE, LINE, Mark, Plot, PlotKind, Series, TITLE_SIZE, of_point};
+use super::{
+    Align, Chart, LABEL_SIZE, LINE, Mark, Part, Plot, PlotKind, Series, TITLE_SIZE, of_point,
+};
 
 /// A colour (`0xRRGGBB`) and how opaque it is, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -187,13 +190,119 @@ impl Surface {
     }
 }
 
-/// How text is set: its colour, its size in pixels, whether it is bold
-/// and in capitals, and how it is turned.
+/// The name of a font, of which there is one copy for all that is set in
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Family(&'static str);
+
+impl Family {
+    /// The font called `name`; `None` for one of the theme's (`+mn-lt`),
+    /// for no name, and past the most names there are kept.
+    pub fn named(name: &str) -> Option<Self> {
+        static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+        const MOST: usize = 4096;
+        if name.is_empty() || name.starts_with('+') || name.len() > 256 {
+            return None;
+        }
+        let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = names.get(name) {
+            return Some(Self(known));
+        }
+        if names.len() >= MOST {
+            return None;
+        }
+        let kept: &'static str = Box::leak(name.into());
+        names.insert(kept);
+        Some(Self(kept))
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.0
+    }
+}
+
+/// The font text is set in, with its weight, its slant and the line under
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Face {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    /// The font, unless it is the one all charts are set in.
+    pub family: Option<Family>,
+}
+
+impl Face {
+    pub const PLAIN: Self = Self {
+        bold: false,
+        italic: false,
+        underline: false,
+        family: None,
+    };
+
+    /// The plain face, or the bold one.
+    pub const fn weighted(bold: bool) -> Self {
+        Self {
+            bold,
+            ..Self::PLAIN
+        }
+    }
+}
+
+impl Mark {
+    /// The line under underlined text that is `width` wide: its ends and
+    /// how thick it is.
+    pub fn underline(&self, width: f32) -> Option<[(f32, f32); 2]> {
+        match self {
+            Self::Text {
+                x,
+                y,
+                size,
+                face,
+                align,
+                ..
+            } if face.underline => {
+                let left = match align {
+                    Align::Start => *x,
+                    Align::Center => x - width / 2.,
+                    Align::End => x - width,
+                };
+                let y = y + size * UNDER;
+                Some([(left, y), (left + width, y)])
+            }
+            Self::Turned {
+                x,
+                y,
+                size,
+                face,
+                degrees,
+                ..
+            } if face.underline => {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let down = size * (UNDER - LINE / 2.);
+                let (mx, my) = (x - sin * down, y + cos * down);
+                let half = width / 2.;
+                Some([
+                    (mx - cos * half, my - sin * half),
+                    (mx + cos * half, my + sin * half),
+                ])
+            }
+            _ => None,
+        }
+    }
+}
+
+/// How far below the top of a line of text the line under it is, in sizes
+/// of the text.
+const UNDER: f32 = 1.12;
+
+/// How text is set: its colour, its size in pixels, its face, whether it
+/// is in capitals, and how it is turned.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lettering {
     pub color: u32,
     pub size: f32,
-    pub bold: bool,
+    pub face: Face,
     pub caps: bool,
     /// Degrees clockwise, where its file says so. Followed by axis titles
     /// and data labels.
@@ -205,7 +314,7 @@ impl Lettering {
         Self {
             color,
             size,
-            bold: false,
+            face: Face::PLAIN,
             caps: false,
             turn: None,
         }
@@ -225,8 +334,8 @@ impl Lettering {
         }
     }
 
-    pub(super) fn width(&self, text: &str, measure: &dyn Fn(&str, f32, bool) -> f32) -> f32 {
-        measure(&self.cased(text), self.size, self.bold)
+    pub(super) fn width(&self, text: &str, measure: &dyn Fn(&str, f32, Face) -> f32) -> f32 {
+        measure(&self.cased(text), self.size, self.face)
     }
 
     /// The widest of `texts`: of very many, of those with the most
@@ -234,7 +343,7 @@ impl Lettering {
     pub(super) fn widest<'a>(
         &self,
         texts: impl IntoIterator<Item = &'a String>,
-        measure: &dyn Fn(&str, f32, bool) -> f32,
+        measure: &dyn Fn(&str, f32, Face) -> f32,
     ) -> f32 {
         let mut texts: Vec<&String> = texts.into_iter().collect();
         if texts.len() > 1000 {
@@ -252,7 +361,7 @@ impl Lettering {
             y,
             text: self.cased(text),
             size: self.size,
-            bold: self.bold,
+            face: self.face,
             color: self.color,
             align,
         }
@@ -267,7 +376,7 @@ impl Lettering {
             y,
             text: self.cased(text),
             size: self.size,
-            bold: self.bold,
+            face: self.face,
             color: self.color,
             degrees,
         }
@@ -318,6 +427,30 @@ pub struct SeriesLook {
     pub labels: Option<(Lettering, Surface)>,
 }
 
+/// The look of a part beside those every chart has: the box round a title,
+/// an entry of the legend, a trendline and its label, error bars, the fill
+/// of a data table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartLook {
+    pub part: Part,
+    pub text: Option<Lettering>,
+    pub body: Option<Surface>,
+    /// The colour and the weight a trendline or error bars had when this
+    /// was read: with others since, they are drawn in those.
+    pub spec: (Option<u32>, Option<f32>),
+}
+
+impl PartLook {
+    pub const fn new(part: Part) -> Self {
+        Self {
+            part,
+            text: None,
+            body: None,
+            spec: (None, None),
+        }
+    }
+}
+
 /// How an axis is painted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AxisLook {
@@ -352,6 +485,8 @@ pub struct Look {
     /// The floor, the side wall and the back wall of a 3-D chart.
     pub walls: [Surface; 3],
     pub series: Vec<SeriesLook>,
+    /// Of the parts with a look of their own.
+    pub parts: Vec<PartLook>,
 }
 
 const TEXT: u32 = 0x595959;
@@ -394,11 +529,34 @@ impl Default for Look {
             leader: Stroke::new(0xA6A6A6, 1.),
             walls: [Surface::NONE; 3],
             series: Vec::new(),
+            parts: Vec::new(),
         }
     }
 }
 
 impl Look {
+    /// The look `part` has of its own.
+    pub(super) fn part(&self, part: Part) -> Option<&PartLook> {
+        let at = self.parts.partition_point(|l| l.part < part);
+        self.parts.get(at).filter(|l| l.part == part)
+    }
+
+    /// What `part` is painted with, of the parts with a look of their own.
+    pub(super) fn body_of(&self, part: Part) -> Surface {
+        self.part(part)
+            .and_then(|l| l.body.clone())
+            .unwrap_or(Surface::NONE)
+    }
+
+    /// The look `part` has of its own, to be changed.
+    pub(super) fn part_mut(&mut self, part: Part) -> &mut PartLook {
+        let at = self.parts.partition_point(|l| l.part < part);
+        if self.parts.get(at).is_none_or(|l| l.part != part) {
+            self.parts.insert(at, PartLook::new(part));
+        }
+        &mut self.parts[at]
+    }
+
     /// The looks of the series of `index`, or of a point of it. A file can
     /// have one for each of very many points.
     pub(super) fn of(&self, index: u32, point: Option<u32>) -> impl Iterator<Item = &SeriesLook> {
@@ -427,7 +585,17 @@ impl Painted {
     /// `look`, its series and points put in order for [`Look::of`].
     pub fn new(mut look: Look) -> Self {
         look.series.sort_by_key(|l| (l.index, l.point));
+        look.parts.sort_by_key(|l| l.part);
         Self(Some(Arc::new(look)))
+    }
+
+    /// Whether it is the very look `other` is.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     /// The look, or Excel's default style's.
@@ -971,7 +1139,9 @@ pub(super) fn stroke(points: &Points, line: &Stroke, under: u32, marks: &mut Vec
     };
     match line.dash {
         Some((on, off)) => {
-            for dash in super::decor::dashes(points, on * line.width, off * line.width) {
+            // A line as thin as can be has dashes that can be seen.
+            let unit = line.width.max(0.25);
+            for dash in super::decor::dashes(points, on * unit, off * unit) {
                 push(dash, color, line.width);
             }
         }

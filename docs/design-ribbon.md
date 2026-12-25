@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 394 run a zcel command, 44 are missing
-(20 shown disabled, 24 left out with their groups), and 28 are out of
+Counts over the 466 controls: 397 run a zcel command, 41 are missing
+(19 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2001,7 +2001,7 @@ KeyTip J A. Shown while the selection is a chart.
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Current Selection | Chart Elements | combo | small | J A, E | `chart_parts::SelectChartPart` for each part the chart has, by Excel's names; shows the part selected | yes | none (field) |
-| 2 |  | Format Selection | button | small | J A, M | missing | disabled | compose: select_object + paint_brush |
+| 2 |  | Format Selection | button | small | J A, M | `format_pane::FormatObjectOn` with the options of the selected part (the chart area when none is) | yes | compose: select_object + paint_brush |
 | 3 |  | Reset to Match Style | button | small | J A, V | `chart_parts::ResetChartPart`: the selected part as the chart's style has it | yes | `arrow_reset` 20→16 |
 | 4 | Insert Shapes | Shapes | gallery | inline | J A, S H | missing | left out | none (gallery of previews) |
 | 5 |  | Change Shape | dropdown | large | J A, I | missing | left out | `shapes` 32/16 |
@@ -2009,7 +2009,7 @@ KeyTip J A. Shown while the selection is a chart.
 | 7 |  | Shape Fill | split | small | J A, S F | `shape_tools::ApplyShapeFill` on the selected part of the chart (the chart area when none is); menu: Fill Colors (`shape_tools::ShapeFillGallery`, with No Fill) | yes | `color_fill` 16; accent: `color_fill_accent` |
 | 8 |  | Shape Outline | split | small | J A, S O | `shape_tools::ApplyShapeOutline` on the selected part; menu: Outline Colors, Weight, Dashes (`shape_tools::SetShapeLine`); Sketched disabled | yes | `color_line` 16; accent: `color_line_accent` |
 | 9 |  | Shape Effects | dropdown | small | J A, S E | missing | left out | compose: shapes + sparkle |
-| 10 |  | Format Object... | launcher | small | J A, O | missing | left out | `launcher` (ours, 16) |
+| 10 |  | Format Object... | launcher | small | J A, O | `format_pane::FormatObjectOn` on Fill & Line, for the selected part | yes | `launcher` (ours, 16) |
 | 11 | WordArt Styles | Quick Styles | gallery | inline | J A, Q | missing | left out | none (gallery of previews) |
 | 12 |  | Text Fill | split | small | J A, T I | missing | left out | `text_color` 16; accent: `text_color_accent` |
 | 13 |  | Text Outline | split | small | J A, T O | missing | left out | draw our own |
@@ -2024,7 +2024,7 @@ KeyTip J A. Shown while the selection is a chart.
 | 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 23 | Size | Shape Height | spin | small | J A, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 24 |  | Shape Width | spin | small | J A, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
-| 25 |  | Size and Properties... | launcher | small | J A, S Z | missing | left out | `launcher` (ours, 16) |
+| 25 |  | Size and Properties... | launcher | small | J A, S Z | `format_pane::FormatObjectOn` on Size & Properties, for the whole chart | yes | `launcher` (ours, 16) |
 
 ### Picture Format (contextual)
 

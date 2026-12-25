@@ -475,7 +475,7 @@ fn restyle(
     let new = if is_extended(chart) {
         crate::chart_ex::patched(&xml, chart, book, sheet, names)
     } else {
-        super::super::chart_parts::patched(&xml, chart, book, sheet, palette, styled)
+        super::super::chart_parts::saved(&xml, chart, book, sheet, (palette, styled))
     };
     if let Some(new) = new {
         parts[at].bytes = new.into_bytes().into();

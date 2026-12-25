@@ -862,16 +862,15 @@ impl GridState {
 
     /// Switches a look of the text of the selected shapes, if any are.
     pub(super) fn style_letters(&mut self, style: LetterStyle) -> bool {
-        // The text of a chart's part is bold or not; the rest it has not.
+        // The text of a chart's part.
         if self.editor.is_none()
             && let Some(text) = self.chart_part_text()
         {
-            return match style {
-                LetterStyle::Bold => {
-                    self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Bold(!text.bold)))
-                }
-                _ => true,
-            };
+            return self.restyle_shapes(ShapeEdit::Letters(match style {
+                LetterStyle::Bold => LetterEdit::Bold(!text.face.bold),
+                LetterStyle::Italic => LetterEdit::Italic(!text.face.italic),
+                LetterStyle::Underline => LetterEdit::Underline(!text.face.underline),
+            }));
         }
         let look = self.shape_look().unwrap_or_default();
         self.restyle_shapes(ShapeEdit::Letters(match style {

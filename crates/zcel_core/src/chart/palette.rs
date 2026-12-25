@@ -120,28 +120,32 @@ pub enum Change {
 /// `#A1AFBB`); lightness is that of hue, saturation and lightness (60% of
 /// `#4472C4` is `#264478`).
 pub fn changed_by(base: u32, changes: &[Change]) -> u32 {
-    let linear = |c: f32| {
+    let linear = |c: f64| {
         if c <= 0.040_45 {
             c / 12.92
         } else {
             ((c + 0.055) / 1.055).powf(2.4)
         }
     };
-    let gamma = |c: f32| {
+    let gamma = |c: f64| {
         if c <= 0.003_130_8 {
             c * 12.92
         } else {
             1.055 * c.powf(1. / 2.4) - 0.055
         }
     };
-    let mut c = [16, 8, 0].map(|shift| ((base >> shift) & 0xff) as f32 / 255.);
+    let mut c = [16, 8, 0].map(|shift| f64::from((base >> shift) & 0xff) / 255.);
+    // A share is a file's hundred thousandths.
+    let share = |by: f32| (f64::from(by) * 100_000.).round() / 100_000.;
     for change in changes {
         c = match *change {
-            Change::Shade(by) => c.map(|v| gamma((linear(v) * by).clamp(0., 1.))),
-            Change::Tint(by) => c.map(|v| gamma((linear(v) * by + 1. - by).clamp(0., 1.))),
-            Change::LumMod(by) => with_hsl(c, |s, l| (s, l * by)),
-            Change::LumOff(by) => with_hsl(c, |s, l| (s, l + by)),
-            Change::SatMod(by) => with_hsl(c, |s, l| (s * by, l)),
+            Change::Shade(by) => c.map(|v| gamma((linear(v) * share(by)).clamp(0., 1.))),
+            Change::Tint(by) => {
+                c.map(|v| gamma((linear(v) * share(by) + 1. - share(by)).clamp(0., 1.)))
+            }
+            Change::LumMod(by) => with_hsl(c, |s, l| (s, l * share(by))),
+            Change::LumOff(by) => with_hsl(c, |s, l| (s, l + share(by))),
+            Change::SatMod(by) => with_hsl(c, |s, l| (s * share(by), l)),
         };
     }
     c.iter().fold(0, |out, v| {
@@ -151,9 +155,9 @@ pub fn changed_by(base: u32, changes: &[Change]) -> u32 {
 
 /// The colour `rgb` with its saturation and lightness as `change` makes
 /// them.
-fn with_hsl(rgb: [f32; 3], change: impl Fn(f32, f32) -> (f32, f32)) -> [f32; 3] {
-    let high = rgb.into_iter().fold(0., f32::max);
-    let low = rgb.into_iter().fold(1., f32::min);
+fn with_hsl(rgb: [f64; 3], change: impl Fn(f64, f64) -> (f64, f64)) -> [f64; 3] {
+    let high = rgb.into_iter().fold(0., f64::max);
+    let low = rgb.into_iter().fold(1., f64::min);
     let (span, l) = (high - low, (high + low) / 2.);
     let s = if span > 0. {
         span / (1. - (2. * l - 1.).abs()).max(1e-6)

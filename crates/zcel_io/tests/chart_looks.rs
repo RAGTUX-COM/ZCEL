@@ -3,6 +3,7 @@
 //! 221.25 points): where the plot is, and what is painted with what.
 
 use zcel_core::DrawingKind;
+use zcel_core::chart::Face;
 use zcel_core::chart::{Chart, ChartData, Mark, layout};
 
 /// The charts on the sheet of a kind, in the order of its styles.
@@ -22,7 +23,7 @@ fn charts(kind: &str) -> Vec<(Chart, ChartData)> {
 
 fn drawn((chart, data): &(Chart, ChartData)) -> Vec<Mark> {
     // Calibri's digits; near enough for its letters.
-    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.507;
+    let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.507;
     layout(chart, data, (512., 295.), &measure)
 }
 
@@ -111,8 +112,8 @@ fn a_dark_style_has_its_ground_its_text_and_its_shades() {
     assert!(ground[0] < 0x303030 && ground[ground.len() - 1] > 0x505050);
     let title = marks.iter().find_map(|m| match m {
         Mark::Text {
-            text, color, bold, ..
-        } if text == "Chart Title" => Some((*color, *bold)),
+            text, color, face, ..
+        } if text == "Chart Title" => Some((*color, face.bold)),
         _ => None,
     });
     let (color, bold) = title.unwrap();

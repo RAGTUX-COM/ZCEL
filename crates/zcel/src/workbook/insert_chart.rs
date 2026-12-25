@@ -14,7 +14,7 @@ use gpui::{
     SharedString, Window, actions, div, prelude::*, px,
 };
 use zcel_core::chart::{
-    Chart, ChartChoice, ChartForm, ChartType, Combo, Mark, SeriesForm, set_series_form,
+    Chart, ChartChoice, ChartForm, ChartType, Combo, Face, Mark, SeriesForm, set_series_form,
 };
 
 use super::dialog_field::{column, row};
@@ -333,8 +333,8 @@ impl Workbook {
 
     fn chart_marks(&self, chart: &Chart, size: (f32, f32), window: &Window) -> Rc<[Mark]> {
         let data = self.state.book.chart_data(self.state.sheet(), chart);
-        let measure = |text: &str, size: f32, bold: bool| {
-            f32::from(chart_line(window, text, size, bold, 0).width)
+        let measure = |text: &str, size: f32, face: Face| {
+            f32::from(chart_line(window, text, size, face, 0).width)
         };
         zcel_core::chart::layout(chart, &data, size, &measure).into()
     }

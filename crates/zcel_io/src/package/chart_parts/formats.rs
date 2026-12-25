@@ -8,35 +8,118 @@
 //!
 //! The colour of a series and of a point are the chart's own
 //! (`Series::fill`, `Series::point_fills`), which the edits of
-//! `edits.rs` write.
+//! `edits.rs` write; one picked from the theme is written over it here,
+//! by its name.
 
-use zcel_core::chart::{Chart, Part, PartFormat};
+use zcel_core::chart::{Chart, Ink, Part, PartFormat};
 
+use super::super::drawings::paint_xml;
 use super::super::{Child, Doc, Tag, children, local};
 use super::edits::{FILLS, after, find, index_of, primary_axes, secondary_axes};
-use super::looks::DATA_LABELS;
-use super::styles::{AXIS, CHART_SPACE, LABELS, LEGEND, PLOT_AREA, SERIES, TITLE, put};
-use super::{child, declared, namespaces, rebuilt};
+use super::looks::{DATA_LABELS, ERROR_BARS, TRENDLINE_LABEL};
+use super::styles::{
+    AXIS, CHART_SPACE, LABELS, LEGEND, PLOT_AREA, SERIES, TITLE, put, restyle_title,
+};
+use super::{child, declared, esc, namespaces, rebuilt};
 
 /// A step from an element to one inside it.
 #[derive(Clone, Copy)]
-enum Step {
+pub(super) enum Step {
     Named(&'static str),
     /// The plot that holds the series of this index.
     PlotOf(u32),
     /// The first plot with this element.
     PlotWith(&'static str),
     Series(u32),
+    /// The label of a point on its own, which is made if there is none.
+    Label(u32),
+    /// The same in a look of its own, that of the others to begin with.
+    Dressed(u32),
+    /// A point with a look of its own, made in the series' if it is none.
+    Point(u32),
+    /// An entry of the legend, made in the look of the others.
+    Entry(u32),
+    /// The error bars along x, or along the values.
+    Bars(bool),
+    /// The trendline at this place among a series'.
+    Trendline(u32),
     /// An axis by its place in [`Chart::axes`](zcel_core::chart::Chart::axes).
     Axis(usize),
 }
 
 const ONLY_SHAPE: &[&str] = &["spPr"];
+/// The order of what is in a point's own label, and in a trendline's.
+const ONE_LABEL: &[&str] = &[
+    "idx",
+    "delete",
+    "layout",
+    "tx",
+    "numFmt",
+    "spPr",
+    "txPr",
+    "dLblPos",
+    "showLegendKey",
+    "showVal",
+    "showCatName",
+    "showSerName",
+    "showPercent",
+    "showBubbleSize",
+    "separator",
+    "extLst",
+];
+/// The order of what is in a point, in an entry of the legend, in a
+/// trendline, in error bars and in a data table.
+const POINT: &[&str] = &[
+    "idx",
+    "invertIfNegative",
+    "marker",
+    "bubble3D",
+    "explosion",
+    "spPr",
+    "pictureOptions",
+    "extLst",
+];
+const ENTRY: &[&str] = &["idx", "delete", "txPr", "extLst"];
+const TRENDLINE: &[&str] = &[
+    "name",
+    "spPr",
+    "trendlineType",
+    "order",
+    "period",
+    "forward",
+    "backward",
+    "intercept",
+    "dispRSqr",
+    "dispEq",
+    "trendlineLbl",
+    "extLst",
+];
+const ERROR_BAR: &[&str] = &[
+    "errDir",
+    "errBarType",
+    "errValType",
+    "noEndCap",
+    "plus",
+    "minus",
+    "val",
+    "spPr",
+    "extLst",
+];
+const TABLE: &[&str] = &[
+    "showHorzBorder",
+    "showVertBorder",
+    "showOutline",
+    "showKeys",
+    "spPr",
+    "txPr",
+    "extLst",
+];
+const TREND_LABEL: &[&str] = &["layout", "tx", "numFmt", "spPr", "txPr", "extLst"];
 
 /// Where `part` is in a chart's part, from its root, and the order of
 /// the elements it holds.
-fn place(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
-    use Step::{Axis, Named, PlotOf, PlotWith, Series};
+pub(super) fn way(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
+    use Step::{Axis, Bars, Entry, Label, Named, PlotOf, PlotWith, Point, Series, Trendline};
     let area = [Named("chart"), Named("plotArea")];
     let within = |steps: &[Step]| [&area[..], steps].concat();
     Some(match part {
@@ -59,6 +142,19 @@ fn place(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
             within(&[PlotOf(index), Series(index), Named("dLbls")]),
             LABELS,
         ),
+        Part::DataLabel { series, point } => (
+            within(&[PlotOf(series), Series(series), Named("dLbls"), Label(point)]),
+            ONE_LABEL,
+        ),
+        Part::TrendlineLabel { series, n } => (
+            within(&[
+                PlotOf(series),
+                Series(series),
+                Trendline(n),
+                Named("trendlineLbl"),
+            ]),
+            TREND_LABEL,
+        ),
         Part::UpBars | Part::DownBars => {
             let name = if part == Part::UpBars {
                 "upBars"
@@ -72,12 +168,42 @@ fn place(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
             within(&[PlotWith("dropLines"), Named("dropLines")]),
             ONLY_SHAPE,
         ),
+        Part::SeriesLines => (
+            within(&[PlotWith("serLines"), Named("serLines")]),
+            ONLY_SHAPE,
+        ),
+        Part::DataTable => (within(&[Named("dTable")]), TABLE),
+        Part::LegendEntry(n) => (vec![Named("chart"), Named("legend"), Entry(n)], ENTRY),
+        Part::Point { series, point } => {
+            let to = [PlotOf(series), Series(series), Point(point)];
+            (within(&to), POINT)
+        }
+        Part::Trendline { series, n } => {
+            let to = [PlotOf(series), Series(series), Trendline(n)];
+            (within(&to), TRENDLINE)
+        }
+        Part::ErrorBars { series, along_x } => {
+            let to = [PlotOf(series), Series(series), Bars(along_x)];
+            (within(&to), ERROR_BAR)
+        }
         Part::HighLowLines => (
             within(&[PlotWith("hiLowLines"), Named("hiLowLines")]),
             ONLY_SHAPE,
         ),
-        _ => return None,
     })
+}
+
+/// Which of `kids` is the element `name` of index `n`.
+fn numbered(kids: &[Child], name: &str, n: u32) -> Option<usize> {
+    kids.iter()
+        .position(|k| local(&k.name) == name && index_of(&k.xml) == Some(n))
+}
+
+/// The prefix the names of `kids` have.
+fn prefix(kids: &[Child]) -> &str {
+    kids.first()
+        .and_then(|k| k.name.split_once(':'))
+        .map_or("c", |(prefix, _)| prefix)
 }
 
 impl Step {
@@ -96,6 +222,23 @@ impl Step {
             Self::PlotOf(index) => plot(&|kids| series(kids, index).is_some()),
             Self::PlotWith(name) => plot(&|kids| find(kids, name).is_some()),
             Self::Series(index) => series(kids, index),
+            Self::Label(point) | Self::Dressed(point) => numbered(kids, "dLbl", point),
+            Self::Point(point) => numbered(kids, "dPt", point),
+            Self::Entry(n) => numbered(kids, "legendEntry", n),
+            Self::Bars(along_x) => kids.iter().position(|k| {
+                let across = || {
+                    let kids = children(&k.xml);
+                    let dir = find(&kids, "errDir").map(|i| kids[i].xml.contains(r#""x""#));
+                    dir.unwrap_or(false)
+                };
+                local(&k.name) == "errBars" && across() == along_x
+            }),
+            Self::Trendline(n) => kids
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| local(&k.name) == "trendline")
+                .nth(n as usize)
+                .map(|(at, _)| at),
             Self::Axis(n) => {
                 let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
                 let (category, value) = primary_axes(kids, scatter);
@@ -116,9 +259,91 @@ fn reached(kids: &[Child], steps: &[Step], chart: &Chart) -> Option<String> {
     reached(&children(&kid.xml), rest, chart)
 }
 
+/// Puts a label of its own for `point` among `kids`, those of a series'
+/// `dLbls`, saying what the others do; where it is.
+fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
+    let same: String = kids
+        .iter()
+        .filter(|k| {
+            let name = local(&k.name);
+            matches!(name, "numFmt" | "dLblPos" | "separator")
+                || (name.starts_with("show") && name != "showLeaderLines")
+        })
+        .map(|k| k.xml.as_str())
+        .collect();
+    let prefix = prefix(kids);
+    let xml = format!(r#"<{prefix}:dLbl><{prefix}:idx val="{point}"/>{same}</{prefix}:dLbl>"#);
+    let before =
+        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+    kids.insert(at, child(&format!("{prefix}:dLbl"), xml));
+    at
+}
+
+/// The elements `names` of `kids`, one after another.
+fn of(kids: &[Child], names: &[&str]) -> String {
+    kids.iter()
+        .filter(|k| names.contains(&local(&k.name)))
+        .map(|k| k.xml.as_str())
+        .collect()
+}
+
+/// Puts a point in the look of its series among `kids`, those of a
+/// series' `ser`, as Excel does before it gives the point its own; where
+/// it is.
+fn add_point(kids: &mut Vec<Child>, point: u32) -> usize {
+    let c = prefix(kids).to_owned();
+    let invert = match find(kids, "invertIfNegative") {
+        Some(_) => format!(r#"<{c}:invertIfNegative val="0"/>"#),
+        None => String::new(),
+    };
+    let look = of(kids, &["spPr"]);
+    let xml = format!(
+        r#"<{c}:dPt><{c}:idx val="{point}"/>{invert}<{c}:bubble3D val="0"/>{look}</{c}:dPt>"#
+    );
+    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
+    let start = after(kids, &SERIES[..start], 0);
+    let before =
+        |k: &Child| local(&k.name) == "dPt" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
+    kids.insert(at, child(&format!("{c}:dPt"), xml));
+    at
+}
+
+/// Puts entry `n` of the legend among `kids`, those of the `legend`, its
+/// text as the others'; where it is.
+fn add_entry(kids: &mut Vec<Child>, n: u32) -> usize {
+    let c = prefix(kids).to_owned();
+    let look = of(kids, &["txPr"]);
+    let xml = format!(r#"<{c}:legendEntry><{c}:idx val="{n}"/>{look}</{c}:legendEntry>"#);
+    let start = after(kids, &["legendPos"], 0);
+    let before = |k: &Child| {
+        local(&k.name) == "legendEntry" && index_of(&k.xml).is_some_and(|index| index < n)
+    };
+    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
+    kids.insert(at, child(&format!("{c}:legendEntry"), xml));
+    at
+}
+
+/// Gives the label at `at` among `kids`, those of a series' `dLbls`, the
+/// look of the others where it says none of its own.
+fn dress_label(kids: &mut [Child], at: usize) {
+    let mut own = children(&kids[at].xml);
+    let theirs: Vec<Child> = ["spPr", "txPr"]
+        .iter()
+        .filter(|name| find(&own, name).is_none())
+        .filter_map(|name| Some(kids[find(kids, name)?].clone()))
+        .collect();
+    let missing: Vec<&str> = theirs.iter().map(|k| local(&k.name)).collect();
+    put(&mut own, &missing, &theirs, ONE_LABEL, "");
+    if let Some(xml) = rebuilt(&kids[at].xml, &own) {
+        kids[at].xml = xml;
+    }
+}
+
 /// `kids` with the children of the element `steps` lead to changed by
 /// `change`; `false` if there is no such element.
-fn changed(
+pub(super) fn changed(
     kids: &mut Vec<Child>,
     steps: &[Step],
     chart: &Chart,
@@ -128,9 +353,16 @@ fn changed(
         change(kids);
         return true;
     };
-    let Some(at) = first.find(kids, chart) else {
-        return false;
+    let at = match (first.find(kids, chart), *first) {
+        (Some(at), _) => at,
+        (None, Step::Label(point) | Step::Dressed(point)) => add_label(kids, point),
+        (None, Step::Point(point)) => add_point(kids, point),
+        (None, Step::Entry(n)) => add_entry(kids, n),
+        (None, _) => return false,
     };
+    if let Step::Dressed(_) = first {
+        dress_label(kids, at);
+    }
     let mut inner = children(&kids[at].xml);
     if !changed(&mut inner, rest, chart, change) {
         return false;
@@ -144,23 +376,153 @@ fn changed(
     }
 }
 
-fn color(rgb: u32) -> String {
-    format!(
-        r#"<a:solidFill><a:srgbClr val="{:06X}"/></a:solidFill>"#,
-        rgb & 0xFF_FFFF
-    )
+/// A solid fill of `ink`, by its name in the theme when it was picked
+/// there, so it follows a change of theme.
+fn color(ink: &Ink) -> String {
+    match &ink.theme {
+        Some(theme) => paint_xml(theme),
+        None => format!(
+            r#"<a:solidFill><a:srgbClr val="{:06X}"/></a:solidFill>"#,
+            ink.rgb & 0xFF_FFFF
+        ),
+    }
+}
+
+/// Where Excel keeps the fill and the line a shape had before it was given
+/// none, to give them back when it is turned on again: an extension each.
+const HIDDEN_FILL: &str = "{909E8E84-426E-40DD-AFC4-6F175D3DCCD1}";
+const HIDDEN_LINE: &str = "{91240B29-F687-4F45-9708-019B960494DF}";
+const A14: &str = r#"xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main""#;
+
+/// A solid fill as such an extension has it, its colour said without the
+/// theme; `None` for one that is not known without it.
+fn resolved(fill: &str, accents: &[u32; 6]) -> Option<String> {
+    let kids = children(fill);
+    let color = kids.first()?;
+    if local(&color.name) != "schemeClr" {
+        return Some(fill.to_owned());
+    }
+    let tag = Tag::parse(&color.xml)?;
+    let changes: String = children(&color.xml)
+        .iter()
+        .map(|k| k.xml.as_str())
+        .collect();
+    let (name, attributes) = match tag.get("val")?.as_str() {
+        "bg1" | "lt1" => ("sysClr", r#"val="window" lastClr="FFFFFF""#.to_owned()),
+        "tx1" | "dk1" => ("sysClr", r#"val="windowText" lastClr="000000""#.to_owned()),
+        accent => {
+            let n: usize = accent.strip_prefix("accent")?.parse().ok()?;
+            let rgb = accents.get(n.checked_sub(1)?)?;
+            ("srgbClr", format!(r#"val="{rgb:06X}""#))
+        }
+    };
+    let color = if changes.is_empty() {
+        format!("<a:{name} {attributes}/>")
+    } else {
+        format!("<a:{name} {attributes}>{changes}</a:{name}>")
+    };
+    Some(format!("<a:solidFill>{color}</a:solidFill>"))
+}
+
+/// The children `kids` of an `spPr` without what the extension `uri`
+/// keeps.
+fn forget(kids: &mut Vec<Child>, uri: &str) {
+    let Some(at) = find(kids, "extLst") else {
+        return;
+    };
+    let mut kept = children(&kids[at].xml);
+    let had = kept.len();
+    kept.retain(|k| !k.xml.contains(uri));
+    if kept.is_empty() {
+        kids.remove(at);
+    } else if kept.len() < had
+        && let Some(xml) = rebuilt(&kids[at].xml, &kept)
+    {
+        kids[at].xml = xml;
+    }
+}
+
+/// The children `kids` of an `spPr` with `what` kept in the extension
+/// `uri`.
+fn keep(kids: &mut Vec<Child>, uri: &str, what: &str, decls: &str) {
+    forget(kids, uri);
+    let ext = declared(&format!(r#"<a:ext uri="{uri}">{what}</a:ext>"#), decls);
+    let mut kept = match find(kids, "extLst") {
+        Some(at) => children(&kids.remove(at).xml),
+        None => Vec::new(),
+    };
+    kept.push(child("a:ext", ext));
+    let inner: String = kept.iter().map(|k| k.xml.as_str()).collect();
+    let list = declared(&format!("<a:extLst>{inner}</a:extLst>"), decls);
+    kids.push(child("a:extLst", list));
+}
+
+/// Keeps the solid fill of the shape `kids` are the children of, which is
+/// about to have none.
+fn keep_fill(kids: &mut Vec<Child>, accents: &[u32; 6], decls: &str) {
+    let fill = find(kids, "solidFill").and_then(|i| resolved(&kids[i].xml, accents));
+    if let Some(fill) = fill {
+        let what = format!("<a14:hiddenFill {A14}>{fill}</a14:hiddenFill>");
+        keep(kids, HIDDEN_FILL, &what, decls);
+    }
+}
+
+/// Keeps the solid line of the shape `kids` are the children of, which is
+/// about to have none.
+fn keep_line(kids: &mut Vec<Child>, accents: &[u32; 6], decls: &str) {
+    let was = kids.clone();
+    keep_line_of(&was, kids, accents, decls);
+}
+
+/// [`keep_line`] of the shape `was`, which `kids` are what it has become.
+pub(super) fn keep_line_of(was: &[Child], kids: &mut Vec<Child>, accents: &[u32; 6], decls: &str) {
+    let hidden = find(was, "ln").and_then(|i| {
+        let ln = &was[i].xml;
+        let parts = children(ln);
+        let fill = resolved(&parts[find(&parts, "solidFill")?].xml, accents)?;
+        let rest: String = parts
+            .iter()
+            .filter(|k| local(&k.name) != "solidFill")
+            .map(|k| k.xml.as_str())
+            .collect();
+        let tag = Tag::parse(ln)?;
+        let said: String = tag
+            .attrs
+            .iter()
+            .filter(|(name, _)| !name.starts_with("xmlns"))
+            .map(|(name, value)| format!(r#" {name}="{value}""#))
+            .collect();
+        Some(format!(
+            "<a14:hiddenLine {A14}{said}>{fill}{rest}</a14:hiddenLine>"
+        ))
+    });
+    if let Some(what) = hidden {
+        keep(kids, HIDDEN_LINE, &what, decls);
+    }
+}
+
+/// Forgets the fill kept for the shape `kids` are the children of, which
+/// has one again.
+pub(super) fn forget_fill(kids: &mut Vec<Child>) {
+    forget(kids, HIDDEN_FILL);
+}
+
+/// Forgets the line kept for the shape `kids` are the children of, which
+/// has one again.
+pub(super) fn forget_line(kids: &mut Vec<Child>) {
+    forget(kids, HIDDEN_LINE);
 }
 
 /// `kids` with their fill made `fill` (no fill for `None`), put at `at`
 /// where they had none.
-fn set_fill(kids: &mut Vec<Child>, fill: Option<u32>, at: usize, decls: &str) {
+fn set_fill(kids: &mut Vec<Child>, fill: Option<&Ink>, at: usize, decls: &str) {
     let was = kids.iter().position(|k| FILLS.contains(&local(&k.name)));
     let at = was.unwrap_or(at);
     if let Some(was) = was {
         kids.remove(was);
     }
     let el = match fill {
-        Some(rgb) => child("a:solidFill", declared(&color(rgb), decls)),
+        Some(ink) => child("a:solidFill", declared(&color(ink), decls)),
         None => child("a:noFill", declared("<a:noFill/>", decls)),
     };
     kids.insert(at, el);
@@ -175,11 +537,11 @@ fn line(ln: Option<&str>, format: &PartFormat, decls: &str) -> Option<String> {
         tag.set("w", ((points * 12_700.).round() as i64).to_string());
     }
     let unseen = find(&kids, "noFill").is_some();
-    match format.line {
-        Some(line) => set_fill(&mut kids, line, 0, decls),
+    match &format.line {
+        Some(line) => set_fill(&mut kids, line.as_ref(), 0, decls),
         // A weight or dashes given to no line make one, in black.
         None if unseen && (format.weight.is_some() || format.dash.is_some()) => {
-            set_fill(&mut kids, Some(0), 0, decls);
+            set_fill(&mut kids, Some(&Ink::rgb(0)), 0, decls);
         }
         None => {}
     }
@@ -194,15 +556,23 @@ fn line(ln: Option<&str>, format: &PartFormat, decls: &str) -> Option<String> {
 }
 
 /// Shape properties (`c:spPr`) with what `format` says of them.
-fn shape(sp: Option<&str>, format: &PartFormat, decls: &str) -> Option<String> {
+fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str) -> Option<String> {
     let xml = sp.map_or_else(|| declared("<c:spPr/>", decls), str::to_owned);
     let mut kids = children(&xml);
     let geometry = ["xfrm", "custGeom", "prstGeom"];
-    if let Some(fill) = format.fill {
+    if let Some(fill) = &format.fill {
+        match fill {
+            Some(_) => forget_fill(&mut kids),
+            None => keep_fill(&mut kids, accents, decls),
+        }
         let at = after(&kids, &geometry, 0);
-        set_fill(&mut kids, fill, at, decls);
+        set_fill(&mut kids, fill.as_ref(), at, decls);
     }
     if format.line.is_some() || format.weight.is_some() || format.dash.is_some() {
+        match &format.line {
+            Some(None) => keep_line(&mut kids, accents, decls),
+            _ => forget_line(&mut kids),
+        }
         let was = find(&kids, "ln");
         let ln = line(was.map(|i| kids[i].xml.as_str()), format, decls)?;
         match was {
@@ -227,9 +597,32 @@ fn run(xml: &str, format: &PartFormat) -> Option<String> {
     if let Some(bold) = format.bold {
         tag.set("b", if bold { "1" } else { "0" });
     }
-    if let Some(rgb) = format.color {
+    if let Some(italic) = format.italic {
+        tag.set("i", if italic { "1" } else { "0" });
+    }
+    if let Some(underline) = format.underline {
+        tag.set("u", if underline { "sng" } else { "none" });
+    }
+    if let Some(ink) = &format.color {
         let at = after(&kids, &["ln"], 0);
-        set_fill(&mut kids, Some(rgb), at, "");
+        set_fill(&mut kids, Some(ink), at, "");
+    }
+    if let Some(family) = format.family {
+        kids.retain(|k| !matches!(local(&k.name), "latin" | "ea" | "cs"));
+        let later = ["sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"];
+        let at = kids
+            .iter()
+            .position(|k| later.contains(&local(&k.name)))
+            .unwrap_or(kids.len());
+        // The theme's text font for each script, or the one picked for
+        // all, as Excel's font box writes it.
+        let faces = [("latin", "+mn-lt"), ("ea", "+mn-ea"), ("cs", "+mn-cs")];
+        let faces = faces.map(|(name, theirs)| {
+            let face = family.map_or(theirs.to_owned(), |f| esc(f.name()));
+            let xml = format!(r#"<a:{name} typeface="{face}"/>"#);
+            child(&format!("a:{name}"), xml)
+        });
+        kids.splice(at..at, faces);
     }
     let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
     Some(tag.to_xml(&inner))
@@ -321,6 +714,62 @@ fn letters(kids: &mut Vec<Child>, order: &[&str], format: &PartFormat, decls: &s
     }
 }
 
+/// The look Excel gives a part of `chart` its style says nothing of when
+/// it adds it.
+fn default_look(chart: &Chart, part: Part) -> Option<String> {
+    Some(match part {
+        Part::DataLabels(_) | Part::DataLabel { .. } => DATA_LABELS.to_owned(),
+        Part::TrendlineLabel { .. } => TRENDLINE_LABEL.to_owned(),
+        Part::ErrorBars { .. } => ERROR_BARS.to_owned(),
+        Part::AxisTitle(n) => super::edits::title_look(matches!(n % 4, 1 | 2)),
+        Part::Trendline { series, .. } => format!(
+            r#"<c:spPr><a:ln w="19050" cap="rnd">{}<a:prstDash val="sysDot"/></a:ln><a:effectLst/></c:spPr>"#,
+            super::edits::toned(chart.automatic_tone(series))
+        ),
+        _ => return None,
+    })
+}
+
+/// The text typed in the title `kids` are the children of, in the look
+/// `theirs` with nothing of its own.
+fn plain_title(kids: &mut Vec<Child>, theirs: &[Child], decls: &str) {
+    if let Some(tx) = find(kids, "tx") {
+        let mut xml = kids[tx].xml.clone();
+        let mut from = 0;
+        while let Some(at) = xml[from..].find("<a:rPr").map(|at| from + at) {
+            let Some(end) = xml[at..].find('>').map(|end| at + end + 1) else {
+                break;
+            };
+            let end = if xml[..end].ends_with("/>") {
+                end
+            } else {
+                match xml[end..].find("</a:rPr>") {
+                    Some(close) => end + close + "</a:rPr>".len(),
+                    None => break,
+                }
+            };
+            let language = Tag::parse(&xml[at..end]).and_then(|t| t.get("lang"));
+            let plain = match language {
+                Some(lang) => format!(r#"<a:rPr lang="{}"/>"#, esc(&lang)),
+                None => "<a:rPr/>".to_owned(),
+            };
+            xml.replace_range(at..end, &plain);
+            from = at + plain.len();
+        }
+        kids[tx].xml = xml;
+    }
+    let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
+    let look: Vec<Child> = theirs
+        .iter()
+        .filter(|k| matches!(local(&k.name), "spPr" | "txPr"))
+        .cloned()
+        .collect();
+    let title = format!("<c:title>{inner}</c:title>");
+    if let Some(title) = restyle_title(&title, &look, decls) {
+        *kids = children(&title);
+    }
+}
+
 /// `xml`, a chart's part, with what was set by hand on the parts of
 /// `chart` written into it; `None` when nothing was, or nothing of it has
 /// a place in the part. `styled` gives the part in the chart's style,
@@ -336,25 +785,65 @@ pub(super) fn apply(
     let decls = namespaces(xml);
     let decls = decls.as_str();
     let mut doc = Doc::parse(xml)?;
+    // The chart in its style, the parts put back having nothing of their
+    // own there: what a style says nothing of gets the look Excel adds it
+    // in.
     let in_style = chart
         .formats
         .iter()
         .any(|(_, f)| f.reset)
-        .then(|| styled(xml))
-        .flatten()
-        .and_then(|xml| Doc::parse(&xml));
+        .then(|| {
+            let mut bare = Doc::parse(xml)?;
+            for (part, format) in &chart.formats {
+                let lines = matches!(
+                    part,
+                    Part::DataTable
+                        | Part::Gridlines { .. }
+                        | Part::DropLines
+                        | Part::SeriesLines
+                        | Part::HighLowLines
+                        | Part::UpBars
+                        | Part::DownBars
+                );
+                if let Some((steps, _)) = way(*part).filter(|_| format.reset && lines) {
+                    changed(&mut bare.children, &steps, chart, &|kids| {
+                        kids.retain(|k| !matches!(local(&k.name), "spPr" | "txPr"));
+                    });
+                }
+            }
+            Doc::parse(&styled(&bare.to_xml())?)
+        })
+        .flatten();
     let mut any = false;
     for (part, format) in &chart.formats {
-        let Some((steps, order)) = place(*part) else {
+        let Some((mut steps, order)) = way(*part) else {
             continue;
         };
+        if let Some(last) = steps.last_mut()
+            && let Step::Label(point) = *last
+        {
+            *last = Step::Dressed(point);
+        }
         // What the style has of the part: its shape and its text.
         let theirs: Option<Vec<Child>> = match (&in_style, format.reset) {
             (Some(styled), true) if steps.is_empty() => Some(styled.children.clone()),
             // A chart put in its style keeps the labels it has: theirs
             // are as Excel gives a series its labels.
-            (Some(_), true) if matches!(part, Part::DataLabels(_)) => {
-                Some(children(&format!("<c:look>{DATA_LABELS}</c:look>")))
+            (Some(_), true) if default_look(chart, *part).is_some() => {
+                default_look(chart, *part).map(|look| children(&format!("<c:look>{look}</c:look>")))
+            }
+            // One in the look the others have.
+            (Some(_), true) if matches!(part, Part::LegendEntry(_)) => {
+                reached(&doc.children, &steps[..steps.len() - 1], chart).map(|el| {
+                    let mut kids = children(&el);
+                    kids.retain(|k| local(&k.name) == "txPr");
+                    kids
+                })
+            }
+            (Some(styled), true) if matches!(part, Part::Point { .. }) => {
+                reached(&styled.children, &steps, chart)
+                    .or_else(|| reached(&styled.children, &steps[..steps.len() - 1], chart))
+                    .map(|el| children(&el))
             }
             (Some(styled), true) => {
                 reached(&styled.children, &steps, chart).map(|el| children(&el))
@@ -364,10 +853,13 @@ pub(super) fn apply(
         any |= changed(&mut doc.children, &steps, chart, &|kids| {
             if let Some(theirs) = &theirs {
                 put(kids, &["spPr", "txPr"], theirs, order, decls);
+                if matches!(part, Part::Title | Part::AxisTitle(_)) {
+                    plain_title(kids, theirs, decls);
+                }
             }
             if format.shapes() {
                 let was = find(kids, "spPr").map(|i| kids[i].xml.clone());
-                if let Some(sp) = shape(was.as_deref(), format, decls) {
+                if let Some(sp) = shape(was.as_deref(), format, &chart.accents, decls) {
                     put(kids, &["spPr"], &[child("c:spPr", sp)], order, "");
                 }
             }

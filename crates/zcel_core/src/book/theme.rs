@@ -98,6 +98,11 @@ impl Retheme<'_> {
 }
 
 impl Book {
+    /// The theme's lights and darks for a chart ([`crate::chart::Chart::grounds`]).
+    pub fn chart_grounds(&self) -> [u32; 4] {
+        std::array::from_fn(|i| self.theme.colors.colors[i])
+    }
+
     /// The book's theme.
     pub fn theme(&self) -> &Theme {
         &self.theme

@@ -1,6 +1,7 @@
 //! How axes run and cross, where their labels are, and what a blank cell
 //! is drawn as: as Excel draws the same charts.
 
+use super::Face;
 use super::*;
 use crate::CellRef;
 
@@ -31,7 +32,7 @@ fn drawn(kind: PlotKind, rows: &[&str], set: impl Fn(&mut Chart)) -> Vec<Mark> {
         ..Chart::default()
     };
     set(&mut chart);
-    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+    let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.5;
     layout(&chart, &book.chart_data(sheet, &chart), SIZE, &measure)
 }
 
@@ -252,7 +253,7 @@ fn bubbles_not_above_zero_are_left_off_a_logarithmic_axis() {
     let mut chart = book
         .chart_from_range(sheet, range, ChartForm::Bubble)
         .unwrap();
-    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+    let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.5;
     let circles = |chart: &Chart| {
         let marks = layout(chart, &book.chart_data(sheet, chart), SIZE, &measure);
         assert!(placed(&marks));
@@ -294,7 +295,7 @@ fn piled(kind: PlotKind, rows: &[(f64, f64)], set: impl Fn(&mut Chart)) -> Vec<M
         ..Chart::default()
     };
     set(&mut chart);
-    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+    let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.5;
     layout(&chart, &book.chart_data(sheet, &chart), SIZE, &measure)
 }
 

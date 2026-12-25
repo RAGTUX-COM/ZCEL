@@ -3595,6 +3595,7 @@ impl GridState {
     /// it is they that are changed back, as in Excel: a pane that shows
     /// one goes on showing it.
     fn keeping_drawings(&mut self, change: Change) -> Change {
+        let part = (self.sheet, self.chart_part());
         let held = change
             .drawings
             .is_some()
@@ -3608,6 +3609,9 @@ impl GridState {
             && self.book.drawing(sheet, first).is_some()
         {
             (self.drawing, self.also_drawings) = (Some(first), also);
+        }
+        if part.0 == self.sheet {
+            self.hold_chart_part(part.1);
         }
         change
     }

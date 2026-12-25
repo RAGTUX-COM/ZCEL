@@ -7,6 +7,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use zcel_core::chart::Face;
 
 use zcel_core::chart::{
     self, Bins, BoxOptions, Chart, ChartForm, ChartType, Extended, LegendPos, Mark, ParentLabels,
@@ -158,7 +159,7 @@ fn blocks(name: &str, size: (f32, f32)) -> Vec<(f32, f32, f32, f32, u32)> {
     let sheet = book.sheet_by_name(name).unwrap();
     let chart = chart(&book, sheet).1;
     // Calibri's digits; near enough for its letters.
-    let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size * 0.507;
+    let measure = |t: &str, size: f32, _: Face| t.chars().count() as f32 * size * 0.507;
     chart::layout(&chart, &book.chart_data(sheet, &chart), size, &measure)
         .into_iter()
         .filter_map(|m| match m {
@@ -469,7 +470,7 @@ fn new_charts_are_written_as_excel_writes_them() {
         })
         .collect();
     assert_eq!(read.len(), 7);
-    let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size * 0.507;
+    let measure = |t: &str, size: f32, _: Face| t.chars().count() as f32 * size * 0.507;
     for (read, new) in read.iter().zip(&new) {
         assert_eq!(kind(read), kind(new));
         assert_eq!(
@@ -505,7 +506,7 @@ fn every_leading_column_of_words_is_a_category() {
     }
     let texts = |form| -> Vec<String> {
         let chart = book.chart_from_range(s, range, form).unwrap();
-        let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size * 0.507;
+        let measure = |t: &str, size: f32, _: Face| t.chars().count() as f32 * size * 0.507;
         chart::layout(&chart, &book.chart_data(s, &chart), (480., 288.), &measure)
             .into_iter()
             .filter_map(|m| match m {

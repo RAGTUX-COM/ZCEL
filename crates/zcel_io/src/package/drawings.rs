@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use zip::ZipArchive;
 
+use zcel_core::chart::origin::{Origin, OriginPart};
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
 use zcel_core::shape::Object;
@@ -35,6 +36,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 mod adjust;
 pub(crate) mod copies;
 pub mod edits;
+pub(crate) use edits::paint_xml;
 mod looks;
 mod mend;
 mod omml;
@@ -72,9 +74,11 @@ pub(crate) fn read(
 ) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
+    let theme = archive.read_entry(THEME);
     let read = PartsRead {
         archive,
-        accents: crate::styles::theme_accents(archive.read_entry(THEME).as_deref()),
+        accents: crate::styles::theme_accents(theme.as_deref()),
+        grounds: crate::styles::theme_grounds(theme.as_deref()),
         names: crate::chart_ex::names(&workbook),
         images: RefCell::default(),
         linked: RefCell::default(),
@@ -246,6 +250,8 @@ type Made<T> = RefCell<HashMap<usize, Option<T>>>;
 struct PartsRead<'a> {
     archive: &'a Archive,
     accents: [u32; 6],
+    /// The theme's lights and darks ([`Chart::grounds`]).
+    grounds: [u32; 4],
     names: crate::chart_ex::Names,
     images: Made<Arc<Picture>>,
     /// Pictures outside the file, by what the file calls them.
@@ -300,7 +306,7 @@ impl PartsRead<'_> {
             let mut chart = if newer {
                 crate::chart_ex::read_within(&xml, self.accents, &self.names, &self.blanks)?
             } else {
-                crate::charts::read_within(&xml, self.accents, &self.blanks)?
+                crate::charts::read_within(&xml, self.accents, self.grounds, &self.blanks)?
             };
             let beside = self.rels(name).map_or_else(Vec::new, |rels| rels.all());
             let beside = |kind: &str| {
@@ -315,6 +321,13 @@ impl PartsRead<'_> {
             }
             // And its style in the style part.
             chart.style = beside(STYLE_REL).and_then(|x| styles::style_id(&x));
+            if !newer {
+                chart.origin = Origin::new(OriginPart {
+                    xml: xml.to_string(),
+                    palette: chart.palette,
+                    style: chart.style,
+                });
+            }
             Some(Arc::new(chart))
         })
     }
@@ -724,7 +737,7 @@ pub(crate) fn apply(
                     if is_extended(chart) {
                         crate::chart_ex::patched(&xml, chart, book, sheet, &names)
                     } else {
-                        super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                        super::chart_parts::saved(&xml, chart, book, sheet, (palette, style))
                     }
                 }) {
                     replaced.insert(chart_part.clone(), new.into_bytes());
@@ -1606,7 +1619,7 @@ fn rewritten(
     if is_extended(chart) {
         crate::chart_ex::patched(xml, chart, book, sheet, names)
     } else {
-        super::chart_parts::patched(xml, chart, book, sheet, beside.0, beside.1)
+        super::chart_parts::saved(xml, chart, book, sheet, beside)
     }
 }
 

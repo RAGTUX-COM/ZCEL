@@ -548,14 +548,23 @@ impl Facts {
             None => (font.to_string(), size),
         };
         // And the text of a selected part of a chart.
-        let size = match state.chart_part_text() {
+        let (font, size) = match state.chart_part_text() {
             Some(text) => {
-                style.bold = text.bold;
-                style.italic = false;
-                style.underline = Underline::None;
-                text.size * 72. / 96.
+                style.bold = text.face.bold;
+                style.italic = text.face.italic;
+                style.underline = if text.face.underline {
+                    Underline::Single
+                } else {
+                    Underline::None
+                };
+                let theme = &state.book.theme().fonts.minor;
+                let family = text.face.family.map(|f| f.name().to_owned());
+                (
+                    family.unwrap_or_else(|| theme.clone()),
+                    text.size * 72. / 96.,
+                )
             }
-            None => size,
+            None => (font, size),
         };
         if let Some((across, down)) = state.shape_lay() {
             use zcel_core::shape::text::{TextAlign, TextAnchor};

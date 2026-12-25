@@ -10,8 +10,9 @@
 use std::sync::Arc;
 
 use zcel_core::DrawingId;
-use zcel_core::chart::look::Lettering;
-use zcel_core::chart::{self, Chart, Dash, FormatEdit, Part, Parts, Step, Takes};
+use zcel_core::chart::look::{Family, Lettering};
+use zcel_core::chart::{self, Boxed, Chart, Dash, Face, FormatEdit, Ink, Part, Parts, Step, Takes};
+use zcel_core::shape::color::{ColorBase, Rgba, ShapeColor};
 use zcel_io::shapes::{LetterEdit, ShapeEdit};
 
 use super::{Direction, GridState};
@@ -52,6 +53,14 @@ impl GridState {
         self.select_chart_part(part);
     }
 
+    /// Selects again `held`, the part that was selected before a step was
+    /// undone or redone, when the selected chart still has it.
+    pub(super) fn hold_chart_part(&mut self, held: Option<Part>) {
+        let has = |part: &Part| self.chart_alone().is_some_and(|(_, c)| c.has_part(*part));
+        let part = held.filter(has);
+        self.select_chart_part(part);
+    }
+
     /// The parts of the selected chart as the Chart Elements box lists
     /// them. Its text is measured roughly, which tells which parts there
     /// are, not where to the pixel.
@@ -66,7 +75,7 @@ impl GridState {
             return Some(parts.clone());
         }
         let data = self.book.chart_data(self.sheet, &chart);
-        let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+        let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.5;
         let size = (rect.w, rect.h);
         let parts = Arc::new(chart::parts::parts(&chart, &data, size, &measure));
         *self.chart_parts.borrow_mut() = Some((key, parts.clone()));
@@ -148,13 +157,9 @@ impl GridState {
         }
     }
 
-    /// Delete on a part of the selected chart: takes it out of the chart,
-    /// one undoable step, and leaves the chart selected as a whole. Says
-    /// whether a part took the key; a point, a legend entry and the plot
-    /// area take it and stay.
     /// The part of the selected chart that commands format: the one
     /// selected, or the chart's area.
-    fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
+    pub(super) fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
         let (id, chart) = self.chart_alone()?;
         Some((id, chart, self.chart_part().unwrap_or(Part::ChartArea)))
     }
@@ -180,38 +185,73 @@ impl GridState {
     /// Formats the selected part of the chart as `edits` say, as one
     /// undoable step. Says whether any was made.
     pub fn format_chart_part(&mut self, edits: &[FormatEdit]) -> bool {
-        let Some((id, chart, part)) = self.part_to_format() else {
+        let Some((_, _, part)) = self.part_to_format() else {
+            return false;
+        };
+        self.set_on_chart(|chart| {
+            let mut any = false;
+            for edit in edits {
+                any |= chart.format_part(part, edit);
+            }
+            any
+        })
+    }
+
+    /// Makes `change` to the selected chart, as one undoable step, if it
+    /// says it changed anything. Says so too.
+    pub(super) fn set_on_chart(&mut self, change: impl FnOnce(&mut Chart) -> bool) -> bool {
+        let Some((id, chart)) = self.chart_alone() else {
             return false;
         };
         if self.editor.is_some() || self.refuse_final() {
             return false;
         }
         let mut chart = (*chart).clone();
-        let mut any = false;
-        for edit in edits {
-            any |= chart.format_part(part, *edit);
+        change(&mut chart) && self.edit_chart(id, chart)
+    }
+
+    /// Puts a part of the selected chart, drawn in the box `from` of the
+    /// chart laid out `size` pixels large, in the box `to`, as one
+    /// undoable step.
+    pub fn drop_chart_part(
+        &mut self,
+        part: Part,
+        from: Boxed,
+        to: Boxed,
+        size: (f32, f32),
+    ) -> bool {
+        let Some((id, chart)) = self.chart_alone() else {
+            return false;
+        };
+        if self.editor.is_some() || !self.may_drag_drawing() || self.refuse_final() {
+            return false;
         }
-        any && self.edit_chart(id, chart)
+        let mut chart = (*chart).clone();
+        chart.drop_part(part, from, to, size) && self.edit_chart(id, chart)
     }
 
     /// What a command on a shape's look is on a part of a chart, colours
     /// as this book's theme shows them. `None` for what a part has not
-    /// got (arrow heads, italics).
-    fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
-        let rgb = |color: &zcel_core::shape::color::ShapeColor| {
+    /// got (arrow heads, effects).
+    pub(super) fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
+        let ink = |color: &ShapeColor| {
             let theme = self.book.theme().colors.colors;
-            color
-                .resolve(&theme, zcel_core::shape::color::Rgba::BLACK)
-                .rgb
+            Ink {
+                rgb: color.resolve(&theme, Rgba::BLACK).rgb,
+                theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
+            }
         };
         Some(match edit {
-            ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(rgb)),
-            ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(rgb)),
+            ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(ink)),
+            ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(ink)),
             ShapeEdit::LineWidth(points) => FormatEdit::Weight(*points as f32),
             ShapeEdit::LineDash(name) => FormatEdit::Dash(Dash::named(name)?),
             ShapeEdit::Letters(LetterEdit::Bold(on)) => FormatEdit::Bold(*on),
+            ShapeEdit::Letters(LetterEdit::Italic(on)) => FormatEdit::Italic(*on),
+            ShapeEdit::Letters(LetterEdit::Underline(on)) => FormatEdit::Underline(*on),
+            ShapeEdit::Letters(LetterEdit::Family(name)) => FormatEdit::Family(Family::named(name)),
             ShapeEdit::Letters(LetterEdit::Size(points)) => FormatEdit::Size(*points as f32),
-            ShapeEdit::Letters(LetterEdit::Color(Some(color))) => FormatEdit::Color(rgb(color)),
+            ShapeEdit::Letters(LetterEdit::Color(Some(color))) => FormatEdit::Color(ink(color)),
             _ => return None,
         })
     }
@@ -225,7 +265,7 @@ impl GridState {
         let edits: Vec<FormatEdit> = edits.iter().filter_map(|e| self.part_edit(e)).collect();
         let takes = edits.iter().any(|e| {
             let mut tried = (*chart).clone();
-            tried.format_part(part, *e)
+            tried.format_part(part, e)
         });
         // With no part selected, what the chart's area does not take is
         // for the cells, as before.
@@ -250,6 +290,10 @@ impl GridState {
         }
     }
 
+    /// Delete on a part of the selected chart: takes it out of the chart,
+    /// one undoable step, and leaves the chart selected as a whole. Says
+    /// whether a part took the key; a point, a legend entry and the plot
+    /// area take it and stay.
     pub fn delete_chart_part(&mut self) -> bool {
         let (Some(part), Some((id, chart))) = (self.chart_part(), self.chart_alone()) else {
             return false;
@@ -259,8 +303,7 @@ impl GridState {
             return false;
         }
         let mut chart = (*chart).clone();
-        if chart.delete_part(part) {
-            self.edit_chart(id, chart);
+        if chart.delete_part(part) && self.edit_chart(id, chart) {
             self.chart_part = None;
         }
         true
@@ -287,11 +330,6 @@ mod tests {
         }
         s.insert_chart(ChartType::Column).unwrap();
         s
-    }
-
-    fn reselect(s: &mut GridState) {
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
     }
 
     fn chart(s: &GridState) -> Chart {
@@ -391,16 +429,12 @@ mod tests {
         s.undo();
         assert!(chart(&s).legend.is_some());
         // A series goes as one step too.
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
         s.select_chart_part(Some(Part::Series(0)));
         s.clear_contents();
         assert_eq!(chart(&s).all_series().count(), 1);
         s.undo();
         assert_eq!(chart(&s).all_series().count(), 2);
         // A point cannot be deleted, and the chart is not deleted for it.
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
         let point = Part::Point {
             series: 0,
             point: 0,
@@ -426,8 +460,6 @@ mod tests {
         assert_eq!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
         s.undo();
         assert_ne!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
-        // Undo leaves no drawing selected.
-        reselect(&mut s);
         // A series takes a fill and an outline, its bars drawn so.
         s.select_chart_part(Some(Part::Series(1)));
         let edits = [
@@ -457,7 +489,11 @@ mod tests {
         assert_eq!(s.chart_part(), Some(Part::Series(1)));
         s.undo();
         assert_eq!(chart(&s).formats, Vec::new());
-        reselect(&mut s);
+        // Undone, the part is still the one selected.
+        assert_eq!(s.chart_part(), Some(Part::Series(1)));
+        s.redo();
+        assert_eq!(s.chart_part(), Some(Part::Series(1)));
+        s.undo();
         // Gridlines take a line and no fill; nothing is done to the cells
         // under the chart for it.
         s.select_chart_part(Some(Part::Gridlines {
@@ -476,11 +512,11 @@ mod tests {
         let mut s = charted();
         s.select_chart_part(Some(Part::Legend));
         let was = s.chart_part_text().unwrap();
-        assert!(!was.bold);
+        assert_eq!(was.face, Face::PLAIN);
         s.toggle_font(FontToggle::Bold);
-        assert!(chart(&s).look().legend.bold);
+        assert!(chart(&s).look().legend.face.bold);
         s.toggle_font(FontToggle::Bold);
-        assert!(!chart(&s).look().legend.bold);
+        assert!(!chart(&s).look().legend.face.bold);
         // Larger, from the nine points Excel gives a legend.
         assert_eq!(s.active_font_points(), 9.);
         s.change_font_size(true);
@@ -497,6 +533,39 @@ mod tests {
         s.toggle_font(FontToggle::Bold);
         assert_eq!(chart(&s), before);
         assert!(!s.own_style(s.active).bold);
+    }
+
+    #[test]
+    fn italics_underline_and_a_font_are_the_parts_one_step_each() {
+        use crate::state::FontToggle;
+        let mut s = charted();
+        s.select_chart_part(Some(Part::Title));
+        let plain = chart(&s);
+        s.toggle_font(FontToggle::Italic);
+        assert!(s.chart_part_text().unwrap().face.italic);
+        s.undo();
+        assert_eq!(chart(&s), plain);
+        s.toggle_font(FontToggle::Underline);
+        assert!(s.chart_part_text().unwrap().face.underline);
+        s.toggle_font(FontToggle::Underline);
+        assert_eq!(s.chart_part_text().unwrap().face, Face::PLAIN);
+        s.set_font_family(Some(zcel_core::FontFamily::named("Georgia")));
+        let family = s.chart_part_text().unwrap().face.family;
+        assert_eq!(family.map(|f| f.name()), Some("Georgia"));
+        // The title has a box too, in the colour the theme calls it.
+        let accent = ShapeColor {
+            base: ColorBase::Theme(5),
+            changes: Vec::new(),
+        };
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(accent.clone()))]));
+        let made = chart(&s);
+        let rgb = s.book.theme().colors.colors[5];
+        let body = made.part_surface(Part::Title).unwrap();
+        assert_eq!(body.fill.color(0), Some(rgb));
+        let (_, format) = made.formats.last().unwrap();
+        let ink = format.fill.clone().unwrap().unwrap();
+        assert_eq!((ink.rgb, ink.theme), (rgb, Some(accent)));
+        assert_eq!(s.chart_part(), Some(Part::Title));
     }
 
     #[test]

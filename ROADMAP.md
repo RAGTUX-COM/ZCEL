@@ -7547,7 +7547,7 @@ and every chart element Excel can add can be added.
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. In progress, 2026-12-25. Done so far: every part
+  Excel reads it back. Done 2026-12-25 but for what is left below: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7593,19 +7593,62 @@ and every chart element Excel can add can be added.
   (`Series::fill`, `point_fills`, `line`, `line_width`), as Edit Chart
   sets them, and the rest is kept beside (`Chart::formats`) until it is
   saved; a style picked from the gallery clears what was set by hand, as
-  Excel's does; Format Selection stays disabled, the Format pane for
-  charts being another engineer's. Left: 3-D charts, surface charts and
+  Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
   radar chart's category labels, walls and floors are not parts; a
-  legend entry and a single label are selected and cannot be deleted or
-  formatted; a title and an axis title take text formats and no fill or
-  outline (their box is not drawn), a point takes a fill and no outline,
-  a filled series of lines no fill for its markers, trendlines, error
-  bars and the data table none; italics, underline and the font's name
-  on a part; theme colours are written as the colours they show
-  (`srgbClr`); moving and sizing the title, the legend, the plot area
-  and a label by dragging (`c:layout`), which was not started.
+  legend entry is selected and cannot be deleted; a filled series of lines
+  takes no fill for its markers; gradients, pictures and effects on a part.
+  Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
+  plot area and a single label are dragged, and the legend and the plot
+  area sized by their handles, one undo step each
+  (`workbook/chart_part_drag.rs`, `chart/places.rs`: `Chart::places`), and
+  written as `c:layout` (`chart_parts/places.rs`).
+  `zcel_io/tests/chart_part_layouts.rs` holds ten parts Excel moved
+  (`chart-part-layouts.xlsx`, `make-chart-part-layouts.ps1`): zcel draws
+  them where Excel says they are and writes the same layouts, and Excel,
+  opening zcel's file, gave every part of all ten the place it has in its
+  own. Decisions: a plot area dragged is written as the place within its
+  axes (`layoutTarget inner`), which does not move when the labels change
+  width; a part stays inside the chart. The same review of the first
+  engineer's work found and fixed: a line changed on one series wrote
+  every series of its plot anew; what was undone after a save stayed in
+  the file; a single label deleted came back; undo let go of the part.
+  The rest of the formats, 2026-12-25: the box of a title and an axis
+  title, the outline of a point, a legend entry, a single label,
+  trendlines, error bars and the data table; italics, underline and the
+  font's name; colours of the theme written as `schemeClr` with their
+  tints; and the extension in which Excel keeps the fill or the line a
+  part had before it was given none. `zcel_io/tests/chart_part_formats_more.rs`
+  holds 18 more formats, and what Reset to Match Style gives those parts,
+  against charts Excel formatted (`chart-part-formats-more.xlsx`,
+  `make-chart-part-formats-more.ps1`), and Excel read all 18 of zcel's file
+  as of its own. The theme's lights and darks are now the file's own in
+  charts, not those of the Office theme of 2013. Measured and not as
+  thought: Excel does not turn the text of a part light when it is added
+  to a chart whose area was filled dark by hand; it adds it in the style's
+  colours, and so does zcel. Decision: the points of a lined series take
+  no formats of their own but a colour.
+  Format Selection, 2026-12-25: the Format pane opens on the selected part,
+  called as Excel calls it, its pages, sections and controls in the order
+  `tools/oracle/windows/chart-format-pane.ps1` reads of Excel's own pane
+  (`state/format_object/chart_part.rs`). New in the model for it: minor
+  units and minor tick marks, display units with their label, a legend over
+  the plot. `zcel_io/tests/chart_part_options.rs` holds fourteen settings
+  against charts Excel set them on (`chart-part-options.xlsx`,
+  `make-chart-part-options.ps1`): drawn alike, written alike (but for a
+  series put on the secondary axis, whose plot area is written anew), and
+  read alike by Excel from zcel's file. Found there and fixed: the
+  separator of labels Excel made was not saved when changed; a series put
+  on another axis lost the theme's name of its colour and its effects; a
+  trendline or error bars changed were written without their look; custom
+  error bars changed in direction were not saved. Decisions: the options
+  open first, as from Excel's Format Selection; the Size launcher selects
+  the chart area; overlay of a title is not in the pane, because it is not
+  in Excel's (Add Chart Element has it); a bound's Auto button is a check
+  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
+  of which effects, transparency, the angle and explosion of a pie, the
+  markers of a line and labels that say something of their own matter most.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
