@@ -14,6 +14,7 @@ use crate::state::PivotDesign;
 
 pub use super::access_pane::{AltText, CheckAccessibility};
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
+pub use super::apply_names::ApplyNames;
 pub use super::arrange::{
     ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
     ViewSideBySide, WindowFacts, switch_menu,
@@ -37,6 +38,7 @@ pub use super::commands::{
     calculation_menu, fit_menu, margins_menu, orientation_menu, page_orientation_menu, paper_menu,
 };
 pub use super::consolidate::ConsolidateDialog;
+pub use super::copy_picture::{CopyAsPicture, PasteAsPicture};
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
 pub use super::direction::ToggleRightToLeft;
@@ -57,6 +59,7 @@ pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage
 pub use super::format_painter::FormatPainter;
 pub use super::format_pane::FormatObjectOn;
 pub use super::function_dialogs::InsertFunction;
+pub use super::header_picture::{FormatHeaderPicture, InsertHeaderPicture};
 pub use super::insert_chart::{
     InsertChartDialog, InsertChartOn, Page as ChartPage, combo_items, form_items,
 };
@@ -96,6 +99,7 @@ pub use super::pivot_manage::{
     ChangePivotSource, MovePivot, clear_items as pivot_clear_items,
     select_items as pivot_select_items,
 };
+pub use super::pivot_pages::ShowReportFilterPages;
 pub use super::pivot_recommend::RecommendedPivotTables;
 pub use super::pivot_styles::{
     PivotStyles, TogglePivotBandedColumns, TogglePivotBandedRows, TogglePivotColumnHeaders,
@@ -107,6 +111,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::select_objects::SelectObjects;
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::shape_tools::{
@@ -232,8 +237,12 @@ pub fn merge_menu() -> Vec<MenuItem> {
     plain(super::merges::menu_items())
 }
 
-pub fn paste_menu() -> Vec<MenuItem> {
-    plain(super::clipboard::menu_items())
+pub fn paste_menu(f: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    let mut items = plain(super::clipboard::menu_items());
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action("Picture", PasteAsPicture).disabled(!f.cells_to_picture));
+    items.push(missing_item("Linked Picture"));
+    items
 }
 
 /// The AutoSum button's list.

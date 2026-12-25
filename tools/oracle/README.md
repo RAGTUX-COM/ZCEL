@@ -192,6 +192,7 @@ pwsh tools/oracle/windows/make-themes.ps1               # measures every install
 pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
+pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too

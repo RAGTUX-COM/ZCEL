@@ -76,6 +76,31 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pictures in headers and footers show in Page Layout view and Print
+  Preview and are printed and exported to PDF, where Excel prints them, at
+  the size, with the crop and in the colours the file gives them. The
+  Header & Footer tab's Picture puts one in from a file, and Format
+  Picture changes its size, crop, colour, brightness and contrast.
+- Home > Copy > Copy as Picture puts a picture of the selected cells, or
+  of the selected drawings together, on the clipboard: as the screen shows
+  them or as they print, clear between what is drawn or as a bitmap on
+  white. Paste makes a picture of it as large as they are, and Paste >
+  Picture makes one of the cells copied.
+- Arrange > Group > Regroup groups again what was ungrouped, and Align has
+  Snap to Grid, Snap to Shape and View Gridlines. With a snap on, or Alt
+  held for the grid, a drawing dragged, sized or drawn goes to the lines
+  between cells or to the edges of other drawings.
+- Home > Find & Select > Select Objects: the pointer selects drawings, by
+  a press or by a rectangle dragged round them, and not cells, until
+  Escape.
+- PivotTable Analyze > Options > Show Report Filter Pages makes a sheet
+  for every item of a report filter, named after it, with a copy of the
+  PivotTable that shows that item alone.
+- Formulas > Define Name > Apply Names puts names in the place of the
+  references they stand for, in the formulas selected or in the whole
+  sheet's, with Excel's choices: ignore relative and absolute, use the
+  names of a cell's row and column, and which of the two to leave out and
+  to write first.
 - Picture Format > Corrections has Sharpen/Soften, and Color has Color
   Saturation and Color Tone; Artistic Effects has Blur. They look as they
   do in Excel, are saved as Excel saves them with the original image kept,

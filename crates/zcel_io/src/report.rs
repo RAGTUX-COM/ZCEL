@@ -20,8 +20,6 @@ pub enum Unsupported {
     ExternalLinks,
     EmbeddedObjects,
     FormControls,
-    /// Sheets with pictures in their headers or footers.
-    PrintSettings,
 }
 
 impl Unsupported {
@@ -32,17 +30,10 @@ impl Unsupported {
         true
     }
 
-    /// `count` of these, as a noun phrase: "2 charts", "print settings on
-    /// 3 sheets".
+    /// `count` of these, as a noun phrase: "2 charts".
     fn describe(self, count: usize) -> String {
         let plural = count != 1;
         let noun = |one: &str, many: &str| format!("{count} {}", if plural { many } else { one });
-        let sheets = |what: &str| {
-            format!(
-                "{what} on {count} {}",
-                if plural { "sheets" } else { "sheet" }
-            )
-        };
         match self {
             Self::Charts => noun("chart", "charts"),
             Self::Pictures => noun("picture", "pictures"),
@@ -53,7 +44,6 @@ impl Unsupported {
             Self::ExternalLinks => noun("link to another program", "links to other programs"),
             Self::EmbeddedObjects => noun("embedded object", "embedded objects"),
             Self::FormControls => noun("form control", "form controls"),
-            Self::PrintSettings => sheets("pictures in headers and footers"),
         }
     }
 }
@@ -131,14 +121,14 @@ impl fmt::Display for Warning {
                 f,
                 "{} {} kept in the file but not shown",
                 what.describe(*count),
-                are(*what, *count)
+                are(*count)
             ),
             Self::Unsupported { what, count } => write!(
                 f,
                 "{} {} not kept, so saving drops {}",
                 what.describe(*count),
-                are(*what, *count),
-                if are(*what, *count) == "is" {
+                are(*count),
+                if are(*count) == "is" {
                     "it"
                 } else {
                     "them"
@@ -197,13 +187,9 @@ impl fmt::Display for Warning {
     }
 }
 
-/// "is" or "are" for a count of `what`.
-fn are(what: Unsupported, count: usize) -> &'static str {
-    let singular = match what {
-        Unsupported::PrintSettings => false,
-        _ => count == 1,
-    };
-    if singular { "is" } else { "are" }
+/// "is" or "are" for a count.
+fn are(count: usize) -> &'static str {
+    if count == 1 { "is" } else { "are" }
 }
 
 /// Everything loading a file had to leave out or could not understand.
@@ -373,7 +359,7 @@ impl LoadReport {
             let plural = unsupported.len() > 1
                 || self.warnings.iter().any(|w| {
                     matches!(w, Warning::Unsupported { what, count }
-                        if what.kept_on_save() == kept && are(*what, *count) == "are")
+                        if what.kept_on_save() == kept && are(*count) == "are")
                 });
             let (verb, object) = if plural {
                 ("are", "them")
@@ -455,14 +441,13 @@ mod tests {
         report.unsupported(Unsupported::Charts, 2);
         report.unsupported(Unsupported::Shapes, 0);
         report.unsupported(Unsupported::Shapes, 1);
-        report.unsupported(Unsupported::PrintSettings, 1);
         report.unreadable("column widths and styles");
         report.unreadable("column widths and styles");
         report.finish();
         assert_eq!(
             report.summary().as_deref(),
             Some(
-                "2 charts, 1 shape and pictures in headers and footers on 1 sheet are kept in the file but not shown. \
+                "2 charts and 1 shape are kept in the file but not shown. \
                  4 conditional formatting rules and 1 defined name were not understood and left out. \
                  12 formulas zcel cannot calculate show the values saved in the file. \
                  Column widths and styles could not be read."
@@ -474,7 +459,6 @@ mod tests {
             [
                 "2 charts are kept in the file but not shown",
                 "1 shape is kept in the file but not shown",
-                "pictures in headers and footers on 1 sheet are kept in the file but not shown",
                 "3 conditional formatting rules on \u{201c}Budget\u{201d} were not understood and left out",
                 "1 conditional formatting rule on \u{201c}Data\u{201d} was not understood and left out",
                 "1 defined name was not understood and left out",

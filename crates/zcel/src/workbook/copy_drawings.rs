@@ -57,12 +57,17 @@ fn is_shared(item: &ClipboardItem, shared: &SharedDrawing) -> bool {
     {
         return true;
     }
+    shared.image.as_ref().is_some_and(|ours| holds(item, ours))
+}
+
+/// Whether the clipboard's `item` is the image `ours`.
+pub(super) fn holds(item: &ClipboardItem, ours: &gpui::Image) -> bool {
     // Windows gives a clipboard's bytes back with some room after them.
     const ROOM: usize = 64;
     item.entries().iter().any(|entry| match entry {
-        ClipboardEntry::Image(image) => shared.image.as_ref().is_some_and(|ours| {
+        ClipboardEntry::Image(image) => {
             image.bytes.starts_with(&ours.bytes) && image.bytes.len() - ours.bytes.len() < ROOM
-        }),
+        }
         _ => false,
     })
 }
@@ -192,7 +197,7 @@ impl Workbook {
 
     /// What `drawing` is drawn with at 100%, for its image on the
     /// clipboard: `None` for one zcel does not draw.
-    fn marks_to_copy(&self, drawing: &Drawing) -> Option<ToDraw> {
+    pub(super) fn marks_to_copy(&self, drawing: &Drawing) -> Option<ToDraw> {
         let rect = self.state.anchor_rect(&drawing.anchor);
         let zoom = self.state.zoom();
         let size = (rect.w / zoom, rect.h / zoom);
@@ -245,7 +250,7 @@ impl Workbook {
 }
 
 /// A drawing on its way to an image.
-enum ToDraw {
+pub(super) enum ToDraw {
     Marks(Vec<Mark>),
     Chart {
         chart: Arc<chart::Chart>,
@@ -269,6 +274,11 @@ enum ToDraw {
 impl ToDraw {
     /// The drawing as a PNG, two pixels to one at 100%.
     fn png(self) -> Option<Vec<u8>> {
+        self.raster(2.)?.png()
+    }
+
+    /// The drawing as an image, `dots` dots to a pixel at 100%.
+    pub(super) fn raster(self, dots: f64) -> Option<raster::Raster> {
         let fonts = FontBook::system();
         let measure = |text: &str, size: f32, bold: bool| fonts.width(text, &font(size, bold));
         let mut within = None;
@@ -300,7 +310,7 @@ impl ToDraw {
                 marks.iter().flat_map(|m| shape_marks(m, fonts)).collect()
             }
         };
-        raster::draw(&marks, 2., within, fonts)?.png()
+        raster::draw(&marks, dots, within, fonts)
     }
 }
 

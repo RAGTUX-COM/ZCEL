@@ -43,6 +43,8 @@ pub(super) enum Held {
     /// A chart, a shape or a picture with all its file says of it, and
     /// the window it is of; the image a picture is.
     Drawing(Arc<CopiedDrawing>, WeakEntity<Workbook>, Option<Arc<Image>>),
+    /// What Copy as Picture made, and its size at 100%.
+    Picture(Arc<Image>, (f32, f32)),
 }
 
 impl Held {
@@ -51,6 +53,7 @@ impl Held {
             Self::Cells(clip, _) => clip.weight(),
             Self::Text(text) => text.len(),
             Self::Drawing(copied, ..) => copied.weight(),
+            Self::Picture(image, _) => image.bytes.len(),
         }
     }
 
@@ -60,6 +63,7 @@ impl Held {
             Self::Cells(clip, _) => clip.text(),
             Self::Text(text) => text,
             Self::Drawing(copied, ..) => return copied.name(),
+            Self::Picture(..) => return "Picture".to_owned(),
         };
         // No more is read than is shown: a copy may be a whole sheet.
         let start: String = text.chars().take(PREVIEW_CHARS).collect();
@@ -136,6 +140,9 @@ impl Workbook {
                 let here = self.is_of(from, cx);
                 Some(PasteItem::Drawing(copied.clone(), here))
             }
+            Held::Picture(image, size) => {
+                super::clipboard::picture_of(image).map(|p| PasteItem::Picture(p, *size))
+            }
         }
     }
 
@@ -154,6 +161,9 @@ impl Workbook {
             }
             Some(PasteItem::Drawing(copied, here)) => self.update(cx, |s| {
                 s.paste_drawing(&copied, here);
+            }),
+            Some(PasteItem::Picture(picture, size)) => self.update(cx, |s| {
+                s.insert_picture_sized(picture, size);
             }),
             None => {}
         }
@@ -282,7 +292,7 @@ impl Workbook {
         .py(px(tokens::SPACE_4))
         .justify_start();
         let paste = match held {
-            Held::Drawing(.., Some(image)) => {
+            Held::Drawing(.., Some(image)) | Held::Picture(image, _) => {
                 paste.child(img(image.clone()).h(px(PICTURE_H)).max_w_full())
             }
             _ => paste.child(

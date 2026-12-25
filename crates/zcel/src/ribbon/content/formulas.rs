@@ -190,10 +190,13 @@ pub const FORMULAS: Tab = Tab {
                     "M",
                     fluent("tag_add"),
                     act!(ra::DefineName),
-                    |_| {
+                    |f| {
+                        // Excel greys Apply Names while there are none,
+                        // with an object selected and in a group.
+                        let off = f.names.is_empty() || f.drawing || f.grouped || f.is_final;
                         vec![
                             MenuItem::action("Define Name\u{2026}", ra::DefineName),
-                            ra::missing_item("Apply Names\u{2026}"),
+                            MenuItem::action("Apply Names\u{2026}", ra::ApplyNames).disabled(off),
                         ]
                     },
                 )

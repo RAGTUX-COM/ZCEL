@@ -15,6 +15,7 @@ use crate::{
 };
 use crate::{CellPicture, CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
+mod apply_names;
 mod precision;
 mod protection;
 mod r1c1;
@@ -98,6 +99,7 @@ mod pivot_hand;
 mod pivot_items;
 mod pivot_manage;
 mod pivot_options;
+mod pivot_pages;
 mod pivot_place;
 mod pivot_recommend;
 mod pivot_shared;

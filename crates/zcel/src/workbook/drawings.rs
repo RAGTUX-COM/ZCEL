@@ -27,7 +27,7 @@ use super::picture_images::{PictureImages, ShownPicture};
 use super::theme::colors;
 use super::{Drag, Workbook};
 use crate::state::format_object::FormatPage;
-use crate::state::{GridState, Handle, Rect};
+use crate::state::{GridState, Handle, Rect, Snaps};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(
@@ -838,7 +838,7 @@ impl Workbook {
     pub(super) fn drag_drawing(
         &mut self,
         position: Point<Pixels>,
-        shift: bool,
+        (shift, alt): (bool, bool),
         cx: &mut Context<Self>,
     ) -> bool {
         let Drag::Drawing {
@@ -855,6 +855,24 @@ impl Workbook {
             self.state.sheet_dx(f32::from(position.x) - grab.0),
             f32::from(position.y) - grab.1,
         );
+        let snaps = self.snaps_with(alt);
+        // The sides of a turned shape are not along the lines.
+        let turned = self
+            .state
+            .book
+            .drawing(self.state.sheet(), id)
+            .is_some_and(|d| match &d.kind {
+                DrawingKind::Shape(o) | DrawingKind::Picture(o) => o.place.turn != 0.,
+                _ => false,
+            });
+        // A press that has not moved is no drag, on a line or off it.
+        let delta =
+            if snaps == Snaps::default() || delta == (0., 0.) || (turned && handle.is_some()) {
+                delta
+            } else {
+                let dragged = self.state.selected_drawings();
+                self.state.snapped(from, handle, delta, snaps, &dragged)
+            };
         let now = match handle {
             // What has its aspect ratio locked, as a picture has at first,
             // keeps its proportions from a corner unless Shift is held;

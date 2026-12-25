@@ -204,6 +204,10 @@ pub(super) fn menu() -> Menu {
         MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::action("Value Field Settings…", PivotValueSettings),
         MenuItem::action("PivotTable Options…", PivotOptions),
+        MenuItem::action(
+            "Show Report Filter Pages…",
+            super::pivot_pages::ShowReportFilterPages,
+        ),
         MenuItem::action("PivotTable Styles…", super::pivot_styles::PivotStyles),
         MenuItem::separator(),
         MenuItem::action("Group…", PivotGroup),

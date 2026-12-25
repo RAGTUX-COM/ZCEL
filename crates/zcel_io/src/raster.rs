@@ -58,6 +58,18 @@ impl Raster {
         Some(out.into_inner())
     }
 
+    /// The image as a mark, where it was drawn; `None` for an empty one.
+    pub fn mark(self) -> Option<Mark> {
+        let [x, y, w, h] = self.rect;
+        let picture = Picture::from_bytes(self.png()?, Some("png"))?;
+        let sides = [x, y, x + w, y + h];
+        Some(crate::range_picture::image(
+            std::sync::Arc::new(picture),
+            sides,
+            sides,
+        ))
+    }
+
     /// The image as the window's renderer takes it: blue first.
     pub fn into_frame(mut self) -> image::Frame {
         for pixel in self.rgba.as_chunks_mut::<4>().0 {
@@ -130,6 +142,41 @@ fn draw_with(
             f64::from(height) / scale,
         ],
         rgba,
+    })
+}
+
+/// Draws `marks` into a picture of exactly `size` pixels, `dots` dots to
+/// each, on white if it is `opaque`.
+pub fn picture(
+    marks: &[Mark],
+    dots: f64,
+    size: (f32, f32),
+    opaque: bool,
+    fonts: &FontBook,
+) -> Option<crate::RangePicture> {
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    // The ground, which also holds the picture open where nothing is.
+    let mut all = vec![Mark::Fill {
+        path: vec![
+            Segment::Move((0., 0.)),
+            Segment::Line((w, 0.)),
+            Segment::Line((w, h)),
+            Segment::Line((0., h)),
+            Segment::Close,
+        ],
+        paint: Paint::Solid(if opaque { Rgba::WHITE } else { Rgba::CLEAR }),
+    }];
+    all.extend_from_slice(marks);
+    let raster = draw(&all, dots, Some([0., 0., w, h]), fonts)?;
+    // Without the spare dot on each side.
+    let image = image::RgbaImage::from_raw(raster.width, raster.height, raster.rgba)?;
+    let (width, height) = (raster.width.checked_sub(2)?, raster.height.checked_sub(2)?);
+    let image = image::imageops::crop_imm(&image, 1, 1, width, height).to_image();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(crate::RangePicture {
+        png: png.into_inner(),
+        size,
     })
 }
 

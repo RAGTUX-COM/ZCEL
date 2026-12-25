@@ -206,7 +206,7 @@ impl GridState {
     }
 
     /// The point in the cells at a position on the sheet, in pixels.
-    fn marker_at(&self, x: f32, y: f32) -> Marker {
+    pub(super) fn marker_at(&self, x: f32, y: f32) -> Marker {
         // In Page Layout view a page's first line has the page's margin
         // and the gap before it, which no drawing is anchored in.
         let paged = self.in_page_layout();
@@ -438,7 +438,22 @@ impl GridState {
             .pixel_size()
             .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
         let scale = (MAX_INSERTED / w.max(h)).min(1.);
-        let (w, h) = (w * scale * self.zoom(), h * scale * self.zoom());
+        self.place_picture(picture, (w * scale, h * scale), description)
+    }
+
+    /// Puts a picture on the sheet with its corner at the active cell, as
+    /// large as it says it shows (in pixels at 100%), and selects it.
+    pub fn insert_picture_sized(&mut self, picture: Picture, size: (f32, f32)) -> bool {
+        self.commit() && self.place_picture(picture, size, None)
+    }
+
+    fn place_picture(
+        &mut self,
+        picture: Picture,
+        (w, h): (f32, f32),
+        description: Option<String>,
+    ) -> bool {
+        let (w, h) = (w * self.zoom(), h * self.zoom());
         let active = self.active();
         let rect = Rect {
             x: self.col_span(0, active.col),

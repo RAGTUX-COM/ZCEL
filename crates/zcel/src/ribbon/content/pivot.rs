@@ -37,7 +37,13 @@ pub const PIVOT_ANALYZE: Tab = Tab {
                         let mark = if f.pivot_formulas { "✓ " } else { "" };
                         vec![
                             MenuItem::action("Options", ra::PivotOptions),
-                            ra::missing_item("Show Report Filter Pages..."),
+                            // Greyed without a report filter and on a
+                            // protected sheet, as in Excel.
+                            MenuItem::action(
+                                "Show Report Filter Pages\u{2026}",
+                                ra::ShowReportFilterPages,
+                            )
+                            .disabled(!f.pivot_pages || f.sheet_protected || f.is_final),
                             MenuItem::action(
                                 format!("{mark}Generate GetPivotData"),
                                 ra::PivotGetPivotData,

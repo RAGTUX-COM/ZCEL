@@ -46,6 +46,7 @@ pub(crate) mod controls;
 pub(crate) mod damage;
 pub(crate) mod drawings;
 mod equations;
+pub(crate) mod header_pictures;
 pub(crate) mod links;
 mod objects;
 mod pivot_filters;

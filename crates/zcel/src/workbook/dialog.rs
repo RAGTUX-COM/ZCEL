@@ -2222,9 +2222,13 @@ mod tests {
     /// with no other workbook to merge from, OK with no address.
     const DEFAULT_DISABLED: [&str; 3] = ["Scenario Manager", "Merge Styles", "Insert Hyperlink"];
 
+    /// What a PNG at one dot to the inch says after its header.
+    const PER_INCH: &[u8] = b"\0\0\0\tpHYs\0\0\0'\0\0\0'\x01*\t\x91O";
+
     /// The text fields drawn before a dialog that are not its own: those
-    /// of the PivotTable Fields pane and of the dialog it opens over.
-    const BEHIND: [(&str, &str); 8] = [
+    /// of the PivotTable Fields pane, of Page Layout view and of the dialog
+    /// it opens over.
+    const BEHIND: [(&str, &str); 19] = [
         ("Value Field Settings", "Type field name to search for"),
         ("Number Format", "Type field name to search for"),
         ("Number Format", "Custom Name"),
@@ -2233,6 +2237,17 @@ mod tests {
         ("Insert Calculated Field", "Type field name to search for"),
         ("Insert Calculated Item", "Type field name to search for"),
         ("Grouping", "Type field name to search for"),
+        ("Show Report Filter Pages", "Type field name to search for"),
+        ("Format Picture", "Left header"),
+        ("Format Picture", "Center header"),
+        ("Format Picture", "Right header"),
+        ("Format Picture", "Left footer"),
+        ("Format Picture", "Center footer"),
+        ("Format Picture", "Right footer"),
+        ("Format Picture", "Left Margin"),
+        ("Format Picture", "Right Margin"),
+        ("Format Picture", "Top Margin"),
+        ("Format Picture", "Bottom Margin"),
     ];
 
     /// Opens every dialog in turn and checks its default button; with
@@ -2345,7 +2360,48 @@ mod tests {
                 "Paste Special",
                 vec![Act(Box::new(clipboard::PasteSpecialDialog))],
             ),
-            ("Page Setup", vec![Act(Box::new(print::OpenPageSetup))]),
+            (
+                "Copy Picture",
+                vec![Act(Box::new(crate::workbook::copy_picture::CopyAsPicture))],
+            ),
+            (
+                "Format Picture",
+                vec![
+                    Grid(|s| {
+                        s.set_view_mode(zcel_core::SheetViewMode::PageLayout);
+                        let sheet = s.sheet();
+                        let mut setup = s.book.page_setup(sheet).clone();
+                        let bytes = include_bytes!("../../../zcel_io/examples/data/dot.png");
+                        let dot = zcel_core::Picture::from_bytes(
+                            // At one dot to the inch it has room for crops.
+                            [&bytes[..33], PER_INCH, &bytes[33..]].concat(),
+                            Some("png"),
+                        );
+                        let slot = zcel_core::print::HeaderSlot {
+                            section: 1,
+                            ..Default::default()
+                        };
+                        let picture = zcel_core::print::HeaderPicture::new(
+                            std::sync::Arc::new(dot.unwrap()),
+                            "dot".into(),
+                        );
+                        setup.header_footer.odd_header = "&C&G".into();
+                        setup.header_footer.pictures.insert(slot, picture);
+                        s.book.set_page_setup(sheet, setup);
+                    }),
+                    Act(Box::new(crate::workbook::page_layout::InsertHeaderFooter)),
+                    Act(Box::new(
+                        crate::workbook::header_picture::FormatHeaderPicture,
+                    )),
+                ],
+            ),
+            (
+                "Page Setup",
+                vec![
+                    Grid(|s| s.set_view_mode(zcel_core::SheetViewMode::Normal)),
+                    Act(Box::new(print::OpenPageSetup)),
+                ],
+            ),
             (
                 "Header",
                 vec![
@@ -2461,6 +2517,13 @@ mod tests {
                 vec![
                     Grid(|s| select(s, "A1", "C3")),
                     Act(Box::new(crate::workbook::create_names::CreateFromSelection)),
+                ],
+            ),
+            (
+                "Apply Names",
+                vec![
+                    Grid(|s| s.define_name("Rate", None, "0.5").unwrap()),
+                    Act(Box::new(crate::workbook::apply_names::ApplyNames)),
                 ],
             ),
             (
@@ -2620,6 +2683,22 @@ mod tests {
                 ],
             ),
             ("Grouping", vec![Act(Box::new(pivot_dialogs::PivotGroup))]),
+            (
+                "Show Report Filter Pages",
+                vec![
+                    Grid(|s| {
+                        let index = s.active_pivot().unwrap();
+                        s.arrange_pivot(index, |p| {
+                            p.rows = vec![1];
+                            p.filters = vec![(0, None)];
+                        })
+                        .unwrap();
+                    }),
+                    Act(Box::new(
+                        crate::workbook::pivot_pages::ShowReportFilterPages,
+                    )),
+                ],
+            ),
         ];
         let count = dialogs.len();
         let mut opened = Vec::new();

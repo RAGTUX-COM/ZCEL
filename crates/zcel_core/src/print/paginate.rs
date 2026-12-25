@@ -126,6 +126,19 @@ pub struct Pages {
 }
 
 impl Pages {
+    /// One page that holds all of `range`.
+    pub(super) fn single(range: CellRange) -> Self {
+        Self {
+            areas: vec![AreaBands {
+                range,
+                rows: vec![(range.start.row, range.end.row)],
+                cols: vec![(range.start.col, range.end.col)],
+            }],
+            count: 1,
+            ..Self::default()
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.count
     }

@@ -45,6 +45,7 @@ pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
 mod advanced_filter;
+mod apply_names;
 mod consolidate;
 mod custom_views;
 mod data;
@@ -61,7 +62,7 @@ pub use data::FilterKind;
 mod panes;
 mod scroll;
 pub use page_layout::{
-    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler,
+    HeaderElement, HeaderOption, HeaderPlace, MarginGrip, Paper, PaperMargins, Ruler, slot_of,
 };
 pub use scroll::ScrollBar;
 mod view;
@@ -104,6 +105,7 @@ mod notes;
 mod pivot_charts;
 mod pivot_drill;
 pub mod pivot_fields;
+mod pivot_pages;
 mod pivot_recommend;
 mod pivot_sort;
 mod pivots;
@@ -112,6 +114,7 @@ mod protection;
 mod rich;
 mod shift;
 mod slicers;
+mod snapping;
 mod sparklines;
 mod table_styles;
 mod tables;
@@ -135,6 +138,7 @@ pub use slicers::{
     FilterConnection, SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot,
     SlicerView,
 };
+pub use snapping::Snaps;
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
@@ -646,6 +650,9 @@ pub struct GridState {
     /// The drawings selected besides one, and which one: they count only
     /// while that is the drawing selected.
     also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The members of each group taken apart, for Regroup. Those that
+    /// have gone since, or into another group, are not on their sheet.
+    old_groups: Vec<Vec<zcel_core::DrawingId>>,
     /// The part selected of a chart, and which chart: it counts only
     /// while that chart is the one drawing selected.
     chart_part: Option<(zcel_core::DrawingId, zcel_core::chart::Part)>,
@@ -805,6 +812,7 @@ impl GridState {
             anchor: start.anchor,
             drawing: None,
             also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            old_groups: Vec::new(),
             chart_part: None,
             chart_parts: Default::default(),
             typing_step: None,
@@ -1869,6 +1877,16 @@ impl GridState {
         self.book
             .col_width(self.sheet, col)
             .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
+    }
+
+    /// How wide the columns are on the screen at 100%, for a picture of
+    /// cells that is as large as they are.
+    pub fn screen_geometry(&self) -> zcel_core::print::Geometry {
+        zcel_core::print::Geometry {
+            digit_px: self.digit_width,
+            default_col_px: self.default_col_px(),
+            ..zcel_core::print::Geometry::WINDOWS
+        }
     }
 
     /// The width column `col` would have at `zoom`.

@@ -1022,9 +1022,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   over the gap between them, where Excel draws it in two parts. While a
   header or footer is typed its font and colour codes show as codes
   (`&"Arial,Bold"`, `&K`), and Excel's formatting of selected header
-  text with the Home tab is not there. Picture and Format Picture of
-  the Header & Footer tab are disabled: a header's picture is kept in
-  the file and printed by Excel, and zcel neither shows nor places it.
+  text with the Home tab is not there. Format Picture of the Header &
+  Footer tab has Excel's two tabs, Size and Picture, on one page, without
+  "Relative to original picture size"; a crop is counted on the picture
+  at its own size, as `PageSetup.CropLeft` counts it. Picture replaces a
+  section's picture without asking. A header's picture stands on the
+  text's baseline, where Excel's PDF has it about 2 points lower beside
+  text; it is as large as `PageSetup` says, where Excel's PDF draws it
+  1% wider and 5% taller than that. In Page Layout view it shows in its colours when the sheet
+  prints in black and white. A picture whose code is deleted stays in
+  the file, as in Excel.
   The ready-made headers and footers are Excel's without the ones that
   name the user, and were written down rather than read from Excel's
   list. The rulers measure in centimetres
@@ -1218,17 +1225,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
     the Header and Footer dialogs, Format Text and the picture buttons
-    are disabled. A header's sections are typed on one line each, with
+    are disabled (pictures are put in and formatted from the Header &
+    Footer tab). A header's sections are typed on one line each, with
     Excel's codes shown as codes. The margins' picture does not show
     the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
+  - *Copy as Picture, Paste > Picture.* The picture is an image of two
+    dots to a pixel where Excel's is a metafile, which stays sharp at any
+    size. As shown when printed, it is as large as the cells print, where
+    Excel's is a little larger than they are on the screen. Whole rows and columns are pictured
+    as far as the sheet is used, and cells more than 16,384 pixels wide or
+    tall not at all; what Excel does with those was not measured. Controls
+    are left out of a picture of drawings. Paste > Picture is for cells
+    copied in the same workbook, and there is no Linked Picture: one of a
+    file shows the image Excel saved in it and does not follow its cells.
   - *Create from Selection, Define Name, Use in Formula.* A name
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it
     (`a\b`), which Excel allows, makes none, and zcel says
-    how many were left out. Paste Names (F3) and Apply Names are not
-    there. The sides ticked when the dialog opens are those Excel's
+    how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
   - *Name Manager.* The list has no Value column and no Filter; a
@@ -1551,7 +1567,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   follows a change of theme. Parts cannot be moved or sized by dragging.
   A dark fill given to the chart area does not turn the text of parts
   the chart has not got yet light, as Excel does when it adds them.
-- **Chart elements.** There are no data callouts and no Format pane; the
+- **Chart elements.** There are no data callouts (a label takes a fill
+  and an outline, but no shape of its own) and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text
   wider than a cell. An element added to a chart in a dark style is
@@ -1693,10 +1710,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
-  group, a group's members are not selected or changed inside it, and
-  there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. Of several objects copied together,
-  other applications are given the image of the last one selected only.
+  group, and a group's members are not selected or changed inside it.
+  Regroup knows the groups taken apart since the workbook was opened, as
+  Excel does. Snap to Grid, and Alt held, put the corner of a moved
+  object, or the side pulled, on the nearest line between cells, and Snap
+  to Shape an edge within 8 pixels on another object's; how near Excel
+  pulls was not measured. A turned object is not snapped while it is
+  sized, nor the arrow keys' steps. Select Objects selects what its
+  rectangle holds whole; it does not scroll the sheet at the window's
+  edge, and a press on a slicer's items still filters. Of several objects
+  copied together, other applications are given the image of the last one
+  selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
   the file. It cannot be made, and its text, layout and colours cannot be
   changed. When it is sized zcel does not lay it out anew, as Excel does: the
@@ -1802,7 +1826,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. Two tables reading one cache whose
   data's headings change have a cache each when next refreshed, where
-  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  Excel keeps them on one. The sheets of Show Report Filter Pages have a
+  cache each too, and none of the table's conditional formats. Grouping
+  follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,
@@ -1925,8 +1951,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Printing and PDF
 
-- SVG pictures are left out of printed pages, and pictures in headers and
-  footers are kept but not drawn.
+- SVG pictures are left out of printed pages.
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
 - Rotated text is level in the print preview, though turned in the PDF.

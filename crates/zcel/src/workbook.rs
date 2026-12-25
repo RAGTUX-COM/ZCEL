@@ -89,6 +89,13 @@ enum Drag {
         to: (f32, f32),
         even: bool,
     },
+    /// Dragging the rectangle of Select Objects from one place of the
+    /// sheet to another; `add` keeps what is selected.
+    Objects {
+        from: (f32, f32),
+        to: (f32, f32),
+        add: bool,
+    },
     /// Turning a shape by the handle over it, which was taken hold of
     /// `from` degrees round its middle.
     Turn {
@@ -349,6 +356,7 @@ mod a11y;
 mod a11y_shell;
 mod access_pane;
 mod advanced_filter;
+mod apply_names;
 mod arrange;
 mod autocorrect;
 mod autosum;
@@ -377,6 +385,7 @@ mod conditional;
 mod consolidate;
 mod controls;
 mod copy_drawings;
+mod copy_picture;
 mod create_names;
 mod custom_lists;
 mod custom_views;
@@ -412,6 +421,7 @@ mod frames;
 mod function_dialogs;
 mod go_to;
 mod h_scroll;
+mod header_picture;
 mod insert_chart;
 mod inspect;
 mod keyboard;
@@ -440,6 +450,7 @@ mod pivot_drill;
 mod pivot_fields;
 mod pivot_filter;
 mod pivot_manage;
+mod pivot_pages;
 mod pivot_recommend;
 mod pivot_settings;
 mod pivot_sort;
@@ -457,6 +468,7 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod select_objects;
 mod selection_pane;
 mod series_dialog;
 mod settings;
@@ -810,6 +822,10 @@ pub struct Workbook {
     state: GridState,
     focus: FocusHandle,
     drag: Drag,
+    /// What a dragged drawing's edges go to.
+    snaps: crate::state::Snaps,
+    /// Select Objects is on.
+    select_objects: bool,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
     /// A drop of dragged cells that waits for Excel's question, where
@@ -1042,6 +1058,8 @@ impl Workbook {
             waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
+            snaps: shape_tools::shared_snaps(cx),
+            select_objects: false,
             asking_drop: None,
             scroll_remainder: (0., 0.),
             painter_pressed: None,
@@ -1397,6 +1415,9 @@ impl Workbook {
             return;
         }
         window.focus(&self.focus, cx);
+        if self.begin_objects(event, cx) {
+            return;
+        }
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
             && event.click_count == 1
@@ -1667,6 +1688,7 @@ impl Workbook {
             Drag::Note {
                 cell, from, now, ..
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
+            Drag::Objects { from, to, add } => self.drop_objects(from, to, add, cx),
             // The whole image is drawn as large as it is now.
             Drag::Crop(_) => cx.notify(),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
@@ -1790,6 +1812,7 @@ impl Workbook {
                     | Drag::TableResize { .. }
                     | Drag::PageBreak { .. }
                     | Drag::NewShape { .. }
+                    | Drag::Objects { .. }
                     | Drag::Turn { .. }
                     | Drag::Grip { .. }
                     | Drag::Crop(_)
@@ -1823,8 +1846,9 @@ impl Workbook {
         if self.drag_control(event.position, cx) {
             return;
         }
-        if self.drag_shape(event.position, event.modifiers.shift, cx)
-            || self.drag_drawing(event.position, event.modifiers.shift, cx)
+        let keys = (event.modifiers.shift, event.modifiers.alt);
+        if self.drag_shape(event.position, keys, cx)
+            || self.drag_drawing(event.position, keys, cx)
             || self.drag_slicer(event.position, cx)
             || self.drag_timeline(event.position, cx)
             || self.drag_note(event.position, cx)
@@ -3014,6 +3038,7 @@ impl Workbook {
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
+                    .children(self.objects_layer())
                     .children(break_lines)
                     .children(preview_layer)
                     .children(page_overlay)
@@ -4182,6 +4207,11 @@ impl Workbook {
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
+        let root = Self::on_apply_names_actions(root, cx);
+        let root = Self::on_pivot_pages_actions(root, cx);
+        let root = Self::on_copy_picture_actions(root, cx);
+        let root = Self::on_header_picture_actions(root, cx);
+        let root = Self::on_select_objects_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_cell_picture_actions(root, cx);

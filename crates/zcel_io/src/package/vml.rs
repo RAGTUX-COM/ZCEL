@@ -117,7 +117,7 @@ pub(crate) fn read(xml: &str) -> Option<Doc> {
 }
 
 /// The children of the element `xml` holds, read loosely as [`read`] does.
-fn children(xml: &str) -> Vec<Child> {
+pub(super) fn children(xml: &str) -> Vec<Child> {
     read(xml).map(|d| d.children).unwrap_or_default()
 }
 

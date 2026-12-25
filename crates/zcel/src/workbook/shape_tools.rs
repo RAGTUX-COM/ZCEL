@@ -21,7 +21,7 @@ use super::shape_text::Typing;
 use super::{Cancel, Confirm, Drag, EditCell, WordLeft, WordRight, Workbook};
 use super::{MoveDown, MoveLeft, MoveRight, MoveUp, SelectDown, SelectLeft, SelectRight, SelectUp};
 use super::{colors, dialog, tokens, widgets};
-use crate::state::{AlignWay, Handle, Rect, SHAPE_SIDE};
+use crate::state::{AlignWay, Handle, Rect, SHAPE_SIDE, Snaps};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(
@@ -48,7 +48,10 @@ actions!(
         BringForward,
         SendBackward,
         GroupDrawings,
+        RegroupDrawings,
         UngroupDrawings,
+        ToggleSnapToGrid,
+        ToggleSnapToShape,
         FlipShapeVertical,
         FlipShapeHorizontal
     ]
@@ -251,8 +254,20 @@ impl ShapeTools {
     }
 }
 
+/// What the windows open snap to, for the next one to open.
+struct SharedSnaps(Snaps);
+impl gpui::Global for SharedSnaps {}
+
+pub(super) fn shared_snaps(cx: &gpui::App) -> Snaps {
+    let shared = cx.try_global::<SharedSnaps>();
+    shared.map(|s| s.0).unwrap_or_default()
+}
+
 /// The menu of Align.
-pub fn align_menu(selected: usize) -> Vec<MenuItem> {
+pub fn align_menu(f: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    let selected = f.objects_selected;
+    // Excel greys both snaps where no drawing can be moved.
+    let still = f.sheet_protected || f.grouped;
     let item = |name: &'static str, way| {
         let least = if matches!(way, AlignWay::Across | AlignWay::Down) {
             3
@@ -272,15 +287,23 @@ pub fn align_menu(selected: usize) -> Vec<MenuItem> {
         MenuItem::separator(),
         item("Distribute Horizontally", AlignWay::Across),
         item("Distribute Vertically", AlignWay::Down),
+        MenuItem::separator(),
+        MenuItem::action("Snap to Grid", ToggleSnapToGrid)
+            .checked(f.snaps.grid)
+            .disabled(still),
+        MenuItem::action("Snap to Shape", ToggleSnapToShape)
+            .checked(f.snaps.shapes)
+            .disabled(still),
+        MenuItem::action("View Gridlines", super::ToggleGridlines).checked(f.gridlines),
     ]
 }
 
 /// The menu of Group.
-pub fn group_menu(can_group: bool, can_ungroup: bool) -> Vec<MenuItem> {
+pub fn group_menu(f: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
     vec![
-        MenuItem::action("Group", GroupDrawings).disabled(!can_group),
-        super::ribbon_actions::missing_item("Regroup"),
-        MenuItem::action("Ungroup", UngroupDrawings).disabled(!can_ungroup),
+        MenuItem::action("Group", GroupDrawings).disabled(!f.can_group),
+        MenuItem::action("Regroup", RegroupDrawings).disabled(!f.can_regroup),
+        MenuItem::action("Ungroup", UngroupDrawings).disabled(!f.can_ungroup),
     ]
 }
 
@@ -686,7 +709,9 @@ impl Workbook {
                 }
             },
             Cancel => |t, _, _, cx| {
-                if t.menu_open() || !(t.picture_key(cx) || t.drawing_key(false, cx)) {
+                if t.menu_open() || !(t.picture_key(cx)
+                    || t.drawing_key(false, cx)
+                    || t.leave_select_objects(cx)) {
                     cx.propagate();
                 }
             },
@@ -748,6 +773,9 @@ impl Workbook {
             BringForward => |t, _, _, cx| t.update(cx, |s| { s.step_drawings(true); }),
             SendBackward => |t, _, _, cx| t.update(cx, |s| { s.step_drawings(false); }),
             GroupDrawings => |t, _, _, cx| t.group_drawings(cx),
+            RegroupDrawings => |t, _, _, cx| t.regroup_drawings(cx),
+            ToggleSnapToGrid => |t, _, _, cx| t.toggle_snap(|s| &mut s.grid, cx),
+            ToggleSnapToShape => |t, _, _, cx| t.toggle_snap(|s| &mut s.shapes, cx),
             UngroupDrawings => |t, _, _, cx| t.update(cx, |s| { s.ungroup_drawings(); }),
             FlipShapeVertical => |t, _, _, cx| t.update(cx, |s| { s.flip_shapes(true); }),
             FlipShapeHorizontal => |t, _, _, cx| t.update(cx, |s| { s.flip_shapes(false); }),
@@ -767,6 +795,35 @@ impl Workbook {
     fn edit_shapes(&mut self, edits: Vec<ShapeEdit>, cx: &mut Context<Self>) {
         self.update(cx, |s| {
             s.edit_shapes(&edits);
+        });
+    }
+
+    /// Turns a snap on or off, in this window and those opened next.
+    fn toggle_snap(&mut self, of: fn(&mut Snaps) -> &mut bool, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        *of(&mut self.snaps) ^= true;
+        cx.set_global(SharedSnaps(self.snaps));
+        cx.notify();
+    }
+
+    /// What a drag snaps to: with Alt held the lines between cells, on or
+    /// not, as in Excel.
+    pub(super) fn snaps_with(&self, alt: bool) -> Snaps {
+        Snaps {
+            grid: self.snaps.grid || alt,
+            ..self.snaps
+        }
+    }
+
+    fn regroup_drawings(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.can_regroup() {
+            return;
+        }
+        let package = self.package();
+        self.update(cx, |s| {
+            s.regroup_drawings(package.as_ref().map(|p| p.as_slice()));
         });
     }
 
@@ -933,7 +990,9 @@ impl Workbook {
         let Some(shape) = self.shape_tools.draws else {
             return false;
         };
+        let snaps = self.snaps_with(event.modifiers.alt);
         let from = self.on_sheet(event.position);
+        let from = self.state.snapped_point(from, snaps);
         self.drag = Drag::NewShape {
             shape,
             from,
@@ -949,15 +1008,17 @@ impl Workbook {
     pub(super) fn drag_shape(
         &mut self,
         position: Point<Pixels>,
-        shift: bool,
+        (shift, alt): (bool, bool),
         cx: &mut Context<Self>,
     ) -> bool {
         match self.drag {
             Drag::NewShape { shape, from, .. } => {
+                let to = self.on_sheet(position);
+                let to = self.state.snapped_point(to, self.snaps_with(alt));
                 self.drag = Drag::NewShape {
                     shape,
                     from,
-                    to: self.on_sheet(position),
+                    to,
                     even: shift,
                 };
             }
@@ -965,7 +1026,7 @@ impl Workbook {
             Drag::Turn { id, from } => self.drag_turn(id, from, position, shift),
             Drag::Grip { id, index } => self.drag_grip(id, index, position),
             Drag::Crop(grab) => self.drag_crop(grab, position, shift),
-            _ => return false,
+            _ => return self.drag_objects(position, cx),
         }
         cx.notify();
         true
@@ -1680,6 +1741,43 @@ mod tests {
         vcx.simulate_keystrokes("enter");
         let (_, rect) = wb.read_with(vcx, |wb, _| selected(wb));
         assert_eq!((rect.x, rect.w, rect.h), (0., SHAPE_SIDE, SHAPE_SIDE));
+    }
+
+    #[gpui::test]
+    fn a_drag_snaps_to_the_grid_while_that_is_on_or_alt_is_held(cx: &mut TestAppContext) {
+        let (wb, vcx) = window(cx);
+        draw(&wb, vcx, "Rectangle");
+        drag(&wb, vcx, (110., 70.), (160., 100.), Modifiers::default());
+        let (_, first) = wb.read_with(vcx, |wb, _| selected(wb));
+        let (col, row) = wb.read_with(vcx, |wb, _| {
+            (wb.state.col_span(0, 3), wb.state.row_span(0, 7))
+        });
+        let corner = |vcx: &mut VisualTestContext| {
+            let (_, rect) = wb.read_with(vcx, |wb, _| selected(wb));
+            (rect.x.round(), rect.y.round())
+        };
+        let from = (first.x + 20., first.y + 10.);
+        // Let go a few pixels off the corner of D8.
+        let to = (from.0 + col - first.x + 5., from.1 + row - first.y - 4.);
+        let near = (col + 5., row - 4.);
+        drag(&wb, vcx, from, to, Modifiers::default());
+        assert_eq!(corner(vcx), (near.0.round(), near.1.round()));
+        vcx.dispatch_action(crate::workbook::Undo);
+        drag(&wb, vcx, from, to, Modifiers::alt());
+        assert_eq!(corner(vcx), (col.round(), row.round()));
+        vcx.dispatch_action(crate::workbook::Undo);
+        vcx.dispatch_action(ToggleSnapToGrid);
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.ribbon_facts_for_tests().snaps.grid));
+        drag(&wb, vcx, from, to, Modifiers::default());
+        assert_eq!(corner(vcx), (col.round(), row.round()));
+        // A click moves nothing.
+        let moved = wb.read_with(vcx, |wb, _| wb.state.revision());
+        let on = (col + 20., row + 10.);
+        drag(&wb, vcx, on, on, Modifiers::default());
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.revision()), moved);
+        vcx.dispatch_action(ToggleSnapToGrid);
+        assert!(!wb.read_with(vcx, |wb, _| wb.snaps.grid));
     }
 
     #[gpui::test]

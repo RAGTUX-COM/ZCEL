@@ -1,6 +1,5 @@
 //! The Header & Footer tab, shown while a header or footer is typed in
-//! Page Layout view. Left out: Picture and Format Picture (zcel keeps a
-//! header's picture and its code and does not place one).
+//! Page Layout view.
 
 use super::*;
 use crate::state::{HeaderElement, HeaderOption};
@@ -151,17 +150,19 @@ pub const HEADER_FOOTER: Tab = Tab {
                     "Picture",
                     "I",
                     fluent("image"),
-                    Run::Missing,
+                    act!(ra::InsertHeaderPicture),
                 )
-                .missing(),
+                .with(st::header_footer)
+                .says("Put a picture from a file in this section of the header or footer."),
                 button(
                     "header_footer.elements.format_picture",
                     "Format Picture",
                     "C",
                     fluent("image_edit"),
-                    Run::Missing,
+                    act!(ra::FormatHeaderPicture),
                 )
-                .missing(),
+                .with(st::format_header_picture)
+                .says("Change the size, crop and colors of this section's picture."),
             ],
             launcher: None,
             templates: &[

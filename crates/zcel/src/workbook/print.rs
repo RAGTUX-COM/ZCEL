@@ -1341,7 +1341,13 @@ impl Workbook {
             let lines: Vec<SharedString> = zcel_core::print::render_section(&section, &ctx)
                 .into_iter()
                 .map(|runs| {
-                    let line: String = runs.into_iter().map(|run| run.text).collect();
+                    let line: String = runs
+                        .into_iter()
+                        .map(|run| match run.picture {
+                            true => "[Picture]".to_owned(),
+                            false => run.text,
+                        })
+                        .collect();
                     SharedString::from(line)
                 })
                 .collect();

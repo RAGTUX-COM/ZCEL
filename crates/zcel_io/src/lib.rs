@@ -34,6 +34,7 @@ mod panes;
 mod pdf;
 mod print;
 mod protection;
+mod range_picture;
 pub mod raster;
 mod report;
 mod rich;
@@ -63,7 +64,8 @@ pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
-pub use raster::{picture_color, smaller_picture};
+pub use range_picture::{RangePicture, picture_of_range, picture_of_rasters};
+pub use raster::{Raster, picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Axis, Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem,
@@ -666,6 +668,7 @@ fn prepare_here(
             let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
             let package = package::cell_pictures::apply(package, book)?;
             let package = package::background::apply(package, book)?;
+            let package = package::header_pictures::apply(package, book)?;
             let package = package::pivots::apply(package, book)?;
             let package = package::slicers::apply(package, book)?;
             let package = package::timelines::apply(package, book)?;

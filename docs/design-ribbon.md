@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 392 run a zcel command, 46 are missing
-(22 shown disabled, 24 left out with their groups), and 28 are out of
+Counts over the 466 controls: 394 run a zcel command, 44 are missing
+(20 shown disabled, 24 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1607,9 +1607,9 @@ KeyTip H.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) | yes | `clipboard_paste` 32/16 |
+| 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) and Picture (`PasteAsPicture`), off without cells copied in this workbook and on a protected sheet; Linked Picture missing | yes | `clipboard_paste` 32/16 |
 | 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
-| 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
+| 3 |  | Copy | split | small | H, C | `Copy`; menu: Copy, Copy as Picture (`CopyAsPicture`) | yes | `copy` 16 |
 | 4 |  | Format Painter | toggle | small | H, F P | `FormatPainter`; pressed while formats are held | yes | `paint_brush` 16, filled |
 | 5 |  | Office Clipboard... | launcher | small | H, F O | `office_clipboard::OfficeClipboard` | yes | `launcher` (ours, 16) |
 | 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |
@@ -1652,7 +1652,7 @@ KeyTip H.
 | 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`), Up (`FillUp`), Left (`FillLeft`), Across Worksheets (`sheet_group::FillAcrossWorksheets`, greyed unless sheets are grouped), Series (`FillSeries`), Justify (`FillJustify`), Flash Fill (`series_dialog::FlashFill`) | yes | `arrow_down` 16 |
 | 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Comments and Notes (`ClearNotes`), Clear Hyperlinks (`links::RemoveHyperlink`) | yes | `eraser` 20→16 |
 | 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`), Clear (`advanced_filter::ClearFilter`), Reapply (`ReapplyFilter`) | yes | `arrow_sort` 28→32/16 |
-| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Selection Pane (`ToggleSelectionPane`); Select Objects missing | yes | `search` 32/16 |
+| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`), Go To Special (`GoToSpecial`) and its kinds (`SelectSpecial`); Select Objects (`select_objects::SelectObjects`), Selection Pane (`ToggleSelectionPane`) | yes | `search` 32/16 |
 | 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
 
 ### Insert
@@ -1730,8 +1730,8 @@ KeyTip P.
 | 23 | Arrange | Bring Forward | split | large | P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 24 |  | Send Backward | split | large | P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 25 |  | Selection Pane... | toggle | large | P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 26 |  | Align | dropdown | large | P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 27 |  | Group | dropdown | large | P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 26 |  | Align | dropdown | large | P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 27 |  | Group | dropdown | large | P, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 28 |  | Rotate | dropdown | large | P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 
 ### Formulas
@@ -1755,7 +1755,7 @@ KeyTip M.
 | 13 |  | Editor | button | small | M, Y E | out of scope (cloud Python) | left out | n/a |
 | 14 |  | Initialization | button | small | M, Y I | out of scope (cloud Python) | left out | n/a |
 | 15 | Defined Names | Name Manager | button | large | M, N | `names::NameManager` | yes | `tag_multiple` 24→32/16 |
-| 16 |  | Define Name | split | small | M, M | `names::DefineName`; Apply Names missing | yes | `tag_add` 16 |
+| 16 |  | Define Name | split | small | M, M | `names::DefineName`; menu: Define Name, Apply Names (`apply_names::ApplyNames`) | yes | `tag_add` 16 |
 | 17 |  | Use in Formula | dropdown | small | M, S | `create_names::UseName` for each name; Paste Names missing | yes | `math_formula` 16, until tag + math_formula is composed |
 | 18 |  | Create from Selection... | button | small | M, C | `create_names::CreateFromSelection` | yes | `table_lightning` 16, until tag + table is composed |
 | 19 | Formula Auditing | Trace Precedents | button | small | M, P | `tracing::TracePrecedents` | yes | `trace_precedents` (ours, 16) |
@@ -1907,7 +1907,7 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | PivotTable | PivotTable Name | textbox | small | J T, N | `pivots::PivotOptions` (the name is changed in PivotTable Options) | yes | none (field) |
-| 2 |  | Options | split | small | J T, T | `pivots::PivotOptions` | yes | `settings` 16 |
+| 2 |  | Options | split | small | J T, T | `pivots::PivotOptions`; menu: Options, Show Report Filter Pages (`pivot_pages::ShowReportFilterPages`), Generate GetPivotData | yes | `settings` 16 |
 | 3 | Active Field | PivotField Name | textbox | small | J T, M | `pivot_dialogs::PivotValueSettings` on a value field, else `pivots::PivotFieldSettings` (the name is changed in the settings) | yes | none (field) |
 | 4 |  | Field Settings | button | small | J T, G | `pivots::PivotFieldSettings` | yes | compose: table + settings |
 | 5 |  | Show Details | button | large | J T, D | `pivot_manage::PivotShowDetails` | yes |  |
@@ -2019,8 +2019,8 @@ KeyTip J A. Shown while the selection is a chart.
 | 17 | Arrange | Bring Forward | split | large | J A, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 18 |  | Send Backward | split | large | J A, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 19 |  | Selection Pane... | toggle | large | J A, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 20 |  | Align | dropdown | large | J A, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 21 |  | Group | dropdown | large | J A, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 20 |  | Align | dropdown | large | J A, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 21 |  | Group | dropdown | large | J A, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 22 |  | Rotate | dropdown | large | J A, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 23 | Size | Shape Height | spin | small | J A, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 24 |  | Shape Width | spin | small | J A, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
@@ -2050,8 +2050,8 @@ KeyTip J P. Shown while the selection is a picture.
 | 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 17 |  | Send Backward | split | large | J P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 18 |  | Selection Pane... | toggle | large | J P, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 19 |  | Align | dropdown | large | J P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 20 |  | Group | dropdown | large | J P, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 19 |  | Align | dropdown | large | J P, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 20 |  | Group | dropdown | large | J P, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 21 |  | Rotate | dropdown | large | J P, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal | yes | `arrow_rotate_clockwise` 32/16 |
 | 22 | Size | Crop | split | large | J P, V | `picture_tools::CropPicture`, on while a picture is cropped by hand; menu: Crop, Crop to Shape (`shape_tools::ChangeShapeGallery`), Aspect Ratio (`CropRatio`), Fill (`CropFill`), Fit (`CropFit`) | yes | `crop` 32/16 |
 | 23 |  | Shape Height | spin | small | J P, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
@@ -2082,8 +2082,8 @@ group.
 | 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 16 |  | Send Backward | split | large | J D, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 17 |  | Selection Pane... | toggle | large | J D, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 18 |  | Align | dropdown | large | J D, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 19 |  | Group | dropdown | large | J D, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 18 |  | Align | dropdown | large | J D, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 19 |  | Group | dropdown | large | J D, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 21 | Size | Shape Height | spin | small | J D, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
@@ -2103,8 +2103,8 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 5 | Arrange | Bring Forward | split | large | J O, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 6 |  | Send Backward | split | large | J O, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 7 |  | Selection Pane... | toggle | large | J O, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 8 |  | Align | dropdown | large | J O, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 9 |  | Group | dropdown | large | J O, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 10 |  | Rotate | dropdown | large | J O, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 11 | Buttons | Columns | spin | small | J O, C | typed in or stepped | yes | none (field) |
 | 12 |  | Height | spin | small | J O, G | typed in or stepped | yes | none (field) |
@@ -2126,8 +2126,8 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 4 | Arrange | Bring Forward | split | large | J L, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 5 |  | Send Backward | split | large | J L, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
 | 6 |  | Selection Pane... | toggle | large | J L, A P | `selection_pane::ToggleSelectionPane`; toggled while the pane is open | yes | `panel_right` 32/16, filled |
-| 7 |  | Align | dropdown | large | J L, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`); Snap to Grid, Snap to Shape missing | yes | `align_left` 32/16 |
-| 8 |  | Group | dropdown | large | J L, A G | menu: Group (`shape_tools::GroupDrawings`), Ungroup (`UngroupDrawings`); Regroup missing | yes | `group` 24→32/20→16 |
+| 7 |  | Align | dropdown | large | J L, A A | menu: Align Left, Center, Right, Top, Middle, Bottom, Distribute Horizontally and Vertically (`shape_tools::AlignDrawings`), Snap to Grid (`ToggleSnapToGrid`), Snap to Shape (`ToggleSnapToShape`), View Gridlines (`ToggleGridlines`) | yes | `align_left` 32/16 |
+| 8 |  | Group | dropdown | large | J L, A G | menu: Group (`shape_tools::GroupDrawings`), Regroup (`RegroupDrawings`), Ungroup (`UngroupDrawings`) | yes | `group` 24→32/20→16 |
 | 9 |  | Rotate | dropdown | large | J L, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 | 10 | Size | Shape Height | spin | small | J L, H | typed in or stepped | yes | none (field) |
 | 11 |  | Shape Width | spin | small | J L, W | typed in or stepped | yes | none (field) |
@@ -2178,8 +2178,8 @@ UI Automation on 2026-12-24 (names, kinds and KeyTips).
 | 7 |  | File Path | button | large | J H, T | `InsertHeaderElement { Path }` | yes | `link` 32/16 |
 | 8 |  | File Name | button | large | J H, N | `InsertHeaderElement { File }` | yes | `document_text` 32/16 |
 | 9 |  | Sheet Name | button | large | J H, S | `InsertHeaderElement { Tab }` | yes | `table_simple` 32/16 |
-| 10 |  | Picture | button | large | J H, I | missing (a header's picture is kept, not placed) | disabled | `image` 32/16 |
-| 11 |  | Format Picture | button | large | J H, C | missing | disabled | `image_edit` 32/16 |
+| 10 |  | Picture | button | large | J H, I | `header_picture::InsertHeaderPicture` | yes | `image` 32/16 |
+| 11 |  | Format Picture | button | large | J H, C | `header_picture::FormatHeaderPicture`; enabled when the section typed in shows a picture | yes | `image_edit` 32/16 |
 | 12 | Navigation | Go to Header | button | large | J H, E | `GoToHeader`; enabled in a footer | yes | `arrow_up` 32/16 |
 | 13 |  | Go to Footer | button | large | J H, G | `GoToFooter`; enabled in a header | yes | `arrow_down` 32/16 |
 | 14 | Options | Different First Page | checkbox | small | J H, F | `ToggleHeaderOption { DifferentFirst }` | yes | none (check box) |

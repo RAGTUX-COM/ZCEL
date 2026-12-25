@@ -89,6 +89,7 @@ impl Workbook {
     /// in a list Ctrl adds to what is chosen.
     fn is_worked(&self, id: DrawingId, control: bool) -> bool {
         self.state.is_control(id)
+            && !self.selects_objects()
             && self.state.selected_drawing().is_none_or(|d| d.id != id)
             && (!control
                 || self

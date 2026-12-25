@@ -55,11 +55,19 @@ pub struct Facts {
     /// The shape selected can hold text: it is no line.
     pub shape_text: bool,
     pub can_ungroup: bool,
+    /// A selected drawing was in a group taken apart.
+    pub can_regroup: bool,
+    /// Cells of this book are copied that a picture can be pasted of.
+    pub cells_to_picture: bool,
+    /// What a dragged drawing snaps to.
+    pub snaps: crate::state::Snaps,
     /// The height and the width of the selected object, as the Size boxes
     /// show them.
     pub object_size: Option<(SharedString, SharedString)>,
     /// A text box is waited for: the next drag on the sheet draws it.
     pub draws_text_box: bool,
+    /// Select Objects is on: the pointer selects drawings, not cells.
+    pub selects_objects: bool,
     /// The Selection pane is open in the dock.
     pub selection_open: bool,
     /// The selected chart, if one is.
@@ -85,6 +93,8 @@ pub struct Facts {
     pub pivot_name: String,
     /// A value clicked in a formula is written as GETPIVOTDATA.
     pub pivot_formulas: bool,
+    /// The PivotTable has a report filter.
+    pub pivot_pages: bool,
     /// The first cells on circular references and what they are called:
     /// with their sheet where it is another than the one shown.
     pub circular: Vec<(zcel_core::SheetId, zcel_core::CellRef, SharedString)>,
@@ -676,10 +686,15 @@ impl Facts {
             can_group: state.can_group(),
             shape_text: state.shape_has_text(),
             can_ungroup: state.can_ungroup(),
+            can_regroup: state.can_regroup(),
+            cells_to_picture: state.can_edit_objects()
+                && state.clip().is_some_and(|c| c.pictured().is_some()),
+            snaps: crate::state::Snaps::default(),
             object_size: state
                 .object_size()
                 .map(|(w, h)| (ra::inches(h).into(), ra::inches(w).into())),
             draws_text_box: false,
+            selects_objects: false,
             selection_open: false,
             chart: match drawing {
                 Some(DrawingKind::Chart(chart)) => {
@@ -715,6 +730,7 @@ impl Facts {
                 .map(|i| state.book.pivot_tables()[i].name.clone())
                 .unwrap_or_default(),
             pivot_formulas: state.pivot_formulas(),
+            pivot_pages: state.has_pivot_pages(),
             circular: circular(state),
             pivot_filters: !state.filter_connections().is_empty(),
             pivot_field_name: state.active_pivot_field_name().unwrap_or_default(),
@@ -963,6 +979,8 @@ pub struct HeaderFacts {
     pub different_odd_even: bool,
     pub scale_with_document: bool,
     pub align_with_margins: bool,
+    /// The section typed in shows a picture.
+    pub pictured: bool,
     /// The ready-made headers as this sheet would show them.
     pub presets: Vec<String>,
 }
@@ -995,6 +1013,10 @@ pub fn header_footer(f: &Facts) -> ControlState {
 
 fn header_fact(f: &Facts, of: fn(&HeaderFacts) -> bool) -> bool {
     f.header_footer.as_ref().is_some_and(of)
+}
+
+pub fn format_header_picture(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && header_fact(f, |h| h.pictured))
 }
 
 pub fn go_to_header(f: &Facts) -> ControlState {
@@ -1164,7 +1186,12 @@ pub fn crop(f: &Facts) -> ControlState {
 }
 
 pub fn group(f: &Facts) -> ControlState {
-    ControlState::enabled(f.idle() && (f.can_group || f.can_ungroup))
+    ControlState::enabled(f.idle() && (f.can_group || f.can_ungroup || f.can_regroup))
+}
+
+/// Align, which has the snaps and the gridlines with nothing selected.
+pub fn align(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && !f.on_chart_sheet)
 }
 
 pub fn selection_pane(f: &Facts) -> ControlState {

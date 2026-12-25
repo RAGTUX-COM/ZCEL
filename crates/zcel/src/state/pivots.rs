@@ -1166,6 +1166,12 @@ impl GridState {
         let index = self.active_pivot()?;
         let pivot = &self.book.pivot_tables()[index];
         let at = self.active;
+        // On a report filter above the table, its field.
+        let named = |c: CellRef| c.row == at.row && (c.col == at.col || c.col == at.col + 1);
+        let filters = pivot.filter_cells();
+        if let Some((_, field)) = filters.iter().find(|(c, _)| named(*c)) {
+            return Some((index, *field));
+        }
         let start = pivot.range.start;
         let (row, col) = (at.row - start.row, at.col - start.col);
         let field = |dim: Option<&PivotDim>| match dim {
@@ -1321,7 +1327,7 @@ impl GridState {
     /// stack was `undo_len` long, or as a step of its own. The columns of
     /// the tables `refreshed` are fitted next (see
     /// [`GridState::fit_pivots`]).
-    fn record_pivots(
+    pub(super) fn record_pivots(
         &mut self,
         before: PivotSnapshot,
         edits: Vec<(zcel_core::SheetId, CellRef, zcel_core::CellInput)>,

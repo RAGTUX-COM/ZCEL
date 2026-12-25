@@ -1555,7 +1555,8 @@ The one item left open is the accessibility tree, which waits on GPUI.
   level in the preview (GPUI cannot turn glyphs) though turned in the
   PDF; rich text prints as one run; no complex-script shaping or
   right-to-left text; CFF-outline fonts are passed over for TrueType
-  ones; header pictures are kept, not drawn; dates in headers print as
+  ones; ~~header pictures are kept, not drawn~~ (drawn since 2026-12-25);
+  dates in headers print as
   `yyyy-mm-dd`; columns print at Windows Excel's widths, so Excel for
   Mac breaks pages somewhat differently; changing the page setup is
   not undoable; the Print button reaching a printer was not tried, nor
@@ -6353,6 +6354,20 @@ Names groups runs; none is shown disabled.
   shows one form and does not ask which (Select Arguments); the boxes
   have no button that folds the dialog away; the menus list English names
   whatever the formula language.
+- **S** ~~Apply Names. Done when formulas become what Excel's
+  `Range.ApplyNames` makes of them.~~ Done 2026-12-25. The rewriting is
+  `zcel_core/src/formula/apply_names.rs`: a reference to exactly a name's
+  cells becomes the name, a cell in one name's row and another's column
+  the two with a space, and the ends of a range each by itself
+  (`SUM((North Jan):(South Feb))`); a reference that names a sheet is
+  left, as Excel leaves it. 552 formulas read from Excel over COM
+  (`tools/oracle/windows/apply-names.ps1`) hold it in
+  `zcel_core/tests/apply_names_oracle.rs`, but for one: where the sheet
+  and the workbook have the same name, Excel puts the workbook's in and
+  the formula then reads the sheet's, and zcel applies the sheet's. The
+  dialog (`workbook/apply_names.rs`) begins with the name defined last,
+  the one Excel applies when it is given none; Excel's dialog itself was
+  not looked at. Names are ticked in a list, where Excel lights the rows.
 - **S** ~~Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
   labels are those Excel's `Range.CreateNames` makes.~~
@@ -6376,9 +6391,9 @@ Names groups runs; none is shown disabled.
   in Formula lists the names and puts the one picked into the entry,
   starting a formula when none is typed.
   Left: Excel asks before it replaces a name that is there ("Replace
-  existing definition of …?"), zcel replaces it; Paste Names (F3) and
-  Apply Names; names with `\` or `?`, which zcel's names cannot hold,
-  are counted and left out; what the dialog ticks was read from
+  existing definition of …?"), zcel replaces it; Paste Names (F3);
+  ~~Apply Names~~ (done 2026-12-25, above); names with `\` or `?`,
+  which zcel's names cannot hold, are counted and left out; what the dialog ticks was read from
   `CreateNames` without its arguments, not from the dialog; the name
   New Name proposes (the label in the cell, to its left or above it)
   was not checked against Excel; the two buttons' icons are stand-ins
@@ -6473,8 +6488,10 @@ Names groups runs; none is shown disabled.
   `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
   sheet, for one cell and for a block selected. Every area found is
   selected since 2026-12-23. Left: Objects; Precedents and Dependents,
-  which wait for the calculation lane's search; Select Objects and the
-  Selection Pane.
+  which wait for the calculation lane's search; ~~Select Objects~~
+  (done 2026-12-25, `workbook/select_objects.rs`: a press selects a
+  drawing, a drag those it holds whole, Shift or Ctrl adds, Escape leaves
+  it; that Excel wants them held whole is from its use, not measured).
 - **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except
   Borders, All Using Source Theme, Picture and Linked Picture, and Copy
   as Picture. Done when Excel's pastes of the same copies, by
@@ -6486,9 +6503,14 @@ Names groups runs; none is shown disabled.
   the formats of blank cells. `state/clipboard.rs` holds what
   `Range.PasteSpecial` gave for each kind, each operation on each kind of
   cell, and the formulas of Paste Link; `transpose_references` what
-  Transpose made of fifteen references. Left: Copy as Picture, Picture
-  and Linked Picture, which need a picture of cells; links to another
-  window's workbook; a cut leaves its formats and conditional formats
+  Transpose made of fifteen references. Copy as Picture and Paste >
+  Picture done 2026-12-25: `zcel_io/src/range_picture.rs` draws what
+  `print::layout_range` lays out, and `workbook/copy_picture.rs` has the
+  dialog; the size, the gridlines and what a fill covers are as in the
+  metafiles `Range.CopyPicture` made. Left: Linked Picture, which needs a
+  picture that is drawn again when its cells change and, to be saved, the
+  `a14:cameraTool` picture with its legacy VML shape (`x:FmlaPict`,
+  `x:Camera`); links to another window's workbook; a cut leaves its formats and conditional formats
   behind.
 - **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
@@ -6811,7 +6833,7 @@ right to left, zeros and headings) shows as the file has it.
   cell's page, as Excel's does, where it used to open Page Setup; a
   page has a number, a header and a footer when something on it prints
   (`Book::print_extent`), and says "Click to add data" otherwise. Left:
-  Picture and Format Picture; print titles repeated on later pages;
+  ~~Picture and Format Picture~~ (done 2026-12-25); print titles repeated on later pages;
   drawings and merged cells split where they cross two pages (they
   are drawn across the gap); formatting header text with the Home
   tab; the header and footer margins dragged (whether Excel's ruler
@@ -7234,8 +7256,14 @@ dashed outline.
   one, which was measured. The pane is `workbook/selection_pane.rs`, in
   the dock. Tests: `state::shapes`, `workbook::shape_tools`,
   `workbook::selection_pane`, and grouping, names and visibility in
-  `made_shapes.rs`. Left: Regroup, the Snap commands, charts and controls
-  in groups, pictures turned and flipped (with picture formatting), and
+  `made_shapes.rs`. Regroup, Snap to Grid, Snap to Shape and View
+  Gridlines followed on 2026-12-25 (`state/snapping.rs`,
+  `regroup_drawings` in `state/shapes.rs`): Regroup groups what is left of
+  each group a selected drawing was in, under a new name and where its
+  front member is, as measured over COM; both snaps are off at the start
+  and are greyed on a protected sheet and in a group of sheets, as
+  Excel's are. Where Excel's snaps put an edge was not measured, since no
+  object model drags. Left: charts and controls in groups, pictures turned and flipped (with picture formatting), and
   copying several at once.
 - **L** ~~EMF and WMF pictures drawn, which also gives embedded objects
   their preview: a metafile renderer covering what Office writes. Done
@@ -7313,8 +7341,13 @@ dashed outline.
   (`tools/oracle/windows/make-smartart.ps1`); tests in
   `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
   shows as an outline, and one inside a group is not drawn.
-- **S** Pictures in headers and footers and SVG pictures printed. Done
-  when they print where Excel prints them.
+- **S** ~~Pictures in headers and footers~~ and SVG pictures printed. Done
+  when they print where Excel prints them. Done 2026-12-25 for headers
+  and footers: read from and written to the sheet's own VML
+  (`package/header_pictures.rs`), laid out at the places Excel's PDF has
+  them (`zcel_io/tests/header_pictures.rs`), shown in Page Layout view,
+  put in and formatted from the Header & Footer tab. Left: SVG pictures;
+  the picture buttons of Page Setup's Header and Footer dialogs.
 - **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
   inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
@@ -7764,6 +7797,21 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   item's; Refresh works out every table of the cache, as Excel does, and
   grouped dates and numbers that start or end by the data follow it.
   Left: Enable Selection, and pointing at cells from the dialogs.
+- **S** ~~Show Report Filter Pages. Done when the sheets are those
+  `PivotTable.ShowPages` makes.~~ Done 2026-12-25
+  (`zcel_core/src/book/pivot_pages.rs`, `state/pivot_pages.rs`,
+  `workbook/pivot_pages.rs`). Measured over COM: each item the filter
+  lets through gets a sheet, before the table's and in the field's order;
+  with the filter set to one item, every item but that one; the sheet
+  holds the table alone, from A1, under a name of its own; it is named
+  after the item, "North (2)" where that is taken and Sheet4 where no
+  sheet can be called that, dates among them; the first page is shown;
+  a slicer of the table is not connected to its pages. Refused in a
+  workbook whose structure is protected; the ribbon greys it on a
+  protected sheet and without a report filter. One undo step, where Excel
+  cannot undo it. Left: Excel's dialog was not looked at; conditional
+  formats of the table do not go to the pages; the pages have a
+  cache each in the file where Excel's share the table's.
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields

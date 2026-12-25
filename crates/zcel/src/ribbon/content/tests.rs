@@ -228,7 +228,13 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 14] = [
+const OFF_ITEMS: [&str; 21] = [
+    // While no name is defined.
+    "Apply Names\u{2026}",
+    // In a group, where no drawing can be selected.
+    "Select Objects",
+    // Without a report filter.
+    "Show Report Filter Pages\u{2026}",
     "Across Worksheets\u{2026}",
     "Justify",
     "Align Left",
@@ -240,7 +246,13 @@ const OFF_ITEMS: [&str; 14] = [
     "Distribute Horizontally",
     "Distribute Vertically",
     "Group",
+    "Regroup",
+    // With no cells copied.
+    "Picture",
     "Ungroup",
+    // On a protected sheet and in a group.
+    "Snap to Grid",
+    "Snap to Shape",
     // These two for a shape that can hold text, which a line cannot.
     "Text Colors\u{2026}",
     "Outline Colors\u{2026}",
@@ -341,6 +353,7 @@ fn a_running_control_has_a_tooltip_and_a_missing_one_is_disabled() {
             let footer = Facts {
                 header_footer: Some(crate::ribbon::facts::HeaderFacts {
                     in_footer: true,
+                    pictured: true,
                     ..Default::default()
                 }),
                 ..full_facts()
