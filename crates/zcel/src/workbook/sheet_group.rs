@@ -50,6 +50,9 @@ thread_local! {
             // What Protect Sheet is on a protected sheet.
             Box::new(super::ribbon_actions::UnprotectSheet),
             // The cell menu's own commands on a PivotTable's label.
+            Box::new(super::pivot_sort::PivotFieldCommand {
+                command: super::pivot_sort::FieldCommand::Clear,
+            }),
             Box::new(super::pivot_drill::PivotShowTo { field: 0 }),
         ],
     );

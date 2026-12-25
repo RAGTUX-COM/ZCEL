@@ -7424,9 +7424,14 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   with equal values keep their field's order (Excel's sort leaves them in
   no order that follows a rule); More Sort Options has Excel's More
   Options in the one dialog. Sorting by custom lists came 2026-12-25
-  with PivotTable Options. Left: filtering
-  grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, and dragging items by hand.
+  with PivotTable Options, and so did the cell menu's Sort and Filter
+  submenus (`workbook/pivot_sort.rs`): on a label the sorts, More Sort
+  Options, Clear Filter, Keep Only Selected Items, Hide Selected Items and
+  the three filter dialogs, on a value its two sorts. Their words are
+  Excel's as known, not read from its menu this time. Decision: the last
+  item a field shows cannot be hidden. Left: filtering grouped dates by
+  date, More Sort Options on a value (Excel's Sort By Value dialog), and
+  dragging items by hand.
 - **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.~~

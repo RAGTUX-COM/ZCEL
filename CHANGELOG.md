@@ -89,6 +89,8 @@ ordinary code changes meet the optimised build before a tag.
 - The cell menu of a PivotTable's label collapses or expands the item to a
   field you name (Collapse to "Region", Expand to "City"). Show Details is
   greyed where the table's options forbid it.
+- Sort and Filter in the cell menu of a PivotTable, with Keep Only Selected
+  Items and Hide Selected Items.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
