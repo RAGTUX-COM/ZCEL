@@ -3,6 +3,8 @@
 //! drawn where the letters are. Each letter typed changes the shape, and
 //! all that is typed at once is one step to undo.
 
+use std::rc::Rc;
+
 use gpui::accesskit::Role;
 use gpui::{
     AnyElement, Context, CursorStyle, FocusHandle, MouseButton, MouseDownEvent, Pixels, Point,
@@ -13,7 +15,7 @@ use zcel_core::{Drawing, DrawingId, TextBuffer, print::Measure};
 use zcel_io::FontBook;
 use zcel_io::shapes::ShapeEdit;
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, Press, on_set_text};
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, Drag, MoveDown, MoveUp, NewLine, Redo, SelectDown, SelectUp};
 use super::{TabNext, TabPrev, Undo, Workbook, colors};
@@ -423,8 +425,12 @@ impl Workbook {
         let name = drawing.name.clone();
         let el = Access::new(Role::MultilineTextInput, format!("Text of {name}"))
             .value(text)
+            .editable()
             .current(focused)
-            .apply(div().id("shape-text"))
+            .apply(div().id("shape-text"));
+        let enter: Press =
+            Rc::new(|this, window, cx| window.focus(&this.shape_tools.text_focus, cx));
+        let el = on_set_text(el, cx, enter)
             .track_focus(&self.shape_tools.text_focus)
             .absolute()
             .inset_0()

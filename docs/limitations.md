@@ -752,6 +752,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
+- **Typing the newer errors.** `#SPILL!`, `#CALC!`, `#FIELD!`,
+  `#BLOCKED!`, `#CONNECT!` and `#UNKNOWN!` typed into a cell are errors in
+  zcel and text in Excel.
+- **Copying under manual calculation.** In Excel, Calculate Now and
+  Calculate Sheet end the copy, and the moving border goes. In zcel the
+  copy stays, and what is pasted shows its source as it then is.
 - **The Office Clipboard** lists what is copied in zcel's sheets and
   entries, not in its dialogs or in other programs. Its pane is at the
   right, where Excel's is at the left, and has no options. Clear All

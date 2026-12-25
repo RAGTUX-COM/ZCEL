@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::{Addr, Book, Content, rich::text_input};
-use crate::{CellInput, CellPicture, CellRef, CellStyle, CellValue, HAlign, SheetId, VAlign};
+use crate::{
+    CellError, CellInput, CellPicture, CellRef, CellStyle, CellValue, HAlign, SheetId, VAlign,
+};
 
 impl Book {
     /// The picture a cell shows, its own or a formula's result.
@@ -18,6 +20,28 @@ impl Book {
     /// Every cell of `sheet` that shows a picture, and whether a formula
     /// gives it.
     pub fn cell_pictures(&self, sheet: SheetId) -> Vec<(CellRef, Arc<CellPicture>, bool)> {
+        self.cells_showing(sheet, |value| match value {
+            CellValue::Picture(p) => Some(p.clone()),
+            _ => None,
+        })
+    }
+
+    /// Every cell of `sheet` that shows an error.
+    pub fn error_cells(&self, sheet: SheetId) -> Vec<(CellRef, CellError)> {
+        let errors = self.cells_showing(sheet, |value| match value {
+            CellValue::Error(e) => Some(*e),
+            _ => None,
+        });
+        errors.into_iter().map(|(at, e, _)| (at, e)).collect()
+    }
+
+    /// The cells of `sheet`, in order, whose value `of` takes, with what it
+    /// makes of it and whether a formula gives the value.
+    fn cells_showing<T>(
+        &self,
+        sheet: SheetId,
+        of: impl Fn(&CellValue) -> Option<T>,
+    ) -> Vec<(CellRef, T, bool)> {
         let Some(grid) = self.grid(sheet) else {
             return Vec::new();
         };
@@ -28,18 +52,15 @@ impl Book {
         let mut out: Vec<_> = grid
             .cells
             .range(all)
-            .filter_map(|(at, cell)| match cell.value() {
-                CellValue::Picture(p) => {
-                    let own = matches!(cell.content, Content::Value(_));
-                    Some((at, p.clone(), !own))
-                }
-                _ => None,
+            .filter_map(|(at, cell)| {
+                let own = matches!(cell.content, Content::Value(_));
+                Some((at, of(cell.value())?, !own))
             })
             .collect();
         for area in self.spilled_blocks(sheet) {
             for at in super::cells_of(&area) {
-                if let Some(CellValue::Picture(p)) = self.spilled_value(sheet, at) {
-                    out.push((at, p.clone(), true));
+                if let Some(shown) = self.spilled_value(sheet, at).and_then(&of) {
+                    out.push((at, shown, true));
                 }
             }
         }
@@ -49,12 +70,35 @@ impl Book {
     }
 
     /// What puts a cell's constant in another cell where its text does
-    /// not: text in runs of their own fonts, and a picture.
+    /// not: text in runs of their own fonts, a picture, and a number with
+    /// more digits than typing keeps.
     pub fn untyped_input(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
             Content::Rich(r) => Some(CellInput::Rich(r.text.clone())),
             Content::Value(CellValue::Picture(p)) => Some(CellInput::Picture(p.clone())),
+            Content::Value(CellValue::Number(_)) => match cell.to_input() {
+                number @ CellInput::Number { .. } => Some(number),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What puts the value a cell shows in another cell where typing it
+    /// does not: a picture, and a number with more digits than typing
+    /// keeps.
+    pub fn untyped_value(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
+        if let Some(picture) = self.cell_picture(sheet, at) {
+            return Some(CellInput::Picture(picture.clone()));
+        }
+        match self.get(sheet, at)? {
+            &CellValue::Number(value) if crate::value::truncate_to_15_digits(value) != value => {
+                Some(CellInput::Number {
+                    value,
+                    format: None,
+                })
+            }
             _ => None,
         }
     }

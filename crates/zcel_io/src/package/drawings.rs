@@ -1496,7 +1496,7 @@ fn rewritten(
 }
 
 /// The name an anchor element gives its object.
-fn names_of(xml: &str) -> Option<String> {
+pub(super) fn names_of(xml: &str) -> Option<String> {
     let at = xml.find("cNvPr ")?;
     let end = xml[at..].find('>')?;
     Tag::parse(&format!("<{}", &xml[at..][..=end]))?.get("name")

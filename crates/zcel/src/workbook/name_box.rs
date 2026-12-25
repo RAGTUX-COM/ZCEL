@@ -2,13 +2,15 @@
 //! selection, or the name standing for it; typing a reference or a name and pressing Enter
 //! goes there, and typing a new name defines it for the selection.
 
+use std::rc::Rc;
+
 use gpui::accesskit::Role;
 use gpui::{
     Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
 };
 use zcel_core::TextBuffer;
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, Press, on_set_text};
 use super::document::Notice;
 use super::formula_bar::{BOX_H, TEXT_PAD};
 use super::text_input::{Surface, TextTarget};
@@ -72,7 +74,16 @@ impl Workbook {
         };
         let field = Access::new(Role::TextInput, "Name Box")
             .value(text.clone())
-            .apply(div().id("name-box"))
+            .editable()
+            .apply(div().id("name-box"));
+        let enter: Press = Rc::new(|this, window, cx| {
+            if this.name_box.is_none() {
+                this.open_name_box(window, cx);
+            } else {
+                window.focus(&this.name_box_focus, cx);
+            }
+        });
+        let field = on_set_text(field, cx, enter)
             .w(px(self.formula_bar.name_w))
             .h(px(BOX_H))
             .pl(px(TEXT_PAD))

@@ -987,16 +987,7 @@ impl Workbook {
             let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
                 return;
             };
-            // Fields hold one line; a note keeps its line breaks.
-            let text = match target {
-                TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => {
-                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
-                }
-                TextTarget::Form if this.forms.lines_active() => {
-                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
-                }
-                _ => text.lines().next().unwrap_or_default().to_owned(),
-            };
+            let text = this.lines_for(target, &text);
             this.edit_text_of(target, cx, |b| b.insert(&text));
         }))
         // A line break has no place in a field but a note's; keep it from
@@ -1013,6 +1004,35 @@ impl Workbook {
         // of its own yet, so they do nothing here.
         .on_action(cx.listener(|_, _: &Undo, _, _| {}))
         .on_action(cx.listener(|_, _: &Redo, _, _| {}))
+    }
+
+    /// What `target` takes of `text` from elsewhere: a field holds one
+    /// line, the first; a note keeps its line breaks.
+    fn lines_for(&self, target: TextTarget, text: &str) -> String {
+        let several = match target {
+            TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => true,
+            TextTarget::Form => self.forms.lines_active(),
+            _ => false,
+        };
+        if several {
+            text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+        } else {
+            text.lines().next().unwrap_or_default().to_owned()
+        }
+    }
+
+    /// Puts `text` in `target` in place of all it holds, as typing over
+    /// it does.
+    pub(super) fn replace_text(
+        &mut self,
+        target: TextTarget,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = self.lines_for(target, text);
+        self.edit_text_of(target, cx, TextBuffer::select_all);
+        self.type_into(target, None, &text, window, cx);
     }
 
     /// Copies the selected text of `target` to the clipboard, and with

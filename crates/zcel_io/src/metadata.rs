@@ -144,23 +144,27 @@ fn read(path: &Path) -> Option<SheetErrors> {
 
 /// The error behind each `vm` index (1-based, as cells use it).
 fn error_by_vm(metadata: &str, structures: &str, values: &str) -> HashMap<u32, CellError> {
+    let errors = rich_errors(structures, values);
+    let meta = Metadata::parse(metadata);
+    meta.rich_by_vm()
+        .into_iter()
+        .filter_map(|(vm, i)| Some((vm, (*errors.get(i)?)?)))
+        .collect()
+}
+
+/// The error each rich value of a file is, if it is one.
+pub(crate) fn rich_errors(structures: &str, values: &str) -> Vec<Option<CellError>> {
     // Which structures have an `errorType` key, and at which position.
     let error_key: Vec<Option<usize>> = structure_keys(structures)
         .iter()
         .map(|keys| keys.iter().position(|k| k == "errorType"))
         .collect();
-    // Each rich value: its structure and its field values.
-    let rich = rich_values(values);
-    let error_of_rich = |i: usize| -> Option<CellError> {
-        let (structure, fields) = rich.get(i)?;
-        let key = (*error_key.get(*structure)?)?;
-        let code: u32 = fields.get(key)?.parse().ok()?;
-        error_code(code)
-    };
-    let meta = Metadata::parse(metadata);
-    meta.rich_by_vm()
-        .into_iter()
-        .filter_map(|(vm, i)| Some((vm, error_of_rich(i)?)))
+    rich_values(values)
+        .iter()
+        .map(|(structure, fields)| {
+            let key = (*error_key.get(*structure)?)?;
+            error_code(fields.get(key)?.parse().ok()?)
+        })
         .collect()
 }
 
@@ -184,6 +188,12 @@ fn error_code(code: u32) -> Option<CellError> {
         14 => CellError::Calc,
         _ => return None,
     })
+}
+
+/// The `errorType` of an error older versions do not know, which a cell
+/// has as a rich value; `None` for the others.
+pub(crate) fn rich_error_code(e: CellError) -> Option<u32> {
+    (8..14).find(|code| error_code(*code) == Some(e))
 }
 
 /// What `xl/metadata.xml` says: the metadata types in order, the rich

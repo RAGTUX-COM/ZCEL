@@ -83,7 +83,7 @@ enum Step {
     LinesRedo(Vec<LineEdit>),
     Inputs(Vec<(SheetId, CellRef, CellInput)>),
     StyleUndo(Box<StyleEdit>),
-    StyleRedo(CellRange, StylePatch),
+    StyleRedo(Vec<CellRange>, StylePatch),
     /// The sheet's number formats, to put in place of what it has.
     Formats(Vec<(CellRange, NumberFormat)>),
     Outline(Box<OutlineUndo>),
@@ -288,7 +288,7 @@ impl Book {
                 Step::Merges(before)
             }
             SheetEdit::Style(range, patch) => {
-                Step::StyleUndo(Box::new(self.lay_style(sheet, range, patch)))
+                Step::StyleUndo(Box::new(self.lay_style(sheet, &[range], patch)))
             }
             SheetEdit::Format(range, format) => {
                 let before = self.format_layers(sheet).to_vec();
@@ -367,12 +367,12 @@ impl Book {
             Step::LinesRedo(edits) => Step::LinesUndo(Box::new(self.edit_runs(sheet, edits).ok()?)),
             Step::Inputs(cells) => Step::Inputs(self.apply_inputs(&cells)),
             Step::StyleUndo(edit) => {
-                let (range, patch) = (edit.range(), edit.patch());
+                let (ranges, patch) = (edit.ranges().to_vec(), edit.patch());
                 self.undo_style(*edit);
-                Step::StyleRedo(range, patch)
+                Step::StyleRedo(ranges, patch)
             }
-            Step::StyleRedo(range, patch) => {
-                Step::StyleUndo(Box::new(self.lay_style(sheet, range, patch)))
+            Step::StyleRedo(ranges, patch) => {
+                Step::StyleUndo(Box::new(self.lay_style(sheet, &ranges, patch)))
             }
             Step::Formats(layers) => {
                 let now = self.format_layers(sheet).to_vec();

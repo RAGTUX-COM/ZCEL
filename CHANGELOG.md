@@ -1163,6 +1163,40 @@ ordinary code changes meet the optimised build before a tag.
 - Number formats are saved as Excel saves them, so cells in Accounting
   Number Format and dollar amounts are Excel's own Accounting and Currency
   there. They were custom formats with another dollar sign.
+- Numbers keep all their digits: a constant in a workbook is read to its
+  last bit, as Excel reads it, and so is saved as it was. Those with more
+  than fifteen digits, mostly results pasted as values, were cut to fifteen
+  on opening. Copying such a number, filling with it and pasting the values
+  of formulas keep them too. What is typed and what a text file holds are
+  cut to fifteen, as in Excel.
+- A screen reader, or another program through UI Automation, can set the
+  text of a dialog's box, of the Name Box, of the Search box and of the
+  ribbon's typed boxes, and begin an entry through the formula bar. It is
+  as if typed there: Enter or OK takes it, Esc does not. Boxes that cannot
+  be typed in say that they are read only.
+- Under manual calculation, a formula copied and pasted later shows what
+  its source shows when it is pasted, as in Excel, and not what it showed
+  when it was copied.
+- An embedded object or a control renamed in the Selection pane has its
+  new name everywhere the file gives it, as Excel writes it.
+- Formatting many separate cells or ranges in one go, such as those Go To
+  Special selects, takes a moment. Everything formatted on the sheet was
+  gone through again for each range, so thousands of them took minutes.
+- Text in a workbook that reads like a number too large to type, such as
+  1.79E308, is loaded as plain text and gives its cell no number format.
+- A formula that reads a name of another workbook shows the value saved
+  with it where the file does not say what the name stands for, as in
+  Excel, and `#NAME?` once it is worked out again without the link being
+  updated. It showed `#REF!` on opening.
+- A sheet split into panes opens with the active cell of the pane that is
+  active. Where that was A1 of the top left pane, another pane's cell was
+  taken.
+- Page Layout view is quick on a sheet whose rows are hidden to the end:
+  it went through each of the million.
+- An error in a cell that no formula gives, such as `#N/A` typed or pasted
+  as a value or spilled by an array, is saved as an error and not as text
+  that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
+  other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
 
 ## [0.2.0] - 2026-12-15
 

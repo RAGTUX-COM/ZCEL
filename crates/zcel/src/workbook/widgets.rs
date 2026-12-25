@@ -22,6 +22,7 @@ use super::controls;
 use super::dialog::{
     Adjust, ComboList, Extra, Pick, access_shortcut, combo_open, drop_access, field_name,
     focus_on_control, focusable, join_radios, pending_access, pressed, revealed, stop_with,
+    typed_in,
 };
 use super::dialog_keys::{Key, Kind};
 use super::{Workbook, colors};
@@ -517,9 +518,11 @@ pub(super) fn spin(
         access: None,
         adjust: Some(step.clone()),
     };
-    let (focused, key) = stop_with(&id, Kind::Spin, current, Rc::new(enter), extra);
+    let enter: Press = Rc::new(enter);
+    let (focused, key) = stop_with(&id, Kind::Spin, current, enter.clone(), extra);
     let el = Access::new(Role::SpinButton, label)
         .value(text.to_owned())
+        .editable()
         .shortcut(access_shortcut(access))
         .current(current && !focus_on_control())
         .apply(div().id(id));
@@ -535,13 +538,17 @@ pub(super) fn spin(
         )
     };
     let arrows = controls::spin_arrows(arrow("up", true, cx), arrow("down", false, cx), false);
-    controls::text_field(revealed(focusable(el, &key, cx), focused), current, false)
-        .w(px(width))
-        .flex_none()
-        .pr_0()
-        .justify_between()
-        .child(div().flex_1().overflow_hidden().child(content))
-        .child(arrows)
+    controls::text_field(
+        revealed(typed_in(el, &key, cx, enter), focused),
+        current,
+        false,
+    )
+    .w(px(width))
+    .flex_none()
+    .pr_0()
+    .justify_between()
+    .child(div().flex_1().overflow_hidden().child(content))
+    .child(arrows)
 }
 
 /// The box over a list of a dialog, named as the list: a text field whose
@@ -564,13 +571,20 @@ pub(super) fn list_field(
         access: None,
         adjust: Some(Rc::new(step)),
     };
-    let (focused, key) = stop_with(&id, Kind::Spin, current, Rc::new(enter), extra);
+    let enter: Press = Rc::new(enter);
+    let (focused, key) = stop_with(&id, Kind::Spin, current, enter.clone(), extra);
     let el = Access::new(Role::EditableComboBox, label)
         .value(text.to_owned())
+        .editable()
         .shortcut(access_shortcut(access))
         .current(current && !focus_on_control())
         .apply(div().id(id));
-    controls::text_field(revealed(focusable(el, &key, cx), focused), current, false).child(content)
+    controls::text_field(
+        revealed(typed_in(el, &key, cx, enter), focused),
+        current,
+        false,
+    )
+    .child(content)
 }
 
 /// The `index`th row of the list under a [`list_field`], which has the

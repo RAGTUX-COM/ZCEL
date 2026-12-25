@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 use zcel_core::chart::Chart;
 use zcel_core::toolpak::{Input, Place, Regression, Report, Tool};
-use zcel_core::{
-    Anchor, Book, CellRange, CellRef, CellValue, DrawingKind, Follows, Marker, SheetId,
-};
+use zcel_core::{Anchor, Book, CellRange, CellRef, DrawingKind, Follows, Marker, SheetId};
 
 fn at(cell: &str) -> CellRef {
     cell.parse().unwrap()
@@ -83,13 +81,8 @@ fn kept(book: &Book, sheet: SheetId, report: &Report) {
     let again = zcel_io::load(&out).unwrap().book;
     let read = again.first_sheet();
     for (cell, _) in &report.cells {
-        // Opening a file keeps fifteen digits of a number.
-        match (again.get(read, *cell), book.get(sheet, *cell)) {
-            (Some(CellValue::Number(a)), Some(CellValue::Number(b))) => {
-                assert!((a - b).abs() <= b.abs() * 1e-14, "{cell:?}: {a} for {b}");
-            }
-            (a, b) => assert_eq!(a, b, "{cell:?}"),
-        }
+        let (a, b) = (again.get(read, *cell), book.get(sheet, *cell));
+        assert_eq!(a, b, "{cell:?}");
         assert_eq!(
             again.style_at(read, *cell),
             book.style_at(sheet, *cell),

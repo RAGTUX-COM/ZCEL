@@ -90,6 +90,10 @@ fn is_whole(parts: &BTreeMap<String, Vec<u8>>) {
         let dir = name.split("_rels/").next().unwrap();
         let xml = String::from_utf8(bytes.clone()).unwrap();
         for target in xml.split(" Target=\"").skip(1) {
+            // A link's file is no part of the package.
+            if target.split('>').next().unwrap().contains("\"External\"") {
+                continue;
+            }
             let target = target.split('"').next().unwrap();
             let part = match (target.strip_prefix('/'), target.strip_prefix("../")) {
                 (Some(whole), _) => whole.to_owned(),
@@ -403,4 +407,107 @@ fn a_copied_sheet_has_objects_of_its_own() {
     };
     assert_eq!(loaded.book.drawings(copy).count(), 4);
     assert_eq!(named(&loaded.book, copy, "Object 1").anchor, anchor);
+}
+
+/// Excel writes the name given to an object in the drawing part, as the id
+/// of its shape and, for a control, in the sheet's element.
+#[test]
+fn a_name_given_is_written_wherever_the_file_has_it() {
+    let (mut book, sheet) = open(&fixture());
+    for (was, name) in [
+        ("Object 1", "Notes file: a-b"),
+        ("CheckBox1", "Agree_x0020_é"),
+        ("Check Box 1", "1 & only"),
+    ] {
+        let mut drawing = named(&book, sheet, was);
+        drawing.name = name.to_owned();
+        assert!(book.set_drawing(sheet, drawing));
+    }
+    let path = saved(&book, &fixture(), "objects-named.xlsx");
+    let now = parts(&path);
+    is_whole(&now);
+    let vml = text(&now, VML);
+    for (id, number) in [
+        ("Notes_x0020_file_x003a__x0020_a-b", 1025),
+        ("Agree_x005f_x0020_é", 1030),
+        ("_x0031__x0020__x0026__x0020_only", 1032),
+    ] {
+        let start = format!("<v:shape id=\"{id}\" o:spid=\"_x0000_s{number}\"");
+        assert_eq!(vml.matches(&start).count(), 1, "{start} in {vml}");
+    }
+    let after = lists(&now, SHEET);
+    let was = lists(&parts(&fixture()), SHEET);
+    let said = |of: &str, name: &str| of.matches(&format!("name=\"{name}\"")).count();
+    for (old, new) in [
+        ("CheckBox1", "Agree_x0020_é"),
+        ("Check Box 1", "1 &amp; only"),
+    ] {
+        assert_eq!(said(&after, new), said(&was, old), "{new}");
+        assert_eq!(said(&after, old), 0, "{old}");
+    }
+    // The control not named is as it was.
+    assert_eq!(said(&after, "CheckBox2"), said(&was, "CheckBox2"));
+    let (again, sheet) = open(&path);
+    let names: Vec<_> = again.drawings(sheet).map(|d| d.name.clone()).collect();
+    for name in ["Notes file: a-b", "Agree_x0020_é", "1 & only", "CheckBox2"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    // Saved once more, nothing is different.
+    let twice = parts(&saved(&again, &path, "objects-named-twice.xlsx"));
+    assert_eq!(text(&twice, VML), vml);
+    // And an object written anew has its name too.
+    for drawing in again.drawings(sheet).map(|d| d.id).collect::<Vec<_>>() {
+        book.remove_drawing(sheet, drawing);
+    }
+    let without = saved(&book, &fixture(), "objects-named-out.xlsx");
+    let back = parts(&saved(&again, &without, "objects-named-back.xlsx"));
+    is_whole(&back);
+    assert!(text(&back, VML).contains("id=\"Notes_x0020_file_x003a__x0020_a-b\""));
+}
+
+/// Three linked objects, two of them to one document, beside a link to a
+/// workbook (`linked-objects.xlsx`). As Excel does, deleting them leaves
+/// their links in the file, and the numbers by which the others name
+/// theirs stay right.
+#[test]
+fn deleting_a_linked_object_leaves_its_link_as_excel_does() {
+    let fixture = fixture().with_file_name("linked-objects.xlsx");
+    let mut book = zcel_io::load(&fixture).unwrap().book;
+    let sheet = book.first_sheet();
+    let links = |parts: &BTreeMap<String, Vec<u8>>| -> Vec<(String, Vec<u8>)> {
+        let of = |n: &str| n.starts_with("xl/externalLinks/");
+        // Where the workbook is said from the folder the file is in, so
+        // that part differs from one folder to another.
+        let told = |n: &str, bytes: &[u8]| match n.ends_with("externalLink1.xml.rels") {
+            true => Vec::new(),
+            false => bytes.to_vec(),
+        };
+        let all = parts.iter().filter(|(n, _)| of(n));
+        all.map(|(n, bytes)| (n.clone(), told(n, bytes))).collect()
+    };
+    let was = links(&parts(&fixture));
+    assert_eq!(was.len(), 6);
+    for (name, left) in [
+        ("Object 1", vec!["[2]!'!OLE_LINK1'", "[3]!''''"]),
+        ("Object 2", vec!["[3]!''''"]),
+        ("Object 3", vec![]),
+    ] {
+        let id = named(&book, sheet, name).id;
+        book.remove_drawing(sheet, id);
+        let path = saved(
+            &book,
+            &fixture,
+            &format!("linked-without-{}.xlsx", 3 - left.len()),
+        );
+        let now = parts(&path);
+        is_whole(&now);
+        assert_eq!(links(&now), was, "{name}");
+        let after = lists(&now, SHEET);
+        let found: BTreeSet<&str> = after
+            .split("link=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(found.into_iter().collect::<Vec<_>>(), left);
+    }
 }

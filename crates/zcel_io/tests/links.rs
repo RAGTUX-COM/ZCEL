@@ -621,3 +621,75 @@ fn links_to_other_programs_are_kept_byte_for_byte() {
     let sheet = part(&out, "xl/worksheets/sheet1.xml").unwrap();
     assert!(sheet.contains("<f>[2]!Price</f><v>4.5</v>"), "{sheet}");
 }
+
+/// Excel's workbook with the definitions of the source's names taken out
+/// of its link, as Excel itself writes one it could not update.
+fn without_definitions(dir: &Path) -> PathBuf {
+    let source = std::fs::File::open(fixture("links-src.xlsx")).unwrap();
+    let mut zip = zip::ZipArchive::new(source).unwrap();
+    let path = dir.join("unread.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let mut cut = 0;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name.starts_with("xl/externalLinks/externalLink") {
+            let mut text = String::from_utf8(bytes).unwrap();
+            while let Some(start) = text.find(" refersTo=\"") {
+                let value = start + " refersTo=\"".len();
+                let end = value + text[value..].find('"').unwrap() + 1;
+                text.replace_range(start..end, "");
+                cut += 1;
+            }
+            bytes = text.into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut out, &bytes).unwrap();
+    }
+    out.finish().unwrap();
+    assert!(cut > 0);
+    path
+}
+
+/// Measured in Excel 365 on 2026-12-24: the formulas show what the file
+/// has for them, and `#NAME?` once they are worked out again or entered
+/// anew.
+#[test]
+fn a_name_the_file_does_not_define_shows_the_value_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = without_definitions(dir.path());
+    let excel = shown(&open(&fixture("links-src.xlsx")));
+    let mut book = open(&path);
+    assert_eq!(shown(&book), excel);
+    let s = book.first_sheet();
+    let get = |book: &Book, cell: &str| book.get(s, at(cell)).unwrap().to_string();
+    assert_eq!(get(&book, "A13"), "1.5");
+
+    // Saved, it is as it was, and so is a link written anew.
+    let saved = dir.path().join("saved.xlsx");
+    save_as(&book, s, &saved, Some(&path)).unwrap();
+    assert_eq!(shown(&open(&saved)), excel);
+    save(&book, s, &saved).unwrap();
+    let link = part(&saved, "xl/externalLinks/externalLink1.xml").unwrap();
+    assert!(link.contains("<definedName name="), "{link}");
+    assert!(!link.contains("refersTo"), "{link}");
+
+    // A formula that reads it takes the value it shows.
+    book.set_input(s, at("H1"), "=A13*2").unwrap();
+    assert_eq!(get(&book, "H1"), "3");
+    let formula = text(&book, "A13");
+    book.set_input(s, at("H2"), &formula).unwrap();
+    assert_eq!(get(&book, "H2"), "#NAME?");
+    book.calculate_all();
+    assert_eq!(get(&book, "A13"), "#NAME?");
+
+    // Updating the link reads the name.
+    let source = open(&fixture("Source.xlsx"));
+    let link = link_to(&book, "Source.xlsx");
+    book.update_link(link, &source);
+    assert_ne!(get(&book, "A13"), "#NAME?");
+    assert_eq!(get(&book, "A13"), get(&book, "H2"));
+}

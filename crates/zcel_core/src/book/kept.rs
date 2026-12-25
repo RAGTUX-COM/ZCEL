@@ -66,9 +66,8 @@ pub struct FileResult {
     pub at: CellRef,
     /// The formula as the file had it, with the value stored for it.
     pub kept: KeptFormula,
-    /// What typing the values stored in the other cells of its array
-    /// takes.
-    pub spilled: Vec<(CellRef, String)>,
+    /// What puts the values stored in the other cells of its array there.
+    pub spilled: Vec<(CellRef, CellInput)>,
 }
 
 impl Book {
@@ -78,7 +77,13 @@ impl Book {
     /// it keeps formulas it cannot parse: `#N/A` over them would lose
     /// what Excel had worked out, for the reader and for the next save.
     /// Returns how many it kept.
-    pub fn keep_declined(&mut self, mut results: Vec<FileResult>) -> usize {
+    ///
+    /// A formula that reads a name of another workbook whose place the
+    /// file does not say shows the value stored for it until it is next
+    /// worked out, which gives `#NAME?`, as in Excel. Updating the link
+    /// gives it its name.
+    pub fn keep_declined(&mut self, results: Vec<FileResult>) -> usize {
+        let mut results = self.hold_unread(results);
         let mut count = 0;
         // Formulas reading one that is kept are worked out again from its
         // value, and may be declined only then.
@@ -100,12 +105,68 @@ impl Book {
                 edits.extend(
                     r.spilled
                         .into_iter()
-                        .map(|(at, text)| (r.sheet, at, CellInput::Typed(text))),
+                        .map(|(at, input)| (r.sheet, at, input)),
                 );
             }
             self.apply_inputs(&edits);
             results = rest;
         }
+    }
+
+    /// Puts back the values stored for those of `results` that read a name
+    /// of another workbook the file says nothing of, and gives the others.
+    fn hold_unread(&mut self, results: Vec<FileResult>) -> Vec<FileResult> {
+        let through_names = self
+            .names()
+            .iter()
+            .any(|n| self.reads_unread_name(n.formula()));
+        let (unread, rest): (Vec<_>, Vec<_>) = results.into_iter().partition(|r| {
+            let addr = Addr {
+                sheet: r.sheet,
+                at: r.at,
+            };
+            self.cell(addr).and_then(Cell::formula).is_some_and(|f| {
+                through_names && f.shape().uses_names() || self.reads_unread_name(&r.kept.formula)
+            })
+        });
+        if unread.is_empty() {
+            return rest;
+        }
+        let mut cells = Vec::with_capacity(unread.len());
+        for r in unread {
+            let addr = Addr {
+                sheet: r.sheet,
+                at: r.at,
+            };
+            let spill = r.kept.array.filter(|a| a.rows() > 1 || a.cols() > 1);
+            let spill = spill.map(|block| {
+                let blank = CellValue::Text(String::new());
+                let mut values = vec![blank; block.rows() as usize * block.cols() as usize];
+                values[0] = r.kept.value.clone();
+                for (at, input) in &r.spilled {
+                    let value = match input {
+                        CellInput::Number { value, .. } => Some(CellValue::Number(*value)),
+                        CellInput::Typed(text) => CellValue::parse_input(text),
+                        _ => None,
+                    };
+                    if let Some(value) = value.filter(|_| block.contains(*at)) {
+                        let row = (at.row - block.start.row) as usize;
+                        let col = (at.col - block.start.col) as usize;
+                        values[row * block.cols() as usize + col] = value;
+                    }
+                }
+                formula::Spilled {
+                    rows: block.rows(),
+                    cols: block.cols(),
+                    values,
+                }
+            });
+            self.calc.held.insert(addr, (r.kept.value, spill));
+            cells.push(addr);
+        }
+        self.recalculate_now(&cells);
+        self.calc.held.clear();
+        rest
     }
 
     /// Every cell holding a kept formula, in sheet and cell order.

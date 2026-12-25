@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::{Addr, Book, CellInput};
 use crate::formula::{self, Expr, ExternalPlace, ExternalRead, external_reads};
-use crate::{CellRange, CellRef, CellValue, SheetId};
+use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// Another workbook formulas read, and what is cached of it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -368,6 +368,7 @@ impl Book {
                     ExternalRead::Cells { sheet, range, .. } => Some((sheet.clone(), *range)),
                     ExternalRead::Name { name, .. } => {
                         let of = self.links.name(index, name);
+                        let of = of.filter(|n| !n.formula.is_empty());
                         match of.map(|n| name_target(&n.formula)) {
                             Some(Some(ExternalTarget::Cells(sheet, range))) => Some((sheet, range)),
                             Some(_) => return true,
@@ -458,8 +459,26 @@ impl Book {
 
     /// What a name of another workbook stands for.
     pub(crate) fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
-        let found = self.links.name(self.external_index(book)?, name)?;
-        name_target(&found.formula)
+        match self.links.name(self.external_index(book)?, name) {
+            Some(found) if !found.formula.is_empty() => name_target(&found.formula),
+            // The workbook has no such name that is known of.
+            _ => Some(ExternalTarget::Value(CellValue::Error(CellError::Name))),
+        }
+    }
+
+    /// Whether a formula reads a name of another workbook of which nothing
+    /// but the name is known, or not even that.
+    pub fn reads_unread_name(&self, formula: &str) -> bool {
+        if self.links.books.is_empty() {
+            return false;
+        }
+        external_reads(formula).iter().any(|read| match read {
+            ExternalRead::Name { book, name } => self.external_index(book).is_some_and(|i| {
+                let known = self.links.name(i, name);
+                known.is_none_or(|n| n.formula.is_empty())
+            }),
+            ExternalRead::Cells { .. } => false,
+        })
     }
 
     /// The cells of formulas that read another workbook, with the text of
