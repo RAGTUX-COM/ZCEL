@@ -16,6 +16,11 @@ pub(super) enum Foreign {
     Broken,
 }
 
+/// The most bytes of a formula that is read: Excel's 8192 characters, each
+/// of which may take four, and as much again for what OpenFormula writes
+/// longer.
+const MOST_FORMULA: usize = 8192 * 8;
+
 /// The formula `text` in Excel's form, without `=`.
 pub(super) fn translate(text: &str) -> Result<String, Foreign> {
     let text = text.trim();
@@ -30,6 +35,12 @@ pub(super) fn translate(text: &str) -> Result<String, Foreign> {
 
 /// An expression, which conditions and names have without `=`.
 pub(super) fn expression(text: &str) -> Result<String, Foreign> {
+    // Excel's longest formula is 8192 characters. One many times as long
+    // is none, and is not gone through: some of what is done here takes
+    // longer the deeper functions stand in one another.
+    if text.len() > MOST_FORMULA {
+        return Err(Foreign::Broken);
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     // Inside `{}`, where the two separators are others.
@@ -315,17 +326,21 @@ fn address(text: &str) -> Option<String> {
 /// A sheet's name as Excel allows it: without some signs, and no longer
 /// than 31 characters.
 pub(super) fn sheet_name(name: &str) -> String {
+    // Only as much of it as there is room for is looked at: a file may
+    // give a sheet a name of a million characters.
+    let mut units = 0;
     let mut out: String = name
         .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 31
+        })
         .map(|c| match c {
             '[' | ']' | '*' | '?' | ':' | '/' | '\\' => '_',
             c if c.is_control() => '_',
             c => c,
         })
         .collect();
-    while out.encode_utf16().count() > 31 {
-        out.pop();
-    }
     if out.starts_with('\'') {
         out.replace_range(..1, "_");
     }
