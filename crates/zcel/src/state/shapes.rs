@@ -660,8 +660,7 @@ impl GridState {
         })
     }
 
-    /// Shows a drawing or hides it. A form control's visibility is not the
-    /// drawing's to say (docs/limitations.md).
+    /// Shows a drawing or hides it.
     pub fn show_drawing(&mut self, id: DrawingId, shown: bool) -> bool {
         self.describe(id, |d| d.hidden = !shown)
     }

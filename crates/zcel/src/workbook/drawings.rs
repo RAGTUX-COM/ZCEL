@@ -1643,7 +1643,10 @@ mod tests {
         wb.update(vcx, |wb, cx| wb.update(cx, GridState::undo));
         wb.read_with(vcx, |wb, _| assert_eq!(count(wb), 0));
         wb.update(vcx, |wb, cx| wb.update(cx, GridState::redo));
-        wb.read_with(vcx, |wb, _| assert_eq!(count(wb), 3));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(count(wb), 3);
+            assert_eq!(wb.state.selected_drawings().len(), 3);
+        });
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

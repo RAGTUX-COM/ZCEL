@@ -419,9 +419,21 @@ impl GridState {
     /// its natural size (a pixel of the image to a pixel at 100%) unless
     /// that is very large, and selects it. One undoable step.
     pub fn insert_picture(&mut self, picture: Picture, description: Option<String>) -> bool {
-        if !self.commit() {
-            return false;
-        }
+        self.commit() && self.add_drawings(|s| s.put_picture(picture, description))
+    }
+
+    /// Puts pictures chosen together on the sheet, each as
+    /// [`GridState::insert_picture`] does, as one undoable step, and
+    /// selects them all.
+    pub fn insert_pictures(&mut self, pictures: Vec<Picture>) -> bool {
+        self.commit()
+            && self.add_drawings(|s| {
+                let put = pictures.into_iter();
+                put.flat_map(|p| s.put_picture(p, None)).collect()
+            })
+    }
+
+    fn put_picture(&mut self, picture: Picture, description: Option<String>) -> Vec<DrawingId> {
         let (w, h) = picture
             .pixel_size()
             .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
@@ -442,11 +454,9 @@ impl GridState {
             size: Some((0, 0)),
         };
         let anchor = self.anchor_at(&like, rect);
-        self.add_drawings(|s| {
-            let kind = DrawingKind::picture(Arc::new(picture));
-            let id = s.book.add_drawing(s.sheet, anchor, kind, description);
-            id.into_iter().collect()
-        })
+        let kind = DrawingKind::picture(Arc::new(picture));
+        let id = self.book.add_drawing(self.sheet, anchor, kind, description);
+        id.into_iter().collect()
     }
 
     /// Makes drawings on the sheet one undoable step, and selects them.
@@ -462,24 +472,6 @@ impl GridState {
         self.select_drawings(&made);
         self.record_drawings(before);
         self.book.drawing_snapshot() != was
-    }
-
-    /// Puts pictures chosen together on the sheet, each as
-    /// [`GridState::insert_picture`] does, as one undoable step, and
-    /// selects them all.
-    pub fn insert_pictures(&mut self, pictures: Vec<Picture>) -> bool {
-        let mut made = Vec::new();
-        let done = self.one_step(|s| {
-            pictures.into_iter().all(|picture| {
-                let there = s.insert_picture(picture, None);
-                made.extend(s.drawing.filter(|_| there));
-                there
-            })
-        });
-        if done {
-            self.select_drawings(&made);
-        }
-        done
     }
 
     /// What Insert Chart draws: the selection, or the block of data
