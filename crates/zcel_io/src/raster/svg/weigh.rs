@@ -363,7 +363,7 @@ fn elements(xml: &Document) -> Result<Vec<Element>, Refused> {
     let mut sizes = Sizes::default();
     // The lengths of each shape that is made of arcs, for when all sizes
     // are known.
-    let mut round: Vec<(usize, Vec<Length>)> = Vec::new();
+    let mut round: Vec<(usize, bool, Vec<Length>)> = Vec::new();
     for &node in &nodes {
         let at = node.id().get_usize();
         let mut element = Element {
@@ -491,12 +491,12 @@ fn elements(xml: &Document) -> Result<Vec<Element>, Refused> {
         let is_round = matches!(tag, "circle" | "ellipse")
             || tag == "rect" && (node.has_attribute("rx") || node.has_attribute("ry"));
         if is_round {
-            round.push((at, lengths));
+            round.push((at, tag == "circle", lengths));
         }
         out[at] = element;
     }
-    for (at, lengths) in round {
-        out[at].own.points += sizes.points(&lengths);
+    for (at, is_circle, lengths) in round {
+        out[at].own.points += sizes.points(&lengths, is_circle);
     }
     Ok(out)
 }
@@ -588,7 +588,7 @@ impl Sizes {
     }
 
     /// The points of a shape with these lengths, of four arcs.
-    fn points(&self, lengths: &[Length]) -> f64 {
+    fn points(&self, lengths: &[Length], is_circle: bool) -> f64 {
         let (mut far, mut most, mut least) = (1f64, 0f64, f64::INFINITY);
         for length in lengths.iter().filter(|l| l.value > 0.) {
             let (up, down) = match length.unit {
@@ -606,6 +606,8 @@ impl Sizes {
         if most == 0. {
             return 0.;
         }
+        // However large, a circle is not flat.
+        let least = if is_circle { most } else { least };
         4. * arc_points(far, most, least, 0.25)
     }
 }
