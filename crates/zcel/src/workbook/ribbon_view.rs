@@ -2493,8 +2493,15 @@ impl Workbook {
         let access = Access::new(Role::Button, "More Options")
             .popup(HasPopup::Menu)
             .expanded(c.menu_open);
+        let facts = &c.frame.facts;
+        // A split button's arrow opens though its command is off, unless
+        // it has nothing to open.
+        let opens = match c.control.kind {
+            Kind::Split { menu } => c.state.enabled || !menu(facts).is_empty(),
+            _ => true,
+        };
         let look = Look {
-            enabled: !c.frame.facts.modal,
+            enabled: !facts.modal && opens,
             on: c.menu_open,
             current: false,
             boxed: false,

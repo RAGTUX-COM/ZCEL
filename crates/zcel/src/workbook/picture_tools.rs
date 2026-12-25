@@ -1188,7 +1188,9 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let columns = gallery.columns();
-        let width = columns as f32 * (CELL.0 + CELL_EXTRA) - 4.;
+        // A pixel to spare: at 175% the cells round up, and the last of a
+        // row went to the next.
+        let width = columns as f32 * (CELL.0 + CELL_EXTRA) - 4. + 1.;
         let scroll = &self.pictures.scroll;
         let mut nth = 0;
         let groups = dialog::scrolled(scroll, || {

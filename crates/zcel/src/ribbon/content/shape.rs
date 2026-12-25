@@ -194,11 +194,11 @@ pub const SHAPE_FORMAT: Tab = Tab {
                         accent: "text_color_accent",
                     },
                     act!(ra::ApplyShapeText),
-                    |_| {
-                        vec![MenuItem::action(
-                            "Text Colors\u{2026}",
-                            ra::ShapeTextGallery,
-                        )]
+                    |f| {
+                        vec![
+                            MenuItem::action("Text Colors\u{2026}", ra::ShapeTextGallery)
+                                .disabled(!f.shape_text),
+                        ]
                     },
                 )
                 .with(st::shape_text)

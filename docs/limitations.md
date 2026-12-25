@@ -1101,10 +1101,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tabs: a picture inserted selects Picture Format, which was not
   tried in Excel. The Font box takes any name typed, installed or
   not, and completes the first font that begins so; what Excel does
-  with a name it does not know was not tried. Table Design's and Sparkline's galleries show
-  one row of styles and Cell Styles two, without scroll buttons; the
-  chart styles are a button that opens a gallery, not a row on the
-  ribbon. The
+  with a name it does not know was not tried. Table Design's, Sparkline's and Chart Design's galleries show
+  one row of styles and Cell Styles two, without scroll buttons. The
   colours Font Color, Fill Color and Borders repeat are each window's
   (in Excel all its windows share them) and are not kept between
   runs. The Font Size box takes whole and half sizes and refuses
