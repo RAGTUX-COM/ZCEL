@@ -24,7 +24,7 @@ pub use headers::{
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page};
 pub use paginate::{
-    AreaBands, Geometry, Page, PageBands, Pagination, base_col_px, page_bands, paginate,
+    AreaBands, Geometry, Page, PageBands, Pages, Pagination, base_col_px, page_bands, paginate,
     paginate_with,
 };
 pub use preview::{

@@ -5246,6 +5246,22 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
+- **S** ~~The range operator between references of every kind, as in
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`.~~ Done
+  2026-12-25: either side of `:` is a cell, whole lines, a name, a spill,
+  brackets, or a call of one of the functions Excel lets give a reference
+  (`may_be_reference`, the same list its arguments go by); anything else is
+  refused as it is typed. `Parser::ranges` reads it, tighter than a space,
+  a comma and `@`, and XLOOKUP, TAKE, DROP, REDUCE and `@` now give the
+  cells they find and not only their values (`Eval::returned`). A
+  parameter of LET or LAMBDA at the start of a range is no column
+  (`Token::Param`). 203 cases Excel computed
+  (`function-cases/range-operator.txt`) agree, and
+  `crates/zcel_io/tests/range_operator.rs` compares what is saved with
+  what Excel saved. Excel does not take such ranges, unions, intersections
+  or array constants typed in the formula of a data validation or a
+  conditional format, and so neither does zcel
+  (`Book::check_rule_formula`); a file's are worked out.
 - **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
@@ -6725,6 +6741,16 @@ right to left, zeros and headings) shows as the file has it.
   refreshing the PivotTable or turning off its breaks between items does
   not touch it, and it is written back with the mark. The breaks Excel's
   own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: printing and PDF export work from the bands too
+  (`print::Pages`, which makes a page when it is asked for), one page at a
+  time, with a dialog that says how far it is and has Cancel once it takes
+  longer than 0.3 seconds, and no more than `zcel_io::MAX_PAGES` (100,000)
+  pages. Which pages there are was counted from PDF files Excel 365 made
+  of some 60 sheets: without a print area, those up to the last, in the
+  order they print, that holds a cell, a fill, a border, a merged cell, a
+  drawing or a printed title with something in it; blank pages before it
+  print. Number formats, notes, conditional fills, filled rows and hidden
+  cells do not count, whole filled columns do unless they reach the edge.
   Done 2026-12-25: a print area or titles made of a formula are an
   ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
   when the sheet is to be printed (`Book::print_setup`); plain ranges stay
@@ -6732,7 +6758,8 @@ right to left, zeros and headings) shows as the file has it.
   Excel 365 was seen to do through `PageSetup`: new page breaks leave the
   formulas, a new area or titles replace their own, and any other setting
   puts the ranges the formulas give then in their place, or no name where
-  they give none. A formula that gives cells of another sheet, a value, an
+  they give none. The Name Manager lists plain ones as well, and what it
+  does with either goes through `Book::redefine` and `Book::undefine`. A formula that gives cells of another sheet, a value, an
   error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's

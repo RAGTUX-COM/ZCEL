@@ -458,7 +458,7 @@ pub fn with_implicit_intersections(
         // the `@`, which binds tighter than they do.
         let compound = matches!(
             nodes[i],
-            Expr::Unary(..) | Expr::Binary(..) | Expr::Intersect(..) | Expr::RangeOf(..)
+            Expr::Unary(..) | Expr::Binary(..) | Expr::Intersect(..)
         );
         if compound {
             edits.push((span.start, "@("));

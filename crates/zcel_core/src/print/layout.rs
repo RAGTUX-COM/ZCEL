@@ -9,7 +9,7 @@
 //! which is how anchored drawings (pictures, charts) can be placed later.
 
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
-use super::paginate::{Page, Pagination, col_points, heading_sizes, row_points};
+use super::paginate::{Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
@@ -401,16 +401,17 @@ pub fn layout_page(
     out.items.extend(texts);
     // What floats over the cells is drawn over them. Where the sheet ends
     // on the page, a shape may reach on into the room left.
-    let ends = |past: &dyn Fn(&Page) -> bool, edge: f32| {
-        if setup.print_area.is_empty() && !pagination.pages.iter().any(past) {
+    let (below, right) = pagination.pages.go_past(page.rows.1, page.cols.1);
+    let ends = |past: bool, edge: f32| {
+        if setup.print_area.is_empty() && !past {
             edge
         } else {
             0.
         }
     };
     let room = (
-        ends(&|p| p.cols.0 > page.cols.1, printable.x + printable.w),
-        ends(&|p| p.rows.0 > page.rows.1, printable.y + printable.h),
+        ends(right, printable.x + printable.w),
+        ends(below, printable.y + printable.h),
     );
     super::objects::objects(
         book,

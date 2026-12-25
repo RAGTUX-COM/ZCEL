@@ -24,8 +24,8 @@ use std::path::Path;
 pub use fonts::FontBook;
 pub use line_tables::LineTables;
 use zcel_core::print::{
-    HeaderContext, Item, PageLayout, PageSetup, PrintWhat, layout_page, paginate, part_context,
-    print_job,
+    HeaderContext, Item, PageLayout, PageSetup, PrintWhat, job_pages, layout_page, paginate,
+    part_context, print_job,
 };
 use zcel_core::{Book, SheetId};
 
@@ -78,6 +78,25 @@ pub fn layout_job(
         .collect()
 }
 
+/// The most pages zcel lays out for one PDF file or one printing. A sheet
+/// used down to its last cells has millions, which nobody means to print
+/// and no printer takes.
+pub const MAX_PAGES: usize = 100_000;
+
+/// What became of an export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exported {
+    /// The file was written, with so many pages.
+    Pages(usize),
+    /// There is nothing to print, and no file.
+    Nothing,
+    /// It was told to stop, and wrote nothing.
+    Stopped,
+    /// It would have so many pages, more than [`MAX_PAGES`], and no file
+    /// was written.
+    TooMany(usize),
+}
+
 /// Writes the pages `sheet` prints to a PDF file at `path`. Returns how
 /// many pages it has; with none, nothing is written.
 pub fn export_pdf(
@@ -86,30 +105,59 @@ pub fn export_pdf(
     context: &HeaderContext,
     path: &Path,
 ) -> Result<usize, Error> {
-    export_job(book, sheet, PrintWhat::Sheet, context, path)
+    match export_job(book, sheet, PrintWhat::Sheet, context, path, &mut |_, _| {
+        true
+    })? {
+        Exported::Pages(n) => Ok(n),
+        Exported::Nothing | Exported::Stopped => Ok(0),
+        Exported::TooMany(n) => Err(Error::Io(std::io::Error::other(format!(
+            "the sheet has {n} pages, more than the {MAX_PAGES} a file may have"
+        )))),
+    }
 }
 
 /// Writes the pages printing `what` makes (see [`layout_job`]) to a PDF
-/// file at `path`. Returns how many pages it has; with none, nothing is
-/// written.
+/// file at `path`, laying them out one at a time. `going` hears how many
+/// are done, of how many, before each, and says whether to go on.
 pub fn export_job(
     book: &Book,
     sheet: SheetId,
     what: PrintWhat,
     context: &HeaderContext,
     path: &Path,
-) -> Result<usize, Error> {
+    going: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<Exported, Error> {
     let title = match what {
         PrintWhat::Workbook if !context.file.is_empty() => context.file.clone(),
         _ => book.sheet_name(sheet).to_owned(),
     };
-    let pages = layout_job(book, sheet, what, context);
-    if pages.is_empty() {
-        return Ok(0);
+    let parts = print_job(book, sheet, what);
+    let count = job_pages(&parts);
+    if count == 0 {
+        return Ok(Exported::Nothing);
     }
-    let bytes = write_pdf(&pages, FontBook::system(), &title);
+    if count > MAX_PAGES {
+        return Ok(Exported::TooMany(count));
+    }
+    let fonts = FontBook::system();
+    let mut stopped = false;
+    let mut done = 0;
+    let pages = parts.iter().flat_map(|part| {
+        let context = part_context(book, &parts, part, context);
+        (0..part.pagination.pages.len()).map(move |i| (part, i, context.clone()))
+    });
+    let pages = pages.map_while(|(part, i, context)| {
+        stopped = !going(done, count);
+        done += 1;
+        let (setup, pagination) = (&part.setup, &part.pagination);
+        (!stopped).then(|| layout_page(book, part.sheet, setup, pagination, i, fonts, &context))
+    });
+    let bytes = pdf_of(pages, fonts, &title);
+    if stopped || !going(count, count) {
+        return Ok(Exported::Stopped);
+    }
     crate::replace_file(path, &bytes)?;
-    Ok(pages.len())
+    Ok(Exported::Pages(count))
 }
 
 /// A number as PDF writes it: at most three decimals, no trailing zeros.
@@ -505,14 +553,24 @@ fn to_unicode(text: &BTreeMap<u16, char>) -> String {
 
 /// The pages as a PDF file, with `title` in its properties.
 pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8> {
+    pdf_of(pages.iter().cloned(), fonts, title)
+}
+
+/// The same of pages laid out as they are asked for, of which only what is
+/// written is kept.
+fn pdf_of(pages: impl Iterator<Item = PageLayout>, fonts: &FontBook, title: &str) -> Vec<u8> {
     let mut objects = Objects { bodies: Vec::new() };
     let catalog = objects.reserve();
     let page_tree = objects.reserve();
     let mut used: BTreeMap<usize, FaceUse> = BTreeMap::new();
     let mut resources = Resources::default();
-    let streams: Vec<String> = pages
-        .iter()
-        .map(|p| content(p, fonts, &mut used, &mut resources))
+    // Each page's size and its contents.
+    let streams: Vec<(f32, f32, usize)> = pages
+        .map(|p| {
+            let drawn = content(&p, fonts, &mut used, &mut resources);
+            let contents = objects.stream(drawn.as_bytes(), "");
+            (p.width, p.height, contents)
+        })
         .collect();
 
     // The pictures, each once however often it is drawn. One of a kind
@@ -653,14 +711,13 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
     font_dict.push_str(" >>");
 
     let mut kids = Vec::new();
-    for (page, stream) in pages.iter().zip(&streams) {
-        let contents = objects.stream(stream.as_bytes(), "");
+    for (width, height, contents) in streams {
         let id = objects.add(format!(
             "<< /Type /Page /Parent {page_tree} 0 R /MediaBox [0 0 {} {}] \
              /Resources << /Font {font_dict} /XObject {xobjects} {states}\
              /ProcSet [/PDF /Text /ImageB /ImageC] >> /Contents {contents} 0 R >>",
-            num(page.width),
-            num(page.height)
+            num(width),
+            num(height)
         ));
         kids.push(format!("{id} 0 R"));
     }
@@ -689,6 +746,40 @@ mod tests {
     use std::sync::Arc;
     use zcel_core::print::{Dash, Font, Rect};
     use zcel_core::{CellRef, Picture};
+
+    #[test]
+    fn a_job_stops_when_told_to_and_refuses_millions_of_pages() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for row in [0, 499] {
+            book.set_input(sheet, CellRef::new(row, 0), "1").unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.pdf");
+        let export = |book: &Book, going: &mut dyn FnMut(usize, usize) -> bool| {
+            let context = HeaderContext::default();
+            export_job(book, sheet, PrintWhat::Sheet, &context, &path, going).unwrap()
+        };
+        let mut heard = Vec::new();
+        let stopped = export(&book, &mut |done, of| {
+            heard.push((done, of));
+            done < 3
+        });
+        assert_eq!(stopped, Exported::Stopped);
+        assert_eq!(
+            heard,
+            [(0, 12), (1, 12), (2, 12), (3, 12), (3, 12)][..heard.len()]
+        );
+        assert!(!path.exists());
+        assert_eq!(export(&book, &mut |_, _| true), Exported::Pages(12));
+        std::fs::remove_file(&path).unwrap();
+
+        let last = CellRef::new(zcel_core::MAX_ROWS - 1, zcel_core::MAX_COLS - 1);
+        book.set_input(sheet, last, "1").unwrap();
+        let refused = export(&book, &mut |_, _| panic!("no page is laid out"));
+        assert!(matches!(refused, Exported::TooMany(n) if n > 30_000_000));
+        assert!(!path.exists());
+    }
 
     /// Checks the file's cross-reference table points at every object,
     /// and returns the objects' dictionaries (what comes before any

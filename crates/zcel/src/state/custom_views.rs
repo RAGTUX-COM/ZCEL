@@ -138,6 +138,7 @@ impl View {
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         }
     }
 
@@ -161,6 +162,7 @@ impl View {
             origin: view.top_left,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         }
     }
 }
