@@ -6329,6 +6329,20 @@ Names groups runs; none is shown disabled.
   shows one form and does not ask which (Select Arguments); the boxes
   have no button that folds the dialog away; the menus list English names
   whatever the formula language.
+- **S** ~~Apply Names. Done when formulas become what Excel's
+  `Range.ApplyNames` makes of them.~~ Done 2026-12-25. The rewriting is
+  `zcel_core/src/formula/apply_names.rs`: a reference to exactly a name's
+  cells becomes the name, a cell in one name's row and another's column
+  the two with a space, and the ends of a range each by itself
+  (`SUM((North Jan):(South Feb))`); a reference that names a sheet is
+  left, as Excel leaves it. 552 formulas read from Excel over COM
+  (`tools/oracle/windows/apply-names.ps1`) hold it in
+  `zcel_core/tests/apply_names_oracle.rs`, but for one: where the sheet
+  and the workbook have the same name, Excel puts the workbook's in and
+  the formula then reads the sheet's, and zcel applies the sheet's. The
+  dialog (`workbook/apply_names.rs`) begins with the name defined last,
+  the one Excel applies when it is given none; Excel's dialog itself was
+  not looked at. Names are ticked in a list, where Excel lights the rows.
 - **S** ~~Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
   labels are those Excel's `Range.CreateNames` makes.~~
@@ -6352,9 +6366,9 @@ Names groups runs; none is shown disabled.
   in Formula lists the names and puts the one picked into the entry,
   starting a formula when none is typed.
   Left: Excel asks before it replaces a name that is there ("Replace
-  existing definition of …?"), zcel replaces it; Paste Names (F3) and
-  Apply Names; names with `\` or `?`, which zcel's names cannot hold,
-  are counted and left out; what the dialog ticks was read from
+  existing definition of …?"), zcel replaces it; Paste Names (F3);
+  ~~Apply Names~~ (done 2026-12-25, above); names with `\` or `?`,
+  which zcel's names cannot hold, are counted and left out; what the dialog ticks was read from
   `CreateNames` without its arguments, not from the dialog; the name
   New Name proposes (the label in the cell, to its left or above it)
   was not checked against Excel; the two buttons' icons are stand-ins

@@ -1,5 +1,6 @@
 //! Formulas: parsing, evaluation and reference extraction.
 
+mod apply_names;
 mod arguments;
 mod catalog;
 mod editing;
@@ -16,6 +17,8 @@ mod relative;
 mod shared;
 mod structured;
 
+pub use apply_names::NameChoices;
+pub(crate) use apply_names::{NamedReference, with_names};
 pub use editing::{
     CallContext, RefSpan, call_context, function_names, name_prefix_at, reference_spans, signature,
     toggle_absolute,

@@ -14,10 +14,10 @@ use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, autocorrect, chart_design, commands,
-    create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
-    format_control, function_dialogs, series_dialog, special_dialog, spelling, toolpak, what_if,
-    working, zoom_dialog,
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
+    commands, create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
+    format_control, function_dialogs, series_dialog, special_dialog, spelling,
+    toolpak, what_if, working, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -31,6 +31,7 @@ pub(super) enum Form {
     Arguments(Box<function_dialogs::ArgumentsDialog>),
     Special(special_dialog::SpecialDialog),
     CreateNames(create_names::CreateNamesDialog),
+    ApplyNames(apply_names::ApplyNamesDialog),
     GoalSeek(what_if::GoalSeekDialog),
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
@@ -99,6 +100,7 @@ impl FormsUi {
             | Form::Tools(_)
             | Form::Working(_)
             | Form::CreateNames(_)
+            | Form::ApplyNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
@@ -132,6 +134,7 @@ impl FormsUi {
             | Form::Tools(_)
             | Form::Working(_)
             | Form::CreateNames(_)
+            | Form::ApplyNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
             | Form::Error(_)
@@ -272,6 +275,7 @@ impl Workbook {
             Form::Arguments(d) => self.arguments_panel(d, window, cx),
             Form::Special(d) => self.special_panel(d, window, cx),
             Form::CreateNames(d) => self.create_names_panel(d, window, cx),
+            Form::ApplyNames(d) => self.apply_names_panel(d, window, cx),
             Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),

@@ -215,7 +215,9 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 14] = [
+const OFF_ITEMS: [&str; 15] = [
+    // While no name is defined.
+    "Apply Names\u{2026}",
     "Across Worksheets\u{2026}",
     "Justify",
     "Align Left",

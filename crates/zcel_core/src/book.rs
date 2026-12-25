@@ -15,6 +15,7 @@ use crate::{
 };
 use crate::{CellPicture, CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
+mod apply_names;
 mod precision;
 mod protection;
 mod r1c1;

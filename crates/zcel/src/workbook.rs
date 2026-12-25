@@ -349,6 +349,7 @@ mod a11y;
 mod a11y_shell;
 mod access_pane;
 mod advanced_filter;
+mod apply_names;
 mod arrange;
 mod autocorrect;
 mod autosum;
@@ -4174,6 +4175,7 @@ impl Workbook {
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
+        let root = Self::on_apply_names_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_checkbox_actions(root, cx);
         let root = Self::on_cell_picture_actions(root, cx);

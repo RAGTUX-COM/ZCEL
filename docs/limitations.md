@@ -1225,8 +1225,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it
     (`a\b`), which Excel allows, makes none, and zcel says
-    how many were left out. Paste Names (F3) and Apply Names are not
-    there. The sides ticked when the dialog opens are those Excel's
+    how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
   - *Name Manager.* The list has no Value column and no Filter; a

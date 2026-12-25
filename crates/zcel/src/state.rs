@@ -44,6 +44,7 @@ pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
 mod advanced_filter;
+mod apply_names;
 mod consolidate;
 mod custom_views;
 mod data;

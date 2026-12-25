@@ -1755,7 +1755,7 @@ KeyTip M.
 | 13 |  | Editor | button | small | M, Y E | out of scope (cloud Python) | left out | n/a |
 | 14 |  | Initialization | button | small | M, Y I | out of scope (cloud Python) | left out | n/a |
 | 15 | Defined Names | Name Manager | button | large | M, N | `names::NameManager` | yes | `tag_multiple` 24→32/16 |
-| 16 |  | Define Name | split | small | M, M | `names::DefineName`; Apply Names missing | yes | `tag_add` 16 |
+| 16 |  | Define Name | split | small | M, M | `names::DefineName`; menu: Define Name, Apply Names (`apply_names::ApplyNames`) | yes | `tag_add` 16 |
 | 17 |  | Use in Formula | dropdown | small | M, S | `create_names::UseName` for each name; Paste Names missing | yes | `math_formula` 16, until tag + math_formula is composed |
 | 18 |  | Create from Selection... | button | small | M, C | `create_names::CreateFromSelection` | yes | `table_lightning` 16, until tag + table is composed |
 | 19 | Formula Auditing | Trace Precedents | button | small | M, P | `tracing::TracePrecedents` | yes | `trace_precedents` (ours, 16) |

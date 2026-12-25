@@ -539,7 +539,7 @@ impl EndText {
     }
 
     /// The `$` markers as `(column, row)`; a whole line has one marker.
-    fn markers(self) -> (bool, bool) {
+    pub(super) fn markers(self) -> (bool, bool) {
         match self {
             Self::Cell(r) => (r.col_abs, r.row_abs),
             Self::Col { abs, .. } | Self::Row { abs, .. } => (abs, abs),
@@ -625,6 +625,23 @@ impl RangeText {
             },
             i + 2,
         ))
+    }
+
+    /// The cells at its ends, each as a reference by itself; whole lines
+    /// have none, and `B1:B1` has the one.
+    pub(super) fn cells(&self) -> Vec<Self> {
+        let second = self
+            .second
+            .filter(|_| self.range().start != self.range().end);
+        [Some(self.first), second]
+            .into_iter()
+            .flatten()
+            .filter(|end| matches!(end, EndText::Cell(_)))
+            .map(|first| Self {
+                first,
+                second: None,
+            })
+            .collect()
     }
 
     /// The two ends as written; the second is absent for a single cell.
@@ -718,7 +735,7 @@ impl RangeText {
     }
 
     /// Moves the relative parts by `(rows, cols)` round the sheet's edges.
-    fn shifted_wrapping(self, rows: i64, cols: i64) -> Self {
+    pub(super) fn shifted_wrapping(self, rows: i64, cols: i64) -> Self {
         self.map(|e| Some(e.shifted_wrapping(rows, cols)))
             .expect("wrapping never fails")
     }

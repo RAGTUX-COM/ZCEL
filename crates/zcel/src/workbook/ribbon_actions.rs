@@ -14,6 +14,7 @@ use crate::state::PivotDesign;
 
 pub use super::access_pane::{AltText, CheckAccessibility};
 pub use super::advanced_filter::{AdvancedFilterDialog, ClearFilter, ReapplyFilter};
+pub use super::apply_names::ApplyNames;
 pub use super::arrange::{
     ArrangeAll, HideWindow, ResetWindowPosition, SynchronousScrolling, UnhideWindow,
     ViewSideBySide, WindowFacts, switch_menu,

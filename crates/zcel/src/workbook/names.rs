@@ -11,6 +11,7 @@ use gpui::{
 use zcel_core::{SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
+use super::apply_names::ApplyNames;
 use super::controls::Glyph;
 use super::create_names::CreateFromSelection;
 use super::dialog_field::{self, column, error_line, glyph_button, row};
@@ -101,6 +102,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Name Manager…", NameManager),
         MenuItem::action("Define Name…", DefineName),
+        MenuItem::action("Apply Names…", ApplyNames),
         MenuItem::action("Create Names from Selection…", CreateFromSelection),
     ]
 }

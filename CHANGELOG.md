@@ -76,6 +76,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Formulas > Define Name > Apply Names puts names in the place of the
+  references they stand for, in the formulas selected or in the whole
+  sheet's, with Excel's choices: ignore relative and absolute, use the
+  names of a cell's row and column, and which of the two to leave out and
+  to write first.
 - The Format Shape pane, called Format Picture, Format Slicer or Format
   Timeline after what is selected. It opens from the launchers of Shape
   Styles, WordArt Styles, Picture Styles and Size, and from Format Shape

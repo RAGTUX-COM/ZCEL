@@ -2459,6 +2459,13 @@ mod tests {
                 ],
             ),
             (
+                "Apply Names",
+                vec![
+                    Grid(|s| s.define_name("Rate", None, "0.5").unwrap()),
+                    Act(Box::new(crate::workbook::apply_names::ApplyNames)),
+                ],
+            ),
+            (
                 "Custom Lists",
                 vec![Act(Box::new(
                     crate::workbook::custom_lists::EditCustomLists,
