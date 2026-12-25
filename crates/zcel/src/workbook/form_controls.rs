@@ -312,7 +312,9 @@ impl Workbook {
             ControlKind::List => Role::ListBox,
             ControlKind::Drop => Role::ComboBox,
             ControlKind::Spin => Role::SpinButton,
-            ControlKind::Scroll => Role::ScrollBar,
+            // It picks a number and scrolls nothing, and accesskit lets no
+            // reader set a scroll bar.
+            ControlKind::Scroll => Role::Slider,
         };
         let selected = self.state.selected_drawings().contains(&id);
         let mut access = Access::new(role, name).current(selected);
@@ -905,6 +907,9 @@ mod tests {
             (range.value, range.min, range.max, range.step),
             (20., 5., 50., 5.)
         );
+        // A slider can be set, which a scroll bar cannot.
+        let bar = find(Role::Slider, "Scroll down");
+        assert!(bar.range.is_some() && !bar.is_read_only());
         let list = find(Role::ListBox, "List multi");
         assert!(list.takes_several && !find(Role::ListBox, "List single").takes_several);
     }
