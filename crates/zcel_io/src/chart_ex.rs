@@ -79,7 +79,9 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
         };
         (!text.is_empty()).then(|| Source::text(text))
     };
-    // A dimension of the data: its formula, with what the file cached.
+    // A dimension of the data: its formula, with what the file cached. A
+    // file can claim any place for its points, and have any number of these.
+    let room = crate::charts::Room::new();
     let dimension = |data: &Node, kinds: &[&str]| -> Option<Source> {
         let dim = data.children.iter().find(|d| {
             matches!(d.name.as_str(), "strDim" | "numDim")
@@ -93,17 +95,11 @@ pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart>
                 let Some(at) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok()) else {
                     continue;
                 };
-                // A file can claim any place.
-                if at >= 1 << 20 {
-                    continue;
-                }
-                if source.cached.len() <= at {
-                    source.cached.resize(at + 1, None);
-                }
-                source.cached[at] = Some(match pt.text.trim().parse::<f64>() {
+                let value = match pt.text.trim().parse::<f64>() {
                     Ok(n) if dim.name == "numDim" => Datum::Number(n),
                     _ => Datum::Text(pt.text.clone()),
-                });
+                };
+                room.put(&mut source.cached, at, value);
             }
         }
         Some(source)
