@@ -314,7 +314,7 @@ pub(crate) fn merge(
     // Where each of the book's sheets goes: its original part, or a new one.
     let mut taken: HashSet<String> = orig_names.iter().cloned().collect();
     let mut matched: HashSet<u32> = HashSet::new();
-    let mut next_sheet_id = orig_sheets.iter().map(|s| s.sheet_id).max().unwrap_or(0) + 1;
+    let mut next_sheet_id = zcel_core::free_number(orig_sheets.iter().map(|s| s.sheet_id));
     let mut placed: Vec<Placed> = Vec::new();
     for (gen_sheet, file_id) in gen_sheets.iter().zip(file_ids) {
         let original = file_id.and_then(|id| {
@@ -1394,6 +1394,7 @@ fn resolve(base: &str, target: &str) -> String {
 
 // ---- Relationships and content types -----------------------------------
 
+#[derive(Clone)]
 struct Rel {
     id: String,
     kind: String,
@@ -1415,6 +1416,13 @@ impl Rel {
 
 struct Rels {
     doc: Doc,
+}
+
+/// The id for a number format beside those that have `used`: a file's own
+/// start at 164.
+pub(crate) fn free_format(used: impl Iterator<Item = u32>) -> u32 {
+    let past = used.filter_map(|id| id.checked_sub(163));
+    163 + zcel_core::free_number(past)
 }
 
 impl Rels {
@@ -1482,13 +1490,11 @@ impl Rels {
     }
 
     fn fresh_id(&self) -> String {
-        let max = self
-            .all()
+        let all = self.all();
+        let used = all
             .iter()
-            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
-            .max()
-            .unwrap_or(0);
-        format!("rId{}", max + 1)
+            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok());
+        format!("rId{}", zcel_core::free_number(used))
     }
 
     fn add(&mut self, id: &str, kind: &str, target: &str) {
@@ -1540,6 +1546,26 @@ struct Types {
     doc: Doc,
 }
 
+/// The content types of a package by what they are given to.
+#[derive(Default)]
+struct TypesByPart {
+    /// By the part's name, with a slash before it.
+    overrides: HashMap<String, Option<String>>,
+    /// By the extension in lower case.
+    defaults: HashMap<String, Option<String>>,
+}
+
+impl TypesByPart {
+    /// The content type of `part`, as [`Types::type_of`] gives it.
+    fn type_of(&self, part: &str) -> Option<String> {
+        if let Some(found) = self.overrides.get(&format!("/{part}")) {
+            return found.clone();
+        }
+        let extension = part.rsplit('.').next()?.to_ascii_lowercase();
+        self.defaults.get(&extension).cloned().flatten()
+    }
+}
+
 impl Types {
     fn parse(xml: &str) -> Option<Self> {
         Doc::parse(xml).map(|doc| Self { doc })
@@ -1568,6 +1594,26 @@ impl Types {
                         .is_some_and(|e| e.eq_ignore_ascii_case(extension))
             })
             .and_then(|t| t.get("ContentType"))
+    }
+
+    /// All of them, for one who asks after many parts: [`Self::type_of`]
+    /// goes through the whole list.
+    fn by_part(&self) -> TypesByPart {
+        let mut out = TypesByPart::default();
+        for tag in self.doc.children.iter().filter_map(|c| Tag::parse(&c.xml)) {
+            let (key, types) = match local(&tag.name) {
+                "Override" => (tag.get("PartName"), &mut out.overrides),
+                "Default" => (
+                    tag.get("Extension").map(|e| e.to_ascii_lowercase()),
+                    &mut out.defaults,
+                ),
+                _ => continue,
+            };
+            if let Some(key) = key {
+                types.entry(key).or_insert_with(|| tag.get("ContentType"));
+            }
+        }
+        out
     }
 
     /// The content type an `Override` gives `part`, if one does.
@@ -2032,11 +2078,7 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
                     // The original's id where it is free, else a new one.
                     let taken = num_fmts.iter().any(|f| fmt_id(f) == Some(id));
                     let new = if taken {
-                        num_fmts
-                            .iter()
-                            .filter_map(|f| fmt_id(f))
-                            .max()
-                            .map_or(164, |most| (most + 1).max(164))
+                        free_format(num_fmts.iter().filter_map(|f| fmt_id(f)))
                     } else {
                         id
                     };

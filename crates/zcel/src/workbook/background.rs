@@ -156,7 +156,7 @@ impl Workbook {
     fn tiled(
         &self,
         picture: &zcel_core::Picture,
-        image: Arc<gpui::Image>,
+        image: super::picture_images::ShownPicture,
         areas: Vec<(f32, f32, f32, f32)>,
         from: (f32, f32),
     ) -> Option<impl IntoElement + use<>> {

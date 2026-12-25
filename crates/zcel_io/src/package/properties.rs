@@ -510,9 +510,8 @@ fn with_final_mark(custom: &mut Doc, is_final: bool) {
     let pid = custom
         .children
         .iter()
-        .filter_map(|c| Tag::parse(&c.xml)?.get("pid")?.parse::<u32>().ok())
-        .max()
-        .map_or(2, |n| n + 1);
+        .filter_map(|c| Tag::parse(&c.xml)?.get("pid")?.parse::<u32>().ok());
+    let pid = zcel_core::free_number(pid.chain([1]));
     let xml = format!(
         "<x><property fmtid=\"{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}\" pid=\"{pid}\" \
          name=\"{FINAL}\"><vt:bool>true</vt:bool></property></x>"

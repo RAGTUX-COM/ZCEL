@@ -21,6 +21,7 @@ use zcel_core::{
 use super::a11y_shell::{Access, on_press};
 use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
+use super::picture_images::{PictureImages, ShownPicture};
 use super::theme::colors;
 use super::{Drag, Workbook};
 use crate::state::{GridState, Handle, Rect};
@@ -56,10 +57,10 @@ type SparklineKey = (CellRef, u32, u32);
 /// PivotChart.
 type LaidOut = (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>);
 
-/// The images of the pictures drawn, decoded once each.
+/// What the drawings on screen are drawn with.
 #[derive(Default)]
 pub(super) struct DrawingUi {
-    images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
+    pub(super) pictures: PictureImages,
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
     charts: HashMap<DrawingId, LaidOut>,
@@ -76,26 +77,14 @@ pub(super) struct DrawingUi {
 }
 
 impl DrawingUi {
-    /// The image GPUI draws for a picture, if it can draw its format. An
-    /// SVG it is never given to draw: `svgs.rs` does.
-    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
-        if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
-            return Some(image.clone());
-        }
-        let format = gpui_format(picture.format).filter(|f| *f != gpui::ImageFormat::Svg)?;
-        // Pictures no sheet holds any more are let go.
-        self.images.retain(|(p, _)| Arc::strong_count(p) > 1);
-        let image = Arc::new(gpui::Image::from_bytes(format, picture.bytes.to_vec()));
-        self.images.push((picture.clone(), image.clone()));
-        Some(image)
+    /// What the window paints for a picture (see `picture_images.rs`).
+    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<ShownPicture> {
+        self.pictures.get(picture)
     }
 
     /// [`Self::image`] of a picture that was asked for before.
-    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
-        let mut images = self.images.iter();
-        images
-            .find(|(p, _)| Arc::ptr_eq(p, picture))
-            .map(|(_, image)| image.clone())
+    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<ShownPicture> {
+        self.pictures.seen(picture)
     }
 
     /// What the sparklines on screen are drawn with.
@@ -300,6 +289,7 @@ impl Workbook {
     ) -> Vec<Div> {
         self.sync_shape_text(window, cx);
         self.drop_other_shapes(window, cx);
+        self.drop_unseen_pictures(window, cx);
         self.sync_crop(cx);
         self.sync_samples(window, cx);
         self.drop_whole(window, cx);

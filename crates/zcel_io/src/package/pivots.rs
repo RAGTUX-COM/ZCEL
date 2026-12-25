@@ -2700,7 +2700,7 @@ impl NumFmts {
         if let Some(id) = found {
             return id;
         }
-        let id = self.codes.keys().copied().max().unwrap_or(0).max(163) + 1;
+        let id = super::free_format(self.codes.keys().copied());
         self.codes.insert(id, code.clone());
         self.added.push((id, code.clone()));
         id
@@ -3341,7 +3341,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     let shared = pivots.iter().any(|p| p.cache_part == old_part);
                     let places = field_places(pivot, &old_cache);
                     let cache_part = fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
-                    let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                    let cache_id = zcel_core::free_number(caches.iter().map(|c| c.0));
                     let rid = workbook_rels.fresh_id();
                     let file = cache_part.rsplit('/').next().unwrap_or(&cache_part);
                     workbook_rels.add(&rid, CACHE_REL, &format!("pivotCache/{file}"));
@@ -3430,7 +3430,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         None => {
                             let cache_part =
                                 fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
-                            let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                            let cache_id = zcel_core::free_number(caches.iter().map(|c| c.0));
                             let rid = workbook_rels.fresh_id();
                             workbook_rels.add(
                                 &rid,

@@ -67,14 +67,15 @@ pub(super) fn read(
             Some(items(&sheet[start..end]))
         })
         .unwrap_or_default();
+    let rels = rels.by_ids();
     // Many controls may name one part: its items are kept for each, up to
-    // so many for the sheet.
+    // so many for the sheet, and it is read again only so often.
     let mut room = MOST_ITEMS * 8;
     list.iter()
         .filter_map(|item| {
             let entry = Entry::parse(item)?;
-            let rel = rels.by_id(&entry.rid).filter(|r| !r.external)?;
-            let xml = archive.read_entry(&rel.part(dir_of(part)))?;
+            let rel = rels.get(&entry.rid).filter(|r| !r.external)?;
+            let xml = archive.read_shared(&rel.part(dir_of(part)))?;
             let mut control = read_props(&Doc::parse(&xml)?)?;
             control.items.truncate(room);
             room -= control.items.len();
@@ -83,6 +84,10 @@ pub(super) fn read(
         })
         .collect()
 }
+
+/// Blocks of shape numbers past this are not counted: a number that is the
+/// greatest leaves no room for the next.
+const MOST_BLOCKS: u32 = 1 << 21;
 
 /// The most items a list keeps of its own; Excel's lists offer no more.
 const MOST_ITEMS: usize = 32_767;
@@ -361,7 +366,9 @@ impl Parts<'_, '_> {
                 .collect();
             claimed
         });
-        used.max().unwrap_or(0) + 1
+        // Of the shapes numbered in it there is room for so many.
+        let used = used.filter(|block| *block < MOST_BLOCKS);
+        zcel_core::free_number(used).min(MOST_BLOCKS)
     }
 }
 
@@ -527,6 +534,8 @@ impl VmlPart {
                 .iter()
                 .filter_map(|s| shape_number(&s.xml))
                 .chain(others.iter().copied())
+                .chain([1024])
+                .filter(|n| *n < MOST_BLOCKS * 1024)
                 .max()
                 .unwrap_or(1024),
             (None, None) => {

@@ -830,7 +830,8 @@ fn body(node: &Node) -> TextBody {
 
 fn paragraph(node: &Node, list: &Node) -> Paragraph {
     let own = node.child("pPr");
-    let level = own.and_then(|p| number(p, "lvl")).unwrap_or(0.) as usize + 1;
+    let level = own.and_then(|p| number(p, "lvl")).unwrap_or(0.);
+    let level = level.clamp(0., 8.) as usize + 1;
     let level_props = format!("lvl{level}pPr");
     // What the list style says of the level, then the paragraph itself.
     let said: Vec<&Node> = [list.child("defPPr"), list.child(&level_props), own]

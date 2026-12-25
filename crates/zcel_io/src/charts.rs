@@ -3,6 +3,8 @@
 //! legend and the axes. Everything else in the
 //! part stays in the file, which a save carries through untouched.
 
+use std::cell::Cell;
+
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
@@ -26,6 +28,34 @@ pub(crate) struct Node {
 }
 
 impl Node {
+    /// Takes out the points of the caches that would take more room than
+    /// `blanks` still has for points with nothing in them.
+    pub(crate) fn limit_points(&mut self, blanks: &Cell<usize>) {
+        let is_list = matches!(
+            self.name.as_str(),
+            "strCache" | "numCache" | "strLit" | "numLit" | "multiLvlStrCache" | "lvl"
+        );
+        if is_list {
+            let places = self.all("pt").filter_map(|pt| {
+                let place = pt.attr("idx")?.parse::<usize>().ok()?;
+                (place < 1 << 20).then_some(place + 1)
+            });
+            let said = self.val("ptCount").and_then(|v| v.parse().ok());
+            let count = said.unwrap_or(0).min(1 << 20);
+            let last = places.fold(count, usize::max);
+            let blank = last.saturating_sub(self.all("pt").count());
+            match blanks.get().checked_sub(blank) {
+                Some(left) => blanks.set(left),
+                None => self
+                    .children
+                    .retain(|c| !matches!(&*c.name, "pt" | "ptCount")),
+            }
+        }
+        for child in &mut self.children {
+            child.limit_points(blanks);
+        }
+    }
+
     /// The part as a tree, or `None` when it is damaged or nested deeper
     /// than any part is ([`MAX_NESTING`](crate::package::MAX_NESTING)),
     /// which everything that walks a tree relies on.
@@ -135,7 +165,18 @@ impl Node {
 /// colours, which the chart's automatic and scheme colours come from.
 /// `None` if the part is not a chart zcel can read at all.
 pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
-    let root = Node::parse(xml)?;
+    read_within(xml, accents, &Cell::new(BLANKS))
+}
+
+/// Points with nothing in them that the charts of a file may say they
+/// have, together: a few bytes say there are a million. Those that name
+/// cells have their points from there.
+pub(crate) const BLANKS: usize = 4 << 20;
+
+/// [`read`] with room for so many more points with nothing in them.
+pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) -> Option<Chart> {
+    let mut root = Node::parse(xml)?;
+    root.limit_points(blanks);
     let space = root.child("chartSpace")?;
     let chart = space.child("chart")?;
     let area = chart.child("plotArea")?;

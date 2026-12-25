@@ -340,7 +340,7 @@ impl PivotTable {
                 .into_iter()
                 .chain(f.value_filter.as_ref().map(|f| f.turn))
         });
-        turns.max().unwrap_or(0) + 1
+        turns.max().unwrap_or(0).saturating_add(1)
     }
 
     /// Filters `field` by its labels, or takes that filter off. Unless the
