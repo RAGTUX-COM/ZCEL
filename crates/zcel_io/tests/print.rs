@@ -273,6 +273,45 @@ fn with_row_breaks(path: &Path, breaks: &str) {
     });
 }
 
+/// Excel 365 refuses a file with more than 1,024 manual breaks across the
+/// rows or a header longer than 255 characters. zcel opens it, prints it
+/// as it says and writes it back as it was.
+#[test]
+fn more_breaks_and_a_longer_header_than_excel_takes_are_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("many.xlsx");
+    let breaks: String = (1..=5000)
+        .chain([5000, 0, 1_048_576, u32::MAX])
+        .map(|id| format!(r#"<brk id="{id}" max="16383" man="1"/>"#))
+        .collect();
+    let header = format!("&amp;L{}", "wide &amp;P ".repeat(20_000));
+    with_part(&from, "xl/worksheets/sheet1.xml", |xml| {
+        let start = xml.find("<oddHeader>").unwrap() + "<oddHeader>".len();
+        let end = xml.find("</oddHeader>").unwrap();
+        let xml = format!("{}{header}{}", &xml[..start], &xml[end..]);
+        let after = "</headerFooter>";
+        xml.replace(after, &format!("{after}<rowBreaks>{breaks}</rowBreaks>"))
+    });
+    let book = zcel_io::load(&from).unwrap().book;
+    let sheet = book.first_sheet();
+    let setup = book.page_setup(sheet).clone();
+    assert_eq!(setup.row_breaks, (1..=5000).collect());
+    assert_eq!(setup.header_footer.odd_header.len(), 2 + 20_000 * 8);
+    let job = zcel_core::print::print_job(&book, sheet, zcel_core::print::PrintWhat::Sheet);
+    assert!(!job[0].pagination.pages.is_empty());
+    for ext in ["xlsx", "xlsb"] {
+        let to = dir.path().join(format!("saved.{ext}"));
+        zcel_io::save_as(&book, sheet, &to, Some(&from)).unwrap();
+        let again = zcel_io::load(&to).unwrap().book;
+        let again = again.page_setup(again.first_sheet());
+        assert_eq!(again.row_breaks, setup.row_breaks, "{ext}");
+        assert_eq!(
+            again.header_footer.odd_header, setup.header_footer.odd_header,
+            "{ext}"
+        );
+    }
+}
+
 /// Excel 365 opens the breaks a file says a PivotTable made as manual
 /// ones, which rows inserted move and Remove Page Break takes away, and
 /// writes the mark back. One that is not manual it does not write.

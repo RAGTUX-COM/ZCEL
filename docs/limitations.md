@@ -1758,6 +1758,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.
 - Changing page setup cannot be undone.
+- A file with more than 1,024 page breaks of someone's own across the rows
+  or the columns of a sheet, or with a header or footer longer than 255
+  characters, opens and prints as it says, and is saved with all of them.
+  Excel refuses such a file, before zcel saved it and after; take breaks
+  out or shorten the header for Excel to open it. zcel does not say so
+  when it opens the file.
 - A print area or titles made of a formula (`OFFSET`, a name) are kept in
   the `.xlsx` file but not used: zcel prints the whole sheet, does not
   adjust the formula when cells are inserted or a sheet is renamed, and
