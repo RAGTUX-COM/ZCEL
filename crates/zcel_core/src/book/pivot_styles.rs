@@ -250,6 +250,9 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         (out.left, out.right) = (None, None);
     }
     settle_text(&mut out);
+    if let Some(merged) = pivot.merged_look(at) {
+        (out.h_align, out.v_align, out.wrap) = (merged.h_align, merged.v_align, merged.wrap);
+    }
     // A label sits indented by the fields before it in its column: the
     // table's layout says how far, whatever the cell had when the file
     // was written.
@@ -296,6 +299,14 @@ pub fn under_pivot_look(style: &mut crate::CellStyle, look: &StylePatch) {
         && style.h_align == HAlign::General
     {
         style.h_align = align;
+    }
+    if let Some(align) = look.v_align
+        && style.v_align == crate::VAlign::Bottom
+    {
+        style.v_align = align;
+    }
+    if look.wrap == Some(true) {
+        style.wrap = true;
     }
 }
 

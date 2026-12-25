@@ -110,9 +110,10 @@ impl Workbook {
             })
             .map(|(index, d)| {
                 let (index, cell, expanded) = (*index, d.at, d.expanded);
+                let style = self.state.style_at(cell);
                 let (left, top, side) = sheet_look::drill_place(
                     self.state.col_offset(cell.col),
-                    self.state.style_at(cell).indent,
+                    (style.indent, style.lead),
                     self.state.row_height(row),
                     self.state.zoom(),
                 );

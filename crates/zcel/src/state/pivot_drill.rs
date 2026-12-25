@@ -128,6 +128,9 @@ impl GridState {
             return Err(NO_VALUE.to_owned());
         }
         let index = self.active_pivot().ok_or(NO_VALUE)?;
+        if !self.book.pivot_tables()[index].options.show_details {
+            return Err("We can\u{2019}t change this part of the PivotTable.".to_owned());
+        }
         let details = self
             .book
             .pivot_details(index, self.active)

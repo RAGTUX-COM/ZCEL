@@ -11,7 +11,7 @@ use crate::formula::{PivotBody, pivot_data_formula, quote_sheet_name};
 use crate::{CellRange, CellRef, CellValue, DateSystem, NumberFormat, SheetId};
 
 /// The room a button takes, measured in Excel at 175 %: 26 device pixels.
-const BUTTON_ROOM: u8 = 15;
+pub(crate) const BUTTON_ROOM: u8 = 15;
 /// An indent, in pixels.
 const INDENT: u8 = 9;
 
@@ -67,11 +67,12 @@ impl PivotTable {
             let here = |l: &usize| self.label_place(*l).filter(|(c, _)| *c == col);
             let buttons =
                 (0..dims.len()).any(|l| here(&l).is_some() && Self::can_collapse(&dims, l));
-            match (0..=usize::from(*own)).rev().find_map(|l| here(&l)) {
-                Some((_, indent)) if buttons => {
-                    BUTTON_ROOM + (BUTTON_ROOM - INDENT).saturating_mul(indent.min(16))
-                }
-                _ => 0,
+            // The fields in the column up to its own.
+            let levels = (0..=usize::from(*own)).filter(|l| here(l).is_some());
+            match levels.count().min(17) as u8 {
+                0 => 0,
+                _ if !buttons => 0,
+                n => BUTTON_ROOM + (BUTTON_ROOM - INDENT) * (n - 1),
             }
         } else if row >= self.caption_rows() && row < self.header_rows && col >= self.label_cols {
             let level = (row - self.caption_rows()) as usize;

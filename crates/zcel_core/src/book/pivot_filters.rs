@@ -18,8 +18,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::Book;
 use super::filter::{DynamicKind, wildcard_match};
 use super::pivot_groups::FieldGroup;
+use super::pivot_options::sort_items;
 use super::pivots::{
-    BaseItem, DataField, PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item, item_order,
+    BaseItem, DataField, PivotDim, PivotField, PivotLine, PivotTable, is_pivot_item,
 };
 use crate::formula::{self, Expr};
 use crate::{CellRef, CellValue, DateSystem};
@@ -310,7 +311,8 @@ impl PivotField {
     /// Puts `items`, the field's, in the order its sort by labels gives
     /// them. Groups of dates and of numbers go in the order of time and
     /// size rather than by their names.
-    pub(super) fn sort_labels(&self, items: &mut [String]) {
+    /// Others in one of `lists` go by it.
+    pub(super) fn sort_labels(&self, items: &mut [String], lists: &[Vec<String>]) {
         let Some(PivotSort {
             descending,
             by: None,
@@ -320,14 +322,14 @@ impl PivotField {
         };
         let place = |item: &String| self.cache_items.iter().position(|c| c == item);
         let ordered = self.group.as_ref().is_some_and(FieldGroup::is_ordered);
-        items.sort_by(|a, b| {
-            let order = if ordered {
-                place(a).cmp(&place(b))
-            } else {
-                item_order(self.item_caption(a), self.item_caption(b))
-            };
-            if *descending { order.reverse() } else { order }
-        });
+        if ordered {
+            items.sort_by_key(place);
+        } else {
+            sort_items(items, &|i| self.item_caption(i).to_owned(), lists);
+        }
+        if *descending {
+            items.reverse();
+        }
     }
 }
 
@@ -626,7 +628,7 @@ impl Book {
                 }),
                 ..pivot.fields[field].clone()
             };
-            by_label.sort_labels(&mut items);
+            by_label.sort_labels(&mut items, self.lists_of(pivot));
             return Some((field, items));
         }
         let start = pivot.range.start;

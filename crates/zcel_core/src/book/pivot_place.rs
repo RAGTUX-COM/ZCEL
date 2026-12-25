@@ -4,7 +4,8 @@
 
 use super::Book;
 use super::pivot_groups::{DateUnit, FieldKind};
-use super::pivots::{Aggregate, PivotDim, PivotLine, PivotTable, item_order, item_text};
+use super::pivot_options::sort_items;
+use super::pivots::{Aggregate, PivotDim, PivotLine, PivotTable, item_text};
 use crate::format::serial_to_datetime;
 use crate::{CellRef, CellValue, SheetId};
 
@@ -131,7 +132,8 @@ impl Book {
                 items.push(text);
             }
         }
-        items.sort_by(|a, b| item_order(a, b));
+        let lists = self.pivots.get(index).map_or(&[][..], |p| self.lists_of(p));
+        sort_items(&mut items, &str::to_owned, lists);
         items
     }
 

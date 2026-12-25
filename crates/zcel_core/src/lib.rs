@@ -96,10 +96,10 @@ pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
     GroupBy, Grouping, PIVOT_ANY, PIVOT_FOLDED, PivotArea, PivotAreaKind, PivotAxis, PivotCompare,
     PivotDetails, PivotDim, PivotDrill, PivotError, PivotField, PivotFormat, PivotFormatKind,
-    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotPart,
-    PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource, PivotStyleInfo,
-    PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest, RecommendedPivot,
-    ShowAs, pivot_cell_look, under_pivot_look,
+    PivotLabelFilter, PivotLabelTest, PivotLayout, PivotLine, PivotNumFmt, PivotOptions,
+    PivotOutput, PivotPart, PivotReference, PivotSnapshot, PivotSort, PivotSortBy, PivotSource,
+    PivotStyleInfo, PivotSubtotals, PivotTable, PivotTopOf, PivotValueFilter, PivotValueTest,
+    RecommendedPivot, ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,

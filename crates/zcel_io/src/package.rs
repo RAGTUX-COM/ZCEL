@@ -48,6 +48,7 @@ pub(crate) mod links;
 mod objects;
 mod pivot_filters;
 mod pivot_formats;
+mod pivot_options;
 pub(crate) mod pivots;
 mod privacy;
 pub(crate) mod properties;

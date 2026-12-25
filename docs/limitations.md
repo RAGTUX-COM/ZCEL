@@ -1241,9 +1241,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); and in
-    PivotTable Options merged labels, the indent, the place of the
-    filters, texts for errors and empty cells, items with no data,
-    tooltips, custom lists, printing, retained items and alt text.
+    PivotTable Options the tooltips, refreshing as the data changes, and
+    what Excel itself has for OLAP sources only (subtotals of filtered
+    page items, items with no data on rows and columns, editing values).
+    The description under Alt Text is typed on one line.
     Connection Properties and Enable Selection are disabled too. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
@@ -1661,12 +1662,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   nothing until Excel refreshes the table. Show Details lists the
   records as the source has them now, where Excel lists those of the last
   refresh, and always in the table style new tables get (Excel uses the
-  book's default table style); it does not follow the option of a file's
-  table that forbids it. Double-clicking an innermost label edits it
+  book's default table style). Double-clicking an innermost label edits it
   (Excel offers to put a field under it). Fields sort and
   filter from the buttons on the table's headings: items with equal
   values keep their field's order, where Excel leaves them in one that
-  follows no rule; labels do not sort by custom lists; and a field of
+  follows no rule; labels from several custom lists keep each list's
+  order and go by their text between lists, where Excel's order depends on
+  how they stood before; and a field of
   grouped dates has no Date Filters. A sort or filter of a kind Excel 2003
   wrote (AutoShow) is kept and not followed. A table is refreshed by
   command or when its file opens, not
@@ -1737,10 +1739,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   subtotals, as read from a file, lacks some styles' line between two
   groups until it is refreshed. What a style says of the filters
   above the table (lines around them in some styles) is not drawn.
-  PivotTable Options has no merged
-  labels, indent, places of the filters, texts for errors and empty
-  cells, printing, retained items or alt text; a file's own settings of
-  these are kept.
+- PivotTable Options: a change of any of them works the table out again,
+  so a new number of items to retain takes effect at once, where Excel
+  waits for the next refresh. Labels are not merged over cells the user
+  merged beside the table, where the change is refused. Repeating row
+  labels on each printed page and printing the expand and collapse buttons
+  follow Excel's description of them and were not compared with a page
+  Excel printed; a label of the compact form is not repeated. Tooltips on
+  values are not shown and a table set to refresh as its data changes
+  waits for Refresh; both settings are kept in the file.
 - A PivotTable takes a number and text that looks the same (12 and "12")
   for one item, where Excel has two, and in a column that mixes dates
   with other values its date labels show as numbers.

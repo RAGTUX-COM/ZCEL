@@ -76,6 +76,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The rest of PivotTable Options. Labels can be merged and centred, row
+  labels of the compact form indented by any amount, report filters laid
+  down or over in several columns, and a text shown for empty values and
+  for errors. Items sort in the order of your custom lists, items the data
+  no longer has are kept or dropped, and formatting is kept or cleared at a
+  refresh. Row labels repeat on each printed page, the expand and collapse
+  buttons print, and the table's headings can be the sheet's print titles.
+  Showing details can be forbidden, the source data left out of the file,
+  and a title and description given for screen readers. Each is one undo
+  step and is saved as Excel saves it.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
@@ -813,6 +823,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A PivotTable with grand totals for rows or for columns alone keeps the
+  right ones: files name the two the other way round from Excel's dialog,
+  and zcel took one for the other when it opened and saved them.
 - LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
   combination of the others: that variable gets a coefficient of 0, as in
   Excel, where the whole result was #DIV/0!. A fit through every point
