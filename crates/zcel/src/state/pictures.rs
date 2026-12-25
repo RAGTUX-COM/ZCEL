@@ -182,7 +182,7 @@ impl GridState {
     /// `drawing` with `edits` made and its box, before it is turned, at
     /// `own` on the sheet.
     fn picture_at(&self, drawing: &Drawing, edits: &[ShapeEdit], own: Rect) -> Option<Drawing> {
-        let mut new = shapes::edited(drawing, edits)?;
+        let mut new = shapes::edited_in(drawing, edits, &self.book.theme().effects)?;
         let rect = match new.kind.object()?.place.is_sideways() {
             true => tipped(own),
             false => own,

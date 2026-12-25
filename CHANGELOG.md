@@ -805,6 +805,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Security
 
+- A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
+  is taken to be on the drive zcel was started from, and asked about
+  before it is read when that drive is another computer's.
 - Small crafted `.xls` and `.xlsb` files could make zcel hang or use
   memory without bound: with formulas nested thousands deep, arrays of
   billions of empty rows, thousands of sheets, notes or links to other
@@ -872,6 +875,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A shape of an intense style given a glow, soft edges or a reflection
+  keeps the shadow the theme gives it, and No Glow takes off a glow that
+  comes from the theme: the first change to a shape's effects writes the
+  theme's into the shape, as Excel does.
+- The gallery of Chart Styles opens at once for a chart of hundreds of
+  series: its previews draw the first of them.
 - KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
   `#NUM!` as in Excel, where they were a number that meant nothing. VAR
   and STDEV are `#NUM!` as soon as the squares of the numbers are too

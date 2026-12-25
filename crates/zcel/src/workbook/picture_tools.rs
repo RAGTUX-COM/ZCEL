@@ -15,6 +15,7 @@ use zcel_core::shape::effect::Effects;
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::mark::{Mark, Segment};
 use zcel_core::shape::{Fill, LineLook, Object, ObjectKind, Place};
+use zcel_core::theme::ThemeEffects;
 use zcel_core::{Drawing, DrawingKind, Picture};
 use zcel_io::shapes::{self, EffectKind, Look, Recolor, ShapeEdit};
 use zcel_io::{FontBook, raster};
@@ -410,10 +411,11 @@ pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
 fn sample_of(
     drawing: &Drawing,
     edits: &[ShapeEdit],
+    effects: &ThemeEffects,
     image: Option<&Arc<Picture>>,
     (w, h): (f32, f32),
 ) -> Option<Drawing> {
-    let mut new = shapes::edited(drawing, edits)?;
+    let mut new = shapes::edited_in(drawing, edits, effects)?;
     let object = new.kind.object_mut()?;
     object.place = Place {
         w: f64::from(w) * 9525.,
@@ -1048,15 +1050,20 @@ impl Workbook {
         // A line lying flat has no height of its own.
         let own = (w.max(1.), h.max(1.));
         let image = drawing.kind.image().cloned();
+        let effects = self.state.book.theme().effects.clone();
         let now = shapes::edited(drawing, &[]).map(|d| d.kind);
+        // No Glow of a shape with a shadow of the theme's gives it that
+        // shadow for its own, which is no change to see.
+        let kept = shapes::with_own_effects(drawing, &effects).map(|d| d.kind);
         let choices: Vec<(Choice, bool)> = gallery
             .groups()
             .into_iter()
             .flat_map(|(_, choices)| choices)
             .map(|choice| {
                 // One that would change nothing is what the picture has.
-                let new = shapes::edited(drawing, &choice.edits);
-                let has = new.is_some_and(|new| Some(new.kind) == now);
+                let new = shapes::edited_in(drawing, &choice.edits, &effects);
+                let new = new.map(|d| d.kind);
+                let has = new.is_some() && (new == now || new == kept);
                 (choice, has)
             })
             .collect();
@@ -1089,7 +1096,8 @@ impl Workbook {
             let small = small.await;
             let Ok(marks) = this.update(cx, |wb, _| {
                 let marks_of = |(choice, _): &(Choice, bool)| {
-                    let sample = sample_of(&drawing, &choice.edits, small.as_ref(), real)?;
+                    let sample =
+                        sample_of(&drawing, &choice.edits, &effects, small.as_ref(), real)?;
                     let size = (f64::from(real.0), f64::from(real.1));
                     let fonts = FontBook::system();
                     wb.state.book.drawing_marks(sheet, &sample, size, fonts)
