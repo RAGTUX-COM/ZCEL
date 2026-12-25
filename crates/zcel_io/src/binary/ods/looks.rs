@@ -175,6 +175,8 @@ pub(super) struct Looks {
     codes: HashMap<String, u16>,
     fonts: Vec<Font>,
     font_places: HashMap<String, usize>,
+    /// The fonts of text by that of its cell and the styles it has.
+    text_fonts: HashMap<usize, HashMap<Vec<String>, usize>>,
     fills: Vec<[u8; 3]>,
     borders: Vec<String>,
     xfs: HashMap<String, u32>,
@@ -448,6 +450,19 @@ impl Looks {
     /// The font of text styled `styles`, the innermost last, in a cell
     /// whose own is `font`.
     pub(super) fn text_font(&mut self, font: usize, styles: &[String]) -> usize {
+        if let Some(place) = self.text_fonts.get(&font).and_then(|of| of.get(styles)) {
+            return *place;
+        }
+        let place = self.make_text_font(font, styles);
+        let of_font = self.text_fonts.entry(font).or_default();
+        // A file has no more than this of them that is not made to.
+        if of_font.len() < MAX_FORMATS {
+            of_font.insert(styles.to_vec(), place);
+        }
+        place
+    }
+
+    fn make_text_font(&mut self, font: usize, styles: &[String]) -> usize {
         let mut own = self.fonts[font].clone();
         for style in styles {
             let mut links = Vec::new();
