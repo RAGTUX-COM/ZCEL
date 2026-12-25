@@ -24,6 +24,8 @@ mod plus;
 mod text;
 mod wmf;
 
+pub(crate) use canvas::edge_work;
+
 use zcel_core::shape::mark::{Affine, Point};
 
 use crate::pdf::FontBook;

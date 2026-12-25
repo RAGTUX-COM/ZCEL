@@ -1748,7 +1748,9 @@ support.
   `cargo doc -D warnings`, coverage.~~ Done 2026-11-10. The release profile
   uses thin LTO, one codegen unit, strip and panic=abort (the macOS binary
   went from 18.8 MB to 14.4 MB, and a clean release build takes about 3.5
-  minutes); benches keep a quick-to-build profile. CI gained `rustdoc` (-D
+  minutes); benches keep a quick-to-build profile. Since 2026-12-24 it
+  unwinds again, so that a panic in resvg costs an SVG picture and not the
+  program; the panic hook ends zcel on any other. CI gained `rustdoc` (-D
   warnings), `MSRV (1.88)`, `cargo deny` and a coverage job (cargo-llvm-cov,
   reported in the log and as an lcov artefact, not enforced). `deny.toml`
   allows MPL-2.0, CC0-1.0 and NCSA as well as the permissive licences, and

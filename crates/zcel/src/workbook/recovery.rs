@@ -131,13 +131,14 @@ static AT_RISK: Mutex<Option<HashMap<u64, AtRisk>>> = Mutex::new(None);
 /// as it opens what AutoRecover wrote. A panic anywhere on the main
 /// thread (drawing, a command, GPUI's own checks) ends the process: a
 /// panic in a function the system calls cannot unwind, and the release
-/// build aborts on any. The book kept is the one last drawn: a change
-/// made by the command that panicked is not in it. Nothing is written
+/// build ends here on any, on any thread. Only one while an SVG is drawn
+/// passes, which `zcel_io` catches. The book kept is the one last drawn: a
+/// change made by the command that panicked is not in it. Nothing is written
 /// with AutoRecover off, nor when the panic came while the books were
 /// being kept. What happened goes to `crash.log` beside the copies.
 pub fn guard_against_crashes() {
     let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
+    let keep_changes = move |info: &std::panic::PanicHookInfo| {
         report(info);
         let at_risk = match AT_RISK.try_lock() {
             Ok(kept) => kept,
@@ -161,6 +162,17 @@ pub fn guard_against_crashes() {
         }
         if autosave_every().1 {
             write_at_risk(windows.values());
+        }
+    };
+    std::panic::set_hook(Box::new(move |info| {
+        if zcel_io::raster::is_guarded() {
+            return;
+        }
+        keep_changes(info);
+        // Nothing else catches a panic: a thread that ended with one would
+        // leave zcel waiting for what it was to do.
+        if !cfg!(debug_assertions) {
+            std::process::abort();
         }
     }));
 }
