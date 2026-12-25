@@ -377,3 +377,154 @@ fn shares_and_piles_stand_on_the_end_of_a_logarithmic_axis() {
     });
     assert_eq!(shares(&solid), ["1%", "10%", "100%"]);
 }
+
+/// Columns of 10, 40, 25 and 35, and on the secondary axes of 0.3, -0.25,
+/// 0.15 and 0.2.
+fn paired(set: impl Fn(&mut Chart)) -> Vec<Mark> {
+    let rows = [(10., 0.3), (40., -0.25), (25., 0.15), (35., 0.2)];
+    piled(columns(), &rows, |c| {
+        let mut second = c.plots[0].clone();
+        second.series.remove(0);
+        second.secondary = true;
+        c.plots[0].series.truncate(1);
+        c.plots.push(second);
+        let names = Source::text("n1");
+        c.plots[0].series[0].categories = Some(Source {
+            cached: ["n1", "n2", "n3", "n4"]
+                .map(|n| Some(Datum::Text(n.to_owned())))
+                .into(),
+            ..names
+        });
+        set(c);
+    })
+}
+
+/// The columns on the secondary axes, each from where to where up the plot
+/// and its left side, and where the plot is.
+fn seconds(marks: &[Mark]) -> Vec<(f32, f32, f32)> {
+    let mut all: Vec<(f32, f32, f32)> = marks
+        .iter()
+        .filter_map(|m| match *m {
+            Mark::Rect {
+                x,
+                y,
+                h,
+                fill: Some(fill),
+                ..
+            } if fill == FILL + 1 => Some((x, y, y + h)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(all.len(), 4);
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all
+}
+
+fn place(marks: &[Mark], text: &str) -> Vec<(f32, f32)> {
+    let all = texts(marks).into_iter().filter(|t| t.0 == text);
+    all.map(|t| (t.1, t.2)).collect()
+}
+
+/// Bars on the secondary axes stand where their category axis crosses,
+/// shown or not, and run its way.
+#[test]
+fn secondary_bars_stand_on_their_own_category_axis() {
+    let foot = |marks: &[Mark]| {
+        // The first is above zero and the second below it.
+        let all = seconds(marks);
+        (all[0], all[1])
+    };
+    let (up, down) = foot(&paired(|_| ()));
+    assert!(near(up.2, down.1), "from zero: {up:?} {down:?}");
+    for deleted in [true, false] {
+        let marks = paired(|c| {
+            c.secondary_category_axis.crosses = Crossing::Max;
+            c.secondary_category_axis.deleted = deleted;
+        });
+        let all = seconds(&marks);
+        assert!(all.iter().all(|b| near(b.1, all[0].1)), "hanging: {all:?}");
+        // Named above, when the axis is shown.
+        assert_eq!(place(&marks, "n1").len(), 1 + usize::from(!deleted));
+        let highest = place(&marks, "n1").iter().fold(f32::MAX, |a, p| a.min(p.1));
+        assert_eq!(highest < all[0].1, !deleted);
+        let marks = paired(|c| {
+            c.secondary_category_axis.crosses = Crossing::At(0.1);
+            c.secondary_category_axis.deleted = deleted;
+        });
+        let (up, down) = foot(&marks);
+        let whole = down.2 - up.1;
+        assert!(near(up.2, down.1) && near(up.2 - up.1, whole * 0.2 / 0.55));
+    }
+    // Reversed, alone of the two.
+    let plain = seconds(&paired(|_| ()));
+    let marks = paired(|c| c.secondary_category_axis.reversed = true);
+    let turned = seconds(&marks);
+    for (a, b) in plain.iter().zip(turned.iter().rev()) {
+        assert!(near(a.1, b.1) && near(a.2, b.2));
+    }
+    // The values cross at the far end of the categories, now at the left,
+    // outside the primary ones.
+    let (first, second) = (place(&marks, "45")[0], place(&marks, "0.4")[0]);
+    assert!(second.0 < first.0 && near(second.1, first.1));
+}
+
+/// The labels of the secondary axes are where they are told to be, beyond
+/// the primary ones where those are at the same edge, and the title where
+/// the axis crosses.
+#[test]
+fn secondary_labels_are_on_the_side_they_are_told_to_be() {
+    let title = |c: &mut Chart| {
+        c.value_axis.title = Some(Source::text("first"));
+        c.secondary_value_axis.title = Some(Source::text("second"));
+    };
+    let turned = |marks: &[Mark], text: &str| {
+        let mut all = marks.iter().filter_map(|m| match m {
+            Mark::Turned { x, text: t, .. } if t == text => Some(*x),
+            _ => None,
+        });
+        all.next().unwrap()
+    };
+    let half = SIZE.0 / 2.;
+    let marks = paired(title);
+    assert!(place(&marks, "0.4")[0].0 > half && turned(&marks, "second") > half);
+    let low = paired(|c| {
+        title(c);
+        c.secondary_value_axis.labels = LabelSide::Low;
+    });
+    let (first, second) = (place(&low, "45")[0], place(&low, "0.4")[0]);
+    assert!(second.0 < first.0 - 20. && turned(&low, "second") > half);
+    let near_ = paired(|c| {
+        title(c);
+        c.secondary_value_axis.crosses = Crossing::Auto;
+    });
+    let (first, second) = (place(&near_, "45")[0], place(&near_, "0.4")[0]);
+    assert!(second.0 < first.0 - 20.);
+    assert!(turned(&near_, "second") < turned(&near_, "first"));
+    let none = paired(|c| c.secondary_value_axis.labels = LabelSide::None);
+    assert!(place(&none, "0.4").is_empty() && !place(&none, "45").is_empty());
+    // Both at the foot, the secondary names under the primary ones.
+    let foot = paired(|c| {
+        c.secondary_category_axis.deleted = false;
+        c.secondary_category_axis.labels = LabelSide::Low;
+    });
+    let names = place(&foot, "n1");
+    assert!(near((names[0].1 - names[1].1).abs(), 24.), "{names:?}");
+    // Both at the right, the primary ones nearer.
+    let right = paired(|c| c.value_axis.crosses = Crossing::Max);
+    let (first, second) = (place(&right, "45")[0], place(&right, "0.4")[0]);
+    assert!(half < first.0 && first.0 + 10. < second.0);
+}
+
+/// With one of the value axes taken away, all is on the scale of the other.
+#[test]
+fn both_groups_are_on_one_scale_where_a_value_axis_is_taken_away() {
+    for primary in [true, false] {
+        let marks = paired(|c| match primary {
+            true => c.value_axis.deleted = true,
+            false => c.secondary_value_axis.deleted = true,
+        });
+        assert!(seconds(&marks).iter().all(|b| b.2 - b.1 < 3.));
+        assert_eq!(place(&marks, "45").len(), 1);
+        assert!(place(&marks, "0.4").is_empty());
+    }
+}

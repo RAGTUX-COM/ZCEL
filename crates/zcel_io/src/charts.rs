@@ -307,12 +307,6 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             _ => LabelSide::Near,
         },
     };
-    // The secondary axes are drawn facing the primary ones, wherever they
-    // say they cross.
-    let facing = |mut axis: AxisOptions| {
-        (axis.crosses, axis.labels) = Default::default();
-        axis
-    };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.
     // Only the primary axes, when the plots name them.
@@ -381,8 +375,8 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
-        secondary_value_axis: secondary_value_axis.map(facing).unwrap_or_default(),
-        secondary_category_axis: secondary_category_axis.map_or_else(AxisOptions::hidden, facing),
+        secondary_value_axis: secondary_value_axis.unwrap_or_else(AxisOptions::facing),
+        secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,

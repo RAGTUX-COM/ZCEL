@@ -1234,10 +1234,9 @@ impl Book {
             // A scatter chart's x axis has gridlines too, as Excel's style
             // for it gives them, and a stock chart's prices beside its
             // volume.
-            secondary_value_axis: if form.has_volume() {
-                gridlines.clone()
-            } else {
-                AxisOptions::default()
+            secondary_value_axis: AxisOptions {
+                gridlines: form.has_volume(),
+                ..AxisOptions::facing()
             },
             category_axis: if xy {
                 gridlines.clone()

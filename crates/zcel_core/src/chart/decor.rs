@@ -31,7 +31,8 @@ pub(super) struct Frame {
     pub x_scale: Option<(f64, f64)>,
     pub x_log: Option<f64>,
     pub count: usize,
-    pub category_reversed: bool,
+    /// Whether the categories of each group run the other way.
+    pub category_reversed: [bool; 2],
     /// The first and last categories are on the edges of the plot, as an
     /// area chart's are, not half a category in.
     pub edges: bool,
@@ -71,6 +72,7 @@ impl Frame {
     /// category run the way the categories do.
     pub fn bars(
         &self,
+        group: usize,
         count: usize,
         gap: f32,
         overlap: f32,
@@ -79,8 +81,8 @@ impl Frame {
         let bars = 1. + (count.max(1) - 1) as f32 * step;
         let width = self.band() / (bars + gap.max(0.));
         let inset = (self.band() - width * bars) / 2.;
-        let starts: Vec<f32> = (0..self.count).map(|i| self.band_start(i)).collect();
-        let reversed = self.category_reversed;
+        let starts: Vec<f32> = (0..self.count).map(|i| self.band_start(group, i)).collect();
+        let reversed = self.category_reversed[group];
         move |i, n| {
             let slot = if reversed { count - 1 - n } else { n };
             (starts[i] + inset + width * step * slot as f32, width)
@@ -121,8 +123,8 @@ impl Frame {
 
     /// Where category `i` (from 0) starts along its axis. Bars run top to
     /// bottom from the last category, as Excel draws them.
-    pub fn band_start(&self, i: usize) -> f32 {
-        let i = if self.category_reversed {
+    pub fn band_start(&self, group: usize, i: usize) -> f32 {
+        let i = if self.category_reversed[group] {
             self.count - 1 - i
         } else {
             i
@@ -137,9 +139,9 @@ impl Frame {
     }
 
     /// The middle of category `x`, counting from 1, and between two.
-    pub fn category_at(&self, x: f64) -> f32 {
+    pub fn category_at(&self, group: usize, x: f64) -> f32 {
         let mut i = x - 1.;
-        if self.category_reversed {
+        if self.category_reversed[group] {
             i = (self.count as f64 - 1.) - i;
         }
         self.start() + self.band() * (i as f32 + 0.5)
@@ -175,7 +177,7 @@ impl Frame {
         let along = if self.scatter {
             self.x_at(x)
         } else {
-            self.category_at(x)
+            self.category_at(group, x)
         };
         let across = self.value_at(group, v);
         if self.horizontal {
@@ -472,7 +474,7 @@ pub(super) fn draw_plot_lines(
     let drop = lines.drop && (line_like || matches!(plot.kind, PlotKind::Area { .. }));
     let at = |v: f64| frame.value_at(group, frame.clamp(group, v));
     for i in 0..frame.count {
-        let x = frame.band_start(i) + frame.band() / 2.;
+        let x = frame.band_start(group, i) + frame.band() / 2.;
         let ends = || spans.iter().filter_map(|s| Some(s.get(i).copied()??.1));
         let high = ends().fold(f64::NEG_INFINITY, f64::max);
         let low = ends().fold(f64::INFINITY, f64::min);
@@ -520,7 +522,7 @@ pub(super) fn draw_plot_lines(
     if let PlotKind::Bar { gap, overlap, .. } = plot.kind
         && lines.series
     {
-        let bars = frame.bars(spans.len(), gap, overlap);
+        let bars = frame.bars(group, spans.len(), gap, overlap);
         for (n, span) in spans.iter().enumerate() {
             for i in 1..span.len() {
                 let (Some((_, before)), Some((_, after))) = (span[i - 1], span[i]) else {
