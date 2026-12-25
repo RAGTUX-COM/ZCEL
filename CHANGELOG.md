@@ -301,6 +301,9 @@ ordinary code changes meet the optimised build before a tag.
   Those with a password to open, or a protected structure, open too.
   Charts, pictures, shapes, tables, PivotTables and macros are still left
   out, which the message on opening says.
+- `.xls` files older than Excel 97 are read the same way, where only
+  their cells, formulas and names were: workbooks of Excel 5.0 and 95,
+  and the single sheets of Excel 2 to 4.
 - `.ods` workbooks (OpenDocument, as LibreOffice and Excel save them) are
   read with their formats and styles, widths and heights, notes,
   hyperlinks, conditional formats, validation, filters, protection, frozen
@@ -752,6 +755,7 @@ ordinary code changes meet the optimised build before a tag.
   of sheets that share one content, could use all the memory there is;
   the first is now kept as the file has it, the second refused. Workbooks
   of hundreds of sheets also open faster.
+- A damaged `.xls` file from before Excel 97 could end zcel.
 - A data table of a file whose results are out of all proportion to its
   sheet, or that has no place for its formulas, made zcel hang or crash
   when the file was opened. Its results are plain values now, and the
@@ -777,6 +781,40 @@ ordinary code changes meet the optimised build before a tag.
   T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
   below about 1E-16 was given as 0, and T.INV.2T and F.INV.RT are exact
   for such probabilities. PERCENTRANK of a single value is 1.
+- Excel opens a workbook with a very large or very small number that zcel
+  saved: 1E+300 was written out in all its 301 digits, in cells, results
+  of formulas and charts, and Excel refused the file. Numbers are written
+  as Excel writes them. The result of a formula is saved with all its
+  digits, where it had fifteen.
+- Excel opens a workbook that is to hold no personal information and has
+  notes by several people: with their names taken out, the file listed
+  "Author" once for each of them, which Excel refuses.
+- The look or number format given to a whole column, a whole row or the
+  whole sheet is saved for all of it, as Excel saves it, and cells filled
+  in there later have it: it was saved cell by cell as far as the sheet
+  was used, and lost below and beside. Number formats that a file gives
+  to whole columns and rows are read, and those of empty cells are saved;
+  both were left out. In an `.xls` file, columns formatted to the last
+  one are formatted to the last of the newer, wider sheet, as in Excel.
+- Rows hidden to the end of the sheet, which Excel says once for the
+  sheet and not row by row, stay hidden: only the hidden rows with cells
+  in them were, and saving showed the rest in Excel too. zcel writes them
+  as Excel does, so that such a file no longer has an element for each of
+  a million rows. Rows hidden to the end stay so when rows are deleted.
+  Check Performance leaves them hidden.
+- A chart, drawing, shape, note or theme in a file made to do harm, with
+  elements nested hundreds of thousands deep, or parts that name each
+  other in a chain without end, ended zcel. Past 128 levels, far more than
+  Excel writes, the part is taken for one zcel cannot read; it stays in
+  the file.
+- A formula an .xlsx file shares between cells, whose references run past
+  the last column or row when shifted, wraps around to the other side of
+  the sheet as Excel has it.
+- Saving a sheet with whole columns or rows merged no longer writes a
+  blank cell for each place in them, which took over a gigabyte of memory
+  for one column. The merged range alone is written, as Excel does.
+- A sheet with many data tables is calculated much faster: they are
+  worked out in one copy of the workbook instead of one for each.
 - A table with a line break in a column's header is saved so that Excel
   opens the file, and its header is read as it is.
 - A PivotTable of dates in January and February 1900 is saved with the

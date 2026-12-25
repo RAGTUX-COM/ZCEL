@@ -57,7 +57,8 @@ impl Element {
         self
     }
 
-    /// The element `xml` holds.
+    /// The element `xml` holds, if it is whole and not nested deeper than
+    /// any is.
     pub fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut open: Vec<Self> = Vec::new();
@@ -65,6 +66,7 @@ impl Element {
             let before = reader.buffer_position() as usize;
             let mut done = None;
             match reader.read_event().ok()? {
+                Event::Start(_) if open.len() >= super::super::MAX_NESTING => return None,
                 Event::Start(e) => {
                     let tag = Tag::from_start(&e)?;
                     open.push(Self {
@@ -148,5 +150,23 @@ impl Element {
     pub fn remove(&mut self, names: &[&str]) {
         self.items
             .retain(|i| i.element().is_none_or(|e| !names.contains(&e.name())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::MAX_NESTING;
+    use super::*;
+
+    #[test]
+    fn elements_nested_without_end_are_not_read() {
+        let nested = |depth: usize| "<a>".repeat(depth) + &"</a>".repeat(depth);
+        assert!(Element::parse(&nested(1_000_000)).is_none());
+        assert!(Element::parse(&nested(MAX_NESTING + 1)).is_none());
+        let deepest = nested(MAX_NESTING);
+        assert_eq!(
+            Element::parse(&deepest).unwrap().to_xml(),
+            deepest.replace("<a></a>", "<a/>")
+        );
     }
 }

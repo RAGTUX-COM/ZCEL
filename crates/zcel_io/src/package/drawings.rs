@@ -1274,7 +1274,21 @@ impl<'a> Sources<'a> {
         types: &mut Types,
         added: &mut Vec<(String, Vec<u8>)>,
     ) -> Result<String, Error> {
-        if part.starts_with("xl/media/") {
+        self.copy_chain(part, MOST_LINKS, copied, taken, types, added)
+    }
+
+    /// The same for a part `links` links from the deepest that is copied:
+    /// past that the copy shows the file's own, as it does images.
+    fn copy_chain(
+        &mut self,
+        part: &str,
+        links: usize,
+        copied: &mut HashMap<String, String>,
+        taken: &mut HashSet<String>,
+        types: &mut Types,
+        added: &mut Vec<(String, Vec<u8>)>,
+    ) -> Result<String, Error> {
+        if part.starts_with("xl/media/") || links == 0 {
             return Ok(part.to_owned());
         }
         if let Some(name) = copied.get(part) {
@@ -1309,7 +1323,7 @@ impl<'a> Sources<'a> {
                     continue;
                 };
                 let to = resolve(dir_of(part), &target);
-                let new = self.copy_part(&to, copied, taken, types, added)?;
+                let new = self.copy_chain(&to, links - 1, copied, taken, types, added)?;
                 if new != to {
                     tag.set("Target", escape(&relative(dir_of(&name), &new)));
                     child.xml = tag.to_xml(inner);
@@ -1769,10 +1783,23 @@ fn moved(xml: &str, anchor: &Anchor) -> String {
     out
 }
 
+/// How long a chain of parts, each naming the next, a copy follows. A
+/// chart with its style and colours, or a diagram, takes two or three; one
+/// without an end was made to use up the stack.
+pub(super) const MOST_LINKS: usize = 32;
+
 /// An anchor element made one of the kind `anchor` is, with its corners or
 /// its place and size, when it was one of another kind. What it holds, and
 /// a wrapper around it, stay as written.
 fn of_kind(xml: &str, anchor: &Anchor) -> String {
+    of_kind_within(xml, anchor, MOST_WRAPPERS)
+}
+
+/// How many wrappers an anchor may be in: more than the two there are, a
+/// choice and the way chosen, one in another.
+const MOST_WRAPPERS: usize = 8;
+
+fn of_kind_within(xml: &str, anchor: &Anchor, wrappers: usize) -> String {
     let Some((mut tag, inner)) = split_element(xml) else {
         return xml.to_owned();
     };
@@ -1782,9 +1809,11 @@ fn of_kind(xml: &str, anchor: &Anchor) -> String {
         Anchor::Absolute { .. } => "absoluteAnchor",
     };
     match local(&tag.name) {
-        "AlternateContent" | "Choice" | "Fallback" => {
+        "AlternateContent" | "Choice" | "Fallback" if wrappers > 0 => {
             let parts = children(xml).into_iter();
-            let inner: String = parts.map(|c| of_kind(&c.xml, anchor)).collect();
+            let inner: String = parts
+                .map(|c| of_kind_within(&c.xml, anchor, wrappers - 1))
+                .collect();
             return tag.to_xml(&inner);
         }
         "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor" if local(&tag.name) != kind => {}
@@ -2318,6 +2347,81 @@ mod tests {
     use super::*;
 
     const ANCHOR: &str = r#"<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>228600</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Picture 1" descr="a &amp; b"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="609600" y="381000"/><a:ext cx="228600" cy="228600"/></a:xfrm></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>"#;
+
+    #[test]
+    fn an_anchor_in_wrappers_without_end_stays_as_written() {
+        let to = Anchor::Absolute {
+            pos: (1, 2),
+            size: (3, 4),
+        };
+        let wrapped = |times: usize| {
+            let (open, close) = ("<mc:Choice>".repeat(times), "</mc:Choice>".repeat(times));
+            format!("{open}{ANCHOR}{close}")
+        };
+        assert!(of_kind(&wrapped(2), &to).contains("<xdr:absoluteAnchor>"));
+        let deep = wrapped(20_000);
+        assert_eq!(of_kind(&deep, &to), deep);
+    }
+
+    /// Parts each naming the next, more of them than the stack holds.
+    #[test]
+    fn a_copy_follows_a_chain_of_parts_only_so_far() {
+        use std::io::Write;
+        const COUNT: usize = 20_000;
+        const LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/x";
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut put = |name: &str, xml: &str| {
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        };
+        put(WORKBOOK, "<workbook/>");
+        put(WORKBOOK_RELS, "<Relationships/>");
+        put(CONTENT_TYPES, "<Types/>");
+        for n in 0..COUNT {
+            put(&format!("xl/x/p{n}.xml"), "<x/>");
+            put(
+                &format!("xl/x/_rels/p{n}.xml.rels"),
+                &format!(
+                    r#"<Relationships><Relationship Id="rId1" Type="{LINK}" Target="p{}.xml"/></Relationships>"#,
+                    n + 1
+                ),
+            );
+        }
+        put(&format!("xl/x/p{COUNT}.xml"), "<x/>");
+        let bytes = zip.finish().unwrap().into_inner();
+        let mut sources = Sources::open(&bytes).unwrap();
+        let mut types = Types::parse("<Types/>").unwrap();
+        let mut copy = |part: &str| {
+            let mut added = Vec::new();
+            sources
+                .copy_part(
+                    part,
+                    &mut HashMap::new(),
+                    &mut HashSet::new(),
+                    &mut types,
+                    &mut added,
+                )
+                .unwrap();
+            added.len()
+        };
+        // A part and its relationships for each, but for the last.
+        assert_eq!(copy(&format!("xl/x/p{}.xml", COUNT - 3)), 7);
+        assert_eq!(copy("xl/x/p0.xml"), 2 * MOST_LINKS);
+        let mut carried = |part: &str| {
+            let rel = super::super::Rel {
+                id: "rId1".into(),
+                kind: LINK.into(),
+                target: part.into(),
+                external: false,
+            };
+            let mut parts = Vec::new();
+            copies::carried(&mut sources, &rel, "xl/x/start.xml", &mut parts).then_some(parts.len())
+        };
+        assert_eq!(carried(&format!("p{}.xml", COUNT - 3)), Some(4));
+        assert_eq!(carried("p0.xml"), None);
+    }
 
     fn child(xml: &str) -> Child {
         Child {

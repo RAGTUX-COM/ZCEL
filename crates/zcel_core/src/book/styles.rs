@@ -241,9 +241,11 @@ impl Book {
         self.grid(sheet)?.row_styles.get(&row).copied()
     }
 
+    /// Gives a row's cells a style, the plain one included where a column
+    /// has another.
     pub fn set_row_style(&mut self, sheet: SheetId, row: u32, style: Option<CellStyle>) {
         if let Some(grid) = self.grid_mut(sheet) {
-            match style.filter(|s| !s.is_default()) {
+            match style.filter(|s| !s.is_default() || !grid.col_styles.is_empty()) {
                 Some(s) => grid.row_styles.insert(row, s),
                 None => grid.row_styles.remove(&row),
             };
@@ -257,11 +259,14 @@ impl Book {
             .flat_map(|g| g.row_styles.iter().map(|(r, s)| (*r, *s)))
     }
 
-    /// Stores a style for one cell, as files record them. Unlike
-    /// [`Book::set_style`] this is meant for loading, not undoable edits.
+    /// Stores a style for one cell, as files record them: the plain one too
+    /// where its row or column has another. Unlike [`Book::set_style`] this
+    /// is meant for loading, not undoable edits.
     pub fn set_cell_style(&mut self, sheet: SheetId, at: CellRef, style: Option<CellStyle>) {
         if let Some(grid) = self.grid_mut(sheet) {
-            match style.filter(|s| !s.is_default()) {
+            let lent =
+                grid.row_styles.contains_key(&at.row) || grid.col_styles.contains_key(&at.col);
+            match style.filter(|s| lent || !s.is_default()) {
                 Some(s) => grid.cell_styles.insert(at, s),
                 None => grid.cell_styles.remove(&at),
             };
@@ -423,8 +428,10 @@ fn intersect(a: &CellRange, b: &CellRange) -> Option<CellRange> {
     (start.row <= end.row && start.col <= end.col).then_some(CellRange { start, end })
 }
 
-/// Moves a sheet's row and column styles with their lines.
+/// Moves a sheet's row and column styles and number formats with their
+/// lines.
 pub(super) fn shift_line_styles(grid: &mut Grid, edit: &LineEdit) {
+    grid.line_formats.shift(edit);
     let styles = match edit.axis {
         Axis::Rows => &mut grid.row_styles,
         Axis::Cols => &mut grid.col_styles,

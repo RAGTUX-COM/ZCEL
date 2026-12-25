@@ -834,7 +834,7 @@ fn part_xml(link: &ExternalBook, targets: &Targets) -> String {
             out.push_str(&format!(r#"<row r="{}">"#, row[0].0.row + 1));
             for (at, value) in row {
                 let (kind, text) = match value {
-                    CellValue::Number(n) => ("", n.to_string()),
+                    CellValue::Number(n) => ("", crate::numbers::text(*n)),
                     CellValue::Text(t) => (r#" t="str""#, escape(t)),
                     CellValue::Bool(b) => (r#" t="b""#, u8::from(*b).to_string()),
                     CellValue::Error(e) => (r#" t="e""#, cached_error(*e).to_owned()),

@@ -359,7 +359,7 @@ pub(crate) fn write_formula(
     let text = to_file(&src);
     let mut f = Formula::new(format!("={text}"));
     if let Some(v) = book.get(sheet, at) {
-        f = f.set_result(v.to_string());
+        f = f.set_result(result_text(v));
     }
     // MAX_COLS is 16 384, so every column fits in a u16.
     let (row, col) = (at.row, at.col as u16);
@@ -421,7 +421,7 @@ pub(crate) fn write_kept(
     // Not canonicalised: the text goes back as it came, apart from the
     // function prefixes the writer adds.
     let text = formula::spill_refs_to_file(&kept.formula);
-    let f = Formula::new(format!("={text}")).set_result(kept.value.to_string());
+    let f = Formula::new(format!("={text}")).set_result(result_text(&kept.value));
     // MAX_COLS is 16 384, so every column fits in a u16.
     let (row, col) = (at.row, at.col as u16);
     match kept.array {
@@ -439,6 +439,14 @@ pub(crate) fn write_kept(
         }
     }
     Ok(())
+}
+
+/// A formula's result as a file keeps it: a number with all its digits.
+fn result_text(value: &CellValue) -> String {
+    match value {
+        CellValue::Number(n) => crate::numbers::text(*n),
+        value => value.to_string(),
+    }
 }
 
 /// Writes a constant value.

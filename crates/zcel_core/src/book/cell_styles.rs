@@ -248,6 +248,7 @@ pub(super) struct SheetLooks {
     cell_styles: CellStyles,
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
+    line_formats: super::line_looks::LineFormats,
 }
 
 /// A book's named styles and the looks of the sheets a change of them
@@ -409,6 +410,7 @@ impl Book {
                 now.sheets.push(looks_of(was.sheet, grid));
                 grid.formats = was.formats.clone().into();
                 grid.cell_formats = was.cell_formats.clone();
+                grid.line_formats = was.line_formats.clone();
                 was.put_styles(grid);
             }
         }
@@ -453,6 +455,7 @@ pub(super) fn looks_of(sheet: SheetId, grid: &Grid) -> SheetLooks {
         cell_styles: grid.cell_styles.clone(),
         col_styles: grid.col_styles.clone(),
         row_styles: grid.row_styles.clone(),
+        line_formats: grid.line_formats.clone(),
     }
 }
 
@@ -549,7 +552,9 @@ impl<'a> Restyle<'a> {
                 let style = Self::layered(grid, *at, *own);
                 (style.named_style == name).then(|| {
                     let layer = grid.formats.last_at(*at).map(|(_, f)| f);
-                    let format = layer.or_else(|| grid.cell_formats.get(at));
+                    let format = layer
+                        .or_else(|| grid.cell_formats.get(at))
+                        .or_else(|| grid.line_formats.at(*at));
                     (*at, (self.patch(&style), self.number(format)))
                 })
             })
@@ -560,10 +565,20 @@ impl<'a> Restyle<'a> {
         // All worked out from the looks as they are, then given.
         let mut ranges = self.ranges(grid);
         let cells = self.cells(grid);
-        let lines = grid.col_styles.values_mut();
-        for style in lines.chain(grid.row_styles.values_mut()) {
+        let formats = &mut grid.line_formats;
+        let cols = grid.col_styles.iter_mut().zip(std::iter::repeat(true));
+        let rows = grid.row_styles.iter_mut().zip(std::iter::repeat(false));
+        for ((line, style), is_col) in cols.chain(rows) {
             if style.named_style == Some(self.old.name) {
                 self.patch(style).apply(style);
+                let formats = if is_col {
+                    &mut formats.cols
+                } else {
+                    &mut formats.rows
+                };
+                if let Some(format) = self.number(formats.get(line)) {
+                    formats.insert(*line, format);
+                }
             }
         }
         for (at, (patch, format)) in cells {

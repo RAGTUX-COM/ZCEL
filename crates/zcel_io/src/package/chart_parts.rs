@@ -53,9 +53,9 @@ fn esc(text: &str) -> String {
     quick_xml::escape::escape(text).into_owned()
 }
 
-/// A number as chart parts write them: no exponent, no needless zeros.
+/// A number as chart parts have them.
 fn num(n: f64) -> String {
-    n.to_string()
+    crate::numbers::text(n)
 }
 
 /// Where the chart's data comes from now, for the caches a part carries

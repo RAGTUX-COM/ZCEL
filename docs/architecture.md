@@ -74,9 +74,9 @@ does not model and what was not understood, so the user is told once.
 
 - **xlsx/xlsm** are read by zcel's own code over the zip package
   (`archive.rs`): `cells.rs` streams each worksheet's XML in one pass,
-  reading values the way calamine does (shared strings, shared formulas
-  expanded with `calamine::expand_shared_formula`, whose cells then share
-  one tree again as copies); `layout.rs`, `styles.rs`,
+  with shared strings, and shared formulas expanded as Excel does
+  (`shared_formulas.rs`), whose cells then share one tree again as
+  copies; `layout.rs`, `styles.rs`,
   `names.rs`, `conditional.rs`, `validation.rs`, `tables.rs`, `metadata.rs`
   and the `package/*` modules read the rest. Formula text has its
   `_xlfn.` prefixes stripped and `ANCHORARRAY(A1)` turned back into `A1#`
@@ -101,6 +101,10 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- **xls** files older than Excel 97 have nearly the same records, with
+  text in a code page and narrower references. `binary/older.rs` rewrites
+  the stream as one of Excel 97's, which `xls.rs` then reads, so there is
+  one reader to keep safe.
 - **ods** goes the same way too: `binary/ods.rs` reads `content.xml` with a
   pull reader (`ods/xml.rs`) that knows no entities but XML's own, and
   writes the same package; `ods/formula.rs` turns OpenFormula into
@@ -118,9 +122,7 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
-- **.xls files older than Excel 97** are read through
-  `calamine::open_workbook_auto` (`read_other`). All of these are
-  read-only.
+- .xlsb, .xls and .ods files are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

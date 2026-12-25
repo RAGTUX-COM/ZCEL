@@ -96,7 +96,7 @@ impl fmt::Display for PackageLimit {
 pub(crate) struct Archive {
     zip: RefCell<ZipArchive<Cursor<Vec<u8>>>>,
     /// Entry indexes by name lowercased with `/` separators, for parts a
-    /// relationship names in another case, which calamine finds too.
+    /// relationship names in another case.
     folded: HashMap<String, usize>,
     /// Parts read as text so far; `None` for one that is missing or not
     /// UTF-8.
@@ -113,6 +113,11 @@ pub(crate) struct Archive {
     sheets: OnceCell<Option<Vec<(String, String)>>>,
 }
 
+/// A package that is not one, or a part of it that cannot be read.
+pub(crate) fn zip_error(e: zip::result::ZipError) -> Error {
+    Error::Xlsx(e.to_string())
+}
+
 impl Archive {
     pub(crate) fn open(path: &Path) -> Result<Self, Error> {
         Self::from_bytes(std::fs::read(path)?)
@@ -120,8 +125,7 @@ impl Archive {
 
     /// Opens the package held in `bytes`, refusing one past the limits.
     pub(crate) fn from_bytes(bytes: Vec<u8>) -> Result<Self, Error> {
-        let zip = ZipArchive::new(Cursor::new(bytes))
-            .map_err(|e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e))))?;
+        let zip = ZipArchive::new(Cursor::new(bytes)).map_err(zip_error)?;
         check_declared(&zip)?;
         let folded = zip
             .file_names()

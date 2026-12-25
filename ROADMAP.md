@@ -1081,9 +1081,7 @@ Saving was not worked on and is the slowest thing left: about half of
 it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
-rewrites, formulas have a tree each rather than one per filled column,
-and .xls and .ods still go through calamine's dense grid (.xls no longer
-does, see 0.4-B).
+rewrites, and formulas have a tree each rather than one per filled column.
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5299,6 +5297,9 @@ need has its API in `zcel_core`, tested without a window.
   after it, where Excel computes tables in an order of its own and can
   show the earlier table's previous values until the next
   recalculation; zcel shows what Excel shows after F9.
+  Since 2026-12-24 the tables of one calculation share one scratch
+  copy, where each made its own
+  (`many_tables_are_worked_out_in_reasonable_time`).
 - **S** ~~Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
@@ -5941,19 +5942,60 @@ found") come back from zcel's save with nothing dropped, and
   ciphers, the properties and damaged files. Left: charts, pictures,
   shapes and controls, tables (their cells stay), PivotTables, macros,
   connections, custom views, a remembered sort and phonetic guides, which
-  the message on opening names when the file has them; files older
-  than Excel 97, which calamine still reads as cells and formulas.
+  the message on opening names when the file has them. (Files older than
+  Excel 97 are read too since 2026-12-24, see below.)
   Reviewed 2026-12-24 with files made to do harm, both formats: what a
   record repeats or points at is read once, formula text and array
   formulas come out of a fixed room, and data tables no larger than
   their sheet are worked out. `binary.rs` holds tests that change bytes
   and rearrange whole records of the fixtures.
-- **S** Damaged `.xls` files from before Excel 97 still end zcel: calamine
+- **S** ~~A chart part nested without end overflows the stack.~~ Done
+  2026-12-24: `charts::Node::parse` and the drawings' `Element::parse`
+  read no part nested past `package::MAX_NESTING` (128), so what walks or
+  drops their trees is bounded too; `.ods` parts and metafile regions had
+  such a limit already. The text of notes is read without recursion, an
+  anchor's wrappers and the chains of parts a copy follows have limits of
+  their own. Tests beside each, with parts deeper than the stack: the
+  chart one overflowed it before.
+- **S** ~~`zeroHeight` (rows hidden by default) is written for `.xlsb` and
+  read by nothing.~~ Done 2026-12-24: hidden rows and columns are held as
+  runs (`book/line_set.rs`), so that a million of them cost one;
+  `cells.rs` and `layout.rs` read the attribute, and `outline::hide_rest`
+  writes it when all rows from one in the upper half on are hidden. An
+  `.ods` file of Excel's gives those rows no height, which counts as
+  hidden. `tests/lines.rs`, with workbooks Excel made in every format.
+- **S** ~~A format on a whole column or row is saved only as far as the
+  sheet is used.~~ Done 2026-12-24: `Book::saved_looks`
+  (`book/line_looks.rs`) works out what a file says of the columns, of the
+  rows and of the cells that differ, as measured in Excel 365: a block to
+  the end of the sheet is its columns' look and the rows above it have
+  their own, and where a row and a column cross the cell has both. Read
+  back, a cell without a style in such a line is a plain one. Number
+  formats of columns and rows are kept in the book beside their styles.
+  Tests: random layers in `line_looks.rs`, `tests/lines.rs`, and
+  `tests/twins.rs` for `.xlsb` and `.xls`. Left: a block of more than
+  500,000 cells that is neither whole lines nor reaches the end of the
+  sheet is still saved as far as the sheet is used.
+- **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
-  file's code page, no shared strings, and narrower references.
+  file's code page, no shared strings, and narrower references.~~ Done
+  2026-12-24: `binary/older.rs` rewrites the records of BIFF2 to BIFF5 as
+  BIFF8's, which `binary/xls.rs` reads as it did, and no `.xls` file is
+  given to calamine any more. With zcel's `.ods` reader, nothing zcel
+  itself does goes through it: it is a dev-dependency, the outside reader
+  the tests compare saved values with (`tests/support/compare.rs`). Excel 365 still
+  writes Excel 5.0/95 workbooks (file format 39) and none older:
+  `make-other-formats.ps1` makes seven, and `tests/twins.rs` compares each
+  with the `.xlsx` Excel saved after it opened it. The tests in
+  `binary.rs` that change bytes and rearrange records go over them too.
+  Left: sheets of Excel 2 to 4 are read by the published layout and
+  tested with files made by hand, as Excel's File Block refuses to open
+  any; workbooks of Excel 4.0 (`.xlw`) are refused, as are files with a
+  password from before Excel 97 (obscured by XOR); and the colours Excel
+  keeps for newer versions beside an old file's styles are not read.
 - **L** ~~`.ods`.~~ Done 2026-12-24: `binary/ods.rs` and `binary/ods/`
   turn an OpenDocument spreadsheet into the `.xlsx` package that says the
   same, as the readers of the two formats above do: values, formulas and
@@ -8113,7 +8155,7 @@ contain user-submitted files of unclear provenance):
 - rust_xlsxwriter and XlsxWriter `test/comparison/xlsx_files`: hundreds of
   Excel-authored reference files built for byte comparison of writer output.
   The most directly useful for our writer.
-- calamine `tests/`: fixtures for the reader we already use.
+- calamine `tests/`: fixtures for the reader our tests compare with.
 - openpyxl `tests/data`, ExcelJS `spec/integration/data`, ClosedXML
   `ClosedXML.Tests/Resource`: focused files for styles, CF, validation,
   tables, images (MIT).

@@ -17,8 +17,29 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use zcel_core::formula::{may_be_copy, shift_references_checked};
+use zcel_core::formula::{
+    may_be_copy, shift_references, shift_references_checked, shift_references_wrapping,
+};
 use zcel_core::{CellRange, CellRef};
+
+/// The text a shared formula has in the cell `to`, given its `text` and the
+/// cell that is for, both by zero-based row and column: what copying it
+/// there writes, but that a reference going past an edge of the sheet
+/// comes back in at the other one, as in Excel, which holds these
+/// references as distances.
+pub(crate) fn expand(text: &str, from: (u32, u32), to: (u32, u32)) -> String {
+    let rows = i64::from(to.0) - i64::from(from.0);
+    let cols = i64::from(to.1) - i64::from(from.1);
+    if let Some(copy) = shift_references_checked(text, rows, cols) {
+        return copy;
+    }
+    let wrapped = shift_references_wrapping(text, rows, cols);
+    if wrapped != text {
+        return wrapped;
+    }
+    // Text zcel does not read, which stays the file's.
+    shift_references(text, rows, cols)
+}
 
 /// A run of formulas written as one shared formula: a column, a row or a
 /// block of them, the first, top left, holding the text.
@@ -207,6 +228,53 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn followers_have_the_text_copying_writes() {
+        // Kept as they are: strings, functions, names, sheets, tables.
+        assert_eq!(
+            expand(
+                r#"IF(A1="B2",LOG10(B2),Q1.x)+Sales[@Q1]+'A1 B2'!C3+Q1!D4"#,
+                (0, 0),
+                (2, 1)
+            ),
+            r#"IF(B3="B2",LOG10(C4),Q1.x)+Sales[@Q1]+'A1 B2'!D5+Q1!E6"#
+        );
+        assert_eq!(
+            expand(
+                "SUM(A1:B2,$A1,A$1,$A$1,3:4,C:D)+[1]Sheet1!E5",
+                (0, 0),
+                (2, 1)
+            ),
+            "SUM(B3:C4,$A3,B$1,$A$1,5:6,D:E)+[1]Sheet1!F7"
+        );
+        // Text that is no formula has its references moved too.
+        assert_eq!(expand("A1+#", (0, 0), (1, 0)), "A2+#");
+    }
+
+    /// As Excel 365 reads them, measured with a file made by hand.
+    #[test]
+    fn followers_go_round_the_edges_of_the_sheet() {
+        assert_eq!(expand("XFC5+$XFD$7", (0, 0), (0, 1)), "XFD5+$XFD$7");
+        assert_eq!(expand("XFC5+$XFD$7", (0, 0), (0, 2)), "A5+$XFD$7");
+        assert_eq!(expand("SUM(XFC1:XFD2)", (2, 0), (2, 1)), "SUM(XFD1:A2)");
+    }
+
+    /// What another reader makes of plain formulas is the same.
+    #[test]
+    fn followers_are_as_another_reader_has_them() {
+        for text in [
+            "A1*2+$B$3",
+            "SUM(A1:A9)/COUNT($A$1:$A$9)",
+            r#"IF(C4>0,"C4",LOG10(D5))"#,
+            "SUM(4:5)+SUM(B:C)",
+        ] {
+            for to in [(0, 0), (1, 0), (0, 3), (700, 30)] {
+                let theirs = calamine::expand_shared_formula(text, (0, 0), to).unwrap();
+                assert_eq!(expand(text, (0, 0), to), theirs);
+            }
+        }
     }
 
     fn runs_of(cells: &[(&str, &str)]) -> Vec<String> {

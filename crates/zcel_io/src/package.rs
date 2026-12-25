@@ -85,6 +85,11 @@ pub(crate) const OFFICE_2013_THEME: &str = include_str!("package/office-2013-the
 const CALC_CHAIN: &str = "xl/calcChain.xml";
 const VBA_PROJECT: &str = "xl/vbaProject.bin";
 
+/// How deep elements may be nested in a part that is read as a tree. What
+/// Excel writes stays far below it; a part past it was made to use up the
+/// stack, and is one zcel cannot read.
+pub(crate) const MAX_NESTING: usize = 128;
+
 /// Worksheet elements the book models, which the generated sheet supplies.
 const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "dimension",
@@ -2370,14 +2375,24 @@ fn legacy_notes(xml: &str) -> Vec<(CellRef, Note)> {
 /// The text of every `<t>` in a rich text element, run after run.
 fn runs_text(xml: &str) -> String {
     let mut out = String::new();
-    for child in children(xml) {
-        if local(&child.name) == "t" {
-            out.push_str(&inner_text(&child.xml));
-        } else {
-            out.push_str(&runs_text(&child.xml));
+    let mut reader = Reader::from_str(xml);
+    // Where the text begins, inside a `<t>`.
+    let mut text = None;
+    loop {
+        let before = reader.buffer_position() as usize;
+        match reader.read_event() {
+            Ok(Event::Start(e)) if text.is_none() && e.local_name().as_ref() == "t" => {
+                text = Some(reader.buffer_position() as usize);
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == "t" => {
+                if let Some(raw) = text.take().and_then(|from| xml.get(from..before)) {
+                    out.push_str(&unescape(raw));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return out,
+            _ => {}
         }
     }
-    out
 }
 
 /// The text content of an element with no child elements.
@@ -3088,6 +3103,18 @@ pub(crate) fn rewrite_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notes_text_is_read_however_deep_it_is() {
+        let runs = "<text><r><rPr><b/></rPr><t>a &amp; </t></r><r><t/></r><r><t xml:space=\"preserve\"> b</t></r></text>";
+        assert_eq!(runs_text(runs), "a &  b");
+        let depth = 300_000;
+        let (open, close) = ("<r>".repeat(depth), "</r>".repeat(depth));
+        assert_eq!(
+            runs_text(&format!("<text>{open}<t>x</t>{close}</text>")),
+            "x"
+        );
+    }
 
     /// The custom style "Tally" of `excel-oracle/cell-formats.xlsx` came
     /// back in another format: its id was the original file's, and the

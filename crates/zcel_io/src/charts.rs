@@ -26,6 +26,9 @@ pub(crate) struct Node {
 }
 
 impl Node {
+    /// The part as a tree, or `None` when it is damaged or nested deeper
+    /// than any part is ([`MAX_NESTING`](crate::package::MAX_NESTING)),
+    /// which everything that walks a tree relies on.
     pub(crate) fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut stack: Vec<Node> = vec![Node::default()];
@@ -46,6 +49,7 @@ impl Node {
         };
         loop {
             match reader.read_event().ok()? {
+                Event::Start(_) if stack.len() > crate::package::MAX_NESTING => return None,
                 Event::Start(e) => stack.push(open(&e)),
                 Event::Empty(e) => stack.last_mut()?.children.push(open(&e)),
                 Event::Text(t) => stack.last_mut()?.text.push_str(&t.xml10_content()),
@@ -946,6 +950,7 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::package::MAX_NESTING;
     use zcel_core::chart::OFFICE_ACCENTS;
 
     const HEAD: &str = r#"<?xml version="1.0"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#;
@@ -956,6 +961,22 @@ mod tests {
             OFFICE_ACCENTS,
         )
         .unwrap()
+    }
+
+    /// A file made to use up the stack: parsing, walking and dropping a
+    /// tree each go as deep as it does.
+    #[test]
+    fn elements_nested_without_end_are_no_chart() {
+        let nested = |depth: usize| {
+            let (open, close) = ("<a:x>".repeat(depth), "</a:x>".repeat(depth));
+            format!(
+                "{HEAD}<c:chart><c:title><c:tx><c:rich>{open}<a:p><a:r><a:t>Deep</a:t></a:r></a:p>{close}</c:rich></c:tx></c:title><c:plotArea/></c:chart></c:chartSpace>"
+            )
+        };
+        assert_eq!(read(&nested(1_000_000), OFFICE_ACCENTS), None);
+        assert_eq!(read(&nested(MAX_NESTING), OFFICE_ACCENTS), None);
+        let chart = read(&nested(MAX_NESTING - 9), OFFICE_ACCENTS).unwrap();
+        assert!(format!("{:?}", chart.title).contains("Deep"));
     }
 
     #[test]

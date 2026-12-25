@@ -60,7 +60,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Check Performance.** The cells found are those Excel found in the
   workbooks tried, but the counts differ: zcel counts the cells of the
   ranges it lists, and a whole row as one. Excel cannot undo its
-  clearing; zcel can.
+  clearing; zcel can. Rows hidden to the end of the sheet, which cost a
+  file nothing, are left hidden and not listed; what Excel does with them
+  there was not tried.
 - **Inspect Document.** Excel Surveys are not looked for. More than 2,000
   separate groups of hidden rows or columns are not removed at once. Excel offers to save the workbook
   before it inspects; zcel does not, and most of its removals can be
@@ -77,6 +79,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   become one line when they are edited.
 - **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
   Find Previous in zcel.
+- **Formats of very large blocks.** A format on whole columns or rows, or
+  on a block that reaches the end of the sheet, is saved whole. One on
+  another block of more than 500,000 cells is saved only as far as the
+  sheet is used; Excel saves all of it.
 - **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
   in those formats is refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
@@ -89,9 +95,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   last row or column are left out, and of cells that a file only repeats,
   those past about three million. An `.ods` file with a password to open
   is refused.
-- **Data-loss risk: converting old `.xls` files.** An `.xls` file older
-  than Excel 97 is read as cells, formulas, merges, defined names and
-  sheet visibility only.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -102,6 +105,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
   A formula zcel cannot decode keeps its value.
+- **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
+  as later ones are, with the same things left out. A few colours that a
+  newer Excel put beside the old ones as it saved such a file are the old
+  ones, and the theme, which the format has no place for, is Office's of
+  2007. The single sheets of Excel 2 to 4 are read by the format's
+  published description, which could not be checked against Excel: it
+  blocks them (Trust Center > File Block). Workbooks of Excel 4.0
+  (`.xlw`), which hold their sheets another way, are refused.
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
