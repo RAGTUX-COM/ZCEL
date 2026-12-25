@@ -526,6 +526,8 @@ struct View {
     split: Option<Split>,
     /// The pane last worked in, when split.
     pane: zcel_core::PaneId,
+    /// The drawings selected, which only undo and redo go back to.
+    drawings: Vec<zcel_core::DrawingId>,
 }
 
 /// How an in-progress edit was started, which decides what arrow keys do.
@@ -995,6 +997,7 @@ impl GridState {
             origin: split.map_or(self.origin, |s| CellRef::new(s.rows[1], s.cols[1])),
             split,
             pane: self.active_pane,
+            drawings: self.selected_drawings(),
         }
     }
 
@@ -1055,6 +1058,7 @@ impl GridState {
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         });
         self.restore(view);
     }
@@ -3237,6 +3241,7 @@ impl GridState {
             origin: CellRef::new(0, 0),
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         });
         if view.active != cell {
             view.active = cell;
@@ -3659,6 +3664,17 @@ impl GridState {
         // A sheet just put back is shown.
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
+        }
+        // Of a step of cells or lines, which took drawings along, the
+        // cells are selected.
+        if let Some(DrawingStep(was)) = &drawings
+            && edits.is_empty()
+            && lines.is_none()
+            && data.is_none()
+            && pivots.is_none()
+            && sheet_step.is_none()
+        {
+            self.select_restored(was, &view.drawings);
         }
         let change = Change {
             edits,

@@ -2,6 +2,7 @@
 //! selected, and moving, resizing, deleting and inserting them as
 //! undoable steps.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use zcel_core::chart::{Chart, ChartChoice, ChartType, SeriesForm};
@@ -119,6 +120,33 @@ impl GridState {
         }
         self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
         self.also_drawings.1.clear();
+    }
+
+    /// Selects the drawings that undo or redo changed or put back, as
+    /// Excel does wherever the selection was. `was` is what the drawings
+    /// were before it, and `held` those selected when the step was made:
+    /// the ones moved where only their order changed.
+    pub(super) fn select_restored(&mut self, was: &DrawingSnapshot, held: &[DrawingId]) {
+        if self.on_chart_sheet() {
+            return;
+        }
+        let before: HashMap<DrawingId, &Drawing> =
+            was.drawings(self.sheet).map(|d| (d.id, d)).collect();
+        let changed: Vec<DrawingId> = self
+            .drawings()
+            .filter(|d| !d.hidden && before.get(&d.id).is_none_or(|b| *b != *d))
+            .map(|d| d.id)
+            .collect();
+        let order = |ids: &mut dyn Iterator<Item = DrawingId>| ids.collect::<Vec<_>>();
+        let now = order(&mut self.drawings().map(|d| d.id));
+        if !changed.is_empty() {
+            self.select_drawings(&changed);
+        } else if now.len() == before.len()
+            && now != order(&mut was.drawings(self.sheet).map(|d| d.id))
+        {
+            let held: Vec<DrawingId> = held.iter().copied().filter(|d| now.contains(d)).collect();
+            self.select_drawings(&held);
+        }
     }
 
     /// Selects the drawing in front of the selected one (or behind it), as

@@ -839,6 +839,8 @@ ordinary code changes meet the optimised build before a tag.
   deleting it takes it away, and each can be undone. Go To and the name
   box know a sheet's `Print_Area` too, and Go To lists no names of other
   sheets.
+- Undo and redo select the shapes, pictures and charts they change or put
+  back, as in Excel. They left none selected.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
