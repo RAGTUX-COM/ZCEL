@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 362 run a zcel command, 56 are missing
-(21 shown disabled, 35 left out with their groups), and 28 are out of
+Counts over the 446 controls: 363 run a zcel command, 55 are missing
+(23 shown disabled, 32 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2000,9 +2000,9 @@ KeyTip J A. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Current Selection | Chart Elements | combo | small | J A, E | missing | left out | none (field) |
-| 2 |  | Format Selection | button | small | J A, M | missing | left out | compose: select_object + paint_brush |
-| 3 |  | Reset to Match Style | button | small | J A, V | missing | left out | `arrow_reset` 20→16 |
+| 1 | Current Selection | Chart Elements | combo | small | J A, E | `chart_parts::SelectChartPart` for each part the chart has, by Excel's names; shows the part selected | yes | none (field) |
+| 2 |  | Format Selection | button | small | J A, M | missing | disabled | compose: select_object + paint_brush |
+| 3 |  | Reset to Match Style | button | small | J A, V | missing | disabled | `arrow_reset` 20→16 |
 | 4 | Insert Shapes | Shapes | gallery | inline | J A, S H | missing | left out | none (gallery of previews) |
 | 5 |  | Change Shape | dropdown | large | J A, I | missing | left out | `shapes` 32/16 |
 | 6 | Shape Styles | Quick Styles | gallery | inline | J A, S S | missing | left out | none (gallery of previews) |

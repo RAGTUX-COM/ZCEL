@@ -7404,6 +7404,38 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
+- **L** Parts of a chart selected and formatted as in Excel: a click on
+  the selected chart picks the part under it, the Chart Elements box of
+  the Format tab lists them, and Shape Fill, Shape Outline and Home's
+  font commands format the one selected. Done when each format is
+  written into that part of the chart's file as Excel writes it and
+  Excel reads it back. In progress, 2026-12-25. Done so far: every part
+  a chart is drawn with has an identity and Excel's name for it
+  (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
+  own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
+  and `chart::parts::parts` says where each is and which is at a point,
+  the smaller part over the larger. In the window a click on the selected
+  chart selects the part there, a second one the point, the label or the
+  legend entry (`state/chart_parts.rs`, `workbook/chart_parts.rs`), drawn
+  with a box and round handles or with handles on its bars, points or
+  lines; the arrow keys walk the parts, Esc steps out to the series, the
+  plot area, the chart area and the chart, and Delete takes away a title,
+  the legend, an axis, gridlines, a series, its labels, its trendline or
+  error bars as one undo step. The Chart Elements box on Chart Format
+  lists the parts and selects one, and each part is a node a screen
+  reader hears by its name, the selected one marked. The same on a chart
+  sheet. Decisions, all reversible: the arrow keys could not be watched
+  in Excel without taking the keyboard from the desktop (keys posted to
+  its window are ignored), so Up and Down go through the parts in the
+  order of the Chart Elements box and Left and Right through the points
+  of a series, the labels and the legend's entries, the group itself
+  between the last and the first; Esc's order was watched once (point,
+  series, plot area, chart area). With a chart selected the arrow keys
+  now walk its parts, as Excel's do, and no longer nudge it. Left: 3-D
+  charts, surface charts and the kinds Excel 2016 brought have only
+  their chart area, title, legend and labels as parts; tick marks, a
+  radar chart's category labels, walls and floors are not parts; a
+  legend entry and a single label are selected and cannot be deleted.
 
 ### 0.4-I. PivotTables and slicers
 

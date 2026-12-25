@@ -273,6 +273,12 @@ pub struct ChartFacts {
     pub name: String,
     /// The buttons a PivotChart shows.
     pub field_buttons: Option<FieldButtons>,
+    /// The parts the Chart Elements box lists, which of them is selected
+    /// and what the box says: the name of the selected part, a point or
+    /// a legend entry too.
+    pub parts: Vec<SharedString>,
+    pub part: Option<usize>,
+    pub part_name: SharedString,
 }
 
 impl ChartFacts {
@@ -663,6 +669,10 @@ impl Facts {
                     let mut facts = ChartFacts::read(chart);
                     let name = state.selected_drawing().map(|d| d.name.clone());
                     facts.name = name.unwrap_or_default();
+                    let (parts, part) = state.chart_part_names();
+                    facts.parts = parts.into_iter().map(Into::into).collect();
+                    facts.part = part;
+                    facts.part_name = state.chart_part_name().unwrap_or_default().into();
                     Some(facts)
                 }
                 _ => None,
@@ -1373,6 +1383,12 @@ pub fn navigation(f: &Facts) -> ControlState {
 /// A command on the selected chart.
 pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
+}
+
+/// The Chart Elements box: the part of the chart that is selected.
+pub fn chart_part(f: &Facts) -> ControlState {
+    let name = f.chart.as_ref().map(|c| c.part_name.clone());
+    chart(f).value(name.unwrap_or_default())
 }
 
 /// Quick Layout, for the kinds that have layouts.

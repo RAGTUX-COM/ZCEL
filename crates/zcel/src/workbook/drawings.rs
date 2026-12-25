@@ -73,6 +73,13 @@ pub(super) struct DrawingUi {
     pub(super) elements_at: gpui::Point<gpui::Pixels>,
     /// Where the selected timeline is in the window, as last drawn.
     pub(super) timeline_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
+    /// The parts of the selected chart, as last laid out.
+    pub(super) chart_parts: HashMap<DrawingId, super::chart_parts::PartsLaidOut>,
+    /// Where the selected chart is in the window, as last drawn.
+    pub(super) chart_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
+    /// How large a chart sheet's chart was last laid out, in pixels at
+    /// 100%, and how many times that it was drawn.
+    pub(super) chart_sheet_at: Option<((f32, f32), f32)>,
 }
 
 impl DrawingUi {
@@ -472,6 +479,11 @@ impl Workbook {
                     _ => handles(id, rect, cx),
                 });
             }
+            if let (true, DrawingKind::Chart(chart)) = (alone, &drawing.kind) {
+                let zoom = self.state.zoom();
+                let size = (rect.w / zoom, rect.h / zoom);
+                frame = frame.children(self.chart_part_layer(id, chart, size, zoom, window, cx));
+            }
             // Beside the chart, or inside it where the window ends.
             let elements = (alone
                 && dragged.is_none()
@@ -735,7 +747,11 @@ impl Workbook {
             return;
         }
         let keys = event.modifiers;
+        let was_selected = self.state.selected_drawings() == [id];
         self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
+        // A press inside the chart selected picks a part of it, and only
+        // one on its area goes on to move it.
+        let moves = handle.is_some() || self.press_chart_part(id, was_selected, event, window, cx);
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
         if handle.is_none() && event.click_count == 2 {
@@ -761,6 +777,10 @@ impl Workbook {
             dx: self.state.across(i64::from(h.dx)) as i8,
             ..h
         });
+        if !moves {
+            cx.notify();
+            return;
+        }
         // A drag protection would put back does not start.
         if !self.state.may_drag_drawing() {
             self.apply(cx, |_| {});

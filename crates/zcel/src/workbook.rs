@@ -362,6 +362,7 @@ mod calc;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
+mod chart_parts;
 mod chart_sheets;
 mod chart_styles;
 mod charts;
@@ -3938,6 +3939,7 @@ impl Workbook {
         let root = Self::on_chart_styles_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
+        let root = Self::chart_part_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);
         let root = Self::group_actions(root, cx);
@@ -3966,7 +3968,7 @@ impl Workbook {
                 if this.menu_open() {
                     this.close_menu(cx);
                 } else {
-                    this.update(cx, GridState::cancel);
+                    this.update(cx, GridState::escape);
                 }
             }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {

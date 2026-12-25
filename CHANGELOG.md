@@ -76,6 +76,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The parts of a chart can be selected. Click a chart that is selected to
+  pick the part under the pointer (the title, the legend, an axis, the
+  gridlines, the plot area, a series), and click again for a single
+  point, data label or legend entry. The arrow keys go from part to part,
+  Esc steps back out, and Delete removes the part. The Chart Elements box
+  on the Chart Format tab lists the parts by Excel's names and selects
+  the one you choose. Screen readers hear each part by its name.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and

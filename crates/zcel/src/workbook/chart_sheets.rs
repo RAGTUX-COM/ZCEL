@@ -41,6 +41,14 @@ impl Workbook {
             }
             _ => placeholder(drawing).into_any_element(),
         });
+        // The parts of the chart, selected as on an embedded one.
+        self.drawings.chart_sheet_at = Some(((w, h), zoom));
+        let parts = drawing.as_ref().and_then(|drawing| match &drawing.kind {
+            DrawingKind::Chart(chart) if self.state.selected_chart().is_some() => {
+                Some(self.chart_part_layer(drawing.id, chart, (w, h), zoom, window, cx))
+            }
+            _ => None,
+        });
         let buttons = drawing.as_ref().map(|drawing| {
             let at = Rect {
                 x: (room.0 - w * zoom) / 2. - self.state.header_width(),
@@ -89,6 +97,9 @@ impl Workbook {
                             if event.click_count == 2 && this.state.selected_chart().is_some() {
                                 this.ribbon_opened_drawing(cx);
                                 this.open_chart_dialog(window, cx);
+                            } else if let Some((id, _)) = this.state.selected_chart() {
+                                this.press_chart_part(id, true, event, window, cx);
+                                cx.notify();
                             }
                         }),
                     )
@@ -110,7 +121,8 @@ impl Workbook {
                         }),
                     )
                     .children(content)
-                    .children(buttons.into_iter().flatten()),
+                    .children(buttons.into_iter().flatten())
+                    .children(parts.into_iter().flatten()),
             )
             .into_any_element()
     }

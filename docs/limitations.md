@@ -1535,6 +1535,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   set by hand. A chart written by zcel names its cells where Excel's
   reads them through hidden names; Excel opens both. Programs that do not
   know these kinds show a box that says so.
+- **Parts of a chart.** A 3-D chart, a surface chart and the kinds Excel
+  2016 brought (waterfall, treemap and the rest) offer only their chart
+  area, title, legend and data labels as parts to select. Tick marks, the
+  category labels of a radar chart, walls and floors cannot be selected.
+  A legend entry and a single data label can be selected and not deleted.
+  The arrow keys go through the parts in the order of the Chart Elements
+  box, which may not be the order Excel's go in. Format Selection is
+  disabled: there is no Format pane for charts yet.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text

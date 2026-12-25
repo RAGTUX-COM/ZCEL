@@ -1,7 +1,8 @@
 //! The Chart Design and Format tabs, shown while a chart is selected.
 //! zcel's chart dialog (`EditChart`) holds what several of Excel's
-//! controls do, so they open it. Left out of Format: every group but
-//! Accessibility, Arrange and Size.
+//! controls do, so they open it. Format acts on the part of the chart
+//! that is selected (`workbook/chart_parts.rs`). Left out of it: Insert
+//! Shapes, the galleries of styles and the effects.
 
 use super::*;
 
@@ -166,6 +167,52 @@ pub const CHART_FORMAT: Tab = Tab {
     context: Some(Context::Chart),
     steps: steps::CHART_FORMAT,
     groups: &[
+        Group {
+            id: "chart_format.current_selection",
+            label: "Current Selection",
+            keytip: "ZE",
+            icon: fluent("paint_brush"),
+            controls: &[
+                new(
+                    "chart_format.current_selection.chart_elements",
+                    "Chart Elements",
+                    "E",
+                    Kind::Combo {
+                        menu: |f| ra::chart_part_menu(f.chart.as_ref()),
+                        widths: &[150.],
+                    },
+                    Icon::None,
+                    Run::Menu,
+                )
+                .with(st::chart_part)
+                .says("Select a part of the chart: its title, an axis, the legend, a series."),
+                button(
+                    "chart_format.current_selection.format_selection",
+                    "Format Selection",
+                    "M",
+                    fluent("paint_brush"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "chart_format.current_selection.reset_to_match_style",
+                    "Reset to Match Style",
+                    "V",
+                    fluent("arrow_reset"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[Stack(
+                3,
+                &[
+                    Field("chart_elements", 0),
+                    Lab("format_selection"),
+                    Lab("reset_to_match_style"),
+                ],
+            )])],
+        },
         alt_text!("chart_format"),
         arrange!("chart_format"),
         size!("chart_format"),
