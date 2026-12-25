@@ -1437,8 +1437,13 @@ pub(super) fn focusable(
             this.focus_stop_by_id(&id, window, cx);
         }
     });
+    let focus: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |window, cx| {
+        focus(&(), window, cx);
+    });
+    #[cfg(test)]
+    super::a11y_shell::seen::record_focus(&focus);
     el.on_a11y_action(A11yAction::Focus, move |_, window, cx: &mut App| {
-        focus(&(), window, cx)
+        focus(window, cx)
     })
 }
 
