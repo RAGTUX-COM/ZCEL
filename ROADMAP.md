@@ -6120,7 +6120,11 @@ Names groups runs; none is shown disabled.
   Reviewed 2026-12-25 with two sheets grouped in Excel 365: Clear
   Comments and Notes, Clear Hyperlinks, AutoSum over a selection and
   Ctrl+8 are done to both, and Reset All Page Breaks is greyed; zcel does
-  the same.
+  the same. Done 2026-12-25, read from Excel the same way: a formula
+  entered as an array is on both, each reading its own cells, and refused
+  on both where one has part of another array; Delete Comment takes the
+  thread, replies and all, and on the other sheet the thread or the note
+  of that cell.
   Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
   model holds, each read from Excel through `ExecuteMso` or COM first:
   Orientation (`GridState::toggle_rotation`: an angle chosen again goes

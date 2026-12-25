@@ -636,6 +636,42 @@ mod tests {
         assert_eq!(s.book.fixed_array(ids[1], at("C3")), Some(lower));
     }
 
+    /// Excel 365: Delete Comment in a group takes the thread of the
+    /// active cell off the sheet shown, and the thread or the note there
+    /// off the others, replies and all.
+    #[test]
+    fn a_thread_is_deleted_on_every_sheet_of_a_group() {
+        let (mut s, ids) = four();
+        for sheet in &ids[..3] {
+            s.switch_sheet(*sheet);
+            s.select(at("B2"), false);
+            s.start_thread("asked").unwrap();
+            s.reply_to_thread("answered").unwrap();
+        }
+        s.switch_sheet(ids[1]);
+        s.select(at("D4"), false);
+        s.set_note("a note").unwrap();
+        s.switch_sheet(ids[0]);
+        s.select(at("D4"), false);
+        s.start_thread("asked").unwrap();
+        s.shift_click_sheet(ids[1]);
+        let has = |s: &GridState, cell: &str| {
+            [0, 1, 2].map(|i| s.book.note_at(ids[i], at(cell)).is_some())
+        };
+        s.select(at("B2"), false);
+        s.delete_thread_comment(1).unwrap();
+        assert_eq!(has(&s, "B2"), [true; 3], "a reply is the sheet's own");
+        let steps = s.undo.len();
+        s.delete_thread_comment(0).unwrap();
+        assert_eq!(has(&s, "B2"), [false, false, true]);
+        assert_eq!(s.undo.len(), steps + 1);
+        s.undo();
+        assert_eq!(has(&s, "B2"), [true; 3]);
+        s.select(at("D4"), false);
+        s.delete_thread_comment(0).unwrap();
+        assert_eq!(has(&s, "D4"), [false; 3]);
+    }
+
     #[test]
     fn page_layout_view_and_its_rulers_are_the_groups() {
         use zcel_core::SheetViewMode;

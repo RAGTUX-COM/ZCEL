@@ -729,9 +729,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu was not read from Excel and stays on. Deleting a comment
-  thread takes the shown sheet's only, where Excel takes the same
-  cell's on every sheet. The
+  Notes menu was not read from Excel and stays on. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
