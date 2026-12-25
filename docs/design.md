@@ -1826,7 +1826,7 @@ ends zcel on a panic anywhere else.
 
 What could be done:
 
-- **Leave it.** Costs nothing more; the installer grows by a fifth.
+- **Leave it.** Costs nothing more; the installer grows by a quarter.
 - **Unwind in one crate only.** Not possible: Cargo has no `panic`
   setting for one package, and a panic in usvg has to pass through the
   standard library and zcel's own code.
@@ -1858,7 +1858,7 @@ What could be done:
   run first. For the crates outside the calculation and the drawing
   alone it would save less.
 - **Fat LTO.** 2 MB less. The last step alone took 18 minutes here, on a
-  machine shared with seven other builds, where the whole build with thin
+  machine shared with other builds, where the whole build with thin
   LTO took 25.
 - **`strip`** is on already.
 
