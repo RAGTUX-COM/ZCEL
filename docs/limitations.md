@@ -1585,7 +1585,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   3-D rotation among the effects, no WordArt styles or
   text effects, no Edit Points and no scribble or
   curve drawn by hand. In the Format Shape pane those are shown and off,
-  as are Sketched style, Columns and the tiling of a picture fill; the
+  as are Sketched style, Columns and the tiling of a picture fill;
+  stacked text has no Order of lines, and goes from the left; the
   stops of a gradient are moved by their Position, not dragged. The line
   around letters is saved and not drawn. An object that is not Locked is
   kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.

@@ -543,3 +543,25 @@ fn a_final_workbook_and_a_group_keep_their_objects() {
     assert_eq!(pane.state.undo.len(), steps);
     assert!(pane.state.book.drawing_snapshot() == was);
 }
+
+/// Text that is turned or stacked is placed across, under the name and
+/// with the choices Excel has for each direction.
+#[test]
+fn turned_text_is_aligned_across_as_excel_names_it() {
+    let mut pane = Pane::new(&["Rectangle"], FormatPage::TextBox);
+    let mut seen = |way: usize| {
+        pane.set(What::TextWay, Value::Choice(way));
+        let row = pane.row(What::TextPlace);
+        let Control::Combo(choices, _) = row.control else {
+            panic!("{:?}", row.control);
+        };
+        (row.label, choices[0], choices[2], choices[5])
+    };
+    let down = ("Horizontal alignment", "Right", "Left", "Left Middle");
+    let up = ("Horizontal alignment", "Left", "Right", "Right Middle");
+    assert_eq!(seen(1), down);
+    assert_eq!(seen(2), up);
+    assert_eq!(seen(3), up);
+    let across = ("Vertical alignment", "Top", "Bottom", "Bottom Centered");
+    assert_eq!(seen(0), across);
+}
