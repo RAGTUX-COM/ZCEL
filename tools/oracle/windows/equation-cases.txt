@@ -1,0 +1,133 @@
+a/b
+x^2
+x_i
+x_i^2
+\sqrt(x)
+\sqrt(3&x)
+\cbrt(x+1)
+\alpha+\beta=\gamma
+(a+b)/c
+(a+b)/(c+d)
+(a+b)c
+\int_a^b x dx
+\sum_(i=1)^n i^2
+\prod_(k=1)^n k
+(\matrix(a&b@c&d))
+[\matrix(1&0@0&1)]
+\matrix(a&b@c&d)
+a/b/c
+a^b^c
+a_b_c
+x^(a+b)
+e^-x
+1/2 x
+sin x
+\overbar(a+b)
+\underbar(a+b)
+|x|
+{a,b}
+\{a,b\}
+\langle x,y\rangle
+a\ne b
+a<=b
+x\times y
+a\cdot b
+\rect(a/b)
+\eqarray(x+1&=2@1+2+3+y&=z)
+n\atop k
+a\sdiv b
+f(x)=\cases(x&x>0@-x&x\le 0)
+\overbrace(a+b)
+\underbrace(a+b)
+\iint_D f dA
+\oint_C f ds
+x_1,x_2,\ldots,x_n
+(a+b)^2
+\sqrt(a^2+b^2)
+(-b\pm\sqrt(b^2-4ac))/2a
+a_(i,j)
+\Delta x
+2^n-1
+\int x dx
+"rate" x
+(_a^b)x
+x^2 y^3
+a+b/c+d
+\infty
+\partial f/\partial x
+\sqrt x
+\sqrt(n&a+b)
+lim_(n\to\infty) a_n
+x\hat
+x\bar
+v\vec
+x\dot
+x\ddot
+x\tilde
+(a+b)\hat
+\root 3\of x
+\box(a+b)
+\phantom(a)b
+\pmatrix(a&b@c&d)
+\Vmatrix(a&b@c&d)
+cos^2 x
+log_2 x
+\lfloor x\rfloor
+\lceil x\rceil
+\sum_k a_k
+\bigcup_(i=1)^n A_i
+a\above b
+a\below b
+1/(1+1/x)
+a\ldiv b
+\doubleR
+\scriptL
+\frakturg
+max_x f(x)
+x\prime
+(a)
+((a))
+(a/b)
+[a/b)
+\norm x\norm
+a b
+a  b
+a\ b
+2x
+x2
+ab+cd
+12+34
+a=b
+f(x)
+sin(x)
+x^2_i
+x_(i+1)^(2n)
+\sum_(i=1)^n (x_i-\mu)^2
+\int_a^b▒x
+\sum_(i=1)^n▒i^2
+a/b+c
+\bigwedge_i x_i
+tan \theta
+exp(x)
+\sqrt(a) b
+x!
+a,b;c
+1.5x
+a'
+\ell
+\hbar
+\nabla\cdot F
+a\in A
+A\cup B\subseteq C
+x\to 0
+a\leftarrow b
+\emptyset
+\forall x\exists y
+\Gamma(\alpha)
+\matrix(1&2&3@4&5&6@7&8&9)
+(\matrix(1@2))
+"if" x>0
+x^"th"
+a/"b c"
+\int_0^\infty e^(-x^2) dx
+\sqrt(\pi)/2

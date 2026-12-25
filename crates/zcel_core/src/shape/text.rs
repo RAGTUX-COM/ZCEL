@@ -6,7 +6,9 @@
 use super::color::{Rgba, ShapeColor};
 use super::mark::{Affine, Mark, Paint, Point, Segment};
 use super::{EMU, Look};
+use crate::math::Equation;
 use crate::print::Font;
+use std::sync::Arc;
 
 /// Pixels at 96 dpi to the point.
 const POINT: f64 = 4. / 3.;
@@ -112,9 +114,12 @@ impl Default for RunLook {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextRun {
-    /// A line break is `\n`, and a tab `\t`.
+    /// A line break is `\n`, and a tab `\t`. For an equation, its linear
+    /// form between the marks of [`crate::math::linear`].
     pub text: String,
     pub look: RunLook,
+    /// The equation the run is, in the size and colour of `look`.
+    pub math: Option<Arc<Equation>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -232,6 +237,7 @@ impl TextBody {
             runs: vec![TextRun {
                 text: text.to_owned(),
                 look,
+                math: None,
             }],
             ..first
         }];
@@ -919,6 +925,7 @@ mod tests {
                     runs: vec![TextRun {
                         text: t.to_owned(),
                         look: look.clone(),
+                        math: None,
                     }],
                     end: look.clone(),
                     ..Paragraph::default()
@@ -961,6 +968,7 @@ mod tests {
                 bold: true,
                 ..RunLook::default()
             },
+            math: None,
         });
         assert_eq!(words(&set(&text, 50., 200.)), ["aa", "bb", "cc", "dd"]);
         let lines = set(&text, 50., 200.);

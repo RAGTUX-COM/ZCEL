@@ -1069,6 +1069,7 @@ mod tests {
                 runs: vec![TextRun {
                     text: "own".into(),
                     look: RunLook::default(),
+                    math: None,
                 }],
                 ..Paragraph::default()
             }],

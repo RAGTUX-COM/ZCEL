@@ -20,6 +20,7 @@ pub mod format;
 pub mod formula;
 pub mod justify;
 mod lines;
+pub mod math;
 pub mod paint;
 mod panes;
 pub mod print;
