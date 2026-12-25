@@ -4,6 +4,7 @@
 //! (UnicodeMath) by [`linear`].
 
 pub mod edit;
+pub mod gallery;
 pub mod layout;
 pub mod linear;
 

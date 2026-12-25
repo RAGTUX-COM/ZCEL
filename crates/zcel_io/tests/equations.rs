@@ -711,3 +711,38 @@ fn an_equation_edited_as_its_tree_keeps_what_linear_form_cannot_say() {
     let new = edited(first, &[ShapeEdit::Text(unbuilt)]).unwrap();
     assert_eq!(equations(&new)[0].joined().row, vec![run("a/b")]);
 }
+
+/// What the galleries of the Equation tab put in is written as OMML and
+/// read back as the same equation, each entry of them; one goes through
+/// a whole save.
+#[test]
+fn every_entry_of_the_equation_galleries_is_written_and_read_back() {
+    use zcel_core::math::{edit, gallery};
+
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = &named(&book, corpus, "E1").clone();
+    let structures = gallery::structures().iter().flat_map(|g| &g.entries);
+    let mut last = None;
+    for entry in structures.chain(gallery::built_in()) {
+        let equation = Equation {
+            display: true,
+            row: entry.row(),
+            ..Equation::default()
+        };
+        let new = edited(first, &[ShapeEdit::Text(edit::zone(&equation))]).unwrap();
+        assert_eq!(
+            equations(&new)[0].joined(),
+            equation.joined(),
+            "{}",
+            entry.name
+        );
+        last = Some((new, equation));
+    }
+    let (new, equation) = last.unwrap();
+    let mut book = book;
+    assert!(book.set_drawing(corpus, new));
+    let back = again(&book);
+    let saved = named(&back, sheet(&back, "Corpus"), "E1");
+    assert_eq!(equations(saved)[0].joined(), equation.joined());
+}

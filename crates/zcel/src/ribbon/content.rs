@@ -373,6 +373,7 @@ macro_rules! size {
 
 mod chart;
 mod data;
+mod equation;
 mod formulas;
 mod header_footer;
 mod home;
@@ -410,6 +411,7 @@ pub static TABS: &[Tab] = &[
     timeline::TIMELINE,
     sparkline::SPARKLINE,
     header_footer::HEADER_FOOTER,
+    equation::EQUATION,
 ];
 
 /// The tab with this id.
