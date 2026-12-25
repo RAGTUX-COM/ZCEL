@@ -47,6 +47,17 @@ impl GridState {
             .collect()
     }
 
+    /// Those selected, the one commands on one drawing are for last, as
+    /// [`Self::select_drawings`] takes them.
+    pub(super) fn selected_in_order(&self) -> Vec<DrawingId> {
+        let mut ids = self.selected_drawings();
+        if let Some(first) = self.selected_drawing().map(|d| d.id) {
+            ids.retain(|id| *id != first);
+            ids.push(first);
+        }
+        ids
+    }
+
     /// Selects a drawing besides those selected, or takes it out of them.
     pub fn toggle_drawing(&mut self, id: DrawingId) {
         let mut now = self.selected_drawings();

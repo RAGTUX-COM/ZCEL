@@ -724,6 +724,10 @@ impl Workbook {
         if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
             return;
         }
+        // While sheets are grouped no drawing is picked up.
+        if self.state.is_grouped() {
+            return;
+        }
         let keys = event.modifiers;
         self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
         // A double click selects the chart's or the picture's first tab

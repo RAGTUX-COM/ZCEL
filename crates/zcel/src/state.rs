@@ -1391,6 +1391,12 @@ impl GridState {
         }
         self.settle_arrows(&change);
         self.touch_links(&change);
+        if !self.on_chart_sheet() {
+            let selected = self.selected_in_order();
+            if let Some(step) = &mut change.drawings {
+                step.2 = selected;
+            }
+        }
         self.undo.push(change);
         self.trim_undo();
         self.redo.clear();
@@ -3522,8 +3528,14 @@ impl GridState {
                 if view.sheet != self.sheet {
                     self.views.insert(self.sheet, self.view());
                 }
+                let chosen = self.selected_in_order();
+                let of = self.sheet;
                 self.restore(view.clone());
                 self.scroll_into_view(view.active);
+                // The drawings the last of them left selected.
+                if of == self.sheet && !chosen.is_empty() {
+                    self.select_drawings(&chosen);
+                }
             }
             return Change {
                 parts,
@@ -3622,6 +3634,13 @@ impl GridState {
         // A sheet just put back is shown.
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
+        }
+        // The drawings the step was of are selected again.
+        if let Some(step) = &drawings
+            && !step.2.is_empty()
+            && sheet == self.sheet
+        {
+            self.select_drawings(&step.2.clone());
         }
         let change = Change {
             edits,
