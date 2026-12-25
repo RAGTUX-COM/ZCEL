@@ -42,7 +42,7 @@ actions!(
         ColumnSparklines,
         WinLossSparklines,
         ClearSparklines,
-        SelectObjects
+        SelectFirstObject
     ]
 );
 
@@ -150,7 +150,7 @@ impl Workbook {
         root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
             this.choose_pictures(false, window, cx);
         }))
-        .on_action(cx.listener(|this, _: &SelectObjects, _, cx| {
+        .on_action(cx.listener(|this, _: &SelectFirstObject, _, cx| {
             this.update(cx, |s| {
                 s.enter_drawings();
             });
