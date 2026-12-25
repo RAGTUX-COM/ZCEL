@@ -9,7 +9,7 @@ use super::font::SIZES;
 use super::number::{CUSTOM, Category, NumberChoice, SYMBOLS};
 use super::*;
 use crate::state::Line;
-use crate::workbook::a11y_shell::{Access, seen};
+use crate::workbook::a11y_shell::{Access, Press, seen};
 use crate::workbook::key_bindings;
 
 /// A workbook in a headless window with Format Cells open on its
@@ -863,6 +863,62 @@ fn fill_effects_puts_a_gradient_in_the_fill_and_a_colour_takes_it_away(cx: &mut 
     let style = wb.read_with(vcx, |wb, _| wb.state.style_at(wb.state.active()));
     assert_eq!(style.gradient, None);
     assert_eq!(style.fill.map(|c| c.to_rgb()), Some(BASES[0]));
+}
+
+/// What a screen reader's press of the control `name` runs, of the last
+/// frame drawn: one for each dialog that has it, the lowest first.
+fn presses(name: &str) -> Vec<Press> {
+    seen::presses()
+        .into_iter()
+        .filter_map(|(label, press)| (label == name).then_some(press))
+        .collect()
+}
+
+#[gpui::test]
+fn a_screen_reader_reaches_nothing_of_a_dialog_under_another(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    let press = |vcx: &mut VisualTestContext, press: &Press| {
+        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+        vcx.run_until_parked();
+    };
+    let covered =
+        |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| wb.covered_panels().join(", "));
+    turn(&wb, vcx, Tab::Fill);
+    // The formula bar's comes after the dialogs'.
+    assert_eq!(presses("Cancel").len(), 2);
+    assert_eq!(covered(vcx), "");
+    // Fill Effects is drawn inside Format Cells, over it.
+    vcx.simulate_keystrokes("alt-i");
+    vcx.run_until_parked();
+    assert_eq!(covered(vcx), "Format Cells");
+    let cancels = presses("Cancel");
+    assert_eq!(cancels.len(), 3);
+    for name in ["Cancel", "OK", "Close", "Font"] {
+        let lowest = presses(name).remove(0);
+        press(vcx, &lowest);
+        assert!(
+            dialog(&wb, vcx, |d| d.effects.is_some() && d.tab == Tab::Fill),
+            "{name} of the dialog below was pressed"
+        );
+    }
+    // Its own are pressed, and then those of the dialog below again.
+    press(vcx, &cancels[1]);
+    assert!(dialog(&wb, vcx, |d| d.effects.is_none()));
+    assert_eq!(covered(vcx), "");
+    // Colors is a dialog of its own, over the one that opened it.
+    turn(&wb, vcx, Tab::Font);
+    vcx.simulate_keystrokes("alt-c space down down down down down down down down enter");
+    vcx.run_until_parked();
+    of(Role::Dialog, "Colors");
+    let cancels = presses("Cancel");
+    assert_eq!(cancels.len(), 3);
+    press(vcx, &cancels[0]);
+    of(Role::Dialog, "Colors");
+    press(vcx, &cancels[1]);
+    assert!(!find("Colors").is_some_and(|a| a.role == Role::Dialog));
+    let cancel = presses("Cancel").remove(0);
+    press(vcx, &cancel);
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_none()));
 }
 
 #[gpui::test]

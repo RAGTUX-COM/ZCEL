@@ -1271,8 +1271,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or VoiceOver yet. The window itself is announced as a "region"
   (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
   a text field's caret and selection are not. A press of a control
-  behind an open dialog, or of a task pane behind the backstage view,
-  does nothing, where Excel's screen reader cannot reach it at all.
+  behind an open dialog, those of a dialog under another among them, or
+  of a task pane behind the backstage view, does nothing, where Excel's screen reader cannot reach it at all.
 - **Opening a file a window has open.** The window comes forward, and
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which

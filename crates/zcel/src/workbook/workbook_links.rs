@@ -22,7 +22,7 @@ use gpui::{
 use zcel_core::formula::book_file_name;
 use zcel_core::{LinkUpdate, LinkUse};
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, guarded};
 use super::backstage::shown_folder;
 use super::controls::Button;
 use super::document::{Notice, same_file};
@@ -459,6 +459,7 @@ impl Workbook {
                 .child(SharedString::from(name.clone())),
         );
         // A screen reader opens and closes it rather than presses it.
+        let toggle = guarded(std::rc::Rc::new(toggle));
         let by_reader = cx.listener(move |this, _: &(), window, cx| toggle(this, window, cx));
         let action = if open {
             A11yAction::Collapse

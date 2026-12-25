@@ -1070,6 +1070,9 @@ ordinary code changes meet the optimised build before a tag.
 - Functions that take cells and nothing else, such as COUNTIF, SUMIF, ROW
   and the database functions, refuse an array or a number typed there, as
   Excel does. Files that have such a formula still open.
+- A screen reader, or another program through UI Automation, could press
+  the buttons of a dialog with another dialog open over it. Only the
+  dialog on top answers now, as with the mouse.
 - A screen reader can open a gallery of the ribbon in full: the button
   that does it refused UI Automation's Expand.
 - A PivotTable's style is drawn as Excel draws it on the grand total row,
