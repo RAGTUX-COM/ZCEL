@@ -39,6 +39,9 @@
 #                              script takes the screen unasked. -Alerts
 #                              turns its alerts on, which no script does
 #                              by itself.
+#                              An Excel of Start-OwnExcel -PrivateDesktop
+#                              is shown without asking, as nobody sees it:
+#                              see below.
 #     Assert-OnScreen 'why'    the same refusal, for a script whose hidden
 #                              Excel opens dialogs: those stand on the
 #                              desktop all the same.
@@ -50,6 +53,11 @@
 #                              clipboard holds what cannot be put back in
 #                              full; Stop-OwnExcel puts the rest back, and
 #                              only over what its own Excel put there.
+#
+# What can only be read from an Excel that shows (its ribbon) is read on a
+# desktop of its own. Such a script says Start-OwnExcel -PrivateDesktop,
+# which refuses unless tools/excel_equation/rundesk.ps1 runs it, and then
+# Show-OwnExcel. The guard lets windows be on that desktop alone.
 #
 # Nothing here or in the scripts prints: no PrintOut, no PrintPreview.
 
@@ -65,6 +73,16 @@ public static extern System.IntPtr GetClipboardOwner();
 public static extern uint GetClipboardSequenceNumber();
 [DllImport("user32.dll")]
 public static extern int CountClipboardFormats();
+[DllImport("user32.dll")]
+static extern System.IntPtr GetThreadDesktop(uint thread);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+static extern bool GetUserObjectInformation(System.IntPtr of, int which, System.Text.StringBuilder text, int size, out int needed);
+public static string DesktopOf(System.IntPtr window) {
+    uint process; int needed;
+    var name = new System.Text.StringBuilder(256);
+    GetUserObjectInformation(GetThreadDesktop(GetWindowThreadProcessId(window, out process)), 2, name, 512, out needed);
+    return name.ToString();
+}
 '@
 }
 
@@ -141,11 +159,11 @@ function New-OracleEvent([int] $ExcelPid, [long] $Started, [string] $Name) {
     New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::ManualReset, "Local\zcel-oracle-$ExcelPid-$Started-$Name")
 }
 
-function Start-OwnExcel([ValidateRange(1, 14400)] [int] $Seconds = 900) {
+function Start-OwnExcel([ValidateRange(1, 14400)] [int] $Seconds = 900, [switch] $PrivateDesktop) {
     $caller = Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -ne $PSCommandPath } | Select-Object -First 1
     $name = if ($caller) { Split-Path $caller.ScriptName -Leaf } else { 'a prompt' }
     $x = New-Object -ComObject Excel.Application
-    $own = @{ App = $x; Pid = 0; Started = [long] 0; Script = $name; Place = $null; Guard = $null; OnScreen = $null }
+    $own = @{ App = $x; Pid = 0; Started = [long] 0; Script = $name; Place = $null; Guard = $null; OnScreen = $null; Desktop = '' }
     [void] $script:OwnExcels.Add($own)
     try {
         [uint32] $processId = 0
@@ -155,13 +173,18 @@ function Start-OwnExcel([ValidateRange(1, 14400)] [int] $Seconds = 900) {
         $own.Pid = $script:OwnExcelPid = [int] $processId
         $born = (Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
         Write-Ledger 'started' $own.Pid $own.Started $name "by $PID $born"
+        if ($PrivateDesktop) {
+            $own.Desktop = [ZcelOracle.Win32]::DesktopOf([IntPtr] $x.Hwnd)
+            if ($own.Desktop -cnotmatch '^zcelgal\d+$') { throw "its Excel is on the desktop '$($own.Desktop)', where it could be seen: run this script through tools/excel_equation/rundesk.ps1" }
+        }
         $own.OnScreen = New-OracleEvent $own.Pid $own.Started 'on-screen'
         if ($script:OwnExcelOnScreen) { [void] $own.OnScreen.Set() }
         $ready = New-OracleEvent $own.Pid $own.Started 'ready'
-        $own.Guard = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList @(
+        $allowed = if ($own.Desktop) { '-PrivateDesktop', $own.Desktop } else { @() }
+        $own.Guard = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList (@(
             '-NoProfile', '-File', "`"$PSScriptRoot\window-guard.ps1`"", '-ExcelPid', $own.Pid, '-Started', $own.Started,
             '-Seconds', $Seconds, '-Script', "`"$name`"", '-Ledger', "`"$(Get-LedgerPath)`"",
-            '-Owner', $PID, '-OwnerStarted', $born)
+            '-Owner', $PID, '-OwnerStarted', $born) + $allowed)
         # Nothing is asked of this Excel before it is watched.
         if (-not $ready.WaitOne(60000)) { throw 'the guard of the Excel just started did not start' }
         $x.Visible = $false
@@ -190,7 +213,7 @@ function Get-OwnExcelEnd($x) {
     $own = Find-OwnExcel $x
     if (-not $own -or (Get-ExcelProcess $own.Pid $own.Started)) { return }
     # The guard writes its line just after it ended Excel, and then goes.
-    if ($own.Guard) { [void] $own.Guard.WaitForExit(5000) }
+    if ($own.Guard) { [void] $own.Guard.WaitForExit(20000) }
     Read-Ledger | Where-Object { $_.What -eq 'stopped' -and $_.Pid -eq $own.Pid -and $_.Started -eq $own.Started } |
         Select-Object -First 1 -ExpandProperty Why
 }
@@ -269,11 +292,14 @@ function Assert-OnScreen([string] $Why = 'shows its Excel on the screen') {
 
 # Shows the Excel started here, where the script has no other way. With
 # -Alerts it asks its questions from then on, for a script that reads them;
-# nothing else turns the alerts on.
+# nothing else turns the alerts on. One on a private desktop takes nobody's
+# screen, so it need not ask, and its alerts stay off.
 function Show-OwnExcel($x, [switch] $Alerts) {
-    Assert-OnScreen
     $own = Find-OwnExcel $x
     if (-not $own) { throw 'asked to show what is no Excel started here' }
+    if (-not $own.Desktop) { Assert-OnScreen }
+    elseif ($Alerts) { throw 'the alerts of an Excel on a private desktop stay off' }
+    elseif ([ZcelOracle.Win32]::DesktopOf([IntPtr] $x.Hwnd) -cne $own.Desktop) { throw "the Excel is no longer on the desktop $($own.Desktop)" }
     if (-not $own.Place) {
         $own.Place = @{ State = $x.WindowState; Left = $x.Left; Top = $x.Top; Width = $x.Width; Height = $x.Height }
     }

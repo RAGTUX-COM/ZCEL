@@ -43,6 +43,8 @@ try {
     # SWP_NOACTIVATE, SWP_NOZORDER and SWP_SHOWWINDOW.
     [void] [ZcelTest.Window]::SetWindowPos($hidden, 0, -30000, -30000, 200, 100, 0x54)
     Check 'the window is seen when it shows' ((Get-ShownWindow $PID) -like 'Static *hidden one*')
+    Check 'a private desktop excuses no window elsewhere' ((Get-ShownWindow $PID '' 'zcelgal1') -like '*hidden one*')
+    Check 'nor is the desktop on the screen ever private' ((Get-ShownWindow $PID '' 'Default') -like '*hidden one*')
     [void] [ZcelTest.Window]::DestroyWindow($hidden)
     Check 'and not when it has gone' (-not ((Get-ShownWindow $PID) -like '*hidden one*'))
 
@@ -107,6 +109,7 @@ try {
         $x = Start-OwnExcel -Seconds 5
         $id = $OwnExcelPid; $ticks = Ticks $id
         Check 'an Excel whose time is up is ended' (Test-Gone $id $ticks 15)
+        "        $(Get-OwnExcelEnd $x)"
         Check 'and the ledger says so' ((Get-OwnExcelEnd $x) -eq 'its 5 seconds were up')
         Stop-OwnExcel $x 3>$null
 
@@ -130,6 +133,51 @@ try {
         $x.Visible = $false
         Stop-OwnExcel $x
         $env:ZCEL_ORACLE_ON_SCREEN = ''
+
+        # The leave holds for the rest of a script, and this one gives it up.
+        $script:OwnExcelOnScreen = $false
+
+        # ---- A private desktop ----------------------------------------------
+        $refused = try { Start-OwnExcel -PrivateDesktop; $false } catch { "$_" -like '*rundesk*' }
+        Check 'an Excel on the desktop is not taken for a private one' ($refused -and -not (Get-ExcelProcess $OwnExcelPid $OwnExcelStarted))
+        Set-Content "$dir\private.ps1" (@'
+. 'HERE\own-excel.ps1'
+. 'HERE\window-guard.ps1'
+$x = Start-OwnExcel -Seconds 120 -PrivateDesktop
+try {
+    $desk = [ZcelOracle.Win32]::DesktopOf([IntPtr] $x.Hwnd)
+    Show-OwnExcel $x
+    Start-Sleep 3
+    'shown and let be: ' + [bool] ((Test-OwnExcel $x) -and $x.Visible)
+    'alerts refused: ' + $(try { Show-OwnExcel $x -Alerts; $false } catch { $true })
+    'seen without leave: ' + [bool] ((Get-ShownWindow $OwnExcelPid) -like "*on desktop $desk*")
+    'not seen with it: ' + -not (Get-ShownWindow $OwnExcelPid '' $desk)
+    'seen with the leave of another: ' + [bool] (Get-ShownWindow $OwnExcelPid '' 'zcelgal1')
+} finally { Stop-OwnExcel $x }
+'@).Replace('HERE', $PSScriptRoot)
+        & "$PSScriptRoot\..\..\excel_equation\rundesk.ps1" -Script "$dir\private.ps1" -Log "$dir\private.log" -Seconds 100 | Out-Null
+        $told = @(Get-Content "$dir\private.log")
+        Check 'an Excel on a private desktop shows there, and there alone' ($told.Count -eq 5 -and -not ($told -notlike '*: True'))
+        $told | ForEach-Object { "        $_" }
+
+        # The guard of such an Excel, given one whose window is on the
+        # desktop: its own guard is ended first, so that this one is tried.
+        $x = Start-OwnExcel -Seconds 120
+        $id = $OwnExcelPid; $ticks = Ticks $id
+        $own = Find-OwnExcel $x
+        $own.Guard.Kill(); $own.Guard.WaitForExit()
+        $ready = New-OracleEvent $id $ticks 'ready'
+        [void] $ready.Reset()
+        $own.Guard = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-File', "`"$PSScriptRoot\window-guard.ps1`"",
+            '-ExcelPid', $id, '-Started', $ticks, '-Seconds', 120, '-Script', 'test', '-Ledger', "`"$(Get-LedgerPath)`"", '-Owner', $PID, '-OwnerStarted', (Ticks $PID), '-PrivateDesktop', 'zcelgal1'
+        [void] $ready.WaitOne(60000)
+        Start-Sleep 1
+        Check 'the guard for a private desktop lets a hidden Excel be' (Test-OwnExcel $x)
+        [void] [ZcelTest.Window]::SetWindowPos([IntPtr] $x.Hwnd, 0, -30000, -30000, 200, 100, 0x4054)
+        Check 'and ends one that reaches the desktop' (Test-Gone $id $ticks 10)
+        "        $(Get-OwnExcelEnd $x)"
+        Check 'as the ledger says' ((Get-OwnExcelEnd $x) -like 'it showed a window: XLMAIN*')
+        Stop-OwnExcel $x 3>$null
 
         # A script that is cut off leaves nothing behind.
         $script = "$dir\cut-off.ps1"

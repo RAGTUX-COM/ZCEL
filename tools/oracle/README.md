@@ -150,7 +150,7 @@ pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Ex
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
-pwsh tools/oracle/windows/chart-part-names.ps1          # what Excel's Chart Elements box calls the parts of each kind of chart (Excel is shown, off screen)
+pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
@@ -202,8 +202,24 @@ python tools/oracle/windows/scrub.py                    # before committing: tak
 
 Every script starts an Excel of its own through `own-excel.ps1` and closes
 that one only, by the process id, name and start time taken when it
-started. They must reach nobody's printer, screen, keyboard or clipboard,
-so `own-excel.ps1` also holds what keeps them from it:
+started. A new one begins like this, and `tests/oracle_scripts.rs` of
+`zcel_io` holds every script to it:
+
+```powershell
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 300    # hidden, alerts off, watched, in the ledger
+try {
+    # ...
+} finally { Stop-OwnExcel $x }      # Stop-AllOwnExcel when there are several
+```
+
+Give `-Seconds` what the run needs and a little more (14,400 at most).
+After a run that went wrong, `leftover-excel.ps1` says whether an Excel is
+left. After a change to `own-excel.ps1` or the guard, run
+`test-own-excel.ps1 -Excel`.
+
+The scripts must reach nobody's printer, screen, keyboard or clipboard, so
+`own-excel.ps1` also holds what keeps them from it:
 
 - Beside each Excel runs a guard (`window-guard.ps1`), started by
   `Start-OwnExcel` before anything is asked of that Excel. It ends it
@@ -218,6 +234,13 @@ so `own-excel.ps1` also holds what keeps them from it:
   time, script. `leftover-excel.ps1` lists the Excels of the ledger that
   still run; `-Stop` ends those whose script has gone, and `-Stop -AtWork`
   the others too. An Excel it does not list may be anybody's: leave it.
+- What only an Excel that shows can tell (its ribbon) is read on a private
+  desktop, one more desktop of the session that is never on the screen.
+  Run the script through `tools/excel_equation/rundesk.ps1`, which makes
+  the desktop, and start its Excel with `Start-OwnExcel -PrivateDesktop`,
+  which refuses anywhere else; `Show-OwnExcel` then needs no leave. This is
+  the guard's only allowance: windows on that one desktop are let be, and
+  a window of the same Excel on the desktop people use ends it.
 - Alerts stay off. Only `Show-OwnExcel -Alerts` turns them on, for an
   Excel that is on the screen by leave.
 - Excel stays hidden. A script that has to show it, or whose hidden Excel

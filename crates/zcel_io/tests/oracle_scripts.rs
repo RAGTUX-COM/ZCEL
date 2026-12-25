@@ -196,12 +196,63 @@ fn every_excel_is_watched_and_in_the_ledger() {
     assert_eq!(that(without), [""; 0]);
 }
 
+/// An Excel is shown by `Show-OwnExcel` alone, which asks first or knows
+/// that it stands on a private desktop, and puts its window back.
+#[test]
+fn an_excel_is_shown_by_own_excel_alone() {
+    let shows = |name: &str, code: &str| {
+        let code = packed(code);
+        let own = |start: &str| -> Vec<String> {
+            let parts: Vec<&str> = code.split(start).collect();
+            let before = parts[..parts.len() - 1].iter();
+            before
+                .filter_map(|part| part.rsplit('$').next())
+                .map(|variable| format!("${}.visible=", variable.trim_start_matches("script:")))
+                .collect()
+        };
+        let mut sets = own("=start-ownexcel");
+        sets.extend(own("=start-offscreenexcel"));
+        let on = |set: &String| {
+            let mut to = code.split(set.as_str()).skip(1);
+            to.any(|to| !to.starts_with("$false"))
+        };
+        name != "own-excel.ps1" && sets.iter().any(on)
+    };
+    assert_eq!(that(shows), [""; 0]);
+}
+
+/// The one Excel the guard lets show a window unasked is on a desktop
+/// `rundesk.ps1` made, by a name nothing else gives; and the guard's
+/// allowance is for that name, on a desktop that is not on the screen.
+#[test]
+fn a_private_desktop_is_the_only_allowance() {
+    let shared = shared();
+    let start = function(&shared, "Start-OwnExcel");
+    assert!(
+        start.contains(r"-cnotmatch '^zcelgal\d+$') { throw"),
+        "{start}"
+    );
+    let show = packed(function(&shared, "Show-OwnExcel"));
+    assert!(
+        show.contains("if(-not$own.desktop){assert-onscreen}"),
+        "{show}"
+    );
+    let all = scripts();
+    let named = |wanted: &str| &all.iter().find(|(name, _)| name == wanted).unwrap().1;
+    let guard = named("window-guard.ps1");
+    assert!(guard.contains(r#"name == allowed && Regex.IsMatch(name, "^zcelgal[0-9]+$")"#));
+    assert!(guard.contains("out input, 4, out needed) && input == 0"));
+    assert!(named("rundesk.ps1").contains("$name = 'zcelgal' + $PID"));
+}
+
 /// The Excel a script starts is stopped however the script ends, and one
 /// that may hold several stops whatever is left.
 #[test]
 fn every_excel_is_stopped_in_the_end() {
     let forgets = |name: &str, code: &str| {
-        let starts = code.matches("= Start-OwnExcel").count();
+        // The second starts one through the first and hands it on.
+        let starts = code.matches("= Start-OwnExcel").count()
+            + code.matches("= Start-OffscreenExcel").count();
         let ends: String = ["finally {", "trap {"]
             .iter()
             .flat_map(|end| code.split(end).skip(1))
