@@ -97,6 +97,10 @@ impl fmt::Display for ForecastError {
 impl std::error::Error for ForecastError {}
 
 /// The statistics in the order FORECAST.ETS.STAT numbers them.
+/// How many cells of a forecast sheet are written between two looks at
+/// whether to go on.
+const WRITTEN_AT_ONCE: usize = 4096;
+
 const STATISTICS: [&str; 7] = ["Alpha", "Beta", "Gamma", "MASE", "SMAPE", "MAE", "RMSE"];
 
 /// A series read off its sheet.
@@ -219,6 +223,19 @@ impl Book {
         &mut self,
         ask: &ForecastSheet,
     ) -> Result<(SheetId, Option<Chart>, CellRef), ForecastError> {
+        let made = self.add_forecast_sheet_watched(ask, &mut |_| true)?;
+        Ok(made.expect("nothing stopped it"))
+    }
+
+    /// The same, calling `watch` every so often with the share of the work
+    /// that is done, 0 to 1. Once that says `false` the work ends with
+    /// `None`, and the book is left with part of the sheet: it is for a
+    /// copy of a book, which is then let go of.
+    pub fn add_forecast_sheet_watched(
+        &mut self,
+        ask: &ForecastSheet,
+        watch: &mut dyn FnMut(f64) -> bool,
+    ) -> Result<Option<(SheetId, Option<Chart>, CellRef)>, ForecastError> {
         if ask.confidence.is_some_and(|c| !(0. ..1.).contains(&c)) {
             return Err(ForecastError::Confidence);
         }
@@ -356,11 +373,29 @@ impl Book {
             let range = CellRange::new(CellRef::new(1, 7), CellRef::new(7, 7));
             self.set_format(sheet, range, NumberFormat::new("#,##0.00"));
         }
-        let cells: Vec<(SheetId, CellRef, CellInput)> = cells
+        // What is typed goes in before the formulas that read it, and both
+        // a part at a time, between which the work can be stopped.
+        let is_formula =
+            |input: &CellInput| matches!(input, CellInput::Typed(text) if text.starts_with('='));
+        let (formulas, typed): (Vec<_>, Vec<_>) = cells
             .into_iter()
             .map(|(at, input)| (sheet, at, input))
-            .collect();
-        self.apply_inputs(&cells);
+            .partition(|(_, _, input)| is_formula(input));
+        let all = (typed.len() + formulas.len()).max(1);
+        let mut done = 0;
+        for part in typed
+            .chunks(WRITTEN_AT_ONCE)
+            .chain(formulas.chunks(WRITTEN_AT_ONCE))
+        {
+            if !watch(done as f64 / all as f64) {
+                return Ok(None);
+            }
+            self.apply_inputs(part);
+            done += part.len();
+        }
+        if !watch(1.) {
+            return Ok(None);
+        }
 
         let table = CellRange::new(CellRef::new(0, 0), CellRef::new(rows as u32, columns - 1));
         let mut tables = vec![table];
@@ -385,7 +420,7 @@ impl Book {
 
         let chart = self.forecast_chart(sheet, rows as u32, columns, ask.columns);
         let place = CellRef::new(11, if ask.columns { 6 } else { 4 });
-        Ok((sheet, chart, place))
+        Ok(Some((sheet, chart, place)))
     }
 
     /// A chart of the values, the forecast and its bounds by the

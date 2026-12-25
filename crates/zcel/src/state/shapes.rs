@@ -101,6 +101,17 @@ impl GridState {
             .collect()
     }
 
+    /// Those selected, the one commands on one drawing are for last, as
+    /// [`Self::select_drawings`] takes them.
+    pub(super) fn selected_in_order(&self) -> Vec<DrawingId> {
+        let mut ids = self.selected_drawings();
+        if let Some(first) = self.selected_drawing().map(|d| d.id) {
+            ids.retain(|id| *id != first);
+            ids.push(first);
+        }
+        ids
+    }
+
     /// Selects a drawing besides those selected, or takes it out of them.
     pub fn toggle_drawing(&mut self, id: DrawingId) {
         let mut now = self.selected_drawings();
@@ -304,6 +315,10 @@ impl GridState {
 
     /// Makes `edits` to the selected shapes.
     pub fn edit_shapes(&mut self, edits: &[ShapeEdit]) -> bool {
+        // On a chart they format its selected part.
+        if let Some(done) = self.restyle_chart_part(edits) {
+            return done;
+        }
         let ids = self.selected_drawings();
         self.edit_each(&ids, &|_| edits.to_vec())
     }
@@ -750,9 +765,18 @@ impl GridState {
     }
 
     /// The text of a shape, empty when it has none.
+    #[cfg(test)]
     pub fn shape_text(&self, id: DrawingId) -> Option<String> {
         let shape = self.shape_of(id)?;
         Some(shape.text.as_ref().map_or_else(String::new, |t| t.plain()))
+    }
+
+    /// The text of a shape as it is typed in: each equation as its tree
+    /// between its marks (`zcel_core::math::edit`), where
+    /// [`Self::shape_text`] has its linear form.
+    pub fn shape_typed_text(&self, id: DrawingId) -> Option<String> {
+        let shape = self.shape_of(id)?;
+        Some(shape.text.as_ref().map_or_else(String::new, |t| t.typed()))
     }
 
     /// Makes `text` a shape's. What is typed without anything else between
@@ -813,6 +837,13 @@ impl GridState {
     /// Does `edit` to the text of the selected shapes. Says whether shapes
     /// are selected; if not, the command is for the cells.
     pub(super) fn restyle_shapes(&mut self, edit: ShapeEdit) -> bool {
+        if self.editor.is_none()
+            && self
+                .restyle_chart_part(std::slice::from_ref(&edit))
+                .is_some()
+        {
+            return true;
+        }
         let shapes = self.on_shapes();
         if shapes {
             self.edit_shapes(&[edit]);
@@ -822,6 +853,17 @@ impl GridState {
 
     /// Switches a look of the text of the selected shapes, if any are.
     pub(super) fn style_letters(&mut self, style: LetterStyle) -> bool {
+        // The text of a chart's part is bold or not; the rest it has not.
+        if self.editor.is_none()
+            && let Some(text) = self.chart_part_text()
+        {
+            return match style {
+                LetterStyle::Bold => {
+                    self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Bold(!text.bold)))
+                }
+                _ => true,
+            };
+        }
         let look = self.shape_look().unwrap_or_default();
         self.restyle_shapes(ShapeEdit::Letters(match style {
             LetterStyle::Bold => LetterEdit::Bold(!look.bold),
@@ -976,6 +1018,53 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(shown(&s), 3);
+    }
+
+    /// Seen in Excel 365, whose undo and redo select the shapes they
+    /// changed, wherever the selection was.
+    #[test]
+    fn undo_and_redo_select_the_shapes_they_change() {
+        let mut s = state(&THREE);
+        let ids: Vec<_> = s.drawings().map(|d| d.id).collect();
+        s.select_drawing(Some(ids[0]));
+        assert!(s.turn_shapes(90.));
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.redo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // From a cell, and from another shape.
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        assert_eq!(s.selected_drawings(), []);
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.select_drawing(Some(ids[1]));
+        s.redo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // Two of them.
+        s.select_drawings(&ids[..2]);
+        s.move_drawings(5., 5.);
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        s.undo();
+        assert_eq!(s.selected_drawings(), ids[..2]);
+        // Only their order.
+        s.select_drawing(Some(ids[0]));
+        assert!(s.step_drawings(true));
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // One deleted comes back selected, and goes again.
+        assert!(s.delete_drawing());
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.redo();
+        assert_eq!(s.selected_drawings(), []);
+        // A step of cells has none selected.
+        s.select(zcel_core::CellRef::new(0, 0), false);
+        s.type_text("1");
+        s.confirm(true);
+        s.select_drawing(Some(ids[1]));
+        s.undo();
+        assert_eq!(s.selected_drawings(), []);
     }
 
     /// A workbook marked as final takes no shape and no typing in one:

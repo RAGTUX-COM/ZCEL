@@ -1868,7 +1868,10 @@ Unwinding costs 19.1 MB, 2.8 MB of a download. 12.3 MB of it is code,
 what drops each function's values when a panic passes through it, and
 6.8 MB the tables that say where that code is. All of the program pays,
 though only one thread uses it: the panic hook (`workbook/recovery.rs`)
-ends zcel on a panic anywhere else.
+ends zcel on a panic anywhere else. Since 2026-12-25 the image Excel keeps
+of an adjusted picture, in JPEG XR, is read the same way
+(`raster/guard.rs` holds both), so whatever is done about unwinding has to
+serve that thread too; a build that aborts does not compile.
 
 What could be done:
 

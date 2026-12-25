@@ -29,10 +29,12 @@ all = { level = "warn", priority = -1 }
 opt-level = 2
 
 # The shipped build. Thin LTO with one codegen unit gets nearly all of fat
-# LTO's gain at a fraction of its link time. It unwinds only for the thread
-# that draws an SVG picture (`zcel_io/src/raster/svg.rs`): usvg and resvg
-# panic on some, which costs that picture and not the program. The hook in
-# `workbook/recovery.rs` ends zcel on any other panic, as aborting did.
+# LTO's gain at a fraction of its link time. It unwinds only for the threads
+# that read a picture with code not made for files that mean harm
+# (`zcel_io/src/raster/guard.rs`): usvg and resvg panic on some SVGs, which
+# costs that picture and not the program, and the reader of JPEG XR is held
+# the same way. The hook in `workbook/recovery.rs` ends zcel on any other
+# panic, as aborting did.
 [profile.release]
 lto = "thin"
 codegen-units = 1

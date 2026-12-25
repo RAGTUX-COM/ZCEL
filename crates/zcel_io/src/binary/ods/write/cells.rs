@@ -754,6 +754,9 @@ impl Writer<'_> {
                 }
                 None => Default::default(),
             };
+            if link.is_some() && inside.is_empty() && !covered {
+                self.lost.add("links of cells that are empty");
+            }
             if value.is_empty()
                 && inside.is_empty()
                 && extra.note.is_empty()

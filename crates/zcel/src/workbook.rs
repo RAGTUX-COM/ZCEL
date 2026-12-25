@@ -370,6 +370,7 @@ mod calc;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
+mod chart_parts;
 mod chart_sheets;
 mod chart_styles;
 mod charts;
@@ -441,6 +442,7 @@ mod outline_bar;
 mod page_layout;
 mod panes;
 mod performance_pane;
+mod picture_images;
 mod picture_tools;
 mod pivot_charts;
 mod pivot_dialogs;
@@ -943,6 +945,7 @@ pub struct Workbook {
     themes: book_themes::ThemesUi,
     symbols: symbol::SymbolUi,
     shape_tools: shape_tools::ShapeTools,
+    equation: equation::EquationTools,
     pictures: picture_tools::PictureTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
@@ -1136,6 +1139,7 @@ impl Workbook {
             themes: book_themes::ThemesUi::new(cx),
             symbols: symbol::SymbolUi::new(cx),
             shape_tools: shape_tools::ShapeTools::new(cx),
+            equation: equation::EquationTools::new(cx),
             pictures: picture_tools::PictureTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
@@ -1194,12 +1198,15 @@ impl Workbook {
             || self.calc_ui.dialog.is_some()
             // The Print page of the backstage view shows the preview too.
             || (self.print_ui.is_modal()
-                && (self.print_ui.dialog.is_some() || !self.backstage_open()))
+                && (self.print_ui.dialog.is_some()
+                    || self.print_ui.is_exporting()
+                    || !self.backstage_open()))
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()
             || self.symbols.is_open()
             || self.shape_tools.is_modal()
+            || self.equation.is_modal()
             || self.pictures.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
@@ -3967,6 +3974,7 @@ impl Workbook {
         let root = Self::on_chart_styles_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
+        let root = Self::chart_part_actions(root, cx);
         let root = Self::ribbon_actions(root, cx);
         let root = Self::command_actions(root, cx);
         let root = Self::group_actions(root, cx);
@@ -3995,7 +4003,7 @@ impl Workbook {
                 if this.menu_open() {
                     this.close_menu(cx);
                 } else {
-                    this.update(cx, GridState::cancel);
+                    this.update(cx, GridState::escape);
                 }
             }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
@@ -4344,6 +4352,9 @@ impl Workbook {
         });
         entering(over, "motion: shape_tools", DIALOG, || {
             dialog::scope(|| self.render_shape_tools(window, cx))
+        });
+        entering(over, "motion: equation", DIALOG, || {
+            dialog::scope(|| self.render_equation_gallery(window, cx))
         });
         entering(over, "motion: picture_tools", DIALOG, || {
             dialog::scope(|| self.render_picture_tools(window, cx))

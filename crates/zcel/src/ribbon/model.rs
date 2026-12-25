@@ -41,6 +41,8 @@ pub enum Context {
     Sparkline,
     /// A header or footer is being typed in Page Layout view.
     HeaderFooter,
+    /// The caret is in an equation of a shape's text.
+    Equation,
 }
 
 pub struct Group {

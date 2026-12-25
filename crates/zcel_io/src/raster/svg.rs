@@ -17,9 +17,8 @@
 //! 4. resvg draws what was measured: the same tree, so nothing can differ.
 //!
 //! A panic in any of it ends that thread, and the picture counts as one that
-//! cannot be shown. For that zcel is built to unwind (see [`is_guarded`]).
+//! cannot be shown. For that zcel is built to unwind (see `guard.rs`).
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::io::Read;
@@ -30,6 +29,7 @@ use std::time::{Duration, Instant};
 use resvg::usvg::{self, ImageKind, Options, Tree, fontdb};
 use tiny_skia::{Pixmap, Transform};
 
+use super::guard::guarded;
 use super::{Raster, unmultiplied};
 use crate::FontBook;
 
@@ -97,33 +97,8 @@ fn needed(size: (f32, f32), shown: (f32, f32)) -> f32 {
 pub fn draw_svg(bytes: &[u8], shown: (f32, f32)) -> Option<DrawnSvg> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name("svg".into())
-            .stack_size(STACK)
-            .spawn_scoped(scope, || {
-                GUARDED.set(true);
-                draw(bytes, shown)
-            })
-            .ok()?
-            .join()
-            .ok()?
-    })
+    guarded("svg", Some(STACK), || draw(bytes, shown))
 }
-
-thread_local! {
-    static GUARDED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether a panic on this thread is caught and costs only the picture being
-/// drawn. The program's panic hook asks: any other panic ends zcel.
-pub fn is_guarded() -> bool {
-    GUARDED.try_with(Cell::get).unwrap_or(false)
-}
-
-// With `panic = "abort"` a damaged SVG would end the program.
-#[cfg(not(panic = "unwind"))]
-compile_error!("raster/svg.rs needs a build that unwinds: panics in usvg and resvg are caught");
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())

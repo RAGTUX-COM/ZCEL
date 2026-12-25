@@ -51,7 +51,7 @@ impl Objects {
             Context::Timeline => self.timelines,
             Context::Sparkline => self.sparklines,
             // Nothing of the sheet's: typing in a header brings the tab.
-            Context::HeaderFooter => 0,
+            Context::HeaderFooter | Context::Equation => 0,
         }
     }
 }

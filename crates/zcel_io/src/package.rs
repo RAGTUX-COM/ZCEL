@@ -317,7 +317,7 @@ pub(crate) fn merge(
     // Where each of the book's sheets goes: its original part, or a new one.
     let mut taken: HashSet<String> = orig_names.iter().cloned().collect();
     let mut matched: HashSet<u32> = HashSet::new();
-    let mut next_sheet_id = orig_sheets.iter().map(|s| s.sheet_id).max().unwrap_or(0) + 1;
+    let mut next_sheet_id = zcel_core::free_number(orig_sheets.iter().map(|s| s.sheet_id));
     let mut placed: Vec<Placed> = Vec::new();
     for (gen_sheet, file_id) in gen_sheets.iter().zip(file_ids) {
         let original = file_id.and_then(|id| {
@@ -698,6 +698,8 @@ pub(crate) fn merge(
         .child("definedNames")
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
+    let place = |index| placed.iter().position(|p| p.original == Some(index));
+    keep_name_kinds(&mut names, &orig_workbook, place, target.keeps_macros());
     // Built-in names are the original's to keep, except the filter range,
     // an advanced filter's ranges, print areas and print titles, which the
     // book writes itself.
@@ -1376,6 +1378,7 @@ fn resolve(base: &str, target: &str) -> String {
 
 // ---- Relationships and content types -----------------------------------
 
+#[derive(Clone)]
 struct Rel {
     id: String,
     kind: String,
@@ -1397,6 +1400,13 @@ impl Rel {
 
 struct Rels {
     doc: Doc,
+}
+
+/// The id for a number format beside those that have `used`: a file's own
+/// start at 164.
+pub(crate) fn free_format(used: impl Iterator<Item = u32>) -> u32 {
+    let past = used.filter_map(|id| id.checked_sub(163));
+    163 + zcel_core::free_number(past)
 }
 
 impl Rels {
@@ -1464,13 +1474,11 @@ impl Rels {
     }
 
     fn fresh_id(&self) -> String {
-        let max = self
-            .all()
+        let all = self.all();
+        let used = all
             .iter()
-            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
-            .max()
-            .unwrap_or(0);
-        format!("rId{}", max + 1)
+            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok());
+        format!("rId{}", zcel_core::free_number(used))
     }
 
     fn add(&mut self, id: &str, kind: &str, target: &str) {
@@ -1522,6 +1530,26 @@ struct Types {
     doc: Doc,
 }
 
+/// The content types of a package by what they are given to.
+#[derive(Default)]
+struct TypesByPart {
+    /// By the part's name, with a slash before it.
+    overrides: HashMap<String, Option<String>>,
+    /// By the extension in lower case.
+    defaults: HashMap<String, Option<String>>,
+}
+
+impl TypesByPart {
+    /// The content type of `part`, as [`Types::type_of`] gives it.
+    fn type_of(&self, part: &str) -> Option<String> {
+        if let Some(found) = self.overrides.get(&format!("/{part}")) {
+            return found.clone();
+        }
+        let extension = part.rsplit('.').next()?.to_ascii_lowercase();
+        self.defaults.get(&extension).cloned().flatten()
+    }
+}
+
 impl Types {
     fn parse(xml: &str) -> Option<Self> {
         Doc::parse(xml).map(|doc| Self { doc })
@@ -1550,6 +1578,26 @@ impl Types {
                         .is_some_and(|e| e.eq_ignore_ascii_case(extension))
             })
             .and_then(|t| t.get("ContentType"))
+    }
+
+    /// All of them, for one who asks after many parts: [`Self::type_of`]
+    /// goes through the whole list.
+    fn by_part(&self) -> TypesByPart {
+        let mut out = TypesByPart::default();
+        for tag in self.doc.children.iter().filter_map(|c| Tag::parse(&c.xml)) {
+            let (key, types) = match local(&tag.name) {
+                "Override" => (tag.get("PartName"), &mut out.overrides),
+                "Default" => (
+                    tag.get("Extension").map(|e| e.to_ascii_lowercase()),
+                    &mut out.defaults,
+                ),
+                _ => continue,
+            };
+            if let Some(key) = key {
+                types.entry(key).or_insert_with(|| tag.get("ContentType"));
+            }
+        }
+        out
     }
 
     /// The content type an `Override` gives `part`, if one does.
@@ -1862,10 +1910,11 @@ fn bytes_of(zip: &mut Zip<'_>, name: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+/// Part `name` as text, read as loading read it: bad UTF-8 replaced.
 fn text(zip: &mut Zip<'_>, name: &str) -> Option<String> {
-    let mut text = String::new();
-    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-    Some(text)
+    let mut bytes = Vec::new();
+    zip.by_name(name).ok()?.read_to_end(&mut bytes).ok()?;
+    Some(crate::archive::lenient(bytes).0)
 }
 
 fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {
@@ -2014,11 +2063,7 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
                     // The original's id where it is free, else a new one.
                     let taken = num_fmts.iter().any(|f| fmt_id(f) == Some(id));
                     let new = if taken {
-                        num_fmts
-                            .iter()
-                            .filter_map(|f| fmt_id(f))
-                            .max()
-                            .map_or(164, |most| (most + 1).max(164))
+                        free_format(num_fmts.iter().filter_map(|f| fmt_id(f)))
                     } else {
                         id
                     };
@@ -2661,6 +2706,77 @@ pub(crate) fn with_sheet_element(
 }
 
 // ---- Defined names -----------------------------------------------------
+
+/// What a file says of a name that zcel does not go by: that it is a
+/// macro or a function, how it is run and what is told of it.
+const NAME_KINDS: [&str; 11] = [
+    "customMenu",
+    "description",
+    "help",
+    "statusBar",
+    "function",
+    "vbProcedure",
+    "xlm",
+    "functionGroupId",
+    "shortcutKey",
+    "publishToServer",
+    "workbookParameter",
+];
+
+/// Gives the `names` written what the original workbook says of those of
+/// the same name; `place` is where a sheet of the original is now. Excel
+/// opens no file without `macros` that says a name is one.
+fn keep_name_kinds(
+    names: &mut [String],
+    original: &Doc,
+    place: impl Fn(usize) -> Option<usize>,
+    macros: bool,
+) {
+    // By the name, and the sheet it is of.
+    type Kinds<'a> = HashMap<(String, Option<usize>), Vec<(&'a str, String)>>;
+    let mut kinds = Kinds::new();
+    for child in original
+        .children_named("definedNames")
+        .flat_map(|d| children(&d.xml))
+    {
+        let Some(tag) = Tag::parse(&child.xml) else {
+            continue;
+        };
+        let said: Vec<(&str, String)> = NAME_KINDS
+            .into_iter()
+            .filter(|key| macros || *key != "xlm")
+            .filter_map(|key| Some((key, tag.get_raw(key)?)))
+            .collect();
+        let sheet = tag.get("localSheetId").map(|i| i.parse().ok());
+        let sheet = match sheet {
+            None => None,
+            Some(index) => match index.and_then(&place) {
+                Some(now) => Some(now),
+                None => continue,
+            },
+        };
+        if let (Some(name), false) = (tag.get("name"), said.is_empty()) {
+            kinds.insert((name.to_lowercase(), sheet), said);
+        }
+    }
+    if kinds.is_empty() {
+        return;
+    }
+    for name in names {
+        let Some((mut tag, inner)) = split_element(name) else {
+            continue;
+        };
+        let sheet = tag.get("localSheetId").and_then(|i| i.parse().ok());
+        let key = (tag.get("name").unwrap_or_default().to_lowercase(), sheet);
+        if let Some(said) = kinds.get(&key) {
+            for (key, value) in said {
+                tag.set(key, value.clone());
+            }
+            let xml = tag.to_xml(inner);
+            *name = xml;
+        }
+    }
+}
 
 /// What the writer cannot put on a `<definedName>`: whether it is hidden
 /// and its comment.

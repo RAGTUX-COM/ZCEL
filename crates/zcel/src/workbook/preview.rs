@@ -35,6 +35,7 @@ use super::chrome::icon;
 use super::controls::{self, Button};
 use super::dialog::Extra;
 use super::dialog_keys::Kind;
+use super::picture_images::ShownPicture;
 use super::{PageDown, PageUp, Workbook, colors, dialog, styling, widgets};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -546,7 +547,7 @@ impl Workbook {
 
     /// The Print page: the settings at the left and the page they make
     /// at the right, with the pages to step through under it.
-    pub(super) fn print_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn print_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         // Another sheet shown (a command of the search box): its pages.
         if self
             .print_ui
@@ -570,8 +571,9 @@ impl Workbook {
                     .child("There is nothing on this sheet to print."),
             );
         };
+        self.drop_unseen_pictures(window, cx);
         // The pictures on the page, as images GPUI can paint.
-        let mut pictures: Vec<(Arc<zcel_core::Picture>, Arc<gpui::Image>)> = Vec::new();
+        let mut pictures: Vec<(Arc<zcel_core::Picture>, ShownPicture)> = Vec::new();
         for item in &page.items {
             if let Item::Image { picture, .. } = item
                 && !pictures.iter().any(|(p, _)| Arc::ptr_eq(p, picture))
@@ -698,7 +700,7 @@ impl Workbook {
 fn paint_page(
     page: &PageLayout,
     fonts: &[(zcel_core::print::Font, gpui::Font)],
-    pictures: &[(Arc<zcel_core::Picture>, Arc<gpui::Image>)],
+    pictures: &[(Arc<zcel_core::Picture>, ShownPicture)],
     shapes: &super::shapes::PageShapes,
     paper: (f32, f32),
     bounds: Bounds<Pixels>,
@@ -781,7 +783,7 @@ fn paint_page(
                     let Some(data) = pictures
                         .iter()
                         .find(|(p, _)| Arc::ptr_eq(p, picture))
-                        .and_then(|(_, image)| image.clone().use_render_image(window, cx))
+                        .and_then(|(_, image)| image.use_render_image(window, cx))
                     else {
                         continue;
                     };

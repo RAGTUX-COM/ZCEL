@@ -460,6 +460,26 @@ impl Expr {
         }
     }
 
+    /// Whether the formula joins references with `:`, a space or a comma,
+    /// reads a run of sheets or holds an array constant: what Excel does
+    /// not take in the formula of a rule.
+    pub fn joins_references(&self) -> bool {
+        match self {
+            Self::RangeOf(..)
+            | Self::Intersect(..)
+            | Self::Union(_)
+            | Self::SheetSpan(..)
+            | Self::Array(_) => true,
+            Self::Unary(_, e) => e.joins_references(),
+            Self::Binary(_, l, r) => l.joins_references() || r.joins_references(),
+            Self::Call(_, args) => args.iter().any(Self::joins_references),
+            Self::Apply(callee, args) => {
+                callee.joins_references() || args.iter().any(Self::joins_references)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether the formula uses any defined name.
     pub fn uses_names(&self) -> bool {
         let mut any = false;

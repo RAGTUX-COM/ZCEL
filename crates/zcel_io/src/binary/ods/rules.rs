@@ -49,6 +49,14 @@ impl Regions {
         self.last.insert(columns, rects.len() - 1);
     }
 
+    /// Whether [`Self::add`] would only make a rectangle longer.
+    pub(super) fn goes_on(&self, name: &str, rect: Rect) -> bool {
+        self.places.get(name).is_some_and(|place| {
+            let last = self.last.get(&(*place, rect[2], rect[3]));
+            last.is_some_and(|i| self.list[*place].1[*i][1] + 1 == rect[0])
+        })
+    }
+
     /// Each with its rectangles, those side by side as one.
     pub(super) fn take(&mut self) -> Vec<(String, Vec<Rect>)> {
         self.places.clear();
@@ -266,12 +274,22 @@ pub(super) struct Conditional {
     priority: u32,
     /// Some rule has no form in Excel.
     pub lost: bool,
+    /// The most XML they are written as.
+    room: usize,
 }
 
 /// The most XML a sheet's conditional formats are written as.
 const MOST_RULES: usize = 16 << 20;
 
 impl Conditional {
+    /// None yet, to be written as `room` bytes at most.
+    pub(super) fn with_room(room: usize) -> Self {
+        Self {
+            room: room.min(MOST_RULES),
+            ..Self::default()
+        }
+    }
+
     fn rule(&mut self, text: &str, base: Option<CellRef>, at: CellRef, look: u32) -> Option<Rule> {
         let formulas = |list: &[&str]| -> Option<Vec<String>> {
             list.iter().map(|f| moved(f, base, at).ok()).collect()
@@ -343,7 +361,7 @@ impl Conditional {
         rule.priority = self.priority;
         // Each rule says all its ranges again, so a file's many rules for
         // many ranges are as much as the two multiplied.
-        if self.xml.len() + self.extended.len() + ranges.len() > MOST_RULES {
+        if self.xml.len() + self.extended.len() + ranges.len() > self.room {
             self.lost = true;
             return;
         }

@@ -29,7 +29,7 @@ pub use layout::{
     layout_page, layout_range, range_points,
 };
 pub use paginate::{
-    AreaBands, Geometry, Page, PageBands, Pagination, base_col_px, page_bands, paginate,
+    AreaBands, Geometry, Page, PageBands, Pages, Pagination, base_col_px, page_bands, paginate,
     paginate_with,
 };
 pub use preview::{

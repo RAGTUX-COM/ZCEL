@@ -51,8 +51,13 @@ fn full_facts() -> Facts {
             Context::Timeline,
             Context::Sparkline,
             Context::HeaderFooter,
+            Context::Equation,
         ],
         header_footer: Some(Default::default()),
+        equation: Some(crate::ribbon::facts::EquationFacts {
+            normal: false,
+            selected: true,
+        }),
         drawing: true,
         has_book_links: true,
         can_group: true,
@@ -60,6 +65,14 @@ fn full_facts() -> Facts {
         pivot_value: true,
         pivot_collapses: true,
         chart_levels: true,
+        chart: Some(crate::ribbon::facts::ChartFacts {
+            fills: true,
+            outlines: true,
+            resets: true,
+            styled: true,
+            layouts: vec!["Legend".into()],
+            ..Default::default()
+        }),
         pivot_filters: true,
         table: Some(Default::default()),
         slicer: Some(crate::ribbon::facts::SlicerFacts {
@@ -551,6 +564,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Timeline (contextual)", "timeline"),
         ("Sparkline (contextual)", "sparkline"),
         ("Header & Footer (contextual)", "header_footer"),
+        ("Equation (contextual)", "equation"),
     ];
     let mut rows: BTreeMap<&str, Vec<Row>> = BTreeMap::new();
     let mut tab = "";

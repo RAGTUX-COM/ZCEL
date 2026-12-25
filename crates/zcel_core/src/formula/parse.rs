@@ -37,6 +37,9 @@ pub(super) enum Token {
     Number(f64),
     Text(String),
     Ident(String),
+    /// A parameter of LET or LAMBDA at an end of a range, where its letters
+    /// would read as a column's: `x` and `y` of `LET(x,A1,y,B9,SUM(x:y))`.
+    Param(String),
     /// A sheet prefix, `Sheet2!` or `'My Sheet'!`, without the `!`.
     Sheet(String),
     Error(CellError),
@@ -64,7 +67,7 @@ impl Token {
         match self {
             Self::Number(n) => format!("number {n}"),
             Self::Text(_) => "text".to_owned(),
-            Self::Ident(s) => format!("\"{s}\""),
+            Self::Ident(s) | Self::Param(s) => format!("\"{s}\""),
             Self::Sheet(s) => format!("sheet \"{s}\""),
             Self::Error(e) => e.to_string(),
             Self::Op(op) => format!("\"{op}\""),
@@ -298,7 +301,45 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
         i += c.len_utf8();
         tokens.push((token, start, i));
     }
+    mark_params(&mut tokens);
     Ok(tokens)
+}
+
+/// Tells the parameters of LET and LAMBDA in ranges from columns. As in
+/// Excel, a range that starts with a parameter is not one of columns, and
+/// one that starts with a column is: `A:x` is columns A to X.
+fn mark_params(tokens: &mut [Spanned]) {
+    let binds = |t: &Spanned| matches!(&t.0, Token::Ident(n) if binds_names(n));
+    if !tokens.iter().any(binds) {
+        return;
+    }
+    let params = bound_params(tokens).0;
+    for i in 0..tokens.len() {
+        let Token::Ident(name) = &tokens[i].0 else {
+            continue;
+        };
+        let column = |t: &Token| matches!(t, Token::Ident(n) if EndText::parse_line(n).is_some());
+        let token = |i: Option<usize>| i.and_then(|i| tokens.get(i)).map(|t| &t.0);
+        let before = token(i.checked_sub(1));
+        let starts = token(Some(i + 1)) == Some(&Token::Colon)
+            && !matches!(before, Some(Token::Colon | Token::Sheet(_)));
+        let ends = before == Some(&Token::Colon)
+            && token(Some(i + 1)) != Some(&Token::LParen)
+            && !token(i.checked_sub(2)).is_some_and(column);
+        if (starts || ends)
+            && column(&tokens[i].0)
+            && params
+                .iter()
+                .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to)
+        {
+            tokens[i].0 = Token::Param(name.clone());
+        }
+    }
+}
+
+/// Whether a function gives names to its arguments: LET and LAMBDA.
+fn binds_names(name: &str) -> bool {
+    name.eq_ignore_ascii_case("LET") || name.eq_ignore_ascii_case("LAMBDA")
 }
 
 /// The tokens of formula text for rewriting its references, read as far as
@@ -334,23 +375,28 @@ pub(super) fn rewrite_tokens(src: &str) -> Vec<Spanned> {
             }
         }
     }
-    split_qualified_ends(tokens)
+    split_qualified_ends(tokens, &|_| None)
 }
 
-/// `Sheet1!A2:Sheet1!B3`, a range with a sheet prefix on both ends, reads
-/// to the tokenizer as a prefix and then a run of sheets `A2:Sheet1`. For
-/// rewriting, that run is the cell, the `:` and the second prefix.
-fn split_qualified_ends(tokens: Vec<Spanned>) -> Vec<Spanned> {
+/// `Sheet1!A2:Sheet1!B3` and `A2:Sheet1!B3`, ranges whose end has a sheet
+/// prefix, read to the tokenizer as holding a run of sheets `A2:Sheet1`.
+/// Such a run is the cell, the `:` and the prefix of the end: a sheet
+/// called `A2` is written in quotes. So is one that starts with what is no
+/// sheet of the book (`Total:Sheet1!B3`), where `sheets` knows them.
+fn split_qualified_ends(tokens: Vec<Spanned>, sheets: SheetLookup) -> Vec<Spanned> {
     let mut out: Vec<Spanned> = Vec::with_capacity(tokens.len());
     for (token, start, end) in tokens {
         let after_prefix = matches!(out.last(), Some((Token::Sheet(_), _, e)) if *e == start);
         if let Token::Sheet(name) = &token
-            && after_prefix
-            && let Some((cell, sheet)) = name.split_once(':')
-            && RefText::parse(cell).is_some()
+            && let Some((first, sheet)) = name.split_once(':')
+            // Without quotes round it.
+            && end - start == name.len() + 1
+            && (after_prefix
+                || RefText::parse(first).is_some()
+                || (sheets(first).is_none() && sheets(sheet).is_some()))
         {
-            let colon = start + cell.len();
-            out.push((Token::Ident(cell.to_owned()), start, colon));
+            let colon = start + first.len();
+            out.push((Token::Ident(first.to_owned()), start, colon));
             out.push((Token::Colon, colon, colon + 1));
             out.push((Token::Sheet(sheet.to_owned()), colon + 1, end));
             continue;
@@ -1015,10 +1061,18 @@ pub fn spill_refs_to_file(src: &str) -> String {
         if *token != Token::Hash {
             continue;
         }
-        // The reference before the `#`, with its sheet prefix if it has one.
-        let first = match i.checked_sub(2).map(|j| &tokens[j]) {
+        // The reference before the `#`: a cell, or the whole of a range
+        // between two, with its sheet prefix if it has one.
+        let Some(last) = i.checked_sub(1) else {
+            continue;
+        };
+        let area = last
+            .checked_sub(2)
+            .filter(|&first| RangeText::at(&tokens, first).is_some_and(|(_, end)| end == last));
+        let first = area.unwrap_or(last);
+        let first = match first.checked_sub(1).map(|j| &tokens[j]) {
             Some((Token::Sheet(_), start, _)) => *start,
-            _ => tokens[i - 1].1,
+            _ => tokens[first].1,
         };
         out.push_str(&src[copied..first]);
         out.push_str("ANCHORARRAY(");
@@ -1042,21 +1096,23 @@ pub fn spill_refs_from_file(src: &str) -> String {
     while i < tokens.len() {
         let anchor = matches!(&tokens[i].0, Token::Ident(n) if n.eq_ignore_ascii_case("ANCHORARRAY"))
             && tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
-        let reference = match tokens.get(i + 2..i + 5) {
-            Some(
-                [
-                    (Token::Sheet(_), a, _),
-                    (Token::Ident(_), _, b),
-                    (Token::RParen, _, end),
-                ],
-            ) => Some((*a, *b, *end, i + 4)),
-            _ => match tokens.get(i + 2..i + 4) {
-                Some([(Token::Ident(_), a, b), (Token::RParen, _, end)]) => {
-                    Some((*a, *b, *end, i + 3))
-                }
-                _ => None,
-            },
+        // A cell, a range or a name, with a sheet prefix or without.
+        let first = match tokens.get(i + 2) {
+            Some((Token::Sheet(_), _, _)) => i + 3,
+            _ => i + 2,
         };
+        let last = match tokens.get(first) {
+            Some((Token::Ident(_), _, _)) => {
+                Some(RangeText::at(&tokens, first).map_or(first, |(_, last)| last))
+            }
+            _ => None,
+        };
+        let reference = last.and_then(|last| match tokens.get(last + 1) {
+            Some((Token::RParen, _, end)) => {
+                Some((tokens[i + 2].1, tokens[last].2, *end, last + 1))
+            }
+            _ => None,
+        });
         match reference {
             Some((from, to, end, last)) if anchor => {
                 out.push_str(&src[copied..tokens[i].1]);
@@ -1074,8 +1130,19 @@ pub fn spill_refs_from_file(src: &str) -> String {
 
 /// The index of the last token of the operand `@` applies to, starting at
 /// token `i`: a reference (with a sheet prefix, range end or `#`), a name
-/// or a function call with its arguments.
+/// or a function call with its arguments, or several of them joined by `:`.
 fn operand_end(tokens: &[Spanned], i: usize) -> Option<usize> {
+    let mut last = range_part_end(tokens, i)?;
+    while matches!(tokens.get(last + 1), Some((Token::Colon, _, _)))
+        && let Some(end) = range_part_end(tokens, last + 2)
+    {
+        last = end;
+    }
+    Some(last)
+}
+
+/// [`operand_end`] for one reference, name or call.
+fn range_part_end(tokens: &[Spanned], i: usize) -> Option<usize> {
     let i = match tokens.get(i)? {
         (Token::Sheet(_), _, _) => i + 1,
         _ => i,
@@ -1179,24 +1246,16 @@ pub fn implicit_from_file(src: &str) -> String {
     out
 }
 
-/// Formula text with the parameter names of LET and LAMBDA calls written
-/// as files store them, with an `_xlpm.` prefix: `LET(x,1,x*2)` becomes
-/// `LET(_xlpm.x,1,_xlpm.x*2)`. Text that does not tokenize is returned
-/// unchanged.
-pub fn params_to_file(src: &str) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
-    // Every parameter name with the span of the call it belongs to.
+/// Every parameter LET and LAMBDA name, with the token indexes the call
+/// goes from and to, and the indexes of the `[y]` of optional ones.
+fn bound_params(tokens: &[Spanned]) -> (Vec<(String, usize, usize)>, Vec<usize>) {
     let mut params: Vec<(String, usize, usize)> = Vec::new();
-    // Token indexes of the `[` of optional parameters.
     let mut optional: Vec<usize> = Vec::new();
     for (i, (token, _, _)) in tokens.iter().enumerate() {
         let Token::Ident(name) = token else {
             continue;
         };
-        let binds = name.eq_ignore_ascii_case("LET") || name.eq_ignore_ascii_case("LAMBDA");
-        if !binds || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) {
+        if !binds_names(name) || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) {
             continue;
         }
         // Walk the arguments at depth one: for LET every even one but the
@@ -1235,11 +1294,24 @@ pub fn params_to_file(src: &str) -> String {
             }
         }
     }
+    (params, optional)
+}
+
+/// Formula text with the parameter names of LET and LAMBDA calls written
+/// as files store them, with an `_xlpm.` prefix: `LET(x,1,x*2)` becomes
+/// `LET(_xlpm.x,1,_xlpm.x*2)`. Text that does not tokenize is returned
+/// unchanged.
+pub fn params_to_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let (params, optional) = bound_params(&tokens);
     if params.is_empty() {
         return src.to_owned();
     }
     let mut out = String::with_capacity(src.len() + 8 * params.len());
     let mut copied = 0;
+    let mut columns_to = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
         if optional.contains(&i) {
             let (Token::Bracket(p), _, end) = &tokens[i] else {
@@ -1251,7 +1323,17 @@ pub fn params_to_file(src: &str) -> String {
             copied = *end;
             continue;
         }
-        let Token::Ident(name) = token else {
+        // The columns of `A:x`, though `x` is a parameter elsewhere.
+        if i < columns_to {
+            continue;
+        }
+        if let Some((_, last)) = RangeText::at(&tokens, i)
+            && last > i
+        {
+            columns_to = last + 1;
+            continue;
+        }
+        let (Token::Ident(name) | Token::Param(name)) = token else {
             continue;
         };
         // A parameter called as a function, `f(4)`, is a parameter still.
@@ -2099,8 +2181,20 @@ pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 const MAX_FORMULA_CHARS: usize = 8192;
 /// How deep function calls may nest.
 const MAX_NESTING: usize = 64;
+/// How deep brackets may be inside one another: Excel's own limit.
+const MAX_BRACKETS: usize = 256;
+/// How many signs of a formula may have another right after them. Excel
+/// takes thousands in a row, but each is a level of a tree that is walked
+/// on the stack.
+const MAX_SIGNS: usize = 1024;
 /// Most arguments one call may take.
 const MAX_ARGS: usize = 255;
+
+/// Whether an expression can stand on a side of `:`. A sign gives a
+/// value, though Excel takes `+A1` for a reference elsewhere.
+fn may_be_range_end(expr: &Expr) -> bool {
+    !matches!(expr, Expr::Unary(..)) && super::reference_arguments::may_be_reference(expr)
+}
 
 struct Parser<'a> {
     tokens: Vec<Spanned>,
@@ -2109,6 +2203,10 @@ struct Parser<'a> {
     sheets: SheetLookup<'a>,
     /// How many function calls the parser is inside.
     depth: usize,
+    /// How many brackets it is inside.
+    brackets: usize,
+    /// How many signs were read that have another right after them.
+    signs: usize,
     /// The byte span of every node built, in the order they were built:
     /// children before parents, so a post-order walk of the result lines
     /// up with it.
@@ -2215,10 +2313,12 @@ impl Parser<'_> {
         let start = self.offset();
         match self.eat_op(&["-", "+"]) {
             Some("-") => {
+                self.another_sign(&[Token::Op("-"), Token::Op("+")])?;
                 let inner = self.unary()?;
                 Ok(self.node(Expr::Unary(UnaryOp::Neg, Box::new(inner)), start))
             }
             Some(_) => {
+                self.another_sign(&[Token::Op("-"), Token::Op("+")])?;
                 let inner = self.unary()?;
                 Ok(self.node(Expr::Unary(UnaryOp::Plus, Box::new(inner)), start))
             }
@@ -2226,10 +2326,22 @@ impl Parser<'_> {
         }
     }
 
+    /// Counts the sign just read if one of `more` comes right after it.
+    fn another_sign(&mut self, more: &[Token]) -> Result<(), FormulaError> {
+        if self.peek().is_some_and(|next| more.contains(next)) {
+            self.signs += 1;
+        }
+        if self.signs > MAX_SIGNS {
+            return err("The formula has too many signs in a row", self.offset());
+        }
+        Ok(())
+    }
+
     fn postfix(&mut self) -> Result<Expr, FormulaError> {
         let start = self.offset();
         let mut expr = self.intersection()?;
         while self.eat_op(&["%"]).is_some() {
+            self.another_sign(&[Token::Op("%")])?;
             expr = self.node(Expr::Unary(UnaryOp::Percent, Box::new(expr)), start);
         }
         Ok(expr)
@@ -2240,7 +2352,7 @@ impl Parser<'_> {
         let start = self.offset();
         let mut expr = self.implicit()?;
         let starts_reference = |this: &Self| match this.peek() {
-            Some(Token::Ident(_) | Token::Sheet(_) | Token::LParen) => true,
+            Some(Token::Ident(_) | Token::Param(_) | Token::Sheet(_) | Token::LParen) => true,
             // Whole rows, `2:5`.
             Some(Token::Number(_)) => {
                 matches!(this.tokens.get(this.pos + 1), Some((Token::Colon, _, _)))
@@ -2260,10 +2372,69 @@ impl Parser<'_> {
         let start = self.offset();
         if self.peek() == Some(&Token::At) {
             self.pos += 1;
+            self.another_sign(&[Token::At])?;
             let inner = self.implicit()?;
             return Ok(self.node(Expr::Call("SINGLE".into(), [inner].into()), start));
         }
-        self.primary()
+        self.ranges()
+    }
+
+    /// References joined by `:`, which binds tighter than any other
+    /// operator: `Sheet1!A1:INDEX(Sheet1!A:A, 9)`, `(A1):Total`,
+    /// `A1:B2:C3`. A range between two cells, `A1:B2`, is one reference
+    /// and is read whole by [`Self::primary`]. Excel refuses a formula
+    /// where either side cannot be a reference.
+    fn ranges(&mut self) -> Result<Expr, FormulaError> {
+        const AFTER_COLON: &str = "Expected a cell reference after \":\"";
+        let start = self.offset();
+        let mut expr = self.primary()?;
+        if self.peek() == Some(&Token::Colon) && !may_be_range_end(&expr) {
+            return err("Expected a cell reference before \":\"", start);
+        }
+        while self.peek() == Some(&Token::Colon) {
+            self.pos += 1;
+            let end_at = self.offset();
+            let end = match self.peek() {
+                // `A1:@B5`: the `@` takes the ranges after it.
+                Some(Token::At) => self.implicit()?,
+                Some(Token::RParen | Token::Comma | Token::Colon | Token::Op(_)) | None => {
+                    return err(AFTER_COLON, end_at);
+                }
+                Some(_) => self.primary()?,
+            };
+            if !may_be_range_end(&end) {
+                return err(AFTER_COLON, end_at);
+            }
+            expr = self.node(Expr::RangeOf(Box::new(expr), Box::new(end)), start);
+        }
+        Ok(expr)
+    }
+
+    /// The cell a `:` here leads to, consumed with it; `None` when what
+    /// follows is no `:`, or a reference still to be worked out.
+    fn plain_end(&mut self) -> Option<CellRef> {
+        if self.peek() != Some(&Token::Colon) {
+            return None;
+        }
+        let Some((Token::Ident(end), _, _)) = self.tokens.get(self.pos + 1) else {
+            return None;
+        };
+        if matches!(self.tokens.get(self.pos + 2), Some((Token::LParen, _, _))) {
+            return None;
+        }
+        let end = parse_cell_ref(end)?;
+        self.pos += 2;
+        Some(end)
+    }
+
+    /// `area` (built from `at`), or with a `#` after it the array spilled
+    /// from it, as in `A1:B2#`: no cell anchors one, which is `#REF!`.
+    fn area_spill(&mut self, area: Expr, at: usize) -> Expr {
+        if self.peek() != Some(&Token::Hash) {
+            return area;
+        }
+        self.pos += 1;
+        self.node(Expr::Call("ANCHORARRAY".into(), [area].into()), at)
     }
 
     fn primary(&mut self) -> Result<Expr, FormulaError> {
@@ -2283,12 +2454,20 @@ impl Parser<'_> {
             Token::Text(s) => Ok(self.node(Expr::Text(s), at)),
             Token::Error(e) => Ok(self.node(Expr::Error(e), at)),
             Token::LParen => {
+                if self.brackets >= MAX_BRACKETS {
+                    return err(
+                        format!("Brackets can nest at most {MAX_BRACKETS} levels deep"),
+                        at,
+                    );
+                }
+                self.brackets += 1;
                 // `(A1:B2, D4)`: references joined into one.
                 let mut parts = vec![self.expr()?];
                 while self.peek() == Some(&Token::Comma) {
                     self.pos += 1;
                     parts.push(self.expr()?);
                 }
+                self.brackets -= 1;
                 match self.next() {
                     Some(Token::RParen) if parts.len() == 1 => Ok(parts.pop().expect("one part")),
                     Some(Token::RParen) => Ok(self.node(Expr::Union(parts.into()), at)),
@@ -2296,6 +2475,7 @@ impl Parser<'_> {
                 }
             }
             Token::Ident(name) => self.identifier(name, at),
+            Token::Param(name) => Ok(self.node(Expr::Name(name), at)),
             Token::Sheet(name) => self.sheet_reference(&name, at),
             Token::LBrace => self.array(at),
             // `[@Q1]`: a structured reference into the table around the cell.
@@ -2303,29 +2483,13 @@ impl Parser<'_> {
                 let Some(sref) = StructuredRef::parse(None, &inner) else {
                     return err("Invalid structured reference", at);
                 };
-                let expr = self.node(Expr::Structured(Box::new(sref)), at);
-                self.range_to(expr, at)
+                Ok(self.node(Expr::Structured(Box::new(sref)), at))
             }
             _ => {
                 self.pos -= 1;
                 self.unexpected()
             }
         }
-    }
-
-    /// `expr` (built from `start`), or with a `:` after it a range to a
-    /// computed end, as in `INDEX(A1:A9, 2):B5`.
-    fn range_to(&mut self, expr: Expr, start: usize) -> Result<Expr, FormulaError> {
-        if self.peek() != Some(&Token::Colon) {
-            return Ok(expr);
-        }
-        self.pos += 1;
-        let end_at = self.offset();
-        if !matches!(self.peek(), Some(Token::Ident(_) | Token::Sheet(_))) {
-            return err("Expected a cell reference after \":\"", end_at);
-        }
-        let end = self.primary()?;
-        Ok(self.node(Expr::RangeOf(Box::new(expr), Box::new(end)), start))
     }
 
     /// An array constant after its `{`: values separated by `,` within a
@@ -2430,8 +2594,9 @@ impl Parser<'_> {
             }
             return Ok(self.node(Expr::Spill(Some(first), start), at));
         }
-        let range = self.range_from(start)?;
-        Ok(self.node(sheet_ref(range), at))
+        let range = self.range_from(start);
+        let area = self.node(sheet_ref(range), at);
+        Ok(self.area_spill(area, at))
     }
 
     /// Cells of `sheet` of another workbook, or one of its names, after
@@ -2466,7 +2631,7 @@ impl Parser<'_> {
                 let Some(start) = parse_cell_ref(&text) else {
                     return err(format!("Invalid reference \"{text}\""), ref_at);
                 };
-                self.range_from(start)?
+                self.range_from(start)
             }
         };
         let external = super::ExternalRef {
@@ -2477,19 +2642,11 @@ impl Parser<'_> {
         Ok(self.node(Expr::External(Box::new(external)), at))
     }
 
-    /// A single cell, or a range if `:` follows.
-    fn range_from(&mut self, start: CellRef) -> Result<CellRange, FormulaError> {
-        if self.peek() != Some(&Token::Colon) {
-            return Ok(CellRange::single(start));
-        }
-        self.pos += 1;
-        let end_at = self.offset();
-        match self.next() {
-            Some(Token::Ident(end)) => match parse_cell_ref(&end) {
-                Some(end) => Ok(CellRange::new(start, end)),
-                None => err(format!("Invalid range end \"{end}\""), end_at),
-            },
-            _ => err("Expected a cell reference after \":\"", end_at),
+    /// A single cell, or a range if `:` and another cell follow.
+    fn range_from(&mut self, start: CellRef) -> CellRange {
+        match self.plain_end() {
+            Some(end) => CellRange::new(start, end),
+            None => CellRange::single(start),
         }
     }
 
@@ -2515,7 +2672,7 @@ impl Parser<'_> {
                 let args = self.nested(|this| this.arg_list("the call", at, false))?;
                 expr = self.node(Expr::Apply(Box::new(expr), args), at);
             }
-            return self.range_to(expr, at);
+            return Ok(expr);
         }
         if let Some(Token::Bracket(inner)) = self.peek().cloned() {
             // `Sales[Q1]`: a structured reference into a table.
@@ -2524,32 +2681,20 @@ impl Parser<'_> {
             let Some(sref) = StructuredRef::parse(Some(name), &inner) else {
                 return err("Invalid structured reference", bracket_at);
             };
-            let expr = self.node(Expr::Structured(Box::new(sref)), at);
-            return self.range_to(expr, at);
+            return Ok(self.node(Expr::Structured(Box::new(sref)), at));
         }
         if let Some(start) = parse_cell_ref(&name) {
             if self.peek() == Some(&Token::Hash) {
                 self.pos += 1;
                 return Ok(self.node(Expr::Spill(None, start), at));
             }
-            if self.peek() != Some(&Token::Colon) {
-                return Ok(self.node(Expr::Ref(start), at));
-            }
-            // `A1:B2`, or a range to a computed end: `A1:INDEX(...)`.
-            let plain_end = match self.tokens.get(self.pos + 1) {
-                Some((Token::Ident(end), _, _))
-                    if self.tokens.get(self.pos + 2).map(|t| &t.0) != Some(&Token::LParen) =>
-                {
-                    parse_cell_ref(end)
+            return Ok(match self.plain_end() {
+                Some(end) => {
+                    let area = self.node(Expr::Range(CellRange::new(start, end)), at);
+                    self.area_spill(area, at)
                 }
-                _ => None,
-            };
-            if let Some(end) = plain_end {
-                self.pos += 2;
-                return Ok(self.node(Expr::Range(CellRange::new(start, end)), at));
-            }
-            let first = self.node(Expr::Ref(start), at);
-            return self.range_to(first, at);
+                None => self.node(Expr::Ref(start), at),
+            });
         }
         // Whole columns `A:C` and rows `$2:$5`; `A` alone is a name.
         if let Some(range) = self.whole_lines(self.pos - 1) {
@@ -2558,10 +2703,7 @@ impl Parser<'_> {
         match name.to_ascii_uppercase().as_str() {
             "TRUE" => Ok(self.node(Expr::Bool(true), at)),
             "FALSE" => Ok(self.node(Expr::Bool(false), at)),
-            _ => {
-                let name = self.node(Expr::Name(name), at);
-                self.range_to(name, at)
-            }
+            _ => Ok(self.node(Expr::Name(name), at)),
         }
     }
 
@@ -2693,11 +2835,13 @@ pub fn parse_spanned(
         );
     }
     let mut parser = Parser {
-        tokens: tokenize(src)?,
+        tokens: split_qualified_ends(tokenize(src)?, sheets),
         pos: 0,
         end: src.len(),
         sheets,
         depth: 0,
+        brackets: 0,
+        signs: 0,
         spans: Vec::new(),
     };
     if parser.peek().is_none() {
@@ -3188,17 +3332,16 @@ mod tests {
     }
 
     #[test]
-    fn references_in_text_the_parser_rejects_are_rewritten_as_excel_rewrites_them() {
+    fn references_joined_into_ranges_are_rewritten_as_excel_rewrites_them() {
         use crate::Axis;
-        // Formulas Excel takes and zcel's parser does not (range chains, a
-        // sheet prefix on both ends), and what Excel for Windows made of
-        // them (COM, 2026-11-15). Another book's whole columns parse.
+        // What Excel for Windows made of range chains and of ranges with a
+        // sheet prefix on both ends (COM, 2026-11-15).
         let chain = "SUM(A2:B3:C4)";
         let unquoted = "SUM(Other!A2:Other!B3)";
         let both = "SUM(Other!A2:'Other'!B3)";
         let external = "VLOOKUP(A2,[1]Sheet1!$A:$C,2,0)";
         for src in [chain, both, unquoted] {
-            assert!(parse_with(src, &|n| (n == "Other").then_some(SheetId(1))).is_err());
+            assert!(parse_with(src, &|n| (n == "Other").then_some(SheetId(1))).is_ok());
         }
         assert!(parse_with(external, &|_| None).is_ok());
         let data = |sheet: Option<&str>| sheet.is_none_or(|s| s == "Data");
@@ -3430,10 +3573,90 @@ mod tests {
                 "Arrays can only hold numbers, text, TRUE, FALSE and errors",
             ),
             ("{1,2", "Missing \"}\" at the end of the array"),
-            ("A1:B2#", "Unexpected \"#\""),
+            ("A1:5", "Expected a cell reference after \":\""),
+            ("5:A1", "Expected a cell reference before \":\""),
+            ("A1:SUM(B2)", "Expected a cell reference after \":\""),
             ("1#", "Unknown error value"),
         ] {
             assert_eq!(parse(src).unwrap_err().message, message, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_range_joins_any_two_references() {
+        let data = |n: &str| (n == "Data").then_some(SheetId(1));
+        let sheet = |r: &str| Expr::SheetRef(SheetId(1), CellRange::single(a(r)));
+        let range = |l: Expr, r: Expr| Expr::RangeOf(Box::new(l), Box::new(r));
+        for (src, l, r) in [
+            ("Data!A1:Data!B2", sheet("A1"), sheet("B2")),
+            ("A1:Data!B2", Expr::Ref(a("A1")), sheet("B2")),
+            ("Data!A1:Total", sheet("A1"), Expr::Name("Total".into())),
+            ("Total:Data!A1", Expr::Name("Total".into()), sheet("A1")),
+            ("(A1):(B2)", Expr::Ref(a("A1")), Expr::Ref(a("B2"))),
+        ] {
+            assert_eq!(parse_with(src, &data).unwrap(), range(l, r), "{src}");
+        }
+        // Sheets, where both are; quotes keep a name in one piece.
+        let both = |n: &str| ["Data", "A1"].iter().position(|s| *s == n);
+        let both = |n: &str| both(n).map(|i| SheetId(i as u32));
+        assert!(matches!(
+            parse_with("'A1:Data'!B2", &both).unwrap(),
+            Expr::SheetSpan(..)
+        ));
+        // It binds tighter than a space, a comma and `@`.
+        let index = |r: &str| Expr::Call("INDIRECT".into(), [Expr::Ref(a(r))].into());
+        assert_eq!(
+            p("@A1:INDIRECT(B2) C3"),
+            Expr::Intersect(
+                Box::new(Expr::Call(
+                    "SINGLE".into(),
+                    [range(Expr::Ref(a("A1")), index("B2"))].into()
+                )),
+                Box::new(Expr::Ref(a("C3")))
+            )
+        );
+        for src in ["@A1:INDIRECT(B2)", "SUM(A1:@C3:D4)", "@INDIRECT(B2):Total"] {
+            let file = implicit_to_file(src);
+            assert!(!file.contains('@'), "{file}");
+            assert_eq!(implicit_from_file(&file), src);
+        }
+        assert_eq!(
+            implicit_to_file("@A1:INDIRECT(B2)"),
+            "SINGLE(A1:INDIRECT(B2))"
+        );
+        for (src, file) in [
+            ("SUM(A1:G1#)", "SUM(ANCHORARRAY(A1:G1))"),
+            ("G1#:C3", "ANCHORARRAY(G1):C3"),
+            ("Data!A1:G1#", "ANCHORARRAY(Data!A1:G1)"),
+        ] {
+            assert_eq!(spill_refs_to_file(src), file);
+            assert_eq!(spill_refs_from_file(file), src);
+        }
+    }
+
+    /// The letters of a parameter of LET or LAMBDA are no column's, where
+    /// the parameter starts the range.
+    #[test]
+    fn parameters_in_a_range_are_not_columns() {
+        for (src, right, file) in [
+            (
+                "LET(x,A1,y,B2,x:y)",
+                "LET(x,B1,y,C2,x:y)",
+                "_xlpm.x:_xlpm.y",
+            ),
+            ("LET(x,A1,x:C3)", "LET(x,B1,x:D3)", "_xlpm.x:C3"),
+            ("LET(x,A1,A:X)", "LET(x,B1,B:Y)", "A:X"),
+            ("LET(x,A1,$X:$X)", "LET(x,B1,$X:$X)", "$X:$X"),
+            ("LET(x,A1,1)+SUM(X:Y)", "LET(x,B1,1)+SUM(Y:Z)", "SUM(X:Y)"),
+            (
+                "LAMBDA(a,b,a:b)(A1,B2)",
+                "LAMBDA(a,b,a:b)(B1,C2)",
+                "_xlpm.a:_xlpm.b",
+            ),
+        ] {
+            assert_eq!(parse(src).err(), None, "{src}");
+            assert_eq!(shift_references(src, 0, 1), right);
+            assert!(params_to_file(src).contains(file), "{src}");
         }
     }
 

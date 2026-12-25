@@ -240,3 +240,180 @@ fn every_cell_of_an_array_is_written() {
     }
     assert!(arrays > 10, "{arrays}");
 }
+
+/// Every part of a file, by name, with the `change`s made to it.
+fn changed(from: &std::path::Path, to: &std::path::Path, change: impl Fn(&str, String) -> String) {
+    let mut old = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut new = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for i in 0..old.len() {
+        let mut entry = old.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        let bytes = match String::from_utf8(bytes) {
+            Ok(text) => change(&name, text).into_bytes(),
+            Err(kept) => kept.into_bytes(),
+        };
+        new.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut new, &bytes).unwrap();
+    }
+    new.finish().unwrap();
+}
+
+/// What the workbook part says of the file and of its names is there after
+/// it was an .xlsb, in the bits Excel 365 has it in.
+#[test]
+fn what_a_workbook_says_of_itself_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let made = |name: &str| dir.path().join(name);
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "1").unwrap();
+    book.define_name("Run", None, "=Sheet1!$A$1").unwrap();
+    book.define_name("Told", None, "=Sheet1!$A$1").unwrap();
+    zcel_io::save(&book, sheet, &made("plain.xlsx")).unwrap();
+    let said = [
+        r#"showObjects="placeholders""#,
+        r#"updateLinks="always""#,
+        r#"showBorderUnselectedTables="0""#,
+        r#"promptedSolutions="1""#,
+        r#"showInkAnnotation="0""#,
+        r#"backupFile="1""#,
+        r#"saveExternalLinkValues="0""#,
+        r#"hidePivotFieldList="1""#,
+        r#"publishItems="1""#,
+        r#"checkCompatibility="1""#,
+        r#"showPivotChartFilter="1""#,
+        r#"autoCompressPictures="0""#,
+    ];
+    let of_run = [
+        r#"xlm="1""#,
+        r#"function="1""#,
+        r#"shortcutKey="k""#,
+        r#"customMenu="cm""#,
+        r#"description="de""#,
+        r#"help="he""#,
+        r#"statusBar="sb""#,
+    ];
+    let of_told = [r#"publishToServer="1""#, r#"workbookParameter="1""#];
+    let sharing = [
+        r#"readOnlyRecommended="1""#,
+        r#"userName="Tester""#,
+        r#"algorithmName="SHA-512""#,
+        r#"hashValue="FC3EwSjbfegNkfdA54TCRPgNiY65VMyu8WsJbBb3ScKglXH5ood3HNqx7UZRp+Qrdotq6A3Po1DEzVrKkGR9bg==""#,
+        r#"saltValue="HHeuc0fiEzoN74PRvn03QA==""#,
+        r#"spinCount="100000""#,
+    ];
+    changed(&made("plain.xlsx"), &made("said.xlsx"), |name, text| {
+        if name != "xl/workbook.xml" {
+            return text;
+        }
+        let start = text.find("<workbookPr").unwrap();
+        let end = start + text[start..].find('>').unwrap() + 1;
+        let (before, after) = (&text[..start], &text[end..]);
+        let after = after
+            .replace(
+                r#"name="Run""#,
+                &format!(r#"name="Run" {}"#, of_run.join(" ")),
+            )
+            .replace(
+                r#"name="Told""#,
+                &format!(r#"name="Told" {}"#, of_told.join(" ")),
+            );
+        format!(
+            "{before}<fileSharing {}/><workbookPr {}/>{after}",
+            sharing.join(" "),
+            said.join(" ")
+        )
+    });
+    let save = |from: &str, to: &str| {
+        let book = zcel_io::load(&made(from)).unwrap().book;
+        let options = zcel_io::SaveOptions::default();
+        let (from, to) = (made(from), made(to));
+        let made = zcel_io::prepare_with(&book, sheet, &to, Some(&from), options).unwrap();
+        assert_eq!(made.left_out(), Vec::<&str>::new());
+        made.write(&to).unwrap();
+    };
+    save("said.xlsx", "a.xlsb");
+    let mut binary = Vec::new();
+    let file = std::fs::File::open(made("a.xlsb")).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut entry = zip.by_name("xl/workbook.bin").unwrap();
+    std::io::Read::read_to_end(&mut entry, &mut binary).unwrap();
+    let records = records(&binary);
+    let data = |kind: u16| &records.iter().find(|(k, _)| *k == kind).unwrap().1;
+    // As Excel writes those it knows one by one.
+    assert_eq!(data(153)[..4], 0xBED4_u32.to_le_bytes());
+    assert_eq!(data(548)[..8], [1, 0, 0, 0, 6, 0, 0, 0]);
+    assert_eq!(data(676)[..6], [0xA0, 0x86, 1, 0, 1, 0]);
+    // Excel does not open an .xlsx that says a name is a macro.
+    save("a.xlsb", "back.xlsx");
+    let back = part(&made("back.xlsx"), "xl/workbook.xml");
+    assert!(back.contains("statusBar") && !back.contains("xlm="));
+    save("a.xlsb", "back.xlsm");
+    let back = part(&made("back.xlsm"), "xl/workbook.xml");
+    let element = |start: &str| {
+        let at = back
+            .find(start)
+            .unwrap_or_else(|| panic!("no {start} in {back}"));
+        &back[at..at + back[at..].find('>').unwrap()]
+    };
+    for (start, all) in [
+        ("<fileSharing", &sharing[..]),
+        ("<workbookPr", &said[..]),
+        (r#"<definedName name="Run""#, &of_run[..]),
+        (r#"<definedName name="Told""#, &of_told[..]),
+    ] {
+        for one in all {
+            assert!(element(start).contains(one), "{one} in {}", element(start));
+        }
+    }
+}
+
+/// What the format has no record for here is named in the question.
+#[test]
+fn small_things_left_out_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsx");
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "x").unwrap();
+    let plain = dir.path().join("plain.xlsx");
+    zcel_io::save(&book, sheet, &plain).unwrap();
+    changed(&plain, &path, |name, text| {
+        match name {
+        "xl/workbook.xml" => text.replace(
+            "</workbook>",
+            r#"<customWorkbookViews><customWorkbookView name="V" guid="{00000000-0000-0000-0000-000000000001}" windowWidth="1" windowHeight="1" activeSheetId="1"/></customWorkbookViews></workbook>"#,
+        ),
+        _ => text,
+    }
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    let made = zcel_io::prepare_with(&book, sheet, &to, Some(&path), Default::default()).unwrap();
+    assert!(
+        made.left_out().contains(&"custom views"),
+        "{:?}",
+        made.left_out()
+    );
+}
+
+/// The pictures in cells go with the values that show them: none is left
+/// in the file unseen.
+#[test]
+fn pictures_of_cells_are_not_left_in_the_file() {
+    let from = fixture("excel-oracle/pictures-in-cells.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsb");
+    let book = zcel_io::load(&from).unwrap().book;
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&from)).unwrap();
+    let names = |path: &std::path::Path| -> Vec<String> {
+        let zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let names = zip.file_names().map(|n| n.unwrap().into_owned());
+        names.filter(|n| n.starts_with("xl/media/")).collect()
+    };
+    assert!(!names(&from).is_empty());
+    assert_eq!(names(&path), Vec::<String>::new());
+}

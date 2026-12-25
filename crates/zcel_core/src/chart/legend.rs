@@ -2,6 +2,7 @@
 //! of a surface) and each trendline, placed as Excel 365 places them.
 
 use super::look::{self, Marker, Stroke, Surface};
+use super::parts::{self, Part};
 use super::{
     Align, Chart, ChartData, FieldButton, Grouping, LABEL_SIZE, LegendPos, MARGIN, Mark, Plot,
     PlotKind, decor, pivot, surface,
@@ -109,6 +110,41 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
     out
 }
 
+/// What an entry of the legend is the key of.
+pub(super) enum Owner {
+    /// A series, by its index in the file.
+    Series(u32),
+    /// A point of the only series drawn, each with a colour of its own.
+    Point,
+    /// A series' trendline, counted from 0.
+    Trendline(u32, u32),
+}
+
+/// What entry `n` of the legend is the key of, in the order [`entries`]
+/// lists them; `None` for a band of a surface, or past the last.
+pub(super) fn owner(chart: &Chart, n: usize) -> Option<Owner> {
+    let first = chart.plots.first()?;
+    if matches!(first.kind, PlotKind::Surface { .. }) {
+        return None;
+    }
+    let is_pie = matches!(first.kind, PlotKind::Pie { .. });
+    let count = chart.all_series().count();
+    if is_pie || (first.vary_colors && count == 1) {
+        return Some(Owner::Point);
+    }
+    if let Some(series) = chart.all_series().nth(n) {
+        return Some(Owner::Series(series.index));
+    }
+    if matches!(first.kind, PlotKind::Radar { .. }) {
+        return None;
+    }
+    let trends = chart.all_series().flat_map(|s| {
+        let shown = (s.extras.trendlines as usize).min(s.detail.trendlines.len());
+        (0..shown as u32).map(|k| Owner::Trendline(s.index, k))
+    });
+    trends.into_iter().nth(n - count)
+}
+
 fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
     let mut body = chart.body(plot, series);
     if matches!(plot.kind, PlotKind::Scatter { lines: false, .. }) {
@@ -171,6 +207,7 @@ pub(super) fn draw(
         .collect();
     let widest = widths.iter().copied().fold(0., f32::max);
     let side = matches!(pos, LegendPos::Left | LegendPos::Right);
+    let mut turned = false;
     // In the order the series lie: from the top of a pile beside it, and
     // the last of bars side by side first.
     if let [
@@ -193,6 +230,7 @@ pub(super) fn draw(
         }
     {
         entries.reverse();
+        turned = true;
     }
     // Where each entry starts and the middle of its line.
     let mut places: Vec<(f32, f32)> = Vec::new();
@@ -275,7 +313,13 @@ pub(super) fn draw(
         }
     }
     look::paint_rect(frame, &look.legend_box, ground, marks);
-    for (entry, (x, middle)) in entries.iter().zip(places) {
+    parts::note_box(Part::Legend, frame);
+    for (i, (entry, (x, middle))) in entries.iter().zip(places).enumerate() {
+        // As the legend lists them, whichever way they are drawn.
+        let n = if turned { entries.len() - 1 - i } else { i };
+        let wide = key_width(&entry.key) + text.width(&entry.name, measure);
+        let place = (x - 2., middle - pitch / 2. + 1., wide + 4., pitch - 2.);
+        parts::note_box(Part::LegendEntry(n as u32), place);
         match &entry.key {
             Key::None => {}
             Key::Box(surface) => {

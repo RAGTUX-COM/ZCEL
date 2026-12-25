@@ -704,6 +704,9 @@ impl GridState {
         if let Some(look) = self.shape_look() {
             return look.size as f32;
         }
+        if let Some(text) = self.chart_part_text() {
+            return text.size * 72. / 96.;
+        }
         self.book
             .default_font()
             .points_of(self.own_style(self.active).font_size)

@@ -10,7 +10,10 @@
 //! when there is no `lp`; on Windows the PDF viewer's print command runs.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use gpui::accesskit::Role;
 use gpui::{
     Action, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window,
     actions, div, prelude::*, px,
@@ -21,7 +24,9 @@ use zcel_core::print::{
     split_sections,
 };
 use zcel_core::{SheetId, TextBuffer};
+use zcel_io::Exported;
 
+use super::a11y_shell::Access;
 use super::dialog_field::{column, error_line, heading, row};
 use super::document::Notice;
 use super::text_input::TextTarget;
@@ -541,7 +546,35 @@ pub(super) struct PrintUi {
     pub(super) started: bool,
     /// The dialog was opened from the preview, which it returns to.
     from_preview: bool,
+    /// The pages being laid out for a file or the printer.
+    running: Option<Exporting>,
 }
+
+/// An export or a printing under way on another thread.
+struct Exporting {
+    print: bool,
+    progress: Arc<Progress>,
+    /// It has gone on long enough to show how far it is.
+    slow: bool,
+}
+
+/// What the thread that lays the pages out and the window tell each other.
+#[derive(Default)]
+struct Progress {
+    done: AtomicUsize,
+    pages: AtomicUsize,
+    stop: AtomicBool,
+}
+
+impl Drop for Exporting {
+    fn drop(&mut self) {
+        self.progress.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// How often the dialog of an export under way shows how far it is, and
+/// how long it waits to be seen at all.
+const SHOWN_EVERY: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl PrintUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
@@ -551,11 +584,17 @@ impl PrintUi {
             preview: None,
             started: false,
             from_preview: false,
+            running: None,
         }
     }
 
     pub(super) fn is_modal(&self) -> bool {
-        self.dialog.is_some() || self.preview.is_some()
+        self.dialog.is_some() || self.preview.is_some() || self.is_exporting()
+    }
+
+    /// Whether the dialog that shows how far an export is is up.
+    pub(super) fn is_exporting(&self) -> bool {
+        self.running.as_ref().is_some_and(|e| e.slow)
     }
 }
 
@@ -760,12 +799,17 @@ impl Workbook {
 
     fn close_page_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.print_ui.dialog = None;
+        self.focus_under_print_dialog(window, cx);
+        cx.notify();
+    }
+
+    /// Gives the keyboard back to what a dialog of this file was over.
+    fn focus_under_print_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.backstage_open() {
             window.focus(&self.backstage.focus, cx);
         } else {
             window.focus(&self.focus, cx);
         }
-        cx.notify();
     }
 
     fn edit_page_setup(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PageSetupDialog)) {
@@ -835,6 +879,10 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // One at a time.
+        if self.print_ui.running.is_some() {
+            return;
+        }
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let context = header_context(self, sheet);
@@ -858,25 +906,50 @@ impl Workbook {
             format!("Exporting {name}\u{2026}")
         }));
         cx.notify();
+        let progress = Arc::new(Progress::default());
         let write = cx.background_executor().spawn({
-            let path = path.clone();
+            let (path, progress) = (path.clone(), progress.clone());
             async move {
-                let pages = zcel_io::export_job(&book, sheet, what, &context, &path);
+                let mut going = |done: usize, of: usize| {
+                    progress.pages.store(of, Ordering::Relaxed);
+                    progress.done.store(done, Ordering::Relaxed);
+                    !progress.stop.load(Ordering::Relaxed)
+                };
+                let pages = zcel_io::export_job(&book, sheet, what, &context, &path, &mut going);
                 let printed = match (&pages, print) {
-                    (Ok(n), true) if *n > 0 => Some(send_to_printer(&path)),
+                    (Ok(Exported::Pages(_)), true) => Some(send_to_printer(&path)),
                     _ => None,
                 };
                 (pages, printed)
             }
         });
+        self.print_ui.running = Some(Exporting {
+            print,
+            progress: progress.clone(),
+            slow: false,
+        });
+        self.show_export_progress(progress, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (pages, printed) = write.await;
-            let _ = this.update(cx, |wb, cx| {
+            let _ = this.update_in(cx, |wb, window, cx| {
+                if wb.print_ui.is_exporting() {
+                    wb.focus_under_print_dialog(window, cx);
+                }
+                wb.print_ui.running = None;
                 wb.notice = Some(match (pages, printed) {
-                    (Ok(0), _) => Notice::warning("There is nothing on this sheet to print"),
+                    (Ok(Exported::Nothing), _) => {
+                        Notice::warning("There is nothing on this sheet to print")
+                    }
+                    (Ok(Exported::Stopped), _) if print => {
+                        Notice::info("Printing was cancelled. Nothing was printed.")
+                    }
+                    (Ok(Exported::Stopped), _) => {
+                        Notice::info(format!("Cancelled. {name} was not written."))
+                    }
+                    (Ok(Exported::TooMany(n)), _) => Notice::error(too_many_pages(n)),
                     (Ok(_), Some(Ok(how))) => Notice::info(how),
                     (Ok(_), Some(Err(e))) => Notice::error(format!("Couldn't print: {e}")),
-                    (Ok(n), None) => Notice::info(format!(
+                    (Ok(Exported::Pages(n)), None) => Notice::info(format!(
                         "Exported {n} page{} to {name}.{open}",
                         if n == 1 { "" } else { "s" }
                     )),
@@ -886,6 +959,91 @@ impl Workbook {
             });
         })
         .detach();
+    }
+
+    /// Shows how far the export that tells `progress` is, once it has taken
+    /// a while, for as long as it goes on.
+    fn show_export_progress(
+        &mut self,
+        progress: Arc<Progress>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let timer = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                timer.timer(SHOWN_EVERY).await;
+                let going = this.update_in(cx, |wb, window, cx| {
+                    let Some(running) = wb
+                        .print_ui
+                        .running
+                        .as_mut()
+                        .filter(|e| Arc::ptr_eq(&e.progress, &progress))
+                    else {
+                        return false;
+                    };
+                    if !running.slow {
+                        running.slow = true;
+                        window.focus(&wb.print_ui.focus, cx);
+                    }
+                    cx.notify();
+                    true
+                });
+                if !going.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Cancel of an export: it stops before its next page, and the file is
+    /// not written.
+    fn stop_export(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(running) = &self.print_ui.running {
+            running.progress.stop.store(true, Ordering::Relaxed);
+        }
+        cx.notify();
+    }
+
+    fn render_exporting(&self, e: &Exporting, window: &Window, cx: &mut Context<Self>) -> Div {
+        let read = |n: &AtomicUsize| n.load(Ordering::Relaxed);
+        let (done, pages) = (read(&e.progress.done), read(&e.progress.pages));
+        let said: SharedString = if pages == 0 {
+            "Counting the pages\u{2026}".into()
+        } else {
+            let page = grouped((done + 1).min(pages));
+            format!("Page {page} of {}", grouped(pages)).into()
+        };
+        let stopping = e.progress.stop.load(Ordering::Relaxed);
+        let cancel = if stopping {
+            dialog::disabled_button("Cancel")
+        } else {
+            dialog::default_button("Cancel", cx, Self::stop_export)
+        };
+        let title = if e.print { "Printing" } else { "Export as PDF" };
+        let panel = dialog::panel(title, EXPORTING_W, self.bar_height() + 24., window, cx)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.print_ui.focus)
+            .child(
+                Access::new(Role::ProgressIndicator, said.clone())
+                    .apply(div().id("export-progress"))
+                    .child(said),
+            )
+            .child(dialog::buttons([cancel]))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.stop_export(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.stop_export(window, cx);
+            }));
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(dialog::modal_backdrop(cx))
+            .child(panel)
     }
 
     /// Print in the preview: the pages go to a PDF in the temporary
@@ -1582,6 +1740,9 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if let Some(running) = self.print_ui.running.as_ref().filter(|e| e.slow) {
+            return Some(self.render_exporting(running, window, cx));
+        }
         let still_open = self
             .print_ui
             .dialog
@@ -1686,6 +1847,32 @@ impl Workbook {
                 .children(over.flatten()),
         )
     }
+}
+
+/// How wide the dialog of an export under way is.
+const EXPORTING_W: f32 = 320.;
+
+/// A number with commas between its thousands.
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// Why `pages` pages are not printed or exported, and what to do.
+fn too_many_pages(pages: usize) -> String {
+    format!(
+        "This has {} pages, and zcel prints or exports at most {} at a time. \
+         Set a print area, or delete what is far down or far right on the sheet.",
+        grouped(pages),
+        grouped(zcel_io::MAX_PAGES)
+    )
 }
 
 /// The widths of the Page Setup dialog's label columns and combo boxes,
@@ -1811,6 +1998,78 @@ mod tests {
 
     fn type_into(d: &mut PageSetupDialog, field: Field, text: &str) {
         d.texts[field.index()] = TextBuffer::new(text);
+    }
+
+    /// A workbook in a headless window, with 1 in A1 and in `last`.
+    fn open(
+        cx: &mut gpui::TestAppContext,
+        last: zcel_core::CellRef,
+    ) -> (gpui::Entity<Workbook>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let mut book = zcel_core::Book::new();
+        for at in [zcel_core::CellRef::new(0, 0), last] {
+            book.set_input(book.first_sheet(), at, "1").unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    #[gpui::test]
+    fn an_export_of_millions_of_pages_is_refused(cx: &mut gpui::TestAppContext) {
+        let last = zcel_core::CellRef::new(zcel_core::MAX_ROWS - 1, zcel_core::MAX_COLS - 1);
+        let (wb, vcx) = open(cx, last);
+        let path = super::printed_folder().join("all.pdf");
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.export_to(path.clone(), false, window, cx);
+        });
+        vcx.run_until_parked();
+        let said = wb.read_with(vcx, |wb, _| wb.notice.as_ref().unwrap().text.clone());
+        assert!(said.contains("at most 100,000 at a time"), "{said}");
+        assert!(!path.exists());
+        assert!(wb.read_with(vcx, |wb, _| wb.print_ui.running.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_long_export_shows_how_far_it_is_and_is_cancelled(cx: &mut gpui::TestAppContext) {
+        use crate::workbook::a11y_shell::seen;
+        let (wb, vcx) = open(cx, zcel_core::CellRef::new(499, 0));
+        let progress = Arc::new(Progress::default());
+        progress.pages.store(1200, Ordering::Relaxed);
+        progress.done.store(999, Ordering::Relaxed);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.print_ui.running = Some(Exporting {
+                print: false,
+                progress: progress.clone(),
+                slow: false,
+            });
+            wb.show_export_progress(progress.clone(), window, cx);
+        });
+        let shown = || {
+            let frame = seen::last_frame();
+            let at = frame.iter().find(|a| a.role == Role::ProgressIndicator);
+            at.map(|a| a.label.to_string())
+        };
+        vcx.run_until_parked();
+        assert_eq!(shown(), None, "a short one shows no dialog");
+        vcx.executor().advance_clock(SHOWN_EVERY);
+        vcx.run_until_parked();
+        assert_eq!(shown().as_deref(), Some("Page 1,000 of 1,200"));
+        assert!(wb.read_with(vcx, |wb, _| wb.modal_dialog_open()));
+        vcx.simulate_keystrokes("escape");
+        assert!(progress.stop.load(Ordering::Relaxed));
+        // What it was for ends it, and the grid has the keyboard again.
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_under_print_dialog(window, cx);
+            wb.print_ui.running = None;
+        });
+        vcx.executor().advance_clock(SHOWN_EVERY);
+        vcx.run_until_parked();
+        assert_eq!(shown(), None);
     }
 
     #[test]

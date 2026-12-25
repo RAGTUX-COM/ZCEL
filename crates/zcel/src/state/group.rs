@@ -16,6 +16,10 @@ use zcel_core::{Axis, CellInput, CellRange, CellRef, ColWidth, RowHeight, SheetE
 
 use super::{Change, FormatLayers, GridState};
 
+/// What is said to a change to drawings while sheets are grouped.
+pub(super) const NO_DRAWING: &str =
+    "This command is not available while sheets are grouped. Ungroup the sheets first.";
+
 /// The sheets selected with the one shown.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Group {
@@ -54,6 +58,15 @@ impl GridState {
     /// Whether sheets are grouped, which the title bar says.
     pub fn is_grouped(&self) -> bool {
         !self.grouped_sheets().is_empty()
+    }
+
+    /// Whether sheets are grouped; refuses a change to drawings if so. In
+    /// Excel every command on them is grey then, and none can be selected.
+    pub(super) fn refuse_group(&mut self) -> bool {
+        if self.is_grouped() {
+            self.refuse(NO_DRAWING);
+        }
+        self.is_grouped()
     }
 
     /// Whether `sheet`'s tab is drawn selected: the sheet shown, and

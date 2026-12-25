@@ -37,17 +37,21 @@ pub struct ForecastMade {
 }
 
 impl ForecastJob {
-    /// Adds the sheet and works its formulas out. The error is the message
-    /// for the dialog.
-    pub fn run(mut self) -> Result<ForecastMade, String> {
-        let (sheet, chart, place) =
-            (self.book.add_forecast_sheet(&self.ask)).map_err(|e| format!("{e}."))?;
-        Ok(ForecastMade {
+    /// Adds the sheet and works its formulas out, calling `watch` with the
+    /// share of the work that is done; `None` once that says to stop. The
+    /// error is the message for the dialog.
+    pub fn run(
+        mut self,
+        watch: &mut dyn FnMut(f64) -> bool,
+    ) -> Result<Option<ForecastMade>, String> {
+        let made = (self.book.add_forecast_sheet_watched(&self.ask, watch))
+            .map_err(|e| format!("{e}."))?;
+        Ok(made.map(|(sheet, chart, place)| ForecastMade {
             job: self,
             sheet,
             chart,
             place,
-        })
+        }))
     }
 }
 
@@ -232,13 +236,19 @@ mod tests {
             statistics: true,
         };
         // A change in another window meanwhile, and it is made again.
-        let late = s.prepare_forecast(ask).unwrap().run().unwrap();
+        let stopped = s.prepare_forecast(ask.clone()).unwrap().run(&mut |_| false);
+        assert!(stopped.unwrap().is_none());
+        let run = |s: &mut GridState, ask| {
+            let job = s.prepare_forecast(ask).unwrap();
+            job.run(&mut |_| true).unwrap().expect("nothing stopped it")
+        };
+        let late = run(&mut s, ask);
         s.select(at("D1"), false);
         s.type_text("beside");
         assert!(s.commit());
         let ask = s.finish_forecast(late).unwrap();
         assert_eq!(s.book.sheet_ids(), [source]);
-        let made = s.prepare_forecast(ask).unwrap().run().unwrap();
+        let made = run(&mut s, ask);
         assert_eq!(s.finish_forecast(made), None);
         let made = s.sheet();
         assert_ne!(made, source);

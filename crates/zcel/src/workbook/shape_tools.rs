@@ -656,7 +656,9 @@ fn unplaced(place: &Place, at: (f32, f32)) -> (f32, f32) {
 pub(super) fn gallery_of(control: &str) -> Option<Box<dyn Action>> {
     match control {
         "insert.illustrations.shapes" => Some(Box::new(ShapesGallery)),
-        "shape_format.shape_styles.shape_fill" => Some(Box::new(ShapeFillGallery)),
+        "shape_format.shape_styles.shape_fill" | "chart_format.shape_styles.shape_fill" => {
+            Some(Box::new(ShapeFillGallery))
+        }
         "shape_format.wordart_styles.text_fill" => Some(Box::new(ShapeTextGallery)),
         "shape_format.wordart_styles.text_outline" => Some(Box::new(TextOutlineGallery)),
         _ => None,

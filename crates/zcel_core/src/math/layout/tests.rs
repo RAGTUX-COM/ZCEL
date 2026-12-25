@@ -261,6 +261,7 @@ fn matrices_and_arrays_are_set_in_columns() {
             vec![vec![r("a")], vec![r("bbb")]],
             vec![vec![r("ccc")], vec![r("d")]],
         ],
+        places: false,
     };
     let set = laid(vec![matrix], true);
     let at = |set: &Laid, text: &str| texts(set).into_iter().find(|t| t.0 == text).unwrap();
@@ -392,4 +393,91 @@ fn an_equation_of_any_depth_or_length_is_set() {
     assert!(empty.width > 0. && empty.marks.len() == 1);
     let holes = laid(vec![frac(Vec::new(), Vec::new())], true);
     assert_eq!(holes.marks.len(), 3);
+}
+
+/// How many places a caret has in a row: one before each letter and each
+/// structure, and one at the end.
+fn places(row: &Row) -> usize {
+    let units: usize = (row.iter())
+        .map(|e| match e {
+            Element::Run(run) => run.text.chars().count(),
+            _ => 1,
+        })
+        .sum();
+    units + 1
+}
+
+#[test]
+fn every_row_says_where_a_caret_stands_in_it() {
+    let fraction = Element::Fraction {
+        kind: FractionKind::Bar,
+        num: vec![r("x+1")],
+        den: vec![],
+    };
+    let set = laid(vec![r("ab"), fraction, r("c")], true);
+    let row = |n: usize| set.rows.iter().find(|r| r.row == n).unwrap();
+    assert_eq!(set.rows.len(), 3);
+    // The whole: before a, b, the fraction and c, and at the end.
+    let whole = row(0);
+    assert_eq!(whole.stops.len(), 5);
+    assert!(whole.stops.windows(2).all(|w| w[0] < w[1]), "{whole:?}");
+    assert!(near(whole.stops[0], 0.) && near(whole.stops[4], set.width));
+    assert!(near(whole.x, 0.) && near(whole.y, 0.));
+    // The numerator is above the baseline, within the fraction; the sign
+    // in it has its space before it.
+    let (num, den) = (row(1), row(2));
+    assert_eq!(num.stops.len(), 4);
+    assert!(num.y < 0. && den.y > 0.);
+    assert!(num.x >= whole.stops[2] && num.x + num.stops[3] <= whole.stops[3]);
+    assert!(num.stops[1] > num.stops[0] && num.stops[2] > num.stops[1]);
+    // The empty denominator has one place, in its square.
+    assert_eq!(den.stops.len(), 1);
+    assert!(den.x + den.stops[0] > whole.stops[2] && den.x + den.stops[0] < whole.stops[3]);
+    // A caret is as tall as a letter at least.
+    assert!(den.ascent > 0. && whole.ascent >= TALL * SIZE);
+
+    // An equation with nothing in it has the one place.
+    let empty = laid(Row::new(), true);
+    assert_eq!(empty.rows.len(), 1);
+    assert_eq!(empty.rows[0].stops.len(), 1);
+}
+
+#[test]
+fn every_row_of_every_structure_has_its_places() {
+    let cases = [
+        "a/b+x_i^2",
+        "√(3&x)+√y",
+        "∑_(i=1)^n▒i^2 +∫_0^1▒x",
+        "(a+b)/[c,d]",
+        "■(a&b@c&d)",
+        "█(a&=b+c@d&=e)",
+        "x̂+¯(ab)+▁y",
+        "lim┬(n→∞) a_n",
+        "sin⁡x+(_1^2)X",
+        "□(a)+▭(b)+⟡(c)",
+        "⏞(a+b)+a┴b",
+        "x′+a∕b+a⁄b+a¦b",
+    ];
+    for display in [true, false] {
+        for case in cases {
+            let equation = Equation {
+                display,
+                row: linear::build(case),
+                ..Equation::default()
+            };
+            let set = lay_out(&equation, &setting(None));
+            for (n, of) in equation.rows().iter().enumerate() {
+                let found: Vec<&RowBox> = set.rows.iter().filter(|r| r.row == n).collect();
+                let [found] = found[..] else {
+                    panic!("{case}: row {n} {of:?} is there {} times", found.len());
+                };
+                assert_eq!(found.stops.len(), places(of), "{case}: row {n} {of:?}");
+                assert!(
+                    found.stops.windows(2).all(|w| w[0] <= w[1]),
+                    "{case}: row {n} {found:?}"
+                );
+                assert!(found.x >= -0.01 && found.x <= set.width + 0.01, "{case}");
+            }
+        }
+    }
 }

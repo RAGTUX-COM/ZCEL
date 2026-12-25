@@ -48,6 +48,31 @@ pub struct Laid {
     pub ascent: f64,
     pub descent: f64,
     pub marks: Vec<Mark>,
+    /// Where each row of the equation was set, for a caret in it.
+    pub rows: Vec<RowBox>,
+}
+
+/// Where a row of an equation was set: its baseline, and how far along it
+/// each place a caret can stand is.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowBox {
+    /// Which row, as [`Equation::rows`] numbers them.
+    pub row: usize,
+    /// The left end of its baseline, from that of the equation.
+    pub x: f64,
+    pub y: f64,
+    /// How far along each place is: before each letter of a run and each
+    /// structure, and at the end. An empty row has one.
+    pub stops: Vec<f64>,
+    /// How far a caret in it reaches above the baseline and below.
+    pub ascent: f64,
+    pub descent: f64,
+}
+
+/// What stands for a row while it is laid out: where it is in memory,
+/// which [`lay_out`] makes its number.
+fn key(row: &Row) -> usize {
+    std::ptr::from_ref(row).addr()
 }
 
 /// Sets `equation`.
@@ -60,8 +85,30 @@ pub fn lay_out(equation: &Equation, setting: &Setting<'_>) -> Laid {
     };
     let mut laid = row(&equation.row, at, setting);
     if equation.row.is_empty() {
+        let rows = std::mem::take(&mut laid.rows);
         laid = placeholder(at, setting);
+        laid.rows = rows;
+        for row in &mut laid.rows {
+            row.ascent = laid.ascent;
+            row.descent = row.descent.max(laid.descent);
+        }
     }
+    // The rows by their numbers; one laid out as a copy has none.
+    let numbers: std::collections::HashMap<usize, usize> = equation
+        .rows()
+        .into_iter()
+        .enumerate()
+        .map(|(n, row)| (key(row), n))
+        .collect();
+    let rows = std::mem::take(&mut laid.rows);
+    let mut seen = std::collections::HashSet::new();
+    laid.rows = rows
+        .into_iter()
+        .filter_map(|mut row| {
+            row.row = *numbers.get(&row.row)?;
+            seen.insert(row.row).then_some(row)
+        })
+        .collect();
     laid
 }
 
@@ -172,6 +219,11 @@ impl Laid {
         let by = Affine::translate(x, y);
         self.marks
             .extend(other.marks.into_iter().map(|m| moved(m, by)));
+        self.rows.extend(other.rows.into_iter().map(|mut row| {
+            row.x += x;
+            row.y += y;
+            row
+        }));
     }
 
     /// Puts `other` after what is there, on the same baseline.
@@ -379,6 +431,7 @@ fn text(text: String, font: Font, reach: (f64, f64), setting: &Setting<'_>) -> L
                 clip: None,
             }]
         },
+        rows: Vec::new(),
     }
 }
 
@@ -391,8 +444,19 @@ fn sign(c: char, em: f64, setting: &Setting<'_>) -> Laid {
 /// The text of a run, with the space mathematics has about its signs.
 /// `before` is what stands before it, and is left as what it ends in.
 fn run(run: &Run, at: At, before: &mut Class, setting: &Setting<'_>) -> Laid {
+    run_with_stops(run, at, before, setting).0
+}
+
+/// The same, with how far along each of its letters begins.
+fn run_with_stops(
+    run: &Run,
+    at: At,
+    before: &mut Class,
+    setting: &Setting<'_>,
+) -> (Laid, Vec<f64>) {
     let em = at.em(setting);
     let mut out = Laid::empty();
+    let mut stops = Vec::new();
     // Letters side by side in one font are one piece of text.
     let mut piece: Option<(String, Font, (f64, f64))> = None;
     let flush = |piece: &mut Option<(String, Font, (f64, f64))>, out: &mut Laid| {
@@ -430,6 +494,11 @@ fn run(run: &Run, at: At, before: &mut Class, setting: &Setting<'_>) -> Laid {
             flush(&mut piece, &mut out);
         }
         out.space(gap);
+        // The letter begins after those of its piece set so far.
+        let pending = piece.as_ref().map_or(0., |(letters, of, _)| {
+            f64::from(setting.measure.width(letters, of))
+        });
+        stops.push(out.width + pending);
         let high = reach(plain);
         match &mut piece {
             Some((letters, of, most)) if *of == font && class == Class::Ordinary => {
@@ -454,7 +523,7 @@ fn run(run: &Run, at: At, before: &mut Class, setting: &Setting<'_>) -> Laid {
         *before = class;
     }
     flush(&mut piece, &mut out);
-    out
+    (out, stops)
 }
 
 // ---- Rows ----------------------------------------------------------------
@@ -484,6 +553,7 @@ fn placeholder(at: At, setting: &Setting<'_>) -> Laid {
             cap: Cap::Flat,
             join: Join::Miter,
         }],
+        rows: Vec::new(),
     }
 }
 
@@ -491,7 +561,17 @@ fn placeholder(at: At, setting: &Setting<'_>) -> Laid {
 /// not yet typed.
 fn argument(of: &Row, at: At, setting: &Setting<'_>) -> Laid {
     if of.is_empty() && at.depth <= MAX_DEPTH {
-        placeholder(at, setting)
+        let mut square = placeholder(at, setting);
+        // A caret in it stands in its middle.
+        square.rows.push(RowBox {
+            row: key(of),
+            x: 0.,
+            y: 0.,
+            stops: vec![square.width / 2.],
+            ascent: square.ascent,
+            descent: 0.12 * at.em(setting),
+        });
+        square
     } else {
         row(of, at, setting)
     }
@@ -509,6 +589,7 @@ fn row_after(mut before: Class, of: &Row, at: At, setting: &Setting<'_>) -> Laid
     }
     let em = at.em(setting);
     let mut after_large = false;
+    let mut stops = Vec::new();
     for element in of {
         let large = matches!(element, Element::Nary { .. } | Element::Function { .. });
         // A sum or a function stands a little off what is before it, and
@@ -519,13 +600,29 @@ fn row_after(mut before: Class, of: &Row, at: At, setting: &Setting<'_>) -> Laid
         }
         after_large = large;
         match element {
-            Element::Run(text) => out.push(run(text, at, &mut before, setting)),
+            Element::Run(text) => {
+                let (laid, letters) = run_with_stops(text, at, &mut before, setting);
+                stops.extend(letters.into_iter().map(|x| out.width + x));
+                out.push(laid);
+            }
             other => {
+                stops.push(out.width);
                 out.push(structure(other, at, setting));
                 before = Class::Ordinary;
             }
         }
     }
+    stops.push(out.width);
+    // A caret is as tall as a letter at least.
+    let (ascent, descent) = (out.ascent.max(TALL * em), out.descent.max(0.2 * em));
+    out.rows.push(RowBox {
+        row: key(of),
+        x: 0.,
+        y: 0.,
+        stops,
+        ascent,
+        descent,
+    });
     out
 }
 
@@ -559,11 +656,16 @@ fn centred(mut laid: Laid, em: f64) -> Laid {
     let half = laid.height() / 2.;
     let down = laid.ascent - (half + AXIS * em);
     let marks = std::mem::take(&mut laid.marks);
+    let mut rows = std::mem::take(&mut laid.rows);
+    for row in &mut rows {
+        row.y += down;
+    }
     let mut out = Laid {
         width: laid.width,
         ascent: half + AXIS * em,
         descent: half - AXIS * em,
         marks: Vec::new(),
+        rows,
     };
     out.marks.extend(
         marks
@@ -665,12 +767,14 @@ fn structure(element: &Element, at: At, setting: &Setting<'_>) -> Laid {
             }
             out
         }
-        Element::Matrix { rows } => {
+        Element::Matrix { rows, places } => {
             let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-            let cells: Vec<Vec<Laid>> = rows
-                .iter()
-                .map(|r| r.iter().map(|c| row(c, at.inside(), setting)).collect())
-                .collect();
+            // A cell left empty is a place to type in, if they show.
+            let cell = |c: &Row| match places {
+                true => argument(c, at.inside(), setting),
+                false => row(c, at.inside(), setting),
+            };
+            let cells: Vec<Vec<Laid>> = rows.iter().map(|r| r.iter().map(cell).collect()).collect();
             let widths: Vec<f64> = (0..columns)
                 .map(|j| {
                     let column = cells.iter().filter_map(|r| r.get(j));
@@ -725,6 +829,7 @@ fn structure(element: &Element, at: At, setting: &Setting<'_>) -> Laid {
                 ascent: of.ascent,
                 descent: of.descent,
                 marks: Vec::new(),
+                rows: Vec::new(),
             };
             let (tall, low) = (along.height(), along.descent);
             if *over {
@@ -781,6 +886,7 @@ fn structure(element: &Element, at: At, setting: &Setting<'_>) -> Laid {
                 ascent: -top,
                 descent: bottom,
                 marks: Vec::new(),
+                rows: Vec::new(),
             };
             out.put(of, pad, 0.);
             let half = thick / 2.;
@@ -880,6 +986,7 @@ fn fraction(kind: FractionKind, num: &Row, den: &Row, at: At, setting: &Setting<
                 ascent: up + num.ascent,
                 descent: down + den.descent,
                 marks: Vec::new(),
+                rows: Vec::new(),
             };
             let (left, right) = ((width - num.width) / 2., (width - den.width) / 2.);
             out.put(num, left, -up);
@@ -944,6 +1051,7 @@ fn scripts(base: Laid, sub: Option<Laid>, sup: Option<Laid>, before: bool, em: f
         ascent: base.ascent,
         descent: base.descent,
         marks: Vec::new(),
+        rows: Vec::new(),
     };
     let (start, at) = if before {
         (wide + air, 0.)
@@ -976,6 +1084,7 @@ fn limits(base: Laid, under: Option<Laid>, over: Option<Laid>, em: f64) -> Laid 
         ascent: base.ascent,
         descent: base.descent,
         marks: Vec::new(),
+        rows: Vec::new(),
     };
     if let Some(over) = over {
         let y = base.ascent + 0.12 * em + over.descent;
@@ -1008,8 +1117,9 @@ fn radical(degree: Option<&Row>, body: &Row, at: At, setting: &Setting<'_>) -> L
     let bottom = of.descent.max(0.15 * em);
     let tick = (0.5 * (bottom - top)).min(0.6 * em);
     let hook = 0.55 * em;
+    // A degree not yet typed is a place to type in.
     let degree = degree.map(|d| {
-        row(
+        argument(
             d,
             At {
                 level: SMALLEST,
@@ -1028,6 +1138,7 @@ fn radical(degree: Option<&Row>, body: &Row, at: At, setting: &Setting<'_>) -> L
         ascent: -top + thick,
         descent: bottom,
         marks: Vec::new(),
+        rows: Vec::new(),
     };
     let points = [
         (shift + 0.04 * em, bottom - 0.85 * tick),
@@ -1046,6 +1157,10 @@ fn radical(degree: Option<&Row>, body: &Row, at: At, setting: &Setting<'_>) -> L
     out.put(of, shift + hook, 0.);
     out
 }
+
+/// Stands for a piece of a row of equations one under another while they
+/// are put together; no row is at this place in memory.
+const PIECE: usize = usize::MAX;
 
 /// Equations one under another, what is before each `&` ending where
 /// what is after it begins.
@@ -1091,7 +1206,17 @@ fn array(rows: &[Row], at: At, setting: &Setting<'_>) -> Laid {
             pieces
                 .iter()
                 .enumerate()
-                .map(|(i, p)| row_after(after(i), p, at.inside(), setting))
+                .map(|(i, p)| {
+                    // The piece is a copy: its row stands for the part of
+                    // the row it was cut from, and is put together below.
+                    let mut laid = row_after(after(i), p, at.inside(), setting);
+                    for row in &mut laid.rows {
+                        if row.row == key(p) {
+                            row.row = PIECE;
+                        }
+                    }
+                    laid
+                })
                 .collect()
         })
         .collect();
@@ -1102,7 +1227,7 @@ fn array(rows: &[Row], at: At, setting: &Setting<'_>) -> Laid {
             column.map(|c| c.width).fold(0., f64::max)
         })
         .collect();
-    let lines = pieces.into_iter().map(|cells| {
+    let lines = pieces.into_iter().zip(rows).map(|(cells, of)| {
         let mut line = Laid {
             ascent: TALL * em,
             descent: 0.1 * em,
@@ -1123,6 +1248,21 @@ fn array(rows: &[Row], at: At, setting: &Setting<'_>) -> Laid {
             x += widths[j];
         }
         line.width = widths.iter().sum();
+        // The places of the pieces, one after another, are the row's: the
+        // end of one is before the mark that parts it from the next.
+        let mut whole = RowBox {
+            row: key(of),
+            ascent: line.ascent,
+            descent: line.descent.max(0.2 * em),
+            ..RowBox::default()
+        };
+        line.rows.retain(|row| {
+            if row.row == PIECE && row.y == 0. {
+                whole.stops.extend(row.stops.iter().map(|at| row.x + at));
+            }
+            row.row != PIECE
+        });
+        line.rows.push(whole);
         line
     });
     let (all, _) = stacked(lines.collect(), 0.3 * em, 0.);
@@ -1240,6 +1380,7 @@ fn delimiter(c: char, above: f64, below: f64, em: f64, setting: &Setting<'_>) ->
         ascent: -top,
         descent: bottom,
         marks,
+        rows: Vec::new(),
     }
 }
 
@@ -1364,6 +1505,7 @@ fn accent(mark: char, of: Laid, em: f64, setting: &Setting<'_>) -> Laid {
         ascent: -top + high,
         descent: of.descent,
         marks,
+        rows: Vec::new(),
     };
     out.put(of, 0., 0.);
     out
@@ -1452,6 +1594,7 @@ fn group_mark(mark: char, width: f64, em: f64, setting: &Setting<'_>) -> Laid {
         ascent: tall,
         descent: 0.,
         marks,
+        rows: Vec::new(),
     }
 }
 

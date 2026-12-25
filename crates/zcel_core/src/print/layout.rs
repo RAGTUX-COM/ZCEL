@@ -10,7 +10,7 @@
 
 use super::header_pictures::HeaderSlot;
 use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
-use super::paginate::{Geometry, Page, Pagination, col_points, heading_sizes, row_points};
+use super::paginate::{Geometry, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
@@ -329,13 +329,7 @@ pub fn layout_range(
         setup.errors = own.errors;
     }
     let pagination = Pagination {
-        pages: vec![super::Page {
-            area: 0,
-            rows: (range.start.row, range.end.row),
-            cols: (range.start.col, range.end.col),
-            title_rows: None,
-            title_cols: None,
-        }],
+        pages: super::paginate::Pages::single(range),
         scale: 1.,
         paper: range_points(book, sheet, range, &geometry),
         geometry,
@@ -507,16 +501,17 @@ fn lay_out(
     out.items.extend(texts);
     // What floats over the cells is drawn over them. Where the sheet ends
     // on the page, a shape may reach on into the room left.
-    let ends = |past: &dyn Fn(&Page) -> bool, edge: f32| {
-        if setup.print_area.is_empty() && !pagination.pages.iter().any(past) {
+    let (below, right) = pagination.pages.go_past(page.rows.1, page.cols.1);
+    let ends = |past: bool, edge: f32| {
+        if setup.print_area.is_empty() && !past {
             edge
         } else {
             0.
         }
     };
     let room = (
-        ends(&|p| p.cols.0 > page.cols.1, printable.x + printable.w),
-        ends(&|p| p.rows.0 > page.rows.1, printable.y + printable.h),
+        ends(right, printable.x + printable.w),
+        ends(below, printable.y + printable.h),
     );
     super::objects::objects(
         book,

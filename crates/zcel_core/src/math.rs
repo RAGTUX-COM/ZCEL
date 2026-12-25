@@ -3,6 +3,8 @@
 //! `zcel_io`, laid out by [`layout`] and written in linear form
 //! (UnicodeMath) by [`linear`].
 
+pub mod edit;
+pub mod gallery;
 pub mod layout;
 pub mod linear;
 
@@ -78,6 +80,9 @@ pub enum Element {
     },
     Matrix {
         rows: Vec<Vec<Row>>,
+        /// Whether a cell left empty shows a place to type in (it does
+        /// not where `m:plcHide` is on).
+        places: bool,
     },
     /// A mark over the body, as wide as it where it stretches.
     Accent {
@@ -230,6 +235,25 @@ impl Equation {
     pub fn is_empty(&self) -> bool {
         self.row.is_empty()
     }
+
+    /// Every row of the equation, the whole first and each structure's
+    /// after the row it stands in, in the order they are read. A row's
+    /// place here is its number wherever rows are told apart.
+    pub fn rows(&self) -> Vec<&Row> {
+        fn walk<'a>(row: &'a Row, out: &mut Vec<&'a Row>) {
+            out.push(row);
+            for element in row {
+                let mut inside = Vec::new();
+                element.each_row(&mut |r| inside.push(r));
+                for r in inside {
+                    walk(r, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.row, &mut out);
+        out
+    }
 }
 
 fn joined(row: &Row) -> Row {
@@ -270,7 +294,7 @@ impl Element {
                 see(body);
             }
             Self::Delimited { parts, .. } => parts.iter().for_each(see),
-            Self::Matrix { rows } => rows.iter().flatten().for_each(see),
+            Self::Matrix { rows, .. } => rows.iter().flatten().for_each(see),
             Self::Accent { body, .. }
             | Self::Bar { body, .. }
             | Self::GroupChar { body, .. }
@@ -289,7 +313,7 @@ impl Element {
         }
     }
 
-    fn each_row_mut(&mut self, see: &mut dyn FnMut(&mut Row)) {
+    pub(crate) fn each_row_mut(&mut self, see: &mut dyn FnMut(&mut Row)) {
         match self {
             Self::Run(_) => {}
             Self::Fraction { num, den, .. } => {
@@ -309,7 +333,7 @@ impl Element {
                 see(body);
             }
             Self::Delimited { parts, .. } => parts.iter_mut().for_each(see),
-            Self::Matrix { rows } => rows.iter_mut().flatten().for_each(see),
+            Self::Matrix { rows, .. } => rows.iter_mut().flatten().for_each(see),
             Self::Accent { body, .. }
             | Self::Bar { body, .. }
             | Self::GroupChar { body, .. }

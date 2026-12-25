@@ -6,7 +6,6 @@
 //! it only what PDF has no plain way to say.
 
 use std::borrow::Cow;
-use std::sync::Arc;
 
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Path, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
@@ -18,11 +17,18 @@ use zcel_core::shape::effect::Tint;
 use zcel_core::shape::mark::{Affine, Cap, Join, Mark, Paint, Point, Segment, bounds};
 
 use crate::pdf::FontBook;
+use decodes::Decodes;
 
+pub use adjust::with_effects;
+pub(crate) use adjust::{Original, adjusted};
+pub use guard::is_guarded;
 pub use smaller::{picture_color, smaller_picture};
-pub use svg::{DrawnSvg, Fineness, draw_svg, is_guarded};
+pub use svg::{DrawnSvg, Fineness, draw_svg};
 
+mod adjust;
+mod decodes;
 mod effects;
+mod guard;
 mod smaller;
 mod svg;
 
@@ -57,7 +63,11 @@ impl Raster {
         let [x, y, w, h] = self.rect;
         let picture = Picture::from_bytes(self.png()?, Some("png"))?;
         let sides = [x, y, x + w, y + h];
-        Some(crate::range_picture::image(Arc::new(picture), sides, sides))
+        Some(crate::range_picture::image(
+            std::sync::Arc::new(picture),
+            sides,
+            sides,
+        ))
     }
 
     /// The image as the window's renderer takes it: blue first.
@@ -80,6 +90,17 @@ pub fn draw(
     within: Option<[f64; 4]>,
     fonts: &FontBook,
 ) -> Option<Raster> {
+    draw_with(marks, scale, within, fonts, &mut Decodes::of(marks))
+}
+
+/// [`draw`], with the pictures unpacked by `decodes`.
+fn draw_with(
+    marks: &[Mark],
+    scale: f64,
+    within: Option<[f64; 4]>,
+    fonts: &FontBook,
+    decodes: &mut Decodes,
+) -> Option<Raster> {
     let [mut l, mut t, mut r, mut b] = bounds(marks)?;
     if let Some(within) = within {
         l = l.max(within[0]);
@@ -100,7 +121,7 @@ pub fn draw(
         pixels: Pixmap::new(width, height)?,
         to_image: Affine::scale(scale, scale).then(Affine::translate(-left, -top)),
         scale,
-        pictures: Vec::new(),
+        decodes,
         fonts,
     };
     for mark in marks {
@@ -159,9 +180,6 @@ pub fn picture(
     })
 }
 
-/// A picture and what its colours are put through.
-type Tinted = (Arc<Picture>, Arc<[Tint]>);
-
 /// A picture as straight RGBA samples.
 struct Samples {
     width: u32,
@@ -174,8 +192,7 @@ struct Canvas<'a> {
     /// From the marks' pixels to the image's.
     to_image: Affine,
     scale: f64,
-    /// Pictures decoded and put through their tints, each once.
-    pictures: Vec<(Tinted, Option<Samples>)>,
+    decodes: &'a mut Decodes,
     fonts: &'a FontBook,
 }
 
@@ -481,7 +498,7 @@ impl Canvas<'_> {
                 clip,
             } => self.text(text, font, *color, *spacing, *place, clip.as_ref()),
             Mark::Layer { marks, effect } => {
-                if let Some(drawn) = draw(marks, self.scale, None, self.fonts) {
+                if let Some(drawn) = draw_with(marks, self.scale, None, self.fonts, self.decodes) {
                     self.effect(drawn, effect);
                 }
             }
@@ -519,13 +536,14 @@ impl Canvas<'_> {
             return;
         }
         let samples = match paint {
-            Paint::Picture { picture, tints, .. } => match self.picture(picture, tints) {
-                Some(index) => Some(index),
-                None => return,
-            },
+            Paint::Picture { picture, tints, .. } => {
+                match self.decodes.samples(picture, tints, self.fonts) {
+                    Some(samples) => Some(samples),
+                    None => return,
+                }
+            }
             _ => None,
         };
-        let samples = samples.and_then(|i| self.pictures[i].1.as_ref());
         let pixels = self.pixels.data_mut();
         for (i, &cover) in mask.data().iter().enumerate() {
             if cover == 0 {
@@ -533,7 +551,7 @@ impl Canvas<'_> {
             }
             let (x, y) = (i as u32 % width, i as u32 / width);
             let at = back.apply((f64::from(x) + 0.5, f64::from(y) + 0.5));
-            let color = match (paint, samples) {
+            let color = match (paint, &samples) {
                 (
                     Paint::Picture {
                         to_image,
@@ -606,25 +624,6 @@ impl Canvas<'_> {
                 cover,
             );
         }
-    }
-
-    /// The place of a picture's samples in the list, decoding it if it is
-    /// new.
-    fn picture(&mut self, picture: &Arc<Picture>, tints: &Arc<[Tint]>) -> Option<usize> {
-        let index = match self
-            .pictures
-            .iter()
-            .position(|((p, t), _)| Arc::ptr_eq(p, picture) && t == tints)
-        {
-            Some(index) => index,
-            None => {
-                let samples = decode(picture, tints, self.fonts);
-                self.pictures
-                    .push(((picture.clone(), tints.clone()), samples));
-                self.pictures.len() - 1
-            }
-        };
-        self.pictures[index].1.is_some().then_some(index)
     }
 
     fn text(
@@ -813,12 +812,71 @@ pub(crate) fn unpacked(bytes: &[u8]) -> Option<image::DynamicImage> {
     reader()?.decode().ok()
 }
 
+/// How many dots [`decode`] makes of a picture; `None` for one it does not
+/// read.
+fn dots_of(picture: &Picture) -> Option<u64> {
+    let (width, height) = if picture.format.is_metafile() {
+        metafile_size(picture)
+    } else {
+        image::ImageReader::new(std::io::Cursor::new(&picture.bytes[..]))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()?
+    };
+    let dots = u64::from(width) * u64::from(height);
+    (dots <= MOST_DOTS).then_some(dots)
+}
+
+/// How many dots a picture has that the window can show, from what its file
+/// says; `None` for one that cannot be read or says it has more than any.
+pub fn picture_dots(picture: &Picture) -> Option<u64> {
+    dots_of(picture)
+}
+
+/// The size a metafile is drawn at where its own is asked for.
+fn metafile_size(picture: &Picture) -> (u32, u32) {
+    let (width, height) = picture.pixel_size().unwrap_or((256, 256));
+    (width.min(2048), height.min(2048))
+}
+
+/// The picture as the window shows it: turned as its camera was held, only
+/// the first of several frames, and made smaller to have no more than
+/// `most` dots. `None` for one that cannot be read, or that says it is
+/// larger than any picture is.
+pub fn shown_picture(picture: &Picture, most: u64) -> Option<Raster> {
+    use image::ImageDecoder;
+    let dots = dots_of(picture)?;
+    let _room = Decodes::for_dots(dots);
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(&picture.bytes[..]))
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    decoder.set_limits(image::Limits::default()).ok()?;
+    let turned = decoder.orientation().ok()?;
+    let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
+    if dots > most {
+        let scale = (most as f64 / dots as f64).sqrt();
+        let side = |v: u32| ((f64::from(v) * scale) as u32).max(1);
+        image = image.thumbnail_exact(side(image.width()), side(image.height()));
+    }
+    image.apply_orientation(turned);
+    let image = image.into_rgba8();
+    let (width, height) = image.dimensions();
+    Some(Raster {
+        width,
+        height,
+        rect: [0., 0., f64::from(width), f64::from(height)],
+        rgba: image.into_raw(),
+    })
+}
+
 /// A picture's samples put through `tints`, those of a metafile at its own
 /// size; an SVG has none.
 fn decode(picture: &Picture, tints: &[Tint], fonts: &FontBook) -> Option<Samples> {
     if picture.format.is_metafile() {
-        let (width, height) = picture.pixel_size().unwrap_or((256, 256));
-        let (width, height) = (width.min(2048), height.min(2048));
+        let (width, height) = metafile_size(picture);
         let place = Affine::scale(f64::from(width), f64::from(height));
         let drawn = crate::metafile::draw(&picture.bytes, place, (width, height), 1., fonts)?;
         let pixel = |p| put_through(tints, unmultiplied(p));
@@ -923,7 +981,7 @@ impl Samples {
 mod tests {
     /// A bitmap of one colour, `side` dots each way, in a thousand bytes:
     /// its lines are left out, which the format allows.
-    fn bare_bitmap(side: u32) -> Vec<u8> {
+    pub(super) fn bare_bitmap(side: u32) -> Vec<u8> {
         let mut out = b"BM".to_vec();
         let start = 14 + 40 + 1024u32;
         out.extend((start + 2).to_le_bytes());
@@ -955,6 +1013,8 @@ mod tests {
         assert!(super::unpacked(&bare_bitmap(12_000)).is_none());
         assert!(super::unpacked(b"no picture").is_none());
     }
+
+    use std::sync::Arc;
 
     use super::*;
 

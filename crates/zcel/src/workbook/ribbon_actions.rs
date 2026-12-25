@@ -27,6 +27,7 @@ pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_pictures::{PlaceInCell, insert_menu as insert_picture_menu};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
+pub use super::chart_parts::{ResetChartPart, part_menu as chart_part_menu};
 pub use super::chart_styles::ChartStylesGallery;
 pub use super::charts::EditChart;
 pub use super::checkboxes::InsertCheckbox;
@@ -46,7 +47,10 @@ pub use super::drawings::{
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
-pub use super::equation::InsertEquation;
+pub use super::equation::{
+    EquationGallery, EquationLinear, EquationNormalText, EquationProfessional, InsertEquation,
+    Which as EquationWhich,
+};
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
@@ -77,8 +81,8 @@ pub use super::page_layout::{
 };
 pub use super::performance_pane::CheckPerformance;
 pub use super::picture_tools::{
-    CompressPictures, CropPicture, PictureColors, PictureCorrections, PictureStylesGallery,
-    PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu,
+    CompressPictures, CropPicture, PictureArtisticEffects, PictureColors, PictureCorrections,
+    PictureStylesGallery, PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu,
     effects_menu as picture_effects_menu, reset_menu,
 };
 pub use super::pivot_charts::{

@@ -6,6 +6,7 @@
 //! of its own. A sheet without a drawing part is given one when it gains
 //! its first picture.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use zip::ZipArchive;
 
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
+use zcel_core::shape::Object;
 use zcel_core::{
     Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
     LoadedDrawing, Marker, Picture, Rules, SheetId, SlicerSource,
@@ -30,6 +32,7 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
+mod adjust;
 pub(crate) mod copies;
 pub mod edits;
 mod looks;
@@ -68,18 +71,30 @@ pub(crate) fn read(
 ) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
-    let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
-    let names = crate::chart_ex::names(&workbook);
-    // An image used twice is held once.
-    let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
-    let mut linked: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
-    let mut files = folder.map(|f| crate::linked::Linked::new(f, super::links::is_own_disk));
+    let read = PartsRead {
+        archive,
+        accents: crate::styles::theme_accents(archive.read_entry(THEME).as_deref()),
+        names: crate::chart_ex::names(&workbook),
+        images: RefCell::default(),
+        linked: RefCell::default(),
+        files: RefCell::new(
+            folder.map(|f| crate::linked::Linked::new(f, super::links::is_own_disk)),
+        ),
+        blanks: Cell::new(crate::charts::BLANKS),
+        charts: RefCell::default(),
+        drawn_by: RefCell::default(),
+        diagrams: RefCell::default(),
+    };
+    let mut known = super::objects::Known::default();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
-        let Some(sheet_rels) = archive
-            .read_entry(&rels_part(&sheet.part))
-            .and_then(|x| Rels::parse(&x))
-        else {
+        // Sheets may share a part, though Excel's have one each.
+        let shared_rels = |part: &str| {
+            archive
+                .read_shared(&rels_part(part))
+                .and_then(|x| Rels::parse(&x))
+        };
+        let Some(sheet_rels) = shared_rels(&sheet.part) else {
             continue;
         };
         let Some(part) = sheet_rels
@@ -91,80 +106,49 @@ pub(crate) fn read(
             continue;
         };
         let mut controls = super::controls::read(archive, &sheet.part, &sheet_rels);
-        let Some(doc) = archive.read_entry(&part).and_then(|x| Doc::parse(&x)) else {
+        let Some(doc) = archive.read_shared(&part).and_then(|x| Doc::parse(&x)) else {
+            // Named by the sheet and not to be read: its drawings are
+            // missing, which the user is told.
+            archive.note_unreadable(&part);
             continue;
         };
-        let part_rels = archive
-            .read_entry(&rels_part(&part))
-            .and_then(|x| Rels::parse(&x));
-        let mut held = |name: String| -> Option<Arc<Picture>> {
-            images
-                .entry(name.clone())
-                .or_insert_with(|| image_in(archive, &name))
-                .clone()
-        };
+        let part_rels = shared_rels(&part).map_or_else(HashMap::new, |rels| rels.by_ids());
         // What stands for each object of another program's.
-        let mut objects = super::objects::read(archive, &sheet.part, &sheet_rels, &mut held);
+        let mut objects =
+            super::objects::read(archive, &mut known, &sheet.part, &sheet_rels, &mut |name| {
+                read.image(&name)
+            });
+        // What each id of this part names, which many anchors may.
+        let mut images = HashMap::new();
         let mut image = |rid: &str| -> Option<Arc<Picture>> {
-            let rel = part_rels.as_ref()?.by_id(rid)?;
-            if rel.external {
-                return linked
-                    .entry(rel.target.clone())
-                    .or_insert_with(|| files.as_mut()?.picture(&rel.target).map(Arc::new))
-                    .clone();
-            }
-            held(rel.part(dir_of(&part)))
+            once(&mut images, rid, || {
+                let rel = part_rels.get(rid)?;
+                if rel.external {
+                    return read.linked(&rel.target);
+                }
+                read.image(&rel.part(dir_of(&part)))
+            })
         };
+        let mut charts = HashMap::new();
         let mut chart = |rid: &str| -> Option<Arc<Chart>> {
-            let rel = part_rels.as_ref()?.by_id(rid)?;
-            if rel.external || !is_chart(&rel.kind) {
-                return None;
-            }
-            let name = rel.part(dir_of(&part));
-            let xml = archive.read_entry(&name)?;
-            let mut chart = if is_chart_ex(&rel.kind) {
-                crate::chart_ex::read(&xml, accents, &names)?
-            } else {
-                crate::charts::read(&xml, accents)?
-            };
-            // Its palette is in the colours part beside it.
-            if let Some(palette) = archive
-                .read_entry(&rels_part(&name))
-                .and_then(|x| Rels::parse(&x))
-                .and_then(|rels| {
-                    let rel = rels
-                        .all()
-                        .into_iter()
-                        .find(|r| !r.external && r.kind == COLORS_REL)?;
-                    archive.read_entry(&rel.part(dir_of(&name)))
-                })
-                .and_then(|x| zcel_core::chart::palette::read_colors_part(&x))
-            {
-                chart.palette = palette;
-            }
-            // And its style in the style part.
-            chart.style = archive
-                .read_entry(&rels_part(&name))
-                .and_then(|x| Rels::parse(&x))
-                .and_then(|rels| {
-                    let rel = rels
-                        .all()
-                        .into_iter()
-                        .find(|r| !r.external && r.kind == STYLE_REL)?;
-                    archive.read_entry(&rel.part(dir_of(&name)))
-                })
-                .and_then(|x| styles::style_id(&x));
-            Some(Arc::new(chart))
+            once(&mut charts, rid, || {
+                let rel = part_rels.get(rid)?;
+                if rel.external || !is_chart(&rel.kind) {
+                    return None;
+                }
+                read.chart(&rel.part(dir_of(&part)), is_chart_ex(&rel.kind))
+            })
         };
         // The drawing of a diagram is named by its data, which the frame
         // names, as a relationship of this part.
-        let diagram_part = |rid: &str| -> Option<(String, String)> {
-            let rels = part_rels.as_ref()?;
-            let data = rels.by_id(rid).filter(|r| !r.external)?;
-            let id = diagram_drawing(&archive.read_entry(&data.part(dir_of(&part)))?)?;
-            let drawn = rels.by_id(&id).filter(|r| !r.external)?;
-            let name = drawn.part(dir_of(&part));
-            Some((archive.read_entry(&name)?.to_string(), name))
+        let mut diagrams = HashMap::new();
+        let mut diagram = |rid: &str| -> Option<Arc<Object>> {
+            once(&mut diagrams, rid, || {
+                let data = part_rels.get(rid).filter(|r| !r.external)?;
+                let id = read.diagram_drawing(&data.part(dir_of(&part)))?;
+                let drawn = part_rels.get(&*id).filter(|r| !r.external)?;
+                read.diagram(&drawn.part(dir_of(&part)))
+            })
         };
         let drawings: Vec<LoadedDrawing> = doc
             .children
@@ -200,20 +184,10 @@ pub(crate) fn read(
                     && &**what == "graphicFrame"
                     && let Some(rid) = diagram_data(&child.xml)
                 {
-                    kind = diagram_part(&rid)
-                        .and_then(|(xml, name)| {
-                            let rels = archive
-                                .read_entry(&rels_part(&name))
-                                .and_then(|x| Rels::parse(&x));
-                            super::shapes::read_diagram(&xml, &mut |rid| {
-                                let rel = rels.as_ref()?.by_id(rid).filter(|r| !r.external)?;
-                                image_in(archive, &rel.part(dir_of(&name)))
-                            })
-                        })
-                        .map_or_else(
-                            || DrawingKind::Other("diagram".into()),
-                            |object| DrawingKind::Diagram(Arc::new(object)),
-                        );
+                    kind = diagram(&rid).map_or_else(
+                        || DrawingKind::Other("diagram".into()),
+                        DrawingKind::Diagram,
+                    );
                 }
                 LoadedDrawing {
                     name,
@@ -229,6 +203,123 @@ pub(crate) fn read(
         }
     }
     Some(out)
+}
+
+/// What `make` makes for `key`, made the first time it is asked for.
+fn once<T: Clone>(
+    made: &mut HashMap<String, Option<T>>,
+    key: &str,
+    make: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    if let Some(found) = made.get(key) {
+        return found.clone();
+    }
+    let new = make();
+    made.insert(key.to_owned(), new.clone());
+    new
+}
+
+/// What was made of each part of the file, by where the part is in it.
+type Made<T> = RefCell<HashMap<usize, Option<T>>>;
+
+/// The parts drawings name, each read once and shared by all that name it:
+/// a small file can have any number of anchors name one large chart.
+struct PartsRead<'a> {
+    archive: &'a Archive,
+    accents: [u32; 6],
+    names: crate::chart_ex::Names,
+    images: Made<Arc<Picture>>,
+    /// Pictures outside the file, by what the file calls them.
+    linked: RefCell<HashMap<String, Option<Arc<Picture>>>>,
+    /// What reads those, if the file is in a folder they may be in.
+    files: RefCell<Option<crate::linked::Linked<'a>>>,
+    charts: Made<Arc<Chart>>,
+    /// How many points with nothing in them those may still have.
+    blanks: Cell<usize>,
+    /// The relationship of the drawing that the data of a diagram names.
+    drawn_by: Made<Arc<str>>,
+    diagrams: Made<Arc<Object>>,
+}
+
+impl PartsRead<'_> {
+    /// What `make` makes of the part `name`, once for the file.
+    fn part<T: Clone>(
+        &self,
+        made: &Made<T>,
+        name: &str,
+        make: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let at = self.archive.index_of(name)?;
+        if let Some(found) = made.borrow().get(&at) {
+            return found.clone();
+        }
+        let new = make();
+        made.borrow_mut().insert(at, new.clone());
+        new
+    }
+
+    fn image(&self, name: &str) -> Option<Arc<Picture>> {
+        self.part(&self.images, name, || image_in(self.archive, name))
+    }
+
+    fn linked(&self, target: &str) -> Option<Arc<Picture>> {
+        once(&mut self.linked.borrow_mut(), target, || {
+            let mut files = self.files.borrow_mut();
+            files.as_mut()?.picture(target).map(Arc::new)
+        })
+    }
+
+    fn rels(&self, name: &str) -> Option<Rels> {
+        Rels::parse(&self.archive.read_entry(&rels_part(name))?)
+    }
+
+    /// The chart in the part `name`, of one of the kinds Excel 2016 brought
+    /// if `newer`.
+    fn chart(&self, name: &str, newer: bool) -> Option<Arc<Chart>> {
+        self.part(&self.charts, name, || {
+            let xml = self.archive.read_entry(name)?;
+            let mut chart = if newer {
+                crate::chart_ex::read_within(&xml, self.accents, &self.names, &self.blanks)?
+            } else {
+                crate::charts::read_within(&xml, self.accents, &self.blanks)?
+            };
+            let beside = self.rels(name).map_or_else(Vec::new, |rels| rels.all());
+            let beside = |kind: &str| {
+                let rel = beside.iter().find(|r| !r.external && r.kind == kind)?;
+                self.archive.read_entry(&rel.part(dir_of(name)))
+            };
+            // Its palette is in the colours part beside it.
+            if let Some(palette) =
+                beside(COLORS_REL).and_then(|x| zcel_core::chart::palette::read_colors_part(&x))
+            {
+                chart.palette = palette;
+            }
+            // And its style in the style part.
+            chart.style = beside(STYLE_REL).and_then(|x| styles::style_id(&x));
+            Some(Arc::new(chart))
+        })
+    }
+
+    fn diagram_drawing(&self, data: &str) -> Option<Arc<str>> {
+        self.part(&self.drawn_by, data, || {
+            Some(diagram_drawing(&self.archive.read_entry(data)?)?.into())
+        })
+    }
+
+    /// The diagram as its drawing part has it drawn.
+    fn diagram(&self, name: &str) -> Option<Arc<Object>> {
+        self.part(&self.diagrams, name, || {
+            let xml = self.archive.read_entry(name)?;
+            let rels = self
+                .rels(name)
+                .map_or_else(HashMap::new, |rels| rels.by_ids());
+            super::shapes::read_diagram(&xml, &mut |rid| {
+                let rel = rels.get(rid).filter(|r| !r.external)?;
+                self.image(&rel.part(dir_of(name)))
+            })
+            .map(Arc::new)
+        })
+    }
 }
 
 /// The image in the part `name`.
@@ -337,7 +428,8 @@ fn read_anchor(
     let object = choice.as_ref().or(object);
     let pair = |c: &Child, a: &str, b: &str| -> Option<(i64, i64)> {
         let tag = Tag::parse(&c.xml)?;
-        Some((tag.get(a)?.parse().ok()?, tag.get(b)?.parse().ok()?))
+        let one = |name: &str| tag.get(name)?.parse().ok().map(coordinate);
+        Some((one(a)?, one(b)?))
     };
     // The size the object's own transform gives, when it gives one: that
     // of the box around it, as the corners of the anchor are.
@@ -347,7 +439,8 @@ fn read_anchor(
         let ext = rest.find(":ext ").or_else(|| rest.find("<ext "))?;
         let end = rest[ext..].find('>')?;
         let tag = Tag::parse(&format!("<e {}", rest[ext..][..=end].split_once(' ')?.1))?;
-        let size: (i64, i64) = (tag.get("cx")?.parse().ok()?, tag.get("cy")?.parse().ok()?);
+        let one = |name: &str| tag.get(name)?.parse().ok().map(coordinate);
+        let size: (i64, i64) = (one("cx")?, one("cy")?);
         (size.0 > 0 && size.1 > 0).then(|| {
             if is_sideways(xml) {
                 (size.1, size.0)
@@ -441,15 +534,24 @@ pub(super) fn marker(element: &Child) -> Marker {
         let value: i64 = split_element(&c.xml)
             .and_then(|(_, inner)| inner.trim().parse().ok())
             .unwrap_or(0);
+        // A file can name a cell no sheet has, or a place past the
+        // greatest coordinate there is.
+        let line = |count: u32| value.clamp(0, i64::from(count) - 1) as u32;
         match local(&c.name) {
-            "col" => m.col = value.max(0) as u32,
-            "colOff" => m.col_off = value,
-            "row" => m.row = value.max(0) as u32,
-            "rowOff" => m.row_off = value,
+            "col" => m.col = line(zcel_core::MAX_COLS),
+            "colOff" => m.col_off = coordinate(value),
+            "row" => m.row = line(zcel_core::MAX_ROWS),
+            "rowOff" => m.row_off = coordinate(value),
             _ => {}
         }
     }
     m
+}
+
+/// A length in EMU, no greater than the format lets one be.
+fn coordinate(value: i64) -> i64 {
+    const MOST: i64 = 27_273_042_316_900;
+    value.clamp(-MOST, MOST)
 }
 
 // ---- Writing -----------------------------------------------------------
@@ -524,11 +626,13 @@ pub(crate) fn apply(
             .into_iter()
             .find(|r| r.kind.ends_with("/drawing"))
             .map(|r| r.part(dir_of(&entry.part)));
-        let original = match &existing {
-            Some(part) => {
-                Some(Doc::parse(&required(&mut zip, part)?).ok_or_else(|| malformed(part))?)
-            }
+        let original_xml = match &existing {
+            Some(part) => Some(required(&mut zip, part)?),
             None => None,
+        };
+        let original = match (&existing, &original_xml) {
+            (Some(part), Some(xml)) => Some(Doc::parse(xml).ok_or_else(|| malformed(part))?),
+            _ => None,
         };
         // A copy's drawings were read from the part of the sheet it was
         // copied from, which its elements' relationships are in.
@@ -570,13 +674,7 @@ pub(crate) fn apply(
             None => Rels::empty(),
         };
         // New objects are numbered after the ones kept.
-        let mut next_shape_id = book
-            .drawings(sheet)
-            .filter_map(|d| d.source.as_ref())
-            .flat_map(|(xml, _)| shape_ids(xml))
-            .max()
-            .unwrap_or(1)
-            + 1;
+        let mut next_shape_id = edits::free_number(book, sheet);
 
         // A chart whose ranges moved has them written into its part,
         // whether or not the chart itself moved.
@@ -1063,13 +1161,13 @@ pub(crate) fn apply(
             removed.insert(rel.part(dir_of(&part)));
         }
         part_rels.remove(unused);
-        put(
-            &mut replaced,
-            &mut added,
-            &part,
-            doc.to_xml(),
-            existing.is_some(),
-        );
+        // A part nothing changed in keeps the bytes it had: what was
+        // read with bad text replaced is not written over with the
+        // replacements.
+        let xml = doc.to_xml();
+        if original_xml.as_deref() != Some(xml.as_str()) {
+            put(&mut replaced, &mut added, &part, xml, existing.is_some());
+        }
         let rels_xml = part_rels.to_xml();
         if part_rels_xml.is_some() || !part_rels.all().is_empty() {
             put(
@@ -1940,11 +2038,37 @@ pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i
         false => f64::from(book.row_points(sheet, r)) * 96. / 72.,
     };
     let at = |m: Marker| {
-        let before = |to: u32, size: &dyn Fn(u32) -> f64| (0..to).map(size).sum::<f64>() * EMU;
+        // The lines that have a size of their own, and the others at once:
+        // there can be a million before it.
+        let before = |own: &mut dyn Iterator<Item = (u32, bool)>,
+                      hidden: u32,
+                      to: u32,
+                      usual: f64,
+                      size: &dyn Fn(u32) -> f64| {
+            let (mut sum, mut plain) = (0., to - hidden);
+            for (line, hidden) in own {
+                if !hidden {
+                    sum += size(line);
+                    plain -= 1;
+                }
+            }
+            (sum + f64::from(plain) * usual) * EMU
+        };
+        let cols = &mut book
+            .col_widths_in(sheet, 0..m.col)
+            .map(|(c, _)| (c, book.is_col_hidden(sheet, c)));
+        let hidden = book.hidden_cols_in(sheet, 0..m.col);
+        let x = before(cols, hidden, m.col, 64., &col);
+        let rows = &mut book
+            .row_heights_in(sheet, 0..m.row)
+            .map(|(r, _)| (r, book.is_row_hidden(sheet, r)));
+        let hidden = book.hidden_rows_in(sheet, 0..m.row);
+        let usual = f64::from(book.default_row_height(sheet)) * 96. / 72.;
+        let y = before(rows, hidden, m.row, usual, &row);
         let into = |off: i64, size: f64| (off as f64).clamp(0., size * EMU);
         (
-            (before(m.col, &col) + into(m.col_off, col(m.col))).round() as i64,
-            (before(m.row, &row) + into(m.row_off, row(m.row))).round() as i64,
+            (x + into(m.col_off, col(m.col))).round() as i64,
+            (y + into(m.row_off, row(m.row))).round() as i64,
         )
     };
     match *anchor {

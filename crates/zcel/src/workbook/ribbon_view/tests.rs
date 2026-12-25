@@ -1162,6 +1162,7 @@ fn draw_everything(cx: &mut TestAppContext) {
             C::HeaderFooter,
             C::Slicer,
             C::Timeline,
+            C::Equation,
         ];
         cx.notify();
     });
