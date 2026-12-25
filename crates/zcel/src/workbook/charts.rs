@@ -359,11 +359,18 @@ impl ChartDialog {
                         || has_x_values(&self.chart))
             }
             Field::View(f) => self.chart.takes_view_field(f),
+            Field::Series(..) if self.follows_table() => false,
             Field::Series(_, SeriesPart::Sizes) => {
                 self.chart.chart_type() == Some(ChartType::Bubble)
             }
             _ => true,
         }
+    }
+
+    /// Whether the chart is a PivotChart, whose series are its table's:
+    /// Excel lets none be added, taken away or read from other cells.
+    fn follows_table(&self) -> bool {
+        self.chart.pivot.is_some()
     }
 
     /// Keeps what was typed in the field being typed in.
@@ -1580,12 +1587,15 @@ impl Workbook {
                                     .text_color(colors::fg3())
                                     .child(SharedString::from(format!("Series {}", n + 1))),
                             )
-                            .child(dialog::button("Remove", cx, move |this, _, cx| {
-                                let mut result = Ok(());
-                                this.chart_dialog_mut(cx, |d| result = d.remove_series(index));
-                                if let (Err(e), Some(d)) = (result, this.charts.dialog.as_mut()) {
-                                    d.error = Some(e);
-                                }
+                            .children((!d.follows_table()).then(|| {
+                                dialog::button("Remove", cx, move |this, _, cx| {
+                                    let mut result = Ok(());
+                                    this.chart_dialog_mut(cx, |d| result = d.remove_series(index));
+                                    if let (Err(e), Some(d)) = (result, this.charts.dialog.as_mut())
+                                    {
+                                        d.error = Some(e);
+                                    }
+                                })
                             })),
                     );
                 for part in [
@@ -1613,13 +1623,15 @@ impl Workbook {
                 }
                 series = series.child(one.children(self.chart_series_look(d, index, cx)));
             }
-            series = series.child(div().mt_2().flex().child(dialog::button(
-                "Add Series",
-                cx,
-                |this, _, cx| {
-                    this.chart_dialog_mut(cx, ChartDialog::add_series);
-                },
-            )));
+            if !d.follows_table() {
+                series = series.child(div().mt_2().flex().child(dialog::button(
+                    "Add Series",
+                    cx,
+                    |this, _, cx| {
+                        this.chart_dialog_mut(cx, ChartDialog::add_series);
+                    },
+                )));
+            }
             // As Excel's Hidden and Empty Cell Settings has them.
             const BLANKS: [(&str, Blanks); 3] = [
                 ("Gaps", Blanks::Gap),
@@ -2224,6 +2236,72 @@ mod tests {
         // Untouched, a title read from a cell stays as it was.
         let mut again = ChartDialog::new(DrawingId(1), Book::new().first_sheet(), edited.clone());
         assert_eq!(again.result(&book, sheet).unwrap(), edited);
+    }
+
+    /// A PivotChart's series are its table's, as in Excel, whose Select
+    /// Data Source greys Add, Edit and Remove for one.
+    #[test]
+    fn a_pivot_charts_series_are_not_read_from_other_cells() {
+        let book = book();
+        let sheet = book.first_sheet();
+        let mut chart = chart(&book);
+        let values = Field::Series(0, SeriesPart::Values);
+        let plain = ChartDialog::new(DrawingId(1), sheet, chart.clone());
+        assert!(plain.shows(values) && !plain.follows_table());
+
+        chart.pivot = Some(zcel_core::chart::PivotLink::new(sheet, "PivotTable1", 0));
+        let mut d = ChartDialog::new(DrawingId(1), sheet, chart.clone());
+        assert!(d.follows_table());
+        for part in [SeriesPart::Name, SeriesPart::Categories, SeriesPart::Values] {
+            assert!(!d.shows(Field::Series(0, part)));
+        }
+        // Nor does a field that is not shown change what they read.
+        let at = at(&d, values);
+        d.fields[at].1 = "=Sheet1!$C$2:$C$3".to_owned();
+        assert_eq!(d.result(&book, sheet).unwrap(), chart);
+    }
+
+    #[gpui::test]
+    fn a_pivot_chart_has_no_buttons_for_adding_and_removing_series(cx: &mut gpui::TestAppContext) {
+        use gpui::accesskit::Role;
+
+        use crate::workbook::a11y_shell::seen;
+
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.insert_chart(ChartForm::ClusteredColumn).unwrap());
+        });
+        let buttons = |vcx: &mut gpui::VisualTestContext| -> Vec<String> {
+            vcx.dispatch_action(EditChart);
+            vcx.run_until_parked();
+            let frame = seen::last_frame().into_iter();
+            let names = frame
+                .filter(|a| a.role == Role::Button)
+                .map(|a| a.label.to_string());
+            let names = names.collect();
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+            names
+        };
+        let plain = buttons(vcx);
+        assert!(plain.iter().any(|n| n == "Add Series") && plain.iter().any(|n| n == "Remove"));
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let sheet = s.sheet();
+                let (id, chart) = s.selected_chart().unwrap();
+                let mut chart = Chart::clone(&chart);
+                chart.pivot = Some(zcel_core::chart::PivotLink::new(sheet, "PivotTable1", 0));
+                assert!(s.book.set_chart(sheet, id, chart));
+            });
+        });
+        let of_table = buttons(vcx);
+        assert!(!of_table.iter().any(|n| n == "Add Series" || n == "Remove"));
+        assert!(of_table.iter().any(|n| n == "OK"));
     }
 
     #[test]
