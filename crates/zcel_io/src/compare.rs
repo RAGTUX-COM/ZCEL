@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use zcel_core::{Book, CellRef, CellValue, SheetId};
+use zcel_core::{Book, CellInput, CellRef, CellValue, SheetId};
 
 use crate::{Error, cell_at, data_to_input, error_name};
 
@@ -211,7 +211,10 @@ fn data_to_value(data: &Data) -> Option<CellValue> {
         Data::String(_) | Data::DateTimeIso(_) | Data::DurationIso(_) => {
             // The same path loading takes, so text that loading reads
             // as text compares as text.
-            data_to_input(data).and_then(|input| CellValue::parse_input(&input))?
+            match data_to_input(data)? {
+                CellInput::Typed(input) => CellValue::parse_input(&input)?,
+                _ => return None,
+            }
         }
     })
 }

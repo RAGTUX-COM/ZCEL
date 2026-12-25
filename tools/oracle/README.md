@@ -148,6 +148,7 @@ pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of A
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
+pwsh tools/oracle/windows/make-digits.ps1 -Folder dir  # numbers of more digits than typing keeps, as .xlsx, .xlsb, .xls and .ods, and what Excel reads back
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
 pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins

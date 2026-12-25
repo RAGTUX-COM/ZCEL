@@ -1058,6 +1058,12 @@ ordinary code changes meet the optimised build before a tag.
 - Number formats are saved as Excel saves them, so cells in Accounting
   Number Format and dollar amounts are Excel's own Accounting and Currency
   there. They were custom formats with another dollar sign.
+- Numbers keep all their digits: a constant in a workbook is read to its
+  last bit, as Excel reads it, and so is saved as it was. Those with more
+  than fifteen digits, mostly results pasted as values, were cut to fifteen
+  on opening. Copying such a number, filling with it and pasting the values
+  of formulas keep them too. What is typed and what a text file holds are
+  cut to fifteen, as in Excel.
 
 ## [0.2.0] - 2026-12-15
 

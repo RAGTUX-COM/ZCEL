@@ -3,16 +3,15 @@
 //! as, which is most of what storing a million of them costs.
 
 use super::{Addr, Book, Content};
-use crate::value::truncate_to_15_digits;
 use crate::{CellRef, CellValue, SheetId};
 
 impl Book {
     /// Stores a constant read from a file: `input` is the text that types
     /// it, as [`Book::apply_inputs`] would store it, and `value` what
-    /// typing `input` gives, except that a number is given as read and is
-    /// cut here to the fifteen significant digits typed numbers keep. The
-    /// input must imply no number format (no `12%`, `$5` or dates), since
-    /// none is stored.
+    /// typing `input` gives, except that a number is kept to its last bit
+    /// as the file has it, where typing keeps fifteen significant digits.
+    /// The input must imply no number format (no `12%`, `$5` or dates),
+    /// since none is stored.
     ///
     /// Nothing is recalculated, so this is for filling a book before its
     /// formulas go in: enter them afterwards with [`Book::apply_inputs`],
@@ -22,16 +21,14 @@ impl Book {
         if !self.contains_sheet(sheet) {
             return;
         }
-        let value = match value {
-            CellValue::Number(n) => CellValue::Number(as_typed(n, input)),
-            value => value,
-        };
-        // A file can hold a number larger than any that can be typed.
-        let typed = !matches!(value, CellValue::Number(n) if n.abs() >= 1e308);
         debug_assert!(
-            !typed
-                || CellValue::parse_input_in(input, self.date_system)
-                    == Some((value.clone(), None)),
+            match value {
+                // A file can hold numbers that cannot be typed.
+                CellValue::Number(n) => input.parse() == Ok(n),
+                _ =>
+                    CellValue::parse_input_in(input, self.date_system)
+                        == Some((value.clone(), None)),
+            },
             "{input:?} does not type {value:?}"
         );
         self.write(
@@ -42,32 +39,10 @@ impl Book {
     }
 }
 
-/// `n`, read from `input`, as typing `input` stores it. Only numbers whose
-/// shortest form has more than fifteen significant digits change, and
-/// `input` having no more than that means it does not: no shorter text
-/// reads as the same number.
-fn as_typed(n: f64, input: &str) -> f64 {
-    let mantissa = input.split(['e', 'E']).next().unwrap_or(input).as_bytes();
-    let first = mantissa.iter().position(|d| matches!(d, b'1'..=b'9'));
-    let last = mantissa.iter().rposition(|d| matches!(d, b'1'..=b'9'));
-    let significant = match (first, last) {
-        (Some(first), Some(last)) => mantissa[first..=last]
-            .iter()
-            .filter(|d| d.is_ascii_digit())
-            .count(),
-        _ => 0,
-    };
-    if significant <= 15 {
-        n
-    } else {
-        truncate_to_15_digits(n)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CellInput;
+    use crate::{Axis, CellInput, LineEdit};
 
     #[test]
     fn a_number_too_large_to_type_is_one_all_the_same() {
@@ -94,18 +69,46 @@ mod tests {
         book.load_value(sheet, at("A3"), "'=x", CellValue::Text("=x".into()));
         book.load_value(sheet, at("A4"), "TRUE", CellValue::Bool(true));
         book.apply_inputs(&[(sheet, at("B1"), CellInput::Typed("=A1*3+A2".into()))]);
-        assert_eq!(book.get(sheet, at("A2")), Some(&CellValue::Number(0.3)));
+        assert_eq!(
+            book.get(sheet, at("A2")),
+            Some(&CellValue::Number(0.1 + 0.2))
+        );
         assert_eq!(book.input(sheet, at("A3")).as_deref(), Some("'=x"));
-        assert_eq!(book.get(sheet, at("B1")), Some(&CellValue::Number(6.3)));
+        assert_eq!(
+            book.get(sheet, at("B1")),
+            Some(&CellValue::Number(6. + (0.1 + 0.2)))
+        );
         assert_eq!(book.format_at(sheet, at("A1")), None);
     }
 
+    /// Measured in Excel 365 (2026-12-24): `Range.Value2` gives the
+    /// file's 0.6395900407788697 back, and typing the same digits gives
+    /// 0.639590040778869.
     #[test]
-    fn only_long_numbers_are_cut() {
-        assert_eq!(as_typed(1000., "1000"), 1000.);
-        assert_eq!(as_typed(0.001, "0.001"), 0.001);
-        assert_eq!(as_typed(1e300, "1e300"), 1e300);
-        let long = 123_456_789_012_345_678.;
-        assert_eq!(as_typed(long, &long.to_string()), 123_456_789_012_345_000.);
+    fn a_stored_number_keeps_the_digits_typing_would_cut() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let (stored, typed) = (CellRef::new(0, 0), CellRef::new(1, 0));
+        let n = 0.6395900407788697;
+        book.load_value(sheet, stored, "0.6395900407788697", CellValue::Number(n));
+        book.set_input(sheet, typed, "0.6395900407788697").unwrap();
+        let cut = CellValue::Number(0.639590040778869);
+        assert_eq!(book.get(sheet, stored), Some(&CellValue::Number(n)));
+        assert_eq!(book.get(sheet, typed), Some(&cut));
+        assert_eq!(
+            book.edit_text(sheet, stored).as_deref(),
+            Some("0.63959004077887")
+        );
+
+        // Clearing the cell and undoing that, and rows moving, keep it.
+        let undo = book.apply_inputs(&[(sheet, stored, CellInput::Typed(String::new()))]);
+        book.apply_inputs(&undo);
+        assert_eq!(book.get(sheet, stored), Some(&CellValue::Number(n)));
+        book.edit_lines(sheet, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(
+            book.get(sheet, CellRef::new(2, 0)),
+            Some(&CellValue::Number(n))
+        );
     }
 }

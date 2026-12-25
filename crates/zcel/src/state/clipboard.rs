@@ -66,12 +66,14 @@ pub struct Clip {
     pub(super) text: String,
     /// The validation rules of the copied cells, which pasting brings.
     pub(super) validations: Vec<ValidationRule>,
-    /// The runs of copied cells holding rich text and the pictures of
-    /// those holding one, which pasting brings.
+    /// The runs of copied cells holding rich text, the pictures of those
+    /// holding one and the numbers of more digits than typing keeps,
+    /// which pasting brings.
     pub(super) untyped: Vec<(CellRef, CellInput)>,
-    /// The pictures the copied cells show, formulas' results among them,
-    /// which pasting values brings.
-    pub(super) pictures: Vec<(CellRef, CellInput)>,
+    /// The pictures and the numbers of more digits than typing keeps that
+    /// the copied cells show, formulas' results among them, which pasting
+    /// values brings.
+    pub(super) untyped_values: Vec<(CellRef, CellInput)>,
     /// The copied cells holding formulas kept from a file, which paste as
     /// kept formulas (see [`KeptFormula::copied`]).
     pub(super) kept: Vec<(CellRef, KeptFormula)>,
@@ -136,7 +138,7 @@ impl Clip {
             text: text.to_owned(),
             validations: Vec::new(),
             untyped: Vec::new(),
-            pictures: Vec::new(),
+            untyped_values: Vec::new(),
             kept: Vec::new(),
             notes: Vec::new(),
             sparklines: Vec::new(),
@@ -195,7 +197,10 @@ impl Clip {
             cells.iter().map(|(_, text)| HELD + text.len()).sum()
         };
         // What few cells have, at about what one takes.
-        let rare = self.untyped.len() + self.kept.len() + self.notes.len() + self.links.len();
+        let number = |(_, input): &&(CellRef, CellInput)| matches!(input, CellInput::Number { .. });
+        let numbers = self.untyped.iter().filter(number).count();
+        let rare =
+            self.untyped.len() - numbers + self.kept.len() + self.notes.len() + self.links.len();
         let image = |(_, input): &(CellRef, CellInput)| match input {
             CellInput::Picture(picture) => picture.image.bytes.len(),
             _ => 0,
@@ -204,7 +209,7 @@ impl Clip {
             + self.untyped.iter().map(image).sum::<usize>()
             + strings(&self.cells)
             + strings(&self.values)
-            + self.shown.len() * HELD
+            + (self.shown.len() + numbers + self.untyped_values.len()) * HELD
             + rare * 512
             + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
@@ -249,8 +254,8 @@ impl Clip {
                 .iter()
                 .map(|(at, r)| (flip(*at), r.clone()))
                 .collect(),
-            pictures: self
-                .pictures
+            untyped_values: self
+                .untyped_values
                 .iter()
                 .map(|(at, p)| (flip(*at), p.clone()))
                 .collect(),
@@ -615,12 +620,9 @@ impl GridState {
             .iter()
             .filter_map(|(at, _)| Some((*at, book.untyped_input(sheet, *at)?)))
             .collect();
-        let pictures = cells
+        let untyped_values = cells
             .iter()
-            .filter_map(|(at, _)| {
-                let picture = book.cell_picture(sheet, *at)?;
-                Some((*at, CellInput::Picture(picture.clone())))
-            })
+            .filter_map(|(at, _)| Some((*at, book.untyped_value(sheet, *at)?)))
             .collect();
         let kept = cells
             .iter()
@@ -643,7 +645,7 @@ impl GridState {
             text: text.clone(),
             validations: book.validations_in(sheet, source),
             untyped,
-            pictures,
+            untyped_values,
             kept,
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
@@ -1080,11 +1082,12 @@ impl GridState {
             edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
         }
         // Rich text keeps its runs, unless only values are pasted or the
-        // paste computes with them. A picture is a value.
+        // paste computes with them. A picture is a value, and so is a
+        // number's every digit.
         let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> =
             if special.what.inputs() && special.operation == Operation::None {
                 let untyped = match special.what.values() {
-                    true => &clip.pictures,
+                    true => &clip.untyped_values,
                     false => &clip.untyped,
                 };
                 origins
@@ -2855,6 +2858,37 @@ mod tests {
                 assert_eq!(s.input(at("G8")).as_deref(), Some("=D4"));
             }
         }
+    }
+
+    /// As Excel's `Range.Value2` gives them: a paste, a paste of the
+    /// values and a fill bring all the digits of a formula's result and
+    /// of a constant that a file or a paste left.
+    #[test]
+    fn copies_of_a_number_have_all_its_digits() {
+        let n = 1. / 3. * 3.1;
+        let mut s = state();
+        s.set_cell(at("A1"), "=1/3*3.1").unwrap();
+        let paste = |s: &mut GridState, from: &str, to: &str, special: PasteSpecial| {
+            s.select(at(from), false);
+            s.copy(false).unwrap();
+            let clip = s.clip().cloned();
+            s.select(at(to), false);
+            s.try_paste_from(clip, None, &special).unwrap();
+        };
+        paste(&mut s, "A1", "B1", PasteSpecial::values());
+        paste(&mut s, "B1", "C1", PasteSpecial::default());
+        paste(&mut s, "C1", "D1", PasteSpecial::transposed());
+        s.select(at("D1"), false);
+        s.fill_to(CellRange::new(at("D1"), at("D3")));
+        for cell in ["B1", "C1", "D1", "D3"] {
+            assert_eq!(s.value(at(cell)), Some(&CellValue::Number(n)), "{cell}");
+        }
+        // Typed, it has fifteen.
+        s.set_cell(at("E1"), &n.to_string()).unwrap();
+        assert_eq!(
+            s.value(at("E1")),
+            Some(&CellValue::Number(1.03333333333333))
+        );
     }
 
     /// Measured in Excel: under manual calculation a pasted or filled

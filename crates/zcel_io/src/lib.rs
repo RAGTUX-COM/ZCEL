@@ -1086,7 +1086,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
                         }
                         stored
                             .as_ref()
-                            .and_then(|s| CellValue::parse_input(s.input()))
+                            .and_then(cells::Stored::value)
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
@@ -1119,7 +1119,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
             };
             let anchor = arrays.spilled_into(at);
             if let (Some(i), Some(stored)) = (anchor.and_then(|a| result_at.get(&a)), &stored) {
-                results[*i].spilled.push((at, stored.input().to_owned()));
+                results[*i].spilled.push((at, stored.to_input()));
             }
             match stored {
                 _ if anchor.is_some() => {}
@@ -1463,7 +1463,7 @@ fn read_package(bytes: Vec<u8>, path: Option<&Path>) -> Result<Loaded, Error> {
 fn calamine_values(
     workbook: &mut calamine::Sheets<OtherFile>,
     name: &str,
-) -> Result<Vec<(CellRef, String)>, Error> {
+) -> Result<Vec<(CellRef, CellInput)>, Error> {
     let mut inputs = Vec::new();
     if let calamine::Sheets::Xlsb(xlsb) = workbook {
         let xlsb_error = |e| Error::from(calamine::Error::Xlsb(e));
@@ -1650,7 +1650,11 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
                 });
                 index
                     .get(&at)
-                    .and_then(|&i| CellValue::parse_input(&inputs[i].1))
+                    .and_then(|&i| match &inputs[i].1 {
+                        CellInput::Number { value, .. } => Some(CellValue::Number(*value)),
+                        CellInput::Typed(text) => CellValue::parse_input(text),
+                        _ => None,
+                    })
                     .unwrap_or_else(|| CellValue::Text(String::new()))
             };
             if names_may_decline || may_decline(&src) {
@@ -1669,11 +1673,7 @@ fn read_other(bytes: Vec<u8>) -> Result<Loaded, Error> {
             kept_count += usize::from(kept);
             formulas.push((sheet, at, input));
         }
-        values.extend(
-            inputs
-                .into_iter()
-                .map(|(at, input)| (sheet, at, CellInput::Typed(input))),
-        );
+        values.extend(inputs.into_iter().map(|(at, input)| (sheet, at, input)));
     }
     values.extend(formulas);
     book.apply_inputs(&values);
@@ -2312,20 +2312,26 @@ fn data_input(text: &str) -> String {
     }
 }
 
-/// Input that reproduces an xlsx cell value, keeping text as text.
-fn data_to_input(data: &Data) -> Option<String> {
-    Some(match data {
+/// Input that reproduces a cell value calamine read, keeping text as text
+/// and numbers to their last bit.
+fn data_to_input(data: &Data) -> Option<CellInput> {
+    let text = match data {
         Data::Empty => return None,
         Data::Int(n) => n.to_string(),
+        Data::Float(n) if n.is_finite() => return Some(cells::stored_number(*n)),
         Data::Float(n) => n.to_string(),
         Data::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         // A date is its serial; the cell's format, read with the layout,
         // shows it as a date. Going through text would lose fractions of
         // a second and the 1900 leap day.
+        Data::DateTime(d) if d.as_f64().is_finite() => {
+            return Some(cells::stored_number(d.as_f64()));
+        }
         Data::DateTime(d) => d.as_f64().to_string(),
         Data::Error(e) => error_name(e).to_string(),
         Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => text_input(s),
-    })
+    };
+    Some(CellInput::Typed(text))
 }
 
 /// Typed input that gives the text `s`: quoted when it would otherwise be

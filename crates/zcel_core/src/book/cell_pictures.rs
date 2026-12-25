@@ -49,12 +49,35 @@ impl Book {
     }
 
     /// What puts a cell's constant in another cell where its text does
-    /// not: text in runs of their own fonts, and a picture.
+    /// not: text in runs of their own fonts, a picture, and a number with
+    /// more digits than typing keeps.
     pub fn untyped_input(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
             Content::Rich(r) => Some(CellInput::Rich(r.text.clone())),
             Content::Value(CellValue::Picture(p)) => Some(CellInput::Picture(p.clone())),
+            Content::Value(CellValue::Number(_)) => match cell.to_input() {
+                number @ CellInput::Number { .. } => Some(number),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What puts the value a cell shows in another cell where typing it
+    /// does not: a picture, and a number with more digits than typing
+    /// keeps.
+    pub fn untyped_value(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
+        if let Some(picture) = self.cell_picture(sheet, at) {
+            return Some(CellInput::Picture(picture.clone()));
+        }
+        match self.get(sheet, at)? {
+            &CellValue::Number(value) if crate::value::truncate_to_15_digits(value) != value => {
+                Some(CellInput::Number {
+                    value,
+                    format: None,
+                })
+            }
             _ => None,
         }
     }

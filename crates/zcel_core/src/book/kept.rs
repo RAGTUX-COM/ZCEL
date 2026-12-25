@@ -66,9 +66,8 @@ pub struct FileResult {
     pub at: CellRef,
     /// The formula as the file had it, with the value stored for it.
     pub kept: KeptFormula,
-    /// What typing the values stored in the other cells of its array
-    /// takes.
-    pub spilled: Vec<(CellRef, String)>,
+    /// What puts the values stored in the other cells of its array there.
+    pub spilled: Vec<(CellRef, CellInput)>,
 }
 
 impl Book {
@@ -100,7 +99,7 @@ impl Book {
                 edits.extend(
                     r.spilled
                         .into_iter()
-                        .map(|(at, text)| (r.sheet, at, CellInput::Typed(text))),
+                        .map(|(at, input)| (r.sheet, at, input)),
                 );
             }
             self.apply_inputs(&edits);
