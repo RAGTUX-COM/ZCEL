@@ -39,6 +39,7 @@ pub(in crate::workbook) enum SaveFormat {
     #[default]
     Xlsx,
     Xlsm,
+    Xlsb,
     Xltx,
     Xltm,
     CsvUtf8,
@@ -49,9 +50,10 @@ pub(in crate::workbook) enum SaveFormat {
 }
 
 impl SaveFormat {
-    pub(super) const ALL: [SaveFormat; 9] = [
+    pub(super) const ALL: [SaveFormat; 10] = [
         Self::Xlsx,
         Self::Xlsm,
+        Self::Xlsb,
         Self::Xltx,
         Self::Xltm,
         Self::CsvUtf8,
@@ -65,6 +67,7 @@ impl SaveFormat {
         match self {
             Self::Xlsx => "Excel Workbook (*.xlsx)",
             Self::Xlsm => "Excel Macro-Enabled Workbook (*.xlsm)",
+            Self::Xlsb => "Excel Binary Workbook (*.xlsb)",
             Self::Xltx => "Excel Template (*.xltx)",
             Self::Xltm => "Excel Macro-Enabled Template (*.xltm)",
             Self::CsvUtf8 => "CSV UTF-8 (Comma delimited) (*.csv)",
@@ -79,6 +82,7 @@ impl SaveFormat {
         match self {
             Self::Xlsx => "xlsx",
             Self::Xlsm => "xlsm",
+            Self::Xlsb => "xlsb",
             Self::Xltx => "xltx",
             Self::Xltm => "xltm",
             Self::CsvUtf8 | Self::Csv => "csv",
@@ -90,7 +94,7 @@ impl SaveFormat {
 
     /// Whether a file of the type keeps the macros of the workbook.
     fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm)
+        matches!(self, Self::Xlsm | Self::Xlsb | Self::Xltm)
     }
 
     fn is_template(self) -> bool {
@@ -108,14 +112,15 @@ impl SaveFormat {
     }
 
     /// The type a file at `path` is saved as again; `mark` is whether a
-    /// delimited file had a byte order mark. A file zcel only reads
-    /// (xls, xlsb) becomes an Excel Workbook.
+    /// delimited file had a byte order mark. A file zcel only reads (xls)
+    /// becomes an Excel Workbook.
     pub(super) fn of(path: &Path, mark: bool) -> Self {
         let tabs = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
         match Format::from_path(path) {
             Ok(Format::Xlsm) => Self::Xlsm,
+            Ok(Format::Xlsb) => Self::Xlsb,
             Ok(Format::Xltx) => Self::Xltx,
             Ok(Format::Xltm) => Self::Xltm,
             Ok(Format::Ods) => Self::Ods,

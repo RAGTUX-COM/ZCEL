@@ -2,6 +2,7 @@
 //! file of.
 
 use std::collections::HashMap;
+use std::str::FromStr;
 
 use zcel_core::{CellRef, MAX_COLS, MAX_ROWS};
 
@@ -36,6 +37,8 @@ pub(super) fn failed(e: zip::result::ZipError) -> Error {
 pub(super) struct Link {
     /// The last word of its type.
     pub kind: String,
+    /// Its type, whole.
+    pub whole: String,
     pub target: String,
     pub external: bool,
 }
@@ -72,6 +75,7 @@ pub(super) fn links(archive: &Archive, name: &str) -> HashMap<String, Link> {
             id.to_owned(),
             Link {
                 kind: kind.rsplit('/').next().unwrap_or_default().to_owned(),
+                whole: kind.to_owned(),
                 target,
                 external,
             },
@@ -124,4 +128,9 @@ pub(super) fn rect(text: &str) -> Option<[u32; 4]> {
     }
     let column = |name: &str| format!("{name}1").parse::<CellRef>().ok().map(|c| c.col);
     Some([0, MAX_ROWS - 1, column(from)?, column(to)?])
+}
+
+/// A whole number that fits its place.
+pub(super) fn whole<T: FromStr>(node: &Node, name: &str) -> Option<T> {
+    node.get(name)?.trim().parse().ok()
 }

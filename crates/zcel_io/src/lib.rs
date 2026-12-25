@@ -183,7 +183,8 @@ pub enum Format {
     Xltm,
     /// Excel 97-2003, read only.
     Xls,
-    /// Excel binary, read only.
+    /// Excel binary: a package like .xlsx with its parts in records, which
+    /// may hold a VBA project under the same rule as [`Format::Xlsm`].
     Xlsb,
     /// OpenDocument spreadsheet, which holds less than a workbook does.
     Ods,
@@ -208,12 +209,12 @@ impl Format {
 
     /// Whether zcel reads the format but cannot write it.
     pub fn is_read_only(self) -> bool {
-        matches!(self, Self::Xls | Self::Xlsb)
+        self == Self::Xls
     }
 
-    /// Whether a file of the format keeps macros: .xlsm and .xltm.
+    /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
     pub fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb)
     }
 
     /// Whether a file of the format is a template, which a new workbook
@@ -483,10 +484,10 @@ fn prepare_over(
             };
             [bom, text.as_bytes()].concat()
         }
-        Format::Xls | Format::Xlsb => {
-            unreachable!("read-only formats are refused above")
+        Format::Xls => {
+            unreachable!("the read-only format is refused above")
         }
-        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm | Format::Ods => {
+        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm | Format::Xlsb | Format::Ods => {
             if format == Format::Ods && options.password.is_some() {
                 return Err(Error::PasswordInOpenDocument);
             }
@@ -503,7 +504,13 @@ fn prepare_over(
                 .flatten()
                 .map(|bytes| open_source(bytes, &options))
                 .transpose()?
-                .filter(|bytes| package::is_package(bytes));
+                .filter(|(bytes, _)| package::is_package(bytes));
+            // What reading the file had to leave out is gone from it when
+            // it is saved over, which only its own kinds are.
+            let (original, unread) = original.unzip();
+            if matches!(format, Format::Xlsb | Format::Ods) {
+                left_out.extend(unread.unwrap_or_default());
+            }
             let merged = original.is_some();
             // A sheet from the file whose notes and threads did not change
             // keeps the file's comment parts as they were.
@@ -520,7 +527,7 @@ fn prepare_over(
                     archive::check_bytes(original)?;
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if matches!(format, Format::Xlsx | Format::Ods) => generated,
+                None if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) => generated,
                 None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
@@ -541,14 +548,25 @@ fn prepare_over(
                 &package::properties::now(),
                 original.as_deref(),
             )?;
-            match &options.password {
-                Some(password) => encryption::encrypt(&package, password)?,
-                None if format == Format::Ods => {
-                    let written = binary::write_ods(package)?;
-                    left_out = written.lost;
+            let file = match format {
+                Format::Ods | Format::Xlsb => {
+                    let written = if format == Format::Ods {
+                        binary::write_ods(package)?
+                    } else {
+                        binary::write_xlsb(package)?
+                    };
+                    for what in written.lost {
+                        if !left_out.contains(&what) {
+                            left_out.push(what);
+                        }
+                    }
                     written.bytes
                 }
-                None => package,
+                _ => package,
+            };
+            match &options.password {
+                Some(password) => encryption::encrypt(&file, password)?,
+                None => file,
             }
         }
     };
@@ -556,13 +574,16 @@ fn prepare_over(
 }
 
 /// The package a save goes into, opened with the passwords in `options`
-/// when it is encrypted.
-fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Error> {
+/// when it is encrypted, and what of a file of another format is not in it.
+fn open_source(
+    bytes: Vec<u8>,
+    options: &SaveOptions,
+) -> Result<(Vec<u8>, Vec<&'static str>), Error> {
     let bytes = decrypt_source(bytes, options)?;
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
-        Some(package) => package.bytes,
-        None => bytes,
+        Some(package) => (package.bytes, package.lost),
+        None => (bytes, Vec::new()),
     })
 }
 

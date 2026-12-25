@@ -176,7 +176,7 @@ impl Workbook {
     pub(super) fn has_macros(&self) -> bool {
         match &self.path {
             Some(path) => {
-                Format::from_path(path).is_ok_and(|f| f.keeps_macros() || f == Format::Xlsb)
+                Format::from_path(path).is_ok_and(|f| f.keeps_macros())
                     && zcel_io::file_has_macros(path, self.keys.file.as_ref())
             }
             None => self.template.as_ref().is_some_and(|t| t.macros),

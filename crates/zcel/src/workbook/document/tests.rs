@@ -383,3 +383,39 @@ fn saving_as_ods_asks_what_excel_asks(cx: &mut TestAppContext) {
     assert!(!dirty(vcx) && dir.join("Copy.ods").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An .xlsb holds what an .xlsx does, so it is saved without a question,
+/// in place too.
+#[gpui::test]
+fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("xlsb", "Plan.xlsb");
+    let _ = std::fs::remove_file(&file);
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let save = |vcx: &mut VisualTestContext, value: &str, to: Option<&Path>| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select("A1".parse().unwrap(), false);
+                s.type_text(value);
+                s.commit();
+            });
+            match to {
+                Some(path) => wb.save_to(path.to_owned(), window, cx).detach(),
+                None => wb.save(false, window, cx).detach(),
+            }
+        });
+        vcx.run_until_parked();
+    };
+    let held = || {
+        let book = zcel_io::load(&file).unwrap().book;
+        let input = book.input(book.first_sheet(), zcel_core::CellRef::new(0, 0));
+        input.map(|text| text.into_owned())
+    };
+    save(vcx, "first", Some(&file));
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held().as_deref(), Some("first"));
+    save(vcx, "second", None);
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held().as_deref(), Some("second"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

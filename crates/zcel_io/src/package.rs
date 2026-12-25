@@ -1766,7 +1766,7 @@ impl Doc {
         self.children.iter().filter(move |c| local(&c.name) == name)
     }
 
-    fn to_xml(&self) -> String {
+    pub(crate) fn to_xml(&self) -> String {
         let inner: String = self.children.iter().map(|c| c.xml.as_str()).collect();
         format!("{}{}", self.prolog, self.root.to_xml(&inner))
     }

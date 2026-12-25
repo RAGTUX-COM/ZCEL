@@ -1152,16 +1152,17 @@ impl Workbook {
 /// What is asked before `file` is written to `path`, and what it says
 /// under the question: in Excel's words, before an OpenDocument
 /// spreadsheet is saved where it is (`in_place`), which Excel asks each
-/// time. Excel does not ask when Save As makes one; zcel does when the
-/// workbook has something the file will not, and says what.
+/// time. Excel does not ask when Save As makes one, nor before it writes
+/// an .xlsb, which holds all of a workbook of Excel's; zcel does when the
+/// workbook has something its file will not hold, and says what.
 fn loss_question(
     path: &Path,
     in_place: bool,
     file: &zcel_io::Prepared,
 ) -> Option<(String, Option<String>)> {
     let left_out = file.left_out();
-    let asks = Format::from_path(path).is_ok_and(|f| f == Format::Ods)
-        && (in_place || !left_out.is_empty());
+    let ods = Format::from_path(path).is_ok_and(|f| f == Format::Ods);
+    let asks = !left_out.is_empty() || (ods && in_place);
     asks.then(|| {
         let question = format!(
             "{} may contain features that are not compatible with this format.  Do you want to \

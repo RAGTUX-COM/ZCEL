@@ -19,6 +19,7 @@ mod xlsb;
 mod xml;
 
 pub(crate) use ods::write as write_ods;
+pub(crate) use xlsb::write as write_xlsb;
 
 use std::io::Write;
 
