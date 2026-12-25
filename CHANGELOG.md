@@ -818,6 +818,11 @@ ordinary code changes meet the optimised build before a tag.
   Excel, where the whole result was #DIV/0!. A fit through every point
   has standard errors of 0 rather than #NUM!. The far tails of T.DIST.RT,
   T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
+- KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
+  `#NUM!` as in Excel, where they were a number that meant nothing. VAR
+  and STDEV are `#NUM!` as soon as the squares of the numbers are too
+  large, and squares too small for a full number count as 0, both as in
+  Excel.
   below about 1E-16 was given as 0, and T.INV.2T and F.INV.RT are exact
   for such probabilities. PERCENTRANK of a single value is 1.
 - Excel opens a workbook with a very large or very small number that zcel

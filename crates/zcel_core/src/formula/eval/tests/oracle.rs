@@ -508,6 +508,12 @@ fn getpivotdata_agrees_with_excel() {
     assert!(n >= 600, "{n} cases");
     let n = run(
         include_str!("oracle/getpivotdata-more.txt"),
+#[test]
+fn squares_out_of_reach_agree_with_excel() {
+    let n = run(include_str!("oracle/squares-reach.txt"), Close::DIGITS, &[]);
+    assert!(n >= 900, "{n} cases");
+}
+
         Close::USUAL,
         &[],
     );
