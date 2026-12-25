@@ -896,7 +896,10 @@ impl Workbook {
             .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
         let offers = focused.then(|| self.render_mention_offers(cx)).flatten();
         // The bar's field has GPUI's focus itself.
-        let el = super::dialog::field(el, "Note", buffer.text(), false, false, cx, |_, _, _| {});
+        let enter = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            window.focus(&this.notes.focus, cx)
+        };
+        let el = super::dialog::field(el, "Note", buffer.text(), false, false, cx, enter);
         self.text_field(el, TextTarget::Note, cx)
             .relative()
             .children(offers)

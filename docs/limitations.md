@@ -90,7 +90,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   PivotTables (their cells stay, as plain values and formats), slicers and
   timelines, data connections, scenarios, custom views, the sort a table
   or sheet remembers, embedded objects, links to other programs, pictures
-  and data types in cells (which become `#VALUE!`), phonetic guides,
+  and data types in cells and the errors newer than the format, such as
+  `#SPILL!` (which become `#VALUE!`), phonetic guides,
   sheets of macros and dialogs, and the newer kind of password on a chart
   sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
@@ -101,7 +102,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tables (their cells stay, as plain values), charts of the newest kinds
   and diagrams, sparklines, macros, scenarios, data connections, links to
   other files (the values of formulas with one stay) and names for them,
-  pictures and data types in cells, backgrounds of sheets, the styles of
+  pictures and data types in cells, errors such as `#SPILL!` (which
+  become `#VALUE!`), backgrounds of sheets, the styles of
   tables, patterns and gradients of fills, and how pictures are cropped.
   Names of tables in formulas become cells, theme colours become plain
   ones, conditional formats stop at the first rule that holds, formulas
@@ -752,6 +754,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
+- **Typing the newer errors.** `#SPILL!`, `#CALC!`, `#FIELD!`,
+  `#BLOCKED!`, `#CONNECT!` and `#UNKNOWN!` typed into a cell are errors in
+  zcel and text in Excel.
+- **Copying under manual calculation.** In Excel, Calculate Now and
+  Calculate Sheet end the copy, and the moving border goes. In zcel the
+  copy stays, and what is pasted shows its source as it then is.
 - **The Office Clipboard** lists what is copied in zcel's sheets and
   entries, not in its dialogs or in other programs. Its pane is at the
   right, where Excel's is at the left, and has no options. Clear All

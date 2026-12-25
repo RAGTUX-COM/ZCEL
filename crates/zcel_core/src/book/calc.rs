@@ -257,7 +257,7 @@ impl Book {
         self.calc.circular.iter().map(|a| (a.sheet, a.at)).collect()
     }
 
-    fn recalculate_now(&mut self, changed: &[Addr]) {
+    pub(super) fn recalculate_now(&mut self, changed: &[Addr]) {
         self.recalculate_in_rounds(changed);
         self.tables_copy = None;
     }
@@ -404,7 +404,10 @@ impl Book {
                             .and_then(Cell::formula)
                             .map(|f| f.evaluate(self, cell.sheet, cell.at)),
                     };
-                    if let Some(result) = result {
+                    if let Some(mut result) = result {
+                        if let Some(held) = self.calc.held.get(&cell) {
+                            (result.value, result.spill) = held.clone();
+                        }
                         let changed_reads = self.calc.record(cell, &result);
                         let shown = self.place(cell, result.value, result.spill);
                         self.set_result(cell, shown);
@@ -806,6 +809,10 @@ pub(super) struct Calc {
     /// Under manual calculation, the formulas being written that show the
     /// value they came with until they are calculated.
     pub shown: HashSet<Addr>,
+    /// What a file has for formulas zcel cannot work out from it, which
+    /// the calculation that loading does leaves them with (see
+    /// [`Book::keep_declined`]).
+    pub held: HashMap<Addr, (CellValue, Option<formula::Spilled>)>,
 }
 
 impl Calc {

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use super::derived::Derived;
+use super::spatial::held_by;
 use super::{Book, Grid, area, cells_of};
 use crate::{
     Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
@@ -53,18 +54,19 @@ const LISTED_LAYER_CELLS: u64 = 500_000;
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyleEdit {
     sheet: SheetId,
-    range: CellRange,
+    ranges: Vec<CellRange>,
     patch: StylePatch,
     /// Layers the edit hid parts of, by their index before the edit, as
     /// they were, and whether that emptied them (so they were dropped).
     touched: Vec<(usize, (CellRange, StylePatch), bool)>,
-    /// Whether a layer was pushed (an empty patch pushes none).
+    /// Whether a layer was pushed for each range (an empty patch pushes
+    /// none).
     pushed: bool,
 }
 
 impl StyleEdit {
-    pub fn range(&self) -> CellRange {
-        self.range
+    pub fn ranges(&self) -> &[CellRange] {
+        &self.ranges
     }
 
     pub fn patch(&self) -> StylePatch {
@@ -276,24 +278,35 @@ impl Book {
     /// Applies `patch` to every cell in `range`, including empty cells and
     /// cells filled later. Returns what it did, for [`Book::undo_style`].
     pub fn set_style(&mut self, sheet: SheetId, range: CellRange, patch: StylePatch) -> StyleEdit {
-        let edit = self.lay_style(sheet, range, patch);
+        self.set_style_on(sheet, &[range], patch)
+    }
+
+    /// [`Book::set_style`] of several ranges at once, which looks at the
+    /// layers there are once and not again for each range.
+    pub fn set_style_on(
+        &mut self,
+        sheet: SheetId,
+        ranges: &[CellRange],
+        patch: StylePatch,
+    ) -> StyleEdit {
+        let edit = self.lay_style(sheet, ranges, patch);
         if edit.pushed {
             self.appearance_changed();
         }
         edit
     }
 
-    /// [`Book::set_style`] without working out again the formulas that
+    /// [`Book::set_style_on`] without working out again the formulas that
     /// read how cells look: the caller does, once for all it lays.
     pub(super) fn lay_style(
         &mut self,
         sheet: SheetId,
-        range: CellRange,
+        ranges: &[CellRange],
         patch: StylePatch,
     ) -> StyleEdit {
         let mut edit = StyleEdit {
             sheet,
-            range,
+            ranges: ranges.to_vec(),
             patch,
             touched: Vec::new(),
             pushed: false,
@@ -303,9 +316,10 @@ impl Book {
         }
         if let Some(grid) = self.grid_mut(sheet) {
             let styles = &mut *grid.styles;
-            // What this layer sets is no longer needed from layers inside it.
+            // What a layer sets is no longer needed from layers inside it.
+            let hidden = held_by(ranges);
             for (i, (r, older)) in styles.iter_mut().enumerate() {
-                if range.contains(r.start) && range.contains(r.end) {
+                if hidden(r) {
                     let was = (*r, *older);
                     older.hide(&patch);
                     if *older != was.1 {
@@ -314,7 +328,7 @@ impl Book {
                 }
             }
             styles.retain(|(_, p)| !p.is_empty());
-            styles.push((range, patch));
+            styles.extend(ranges.iter().map(|r| (*r, patch)));
             edit.pushed = true;
         }
         edit
@@ -328,15 +342,25 @@ impl Book {
         };
         let styles = &mut *grid.styles;
         if edit.pushed {
-            styles.pop();
+            styles.truncate(styles.len().saturating_sub(edit.ranges.len()));
         }
         // Dropped layers go back where they were, lowest index first, so
         // the layers after them shift back into place; then the layers
         // that were only changed are as they were, by their old index.
-        for (i, layer, dropped) in &edit.touched {
-            if *dropped {
-                styles.insert((*i).min(styles.len()), *layer);
+        let mut dropped = edit.touched.iter().filter(|(.., d)| *d).peekable();
+        if dropped.peek().is_some() {
+            let mut kept = std::mem::take(styles).into_iter();
+            loop {
+                let next = match dropped.next_if(|(i, ..)| *i <= styles.len()) {
+                    Some((_, layer, _)) => Some(*layer),
+                    None => kept.next(),
+                };
+                match next {
+                    Some(layer) => styles.push(layer),
+                    None => break,
+                }
             }
+            styles.extend(dropped.map(|(_, layer, _)| *layer));
         }
         for (i, layer, dropped) in &edit.touched {
             if !*dropped && let Some(slot) = styles.get_mut(*i) {
@@ -762,6 +786,53 @@ mod tests {
             }
         }
         patch
+    }
+
+    /// Several ranges at once look and undo as one after another does.
+    #[test]
+    fn a_style_laid_on_several_ranges_is_as_laid_on_each() {
+        let mut rng = Rng::new(5);
+        let mut together = Book::new();
+        let mut apart = Book::new();
+        for _ in 0..200 {
+            let patch = random_patch(&mut rng);
+            let ranges: Vec<CellRange> = (0..1 + rng.below(6)).map(|_| rng.range()).collect();
+            let was = together.style_layers(S).to_vec();
+            let edit = together.set_style_on(S, &ranges, patch);
+            let after = together.style_layers(S).to_vec();
+            together.undo_style(edit);
+            assert_eq!(together.style_layers(S), was);
+            together.set_style_on(S, &ranges, patch);
+            assert_eq!(together.style_layers(S), after);
+            for range in &ranges {
+                apart.set_style(S, *range, patch);
+            }
+            for _ in 0..20 {
+                let at = rng.probe(&ranges);
+                assert_eq!(together.style_at(S, at), apart.style_at(S, at), "{at}");
+            }
+        }
+    }
+
+    /// The layers were gone through once for each range: minutes here.
+    #[test]
+    fn many_separate_cells_are_styled_in_a_moment() {
+        let cells: Vec<CellRange> = (0..100_000)
+            .map(|n| CellRange::single(CellRef::new(n * 2, n % 50)))
+            .collect();
+        let bold = |on| StylePatch {
+            bold: Some(on),
+            ..StylePatch::default()
+        };
+        let mut book = Book::new();
+        let start = std::time::Instant::now();
+        book.set_style_on(S, &cells, bold(true));
+        let off = book.set_style_on(S, &cells, bold(false));
+        assert_eq!(book.style_layers(S).len(), cells.len());
+        book.undo_style(off);
+        assert!(book.style_at(S, cells[70_000].start).bold);
+        let took = start.elapsed();
+        assert!(took.as_secs() < 20, "{took:?}");
     }
 
     enum Undo {

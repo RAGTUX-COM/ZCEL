@@ -62,3 +62,23 @@ fn a_split_view_saves_and_reads_back() {
     assert!(!xml.contains(r#"topLeftCell="B3""#), "{xml}");
     assert_eq!(zcel_io::load(&gone).unwrap().book.sheet_split(sheet), None);
 }
+
+/// The cell Excel has active on each sheet of `splits.xlsx` and
+/// `splits.xls` when it opens them (`make-splits.ps1`): that of the pane
+/// that is active. Excel leaves the top left pane's out when it is A1.
+#[test]
+fn the_active_cell_is_the_active_panes() {
+    let excel = ["A1", "D2", "B9", "E12", "A1", "D2", "A1", "D2"];
+    for name in ["splits.xlsx", "splits.xls"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/other")
+            .join(name);
+        let book = zcel_io::load(&path).unwrap().book;
+        let active: Vec<String> = book
+            .sheet_ids()
+            .into_iter()
+            .map(|s| book.sheet_view(s).unwrap().active.to_string())
+            .collect();
+        assert_eq!(active, excel, "{name}");
+    }
+}

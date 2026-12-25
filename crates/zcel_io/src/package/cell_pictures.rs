@@ -3,24 +3,26 @@
 //! attribute that leads through `xl/metadata.xml` to a value in
 //! `xl/richData/rdrichvalue.xml`, whose fields name the image (a
 //! relationship of `richValueRel.xml`), how it came to the cell and the
-//! text that describes it. [`crate::metadata`] reads them; a save writes
-//! the parts anew from the cells of the book.
+//! text that describes it. The errors older versions do not know
+//! (`#SPILL!`, `#CALC!`) are held the same way. [`crate::metadata`] reads
+//! them; a save writes the parts anew from the cells of the book.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::sync::Arc;
 
-use zcel_core::{Book, CellPicture, CellRef, Picture};
+use zcel_core::{Book, CellError, CellPicture, CellRef, Picture};
 use zip::ZipArchive;
 
 use super::drawings::{IMAGE_REL, relative};
 use super::{
     CONTENT_TYPES, Child, Doc, METADATA, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, bytes_of,
-    entry_names, escape, local, malformed, rels_part, required, rewrite_zip, sheet_entries, text,
-    zip_error,
+    entry_names, escape, header_text, local, malformed, rels_part, required, rewrite_zip,
+    sheet_entries, text, zip_error,
 };
 use crate::Error;
+use crate::metadata::{rich_error_code, rich_errors};
 
 const FOLDER: &str = "xl/richData";
 const IMAGES: &str = "xl/richData/richValueRel.xml";
@@ -72,18 +74,45 @@ const KEY_FLAGS: &[&str] = &[
     "_ClassificationId",
 ];
 
-/// `package` with the pictures the cells of `book` show. A package whose
-/// cells had some and have none now loses the parts that held them.
+/// `package` with the pictures the cells of `book` show, and the errors the
+/// writer has no cells for: constants, and the newer ones. A package whose
+/// cells had pictures and have none now loses the parts that held them.
 pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     let sheets = book.sheet_ids();
     let shown: Vec<_> = sheets.iter().map(|&s| book.cell_pictures(s)).collect();
     let mut zip = ZipArchive::new(Cursor::new(&package[..])).map_err(zip_error)?;
     let names = entry_names(&mut zip)?;
-    let none = shown.iter().all(Vec::is_empty);
-    if none && !names.iter().any(|n| n == IMAGES) {
+    let errors: Vec<Vec<(CellRef, CellError)>> = sheets
+        .iter()
+        .map(|&s| {
+            // The writer has the older errors of formulas, and a table's
+            // header is text. Excel has no circular error.
+            let left = |(at, e): &(CellRef, CellError)| {
+                let formula = book.is_formula(s, *at) || book.kept_formula(s, *at).is_some();
+                *e != CellError::Circular
+                    && (!formula || rich_error_code(*e).is_some())
+                    && header_text(book, s, *at).is_none()
+            };
+            book.error_cells(s).into_iter().filter(left).collect()
+        })
+        .collect();
+    let plain = errors.iter().all(Vec::is_empty);
+    let is_rich = |(_, e): &(CellRef, CellError)| rich_error_code(*e).is_some();
+    let none = shown.iter().all(Vec::is_empty) && !errors.iter().flatten().any(is_rich);
+    if none && plain && !names.iter().any(|n| n == IMAGES) {
         return Ok(package);
     }
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
+    // Where the file has a value for each of the newer errors, its cells
+    // lead there, and its parts stay as they are.
+    let theirs = if shown.iter().all(Vec::is_empty) && !names.iter().any(|n| n == IMAGES) {
+        file_values(&mut zip).filter(|there| {
+            let mut newer = errors.iter().flatten().filter(|e| is_rich(e));
+            newer.all(|(_, e)| there.contains(&Some(*e)))
+        })
+    } else {
+        None
+    };
     let mut rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
     let mut types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
@@ -106,31 +135,41 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
 
     // No cell leads to what the folder held any more: the cells are the
     // book's.
-    let mut removed: HashSet<String> = names
-        .iter()
-        .filter(|n| n.starts_with("xl/richData/"))
-        .cloned()
-        .collect();
-    for part in &removed {
-        types.remove_part(part);
+    let mut removed: HashSet<String> = HashSet::new();
+    if theirs.is_none() {
+        let folder = names.iter().filter(|n| n.starts_with("xl/richData/"));
+        removed.extend(folder.cloned());
+        for part in &removed {
+            types.remove_part(part);
+        }
+        rels.remove(|r| !r.external && r.part("xl").starts_with("xl/richData/"));
     }
-    rels.remove(|r| !r.external && r.part("xl").starts_with("xl/richData/"));
 
     let mut values = Values::default();
-    for (entry, pictures) in entries.iter().zip(&shown) {
-        if pictures.is_empty() {
+    for ((entry, pictures), errors) in entries.iter().zip(&shown).zip(&errors) {
+        if pictures.is_empty() && errors.is_empty() {
             continue;
         }
-        let cells: HashMap<CellRef, usize> = pictures
-            .iter()
-            .map(|(at, picture, computed)| (*at, values.index_of(picture, *computed)))
-            .collect();
+        let pictures = pictures.iter().map(|(at, picture, computed)| {
+            let value = values.picture(picture, *computed);
+            (*at, Shown::Rich(value))
+        });
+        let mut cells: HashMap<CellRef, Shown> = pictures.collect();
+        cells.extend(errors.iter().map(|(at, e)| match rich_error_code(*e) {
+            Some(code) => {
+                let there = theirs.iter().flatten().position(|v| *v == Some(*e));
+                let value = there.unwrap_or_else(|| values.index_of(Rich::Error(code)));
+                (*at, Shown::Rich(value))
+            }
+            None => (*at, Shown::Error(*e)),
+        }));
         let xml = required(&mut zip, &entry.part)?;
         replaced.insert(entry.part.clone(), with_values(&xml, &cells).into_bytes());
     }
 
     let mut kept: HashSet<String> = HashSet::new();
-    if !none {
+    let has_images = !values.images.is_empty();
+    if !none && theirs.is_none() {
         let mut part_rels = Rels::empty();
         for picture in &values.images {
             let part = match images.iter().find(|(b, _)| b[..] == picture.bytes[..]) {
@@ -179,22 +218,32 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             }
         };
         for ((file, kind, content), xml) in PARTS.iter().zip(made) {
+            if format!("{FOLDER}/{file}") == IMAGES && !has_images {
+                continue;
+            }
             let name = put(format!("{FOLDER}/{file}"), xml);
             types.add_override(&name, content);
             let id = rels.fresh_id();
             rels.add(&id, kind, name.strip_prefix("xl/").unwrap_or(&name));
         }
-        put(rels_part(IMAGES), part_rels.to_xml());
+        if has_images {
+            put(rels_part(IMAGES), part_rels.to_xml());
+        }
     }
 
+    let count = match &theirs {
+        Some(_) if none => 0,
+        Some(there) => there.len(),
+        None => values.all.len(),
+    };
     let metadata = text(&mut zip, METADATA).and_then(|xml| Doc::parse(&xml));
     match (metadata, none) {
         (Some(doc), _) => {
-            let doc = with_metadata(doc, values.all.len());
+            let doc = with_metadata(doc, count);
             replaced.insert(METADATA.to_owned(), doc.to_xml().into_bytes());
         }
         (None, false) => {
-            let doc = with_metadata(Doc::empty_metadata(), values.all.len());
+            let doc = with_metadata(Doc::empty_metadata(), count);
             added.push((METADATA.to_owned(), doc.to_xml().into_bytes()));
             types.add_override(METADATA, METADATA_TYPE);
             let id = rels.fresh_id();
@@ -231,6 +280,13 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     rewrite_zip(&mut zip, replaced, &removed, added)
 }
 
+/// The rich values the package has, each with the error it is, if it is one.
+fn file_values(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Option<Vec<Option<CellError>>> {
+    let structures = text(zip, &format!("{FOLDER}/rdrichvaluestructure.xml"))?;
+    let values = text(zip, &format!("{FOLDER}/rdrichvalue.xml"))?;
+    Some(rich_errors(&structures, &values))
+}
+
 impl Doc {
     fn empty_metadata() -> Self {
         Self {
@@ -250,12 +306,27 @@ struct Values {
     images: Vec<Arc<Picture>>,
     /// The relationship of each image.
     ids: Vec<String>,
+    all: Vec<Rich>,
+}
+
+#[derive(PartialEq)]
+enum Rich {
     /// The image, whether a formula gave it, and what describes it.
-    all: Vec<(usize, bool, String)>,
+    Picture(usize, bool, String),
+    /// Its `errorType`.
+    Error(u32),
+}
+
+/// What a cell has in place of what the writer gave it.
+#[derive(Clone, Copy)]
+enum Shown {
+    /// The rich value of this number.
+    Rich(usize),
+    Error(CellError),
 }
 
 impl Values {
-    fn index_of(&mut self, picture: &CellPicture, computed: bool) -> usize {
+    fn picture(&mut self, picture: &CellPicture, computed: bool) -> usize {
         let image = self
             .images
             .iter()
@@ -264,7 +335,10 @@ impl Values {
                 self.images.push(Arc::clone(&picture.image));
                 self.images.len() - 1
             });
-        let value = (image, computed, picture.alt.clone());
+        self.index_of(Rich::Picture(image, computed, picture.alt.clone()))
+    }
+
+    fn index_of(&mut self, value: Rich) -> usize {
         self.all
             .iter()
             .position(|v| *v == value)
@@ -286,7 +360,14 @@ impl Values {
 
     fn values_part(&self) -> String {
         let mut out = format!(r#"{XML}<rvData xmlns="{RICH}" count="{}">"#, self.all.len());
-        for (image, computed, alt) in &self.all {
+        for value in &self.all {
+            let (image, computed, alt) = match value {
+                Rich::Picture(image, computed, alt) => (image, computed, alt),
+                Rich::Error(code) => {
+                    let _ = write!(out, r#"<rv s="2"><v>{code}</v><v>0</v></rv>"#);
+                    continue;
+                }
+            };
             // What Excel writes for a picture put in by hand, and for one
             // a formula gave.
             let origin = if *computed { 4 } else { 5 };
@@ -304,8 +385,13 @@ impl Values {
 
     fn structures_part(&self) -> String {
         let keys = r#"<k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/>"#;
+        let error = r#"<s t="_error"><k n="errorType" t="i"/><k n="subType" t="i"/></s>"#;
+        let (count, error) = match self.all.iter().any(|v| matches!(v, Rich::Error(_))) {
+            true => (3, error),
+            false => (2, ""),
+        };
         format!(
-            r#"{XML}<rvStructures xmlns="{RICH}" count="2"><s t="_localImage">{keys}<k n="Text" t="s"/></s><s t="_localImage">{keys}</s></rvStructures>"#
+            r#"{XML}<rvStructures xmlns="{RICH}" count="{count}"><s t="_localImage">{keys}<k n="Text" t="s"/></s><s t="_localImage">{keys}</s>{error}</rvStructures>"#
         )
     }
 }
@@ -400,9 +486,9 @@ fn with_metadata(mut doc: Doc, count: usize) -> Doc {
     doc
 }
 
-/// The sheet `xml`, as zcel's writer has it, whose `cells` show the rich
-/// values of those numbers.
-fn with_values(xml: &str, cells: &HashMap<CellRef, usize>) -> String {
+/// The sheet `xml`, as zcel's writer has it, whose `cells` show those
+/// values.
+fn with_values(xml: &str, cells: &HashMap<CellRef, Shown>) -> String {
     let mut out = String::with_capacity(xml.len() + cells.len() * 32);
     let mut rest = xml;
     while let Some(start) = rest.find("<c r=\"") {
@@ -433,9 +519,9 @@ fn with_values(xml: &str, cells: &HashMap<CellRef, usize>) -> String {
     out + rest
 }
 
-/// The cell element `xml` showing the rich value numbered `value`: its
-/// formula and its format as they are.
-fn with_value(xml: &str, value: usize) -> String {
+/// The cell element `xml` showing `value`: its formula and its format as
+/// they are.
+fn with_value(xml: &str, value: Shown) -> String {
     let head = &xml[..=xml.find('>').unwrap_or(xml.len() - 1)];
     // The tag alone, for the reader of tags.
     let alone = match head.ends_with("/>") {
@@ -446,7 +532,13 @@ fn with_value(xml: &str, value: usize) -> String {
         return xml.to_owned();
     };
     tag.set("t", "e");
-    tag.set("vm", (value + 1).to_string());
+    let error = match value {
+        Shown::Rich(value) => {
+            tag.set("vm", (value + 1).to_string());
+            CellError::Value
+        }
+        Shown::Error(e) => e,
+    };
     let formula = match (xml.find("<f"), xml.find("</f>")) {
         (Some(from), Some(to)) => &xml[from..to + 4],
         // A copy of a shared formula has no text.
@@ -456,7 +548,7 @@ fn with_value(xml: &str, value: usize) -> String {
         },
         _ => "",
     };
-    tag.to_xml(&format!("{formula}<v>#VALUE!</v>"))
+    tag.to_xml(&format!("{formula}<v>{error}</v>"))
 }
 
 #[cfg(test)]
@@ -466,9 +558,9 @@ mod tests {
     #[test]
     fn cells_take_the_value_and_keep_formula_and_format() {
         let cells = HashMap::from([
-            ("A1".parse().unwrap(), 0),
-            ("B1".parse().unwrap(), 1),
-            ("C1".parse().unwrap(), 1),
+            ("A1".parse().unwrap(), Shown::Rich(0)),
+            ("B1".parse().unwrap(), Shown::Rich(1)),
+            ("C1".parse().unwrap(), Shown::Rich(1)),
         ]);
         let xml = r#"<sheetData><row r="1"><c r="A1" s="2" t="b"><v>0</v></c><c r="B1" cm="1" t="e"><f t="array" ref="B1:B2">SORT(A1:A2)</f><v>#VALUE!</v></c><c r="C1" t="e"><f t="shared" si="0"/><v>#VALUE!</v></c><c r="D1" s="1"/><c r="AA1"><v>1</v></c></row></sheetData>"#;
         assert_eq!(

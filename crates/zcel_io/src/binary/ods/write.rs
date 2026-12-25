@@ -24,7 +24,9 @@ use zcel_core::DateSystem;
 use zcel_core::formula::{StructuredRef, map_structured, quote_sheet_name};
 
 use super::super::model::attr;
-use super::super::source::{Link, Lost, Written, failed, is_set, links, part, rect, root};
+use super::super::source::{
+    Link, Lost, Written, failed, is_set, links, part, rect, rich_values, root,
+};
 use super::super::xml::{Node, Pull};
 use super::rules::Rect;
 use crate::Error;
@@ -687,6 +689,7 @@ fn tables(sheets: &[Sheet]) -> Vec<Table> {
 
 /// What is in the workbook's parts that an .ods file has no place for.
 fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
+    rich_values(archive, lost);
     let names = archive.names();
     for (start, what) in [
         ("xl/vbaProject", "macros"),
@@ -704,10 +707,6 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
             "threads of comments, which become notes",
         ),
         ("xl/externalLinks/", "links to other files"),
-        (
-            "xl/richData/",
-            "pictures and data types in cells, which become errors",
-        ),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
     ] {

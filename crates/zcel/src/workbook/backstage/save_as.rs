@@ -473,7 +473,7 @@ impl Workbook {
             false,
             true,
             cx,
-            |_, _, _| {},
+            |this, window, cx| window.focus(&this.backstage.focus, cx),
         );
         controls::text_field(el, active, false).w_full()
     }

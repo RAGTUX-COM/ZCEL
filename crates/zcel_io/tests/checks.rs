@@ -259,9 +259,7 @@ fn millions_of_formatted_empty_cells_are_cleared() {
     for (name, ranges) in cases {
         let mut book = Book::new();
         let sheet = first(&book);
-        for range in &ranges {
-            book.set_style(sheet, *range, fill);
-        }
+        book.set_style_on(sheet, &ranges, fill);
         for row in (0..40_000).step_by(100) {
             book.set_input(sheet, CellRef::new(row, 5), "1").unwrap();
         }

@@ -22,7 +22,8 @@ use zcel_core::{
     SheetId,
 };
 
-use super::drawings::{dir_of, relationship_ids, with_dependents};
+use super::drawings::copies::each_tag;
+use super::drawings::{dir_of, names_of, relationship_ids, with_dependents};
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, Zip,
     children, escape, inner_text, local, malformed, rels_part, required, resolve, rewrite_zip,
@@ -356,8 +357,8 @@ impl Parts<'_, '_> {
 }
 
 /// The numbers of the shapes the drawing part of the sheet in `part` has
-/// stand-ins for in the file.
-pub(super) fn stood_for(out: &mut Parts<'_, '_>, part: &str, rels: &Rels) -> HashSet<u32> {
+/// stand-ins for in the file, each with the name the file gives it.
+pub(super) fn stood_for(out: &mut Parts<'_, '_>, part: &str, rels: &Rels) -> HashMap<u32, String> {
     rels.all()
         .iter()
         .find(|r| r.kind.ends_with("/drawing") && !r.external)
@@ -366,10 +367,67 @@ pub(super) fn stood_for(out: &mut Parts<'_, '_>, part: &str, rels: &Rels) -> Has
         .map(|d| {
             d.children
                 .iter()
-                .filter_map(|c| stands_for(&c.xml))
+                .filter_map(|c| Some((stands_for(&c.xml)?, names_of(&c.xml).unwrap_or_default())))
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Whether an object the file calls `was` has another name now.
+pub(super) fn is_renamed(drawing: &Drawing, was: Option<&String>) -> bool {
+    was.is_some_and(|was| !was.is_empty() && *was != drawing.name)
+}
+
+/// A sheet's element for a control with `name` in it.
+pub(super) fn named_item(item: &str, name: &str) -> String {
+    each_tag(item, "control", |mut tag| {
+        tag.set("name", escape(name));
+        Some(tag)
+    })
+}
+
+/// The shape `number` called `name`. As Excel writes one that was given a
+/// name, its id is the name, and its number is in an attribute of its own.
+pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String> {
+    let open = &shape[..=shape.find('>')?];
+    let tag = Tag::parse(open)?;
+    let old = format!(" id=\"{}\"", tag.get_raw("id")?);
+    let mut new = format!(" id=\"{}\"", shape_id(name));
+    if tag.get("o:spid").is_none() {
+        new += &format!(" o:spid=\"_x0000_s{number}\"");
+    }
+    Some(open.replacen(&old, &new, 1) + &shape[open.len()..])
+}
+
+/// `name` as the id of a shape: what an XML name cannot hold is written
+/// by its number, `My letter` as `My_x0020_letter`.
+fn shape_id(name: &str) -> String {
+    let mut out = String::new();
+    for (at, c) in name.char_indices() {
+        let rest = &name[at + c.len_utf8()..];
+        let plain = match c {
+            // What would read as a number written so.
+            '_' => !is_number_written(rest),
+            '-' | '.' => at > 0,
+            c if c.is_numeric() => at > 0,
+            c => c.is_alphabetic(),
+        };
+        match u32::from(c) {
+            _ if plain => out.push(c),
+            n if n > 0xFFFF => out += &format!("_x{n:08X}_"),
+            n => out += &format!("_x{n:04x}_"),
+        }
+    }
+    out
+}
+
+/// Whether `rest`, what follows a `_`, makes it a character's number.
+fn is_number_written(rest: &str) -> bool {
+    let rest = rest.as_bytes();
+    rest.len() > 5
+        && rest[0] == b'x'
+        && rest[1..5].iter().all(u8::is_ascii_hexdigit)
+        && rest[5] == b'_'
 }
 
 /// A sheet's legacy drawing, which has a shape for each control and each
@@ -589,6 +647,7 @@ fn write_sheet(
         .drawings(sheet)
         .filter_map(|d| stands_for(&d.source.as_ref()?.0))
         .collect();
+    let numbered: HashSet<u32> = stood_for.keys().chain(&still).copied().collect();
     let mut legacy = VmlPart::read(out, &doc, &rels, part);
     let place = doc
         .children
@@ -635,9 +694,13 @@ fn write_sheet(
                     }
                     Some(was)
                 });
-                let new = moved(&item, drawing, &now);
+                let mut new = moved(&item, drawing, &now);
                 let is_moved = new != item;
-                changed |= is_moved;
+                let renamed = is_renamed(drawing, stood_for.get(&entry.shape));
+                if renamed {
+                    new = named_item(&new, &drawing.name);
+                }
+                changed |= is_moved || renamed;
                 kept.push(new);
                 let data = Data {
                     now: &now,
@@ -646,8 +709,13 @@ fn write_sheet(
                     first: book.starts_option_group(sheet, drawing.id),
                 };
                 legacy.change(entry.shape, |shape| with_data(shape, &data));
+                if renamed {
+                    legacy.change(entry.shape, |shape| {
+                        named_shape(shape, &drawing.name, entry.shape)
+                    });
+                }
             }
-            None if stood_for.contains(&entry.shape) && !still.contains(&entry.shape) => {
+            None if stood_for.contains_key(&entry.shape) && !still.contains(&entry.shape) => {
                 changed = true;
                 out.drop_target(&rels, &entry.rid, part);
                 rels.remove(|r| r.id == entry.rid);
@@ -665,7 +733,7 @@ fn write_sheet(
             let Some(now) = book.control(sheet, drawn.id) else {
                 continue;
             };
-            let next = legacy.next_number(out, &(&stood_for | &still));
+            let next = legacy.next_number(out, &numbered);
             numbers.insert((sheet, drawn.id), next);
             let name = out.fresh("xl/ctrlProps/ctrlProp", "xml");
             let mut tag = Tag {
@@ -1239,10 +1307,11 @@ fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> Stri
     }
     let fields: String = fields.into_iter().map(|f| f.xml).collect();
     format!(
-        "<v:shape id=\"_x0000_s{number}\" o:spid=\"_x0000_s{number}\" type=\"#_x0000_t201\" \
+        "<v:shape id=\"{}\" o:spid=\"_x0000_s{number}\" type=\"#_x0000_t201\" \
          style=\"position:absolute\"{fill} o:insetmode=\"auto\">\
          <o:lock v:ext=\"edit\" rotation=\"t\"/>{words}\
-         <x:ClientData ObjectType=\"{object}\">{fields}</x:ClientData></v:shape>"
+         <x:ClientData ObjectType=\"{object}\">{fields}</x:ClientData></v:shape>",
+        shape_id(&drawing.name)
     )
 }
 

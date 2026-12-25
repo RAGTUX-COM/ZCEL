@@ -23,7 +23,7 @@ use gpui::{
 };
 use zcel_core::TextBuffer;
 
-use super::a11y_shell::{Access, Press, on_press};
+use super::a11y_shell::{Access, Press, on_press, on_set_text};
 use super::chrome::icon;
 use super::keyboard::Part;
 use super::shell_keys::Control;
@@ -333,9 +333,10 @@ impl Workbook {
             } else {
                 "Alt+Q"
             }))
+            .editable()
             .current(ring)
             .apply(div().id("search-box"));
-        let el = on_press(el, cx, toggle)
+        let el = on_set_text(on_press(el, cx, toggle.clone()), cx, toggle)
             .key_context(SEARCH_CONTEXT)
             .track_focus(&self.search.focus)
             .relative()

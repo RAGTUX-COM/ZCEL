@@ -938,7 +938,7 @@ impl Workbook {
             false,
             cx,
             // A bar's fields have GPUI's focus themselves.
-            |_, _, _| {},
+            move |this, window, cx| window.focus(this.conditional.focus_handle(field), cx),
         );
         self.text_field(el, TextTarget::Conditional(field), cx)
     }

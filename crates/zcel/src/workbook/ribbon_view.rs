@@ -19,7 +19,7 @@ use gpui::{
     canvas, div, point, prelude::*, px, svg,
 };
 
-use super::a11y_shell::{Access, Press, on_expand, on_press};
+use super::a11y_shell::{Access, Press, on_expand, on_press, on_set_text};
 use super::controls::{self, Button, Glyph};
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, MoveDown, TabNext, Workbook, cell_styles, colors, menu, settings};
@@ -2781,6 +2781,7 @@ impl Workbook {
             Some(text) => role.value(text.text().to_owned()),
             None => role,
         };
+        let role = if typed { role.editable() } else { role };
         // A box that is typed in is pressed to type; its list opens from
         // its arrow, for a screen reader too.
         let el = self.wired(
@@ -2792,6 +2793,19 @@ impl Workbook {
             presser(c.item, Half::Main),
             cx,
         );
+        let el = if typed && !disabled {
+            let (id, start) = (control.id, presser(c.item, Half::Main));
+            let enter: Press = Rc::new(move |this, window, cx| {
+                if this.typing_in(id) {
+                    window.focus(&this.ribbon.type_focus, cx);
+                } else {
+                    start(this, window, cx);
+                }
+            });
+            on_set_text(el, cx, enter)
+        } else {
+            el
+        };
         let el = if typed && matches!(control.kind, Kind::Combo { .. }) {
             on_expand(el, c.menu_open, cx, presser(c.item, Half::Arrow))
         } else {

@@ -17,7 +17,9 @@ use std::io::BufRead;
 
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, Writer};
-use zcel_core::{CellError, CellRange, CellRef, CellValue, RichText, RunFont, TextRun, VertAlign};
+use zcel_core::{
+    CellError, CellInput, CellRange, CellRef, CellValue, RichText, RunFont, TextRun, VertAlign,
+};
 
 use crate::archive::Archive;
 use crate::{cell_at, text_input};
@@ -1067,6 +1069,31 @@ impl Stored<'_> {
             Self::Value(input, _) => input,
             Self::Typed(input) => input,
         }
+    }
+
+    /// The value it gives, a number to its last bit.
+    pub(crate) fn value(&self) -> Option<CellValue> {
+        match self {
+            Self::Value(_, value) => Some(value.clone()),
+            Self::Typed(input) => CellValue::parse_input(input),
+        }
+    }
+
+    /// What puts it in a cell, a number to its last bit.
+    pub(crate) fn to_input(&self) -> CellInput {
+        match self {
+            Self::Value(_, CellValue::Number(n)) => stored_number(*n),
+            _ => CellInput::Typed(self.input().to_owned()),
+        }
+    }
+}
+
+/// What puts the number `n` of a file in a cell. Typing it would keep
+/// fifteen of its digits.
+pub(crate) fn stored_number(value: f64) -> CellInput {
+    CellInput::Number {
+        value,
+        format: None,
     }
 }
 

@@ -148,6 +148,20 @@ impl<'a, T> IntoIterator for &'a mut Indexed<T> {
     }
 }
 
+/// Tells whether one of `ranges` holds the whole of a range, without
+/// looking at each of them when they are many.
+pub(crate) fn held_by(ranges: &[CellRange]) -> impl Fn(&CellRange) -> bool + '_ {
+    let holds = |of: &CellRange, r: &CellRange| of.contains(r.start) && of.contains(r.end);
+    let index = (ranges.len() > 1).then(|| Indexed::from(ranges.to_vec()));
+    move |r| match &index {
+        None => ranges.iter().any(|of| holds(of, r)),
+        Some(index) => {
+            let over = index.hits(r.start);
+            over.iter().any(|&i| holds(&index[i as usize], r))
+        }
+    }
+}
+
 /// The positions in the list of the items covering a cell, lowest first.
 pub(crate) enum Hits<'a> {
     Indexed(&'a [u32]),

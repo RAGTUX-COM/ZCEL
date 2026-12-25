@@ -38,7 +38,7 @@ use gpui::{
 
 use zcel_core::TextBuffer;
 
-use super::a11y_shell::{Access, Press, on_press, widget_id};
+use super::a11y_shell::{Access, Press, on_press, on_set, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
 use super::formula_aids::ToggleAbsolute;
@@ -679,13 +679,13 @@ impl Workbook {
     }
 
     /// Puts the focus on the control `id` (as [`stop`] tells them apart),
-    /// as a screen reader asks.
+    /// as a screen reader asks. False when no dialog has it.
     pub(super) fn focus_stop_by_id(
         &mut self,
         id: &ElementId,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let found = self
             .dialog_keys
             .dialogs
@@ -695,6 +695,20 @@ impl Workbook {
         if let Some((dialog, at)) = found {
             self.focus_stop(dialog, at, window, cx);
         }
+        found.is_some()
+    }
+
+    /// Whether the control `id` is of a dialog that another one is open
+    /// over, which holds the keyboard.
+    fn under_a_dialog(&self, id: &ElementId, window: &Window) -> bool {
+        let dialogs = &self.dialog_keys.dialogs;
+        let top = dialogs.iter().rposition(|stops| !stops.is_empty());
+        self.modal_part(window) == Some(Part::Dialog)
+            && dialogs
+                .iter()
+                .take(top.unwrap_or(0))
+                .flatten()
+                .any(|s| s.id == *id)
     }
 
     /// Every control of every dialog the last frame drew, for a test to
@@ -1372,10 +1386,40 @@ pub(super) fn focusable(
     cx: &mut Context<Workbook>,
 ) -> Stateful<Div> {
     let id = id.clone();
-    let focus = cx.listener(move |this, _: &(), window, cx| this.focus_stop_by_id(&id, window, cx));
+    let focus = cx.listener(move |this, _: &(), window, cx| {
+        if !this.under_a_dialog(&id, window) {
+            this.focus_stop_by_id(&id, window, cx);
+        }
+    });
     el.on_a11y_action(A11yAction::Focus, move |_, window, cx: &mut App| {
         focus(&(), window, cx)
     })
+}
+
+/// Lets a screen reader put the focus on the text field `el`, the control
+/// `id` (see [`focusable`]), and set its text. A field that is in no
+/// dialog, a bar's, is entered with `enter`.
+pub(super) fn typed_in(
+    el: Stateful<Div>,
+    id: &ElementId,
+    cx: &mut Context<Workbook>,
+    enter: Press,
+) -> Stateful<Div> {
+    let el = focusable(el, id, cx);
+    let id = id.clone();
+    on_set(
+        el,
+        cx,
+        Rc::new(move |this, text, window, cx| {
+            if this.under_a_dialog(&id, window) {
+                return;
+            }
+            if !this.focus_stop_by_id(&id, window, cx) {
+                enter(this, window, cx);
+            }
+            this.set_focused_text(text, window, cx);
+        }),
+    )
 }
 
 /// One of a set of options: a radio button, its circle filled when
@@ -1528,7 +1572,7 @@ pub(super) fn disabled_checkbox(label: impl Into<SharedString>, checked: bool) -
 
 /// Says what a dialog's text field `el` is: a text input named `label`
 /// (a row's label, its colon dropped) with `text` as its value, or with
-/// `secret` a password field whose text is not told. The current field,
+/// `secret` a password field whose length is told and not its text. The current field,
 /// the one with the caret while the dialog has the keyboard, claims the
 /// focus, so a screen reader follows Tab from field to field. `enter`
 /// makes it the dialog's current field, as Tab does on reaching it. Alt
@@ -1562,17 +1606,19 @@ pub(super) fn field_of(
     let label = field_name(label);
     let id = widget_id(std::panic::Location::caller(), label.clone());
     let access = pending_access();
-    let (focused, key) = stop(&id, kind, current, Rc::new(enter));
+    let enter: Press = Rc::new(enter);
+    let (focused, key) = stop(&id, kind, current, enter.clone());
     let access = if secret {
-        Access::new(Role::PasswordInput, label)
+        Access::new(Role::PasswordInput, label).value("\u{2022}".repeat(text.chars().count()))
     } else {
         Access::new(Role::TextInput, label).value(text.to_owned())
     }
     .shortcut(access_shortcut(access));
     let el = access
+        .editable()
         .current(current && !focus_on_control())
         .apply(el.id(id));
-    revealed(focusable(el, &key, cx), focused)
+    revealed(typed_in(el, &key, cx, enter), focused)
 }
 
 /// A list in a dialog, named `label`, whose rows are [`option`]s.
@@ -2099,6 +2145,19 @@ mod tests {
     /// with no other workbook to merge from, OK with no address.
     const DEFAULT_DISABLED: [&str; 3] = ["Scenario Manager", "Merge Styles", "Insert Hyperlink"];
 
+    /// The text fields drawn before a dialog that are not its own: those
+    /// of the PivotTable Fields pane and of the dialog it opens over.
+    const BEHIND: [(&str, &str); 8] = [
+        ("Value Field Settings", "Type field name to search for"),
+        ("Number Format", "Type field name to search for"),
+        ("Number Format", "Custom Name"),
+        ("Field Settings", "Type field name to search for"),
+        ("PivotTable Options", "Type field name to search for"),
+        ("Insert Calculated Field", "Type field name to search for"),
+        ("Insert Calculated Item", "Type field name to search for"),
+        ("Grouping", "Type field name to search for"),
+    ];
+
     /// Opens every dialog in turn and checks its default button; with
     /// `print`, writes its controls to the standard output too.
     fn walk_every_dialog(cx: &mut TestAppContext, print: bool) {
@@ -2488,6 +2547,7 @@ mod tests {
         let count = dialogs.len();
         let mut opened = Vec::new();
         let mut faults = Vec::new();
+        let mut fields_set = 0;
         for (name, steps) in dialogs {
             vcx.update(|window, cx| {
                 let focus = wb.read(cx).focus.clone();
@@ -2606,6 +2666,34 @@ mod tests {
             if !stays {
                 faults.push(format!("{name} closes on a click outside it"));
             }
+            // Every text field of the dialog takes a text set in it
+            // through UI Automation; the fields behind it do not.
+            let open = !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty());
+            let bars = |frame: Vec<Access>| {
+                let ribbon = |a: &Access| a.role == Role::Pane && a.label == "Ribbon";
+                frame.iter().position(ribbon).unwrap_or(frame.len())
+            };
+            let end = bars(seen::last_frame());
+            let fields = if open { seen::sets().len() } else { 0 };
+            for i in 0..fields {
+                let Some((at, field, set)) = seen::sets().into_iter().nth(i) else {
+                    break;
+                };
+                let own = at < end && !BEHIND.contains(&(name, field.label.as_ref()));
+                wb.update_in(vcx, |wb, window, cx| set(wb, "7", window, cx));
+                vcx.run_until_parked();
+                let now = seen::sets().get(i).map(|(_, f, _)| f.clone());
+                let is = now.filter(|f| f.label == field.label).and_then(|f| f.value);
+                let want = match (own, field.role) {
+                    (false, _) => field.value.as_deref(),
+                    (true, Role::PasswordInput) => Some("\u{2022}"),
+                    (true, _) => Some("7"),
+                };
+                if is.as_deref() != want {
+                    faults.push(format!("{name}: {} set to 7 is {is:?}", field.label));
+                }
+                fields_set += usize::from(own);
+            }
             vcx.simulate_keystrokes("escape");
             vcx.run_until_parked();
             for _ in 0..3 {
@@ -2617,6 +2705,7 @@ mod tests {
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
         assert_eq!(opened.len(), count, "dialogs walked: {opened:?}");
+        assert!(fields_set > 50, "only {fields_set} fields were set");
     }
 
     #[test]

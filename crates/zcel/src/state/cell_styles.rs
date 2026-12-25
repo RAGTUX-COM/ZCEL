@@ -26,9 +26,6 @@ impl GridState {
         if self.over_group(|s| s.apply_cell_style(style)) {
             return;
         }
-        if self.over_areas(|s| s.apply_cell_style(style)) {
-            return;
-        }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let (patch, format) = match style {
             Some(style) => {
@@ -43,10 +40,10 @@ impl GridState {
                 (clear, Some(NumberFormat::general()))
             }
         };
-        let range = self.selection();
-        self.book.set_style(self.sheet, range, patch);
+        let areas = self.areas_to_format();
+        self.book.set_style_on(self.sheet, &areas, patch);
         if let Some(format) = format {
-            self.book.set_format(self.sheet, range, format);
+            self.book.set_format_on(self.sheet, &areas, format);
         }
         self.revision += 1;
         self.push_change(Change {

@@ -8,7 +8,7 @@
 //! so the formula can spill there again.
 
 use rust_xlsxwriter::{Format as XlsxFormat, Formula, Worksheet};
-use zcel_core::{Book, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
+use zcel_core::{Book, CellError, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
 
 use crate::{Error, package};
 
@@ -467,12 +467,12 @@ pub(crate) fn write_value(
         Some(CellValue::Text(s)) => {
             worksheet.write_string_with_format(row, col, s, format)?;
         }
-        // Error constants are rare; keep them readable as text.
-        Some(CellValue::Error(e)) => {
-            worksheet.write_string_with_format(row, col, e.to_string(), format)?;
+        // Excel has no such error.
+        Some(CellValue::Error(e @ CellError::Circular)) => {
+            worksheet.write_string_with_format(row, col, e.as_str(), format)?;
         }
-        // A cell for `package::cell_pictures` to put the picture in.
-        Some(CellValue::Picture(_)) => {
+        // A cell for `package::cell_pictures` to put the value in.
+        Some(CellValue::Picture(_) | CellValue::Error(_)) => {
             worksheet.write_boolean_with_format(row, col, false, format)?;
         }
         None => {}

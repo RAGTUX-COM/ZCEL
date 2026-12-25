@@ -406,11 +406,9 @@ impl GridState {
         if self.over_group(|s| s.set_style(patch)) {
             return;
         }
-        if self.over_areas(|s| s.set_style(patch)) {
-            return;
-        }
         let view = self.view();
-        let edit = self.book.set_style(self.sheet, self.selection(), patch);
+        let areas = self.areas_to_format();
+        let edit = self.book.set_style_on(self.sheet, &areas, patch);
         self.revision += 1;
         self.push_change(Change {
             formats: Some(super::FormatStep::Style(super::StyleStep::Undo(edit))),
@@ -789,10 +787,12 @@ impl GridState {
         if self.over_group(|s| s.set_edges(&edits)) {
             return;
         }
-        if self.over_areas(|s| s.set_edges(&edits)) {
-            return;
-        }
-        self.restyle(|book, sheet, r| edits.apply(book, sheet, r));
+        let areas = self.areas_to_format();
+        self.restyle(|book, sheet, _| {
+            for area in areas {
+                edits.apply(book, sheet, area);
+            }
+        });
     }
 
     /// The selection's lines, as the Border page of Format Cells shows
@@ -847,14 +847,17 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
-        if self.over_group(Self::clear_formatting) || self.over_areas(Self::clear_formatting) {
+        if self.over_group(Self::clear_formatting) {
             return;
         }
-        self.restyle(|book, sheet, range| {
-            book.set_style(sheet, range, StylePatch::clear());
-            book.set_format(sheet, range, NumberFormat::general());
-            book.unmerge(sheet, range);
-            book.clear_conditional_rules(sheet, Some(range));
+        let areas = self.areas_to_format();
+        self.restyle(|book, sheet, _| {
+            book.set_style_on(sheet, &areas, StylePatch::clear());
+            book.set_format_on(sheet, &areas, NumberFormat::general());
+            for area in areas {
+                book.unmerge(sheet, area);
+                book.clear_conditional_rules(sheet, Some(area));
+            }
         });
     }
 }

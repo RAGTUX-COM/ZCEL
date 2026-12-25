@@ -1009,14 +1009,17 @@ fn kept_as_filed(
 }
 
 /// Whether zcel may decline to work out the formula `src`, whose file
-/// value is then kept: whether it calls FORECAST.ETS or a companion.
-fn may_decline(src: &str) -> bool {
-    src.contains("FORECAST.ETS")
+/// value is then kept: whether it calls FORECAST.ETS or a companion, or
+/// reads a name of another workbook the file says nothing of.
+fn may_decline(book: &Book, src: &str) -> bool {
+    src.contains("FORECAST.ETS") || book.reads_unread_name(src)
 }
 
 /// Whether working out any formula with a name in it may.
 fn names_may_decline(book: &Book) -> bool {
-    book.names().iter().any(|name| may_decline(name.formula()))
+    book.names()
+        .iter()
+        .any(|name| may_decline(book, name.formula()))
 }
 
 /// Blocks taller than this are checked for every cell rather than indexed
@@ -1237,11 +1240,11 @@ fn read_package_in(
                         }
                         stored
                             .as_ref()
-                            .and_then(|s| CellValue::parse_input(s.input()))
+                            .and_then(cells::Stored::value)
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
-                    if stored.is_some() && (names_may_decline || may_decline(&src)) {
+                    if stored.is_some() && (names_may_decline || may_decline(&book, &src)) {
                         if array.is_some() {
                             result_at.insert(at, results.len());
                         }
@@ -1270,7 +1273,7 @@ fn read_package_in(
             };
             let anchor = arrays.spilled_into(at);
             if let (Some(i), Some(stored)) = (anchor.and_then(|a| result_at.get(&a)), &stored) {
-                results[*i].spilled.push((at, stored.input().to_owned()));
+                results[*i].spilled.push((at, stored.to_input()));
             }
             match stored {
                 _ if anchor.is_some() => {}
@@ -1923,11 +1926,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                             worksheet.write_string_with_format(row, col, s, &format)?;
                         }
                     },
-                    // Error constants are rare; keep them readable as text.
-                    Some(CellValue::Error(e)) => {
-                        worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
-                    }
-                    value @ Some(CellValue::Picture(_)) => {
+                    value @ Some(CellValue::Picture(_) | CellValue::Error(_)) => {
                         arrays::write_value(worksheet, at, value, &format)?;
                     }
                     None => {}
@@ -2339,7 +2338,9 @@ fn data_input(text: &str) -> String {
 /// Typed input that gives the text `s`: quoted when it would otherwise be
 /// taken for a number, date, boolean, error or formula.
 pub(crate) fn text_input(s: &str) -> String {
-    let is_text = CellValue::parse_input(s) == Some(CellValue::Text(s.to_owned()));
+    // A number too large to type is text, but gives its cell a format.
+    let is_text = CellValue::parse_input_with_format(s)
+        .is_some_and(|(value, format)| format.is_none() && value == CellValue::Text(s.to_owned()));
     if is_text && !s.starts_with('=') {
         s.to_owned()
     } else {
