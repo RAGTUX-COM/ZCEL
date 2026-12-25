@@ -45,8 +45,8 @@ type Held = Vec<(SheetId, CellRef, CellInput)>;
 
 impl Book {
     /// A control as it is now: what is chosen in it is what its linked
-    /// cell says. A cell holding text that is no number says nothing, and
-    /// the control stays as it was.
+    /// cell says. A cell holding text that is no number, or an error other
+    /// than #N/A, says nothing, and the control stays as it was.
     pub fn control(&self, sheet: SheetId, id: DrawingId) -> Option<Control> {
         let DrawingKind::Control(control) = &self.drawing(sheet, id)?.kind else {
             return None;
@@ -72,14 +72,14 @@ impl Book {
                 let held = self
                     .control_target(sheet, &link)
                     .map(|(s, r)| self.get(s, r.start));
-                now.checked = match held {
-                    Some(Some(CellValue::Error(_))) => Checked::Mixed,
-                    Some(_) => match self.linked_number(sheet, &link) {
+                now.checked = if held == Some(Some(&CellValue::Error(CellError::NA))) {
+                    Checked::Mixed
+                } else {
+                    match self.linked_number(sheet, &link) {
                         Some(0.) => Checked::Off,
                         Some(_) => Checked::On,
                         None => now.checked,
-                    },
-                    None => now.checked,
+                    }
                 };
             }
             ControlKind::Spin | ControlKind::Scroll => {
@@ -99,16 +99,18 @@ impl Book {
         Some(now)
     }
 
-    /// The whole number the first cell of `link` counts as: nothing and an
-    /// error as 0, and text that is no number as none.
+    /// The whole number at or below what the first cell of `link` holds:
+    /// nothing and #N/A count as 0; another error, and text that is no
+    /// number, as none, and leave a control as it was.
     fn linked_number(&self, sheet: SheetId, link: &str) -> Option<f64> {
         let (s, range) = self.control_target(sheet, link)?;
         match self.get(s, range.start) {
-            None | Some(CellValue::Error(_) | CellValue::Picture(_)) => Some(0.),
-            Some(CellValue::Number(n)) => Some(n.trunc()),
+            None | Some(CellValue::Error(CellError::NA) | CellValue::Picture(_)) => Some(0.),
+            Some(CellValue::Error(_)) => None,
+            Some(CellValue::Number(n)) => Some(n.floor()),
             Some(CellValue::Bool(b)) => Some(f64::from(u8::from(*b))),
             Some(CellValue::Text(text)) => match CellValue::parse_input(text) {
-                Some(CellValue::Number(n)) => Some(n.trunc()),
+                Some(CellValue::Number(n)) => Some(n.floor()),
                 _ => None,
             },
         }
@@ -530,6 +532,11 @@ mod tests {
             ("5", Checked::On),
             ("0.4", Checked::Off),
             ("TRUE", Checked::On),
+            ("0.9", Checked::Off),
+            ("-0.4", Checked::On),
+            ("'-0.4", Checked::On),
+            // Another error leaves it as it was.
+            ("=1/0", Checked::On),
             ("0", Checked::Off),
             ("", Checked::Off),
         ] {
