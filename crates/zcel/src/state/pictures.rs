@@ -511,10 +511,17 @@ impl GridState {
             false => self.book.sheet_ids(),
         };
         let mut new: Vec<(zcel_core::SheetId, Drawing)> = Vec::new();
-        let mut saved = 0;
+        let (mut saved, mut kept) = (0, false);
         for sheet in sheets {
+            let protection = self.book.active_protection(sheet);
+            let keeps = protection.is_some_and(|p| !p.edit_objects);
             for drawing in self.book.drawings(sheet) {
                 if how.selected && !selected.contains(&drawing.id) {
+                    continue;
+                }
+                // Protection of any sheet keeps its locked pictures.
+                if keeps && drawing.is_locked() {
+                    kept |= drawing.kind.object().is_some_and(|o| o.picture().is_some());
                     continue;
                 }
                 let Some(object) = drawing.kind.object() else {
@@ -561,6 +568,9 @@ impl GridState {
             }
         }
         if new.is_empty() {
+            if kept {
+                self.may_not_change_objects();
+            }
             return None;
         }
         self.drawing_step(|s| {
@@ -759,6 +769,41 @@ mod tests {
         let sheet: SheetId = state.sheet();
         let image = state.book.drawings(sheet).next().unwrap().kind.image();
         assert_eq!(image.unwrap().pixel_size(), Some((23, 20)));
+    }
+
+    /// Compressing all pictures leaves the locked ones of protected
+    /// sheets, this one or another, and compresses the unlocked.
+    #[test]
+    fn pictures_protection_keeps_are_not_compressed() {
+        let (mut state, _) = state();
+        let first = state.sheet();
+        let mut pictures = Vec::new();
+        for locked in [true, false] {
+            let sheet = state.book.duplicate_sheet(first).unwrap();
+            let mut drawing = state.book.drawings(sheet).next().unwrap().clone();
+            drawing.rules.locked = locked;
+            state.book.set_drawing(sheet, drawing);
+            let protection = zcel_core::SheetProtection::default();
+            state.book.set_sheet_protection(sheet, Some(protection));
+            pictures.push(sheet);
+        }
+        let how = Compression {
+            selected: false,
+            cut: false,
+            per_inch: Some(48.),
+        };
+        state.select_drawing(None);
+        assert!(state.compress_pictures(None, how).is_some());
+        let width = |state: &GridState, sheet: SheetId| {
+            let image = state.book.drawings(sheet).next().unwrap().kind.image();
+            image.unwrap().pixel_size().unwrap().0
+        };
+        let widths = [first, pictures[0], pictures[1]].map(|sheet| width(&state, sheet));
+        assert_eq!(widths, [30, 60, 30]);
+        // With no other left, it says why nothing is done.
+        assert!(state.take_refusal().is_none());
+        assert!(state.compress_pictures(None, how).is_none());
+        assert!(state.take_refusal().is_some());
     }
 
     #[test]
