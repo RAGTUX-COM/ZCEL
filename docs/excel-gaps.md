@@ -168,7 +168,7 @@ on Microsoft's list is in zcel.
 | Scenario Manager | named sets of input values, shown, merged, and summarised in a report sheet or a PivotTable | `scenarios` kept; its protection flag in `book/protection.rs` | the model, the reader and writer, the dialogs, the reports | M | none | Data > What-If Analysis | 0.4-D |
 | ~~Forecast Sheet~~ Done 2026-12-23 | a table and a chart of a series forecast by FORECAST.ETS with confidence bounds | line charts | the dialog and what it makes | M | FORECAST.ETS | Data > Forecast | 0.4-D |
 | ~~Analysis ToolPak~~ Done 2026-12-24 | the Data Analysis dialog: descriptive statistics, histogram, regression, ANOVA, t, F and z tests, sampling, moving average and others, written as tables | the statistical functions | each tool's output as Excel lays it out | L | none | Data > Analyze (an add-in shipped with Excel, off by default) | 0.4-K |
-| Solver | optimises a cell by changing others under constraints (simplex LP, GRG nonlinear, evolutionary), with reports | none | three solvers and their reports | XL | none | Data > Analyze (an add-in shipped with Excel, off by default) | 0.4-K |
+| ~~Solver~~ Done 2026-12-24 but for the Limits report | optimises a cell by changing others under constraints (simplex LP, GRG nonlinear, evolutionary), with reports | none | three solvers and their reports | XL | none | Data > Analyze (an add-in shipped with Excel, off by default) | 0.4-K |
 
 ## Views and windows
 

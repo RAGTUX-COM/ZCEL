@@ -465,6 +465,7 @@ mod shortcut_docs;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
+mod solver;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;

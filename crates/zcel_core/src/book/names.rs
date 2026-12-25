@@ -154,7 +154,7 @@ impl Book {
             return Err(NameError::NoSuchSheet);
         }
         let src = formula.strip_prefix('=').unwrap_or(formula);
-        let expr = self.parse_entry(src).map_err(NameError::Formula)?;
+        let expr = self.parse_definition(src).map_err(NameError::Formula)?;
         let defined = DefinedName {
             name: name.to_owned(),
             scope,
@@ -166,6 +166,27 @@ impl Book {
             relative: formula::has_relative_references(src),
         };
         Ok(self.place_name(defined))
+    }
+
+    /// Parses a definition as typed. Unlike a cell's formula it may be
+    /// several references with commas between them and no brackets round
+    /// them: `Sheet1!$A$1:$A$3,Sheet1!$D$1`.
+    fn parse_definition(&self, src: &str) -> Result<Expr, FormulaError> {
+        self.parse_entry(src)
+            .or_else(|e| self.parse_areas(src).ok_or(e))
+    }
+
+    /// [`Book::parse_definition`] for one that was sound once.
+    fn read_definition(&self, src: &str) -> Result<Expr, FormulaError> {
+        formula::parse_with(src, &|n| self.worksheet_by_name(n))
+            .or_else(|e| self.parse_areas(src).ok_or(e))
+    }
+
+    fn parse_areas(&self, src: &str) -> Option<Expr> {
+        let areas = format!("({src})");
+        formula::parse_with(&areas, &|n| self.worksheet_by_name(n))
+            .ok()
+            .filter(|e| matches!(e, Expr::Union(_)))
     }
 
     /// Puts a name in, keeping the hidden flag and comment of the one it
@@ -228,6 +249,44 @@ impl Book {
             n.hidden = hidden;
             n.comment = comment.map(str::to_owned);
         }
+    }
+
+    /// A name of `sheet` that name lists do not show, not yet defined.
+    /// Text that is no formula is kept as it is.
+    pub(super) fn hidden_name(&self, sheet: SheetId, name: String, formula: String) -> DefinedName {
+        let parsed = self.parse_definition(&formula);
+        DefinedName {
+            name,
+            scope: Some(sheet),
+            opaque: parsed.is_err(),
+            expr: parsed.unwrap_or(Expr::Error(CellError::Ref)),
+            relative: formula::has_relative_references(&formula),
+            formula,
+            hidden: true,
+            comment: None,
+        }
+    }
+
+    /// Puts `names` in place of those of `sheet` that begin with `prefix`,
+    /// and returns the ones there were.
+    pub(super) fn swap_names(
+        &mut self,
+        sheet: SheetId,
+        prefix: &str,
+        names: Vec<DefinedName>,
+    ) -> Vec<DefinedName> {
+        let ours = |n: &DefinedName| {
+            n.scope == Some(sheet)
+                && n.name
+                    .get(..prefix.len())
+                    .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+        };
+        let (old, mut kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.names).into_iter().partition(ours);
+        kept.extend(names);
+        self.names = kept;
+        self.names_changed(Vec::new());
+        old
     }
 
     /// Removes `name` from exactly `scope`, returning its definition.
@@ -303,9 +362,7 @@ impl Book {
                     i64::from(at.row),
                     i64::from(at.col),
                 );
-                formula::parse_with(&text, &|n| self.worksheet_by_name(n))
-                    .ok()
-                    .map(Cow::Owned)
+                self.read_definition(&text).ok().map(Cow::Owned)
             }
             _ => Some(Cow::Borrowed(&defined.expr)),
         }
@@ -399,8 +456,8 @@ impl Book {
         if self.names[i].opaque {
             return;
         }
-        let src = &self.names[i].formula;
-        let expr = formula::parse_with(src, &|n| self.worksheet_by_name(n))
+        let expr = self
+            .read_definition(&self.names[i].formula)
             .unwrap_or(Expr::Error(CellError::Ref));
         self.names[i].expr = expr;
     }
@@ -569,6 +626,24 @@ mod tests {
         assert_eq!(show(&book, s, "B5"), "#NAME?");
         // The definition keeps how it was written, without the `=`.
         assert_eq!(book.name_formula("SALES", None), Some("Sheet1!$A$1:$A$4"));
+    }
+
+    #[test]
+    fn a_name_can_stand_for_several_areas() {
+        let (mut book, s) = numbers();
+        let areas = "Sheet1!$A$1:$A$2,Sheet1!$A$4";
+        book.define_name("Some", None, areas).unwrap();
+        book.set_input(s, at("B1"), "=SUM(Some)").unwrap();
+        assert_eq!(show(&book, s, "B1"), "7");
+        book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(
+            book.name_formula("Some", None),
+            Some("Sheet1!$A$2:$A$3,Sheet1!$A$5")
+        );
+        assert_eq!(show(&book, s, "B2"), "7");
+        assert!(book.define_name("Bad", None, "A1)+(B1").is_err());
+        assert!(book.define_name("Bad", None, "A1,").is_err());
     }
 
     #[test]

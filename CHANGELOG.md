@@ -84,6 +84,17 @@ ordinary code changes meet the optimised build before a tag.
   Excel writes, with its charts, to a range, a new sheet or a new
   workbook. It asks before it writes over anything, and one undo takes it
   back.
+- Solver (Data > Analyze > Solver) finds the values of some cells that
+  make a formula largest, smallest or a given number while constraints
+  hold, integer, binary and all-different ones among them. It has
+  Excel's three methods (Simplex LP, GRG Nonlinear, Evolutionary) and
+  their options, works while the window stays responsive and can be
+  stopped. The solution is kept or the values put back, saved as a
+  scenario, and told in an Answer report or, for a linear model, a
+  Sensitivity report. The model is kept in the file as Excel keeps it,
+  so each opens the other's, and can be saved to cells and loaded.
+- A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
+  which `SUM` and others take and which follow inserted lines.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
   sized, copied and deleted. Its text and layout cannot be changed yet.
 - A sheet's background is shown, repeated behind the cells and not printed,

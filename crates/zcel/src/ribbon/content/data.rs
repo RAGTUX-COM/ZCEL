@@ -403,7 +403,8 @@ pub const DATA: Tab = Tab {
             label: "Analyze",
             keytip: "ZA",
             icon: fluent("data_histogram"),
-            controls: &[button(
+            controls: &[
+            button(
                 "data.analyze.data_analysis",
                 "Data Analysis",
                 "I",
@@ -411,9 +412,19 @@ pub const DATA: Tab = Tab {
                 act!(ra::DataAnalysis),
             )
             .with(st::idle)
-            .says("Describe, compare and model data with the tools of statistics.")],
+            .says("Describe, compare and model data with the tools of statistics."),
+            button(
+                "data.analyze.solver",
+                "Solver",
+                "SV",
+                fluent("calculator"),
+                act!(ra::OpenSolver),
+            )
+            .with(st::data_tool)
+            .says("Find the values of some cells that make a formula largest, smallest or a given number, within constraints."),
+            ],
             launcher: None,
-            templates: &[Template(&[Large("data_analysis")])],
+            templates: &[Template(&[Stack(3, &[Lab("data_analysis"), Lab("solver")])])],
         },
     ],
 };
