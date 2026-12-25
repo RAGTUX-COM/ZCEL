@@ -19,9 +19,11 @@ pub use super::arrange::{
     ViewSideBySide, WindowFacts, switch_menu,
 };
 pub use super::autosum::AutoSum;
-pub use super::book_themes::{colors_menu, fonts_menu, themes_menu};
+pub use super::background::SheetBackground;
+pub use super::book_themes::{colors_menu, effects_menu, fonts_menu, themes_menu};
 pub use super::break_preview::{ViewNormal, ViewPageBreakPreview};
 pub use super::calc::{CalculateNow, CalculateSheet};
+pub use super::cell_pictures::{PlaceInCell, insert_menu as insert_picture_menu};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
 pub use super::charts::EditChart;
@@ -37,8 +39,7 @@ pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
 pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
-    BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
-    WinLossSparklines,
+    BringToFront, ClearSparklines, ColumnSparklines, LineSparklines, SendToBack, WinLossSparklines,
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
@@ -69,6 +70,11 @@ pub use super::page_layout::{
     SetHeaderPreset, ToggleHeaderOption, ToggleRuler, ViewPageLayout, header_preset_name,
 };
 pub use super::performance_pane::CheckPerformance;
+pub use super::picture_tools::{
+    CompressPictures, CropPicture, PictureColors, PictureCorrections, PictureStylesGallery,
+    PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu,
+    effects_menu as picture_effects_menu, reset_menu,
+};
 pub use super::pivot_charts::{
     CollapseChartAxis, ExpandChartAxis, InsertPivotChart, ToggleAllFieldButtons, field_buttons_menu,
 };
@@ -125,6 +131,7 @@ pub use super::styling::{
     ToggleWrap,
 };
 pub use super::subtotal::SubtotalDialog;
+pub use super::symbol::InsertSymbol;
 pub use super::tables::{
     ConvertToRange, InsertTable, RenameTable, ResizeTable, TableStyles, ToggleBandedColumns,
     ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,

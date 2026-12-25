@@ -44,6 +44,7 @@ impl Eval<'_> {
                             Value::Number(n) => f(*n),
                             Value::Bool(b) => f(f64::from(u8::from(*b))),
                             Value::Error(e) => return Err(*e),
+                            Value::Picture(_) => return Err(CellError::Value),
                             Value::Text(_) | Value::Array(_) | Value::Lambda(_) => f(0.),
                         }
                     }
@@ -57,6 +58,9 @@ impl Eval<'_> {
                         CellValue::Text(_) => f(0.),
                         CellValue::Error(e) => {
                             error.get_or_insert(*e);
+                        }
+                        CellValue::Picture(_) => {
+                            error.get_or_insert(CellError::Value);
                         }
                     });
                     if let Some(e) = error {

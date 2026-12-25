@@ -239,7 +239,8 @@ impl Book {
     /// What writing `input`, the formula of the cell at `at` with its
     /// references rewritten for cells that moved, puts there: a kept
     /// formula stays one, with its value, rather than becoming text the
-    /// parser rejects; anything else is `input` as typed.
+    /// parser rejects. Under manual calculation any other formula goes on
+    /// showing its value too, and all else is `input` as typed.
     pub fn rewritten_input(&self, sheet: SheetId, at: CellRef, input: String) -> CellInput {
         let kept = self.kept_formula(sheet, at);
         match (kept, input.strip_prefix('=')) {
@@ -247,7 +248,7 @@ impl Book {
                 formula: text.to_owned(),
                 ..kept.clone()
             }),
-            _ => CellInput::Typed(input),
+            _ => self.copied_input(input, self.get(sheet, at)),
         }
     }
 }

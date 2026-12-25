@@ -26,7 +26,8 @@ impl SpecialValues {
             CellValue::Number(_) => self.numbers,
             CellValue::Text(_) => self.text,
             CellValue::Bool(_) => self.logicals,
-            CellValue::Error(_) => self.errors,
+            // Excel finds pictures among the errors.
+            CellValue::Error(_) | CellValue::Picture(_) => self.errors,
         }
     }
 }

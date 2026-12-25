@@ -87,6 +87,8 @@ pub(super) enum TextTarget {
     TableStyle,
     /// The name in Create New Theme Colors and Create New Theme Fonts.
     ThemeSet,
+    /// The character code in the Symbol dialog.
+    Symbol,
     /// The reply box of a card of the Comments pane.
     CommentReply,
     /// The text of a drawing for those who cannot see it.
@@ -237,6 +239,7 @@ impl Workbook {
                 _ => TextTarget::CommentReply,
             },
             TextTarget::ThemeSet,
+            TextTarget::Symbol,
             TextTarget::PivotSearch,
             TextTarget::Navigation,
             TextTarget::Shape,
@@ -282,6 +285,7 @@ impl Workbook {
             TextTarget::TableStyle => &self.table_styles.focus,
             TextTarget::CommentReply | TextTarget::AltText => &self.task_panes.focus,
             TextTarget::ThemeSet => &self.themes.focus,
+            TextTarget::Symbol => &self.symbols.focus,
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
             TextTarget::Shape => &self.shape_tools.text_focus,
@@ -333,6 +337,7 @@ impl Workbook {
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
             TextTarget::TableStyle => self.table_styles.buffer_ref(),
             TextTarget::ThemeSet => self.themes.buffer_ref(),
+            TextTarget::Symbol => self.symbols.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::CommentReply => self.reply_buffer_ref(),
             TextTarget::AltText => self.alt_buffer_ref(),
@@ -393,6 +398,12 @@ impl Workbook {
                 if let Some(b) = self.themes.buffer() {
                     f(b);
                 }
+            }
+            TextTarget::Symbol => {
+                if let Some(b) = self.symbols.buffer() {
+                    f(b);
+                }
+                self.symbol_code_typed();
             }
             TextTarget::MoreColors => {
                 if let Some(b) = self.more_colors.buffer() {

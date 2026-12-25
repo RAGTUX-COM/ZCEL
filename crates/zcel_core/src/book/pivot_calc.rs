@@ -300,6 +300,7 @@ impl Book {
                 CellValue::Text(t) => Expr::Text(t),
                 CellValue::Bool(b) => Expr::Bool(b),
                 CellValue::Error(e) => Expr::Error(e),
+                CellValue::Picture(_) => Expr::Error(CellError::Value),
             })
         });
         formula::evaluate(&expr, self, sheet)

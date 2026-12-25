@@ -251,6 +251,10 @@ impl Workbook {
 
     /// Writes the recovery copy if there are changes it does not hold.
     pub(super) fn autosave_now(&mut self, cx: &mut Context<Self>) {
+        // What is only shown is not written: the next time will do.
+        if self.state.is_previewing_theme() {
+            return;
+        }
         if !self.is_dirty() || self.is_busy() || self.autosaved_revision == self.state.revision() {
             return;
         }
@@ -327,6 +331,9 @@ impl Workbook {
     /// drawn: once for each change while there are unsaved ones, and
     /// none once they are saved or undone.
     pub(super) fn keep_for_crash(&self) {
+        if self.state.is_previewing_theme() {
+            return;
+        }
         let Ok(mut kept) = AT_RISK.lock() else {
             return;
         };

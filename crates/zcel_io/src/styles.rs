@@ -25,6 +25,7 @@ use crate::layout::attributes;
 use crate::package::{Doc, Tag, children, local, split_element};
 
 mod named;
+pub(crate) mod number_codes;
 pub(crate) use named::read as named_styles;
 
 /// The default palette behind `indexed` colours.
@@ -962,6 +963,7 @@ pub(crate) fn rule_formats(styles: &str, palette: &Palette) -> Vec<RuleFormat> {
                         };
                         let code = tag
                             .get("formatCode")
+                            .map(|code| number_codes::shown(&code))
                             .or_else(|| builtin().map(str::to_owned));
                         number_format = code.map(NumberFormat::new);
                     }
@@ -1377,13 +1379,18 @@ impl Marks {
 
     /// The saved `package` with the book's named styles, with each marked
     /// format in its style and filled with its
-    /// gradient, and with the part cell checkboxes need when the package
+    /// gradient, its number formats as Excel writes them, and with the part cell checkboxes need when the package
     /// has checkboxes and not the part. Run on the finished package,
     /// whose named styles are those of the file a book is saved into, if
     /// it is saved into one (`package::merge` carries them over).
     pub(crate) fn apply(&self, package: &[u8]) -> Result<Vec<u8>, Error> {
         let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
         let mut zip = zip::ZipArchive::new(Cursor::new(package)).map_err(zip_error)?;
+        // A PivotTable names the number formats of its values too.
+        let has_pivots = (0..zip.len()).any(|i| {
+            let entry = zip.by_index(i).ok();
+            entry.is_some_and(|e| e.name().is_ok_and(|name| name.starts_with("xl/pivot")))
+        });
         let mut text = |name: &str| -> Option<String> {
             let mut out = String::new();
             std::io::Read::read_to_string(&mut zip.by_name(name).ok()?, &mut out).ok()?;
@@ -1401,6 +1408,9 @@ impl Marks {
             && let Some(marked) = with_marks(&finished, theme.as_deref(), &self.marks)
         {
             finished = marked;
+        }
+        if let Some(written) = number_codes::write(&finished, has_pivots) {
+            finished = written;
         }
         if finished != styles {
             replaced.insert(STYLES_PART.to_owned(), finished.into_bytes());

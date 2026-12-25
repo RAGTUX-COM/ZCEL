@@ -88,6 +88,14 @@ impl DrawingUi {
         Some(image)
     }
 
+    /// [`Self::image`] of a picture that was asked for before.
+    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
+        let mut images = self.images.iter();
+        images
+            .find(|(p, _)| Arc::ptr_eq(p, picture))
+            .map(|(_, image)| image.clone())
+    }
+
     /// What the sparklines on screen are drawn with.
     #[cfg(test)]
     pub(super) fn sparkline_marks(&self) -> Vec<Rc<[Mark]>> {
@@ -137,7 +145,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 impl Workbook {
     pub(super) fn on_drawing_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
-            this.insert_picture(window, cx);
+            this.choose_pictures(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &BringToFront, _, cx| {
             this.update(cx, |s| s.reorder_drawing(true));
@@ -172,9 +180,8 @@ impl Workbook {
         if self.state.editor().is_some() {
             return None;
         }
-        let DrawingKind::Picture(picture) = &self.state.selected_drawing()?.kind else {
-            return None;
-        };
+        // One zcel or Excel did something to is taken as it shows.
+        let picture = self.state.selected_drawing()?.kind.plain_picture()?;
         let format = gpui_format(picture.format)?;
         Some(gpui::Image::from_bytes(format, picture.bytes.to_vec()))
     }
@@ -290,6 +297,9 @@ impl Workbook {
     ) -> Vec<Div> {
         self.sync_shape_text(window, cx);
         self.drop_other_shapes(window, cx);
+        self.sync_crop(cx);
+        self.sync_samples(window, cx);
+        self.drop_whole(window, cx);
         if self.state.drawings().next().is_none() {
             self.drawings.charts.clear();
             return Vec::new();
@@ -329,10 +339,31 @@ impl Workbook {
             let id = drawing.id;
             let drawn = match &drawing.kind {
                 DrawingKind::Shape(object) => object.is_drawn(),
-                DrawingKind::Control(_) => true,
-                kind => kind.drawn_picture().is_some(),
+                // One that nothing was done to is painted outright.
+                kind @ DrawingKind::Picture(_) => {
+                    let shown = self.shape_tools.previewed(id);
+                    shown
+                        .map_or(kind, |(d, _)| &d.kind)
+                        .plain_picture()
+                        .is_none()
+                }
+                kind => kind.has_marks(),
             };
             if drawing.hidden {
+                continue;
+            }
+            // One being cropped shows all of its image, with what is cut
+            // off of it dark.
+            if self.pictures.crop.as_ref().is_some_and(|c| c.id == id) {
+                let layer = self.crop_layer(&drawing, rect, window, cx);
+                let frame = div()
+                    .absolute()
+                    .left(px(self.in_pane_x(rect, (left, w))))
+                    .top(px(rect.y - top))
+                    .w(px(rect.w))
+                    .h(px(rect.h))
+                    .children(layer);
+                out.push(self.pane_clip((left, top, w, h)).child(frame));
                 continue;
             }
             if drawn {
@@ -346,27 +377,30 @@ impl Workbook {
                 continue;
             }
             let content = match &drawing.kind {
-                DrawingKind::Picture(picture) => self.drawings.image(picture).map(|image| {
-                    // Painted outright: an `img` element keeps the
-                    // image's own proportions whatever size it is given.
-                    canvas(
-                        move |_, window, cx| image.use_render_image(window, cx),
-                        |bounds, data, window, _| {
-                            if let Some(data) = data {
-                                let _ = window.paint_image(
-                                    bounds,
-                                    bounds,
-                                    gpui::Corners::default(),
-                                    data,
-                                    0,
-                                    false,
-                                );
-                            }
-                        },
-                    )
-                    .size_full()
-                    .into_any_element()
-                }),
+                kind @ DrawingKind::Picture(_) => kind
+                    .image()
+                    .and_then(|p| self.drawings.image(p))
+                    .map(|image| {
+                        // Painted outright: an `img` element keeps the
+                        // image's own proportions whatever size it is given.
+                        canvas(
+                            move |_, window, cx| image.use_render_image(window, cx),
+                            |bounds, data, window, _| {
+                                if let Some(data) = data {
+                                    let _ = window.paint_image(
+                                        bounds,
+                                        bounds,
+                                        gpui::Corners::default(),
+                                        data,
+                                        0,
+                                        false,
+                                    );
+                                }
+                            },
+                        )
+                        .size_full()
+                        .into_any_element()
+                    }),
                 DrawingKind::Chart(chart) => {
                     let zoom = self.state.zoom();
                     let size = (rect.w / zoom, rect.h / zoom);
@@ -376,6 +410,7 @@ impl Workbook {
                 DrawingKind::Timeline(_) => self.timeline_element(id, rect, cx),
                 DrawingKind::Shape(_)
                 | DrawingKind::Control(_)
+                | DrawingKind::Diagram(_)
                 | DrawingKind::Embedded(_)
                 | DrawingKind::Other(_) => None,
             }
@@ -422,7 +457,10 @@ impl Workbook {
                 .child(content)
                 .children(buttons);
             if is_selected {
-                frame = frame.children(handles(id, rect, cx));
+                frame = frame.children(match drawing.kind {
+                    DrawingKind::Picture(_) => self.shape_handles(&drawing, rect, alone, cx),
+                    _ => handles(id, rect, cx),
+                });
             }
             // Beside the chart, or inside it where the window ends.
             let elements = (alone
@@ -500,7 +538,9 @@ impl Workbook {
             .children(self.shape_text_layer(drawing, rect, window, cx));
         let handles = match drawing.kind {
             _ if !selected => Vec::new(),
-            DrawingKind::Shape(_) => self.shape_handles(drawing, rect, alone, cx),
+            DrawingKind::Shape(_) | DrawingKind::Picture(_) => {
+                self.shape_handles(drawing, rect, alone, cx)
+            }
             _ => handles(id, rect, cx),
         };
         let frame = frame.children(handles);
@@ -561,6 +601,17 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let picture = (!several && self.on_picture()).then(|| {
+            [
+                MenuItem::submenu(gpui::Menu {
+                    disabled: false,
+                    name: "Change Picture".into(),
+                    items: super::picture_tools::change_menu(),
+                }),
+                MenuItem::action("Crop", super::picture_tools::CropPicture),
+                MenuItem::separator(),
+            ]
+        });
         let copies = self.state.copies_drawing().then(|| {
             [
                 MenuItem::action("Cut", super::Cut),
@@ -574,6 +625,7 @@ impl Workbook {
                 .chain(format)
                 .flatten()
                 .chain(copies.into_iter().flatten())
+                .chain(picture.into_iter().flatten())
                 .chain(text.into_iter().flatten())
                 .chain(group)
                 .chain([
@@ -658,9 +710,12 @@ impl Workbook {
         }
         window.focus(&self.focus, cx);
         self.close_menu(cx);
-        if handle.is_none() && self.begin_shape(event, cx) {
+        if handle.is_none()
+            && (self.begin_shape(event, cx) || self.press_clear_color(event.position, cx))
+        {
             return;
         }
+        self.finish_crop(cx);
         // A shape in front of a picture is pressed where it is drawn.
         let id = match handle {
             None => self.drawing_at(event.position).unwrap_or(id),
@@ -746,11 +801,11 @@ impl Workbook {
                     _ => MIN_SIDE,
                 };
                 match kind {
-                    Some(DrawingKind::Shape(object)) => {
-                        let place = &object.place;
-                        super::shape_tools::pull_turned(handle, from, place, delta, shift, least)
+                    Some(DrawingKind::Shape(object) | DrawingKind::Picture(object)) => {
+                        let (place, keep) = (&object.place, picture != shift);
+                        super::shape_tools::pull_turned(handle, from, place, delta, keep, least)
                     }
-                    _ => handle.pull(from, delta, picture != shift, least),
+                    _ => handle.pull(from, delta, shift, least),
                 }
             }
             None => Rect {
@@ -776,14 +831,20 @@ impl Workbook {
     }
 
     /// Asks for image files and puts each on the sheet at the active cell.
-    fn insert_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_pictures(
+        &mut self,
+        in_cell: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() {
             return;
         }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: true,
+            // A cell holds one picture.
+            multiple: !in_cell,
             prompt: Some("Insert".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -792,30 +853,31 @@ impl Workbook {
             };
             let _ = this.update(cx, |wb, cx| {
                 for path in paths {
-                    wb.insert_picture_file(path, cx);
+                    wb.insert_picture_file(path, in_cell, cx);
                 }
             });
         })
         .detach();
     }
 
-    /// Puts the image in `path` on the sheet at the active cell.
-    pub(super) fn insert_picture_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Puts the image in `path` in the active cell, or on the sheet there.
+    pub(super) fn insert_picture_file(
+        &mut self,
+        path: PathBuf,
+        in_cell: bool,
+        cx: &mut Context<Self>,
+    ) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let extension = path.extension().and_then(|e| e.to_str());
-        let picture = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| {
-                Picture::from_bytes(bytes, extension)
-                    .ok_or_else(|| "it is not an image zcel can show".to_owned())
-            });
-        match picture {
+        match read_picture(&path) {
             Ok(picture) => {
                 self.update(cx, |s: &mut GridState| {
-                    s.insert_picture(picture, None);
+                    match in_cell {
+                        true => s.insert_picture_in_cell(picture, None),
+                        false => s.insert_picture(picture, None),
+                    };
                 });
             }
             Err(e) => {
@@ -852,6 +914,14 @@ impl Workbook {
             rect.w,
         )
     }
+}
+
+/// The image in the file `path`, or why there is none.
+pub(super) fn read_picture(path: &std::path::Path) -> Result<Picture, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let extension = path.extension().and_then(|e| e.to_str());
+    Picture::from_bytes(bytes, extension)
+        .ok_or_else(|| "it is not an image zcel can show".to_owned())
 }
 
 /// What a screen reader is told of a drawing: its name and its alternative
@@ -1176,9 +1246,50 @@ pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
         .is_some()
 }
 
+/// The box Excel shows for a picture whose image is not to be had: the
+/// file it links to is not there, or is not one that can be shown.
+fn no_picture(drawing: &Drawing) -> Div {
+    let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
+    let why = match xml.contains("r:link=") {
+        true => {
+            "The linked image cannot be displayed. The file may have been moved, renamed, or \
+             deleted. Verify that the link points to the correct file and location."
+        }
+        false => "The picture can\u{2019}t be displayed.",
+    };
+    div()
+        .size_full()
+        .overflow_hidden()
+        .border_1()
+        .border_color(colors::fg3())
+        .bg(colors::cell_bg())
+        .p_2()
+        .flex()
+        .items_start()
+        .gap_2()
+        .type_body()
+        .text_color(colors::cell_text())
+        .child(
+            div()
+                .flex_none()
+                .size(px(16.))
+                .border_1()
+                .border_color(colors::fg3())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors::danger_fg())
+                .child("\u{2715}"),
+        )
+        .child(div().flex_1().min_w_0().child(why))
+}
+
 /// What stands in for an object zcel keeps but cannot draw: an outline
 /// with its name.
 pub(super) fn placeholder(drawing: &Drawing) -> Div {
+    if matches!(&drawing.kind, DrawingKind::Other(kind) if &**kind == "pic") {
+        return no_picture(drawing);
+    }
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
         DrawingKind::Chart(_) => "Chart",
@@ -1186,9 +1297,10 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Embedded(_) => "Embedded object",
         DrawingKind::Timeline(_) => "Timeline",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
+        DrawingKind::Diagram(_) => "SmartArt",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
-            "pic" => "Linked picture",
+            "diagram" => "SmartArt",
             "control" => "Form control",
             _ => "Shape",
         },

@@ -65,6 +65,7 @@ fn encode(v: Option<&CellValue>) -> String {
         ),
         Some(CellValue::Bool(b)) => format!("b:{}", if *b { "TRUE" } else { "FALSE" }),
         Some(CellValue::Error(e)) => format!("e:{e}"),
+        Some(CellValue::Picture(p)) => format!("p:{}", p.label()),
     }
 }
 

@@ -29,8 +29,9 @@ and their files can rely on.
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
     AutoCorrect dialog),
-    `spelling-off` and `spelling-language` (Options > Proofing) and
-    `recent-functions` (Recently Used's functions) among them;
+    `spelling-off` and `spelling-language` (Options > Proofing),
+    `recent-functions` (Recently Used's functions) and `recent-symbols`
+    (the symbols inserted last) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
     `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
@@ -86,6 +87,56 @@ ordinary code changes meet the optimised build before a tag.
   so each opens the other's, and can be saved to cells and loaded.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
+- SmartArt is shown and printed as Excel last drew it, and can be moved,
+  sized, copied and deleted. Its text and layout cannot be changed yet.
+- A sheet's background is shown, repeated behind the cells and not printed,
+  and Page Layout > Background sets or deletes it. Pictures that are linked
+  to a file rather than kept in the workbook are shown when the file is on
+  this computer, with Excel's box in their place when it is not. Nothing is
+  fetched from a server or the web.
+- Pictures in cells. Place in Cell on the Picture Format tab puts a picture
+  in the cell under its corner, Insert > Pictures puts one from a file
+  there, and Place Picture over Cells in the cell's menu takes it out
+  again; each is one undo step. A picture in a cell is a value: it shows as
+  large as its cell lets it, prints, is copied, filled, sorted and found by
+  its alternative text, and a formula that reads the cell shows it too
+  (`=A1`, IF, INDEX, XLOOKUP, SORT and others), as in Excel. Those of Excel
+  files are shown and saved as Excel saves them; before, such a cell showed
+  `#VALUE!`.
+- Pictures are cropped, turned and given looks, on the Picture Format tab.
+  Crop shows the whole image with black handles to pull; its menu crops to
+  a shape, to eleven proportions, and with Fill and Fit to the picture's
+  box. Excel's 28 picture styles, its borders, shadows, reflections, glows
+  and soft edges, brightness and contrast, recolours, a transparent colour
+  and transparency each show in a gallery on the picture itself. Change
+  Picture shows another image in the look of the first, Reset Picture takes
+  the look off (and with Size the crop and the turn), and Compress Pictures
+  takes out what is cropped off and the pixels nobody sees. Pictures have
+  the handle that turns shapes, and Rotate and Flip work on them. Each
+  change is one undo step, and Excel reads it back as set.
+- What Excel files do to pictures is drawn, in the window, in print and in
+  a PDF: crops, crops to a shape, turns, borders, recolours, light,
+  transparency, shadows, reflections, glows and soft edges. The effects of
+  shapes are drawn too.
+- Insert > Symbol: the characters of a font by subset, with each one's
+  Unicode name and its code in Unicode or ASCII, the symbols used last,
+  and the special characters (dashes, spaces, quotes, marks of
+  direction). Insert puts the character at the caret of the cell or text
+  box being edited, or starts editing the active cell, as in Excel, and
+  the dialog stays open for more. The names are the Unicode Character
+  Database's.
+- Page Layout > Effects gives the workbook one of Excel's sets of effects:
+  the fills and lines of shapes in a theme style. A theme chosen from the
+  Themes gallery now brings its effects too, with its fonts for other
+  scripts and the rest of what Excel writes for it.
+- Browse for Themes takes the theme of an Office theme file (`.thmx`) or
+  of another workbook, document or presentation, its pictures included,
+  and Save Current Theme writes the workbook's as a `.thmx` file. Themes,
+  colours and fonts a person made are kept beside zcel's settings and
+  listed under Custom in every workbook, with Apply, Edit and Delete on
+  their menu.
+- Pointing at a theme, colours, fonts or effects in their gallery shows
+  the sheet in them, until the pointer leaves or one is chosen.
 - Spelling (Review > Spelling, F7) checks the text of cells, notes, text
   boxes and shapes, the titles of charts and their axes, and the header
   and footer, in Excel's dialog and Excel's order. Ignore Once, Ignore
@@ -254,8 +305,7 @@ ordinary code changes meet the optimised build before a tag.
   its swatches, each pair of fonts in the fonts themselves, with the
   workbook's own marked. Customize Colors and Customize Fonts make
   colours and fonts of the workbook's own (Create New Theme Colors,
-  Create New Theme Fonts), kept in its theme, listed under Custom and
-  undone in one step.
+  Create New Theme Fonts), kept in its theme and undone in one step.
 - The Font box of the Home tab and the Font page of Format Cells list
   the theme's two fonts first ("Calibri Light (Headings)", "Calibri
   (Body)"): a cell given one follows the theme when its fonts change.
@@ -1004,6 +1054,21 @@ ordinary code changes meet the optimised build before a tag.
   their names, what they are, and which one is selected.
 - Quick Layout and Switch Row/Column are greyed for waterfalls, funnels
   and the other kinds of 2016. The first listed layouts that did nothing.
+- An embedded object or an ActiveX control moved, sized or deleted in zcel
+  is so in Excel too: Excel had it back where it was. A deleted one takes
+  the document in it out of the file, and one brought back by undo after a
+  save is written whole again, as are those of a copied sheet. ActiveX
+  controls on a sheet that has form controls as well are no longer lost.
+- The Check Performance pane no longer holds the window up after each
+  change to a large workbook: it reads the workbook in the background and
+  shows its last list until the next is ready. Clearing a hundred thousand
+  cells formatted one by one takes a moment and not most of a minute.
+- Under manual calculation, a formula that is pasted, filled, dragged or
+  moved shows what its source showed until the next calculation, as in
+  Excel. zcel worked it out at once.
+- Number formats are saved as Excel saves them, so cells in Accounting
+  Number Format and dollar amounts are Excel's own Accounting and Currency
+  there. They were custom formats with another dollar sign.
 
 ## [0.2.0] - 2026-12-15
 

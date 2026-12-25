@@ -898,6 +898,10 @@ impl Workbook {
     /// Gives an open menu the focus, and what had it before back when the
     /// menus close, so a screen reader follows the menus. Run as the
     /// window is drawn, which is after whatever opened or closed them.
+    pub(super) fn menu_is_open(&self) -> bool {
+        self.menu.open.is_some()
+    }
+
     pub(super) fn sync_menu_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A question asked in the window (`prompt.rs`) has the keyboard
         // until it is answered, and gives it back where it was: a menu

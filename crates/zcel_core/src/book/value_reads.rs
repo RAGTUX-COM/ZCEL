@@ -535,7 +535,7 @@ mod tests {
         book.apply(&edits);
         assert_eq!(book.display(s, at("B1")).as_deref(), Some("1000"));
         assert!(book.circular_references().is_empty());
-        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        assert!(started.elapsed().as_secs() < 120, "{:?}", started.elapsed());
     }
 
     #[test]

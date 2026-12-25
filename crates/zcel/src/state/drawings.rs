@@ -419,7 +419,7 @@ impl GridState {
         let id = self.book.add_drawing(
             self.sheet,
             anchor,
-            DrawingKind::Picture(Arc::new(picture)),
+            DrawingKind::picture(Arc::new(picture)),
             description,
         );
         self.drawing = id;
@@ -667,6 +667,38 @@ mod tests {
         let mut state = GridState::new(Book::new());
         state.set_viewport(400., 600.);
         state
+    }
+
+    /// `zcel_io`'s `embedded_objects.rs` has what is saved of each.
+    #[test]
+    fn an_embedded_object_is_moved_sized_and_deleted_in_a_step_each() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/metafiles/objects.xlsx");
+        let mut s = GridState::new(zcel_io::load(&path).unwrap().book);
+        s.set_viewport(400., 600.);
+        let first = |s: &GridState| s.drawings().next().unwrap().clone();
+        let object = first(&s);
+        assert!(matches!(object.kind, DrawingKind::Embedded(_)));
+        s.select_drawing(Some(object.id));
+        let steps = s.undo_len();
+        s.nudge_drawing(10., 10.);
+        let moved = first(&s).anchor;
+        assert_ne!(moved, object.anchor);
+        let rect = s.drawing_rect(&moved);
+        let larger = Rect {
+            w: rect.w + 50.,
+            ..rect
+        };
+        s.place_drawing(object.id, larger);
+        assert_ne!(first(&s).anchor, moved);
+        assert!(s.delete_drawing());
+        assert_ne!(first(&s).id, object.id);
+        assert_eq!(s.undo_len(), steps + 3);
+        s.undo();
+        s.undo();
+        assert_eq!(first(&s).anchor, moved);
+        s.undo();
+        assert_eq!(first(&s), object);
     }
 
     #[test]

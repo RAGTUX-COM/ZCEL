@@ -38,11 +38,14 @@ use crate::{Error, Format};
 mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
+pub(crate) mod background;
+pub(crate) mod cell_pictures;
 pub(crate) mod chart_parts;
 pub(crate) mod chart_sheets;
 pub(crate) mod controls;
 pub(crate) mod drawings;
 pub(crate) mod links;
+mod objects;
 mod pivot_filters;
 mod pivot_formats;
 pub(crate) mod pivots;
@@ -51,6 +54,7 @@ pub(crate) mod properties;
 pub(crate) mod shapes;
 pub(crate) mod slicers;
 pub(crate) mod sparklines;
+pub(crate) mod themes;
 pub(crate) mod threads;
 pub(crate) mod timelines;
 mod vml;
@@ -1766,7 +1770,7 @@ impl Doc {
         self.children.iter().filter(move |c| local(&c.name) == name)
     }
 
-    fn to_xml(&self) -> String {
+    pub(crate) fn to_xml(&self) -> String {
         let inner: String = self.children.iter().map(|c| c.xml.as_str()).collect();
         format!("{}{}", self.prolog, self.root.to_xml(&inner))
     }

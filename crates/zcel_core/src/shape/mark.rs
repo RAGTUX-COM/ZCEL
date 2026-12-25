@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use super::color::Rgba;
+use super::effect::Tint;
 use crate::Picture;
 use crate::print::Font;
 
@@ -169,6 +170,8 @@ pub enum Paint {
         /// nothing showing there.
         tiled: bool,
         alpha: f32,
+        /// What the image's colours are put through, in order.
+        tints: Arc<[Tint]>,
     },
 }
 
@@ -327,6 +330,52 @@ pub enum Mark {
         /// The four corners of what it is cut off outside of, if it is.
         clip: Option<[Point; 4]>,
     },
+    /// Not `marks` but what an effect makes of them drawn together.
+    Layer { marks: Vec<Mark>, effect: Effect },
+}
+
+/// What is drawn of some marks: only where they are opaque counts for all
+/// but [`Self::Soft`] and [`Self::Mirror`], which show them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Effect {
+    /// The marks in one colour, put through a map.
+    Shadow { map: Affine, blur: f64, color: Rgba },
+    /// The marks in one colour, grown by a radius and fading as they grow.
+    Glow { radius: f64, color: Rgba },
+    /// The marks, fading out towards their edge.
+    Soft { radius: f64 },
+    /// The marks put through a map, fading between two places given
+    /// before it, each with its opacity.
+    Mirror {
+        map: Affine,
+        blur: f64,
+        from: (Point, f32),
+        to: (Point, f32),
+    },
+    /// The shadow the marks' own edge casts on them.
+    Inner { by: Point, blur: f64, color: Rgba },
+}
+
+impl Effect {
+    /// The box around what is drawn of marks that fill `area`.
+    fn reach(&self, area: [f64; 4]) -> [f64; 4] {
+        let [l, t, r, b] = area;
+        let grown = |[l, t, r, b]: [f64; 4], by: f64| [l - by, t - by, r + by, b + by];
+        let mapped = |map: &Affine| {
+            let corners = [(l, t), (r, t), (r, b), (l, b)].map(|p| map.apply(p));
+            corners[1..].iter().fold(
+                [corners[0].0, corners[0].1, corners[0].0, corners[0].1],
+                |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)],
+            )
+        };
+        match self {
+            Self::Shadow { map, blur, .. } | Self::Mirror { map, blur, .. } => {
+                grown(mapped(map), *blur)
+            }
+            Self::Glow { radius, .. } => grown(area, *radius),
+            Self::Soft { .. } | Self::Inner { .. } => area,
+        }
+    }
 }
 
 /// A path as runs of straight lines close to it, each with whether it is
@@ -441,6 +490,12 @@ pub fn hit(marks: &[Mark], at: Point, reach: f64) -> bool {
             let wide = text.chars().count() as f64 * size * 0.55;
             (0. ..=wide).contains(&x) && (-size..=size * 0.3).contains(&y)
         }),
+        // A shadow is not pressed.
+        Mark::Layer {
+            marks,
+            effect: Effect::Soft { .. },
+        } => hit(marks, at, reach),
+        Mark::Layer { .. } => false,
     })
 }
 
@@ -495,6 +550,12 @@ pub fn bounds(marks: &[Mark]) -> Option<[f64; 4]> {
                     (wide, size * 0.5),
                 ] {
                     add(place.apply(p), 0.);
+                }
+            }
+            Mark::Layer { marks, effect } => {
+                if let Some([l, t, r, b]) = bounds(marks).map(|area| effect.reach(area)) {
+                    add((l, t), 0.);
+                    add((r, b), 0.);
                 }
             }
         }

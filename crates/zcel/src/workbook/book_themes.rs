@@ -1,19 +1,29 @@
-//! The workbook's theme on the Page Layout tab: the Themes, Colors and
-//! Fonts galleries, each of Excel's built-in ones drawn in itself with
-//! the current one marked, and Customize Colors and Customize Fonts,
-//! which give the book's theme colours or fonts of its own. The same
-//! lists by name are menus, for the menu bar and the command search.
+//! The workbook's theme on the Page Layout tab: the Themes, Colors, Fonts
+//! and Effects galleries, each of Excel's built-in ones drawn in itself
+//! with the current one marked and tried on the sheet while the pointer
+//! is on it; Customize Colors and Customize Fonts, whose sets are kept
+//! for every workbook (`kept.rs`); and theme files opened and saved. The
+//! same lists by name are menus, for the menu bar and the command search.
+
+mod kept;
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui::{
-    Action, AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement, MenuItem, Rgba,
-    ScrollHandle, SharedString, Stateful, Window, actions, div, prelude::*, px,
+    Action, AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement, MenuItem,
+    MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel, RenderImage, Rgba,
+    ScrollHandle, SharedString, Stateful, Window, actions, canvas, div, prelude::*, px,
 };
 use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
-use zcel_core::{Color, TextBuffer};
+use zcel_core::{Color, TextBuffer, Theme, ThemeColors};
+use zcel_io::themes::{self, EFFECT_LABELS};
 
 use super::dialog_field::error_line;
 use super::text_input::TextTarget;
-use super::{Cancel, Confirm, Workbook, colors, dialog, format_cells, styling, widgets};
+use super::{
+    Cancel, Confirm, ContextMenu, Notice, Workbook, colors, dialog, format_cells, styling, widgets,
+};
 use crate::ribbon::facts::Facts;
 use crate::state::ThemeChoice;
 use crate::state::metrics::PX_PER_POINT;
@@ -26,6 +36,14 @@ actions!(
         ThemesGallery,
         ThemeColorsGallery,
         ThemeFontsGallery,
+        ThemeEffectsGallery,
+        /// Apply the theme of a file, and save the workbook's as one.
+        BrowseForThemes,
+        SaveCurrentTheme,
+        /// The menu of a set the person made.
+        ApplyKeptTheme,
+        EditKeptTheme,
+        DeleteKeptTheme,
         /// Open Create New Theme Colors and Create New Theme Fonts.
         CustomizeThemeColors,
         CustomizeThemeFonts
@@ -83,15 +101,26 @@ const SHOWN: [usize; 8] = [3, 2, 4, 5, 6, 7, 8, 9];
 const HEADING_PT: f32 = 14.;
 const BODY_PT: f32 = 11.;
 const SMALL_PT: f32 = 9.;
-/// The name Excel offers for a new set.
-const CUSTOM: &str = "Custom 1";
+/// The name Excel offers for a theme's file.
+const NEW_THEME: &str = "Theme1.thmx";
 
-/// One of the three galleries.
+/// One of the four galleries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Gallery {
     Themes,
     Colors,
     Fonts,
+    Effects,
+}
+
+/// What a cell of a gallery gives the workbook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Built(ThemeChoice),
+    /// The set the person made at this place of the gallery's.
+    Kept(usize),
+    /// What the workbook has, which is no set of the gallery's.
+    Own,
 }
 
 impl Gallery {
@@ -101,6 +130,7 @@ impl Gallery {
             "page_layout.themes.themes" => Some(Self::Themes),
             "page_layout.themes.colors" => Some(Self::Colors),
             "page_layout.themes.fonts" => Some(Self::Fonts),
+            "page_layout.themes.effects" => Some(Self::Effects),
             _ => None,
         }
     }
@@ -110,12 +140,15 @@ impl Gallery {
             Self::Themes => "Themes",
             Self::Colors => "Colors",
             Self::Fonts => "Fonts",
+            Self::Effects => "Effects",
         }
     }
 }
 
 /// Create New Theme Colors.
 struct ColorsDialog {
+    /// The set being edited, by its name; a new one has none.
+    old: Option<String>,
     name: TextBuffer,
     colors: [u32; 12],
     /// The colours it opened with, which Reset gives back.
@@ -125,6 +158,8 @@ struct ColorsDialog {
 
 /// Create New Theme Fonts.
 struct FontsDialog {
+    /// The set being edited, by its name; a new one has none.
+    old: Option<String>,
     name: TextBuffer,
     /// The installed fonts, and the two chosen of them.
     fonts: std::rc::Rc<[SharedString]>,
@@ -142,7 +177,22 @@ pub(super) struct ThemesUi {
     colors: Option<ColorsDialog>,
     fonts: Option<FontsDialog>,
     scroll: ScrollHandle,
+    /// The sets the person made, as they were when the gallery opened.
+    kept: kept::Kept,
+    /// The one whose menu is open.
+    target: Option<(Gallery, usize)>,
+    /// What the pointer is on, which the sheet is shown in.
+    tried: Option<Pick>,
+    pictures: EffectPictures,
     pub(super) focus: FocusHandle,
+}
+
+/// The pictures of the Effects gallery, drawn once for the colours and
+/// the scale they are in.
+#[derive(Default)]
+struct EffectPictures {
+    of: Option<([u32; 12], f32)>,
+    images: Vec<Option<(Arc<RenderImage>, [f64; 4])>>,
 }
 
 impl ThemesUi {
@@ -153,6 +203,10 @@ impl ThemesUi {
             colors: None,
             fonts: None,
             scroll: ScrollHandle::new(),
+            kept: kept::Kept::default(),
+            target: None,
+            tried: None,
+            pictures: EffectPictures::default(),
             focus: cx.focus_handle(),
         }
     }
@@ -192,8 +246,25 @@ fn item(label: &str, choice: ThemeChoice, facts: &Facts) -> MenuItem {
 /// The Themes list: Excel's themes that are installed with it.
 pub fn themes_menu(facts: &Facts) -> Vec<MenuItem> {
     let themes = THEMES.iter().enumerate();
-    themes
+    let mut items: Vec<_> = themes
         .map(|(i, t)| item(t.label, ThemeChoice::Theme(i), facts))
+        .collect();
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action(
+        "Browse for Themes\u{2026}",
+        BrowseForThemes,
+    ));
+    items.push(MenuItem::action(
+        "Save Current Theme\u{2026}",
+        SaveCurrentTheme,
+    ));
+    items
+}
+
+/// The Effects list.
+pub fn effects_menu(facts: &Facts) -> Vec<MenuItem> {
+    let sets = EFFECT_LABELS.iter().enumerate();
+    sets.map(|(i, label)| item(label, ThemeChoice::Effects(i), facts))
         .collect()
 }
 
@@ -335,6 +406,42 @@ fn fonts_picture(label: &str, major: &str, minor: &str) -> Div {
         .child(names)
 }
 
+/// A cell of the Themes and Effects galleries: `picture` over its name.
+fn named_picture(picture: impl IntoElement, label: &str) -> Div {
+    let name = div()
+        .w_full()
+        .type_caption()
+        .text_center()
+        .truncate()
+        .child(SharedString::from(label.to_owned()));
+    div()
+        .w(px(THEME_CELL.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(picture)
+        .child(name)
+}
+
+/// A picture of the Effects gallery.
+fn effects_picture(image: Option<(Arc<RenderImage>, [f64; 4])>) -> Div {
+    let paint = canvas(
+        |_, _, _| {},
+        move |frame, (), window, _| {
+            if let Some((image, [x, y, w, h])) = image {
+                let at = gpui::point(px(x as f32), px(y as f32));
+                let size = gpui::size(px(w as f32), px(h as f32));
+                let place = gpui::Bounds::new(frame.origin + at, size);
+                let _ = window.paint_image(place, place, gpui::Corners::default(), image, 0, false);
+            }
+        },
+    );
+    div()
+        .w(px(THEME_CELL.0))
+        .h(px(THEME_CELL.1))
+        .child(paint.size_full())
+}
+
 /// What a screen reader is told a pair of fonts is, as Excel says it.
 fn fonts_said(label: &str, major: &str, minor: &str) -> String {
     format!("{label}, Heading Font: {major}, Body Font: {minor}")
@@ -355,6 +462,26 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &ThemeFontsGallery, window, cx| {
             this.open_theme_gallery(Gallery::Fonts, window, cx);
         }))
+        .on_action(cx.listener(|this, _: &ThemeEffectsGallery, window, cx| {
+            this.open_theme_gallery(Gallery::Effects, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &BrowseForThemes, window, cx| {
+            this.browse_for_themes(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SaveCurrentTheme, window, cx| {
+            this.save_current_theme(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ApplyKeptTheme, window, cx| {
+            if let Some((gallery, at)) = this.themes.target {
+                this.pick(gallery, Pick::Kept(at), window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &EditKeptTheme, window, cx| {
+            this.edit_kept_theme(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteKeptTheme, window, cx| {
+            this.delete_kept_theme(window, cx);
+        }))
         .on_action(cx.listener(|this, _: &CustomizeThemeColors, window, cx| {
             this.customize_theme_colors(window, cx);
         }))
@@ -366,6 +493,7 @@ impl Workbook {
     /// Whether nothing stands in the way of a gallery or dialog of the
     /// theme: what was open of them closes.
     fn themes_ready(&mut self, cx: &mut Context<Self>) -> bool {
+        self.stop_trying_themes();
         let ui = &mut self.themes;
         (ui.gallery, ui.colors, ui.fonts) = (None, None, None);
         let ready = !self.is_modal() && self.state.commit();
@@ -381,6 +509,7 @@ impl Workbook {
     ) {
         if self.themes_ready(cx) {
             self.themes.gallery = Some(gallery);
+            self.themes.kept = kept::read();
             self.themes.opening = true;
             self.themes.scroll = ScrollHandle::new();
             window.focus(&self.themes.focus, cx);
@@ -388,13 +517,76 @@ impl Workbook {
     }
 
     fn close_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_trying_themes();
         let ui = &mut self.themes;
         (ui.gallery, ui.colors, ui.fonts) = (None, None, None);
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
-    /// Gives the workbook the built-in theme, colours or fonts chosen.
+    /// Shows the workbook in its own theme again.
+    fn stop_trying_themes(&mut self) {
+        self.themes.tried = None;
+        self.state.end_theme_preview();
+    }
+
+    /// The pointer came on a cell of `gallery`, or left it: the sheet is
+    /// shown as the cell would have it.
+    fn try_theme(&mut self, gallery: Gallery, pick: Pick, on: bool, cx: &mut Context<Self>) {
+        if on && self.themes.gallery == Some(gallery) {
+            // A menu open over the gallery is what is pointed at.
+            if self.menu_is_open() {
+                return;
+            }
+            self.stop_trying_themes();
+            if let Some(theme) = self.picked_theme(gallery, pick) {
+                self.themes.tried = Some(pick);
+                self.state.preview_theme(theme);
+            }
+        } else if self.themes.tried == Some(pick) {
+            self.stop_trying_themes();
+        } else {
+            return;
+        }
+        cx.notify();
+    }
+
+    /// The workbook's theme as `pick` of `gallery` makes it.
+    fn picked_theme(&self, gallery: Gallery, pick: Pick) -> Option<Theme> {
+        let at = match pick {
+            Pick::Built(choice) => return self.state.theme_of(choice),
+            Pick::Kept(at) => at,
+            Pick::Own => return None,
+        };
+        let now = self.state.book.theme().clone();
+        let kept = &self.themes.kept;
+        Some(match gallery {
+            Gallery::Themes => kept.themes.get(at)?.1.clone(),
+            Gallery::Colors => Theme {
+                colors: kept.colors.get(at)?.clone(),
+                ..now
+            },
+            Gallery::Fonts => Theme {
+                fonts: kept.fonts.get(at)?.clone(),
+                ..now
+            },
+            Gallery::Effects => return None,
+        })
+    }
+
+    /// Gives the workbook what `pick` of `gallery` is.
+    fn pick(&mut self, gallery: Gallery, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        // The gallery's sets are the workbook's own theme changed.
+        self.stop_trying_themes();
+        let theme = self.picked_theme(gallery, pick);
+        self.close_themes(window, cx);
+        if let Some(theme) = theme {
+            self.update(cx, |s| s.apply_theme(theme));
+        }
+    }
+
+    /// Gives the workbook the built-in theme, colours, fonts or effects
+    /// chosen.
     fn pick_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
         if self.themes.gallery.is_some() {
             self.close_themes(window, cx);
@@ -402,22 +594,231 @@ impl Workbook {
         self.update(cx, |s| s.apply_theme_choice(choice));
     }
 
+    /// The menu of the set at `at` of those the person made.
+    fn open_kept_menu(
+        &mut self,
+        gallery: Gallery,
+        at: usize,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_trying_themes();
+        self.themes.target = Some((gallery, at));
+        let mut items = vec![MenuItem::action("Apply", ApplyKeptTheme)];
+        if gallery != Gallery::Themes {
+            items.push(MenuItem::action("Edit\u{2026}", EditKeptTheme));
+        }
+        items.push(MenuItem::action("Delete\u{2026}", DeleteKeptTheme));
+        self.open_menu(items, position, cx);
+    }
+
+    /// Shift+F10 in a gallery: the menu of the set the keyboard is on.
+    fn kept_menu_by_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(gallery) = self.themes.gallery else {
+            return;
+        };
+        let Some((ElementId::NamedChild(_, label), _)) = self.dialog_keys.held() else {
+            return;
+        };
+        let kept = &self.themes.kept;
+        let label: &str = label.as_ref();
+        let at = match gallery {
+            Gallery::Themes => kept.themes.iter().position(|(name, _)| name == label),
+            Gallery::Colors => kept.colors.iter().position(|c| c.name == label),
+            Gallery::Fonts => kept
+                .fonts
+                .iter()
+                .position(|f| fonts_said(&f.name, &f.major, &f.minor) == label),
+            Gallery::Effects => None,
+        };
+        if let Some(at) = at {
+            let middle = window.viewport_size().width / 2.;
+            let place = gpui::point(middle, px(self.bar_height() + 60.));
+            self.open_kept_menu(gallery, at, place, cx);
+            self.show_menu_cues();
+        }
+    }
+
+    fn edit_kept_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.themes.target {
+            Some((Gallery::Colors, at)) => {
+                if let Some(colors) = self.themes.kept.colors.get(at).cloned() {
+                    self.open_theme_colors(Some(colors), window, cx);
+                }
+            }
+            Some((Gallery::Fonts, at)) => {
+                if let Some(f) = self.themes.kept.fonts.get(at).cloned() {
+                    self.open_theme_fonts(Some((f.name, f.major, f.minor)), window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Asks, and deletes the set whose menu was opened. Workbooks in it
+    /// stay in it.
+    fn delete_kept_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((gallery, at)) = self.themes.target else {
+            return;
+        };
+        let kept = &self.themes.kept;
+        let (name, what) = match gallery {
+            Gallery::Themes => (kept.themes.get(at).map(|t| t.0.clone()), "this theme"),
+            Gallery::Colors => (
+                kept.colors.get(at).map(|c| c.name.clone()),
+                "these theme colors",
+            ),
+            Gallery::Fonts => (
+                kept.fonts.get(at).map(|f| f.name.clone()),
+                "these theme fonts",
+            ),
+            Gallery::Effects => return,
+        };
+        let Some(name) = name else {
+            return;
+        };
+        self.close_themes(window, cx);
+        let question = format!("Delete {what}?");
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &question,
+            Some(&name),
+            &["Yes", "No"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |wb, cx| {
+                if let Err(e) = kept::delete(gallery, &name) {
+                    wb.theme_error(format!("Couldn't delete {name}: {e}"), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn theme_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::error(message));
+        cx.notify();
+    }
+
+    /// Browse for Themes: asks for a file and gives the workbook its theme.
+    fn browse_for_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_themes(window, cx);
+        if self.is_modal() {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let read = cx
+                .background_executor()
+                .spawn({
+                    let path = path.clone();
+                    async move { themes::read_theme(&path) }
+                })
+                .await;
+            let _ = this.update(cx, |wb, cx| wb.theme_read(path, read, cx));
+        })
+        .detach();
+    }
+
+    /// The theme of the file at `path` was read.
+    fn theme_read(
+        &mut self,
+        path: PathBuf,
+        read: Result<Theme, zcel_io::Error>,
+        cx: &mut Context<Self>,
+    ) {
+        match read {
+            Ok(theme) => self.update(cx, |s| s.apply_theme(theme)),
+            Err(e) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.theme_error(format!("Couldn't open the theme of {name}: {e}"), cx);
+            }
+        }
+    }
+
+    /// Save Current Theme: asks where, first in the folder whose themes
+    /// the gallery lists.
+    fn save_current_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_themes(window, cx);
+        if self.is_modal() {
+            return;
+        }
+        let folder = kept::folder(Gallery::Themes).unwrap_or_default();
+        let _ = std::fs::create_dir_all(&folder);
+        let chosen = cx.prompt_for_new_path(&folder, Some(NEW_THEME));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = chosen.await else {
+                return;
+            };
+            let _ = this.update(cx, |wb, cx| wb.save_theme_as(path, cx));
+        })
+        .detach();
+    }
+
+    /// Writes the workbook's theme to `path`, called what the file is.
+    fn save_theme_as(&mut self, mut path: PathBuf, cx: &mut Context<Self>) {
+        let is_theme = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("thmx"));
+        if !is_theme {
+            path.as_mut_os_string().push(".thmx");
+        }
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let theme = Theme {
+            name: name.clone().into_owned(),
+            ..self.state.book.theme().clone()
+        };
+        if let Err(e) = themes::write_theme(&theme, &path) {
+            let message = format!("Couldn't save the theme {name}: {e}");
+            self.theme_error(message, cx);
+        }
+    }
+
     fn customize_theme_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_theme_colors(None, window, cx);
+    }
+
+    /// Create New Theme Colors on the workbook's colours, or Edit Theme
+    /// Colors on `old`, a set the person made.
+    fn open_theme_colors(
+        &mut self,
+        old: Option<ThemeColors>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.themes_ready(cx) {
             return;
         }
-        let colors = &self.state.book.theme().colors;
-        // A set of the book's own is changed under its name.
-        let name = match colors.preset() {
-            Some(_) => CUSTOM,
-            None => colors.name.as_str(),
+        let colors = match &old {
+            Some(old) => old.colors,
+            None => self.state.book.theme().colors.colors,
         };
-        let mut name = TextBuffer::new(name);
+        let old = old.map(|c| c.name);
+        let name = old
+            .clone()
+            .unwrap_or_else(|| kept::new_name(Gallery::Colors));
+        let mut name = TextBuffer::new(&name);
         name.select_all();
         self.themes.colors = Some(ColorsDialog {
+            old,
             name,
-            colors: colors.colors,
-            start: colors.colors,
+            colors,
+            start: colors,
             error: None,
         });
         self.dialog_keys.enter_field();
@@ -425,36 +826,47 @@ impl Workbook {
     }
 
     fn customize_theme_fonts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_theme_fonts(None, window, cx);
+    }
+
+    /// Create New Theme Fonts on the workbook's fonts, or Edit Theme Fonts
+    /// on `old`, the name and the two fonts of a set the person made.
+    fn open_theme_fonts(
+        &mut self,
+        old: Option<(String, String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.themes_ready(cx) {
             return;
         }
-        let theme = self.state.book.theme().fonts.clone();
+        let (old, major, minor) = match old {
+            Some((name, major, minor)) => (Some(name), major, minor),
+            None => {
+                let theme = &self.state.book.theme().fonts;
+                (None, theme.major.clone(), theme.minor.clone())
+            }
+        };
         let mut fonts: Vec<SharedString> = self
             .list_fonts(&zcel_core::CellStyle::default(), cx)
             .iter()
             .cloned()
             .collect();
         // The theme's own fonts are in the lists though not installed.
-        let mut place = |name: &str| {
-            let at = fonts.iter().position(|f| f.eq_ignore_ascii_case(name));
-            at.unwrap_or_else(|| {
-                fonts.insert(0, SharedString::from(name.to_owned()));
-                0
-            })
-        };
-        let minor = place(&theme.minor);
-        let major = place(&theme.major);
-        let minor = fonts
-            .iter()
-            .position(|f| f.eq_ignore_ascii_case(&theme.minor))
-            .unwrap_or(minor);
-        let name = match theme.preset() {
-            Some(_) => CUSTOM,
-            None => theme.name.as_str(),
-        };
-        let mut name = TextBuffer::new(name);
+        for name in [&minor, &major] {
+            if !fonts.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+                fonts.insert(0, SharedString::from(name.clone()));
+            }
+        }
+        let place = |name: &str| fonts.iter().position(|f| f.eq_ignore_ascii_case(name));
+        let (major, minor) = (place(&major).unwrap_or(0), place(&minor).unwrap_or(0));
+        let name = old
+            .clone()
+            .unwrap_or_else(|| kept::new_name(Gallery::Fonts));
+        let mut name = TextBuffer::new(&name);
         name.select_all();
         self.themes.fonts = Some(FontsDialog {
+            old,
             name,
             fonts: fonts.into(),
             major,
@@ -465,20 +877,26 @@ impl Workbook {
         window.focus(&self.themes.focus, cx);
     }
 
+    /// Save: the set is kept for every workbook, and this one is in it.
     fn save_theme_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &mut self.themes.colors else {
             return;
         };
-        let name = d.name.text().trim().to_owned();
-        if name.is_empty() {
-            d.error = Some("Type a name for the theme colors.");
+        let colors = ThemeColors {
+            name: d.name.text().trim().to_owned(),
+            colors: d.colors,
+        };
+        let old = d.old.as_deref();
+        d.error = kept::refusal(Gallery::Colors, &colors.name, old);
+        if d.error.is_some() {
             self.dialog_keys.enter_field();
             cx.notify();
             return;
         }
-        let colors = d.colors;
+        let kept = kept::keep_colors(&colors, old);
         self.close_themes(window, cx);
-        self.apply(cx, |s| s.apply_custom_colors(&name, colors));
+        self.apply(cx, |s| s.apply_custom_colors(colors));
+        self.say_unless_kept(kept, cx);
     }
 
     fn save_theme_fonts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -486,8 +904,9 @@ impl Workbook {
             return;
         };
         let name = d.name.text().trim().to_owned();
-        if name.is_empty() {
-            d.error = Some("Type a name for the theme fonts.");
+        let old = d.old.as_deref();
+        d.error = kept::refusal(Gallery::Fonts, &name, old);
+        if d.error.is_some() {
             self.dialog_keys.enter_field();
             cx.notify();
             return;
@@ -496,8 +915,18 @@ impl Workbook {
         let (Some(major), Some(minor)) = (font(d.major), font(d.minor)) else {
             return;
         };
+        let fonts = themes::own_fonts(&name, &major, &minor);
+        let kept = kept::keep_fonts(&fonts, old);
         self.close_themes(window, cx);
-        self.apply(cx, |s| s.apply_custom_fonts(&name, &major, &minor));
+        self.apply(cx, |s| s.apply_custom_fonts(fonts));
+        self.say_unless_kept(kept, cx);
+    }
+
+    fn say_unless_kept(&mut self, kept: Result<(), zcel_io::Error>, cx: &mut Context<Self>) {
+        if let Err(e) = kept {
+            let message = format!("This workbook has them, but they could not be kept: {e}");
+            self.theme_error(message, cx);
+        }
     }
 
     fn reset_theme_colors(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -531,32 +960,62 @@ impl Workbook {
         Some(layer.child(backdrop).child(panel))
     }
 
-    /// One cell of a gallery: `picture` named `name`, which gives the
-    /// workbook `choice`; `None` is the book's own set, which is there
-    /// to be seen.
+    /// One cell of `gallery`: `picture` named `name`, which gives the
+    /// workbook `pick`.
     fn theme_cell(
+        gallery: Gallery,
         name: String,
         current: bool,
-        columns: usize,
         picture: Div,
-        choice: Option<ThemeChoice>,
+        pick: Pick,
         cx: &mut Context<Self>,
     ) -> (ElementId, AnyElement) {
         let fallback = ElementId::from(SharedString::from(name.clone()));
+        let columns = match gallery {
+            Gallery::Themes | Gallery::Effects => THEME_COLUMNS,
+            Gallery::Colors | Gallery::Fonts => 1,
+        };
         let mut cell = widgets::gallery_cell(
             name,
             current,
             columns,
             picture,
             cx,
-            move |this, window, cx| match choice {
-                Some(choice) => this.pick_theme(choice, window, cx),
-                None => this.close_themes(window, cx),
-            },
+            move |this, window, cx| this.pick(gallery, pick, window, cx),
         )
-        .p(px(FRAME));
+        .p(px(FRAME))
+        .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+            this.try_theme(gallery, pick, *on, cx);
+        }));
+        if let Pick::Kept(at) = pick {
+            cell = cell.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_kept_menu(gallery, at, event.position, cx);
+                }),
+            );
+        }
         let id = cell.interactivity().element_id.clone();
         (id.unwrap_or(fallback), cell.into_any_element())
+    }
+
+    /// Draws the pictures of the Effects gallery, unless they are drawn.
+    fn draw_effects(&mut self, scale: f32) {
+        // Those of the workbook's own colours while others are tried.
+        let of = (self.state.book.theme().colors.colors, scale);
+        let pictures = &mut self.themes.pictures;
+        if pictures.of == Some(of) {
+            return;
+        }
+        let size = (f64::from(THEME_CELL.0), f64::from(THEME_CELL.1));
+        let draw = |effects| {
+            let raster = themes::effects_picture(effects, &of.0, size, f64::from(scale))?;
+            let rect = raster.rect;
+            Some((Arc::new(RenderImage::new(vec![raster.into_frame()])), rect))
+        };
+        pictures.images = themes::effect_sets().iter().map(draw).collect();
+        pictures.of = Some(of);
     }
 
     fn render_theme_gallery(
@@ -565,75 +1024,103 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let theme = self.state.book.theme().clone();
+        if gallery == Gallery::Effects {
+            self.draw_effects(window.scale_factor());
+        }
+        // What is marked is what the workbook has, not what is tried.
+        let theme = self.state.kept_theme().clone();
         let is = |choice| self.state.theme_is(choice);
+        let kept = &self.themes.kept;
         let mut lit = None;
         let mut groups: Vec<(&'static str, Vec<AnyElement>)> = Vec::new();
         let scroll = self.themes.scroll.clone();
-        let (width, foot) = dialog::scrolled(&scroll, || {
-            let mut cell = |name: String, current, columns, picture, choice| {
-                let (id, cell) = Self::theme_cell(name, current, columns, picture, choice, cx);
-                if current {
-                    lit = Some(id);
-                }
-                cell
-            };
-            match gallery {
-                Gallery::Themes => {
-                    let cells = THEMES.iter().enumerate().map(|(i, t)| {
-                        let choice = ThemeChoice::Theme(i);
-                        let picture = div()
-                            .w(px(THEME_CELL.0))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .child(theme_picture(&t.colors.colors, t.fonts.major))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .type_caption()
-                                    .text_center()
-                                    .truncate()
-                                    .child(t.label),
-                            );
-                        let name = t.label.to_owned();
-                        cell(name, is(choice), THEME_COLUMNS, picture, Some(choice))
-                    });
-                    groups.push(("Office", cells.collect()));
-                    (THEMES_W, None)
-                }
-                Gallery::Colors => {
-                    if theme.colors.preset().is_none() {
-                        let name = theme.colors.name.clone();
-                        let picture = colors_picture(&theme.colors.colors, &name);
-                        groups.push(("Custom", vec![cell(name, true, 1, picture, None)]));
+        let width =
+            dialog::scrolled(&scroll, || {
+                let mut cell = |name: String, current: bool, picture: Div, pick: Pick| {
+                    let (id, cell) = Self::theme_cell(gallery, name, current, picture, pick, cx);
+                    if current {
+                        lit = Some(id);
                     }
-                    let cells = COLOR_SETS.iter().enumerate().map(|(i, s)| {
-                        let choice = ThemeChoice::Colors(i);
-                        let picture = colors_picture(&s.colors, s.label);
-                        cell(s.label.to_owned(), is(choice), 1, picture, Some(choice))
-                    });
-                    groups.push(("Office", cells.collect()));
-                    (COLOR_ROW.0 + 2. * FRAME + 2., Some(Gallery::Colors))
-                }
-                Gallery::Fonts => {
-                    if theme.fonts.preset().is_none() {
+                    cell
+                };
+                let mut custom = Vec::new();
+                match gallery {
+                    Gallery::Themes => {
+                        for (i, (name, t)) in kept.themes.iter().enumerate() {
+                            let picture = theme_picture(&t.colors.colors, &t.fonts.major);
+                            let picture = named_picture(picture, name);
+                            let current = t.is_same(&theme);
+                            custom.push(cell(name.clone(), current, picture, Pick::Kept(i)));
+                        }
+                        groups.push(("Custom", custom));
+                        let cells = THEMES.iter().enumerate().map(|(i, t)| {
+                            let choice = ThemeChoice::Theme(i);
+                            let picture = theme_picture(&t.colors.colors, t.fonts.major);
+                            let picture = named_picture(picture, t.label);
+                            let name = t.label.to_owned();
+                            cell(name, is(choice), picture, Pick::Built(choice))
+                        });
+                        groups.push(("Office", cells.collect()));
+                        THEMES_W
+                    }
+                    Gallery::Colors => {
+                        let known = theme.colors.preset().is_some();
+                        if !known && !kept.colors.contains(&theme.colors) {
+                            let name = theme.colors.name.clone();
+                            let picture = colors_picture(&theme.colors.colors, &name);
+                            custom.push(cell(name, true, picture, Pick::Own));
+                        }
+                        for (i, set) in kept.colors.iter().enumerate() {
+                            let picture = colors_picture(&set.colors, &set.name);
+                            let current = *set == theme.colors;
+                            custom.push(cell(set.name.clone(), current, picture, Pick::Kept(i)));
+                        }
+                        groups.push(("Custom", custom));
+                        let cells = COLOR_SETS.iter().enumerate().map(|(i, s)| {
+                            let choice = ThemeChoice::Colors(i);
+                            let picture = colors_picture(&s.colors, s.label);
+                            cell(s.label.to_owned(), is(choice), picture, Pick::Built(choice))
+                        });
+                        groups.push(("Office", cells.collect()));
+                        COLOR_ROW.0 + 2. * FRAME + 2.
+                    }
+                    Gallery::Fonts => {
                         let fonts = &theme.fonts;
-                        let picture = fonts_picture(&fonts.name, &fonts.major, &fonts.minor);
-                        let name = fonts_said(&fonts.name, &fonts.major, &fonts.minor);
-                        groups.push(("Custom", vec![cell(name, true, 1, picture, None)]));
+                        let known = fonts.preset().is_some();
+                        let sets = kept.fonts.iter().enumerate();
+                        let sets = sets.map(|(i, f)| (f, f.is_same(fonts), Pick::Kept(i)));
+                        let own = (!known && !kept.fonts.iter().any(|f| f.is_same(fonts)))
+                            .then_some((fonts, true, Pick::Own));
+                        for (f, current, pick) in own.into_iter().chain(sets) {
+                            let picture = fonts_picture(&f.name, &f.major, &f.minor);
+                            let name = fonts_said(&f.name, &f.major, &f.minor);
+                            custom.push(cell(name, current, picture, pick));
+                        }
+                        groups.push(("Custom", custom));
+                        let cells = FONT_SETS.iter().enumerate().map(|(i, s)| {
+                            let choice = ThemeChoice::Fonts(i);
+                            let picture = fonts_picture(s.label, s.major, s.minor);
+                            let name = fonts_said(s.label, s.major, s.minor);
+                            cell(name, is(choice), picture, Pick::Built(choice))
+                        });
+                        groups.push(("Office", cells.collect()));
+                        FONT_ROW.0 + 2. * FRAME + 2.
                     }
-                    let cells = FONT_SETS.iter().enumerate().map(|(i, s)| {
-                        let choice = ThemeChoice::Fonts(i);
-                        let picture = fonts_picture(s.label, s.major, s.minor);
-                        let name = fonts_said(s.label, s.major, s.minor);
-                        cell(name, is(choice), 1, picture, Some(choice))
-                    });
-                    groups.push(("Office", cells.collect()));
-                    (FONT_ROW.0 + 2. * FRAME + 2., Some(Gallery::Fonts))
+                    Gallery::Effects => {
+                        let images = &self.themes.pictures.images;
+                        let cells = EFFECT_LABELS.iter().enumerate().map(|(i, label)| {
+                            let choice = ThemeChoice::Effects(i);
+                            let picture = effects_picture(images.get(i).cloned().flatten());
+                            let picture = named_picture(picture, label);
+                            let name = (*label).to_owned();
+                            cell(name, is(choice), picture, Pick::Built(choice))
+                        });
+                        groups.push(("Office", cells.collect()));
+                        THEMES_W
+                    }
                 }
-            }
-        });
+            });
+        groups.retain(|(_, cells)| !cells.is_empty());
         let mut list = div()
             .id("theme-gallery")
             .max_h(px(LIST_H))
@@ -655,18 +1142,22 @@ impl Workbook {
             let this = cx.entity();
             cx.defer(move |cx| this.update(cx, |_, cx| cx.notify()));
         }
-        let customize = match foot {
-            Some(Gallery::Colors) => Some(dialog::button(
+        let more: Vec<Stateful<Div>> = match gallery {
+            Gallery::Themes => vec![
+                dialog::button("&Browse for Themes\u{2026}", cx, Self::browse_for_themes),
+                dialog::button("S&ave Current Theme\u{2026}", cx, Self::save_current_theme),
+            ],
+            Gallery::Colors => vec![dialog::button(
                 "&Customize Colors\u{2026}",
                 cx,
                 Self::customize_theme_colors,
-            )),
-            Some(Gallery::Fonts) => Some(dialog::button(
+            )],
+            Gallery::Fonts => vec![dialog::button(
                 "&Customize Fonts\u{2026}",
                 cx,
                 Self::customize_theme_fonts,
-            )),
-            _ => None,
+            )],
+            Gallery::Effects => Vec::new(),
         };
         let close = dialog::default_button("Close", cx, Self::close_themes);
         let foot = div()
@@ -675,7 +1166,7 @@ impl Workbook {
             .flex_none()
             .justify_between()
             .gap_2()
-            .child(div().flex().children(customize))
+            .child(div().flex().flex_wrap().gap_2().children(more))
             .child(close);
         let top = self.bar_height() + 24.;
         dialog::panel(gallery.title(), width + 40., top, window, cx)
@@ -683,6 +1174,9 @@ impl Workbook {
             .track_focus(&self.themes.focus)
             .child(list)
             .child(foot)
+            .on_action(cx.listener(|this, _: &ContextMenu, window, cx| {
+                this.kept_menu_by_keys(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_themes(window, cx);
             }))
@@ -814,7 +1308,11 @@ impl Workbook {
                 dialog::button("Cancel", cx, Self::close_themes),
             ]));
         let top = self.bar_height() + 24.;
-        let panel = dialog::panel("Create New Theme Colors", COLORS_W, top, window, cx)
+        let title = match d.old {
+            Some(_) => "Edit Theme Colors",
+            None => "Create New Theme Colors",
+        };
+        let panel = dialog::panel(title, COLORS_W, top, window, cx)
             .child(div().flex().gap_4().child(left).child(right))
             .child(self.theme_name_row(d.name.text(), window, cx))
             .children(error_line(d.error))
@@ -920,7 +1418,11 @@ impl Workbook {
             );
         let left = div().flex().flex_col().gap_2().child(major).child(minor);
         let top = self.bar_height() + 24.;
-        let panel = dialog::panel("Create New Theme Fonts", FONTS_W, top, window, cx)
+        let title = match d.old {
+            Some(_) => "Edit Theme Fonts",
+            None => "Create New Theme Fonts",
+        };
+        let panel = dialog::panel(title, FONTS_W, top, window, cx)
             .child(div().flex().gap_4().child(left).child(sample))
             .child(self.theme_name_row(d.name.text(), window, cx))
             .children(error_line(d.error))
@@ -1032,8 +1534,8 @@ mod tests {
             let colors = &wb.state.book.theme().colors;
             assert_eq!((colors.name.as_str(), colors.colors[4]), ("Mine", 0x112233));
         });
-        // The gallery lists it under Custom, and the dialog opens on it
-        // under its name.
+        // The gallery lists it under Custom, and the dialog opens on its
+        // colours, for another set.
         vcx.dispatch_action(ThemeColorsGallery);
         vcx.run_until_parked();
         let names = said();
@@ -1044,7 +1546,8 @@ mod tests {
         vcx.run_until_parked();
         wb.update_in(vcx, |wb, window, cx| {
             assert_eq!(wb.themes.gallery, None);
-            assert_eq!(wb.themes.colors.as_ref().unwrap().name.text(), "Mine");
+            let d = wb.themes.colors.as_ref().unwrap();
+            assert_eq!((d.name.text(), d.colors[4]), ("Custom 1", 0x112233));
             wb.close_themes(window, cx);
             // One step back and the workbook has the theme it had.
             wb.update(cx, |s| s.undo());
@@ -1091,6 +1594,120 @@ mod tests {
         let names = said();
         let custom = "Custom 1, Heading Font: Georgia, Body Font: Verdana";
         assert!(names.iter().any(|n| n == custom), "{names:?}");
+    }
+
+    #[gpui::test]
+    fn sets_that_were_kept_are_in_every_workbook(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.customize_theme_colors(window, cx);
+            wb.set_theme_color(4, 0x112233, cx);
+            wb.themes.colors.as_mut().unwrap().name = TextBuffer::new("Mine");
+            wb.save_theme_colors(window, cx);
+        });
+        // Another workbook lists them, not marked: it is not in them.
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.state = crate::state::GridState::new(Book::new());
+            wb.open_theme_gallery(Gallery::Colors, window, cx);
+            assert_eq!(wb.themes.kept.colors.len(), 1);
+            assert_ne!(wb.themes.kept.colors[0], wb.state.book.theme().colors);
+            // Edited, the workbook takes them as they now are.
+            wb.open_kept_menu(Gallery::Colors, 0, gpui::point(px(9.), px(9.)), cx);
+        });
+        vcx.run_until_parked();
+        let names = said();
+        for name in ["Mine", "Apply", "Edit\u{2026}", "Delete\u{2026}"] {
+            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+        }
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.close_menu(cx);
+            wb.edit_kept_theme(window, cx);
+            let d = wb.themes.colors.as_mut().unwrap();
+            assert_eq!((d.name.text(), d.colors[4]), ("Mine", 0x112233));
+            d.name = TextBuffer::new("Ours");
+            wb.set_theme_color(4, 0x445566, cx);
+            wb.save_theme_colors(window, cx);
+            let colors = wb.state.book.theme().colors.clone();
+            assert_eq!((colors.name.as_str(), colors.colors[4]), ("Ours", 0x445566));
+            assert_eq!(kept::read().colors, [colors]);
+            // Deleted once that is confirmed.
+            wb.open_theme_gallery(Gallery::Colors, window, cx);
+            wb.themes.target = Some((Gallery::Colors, 0));
+            wb.delete_kept_theme(window, cx);
+        });
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("Yes");
+        vcx.run_until_parked();
+        assert!(kept::read().colors.is_empty());
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.book.theme().colors.name, "Ours");
+        });
+    }
+
+    #[gpui::test]
+    fn a_theme_is_saved_and_opened_by_its_file(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let dir = kept::folder(Gallery::Themes).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        wb.update_in(vcx, |wb, _, cx| {
+            let ion = THEMES.iter().position(|t| t.label == "Ion").unwrap();
+            wb.update(cx, |s| s.apply_theme_choice(ThemeChoice::Theme(ion)));
+            // The name may be typed without the ending.
+            wb.save_theme_as(dir.join("Mine"), cx);
+            assert!(wb.notice.is_none());
+            wb.update(cx, |s| s.undo());
+            let path = dir.join("Mine.thmx");
+            let read = themes::read_theme(&path);
+            wb.theme_read(path, read, cx);
+            let theme = wb.state.book.theme();
+            assert_eq!(
+                (theme.name.as_str(), theme.colors.name.as_str()),
+                ("Mine", "Ion")
+            );
+            wb.update(cx, |s| s.undo());
+            assert_eq!(*wb.state.book.theme(), Theme::office_2013());
+            // What is no theme is said, and changes nothing.
+            let path = dir.join("none.thmx");
+            std::fs::write(&path, "none").unwrap();
+            let read = themes::read_theme(&path);
+            wb.theme_read(path, read, cx);
+            assert!(wb.notice.is_some());
+            assert_eq!(*wb.state.book.theme(), Theme::office_2013());
+        });
+    }
+
+    #[gpui::test]
+    fn effects_are_a_gallery_and_pointing_tries_them(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(ThemeEffectsGallery);
+        vcx.run_until_parked();
+        let names = said();
+        for name in ["Effects", "Subtle Solids", "Glossy"] {
+            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+        }
+        wb.update_in(vcx, |wb, window, cx| {
+            let images = &wb.themes.pictures.images;
+            assert_eq!(images.len(), EFFECT_LABELS.len());
+            assert!(images.iter().all(Option::is_some));
+            let label = |l: &str| EFFECT_LABELS.iter().position(|e| *e == l).unwrap();
+            let glossy = Pick::Built(ThemeChoice::Effects(label("Glossy")));
+            let was = wb.state.book.shape_theme().clone();
+            assert!(!wb.is_dirty());
+            // Pointing shows it, and the workbook is as it was.
+            wb.try_theme(Gallery::Effects, glossy, true, cx);
+            assert_ne!(*wb.state.book.shape_theme(), was);
+            assert!(!wb.is_dirty());
+            assert_eq!(*wb.book_to_save(cx).shape_theme(), was);
+            wb.try_theme(Gallery::Effects, glossy, true, cx);
+            wb.try_theme(Gallery::Effects, glossy, false, cx);
+            assert_eq!(*wb.state.book.shape_theme(), was);
+            wb.try_theme(Gallery::Effects, glossy, true, cx);
+            wb.pick(Gallery::Effects, glossy, window, cx);
+            assert!(wb.is_dirty() && !wb.themes.is_modal());
+            assert_eq!(wb.state.book.theme().effects.name, "Glossy");
+            wb.update(cx, |s| s.undo());
+            assert_eq!(*wb.state.book.shape_theme(), was);
+        });
     }
 
     #[gpui::test]

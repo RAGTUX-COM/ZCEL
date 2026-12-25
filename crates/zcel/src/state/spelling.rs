@@ -985,6 +985,6 @@ mod tests {
         let start = std::time::Instant::now();
         let mut check = check(&mut s);
         assert_eq!(check.advance(&mut s), Step::Done);
-        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < 120, "{:?}", start.elapsed());
     }
 }

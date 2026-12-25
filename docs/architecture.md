@@ -190,7 +190,9 @@ way. What is chosen in one is what its linked cell says, so it is asked of
 `Book::control`, not of the drawing; `Book::work_control` is what a press
 does to both. Its file has it three times, in its `ctrlProp` part, the
 sheet's `<control>` and the VML drawing, and a save patches all three
-(`package/controls.rs`).
+(`package/controls.rs`). Embedded objects and ActiveX controls have the
+same places but for the first, and Excel goes by the sheet's element:
+`package/objects.rs` writes them.
 
 ## Cell storage
 

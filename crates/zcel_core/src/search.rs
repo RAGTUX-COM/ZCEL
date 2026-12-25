@@ -151,6 +151,7 @@ impl Search {
             LookIn::Formulas => Some(localized(language, book.input(sheet, at)?)),
             LookIn::Values => match book.get(sheet, at)? {
                 CellValue::Error(e) => Some(Cow::Borrowed(language.error_value(*e))),
+                CellValue::Picture(picture) => Some(Cow::Borrowed(picture.label())),
                 _ => book
                     .shown_in(sheet, at, book.format_at(sheet, at))
                     .map(Cow::Owned),

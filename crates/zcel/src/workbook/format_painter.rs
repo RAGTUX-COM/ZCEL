@@ -3,7 +3,7 @@
 //! button is let go, and a double-click of the button keeps the painter
 //! on until Escape (`state/format_painter.rs`).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{Context, Div, actions, prelude::*};
 
@@ -19,7 +19,8 @@ impl Workbook {
     /// The button: picks the formats up, or puts the painter down; the
     /// second press of a double-click locks it on instead.
     fn press_format_painter(&mut self, cx: &mut Context<Self>) {
-        let now = Instant::now();
+        // The clock tests set, and else the time.
+        let now = cx.background_executor().now();
         let double = self.state.format_painter().is_some()
             && self
                 .painter_pressed
@@ -107,5 +108,17 @@ mod tests {
             click(wb, CellRef::new(6, 6), cx);
             assert!(!wb.state.style_at(CellRef::new(6, 6)).bold);
         });
+    }
+
+    #[gpui::test]
+    fn presses_far_apart_are_no_double_click(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(FormatPainter);
+        vcx.executor()
+            .advance_clock(DOUBLE_CLICK + Duration::from_millis(1));
+        // The second puts the painter down.
+        vcx.dispatch_action(FormatPainter);
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, _| assert!(wb.state.format_painter().is_none()));
     }
 }

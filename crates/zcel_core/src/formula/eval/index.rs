@@ -299,7 +299,7 @@ pub(super) struct RangeIndex {
     number_positions: Vec<u32>,
     /// Positions of `FALSE` and of `TRUE`.
     bools: [Vec<u32>; 2],
-    /// Positions of errors, which lookups never match.
+    /// Positions of errors and pictures, which no key here matches.
     errors: Vec<u32>,
     /// Positions of every filled cell, in order, for the approximate
     /// lookups that pass over empty cells; worked out the first time one
@@ -335,7 +335,7 @@ impl RangeIndex {
                 CellValue::Number(n) => numbers.push((*n + 0., p)),
                 CellValue::Text(t) => texts.push((fold_hash(t), p)),
                 CellValue::Bool(b) => bools[usize::from(*b)].push(p),
-                CellValue::Error(_) => errors.push(p),
+                CellValue::Error(_) | CellValue::Picture(_) => errors.push(p),
             }
         });
         // Each value's positions stay in order.
