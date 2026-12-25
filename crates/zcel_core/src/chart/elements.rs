@@ -246,6 +246,30 @@ pub(super) const AXIS_TITLE: &str = "Axis Title";
 const MARKED_LINES: (u32, f32) = (332, 2.19);
 
 impl Chart {
+    /// Where the labels of the series of `index` can be, as Excel lists
+    /// the places, and where they are.
+    pub fn label_places(&self, index: u32) -> (Vec<LabelPos>, Option<LabelPos>) {
+        use LabelPos::{
+            Above, Below, BestFit, Center, InsideBase, InsideEnd, Left, OutsideEnd, Right,
+        };
+        let Some((plot, at)) = self.series_at(index) else {
+            return (Vec::new(), None);
+        };
+        let plot = &self.plots[plot];
+        let places = [
+            Center, Left, Right, Above, Below, InsideEnd, InsideBase, OutsideEnd, BestFit,
+        ]
+        .into_iter()
+        .filter(|p| label_position(&plot.kind, Some(*p)) == *p)
+        .collect::<Vec<_>>();
+        // A kind with one place has none to choose.
+        if places.len() < 2 {
+            return (Vec::new(), None);
+        }
+        let given = plot.series[at].labels().and_then(|l| l.position);
+        (places, Some(label_position(&plot.kind, given)))
+    }
+
     /// Whether a title that says nothing of its own shows a series' name:
     /// the only series', or the first of a pie's, if it has one. The
     /// others' says [`CHART_TITLE`], as do the kinds Excel 2016 brought.

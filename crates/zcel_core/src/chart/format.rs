@@ -58,7 +58,7 @@ impl Dash {
     }
 
     /// A dash and a gap, in widths of the line.
-    fn lengths(self) -> Option<(f32, f32)> {
+    pub fn lengths(self) -> Option<(f32, f32)> {
         match self {
             Self::Solid => None,
             Self::RoundDot => Some((1., 1.)),
@@ -326,6 +326,20 @@ impl Chart {
             },
         };
         Takes { fill, line, text }
+    }
+
+    /// Fills the series of `index` with the colour its place gives it, as
+    /// Excel's Automatic does. Says whether it could.
+    pub fn fill_automatically(&mut self, index: u32) -> bool {
+        let color = Ink::rgb(self.automatic_color(index));
+        if !self.format_part(Part::Series(index), &FormatEdit::Fill(Some(color))) {
+            return false;
+        }
+        let Some((plot, at)) = self.series_at(index) else {
+            return false;
+        };
+        self.plots[plot].series[at].fill = None;
+        true
     }
 
     /// What was set by hand on `part`.

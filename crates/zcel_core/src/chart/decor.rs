@@ -700,7 +700,7 @@ pub(super) fn dashes(points: &[(f32, f32)], on: f32, off: f32) -> Vec<Vec<(f32, 
 }
 
 /// The name a trendline goes by in the legend, as Excel names it.
-pub(super) fn trend_name(trend: &Trendline, series: &str) -> String {
+pub fn trend_name(trend: &Trendline, series: &str) -> String {
     if let Some(name) = &trend.name {
         return name.clone();
     }

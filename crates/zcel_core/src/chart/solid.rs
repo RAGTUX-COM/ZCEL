@@ -1044,7 +1044,7 @@ fn with_axes(
         }
     };
     if axis.minor_gridlines {
-        for v in super::minor_steps_of(scale, log) {
+        for v in super::minor_steps_of(scale, axis) {
             rule(&mut scene, up(v), !lying, &looks[1].minor_gridlines);
         }
     }

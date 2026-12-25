@@ -147,6 +147,26 @@ thread_local! {
     static NOTES: RefCell<Option<Vec<(Part, Shape)>>> = const { RefCell::new(None) };
 }
 
+/// What a value axis runs from and to, and how far apart its labels are
+/// (on a logarithmic one the base their steps multiply by).
+pub type Scale = (f64, f64, f64);
+
+thread_local! {
+    /// The scales of the axes, by their place in [`Chart::axes`], while
+    /// [`parts`] asks.
+    static SCALES: RefCell<[Option<Scale>; 4]> = const { RefCell::new([None; 4]) };
+}
+
+/// Keeps the scale axis `n` is drawn with, in powers of `log` if it has
+/// one, if anybody asks.
+pub(super) fn note_scale(n: usize, (start, end, step): Scale, log: Option<f64>) {
+    let scale = match log {
+        Some(base) => (base.powf(start), base.powf(end), base),
+        None => (start, end, step),
+    };
+    SCALES.with_borrow_mut(|scales| scales[n % 4] = Some(scale));
+}
+
 /// Keeps where `part`, or a piece of it, is drawn, if anybody asks.
 pub(super) fn note(part: Part, shape: impl FnOnce() -> Shape) {
     NOTES.with_borrow_mut(|notes| {
@@ -277,6 +297,7 @@ pub struct Parts {
     /// The parts the Chart Elements box lists, in its order, with their
     /// names.
     listed: Vec<(Part, String)>,
+    scales: [Option<Scale>; 4],
 }
 
 /// The parts of a chart laid out in a box `size` pixels wide and high,
@@ -290,10 +311,12 @@ pub fn parts(
     // A layout that asks within one that asks is not known here; the
     // notes of the outer one are kept apart all the same.
     let outer = NOTES.replace(Some(Vec::new()));
+    let others = SCALES.replace([None; 4]);
     let _ = arranged(chart, data, size, measure);
     let regions = NOTES.replace(outer).unwrap_or_default();
     let mut parts = Parts {
         regions,
+        scales: SCALES.replace(others),
         listed: Vec::new(),
     };
     parts.list(chart, data);
@@ -639,6 +662,11 @@ fn axis_name(chart: &Chart, n: usize) -> String {
 const NEAR: f32 = 3.;
 
 impl Parts {
+    /// The scale value axis `n` ([`Chart::axes`]) is drawn with.
+    pub fn scale(&self, n: usize) -> Option<Scale> {
+        self.scales[n % 4]
+    }
+
     /// Fills in what the Chart Elements box lists: the parts that are no
     /// series' by name, then each series with its labels, error bars and
     /// trendlines.

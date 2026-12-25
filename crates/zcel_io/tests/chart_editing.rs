@@ -64,6 +64,7 @@ fn bare(chart: &Chart) -> Chart {
     ] {
         // The style's, which a new chart leaves unsaid.
         axis.ticks = None;
+        axis.minor_ticks = None;
     }
     // A series' automatic colour, which a part in a style writes out, is
     // none of its own.

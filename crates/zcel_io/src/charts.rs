@@ -12,7 +12,7 @@ use zcel_core::chart::solid::{BarShape, View3d};
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
     FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
-    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UNITS, UpDownBars,
     by_point,
 };
 
@@ -151,6 +151,16 @@ impl Node {
         let mut out = Vec::new();
         collect(self, &mut out);
         out.join(" ")
+    }
+}
+
+/// Where an axis has its tick marks, by the word for it.
+fn tick_mark(word: &str) -> TickMark {
+    match word {
+        "in" => TickMark::Inside,
+        "out" => TickMark::Outside,
+        "none" => TickMark::None,
+        _ => TickMark::Cross,
     }
 }
 
@@ -305,14 +315,19 @@ pub(crate) fn read_in(xml: &str, accents: [u32; 6], grounds: [u32; 4]) -> Option
             .at(&["scaling", "max"])
             .and_then(|n| n.attr("val")?.parse().ok()),
         major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
+        minor_unit: node.val("minorUnit").and_then(|v| v.parse().ok()),
+        units: node.child("dispUnits").and_then(|units| {
+            let named = units.val("builtInUnit");
+            match UNITS.iter().find(|u| Some(u.0) == named) {
+                Some((_, _, of)) => Some(*of),
+                None => units.val("custUnit")?.parse().ok(),
+            }
+        }),
+        units_label: node.at(&["dispUnits", "dispUnitsLbl"]).is_some(),
         gridlines: node.child("majorGridlines").is_some(),
         minor_gridlines: node.child("minorGridlines").is_some(),
-        ticks: node.val("majorTickMark").map(|m| match m {
-            "in" => TickMark::Inside,
-            "out" => TickMark::Outside,
-            "none" => TickMark::None,
-            _ => TickMark::Cross,
-        }),
+        ticks: node.val("majorTickMark").map(tick_mark),
+        minor_ticks: node.val("minorTickMark").map(tick_mark),
         format: node
             .child("numFmt")
             .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
@@ -394,7 +409,11 @@ pub(crate) fn read_in(xml: &str, accents: [u32; 6], grounds: [u32; 4]) -> Option
     let title_overlay = chart
         .child("title")
         .is_some_and(|t| t.flag("overlay") == Some(true));
+    let legend_overlay = chart
+        .child("legend")
+        .is_some_and(|l| l.flag("overlay") == Some(true));
     let mut chart = Chart {
+        legend_overlay,
         title: None,
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         title_overlay,
