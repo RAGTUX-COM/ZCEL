@@ -354,7 +354,8 @@ impl Workbook {
         let focus = self.shape_tools.text_focus.clone();
         window.focus(&focus, cx);
         if let Some(typed) = typed {
-            self.edit_shape_text(cx, |b| b.insert(typed));
+            let typed = edit::cleaned(typed);
+            self.edit_shape_text(cx, |b| b.insert(&typed));
         }
         cx.notify();
         true
@@ -518,11 +519,13 @@ impl Workbook {
         if let Some(typing) = &mut self.shape_tools.typing
             && let Some(at) = nearest(&typing.lines, to)
         {
+            let before = typing.text.clone();
             match clicks {
                 0 | 1 => typing.text.move_to(at, extend),
                 2 => typing.text.select_word_at(at),
                 _ => typing.text.select_all(),
             }
+            edit::settle(&before, &mut typing.text);
             cx.notify();
         }
     }
@@ -532,7 +535,9 @@ impl Workbook {
             let cursor = typing.text.cursor();
             let to = line_over(&typing.lines, cursor, up);
             let end = if up { 0 } else { typing.text.text().len() };
+            let before = typing.text.clone();
             typing.text.move_to(to.unwrap_or(end), extend);
+            edit::settle(&before, &mut typing.text);
             cx.notify();
         }
     }

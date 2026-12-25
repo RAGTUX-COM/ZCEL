@@ -763,6 +763,199 @@ mod tests {
         assert_eq!(words.as_deref(), Some("and a^2"));
     }
 
+    /// The text being typed in the shape, with its marks, and what is
+    /// selected of it.
+    fn typed(wb: &Workbook) -> (String, Option<std::ops::Range<usize>>) {
+        let typing = wb.shape_tools.typing.as_ref().unwrap();
+        (typing.text.text().to_owned(), typing.text.selection())
+    }
+
+    /// Selected with the pointer or the arrows up and down, a structure is
+    /// selected whole: what is typed then leaves an equation behind.
+    #[gpui::test]
+    fn a_selection_by_pointer_or_line_holds_whole_structures(cx: &mut TestAppContext) {
+        use gpui::{point, px};
+
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(InsertEquation);
+        vcx.simulate_input("ab");
+        vcx.simulate_input("/cd");
+        vcx.simulate_input(" ");
+        vcx.run_until_parked();
+        let whole = wb.read_with(vcx, |wb, _| typed(wb).0);
+        let range = zcel_core::math::edit::zones(&whole)[0].clone();
+        let is_whole = |selected: Option<std::ops::Range<usize>>| {
+            let Some(selected) = selected else {
+                return true;
+            };
+            if selected.end <= range.start || range.end <= selected.start {
+                return true;
+            }
+            if selected.start < range.start || range.end < selected.end {
+                // Out of the equation, or into it: with its marks.
+                return selected.start < range.start && range.end < selected.end;
+            }
+            let inside = &whole[range.clone()];
+            let (from, to) = (selected.start - range.start, selected.end - range.start);
+            zcel_core::math::edit::balanced(inside, from..to) == (from..to)
+        };
+        // Into the denominator, then up into the numerator, selecting.
+        vcx.simulate_keystrokes("left left shift-up");
+        vcx.run_until_parked();
+        let (_, selected) = wb.read_with(vcx, |wb, _| typed(wb));
+        assert!(
+            selected.is_some() && is_whole(selected.clone()),
+            "{selected:?}"
+        );
+        // From every place to every place under the pointer.
+        let spots: Vec<_> = wb.read_with(vcx, |wb, _| {
+            let id = wb.typing_shape().unwrap();
+            let drawing = wb.state.book.drawing(wb.state.sheet(), id).unwrap();
+            let rect = wb.state.drawing_rect(&drawing.anchor);
+            let at = |n: usize| {
+                (
+                    rect.x + rect.w * (n % 12) as f32 / 12.,
+                    rect.y + rect.h * (n / 12) as f32 / 6.,
+                )
+            };
+            (0..72).map(at).collect()
+        });
+        for (n, clicks) in (0..72).map(|n| (n, 1 + n % 2)) {
+            wb.update(vcx, |wb, cx| {
+                let origin = wb.in_cells(point(px(0.), px(0.)));
+                let at = |n: usize| {
+                    let (x, y) = spots[n];
+                    point(px(x - origin.0), px(y - origin.1))
+                };
+                wb.point_shape_text(at(n), clicks, false, cx);
+                assert!(is_whole(typed(wb).1), "{n}");
+                for to in (0..72).step_by(5) {
+                    wb.point_shape_text(at(to), 1, true, cx);
+                    let (_, selected) = typed(wb);
+                    assert!(is_whole(selected.clone()), "{n} to {to}: {selected:?}");
+                }
+            });
+        }
+    }
+
+    /// A text with the marks an equation is typed in with is no equation,
+    /// and what no file can hold is not taken.
+    #[gpui::test]
+    fn marks_on_the_clipboard_are_not_taken(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(InsertEquation);
+        vcx.simulate_input("x");
+        for text in [
+            format!("{ZONE_END}a{ZONE_TREE}b\u{fdd0}"),
+            "\u{fdd3}\u{1}c\u{ffff}".to_owned(),
+        ] {
+            vcx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            vcx.dispatch_action(crate::workbook::Paste);
+            vcx.run_until_parked();
+        }
+        let (text, equations) = wb.read_with(vcx, |wb, _| shape(wb));
+        assert_eq!(text, format!("{ZONE_START}xabc{ZONE_END}"));
+        assert_eq!(equations.len(), 1);
+    }
+
+    /// What an input method composes replaces what it had put there
+    /// before, in a shape selected, in an equation, and where a space
+    /// builds up what it is composed after.
+    #[gpui::test]
+    fn an_input_method_composes_in_a_shape(cx: &mut TestAppContext) {
+        use gpui::EntityInputHandler;
+
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(InsertEquation);
+        vcx.simulate_input("x");
+        vcx.run_until_parked();
+        let compose = |vcx: &mut gpui::VisualTestContext, texts: &[&str], done: &str| {
+            wb.update_in(vcx, |wb, window, cx| {
+                for text in texts {
+                    let end = text.encode_utf16().count();
+                    let at = Some(end..end);
+                    wb.replace_and_mark_text_in_range(None, text, at, window, cx);
+                }
+                wb.replace_text_in_range(None, done, window, cx);
+            });
+            vcx.run_until_parked();
+            wb.read_with(vcx, |wb, _| shape(wb).0)
+        };
+        let text = compose(vcx, &["n", "\u{306b}", "\u{306b}h"], "\u{65e5}");
+        assert_eq!(text, format!("{ZONE_START}x\u{65e5}{ZONE_END}"));
+        // With the shape selected and not yet typed in.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.typing_shape().is_none()));
+        let text = compose(vcx, &["n", "\u{306b}"], "\u{65e5}");
+        assert_eq!(text, format!("{ZONE_START}x\u{65e5}{ZONE_END}\u{65e5}"));
+        // A space builds the fraction: nothing is marked that is not there.
+        vcx.dispatch_action(InsertEquation);
+        vcx.simulate_input("a/b");
+        vcx.run_until_parked();
+        compose(vcx, &[" "], "+");
+        let (typed, model) = wb.read_with(vcx, |wb, _| {
+            let id = wb.typing_shape().unwrap();
+            (typed(wb).0, wb.state.shape_typed_text(id).unwrap())
+        });
+        assert_eq!(typed, model);
+    }
+
+    /// Enter, Tab and Escape in an equation, and undo and redo while it is
+    /// typed: the shape holds what is typed, and an equation still.
+    #[gpui::test]
+    fn undo_and_the_other_keys_leave_what_the_shape_holds(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(InsertEquation);
+        vcx.simulate_input("a/b");
+        vcx.simulate_input(" ");
+        let check = |vcx: &mut gpui::VisualTestContext, what: &str| {
+            vcx.run_until_parked();
+            wb.read_with(vcx, |wb, _| {
+                let Some(id) = wb.typing_shape() else {
+                    return;
+                };
+                let typing = wb.shape_tools.typing.as_ref().unwrap();
+                let model = wb.state.shape_typed_text(id).unwrap();
+                let (text, at) = (typing.text.text(), typing.text.cursor());
+                assert_eq!(text, model, "{what}");
+                let mut there = typing.text.clone();
+                zcel_core::math::edit::settle(&typing.text, &mut there);
+                assert_eq!(there.cursor(), at, "{what}");
+            })
+        };
+        for keys in [
+            "left",
+            "enter",
+            "tab",
+            "shift-tab",
+            "ctrl-z",
+            "ctrl-z",
+            "ctrl-y",
+            "ctrl-y",
+            "home",
+            "x",
+            "ctrl-z",
+            "end",
+            "shift-home",
+            "ctrl-x",
+            "ctrl-z",
+            "ctrl-a",
+            "delete",
+            "ctrl-z",
+            "ctrl-y",
+            "ctrl-z",
+            "ctrl-left",
+            "ctrl-shift-right",
+            "ctrl-backspace",
+            "up",
+            "down",
+        ] {
+            vcx.simulate_keystrokes(keys);
+            check(vcx, keys);
+        }
+    }
+
     #[gpui::test]
     fn the_equation_tab_puts_in_structures_and_symbols(cx: &mut TestAppContext) {
         use zcel_core::math::gallery;

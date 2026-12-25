@@ -3,6 +3,7 @@
 //! the editing keys, and the platform's input method through GPUI's
 //! input handler, which is also how ordinary typing arrives.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -579,9 +580,15 @@ impl Workbook {
         if target == TextTarget::Cell && range.is_none() {
             self.state.correct_word(text.chars().next());
         }
+        // The marks an equation is typed in with mean one, wherever a text
+        // on the clipboard has them from.
+        let text = match target {
+            TextTarget::Shape => Cow::Owned(zcel_core::math::edit::cleaned(text)),
+            _ => Cow::Borrowed(text),
+        };
         self.edit_text_of(target, cx, |b| match range {
-            Some(range) => b.replace(range, text),
-            None => b.insert(text),
+            Some(range) => b.replace(range, &text),
+            None => b.insert(&text),
         });
     }
 
@@ -1024,7 +1031,11 @@ impl Workbook {
             _ => false,
         };
         if several {
-            text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+            let text = text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n");
+            match target {
+                TextTarget::Shape => zcel_core::math::edit::cleaned(&text),
+                _ => text,
+            }
         } else {
             text.lines().next().unwrap_or_default().to_owned()
         }
@@ -1214,11 +1225,25 @@ impl EntityInputHandler for Workbook {
                 .or_else(|| b.selection().or(Some(b.cursor()..b.cursor()))),
             (_, None) => None,
         };
-        let start = range.as_ref().map_or(0, |r| r.start);
+        let mut start = range.as_ref().map_or(0, |r| r.start);
         self.type_into(target, range, new_text, window, cx);
-        if self.text_of(target).is_none() {
+        let mut target = target;
+        if target == TextTarget::Cell && self.typing_shape().is_some() {
+            // The first of what is composed went into the shape selected.
+            target = TextTarget::Shape;
+            let end = self.text_of(target).map_or(0, |b| b.cursor());
+            start = end.saturating_sub(new_text.len());
+        }
+        let Some(text) = self.text_of(target) else {
             // The entry waits on a prompt; the composition lands when it
             // is answered.
+            return;
+        };
+        if target == TextTarget::Shape
+            && text.text().get(start..start + new_text.len()) != Some(new_text)
+        {
+            // An equation took it in otherwise than it was typed.
+            cx.notify();
             return;
         }
         self.marked = Some(start..start + new_text.len());
