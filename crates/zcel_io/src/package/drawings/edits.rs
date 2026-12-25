@@ -621,12 +621,15 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
                 EffectKind::SoftEdges => &["softEdge"],
             };
             // The theme gives a shape of some styles a shadow, which only a
-            // list of its own takes off: empty, as Excel writes it.
-            let of_theme = object
-                .child("style")
-                .and_then(|s| s.child("effectRef"))
-                .and_then(|r| r.tag.get("idx"))
-                .is_some_and(|idx| idx != "0");
+            // list of its own takes off: empty, as Excel writes it. Taking
+            // off another kind, which the shape has not, leaves that
+            // shadow, as Excel does.
+            let of_theme = matches!(kind, EffectKind::Shadow)
+                && object
+                    .child("style")
+                    .and_then(|s| s.child("effectRef"))
+                    .and_then(|r| r.tag.get("idx"))
+                    .is_some_and(|idx| idx != "0");
             let props = look(object);
             if let Some(list) = props.child_mut("effectLst") {
                 list.remove(names);

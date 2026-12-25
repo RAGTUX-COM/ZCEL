@@ -12,7 +12,7 @@ use zcel_core::shape::{Dash, Fill, Object, ObjectKind, Shape};
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, Marker, SheetId};
 use zcel_io::shapes::{
     EffectKind, LetterEdit, NewShape, ShapeEdit, ThemeStyle, edited, free_number, glows, grouped,
-    new_shape, shadows, soft_edges, ungrouped,
+    new_shape, reflections, shadows, soft_edges, ungrouped,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -254,8 +254,18 @@ fn a_shape_is_given_effects_and_loses_them() {
         let new = edited(&made(rectangle, 1, 1), edits).unwrap();
         new.source.unwrap().0.to_string()
     };
-    assert!(xml(&[ShapeEdit::Style(intense), none.clone()]).contains("<a:effectLst/>"));
+    assert!(xml(&[ShapeEdit::Style(intense.clone()), none.clone()]).contains("<a:effectLst/>"));
     assert!(!xml(&[none]).contains("effectLst"));
+    // No Glow, No Reflection and No Soft Edges leave the theme's shadow
+    // (Excel 365 keeps it, written into the shape's own list).
+    for kind in [
+        EffectKind::Glow,
+        EffectKind::Reflection,
+        EffectKind::SoftEdges,
+    ] {
+        let edits = [ShapeEdit::Style(intense.clone()), ShapeEdit::NoEffect(kind)];
+        assert!(!xml(&edits).contains("effectLst"), "{kind:?}");
+    }
 
     let two = [1, 5].map(|col| (made(rectangle, col, 1), place(col, 1).1));
     let (anchor, at) = place(1, 1);
@@ -527,6 +537,98 @@ fn write_files_for_excel() {
     }
     let path = out.join("changed-shapes.xlsx");
     zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
+}
+
+/// Shapes with every effect of Shape Effects' galleries and with their
+/// text coloured, for `read-shape-effects.ps1` to open in Excel and read
+/// back: `made-effects.xlsx` in `ZCEL_ORACLE_DIR`, each shape named after
+/// what it was given.
+#[test]
+#[ignore = "writes files for Excel"]
+fn write_effects_for_excel() {
+    let out = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    std::fs::create_dir_all(&out).unwrap();
+    let rectangle = by_label("Rectangle").unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut count = 0;
+    let mut put = |book: &mut Book, name: &str, shape: GalleryShape, edits: &[ShapeEdit]| {
+        let (anchor, at) = place(1 + count % 8 * 3, 1 + count / 8 * 6);
+        count += 1;
+        let new = new_shape(&NewShape {
+            preset: shape.preset,
+            name: name.to_owned(),
+            text_box: shape.text_box,
+            heads: shape.heads,
+            flips: (false, false),
+            anchor,
+            at,
+        });
+        book.paste_drawing(sheet, edited(&new, edits).unwrap());
+    };
+    let all = shadows().into_iter().flat_map(|(_, looks)| looks.iter());
+    let all = all.chain(reflections()).chain(glows()).chain(soft_edges());
+    for look in all {
+        put(&mut book, look.name, rectangle, &[ShapeEdit::Look(*look)]);
+    }
+    // One of each kind, given in the order the file does not have them
+    // in, and then some taken off again.
+    let every = [
+        ShapeEdit::Look(soft_edges()[2]),
+        ShapeEdit::Look(reflections()[1]),
+        ShapeEdit::Look(shadows()[1].1[0]),
+        ShapeEdit::Look(glows()[3]),
+        ShapeEdit::Look(shadows()[0].1[2]),
+    ];
+    put(&mut book, "every", rectangle, &every);
+    let mut fewer = every.to_vec();
+    fewer.push(ShapeEdit::NoEffect(EffectKind::Glow));
+    fewer.push(ShapeEdit::NoEffect(EffectKind::Reflection));
+    put(&mut book, "shadow and soft", rectangle, &fewer);
+    let intense = ThemeStyle {
+        line: (0, ShapeColor::theme(4)),
+        fill: (3, ShapeColor::theme(4)),
+        effect: 3,
+        text: ShapeColor::theme(0),
+    };
+    let styled = ShapeEdit::Style(intense);
+    put(&mut book, "style", rectangle, &[styled.clone()]);
+    let none = ShapeEdit::NoEffect(EffectKind::Shadow);
+    put(&mut book, "style no shadow", rectangle, &[styled.clone(), none]);
+    let glow = ShapeEdit::Look(glows()[0]);
+    put(&mut book, "style glow", rectangle, &[styled.clone(), glow.clone()]);
+    let none = ShapeEdit::NoEffect(EffectKind::Glow);
+    put(&mut book, "style no glow", rectangle, &[styled, none]);
+    put(&mut book, "line glow", by_label("Line").unwrap(), &[glow]);
+    // Text Fill: a colour of the theme, one of its own, and the style's
+    // again.
+    let text = ShapeEdit::Text("Text".into());
+    let color = |c: Option<ShapeColor>| ShapeEdit::Letters(LetterEdit::Color(c));
+    let theme = color(Some(ShapeColor::theme(5)));
+    put(&mut book, "text theme", rectangle, &[text.clone(), theme.clone()]);
+    let red = color(Some(ShapeColor::rgb(0xC0_0000)));
+    put(&mut book, "text red", rectangle, &[text.clone(), red.clone()]);
+    put(&mut book, "text automatic", rectangle, &[text.clone(), red.clone(), color(None)]);
+    put(&mut book, "text coloured first", rectangle, &[red, text]);
+    let path = out.join("made-effects.xlsx");
+    zcel_io::save_as(&book, sheet, &path, None).unwrap();
+    // And each given another effect after a load, over the file.
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+    let more = [
+        ShapeEdit::Look(glows()[7]),
+        ShapeEdit::Look(shadows()[2].1[1]),
+        ShapeEdit::NoEffect(EffectKind::SoftEdges),
+        ShapeEdit::Look(reflections()[4]),
+        ShapeEdit::NoEffect(EffectKind::Shadow),
+    ];
+    for (drawing, edit) in all.iter().zip(more.iter().cycle()) {
+        let new = edited(drawing, std::slice::from_ref(edit)).unwrap();
+        book.set_drawing(sheet, new);
+    }
+    let to = out.join("changed-effects.xlsx");
+    zcel_io::save_as(&book, sheet, &to, Some(&path)).unwrap();
 }
 
 #[test]
