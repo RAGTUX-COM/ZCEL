@@ -722,9 +722,18 @@ impl GridState {
     }
 
     /// The text of a shape, empty when it has none.
+    #[cfg(test)]
     pub fn shape_text(&self, id: DrawingId) -> Option<String> {
         let shape = self.shape_of(id)?;
         Some(shape.text.as_ref().map_or_else(String::new, |t| t.plain()))
+    }
+
+    /// The text of a shape as it is typed in: each equation as its tree
+    /// between its marks (`zcel_core::math::edit`), where
+    /// [`Self::shape_text`] has its linear form.
+    pub fn shape_typed_text(&self, id: DrawingId) -> Option<String> {
+        let shape = self.shape_of(id)?;
+        Some(shape.text.as_ref().map_or_else(String::new, |t| t.typed()))
     }
 
     /// Makes `text` a shape's. What is typed without anything else between

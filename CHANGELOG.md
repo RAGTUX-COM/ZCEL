@@ -125,9 +125,27 @@ ordinary code changes meet the optimised build before a tag.
   PDF. They are set in Cambria Math when the computer has it, else in
   another math font it has. Insert > Equation puts one in a text box,
   typed in linear form (`a/b`, `x^2`, `\sqrt x`, `\sum_(i=1)^n i`,
-  `\alpha`) and built up as Excel builds it when the typing ends; it is
-  saved as Excel saves its own. An equation Excel wrote is kept in the
-  file as it was.
+  `\alpha`) and built up at each space, as Excel builds it, with the
+  caret in what was built: the arrow keys go through numerator and
+  denominator, scripts and limits, and Backspace at a fraction or a root
+  selects it before it takes it out. It is saved as Excel saves its own.
+  An equation Excel wrote is kept in the file as it was, and typing in
+  it changes only what is typed: where its limits stand, which sides of
+  a box are drawn and letters set upright by hand stay as they were.
+  Copying text that holds an equation puts the equation on the clipboard
+  in linear form. A screen reader is told a shape's text, an equation in
+  it in linear form.
+- The Equation tab, shown while the caret is in an equation: the
+  Equation gallery of ready-made equations, Professional and Linear,
+  Normal Text for the letters selected, the Symbols gallery with its
+  eight sets (Basic Math, Greek Letters, Letter-Like Symbols, Operators,
+  Arrows, Negated Relations, Scripts, Geometry) and the eleven
+  Structures galleries (Fraction, Script, Radical, Integral, Large
+  Operator, Bracket, Function, Accent, Limit and Log, Operator, Matrix),
+  each with Excel's entries under Excel's names. An entry goes where the
+  caret is, its empty places to be typed in, and what is selected goes
+  into the first of them. Ink Equation, the LaTeX conversions and
+  Equation Options are shown disabled.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
@@ -927,6 +945,16 @@ ordinary code changes meet the optimised build before a tag.
   in `.ods` files styles, validations, database ranges and picture names
   repeated without end. An `.ods` file with very many validated cells no
   longer loses some of them.
+- A workbook whose drawing part is not valid UTF-8 throughout opens with
+  its shapes. Excel itself can write such a part (a half of a character
+  pair in an equation); zcel took the part for missing, showed the sheet
+  with no drawings, said nothing, and dropped them on the next save. The
+  part is now read with the bad characters replaced, the status bar says
+  which part it was, and a save that changes nothing in the part leaves
+  its bytes as they were. The same holds for every other part read as
+  text, and a part that cannot be read at all (it does not unpack, or a
+  drawing part is not XML) is named in the warning where it was passed
+  over in silence.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

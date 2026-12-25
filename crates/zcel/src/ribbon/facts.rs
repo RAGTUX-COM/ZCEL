@@ -101,6 +101,8 @@ pub struct Facts {
     pub sparkline: Option<SparklineFacts>,
     /// The header or footer being typed in Page Layout view.
     pub header_footer: Option<HeaderFacts>,
+    /// The equation the caret is in, in the text of a shape.
+    pub equation: Option<EquationFacts>,
     /// The active cell is in a range with filter buttons.
     pub filtered: bool,
     /// A filter hides rows by something, which Clear takes off.
@@ -743,6 +745,8 @@ impl Facts {
             ruler: state.show_rulers(),
             // The workbook's: `Workbook::header_facts`.
             header_footer: None,
+            // The workbook's too: `Workbook::equation_facts`.
+            equation: None,
             focus_cell: FocusCell::default(),
             formulas: state.show_formulas(),
             view_mode: state.view_mode(),
@@ -961,6 +965,26 @@ pub struct HeaderFacts {
     pub align_with_margins: bool,
     /// The ready-made headers as this sheet would show them.
     pub presets: Vec<String>,
+}
+
+/// The equation being typed in, for the Equation tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EquationFacts {
+    /// The letters at the caret are ordinary text.
+    pub normal: bool,
+    /// Something of it is selected.
+    pub selected: bool,
+}
+
+/// A command of the Equation tab: while the caret is in an equation.
+pub fn equation(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal && f.equation.is_some())
+}
+
+/// Normal Text: for what is selected of the equation.
+pub fn equation_normal(f: &Facts) -> ControlState {
+    let on = f.equation.is_some_and(|e| e.normal);
+    ControlState::enabled(!f.modal && f.equation.is_some_and(|e| e.selected)).toggled(on)
 }
 
 /// A command of the Header & Footer tab: while one is typed, also

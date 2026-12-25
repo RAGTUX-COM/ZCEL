@@ -1001,15 +1001,20 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         .current(selected);
     // The words in a shape or a text box, and in those of a group, are
     // what it says.
+    match shape_words(drawing) {
+        Some(text) => access.value(text),
+        None => access,
+    }
+}
+
+/// The text in a drawing as it is read out, an equation in linear form
+/// without the marks about it. `None` for one with no text.
+pub(super) fn shape_words(drawing: &Drawing) -> Option<String> {
     let mut text = String::new();
     if let DrawingKind::Shape(object) | DrawingKind::Diagram(object) = &drawing.kind {
         add_text(object, &mut text);
     }
-    if text.is_empty() {
-        access
-    } else {
-        access.value(text)
-    }
+    (!text.is_empty()).then_some(text)
 }
 
 /// Adds the text of a shape, or of a group's shapes a line each, to `out`,
@@ -1019,6 +1024,8 @@ fn add_text(object: &zcel_core::shape::Object, out: &mut String) {
     match &object.kind {
         zcel_core::shape::ObjectKind::Shape(shape) => {
             let text = shape.text.as_ref().map(|t| t.plain()).unwrap_or_default();
+            let marks = zcel_core::math::edit::is_zone_mark;
+            let text: String = text.chars().filter(|c| !marks(*c)).collect();
             let text = text.trim();
             if !text.is_empty() && out.len() < MOST {
                 if !out.is_empty() {

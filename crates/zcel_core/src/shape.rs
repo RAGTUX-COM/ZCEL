@@ -274,6 +274,9 @@ pub struct Scene<'a> {
     pub colors: &'a [u32],
     /// The text of the cell a formula names, for shapes linked to one.
     pub linked: &'a dyn Fn(&str) -> Option<String>,
+    /// Where the equations of the text drawn are noted, for a caret in
+    /// one; nothing is noted when nobody asks.
+    pub equations: Option<&'a std::cell::RefCell<Vec<text::PlacedEquation>>>,
 }
 
 /// What the text of one shape is drawn with.
@@ -286,6 +289,7 @@ struct Look<'a> {
     family: Option<&'a str>,
     /// The colour of text that has none.
     text: Rgba,
+    equations: Option<&'a std::cell::RefCell<Vec<text::PlacedEquation>>>,
 }
 
 impl Look<'_> {
@@ -741,6 +745,7 @@ impl Shape {
             text: style
                 .and_then(|s| s.text.as_ref())
                 .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
+            equations: scene.equations,
         }
     }
 
@@ -1021,6 +1026,7 @@ mod tests {
                 theme: &ShapeTheme::default(),
                 colors: &[0xffffff, 0, 0xe8e8e8, 0x0e2841, 0x156082],
                 linked: &|f| (f == "$A$1").then(|| "from A1".to_owned()),
+                equations: None,
             },
         )
     }

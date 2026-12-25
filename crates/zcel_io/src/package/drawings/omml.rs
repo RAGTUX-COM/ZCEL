@@ -276,15 +276,18 @@ impl Writer<'_> {
                 }
                 out
             }
-            Math::Matrix { rows } => {
+            Math::Matrix { rows, places } => {
                 let columns = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
                 let column = child("mc").holding(
                     child("mcPr")
                         .holding(value("count", columns.to_string()))
                         .holding(value("mcJc", "center")),
                 );
-                let props = child("mPr")
-                    .holding(on("plcHide"))
+                let mut props = child("mPr");
+                if !places {
+                    props = props.holding(on("plcHide"));
+                }
+                let props = props
                     .holding(child("mcs").holding(column))
                     .holding(self.control());
                 let mut out = child("m").holding(props);

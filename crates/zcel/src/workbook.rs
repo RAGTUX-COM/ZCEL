@@ -929,6 +929,7 @@ pub struct Workbook {
     themes: book_themes::ThemesUi,
     symbols: symbol::SymbolUi,
     shape_tools: shape_tools::ShapeTools,
+    equation: equation::EquationTools,
     pictures: picture_tools::PictureTools,
     charts: charts::ChartsUi,
     /// The Sparkline Options dialog.
@@ -1120,6 +1121,7 @@ impl Workbook {
             themes: book_themes::ThemesUi::new(cx),
             symbols: symbol::SymbolUi::new(cx),
             shape_tools: shape_tools::ShapeTools::new(cx),
+            equation: equation::EquationTools::new(cx),
             pictures: picture_tools::PictureTools::new(cx),
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
@@ -1184,6 +1186,7 @@ impl Workbook {
             || self.themes.is_modal()
             || self.symbols.is_open()
             || self.shape_tools.is_modal()
+            || self.equation.is_modal()
             || self.pictures.is_modal()
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
@@ -4317,6 +4320,9 @@ impl Workbook {
         });
         entering(over, "motion: shape_tools", DIALOG, || {
             dialog::scope(|| self.render_shape_tools(window, cx))
+        });
+        entering(over, "motion: equation", DIALOG, || {
+            dialog::scope(|| self.render_equation_gallery(window, cx))
         });
         entering(over, "motion: picture_tools", DIALOG, || {
             dialog::scope(|| self.render_picture_tools(window, cx))

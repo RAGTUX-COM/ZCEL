@@ -948,11 +948,37 @@ impl Book {
         self.with_scene(sheet, measure, |scene| object.draw(size, scene))
     }
 
+    /// Where the equations in the text of a shape `size` pixels large are
+    /// drawn, each with the rows a caret can stand in.
+    pub fn shape_equations(
+        &self,
+        sheet: SheetId,
+        object: &Object,
+        size: (f64, f64),
+        measure: &dyn Measure,
+    ) -> Vec<crate::shape::text::PlacedEquation> {
+        let noted = std::cell::RefCell::new(Vec::new());
+        self.with_scene_noting(sheet, measure, Some(&noted), |scene| {
+            object.draw(size, scene)
+        });
+        noted.into_inner()
+    }
+
     /// Runs `draw` with what the shapes of `sheet` are drawn with.
     pub(super) fn with_scene<T>(
         &self,
         sheet: SheetId,
         measure: &dyn Measure,
+        draw: impl FnOnce(&Scene<'_>) -> T,
+    ) -> T {
+        self.with_scene_noting(sheet, measure, None, draw)
+    }
+
+    fn with_scene_noting<T>(
+        &self,
+        sheet: SheetId,
+        measure: &dyn Measure,
+        equations: Option<&std::cell::RefCell<Vec<crate::shape::text::PlacedEquation>>>,
         draw: impl FnOnce(&Scene<'_>) -> T,
     ) -> T {
         let linked = |formula: &str| {
@@ -976,6 +1002,7 @@ impl Book {
             theme: &self.shape_theme,
             colors,
             linked: &linked,
+            equations,
         })
     }
 

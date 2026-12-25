@@ -106,6 +106,9 @@ pub(crate) fn read(
         };
         let mut controls = super::controls::read(archive, &sheet.part, &sheet_rels);
         let Some(doc) = archive.read_shared(&part).and_then(|x| Doc::parse(&x)) else {
+            // Named by the sheet and not to be read: its drawings are
+            // missing, which the user is told.
+            archive.note_unreadable(&part);
             continue;
         };
         let part_rels = shared_rels(&part).map_or_else(HashMap::new, |rels| rels.by_ids());
@@ -622,11 +625,13 @@ pub(crate) fn apply(
             .into_iter()
             .find(|r| r.kind.ends_with("/drawing"))
             .map(|r| r.part(dir_of(&entry.part)));
-        let original = match &existing {
-            Some(part) => {
-                Some(Doc::parse(&required(&mut zip, part)?).ok_or_else(|| malformed(part))?)
-            }
+        let original_xml = match &existing {
+            Some(part) => Some(required(&mut zip, part)?),
             None => None,
+        };
+        let original = match (&existing, &original_xml) {
+            (Some(part), Some(xml)) => Some(Doc::parse(xml).ok_or_else(|| malformed(part))?),
+            _ => None,
         };
         // A copy's drawings were read from the part of the sheet it was
         // copied from, which its elements' relationships are in.
@@ -1155,13 +1160,13 @@ pub(crate) fn apply(
             removed.insert(rel.part(dir_of(&part)));
         }
         part_rels.remove(unused);
-        put(
-            &mut replaced,
-            &mut added,
-            &part,
-            doc.to_xml(),
-            existing.is_some(),
-        );
+        // A part nothing changed in keeps the bytes it had: what was
+        // read with bad text replaced is not written over with the
+        // replacements.
+        let xml = doc.to_xml();
+        if original_xml.as_deref() != Some(xml.as_str()) {
+            put(&mut replaced, &mut added, &part, xml, existing.is_some());
+        }
         let rels_xml = part_rels.to_xml();
         if part_rels_xml.is_some() || !part_rels.all().is_empty() {
             put(

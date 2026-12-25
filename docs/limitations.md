@@ -1615,19 +1615,44 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
-- **Equations** in text boxes and shapes are drawn and typed, but there is
-  no Equation tab: no Structures or Symbols galleries, no Ink Equation,
-  no switch between Professional and Linear. An equation is typed in
-  linear form after Insert > Equation, and while its shape is typed in it
-  shows in that form, as typed; it is built up when the typing ends, not
-  at each space as in Excel. `\alpha` and the other names become their
-  sign at the space after them. An equation Excel made is opened in
-  linear form as well, and what that form does not say is lost if the
-  equation itself is changed: whether a sum's limits are beside or under
-  it, which sides of a box are drawn, a phantom's options, letters set
-  upright by hand. Several equations in one paragraph become one of
-  several lines then. Changing the text about an equation leaves it as it
-  was.
+- **Equations** in text boxes and shapes are drawn and typed, and the
+  Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
+  Math, Math to LaTeX or Equation Options, which are shown disabled. A
+  gallery of the tab opens as a dialog in the window, not as a list
+  under its button; its entries are Excel's, by Excel's names, drawn by
+  zcel and so not line for line as Excel pictures them. The Symbols
+  gallery in the ribbon shows the first rows of the set chosen and does
+  not scroll; the other signs and the other sets are in the gallery
+  opened. After an entry is put in the caret is after it. Normal Text
+  works on letters that are selected; with nothing selected it is
+  disabled, where Excel's sets what is typed next. Professional and
+  Linear rewrite the whole equation. An equation is typed in
+  linear form after Insert > Equation and is built up at each space, the
+  caret in what was built, as in Excel; `\alpha` and the other names
+  become their sign at the space after them. Excel also builds up at
+  some other keys (a sign after a power, a closing bracket), which zcel
+  does not: only a space builds, and it builds all that is before the
+  caret in its row. What was typed and not built is saved as the letters
+  typed, as Excel saves it. An equation Excel made is typed in as it is,
+  with everything Excel wrote in it kept; of the looks a letter can be
+  given by hand only ordinary text can be set (bold, script and the
+  other alphabets are kept where a file has them).
+  The arrow keys go through an equation in the order it is read
+  (numerator, denominator; base, subscript, superscript; lower limit,
+  upper limit, what is summed), Up and Down go to the row nearest above
+  or below, and Backspace or Delete at a structure selects it before it
+  is taken out. A selection that reaches from inside a structure out of
+  it takes all of the structure, and one that reaches out of the equation
+  all of the equation. Enter and Tab do nothing in an equation (Excel's
+  Enter starts a new line of it). In equations one under another the
+  caret is drawn, but where it stands is less exact than elsewhere.
+  Copying text with an equation puts the equation on the clipboard in
+  linear form with plain letters (`a/b`); what Excel's object model gives
+  as such a text box's text is the letters of the equation in the
+  mathematical alphabets with a space where each structure begins and
+  ends, and what Excel itself puts on the clipboard was not measured, as
+  that would have meant writing over the clipboard of the person at the
+  computer.
   An equation has one size and colour, those of its first letters, is
   not broken over lines (one wider than its shape runs over the edge),
   and is spelled past. zcel carries no math font: it uses Cambria Math

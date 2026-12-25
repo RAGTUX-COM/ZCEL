@@ -10,8 +10,9 @@ use gpui::{
     AnyElement, Context, CursorStyle, FocusHandle, MouseButton, MouseDownEvent, Pixels, Point,
     Window, canvas, div, point, prelude::*, px,
 };
-use zcel_core::math::linear;
+use zcel_core::math::{edit, linear};
 use zcel_core::shape::mark::{Affine, Mark};
+use zcel_core::shape::text::PlacedEquation;
 use zcel_core::{Drawing, DrawingId, TextBuffer, print::Measure};
 use zcel_io::FontBook;
 use zcel_io::shapes::ShapeEdit;
@@ -27,10 +28,11 @@ type Spot = (f64, f64);
 /// The shape being typed in.
 pub(super) struct Typing {
     pub(super) id: DrawingId,
+    /// The text as it is typed in: an equation is its tree between its
+    /// marks (`zcel_core::math::edit`), built up at each space.
     pub(super) text: TextBuffer,
-    /// The shape's text when this was last made it: an equation is there
-    /// as what it was built up to, here as it was typed. Another text
-    /// there was made by something else, an undo, and is taken over.
+    /// The shape's text when this was last made it. Another text there
+    /// was made by something else, an undo, and is taken over.
     model: String,
     /// Where the letters are, for the text and the size they were found
     /// at.
@@ -51,6 +53,8 @@ struct Piece {
     /// The colour of its letters, which the caret takes: it shows on
     /// whatever they show on.
     color: u32,
+    /// Which equation of the text it is a row of.
+    within: Option<usize>,
 }
 
 impl Piece {
@@ -116,6 +120,7 @@ fn pieces(marks: &[Mark], text: &str, measure: &dyn Measure) -> Vec<Piece> {
             above: f64::from(measure.ascent(font)),
             below: f64::from(measure.descent(font)),
             color: color.rgb,
+            within: None,
         });
         at = end;
     }
@@ -133,7 +138,7 @@ fn pieces(marks: &[Mark], text: &str, measure: &dyn Measure) -> Vec<Piece> {
 pub(super) fn in_equation(text: &str, at: usize) -> bool {
     let before = &text[..at];
     match (
-        before.rfind(linear::ZONE_START),
+        before.rfind([linear::ZONE_START, edit::ZONE_TREE]),
         before.rfind(linear::ZONE_END),
     ) {
         (Some(start), Some(end)) => start > end,
@@ -141,61 +146,87 @@ pub(super) fn in_equation(text: &str, at: usize) -> bool {
     }
 }
 
-/// A space typed after a name in an equation makes the name the sign it
-/// stands for, as Excel does: `\alpha` and a space are α. `was` is the
-/// text before the last thing typed.
-fn name_typed(buffer: &mut TextBuffer, was: &str) {
-    let (text, cursor) = (buffer.text(), buffer.cursor());
-    let Some(before) = text[..cursor].strip_suffix(' ') else {
-        return;
-    };
-    let typed =
-        text.len() == was.len() + 1 && was.starts_with(before) && was.ends_with(&text[cursor..]);
-    if !typed || !in_equation(text, cursor) {
-        return;
+/// The text without its equations, for finding the letters drawn, and for
+/// each byte of that the bytes of `text` there: the first before any
+/// equation that stands there, the last after it.
+fn without_zones(text: &str) -> (String, Vec<(usize, usize)>) {
+    let mut flat = String::with_capacity(text.len());
+    let mut there: Vec<(usize, usize)> = Vec::with_capacity(text.len() + 1);
+    let mut inside = false;
+    // Where the text was before the equations passed over since.
+    let mut before = 0;
+    for (at, c) in text.char_indices() {
+        if inside || edit::is_zone_mark(c) {
+            inside = c != linear::ZONE_END;
+            continue;
+        }
+        there.push((before, at));
+        there.extend(std::iter::repeat_n((at, at), c.len_utf8() - 1));
+        flat.push(c);
+        before = at + c.len_utf8();
     }
-    let name = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let (Some(start), name) = (name.len().checked_sub(1), &before[name.len()..]) else {
-        return;
-    };
-    if !before[..start + 1].ends_with('\\') {
-        return;
-    }
-    if let Some(sign) = linear::named(name) {
-        buffer.replace(start..cursor, &sign);
+    there.push((before, text.len()));
+    (flat, there)
+}
+
+/// Takes pieces found in a text without its equations to `text`, which
+/// has them. Where an equation stands between two letters, the end of
+/// the piece before it is before the equation and the start of the one
+/// after it is after.
+fn with_zones(pieces: &mut [Piece], there: &[(usize, usize)]) {
+    for piece in pieces {
+        let last = piece.stops.len().saturating_sub(1);
+        for (i, (at, _)) in piece.stops.iter_mut().enumerate() {
+            let Some(&(first, after)) = there.get(*at) else {
+                continue;
+            };
+            *at = if i == 0 && last > 0 { after } else { first };
+        }
     }
 }
 
-/// Takes pieces found in a text without the marks of its equations to
-/// `text`, which has them: a mark is as wide as nothing, so the caret
-/// stands at the same place before it and after.
-fn with_marks(pieces: &mut [Piece], text: &str) {
-    if !text.contains(linear::is_mark) {
-        return;
-    }
-    // For each byte of the text without marks, the bytes of `text` there.
-    let mut there: Vec<Vec<usize>> = vec![Vec::new()];
-    for (at, c) in text.char_indices() {
-        if let Some(here) = there.last_mut() {
-            here.push(at);
+/// The rows of the equations drawn in a shape, as pieces the caret can
+/// stand in: `text` is the shape's as it is typed in, whose equations
+/// are those drawn, in order.
+fn equation_pieces(text: &str, drawn: &[PlacedEquation]) -> Vec<Piece> {
+    let mut out = Vec::new();
+    for (n, zone) in edit::zones(text).into_iter().enumerate() {
+        let Some(placed) = drawn.iter().find(|p| p.index == n) else {
+            continue;
+        };
+        let (places, _) = edit::places(&text[zone.clone()]);
+        let whole = placed.laid.rows.iter().find(|r| r.row == 0);
+        let (above, below) = whole.map_or((placed.laid.ascent, placed.laid.descent), |r| {
+            (r.ascent, r.descent)
+        });
+        // Before the mark that starts it and after the one that ends it.
+        out.push(Piece {
+            stops: vec![
+                (zone.start - edit::ZONE_TREE.len_utf8(), 0.),
+                (zone.end + linear::ZONE_END.len_utf8(), placed.laid.width),
+            ],
+            place: placed.to,
+            above,
+            below,
+            color: placed.color.rgb,
+            within: None,
+        });
+        for row in &placed.laid.rows {
+            let stops = places
+                .iter()
+                .filter(|p| p.row == row.row)
+                .filter_map(|p| Some((zone.start + p.at, *row.stops.get(p.unit)?)));
+            out.push(Piece {
+                stops: stops.collect(),
+                place: Affine::translate(row.x, row.y).then(placed.to),
+                above: row.ascent,
+                below: row.descent,
+                color: placed.color.rgb,
+                within: Some(n),
+            });
         }
-        if !linear::is_mark(c) {
-            there.extend(std::iter::repeat_n(Vec::new(), c.len_utf8()));
-        }
     }
-    if let Some(here) = there.last_mut() {
-        here.push(text.len());
-    }
-    for piece in pieces {
-        let stops = std::mem::take(&mut piece.stops);
-        piece.stops = stops
-            .into_iter()
-            .flat_map(|(at, x)| {
-                let all = there.get(at).cloned().unwrap_or_default();
-                all.into_iter().map(move |at| (at, x))
-            })
-            .collect();
-    }
+    out
 }
 
 /// Makes the last piece reach over `spaces`, which begin at byte `at`.
@@ -254,17 +285,40 @@ fn line_over(pieces: &[Piece], offset: usize, up: bool) -> Option<usize> {
     let tall = piece.above + piece.below;
     let back = piece.place.inverse()?;
     // How far each other line is, in the plane of this one.
-    let far = pieces.iter().filter_map(|other| {
+    // A row that reaches over all of this one holds it (the row a
+    // fraction stands in, seen from its numerator), and is no line above
+    // or below.
+    let far = |other: &Piece| {
         let (_, y) = back.apply(other.place.apply((0., 0.)));
+        let (_, top) = back.apply(other.place.apply((0., -other.above)));
+        let (_, bottom) = back.apply(other.place.apply((0., other.below)));
+        let holds = top.min(bottom) <= -piece.above && top.max(bottom) >= piece.below;
         let y = if up { -y } else { y };
-        (y > tall * 0.3).then_some(y)
-    });
-    let next = far.fold(f64::INFINITY, f64::min);
+        (y > tall * 0.3 && !holds).then_some(y)
+    };
+    // From a row of an equation to another row of it first, and only
+    // from its top and bottom rows out of it.
+    let inside = |other: &&Piece| piece.within.is_some() && other.within == piece.within;
+    let least = |of: &[&Piece]| {
+        of.iter()
+            .filter_map(|p| far(p))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut among: Vec<&Piece> = pieces.iter().filter(inside).collect();
+    let mut next = least(&among);
+    if !next.is_finite() {
+        among = pieces.iter().filter(|p| !inside(p)).collect();
+        next = least(&among);
+    }
     if !next.is_finite() {
         return None;
     }
     let y = if up { -next } else { next };
-    nearest(pieces, piece.place.apply((along, y)))
+    let on_it = among
+        .iter()
+        .filter(|p| far(p).is_some_and(|y| y < next + 0.5));
+    let on_it: Vec<Piece> = on_it.map(|p| (*p).clone()).collect();
+    nearest(&on_it, piece.place.apply((along, y)))
 }
 
 impl Workbook {
@@ -287,7 +341,7 @@ impl Workbook {
             return false;
         }
         if self.typing_shape() != Some(id) {
-            let text = self.state.shape_text(id).unwrap_or_default();
+            let text = self.state.shape_typed_text(id).unwrap_or_default();
             self.shape_tools.typing = Some(Typing {
                 id,
                 model: text.clone(),
@@ -306,19 +360,6 @@ impl Workbook {
         true
     }
 
-    /// The shape being typed in as it shows meanwhile, when that is not as
-    /// it is: its equations as the letters typed, to be built up when the
-    /// typing ends.
-    pub(super) fn typed_view(&self, id: DrawingId) -> Option<Drawing> {
-        let typing = self.shape_tools.typing.as_ref().filter(|t| t.id == id)?;
-        let text = typing.text.text();
-        if !text.contains(linear::is_mark) {
-            return None;
-        }
-        let unmarked: String = text.chars().filter(|c| !linear::is_mark(*c)).collect();
-        self.state.shape_with(id, &[ShapeEdit::Text(unmarked)])
-    }
-
     /// Ends typing; the shape stays selected.
     pub(super) fn leave_shape_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shape_tools.typing.take().is_some() {
@@ -329,7 +370,10 @@ impl Workbook {
         }
     }
 
-    /// Changes the text being typed, and the shape with it.
+    /// Changes the text being typed, and the shape with it. In an
+    /// equation a space builds up what is before it, the caret rests only
+    /// where the tree has a place for it, and a key that would break a
+    /// structure selects it (`zcel_core::math::edit::settle`).
     pub(super) fn edit_shape_text(
         &mut self,
         cx: &mut Context<Self>,
@@ -338,18 +382,30 @@ impl Workbook {
         let Some(typing) = &mut self.shape_tools.typing else {
             return;
         };
-        let was = typing.text.text().to_owned();
+        let before = typing.text.clone();
         f(&mut typing.text);
-        name_typed(&mut typing.text, &was);
-        let (id, now) = (typing.id, typing.text.text().to_owned());
+        edit::settle(&before, &mut typing.text);
+        let (id, was, now) = (typing.id, before.text(), typing.text.text().to_owned());
         if now != was {
             let mut typed = false;
             self.apply(cx, |s| typed = s.type_in_shape(id, &now));
-            let model = self.state.shape_text(id).unwrap_or_default();
+            let model = self.state.shape_typed_text(id).unwrap_or_default();
             if let Some(typing) = &mut self.shape_tools.typing {
                 if !typed {
                     // What may not be typed is not there.
                     typing.text = TextBuffer::new(model.clone());
+                } else if model != now {
+                    // The shape holds it otherwise than it was typed: the
+                    // caret stays as far from the end as it was.
+                    let from_end = now.len() - typing.text.cursor();
+                    let mut at = model.len().saturating_sub(from_end);
+                    while !model.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    typing.text = TextBuffer::new(model.clone());
+                    typing.text.move_to(at, false);
+                    let here = typing.text.clone();
+                    edit::settle(&here, &mut typing.text);
                 }
                 typing.model = model;
             }
@@ -366,12 +422,14 @@ impl Workbook {
         let Some(typing) = &mut self.shape_tools.typing else {
             return;
         };
-        let model = self.state.shape_text(drawing.id).unwrap_or_default();
+        let model = self.state.shape_typed_text(drawing.id).unwrap_or_default();
         if typing.model != model {
             let at = typing.text.cursor().min(model.len());
             typing.text = TextBuffer::new(model.clone());
             if model.is_char_boundary(at) {
                 typing.text.move_to(at, false);
+                let here = typing.text.clone();
+                edit::settle(&here, &mut typing.text);
             }
             typing.model = model;
         }
@@ -382,31 +440,43 @@ impl Workbook {
             return;
         }
         // An empty line draws nothing to put the caret at: a letter shows
-        // where one would go.
-        // The marks about an equation are not drawn, and count for nothing.
-        let letter = |c: &char| !linear::is_mark(*c);
-        let before = text[..cursor].chars().rev().find(letter);
-        let after = text[cursor..].chars().find(letter);
+        // where one would go. An equation draws something, if only the
+        // square of one not yet typed.
+        let before = text[..cursor].chars().next_back();
+        let after = text[cursor..].chars().next();
         let empty = before.is_none_or(|c| c == '\n') && after.is_none_or(|c| c == '\n');
-        let marked = text.contains(linear::is_mark);
         let mut shown = text;
         if empty {
             shown.insert(cursor, 'x');
         }
-        // Equations show as the letters typed, without the marks.
-        let unmarked: String = shown.chars().filter(letter).collect();
-        let view = (empty || marked).then(|| {
+        let view = empty.then(|| {
             self.state
-                .shape_with(drawing.id, &[ShapeEdit::Text(unmarked.clone())])
+                .shape_with(drawing.id, &[ShapeEdit::Text(shown.clone())])
         });
         let drawing = view.as_ref().and_then(|d| d.as_ref());
         let drawing = drawing.or(self.state.book.drawing(sheet, typing.id));
         let size = (f64::from(size.0), f64::from(size.1));
         let fonts = FontBook::system();
-        let marks =
-            drawing.and_then(|drawing| self.state.book.drawing_marks(sheet, drawing, size, fonts));
-        let mut lines = pieces(&marks.unwrap_or_default(), &unmarked, fonts);
-        with_marks(&mut lines, &shown);
+        let book = &self.state.book;
+        let mut marks = drawing
+            .and_then(|drawing| book.drawing_marks(sheet, drawing, size, fonts))
+            .unwrap_or_default();
+        let equations = match drawing.map(|d| &d.kind) {
+            Some(zcel_core::DrawingKind::Shape(object)) => {
+                book.shape_equations(sheet, object, size, fonts)
+            }
+            _ => Vec::new(),
+        };
+        // What the equations drew is none of the letters about them.
+        for mark in equations.iter().flat_map(|e| &e.marks) {
+            if let Some(at) = marks.iter().position(|m| m == mark) {
+                marks.remove(at);
+            }
+        }
+        let (flat, there) = without_zones(&shown);
+        let mut lines = pieces(&marks, &flat, fonts);
+        with_zones(&mut lines, &there);
+        lines.extend(equation_pieces(&shown, &equations));
         if empty {
             // The letter is not there: what follows is one byte sooner.
             for piece in &mut lines {
@@ -527,7 +597,8 @@ impl Workbook {
                 }
             },
         );
-        let text = typing.text.text().to_owned();
+        // A screen reader is told an equation in its linear form.
+        let text = edit::plain(typing.text.text(), 0..typing.text.text().len());
         let name = drawing.name.clone();
         let el = Access::new(Role::MultilineTextInput, format!("Text of {name}"))
             .value(text)
@@ -686,17 +757,82 @@ mod tests {
     }
 
     #[test]
-    fn the_marks_about_an_equation_are_as_wide_as_nothing() {
-        // The equation is drawn as its letters, without the marks.
-        let text = "a \u{fff9}x+1\u{fffb} b";
-        let mut found = pieces(&[mark("a x+1 b", 0., 10.)], "a x+1 b", &Tens);
-        with_marks(&mut found, text);
-        let stops = &found[0].stops;
-        // Before the first mark and after it the caret is at one place,
-        // and so about the second.
-        let at = |byte: usize| stops.iter().find(|s| s.0 == byte).unwrap().1;
-        assert_eq!((at(1), at(2), at(5), at(6)), (10., 20., 20., 30.));
-        assert_eq!((at(8), at(11), at(12), at(13)), (50., 50., 60., 70.));
-        assert_eq!(stops.len(), text.chars().count() + 1);
+    fn the_letters_about_an_equation_are_found_without_it() {
+        use zcel_core::math::layout::{Laid, RowBox};
+        use zcel_core::math::{Element, Equation, FractionKind, Run};
+
+        let fraction = Equation {
+            row: vec![
+                Element::Run(Run::new("x")),
+                Element::Fraction {
+                    kind: FractionKind::Bar,
+                    num: vec![Element::Run(Run::new("ab"))],
+                    den: vec![],
+                },
+            ],
+            ..Equation::default()
+        };
+        let zone = edit::zone(&fraction);
+        let text = format!("a {zone} b");
+        let (flat, there) = without_zones(&text);
+        assert_eq!(flat, "a  b");
+        let after = 2 + zone.len();
+        assert_eq!(there[2], (2, after));
+        assert_eq!(*there.last().unwrap(), (text.len(), text.len()));
+        // The letters before it end before it, those after start after.
+        let mut found = pieces(&[mark("a ", 0., 10.), mark(" b", 80., 10.)], &flat, &Tens);
+        with_zones(&mut found, &there);
+        assert_eq!(found[0].stops, [(0, 0.), (1, 10.), (2, 20.)]);
+        assert_eq!(found[1].stops[0], (after, 0.));
+
+        // Its rows are pieces of their own: the whole, the numerator, the
+        // denominator.
+        let row = |row: usize, x: f64, y: f64, stops: &[f64]| RowBox {
+            row,
+            x,
+            y,
+            stops: stops.to_vec(),
+            ascent: if row == 0 { 20. } else { 8. },
+            descent: if row == 0 { 15. } else { 2. },
+        };
+        let placed = PlacedEquation {
+            index: 0,
+            to: Affine::translate(20., 10.),
+            laid: Laid {
+                width: 60.,
+                ascent: 20.,
+                descent: 15.,
+                marks: Vec::new(),
+                rows: vec![
+                    row(1, 20., -10., &[0., 10., 20.]),
+                    row(2, 25., 10., &[5.]),
+                    row(0, 0., 0., &[0., 10., 60.]),
+                ],
+            },
+            color: Rgba::BLACK,
+            marks: Vec::new(),
+        };
+        let rows = equation_pieces(&text, &[placed]);
+        assert_eq!(rows.len(), 4);
+        // Before its first mark and after its last.
+        assert_eq!(rows[0].stops, [(2, 0.), (after, 60.)]);
+        let inside = edit::zones(&text)[0].clone();
+        let (places, _) = edit::places(&text[inside.clone()]);
+        let at = |n: usize| inside.start + places[n].at;
+        // In the numerator: before a, between, after b.
+        assert_eq!(rows[1].stops, [(at(2), 0.), (at(3), 10.), (at(4), 20.)]);
+        assert_eq!(rows[1].place.apply((0., 0.)), (40., 0.));
+        // In the empty denominator, one place.
+        assert_eq!(rows[2].stops, [(at(5), 5.)]);
+        // In the row of the whole: before x, before the fraction, after.
+        assert_eq!(rows[3].stops, [(at(0), 0.), (at(1), 10.), (at(6), 60.)]);
+        // The caret after the equation's end is where the letters go on,
+        // and a click in the numerator is in the numerator.
+        let mut all = found;
+        all.extend(rows);
+        assert_eq!(stop_of(&all, at(3)).unwrap().1, 10.);
+        assert_eq!(nearest(&all, (51., 2.)), Some(at(3)));
+        assert_eq!(line_over(&all, at(3), false), Some(at(5)));
+        assert_eq!(line_over(&all, at(5), true), Some(at(3)));
     }
 }
