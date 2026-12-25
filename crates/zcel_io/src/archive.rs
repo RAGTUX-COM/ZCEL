@@ -8,7 +8,7 @@
 //! to, since a crafted archive can declare anything.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::Path;
@@ -98,9 +98,15 @@ pub(crate) struct Archive {
     /// Entry indexes by name lowercased with `/` separators, for parts a
     /// relationship names in another case.
     folded: HashMap<String, usize>,
-    /// Parts read as text so far; `None` for one that is missing or not
-    /// UTF-8.
+    /// Parts read as text so far; `None` for one that is missing or
+    /// cannot be read.
     texts: RefCell<HashMap<String, Option<Rc<str>>>>,
+    /// Parts whose text was not UTF-8 throughout and was read with the
+    /// bad sequences replaced.
+    repaired: RefCell<BTreeSet<String>>,
+    /// Parts the package has that could not be read at all: the entry
+    /// does not inflate, or a reader found it is not XML.
+    unreadable: RefCell<BTreeSet<String>>,
     /// Worksheets whose cells were read already, as they are without the
     /// rows of their `<sheetData>`, which is all the other readers need.
     skeletons: RefCell<HashMap<String, Rc<str>>>,
@@ -111,6 +117,56 @@ pub(crate) struct Archive {
     /// The first limit an entry went past while inflating.
     exceeded: RefCell<Option<PackageLimit>>,
     sheets: OnceCell<Option<Vec<(String, String)>>>,
+}
+
+/// `bytes` as text, and whether all of it was UTF-8. Where it is not,
+/// each bad sequence becomes U+FFFD, as `String::from_utf8_lossy` has
+/// it, but for surrogates written as three bytes each: a pair of them
+/// is the character they stand for, and a lone one is a single U+FFFD.
+pub(crate) fn lenient(bytes: Vec<u8>) -> (String, bool) {
+    let bytes = match String::from_utf8(bytes) {
+        Ok(text) => return (text, true),
+        Err(e) => e.into_bytes(),
+    };
+    // The surrogate three bytes at the start of `b` encode, if any.
+    let surrogate = |b: &[u8]| -> Option<u32> {
+        match b {
+            [0xED, second @ 0xA0..=0xBF, third @ 0x80..=0xBF, ..] => {
+                Some(0xD000 | (u32::from(*second & 0x3F) << 6) | u32::from(*third & 0x3F))
+            }
+            _ => None,
+        }
+    };
+    let mut out = String::with_capacity(bytes.len());
+    let mut rest = &bytes[..];
+    loop {
+        let error = match std::str::from_utf8(rest) {
+            Ok(text) => {
+                out.push_str(text);
+                break;
+            }
+            Err(error) => error,
+        };
+        let (good, bad) = rest.split_at(error.valid_up_to());
+        out.push_str(std::str::from_utf8(good).unwrap_or_default());
+        let skip = match (surrogate(bad), bad.get(3..).and_then(surrogate)) {
+            (Some(high @ 0xD800..=0xDBFF), Some(low @ 0xDC00..=0xDFFF)) => {
+                let scalar = 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00);
+                out.push(char::from_u32(scalar).unwrap_or(char::REPLACEMENT_CHARACTER));
+                6
+            }
+            (Some(_), _) => {
+                out.push(char::REPLACEMENT_CHARACTER);
+                3
+            }
+            (None, _) => {
+                out.push(char::REPLACEMENT_CHARACTER);
+                error.error_len().unwrap_or(bad.len())
+            }
+        };
+        rest = &bad[skip.min(bad.len())..];
+    }
+    (out, false)
 }
 
 /// A package that is not one, or a part of it that cannot be read.
@@ -136,6 +192,8 @@ impl Archive {
             zip: RefCell::new(zip),
             folded,
             texts: RefCell::default(),
+            repaired: RefCell::default(),
+            unreadable: RefCell::default(),
             skeletons: RefCell::default(),
             inflated: Cell::new(0),
             repeated: Cell::new(0),
@@ -199,7 +257,11 @@ impl Archive {
     }
 
     /// The part as text: for a worksheet whose cells were read, without
-    /// them. `None` if there is no such part or it is not UTF-8.
+    /// them. `None` if there is no such part or it cannot be read. Text
+    /// that is not UTF-8 throughout is read with each bad sequence
+    /// replaced (see [`lenient`]), and the part is among
+    /// [`Self::repaired`]: Excel itself writes a lone surrogate into an
+    /// equation at times, and a part with one is not a part to drop.
     pub(crate) fn read_entry(&self, name: &str) -> Option<Rc<str>> {
         if let Some(xml) = self.skeletons.borrow().get(name) {
             return Some(xml.clone());
@@ -207,18 +269,45 @@ impl Archive {
         if let Some(text) = self.texts.borrow().get(name) {
             return text.clone();
         }
-        let text = self
-            .stream(name, |r| {
-                let mut bytes = Vec::new();
-                r.read_to_end(&mut bytes).ok()?;
-                String::from_utf8(bytes).ok()
-            })
-            .flatten()
-            .map(Rc::from);
+        let read = self.stream(name, |r| {
+            let mut bytes = Vec::new();
+            r.read_to_end(&mut bytes).ok()?;
+            Some(lenient(bytes))
+        });
+        let text = match read {
+            None => None,
+            Some(None) => {
+                self.note_unreadable(name);
+                None
+            }
+            Some(Some((text, whole))) => {
+                if !whole {
+                    self.repaired.borrow_mut().insert(name.to_owned());
+                }
+                Some(Rc::from(text))
+            }
+        };
         self.texts
             .borrow_mut()
             .insert(name.to_owned(), text.clone());
         text
+    }
+
+    /// Records that part `name`, which the package has, could not be
+    /// read, so that loading says so instead of leaving out what it
+    /// holds without a word.
+    pub(crate) fn note_unreadable(&self, name: &str) {
+        self.unreadable.borrow_mut().insert(name.to_owned());
+    }
+
+    /// The parts read with bad text replaced, by name.
+    pub(crate) fn repaired(&self) -> Vec<String> {
+        self.repaired.borrow().iter().cloned().collect()
+    }
+
+    /// The parts that could not be read, by name.
+    pub(crate) fn unreadable(&self) -> Vec<String> {
+        self.unreadable.borrow().iter().cloned().collect()
     }
 
     /// Records what a worksheet is without its cells, once they are read,
@@ -380,6 +469,42 @@ mod tests {
             out.write_all(bytes).unwrap();
         }
         out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn text_that_is_not_utf8_is_read_with_the_bad_replaced() {
+        assert_eq!(
+            lenient(b"plain \xc3\xa9".to_vec()),
+            ("plain é".to_owned(), true)
+        );
+        // A lone surrogate, as Excel wrote one, is one replacement.
+        let (text, whole) = lenient(b"<m:t>\xed\xb1\x93</m:t>".to_vec());
+        assert_eq!((text.as_str(), whole), ("<m:t>\u{fffd}</m:t>", false));
+        // A pair of them is the character they stand for.
+        let (text, whole) = lenient(b"a\xed\xa0\xb5\xed\xb1\x93b".to_vec());
+        assert_eq!((text.as_str(), whole), ("a\u{1d453}b", false));
+        // Anything else that is no UTF-8, cut off at the end too.
+        let (text, _) = lenient(b"a\xffb\xe2\x82".to_vec());
+        assert_eq!(text, "a\u{fffd}b\u{fffd}");
+        let (text, _) = lenient(b"\xed\xa0".to_vec());
+        assert_eq!(text, "\u{fffd}\u{fffd}");
+    }
+
+    #[test]
+    fn a_part_that_is_not_utf8_is_read_and_said_to_be_repaired() {
+        let archive = Archive::from_bytes(zip_of(&[
+            ("a.xml", b"<a>\xed\xb1\x93</a>"),
+            ("b.xml", b"<b/>"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            archive.read_entry("a.xml").as_deref(),
+            Some("<a>\u{fffd}</a>")
+        );
+        assert_eq!(archive.read_entry("b.xml").as_deref(), Some("<b/>"));
+        assert_eq!(archive.read_entry("c.xml"), None);
+        assert_eq!(archive.repaired(), ["a.xml"]);
+        assert!(archive.unreadable().is_empty());
     }
 
     #[test]

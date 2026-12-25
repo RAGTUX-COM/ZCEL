@@ -1617,6 +1617,14 @@ fn read_package_in(
         &mut report,
     );
     archive.check()?;
+    // Parts a reader could not read, which it took for missing: said
+    // here, once, whichever reader met them.
+    for part in archive.unreadable() {
+        report.part_unreadable(&part);
+    }
+    for part in archive.repaired() {
+        report.part_repaired(&part);
+    }
     report.finish();
     Ok(Loaded {
         book,

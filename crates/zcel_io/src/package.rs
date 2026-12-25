@@ -1866,10 +1866,11 @@ fn bytes_of(zip: &mut Zip<'_>, name: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+/// Part `name` as text, read as loading read it: bad UTF-8 replaced.
 fn text(zip: &mut Zip<'_>, name: &str) -> Option<String> {
-    let mut text = String::new();
-    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-    Some(text)
+    let mut bytes = Vec::new();
+    zip.by_name(name).ok()?.read_to_end(&mut bytes).ok()?;
+    Some(crate::archive::lenient(bytes).0)
 }
 
 fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {

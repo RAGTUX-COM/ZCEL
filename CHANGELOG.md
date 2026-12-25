@@ -823,6 +823,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook whose drawing part is not valid UTF-8 throughout opens with
+  its shapes. Excel itself can write such a part (a half of a character
+  pair in an equation); zcel took the part for missing, showed the sheet
+  with no drawings, said nothing, and dropped them on the next save. The
+  part is now read with the bad characters replaced, the status bar says
+  which part it was, and a save that changes nothing in the part leaves
+  its bytes as they were. The same holds for every other part read as
+  text, and a part that cannot be read at all (it does not unpack, or a
+  drawing part is not XML) is named in the warning where it was passed
+  over in silence.
+
 - LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
   combination of the others: that variable gets a coefficient of 0, as in
   Excel, where the whole result was #DIV/0!. A fit through every point
