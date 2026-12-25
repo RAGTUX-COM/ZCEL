@@ -813,6 +813,38 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Copy and Cut take every drawing selected, and Paste puts them all back
+  as far apart as they were, in one step to undo, as in Excel.
+- Undo and Redo leave the drawings they changed selected, as in Excel.
+- Drawings are not dragged, inserted, pasted, renamed or hidden while
+  sheets are grouped, when Excel greys all of it.
+- OK in Format Control leaves the formula in a list's or a drop-down's
+  linked cell when it shows the same item, as in Excel.
+- Saving as `.xlsb` keeps the recommendation to open a workbook read-only
+  and its password to modify, the workbook's own settings (such as how
+  links are updated and whether a backup is made), and what a defined
+  name says of itself: a function or a macro, its shortcut key and its
+  descriptions. The question before the save now names custom views, the
+  cells of very large array formulas, phonetic guides in cells and
+  ActiveX controls. Pictures of cells are no longer left in the file.
+- Saving as `.ods` keeps the values of a chart series that reads a
+  defined name, which was written empty. The question before the save now
+  names links' screen tips, links on empty cells, a sheet only a macro
+  can show, the company and the manager, manual calculation and the
+  summary direction of outlines.
+- A formula of thousands of operators, brackets or signs no longer ends
+  zcel. Brackets go 256 deep, as in Excel.
+- Saving a workbook of macros keeps what its names say of themselves (that
+  one is a macro or a function, its shortcut key, its descriptions).
+- More files made to do harm no longer hold zcel up or end it: a chart,
+  a diagram, a drawing part or a picture named by thousands of anchors is
+  read and unpacked once, plain pictures have the same limit of 120
+  million dots as others, a chart that claims a million points for every
+  series, option buttons by the thousand, numbers at the end of their
+  range in shapes, form controls, tables, PivotTables and sheet ids, and
+  in `.ods` files styles, validations, database ranges and picture names
+  repeated without end. An `.ods` file with very many validated cells no
+  longer loses some of them.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
@@ -838,8 +870,6 @@ ordinary code changes meet the optimised build before a tag.
 - A workbook marked as final no longer takes text typed in a shape on the
   second try, and commands on shapes no longer report that they did
   something when the mark refused them.
-- Cut with several drawings selected removed all of them and copied one;
-  it now removes the one it copied.
 - A spin button or scroll bar without a linked cell, held down or
   dragged, is one step to undo and no longer fills the undo history with
   one step for each value.

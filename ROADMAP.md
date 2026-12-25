@@ -7084,11 +7084,22 @@ dashed outline.
   screen readers. Excel opened zcel's `.xlsx`, `.xlsb` and `.ods` of
   eleven fixtures of drawings without repair and counted the same shapes,
   and the same linked cells and values of the 25 controls, in the first
-  two. Left: a drawing part or a chart named by many anchors or sheets is
-  read and kept once for each; several pictures decoded at once each take
-  their memory; option buttons are grouped anew for each one drawn;
-  drawings can be dragged, pasted and then deleted while sheets are
-  grouped; undo leaves the drawing unselected; objects have no lock of
+  two. Second pass, 2026-12-25, each with a test: a drawing part, chart
+  or diagram is read once and shared (`PartsRead`), an object's parts and
+  the VML are looked up once (`package/objects.rs`), pictures are unpacked
+  once by content and all stay under the 120 million dots
+  (`raster/decodes.rs`, `workbook/picture_images.rs`), option buttons are
+  grouped once for each change (`DrawingList`), and numbers from a file
+  neither panic nor wrap (`free_number`); a formula as long as Excel takes
+  it is read, saved and worked out on stacks of 8 MB (`with_room`,
+  `CALC_STACK`, `tests/deep_formulas.rs`). Copy, Cut and Paste take every
+  drawing selected, Undo and Redo select what they changed, and grouped
+  sheets take no change to drawings. Read from Excel: OK in Format Control
+  does write a check box's, spin button's and scroll bar's value over a
+  formula in the linked cell, as zcel did, and only lists leave it. Left:
+  many large shapes drawn as images have no limit together; a picture with
+  many tints is unpacked once for each; an image of several drawings
+  copied is not given to other applications; objects have no lock of
   their own on a protected sheet; list boxes, spin buttons and scroll
   bars cannot be worked from the keyboard or by a screen reader, and the
   handles of a selected drawing are not told to one.
@@ -8203,14 +8214,13 @@ under "Not planned" with its reason.
   dropped unsaid (`unsaid` in `ods/write.rs`, held by
   `each_thing_left_out_has_its_words`); in the reader, names, styles, conditional formats, a
   chart's own data and nested functions that a file could multiply into
-  hours or gigabytes (`tests/ods.rs`). Left for `.ods`: what the
-  limitations call not named; a chart series reading a name is written
-  empty. Left for `.xlsb`, none of it named in the question: a
-  workbook's read-only recommendation and write password
-  (`fileSharing`), an array formula past the two million cells a sheet's
-  arrays are filled for, custom views of the workbook, what a defined
-  name is besides its formula (a function, a macro), phonetic guides
-  outside the shared strings.
+  hours or gigabytes (`tests/ods.rs`). Second pass, 2026-12-25: the
+  reader's work and memory are bounded for the whole file, not for each
+  refill; the `.xlsb` holds `fileSharing`, the workbook's flags and what a
+  name is besides its formula, in the records Excel 365 writes
+  (`tests/save_xlsb.rs`); a chart series reading a name is written in the
+  `.ods` with its cells or its values; the questions name the rest. Left:
+  phonetic guides in notes of an `.xlsb` are not named.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
