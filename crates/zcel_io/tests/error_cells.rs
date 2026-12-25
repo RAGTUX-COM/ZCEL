@@ -167,3 +167,41 @@ fn errors_go_into_a_workbook_excel_made() {
     let xml = part(&path, &format!("xl/worksheets/sheet{}.xml", index + 1));
     assert!(tag(&xml, "K3").contains(" t=\"e\""));
 }
+
+/// The older formats have eight errors: the newer ones are `#VALUE!`
+/// there, and that is what the question before saving says.
+#[test]
+fn the_other_formats_keep_errors_and_say_which_change() {
+    let book = Book::new();
+    let sheet = book.first_sheet();
+    let newer = "errors such as #SPILL! and #CALC!, which become #VALUE!";
+    let pictures = "pictures and data types in cells, which become errors";
+    for name in ["errors.xlsb", "errors.ods"] {
+        let book = filled(book.clone(), sheet);
+        let path = saved(&book, None, name);
+        let options = zcel_io::SaveOptions::default();
+        let prepared = zcel_io::prepare_with(&book, sheet, &path, None, options).unwrap();
+        assert!(prepared.left_out().contains(&newer), "{name}");
+        assert!(!prepared.left_out().contains(&pictures), "{name}");
+
+        let read = zcel_io::load(&path).unwrap().book;
+        let first = read.first_sheet();
+        for (row, e) in errors().into_iter().enumerate() {
+            let got = read.get(first, CellRef::new(row as u32, 0));
+            let same = Some(&CellValue::Error(e));
+            assert!(
+                got == same || got == Some(&CellValue::Error(CellError::Value)),
+                "{name} {e}: {got:?}"
+            );
+        }
+        let plain = read.get(first, at("A6"));
+        assert_eq!(plain, Some(&CellValue::Error(CellError::NA)), "{name}");
+    }
+
+    let mut plain = Book::new();
+    let sheet = plain.first_sheet();
+    plain.set_input(sheet, at("A1"), "#N/A").unwrap();
+    let options = zcel_io::SaveOptions::default();
+    let prepared = zcel_io::prepare_with(&plain, sheet, Path::new("x.xlsb"), None, options);
+    assert!(prepared.unwrap().left_out().is_empty());
+}

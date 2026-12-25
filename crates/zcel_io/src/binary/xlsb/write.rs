@@ -19,7 +19,9 @@ use std::fmt::Write as _;
 use std::io::{BufRead, Cursor, Write as _};
 
 use super::super::model::{DECLARATION, attr};
-use super::super::source::{Lost, Written, failed, is_set, links, number, part, whole};
+use super::super::source::{
+    Lost, Written, failed, is_set, links, number, part, rich_values, whole,
+};
 use super::super::xml::{Item, Node, Pull};
 use super::{BINARY, XML, relationships_of};
 use crate::Error;
@@ -372,6 +374,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
 
 /// What is in the workbook's parts that is not written.
 fn unsaid(archive: &Archive, lost: &mut Lost) {
+    rich_values(archive, lost);
     let names = archive.names();
     for (start, what) in [
         ("xl/macrosheets/", "sheets of macros and dialogs"),
@@ -379,10 +382,6 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
         (
             "xl/pivotTables/",
             "PivotTables, whose cells become plain values",
-        ),
-        (
-            "xl/richData/",
-            "pictures and data types in cells, which become errors",
         ),
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),

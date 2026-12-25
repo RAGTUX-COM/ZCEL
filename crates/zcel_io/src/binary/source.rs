@@ -29,6 +29,40 @@ impl Lost {
     }
 }
 
+/// What of the values in cells that are more than a number or text is
+/// lost: a cell has one for a picture or a data type, and for each error
+/// newer than the format.
+pub(super) fn rich_values(archive: &Archive, lost: &mut Lost) {
+    let names = archive.names();
+    if !names.iter().any(|n| n.starts_with("xl/richData/")) {
+        return;
+    }
+    // The kinds are all declared, whether or not a value is of one.
+    let read = |name: &str| {
+        let name = names.iter().find(|n| n.eq_ignore_ascii_case(name))?;
+        part(archive, name)
+    };
+    let declared = read("xl/richData/rdrichvaluestructure.xml").unwrap_or_default();
+    let declared: Vec<_> = declared
+        .all("s")
+        .map(|kind| kind.get("t") == Some("_error"))
+        .collect();
+    let values = read("xl/richData/rdrichvalue.xml").unwrap_or_default();
+    let kinds: Vec<_> = values
+        .all("rv")
+        .map(|value| {
+            let kind = value.get("s").and_then(|s| s.parse::<usize>().ok());
+            kind.and_then(|kind| declared.get(kind)) == Some(&true)
+        })
+        .collect();
+    if kinds.contains(&true) {
+        lost.add("errors such as #SPILL! and #CALC!, which become #VALUE!");
+    }
+    if kinds.is_empty() || kinds.contains(&false) {
+        lost.add("pictures and data types in cells, which become errors");
+    }
+}
+
 pub(super) fn failed(e: zip::result::ZipError) -> Error {
     Error::from(std::io::Error::other(e))
 }

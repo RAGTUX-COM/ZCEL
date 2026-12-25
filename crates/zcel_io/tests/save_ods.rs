@@ -211,24 +211,21 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
     (
         "value",
         &[
-            ("corpus-external.xlsx", 1),
             ("corpus-functions2.xlsx", 2),
             ("corpus-functions3.xlsx", 3),
             ("corpus-lambda.xlsx", 10),
             ("corpus-references.xlsx", 1),
             ("corpus-structured.xlsx", 1),
             ("corpus-values.xlsx", 1),
-            // A sum of a link's values to its last digit.
-            ("twins-links95.xls.xlsx", 1),
         ],
     ),
-    // The same.
+    // The same, and `#CALC!` and `#SPILL!`, which become `#VALUE!`.
     (
         "shows",
         &[
             ("corpus-functions2.xlsx", 2),
             ("corpus-functions3.xlsx", 3),
-            ("corpus-lambda.xlsx", 7),
+            ("corpus-lambda.xlsx", 10),
             ("corpus-references.xlsx", 1),
             ("corpus-structured.xlsx", 1),
             ("corpus-values.xlsx", 1),
