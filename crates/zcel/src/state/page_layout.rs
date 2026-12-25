@@ -83,6 +83,9 @@ pub struct PageSpan {
     pub used: f32,
     /// The space between the paper's edge and its first line.
     pub margin: f32,
+    /// The length of its paper: the sheet's, or more where one line takes
+    /// more than a page has room for.
+    pub paper: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,6 +94,7 @@ struct Laid {
     start: f32,
     used: f32,
     margin: f32,
+    paper: f32,
 }
 
 /// The pages along one axis of a sheet in Page Layout view.
@@ -106,8 +110,6 @@ pub struct PageAxis {
     /// The first of those pages; the rest follow `pitch` apart.
     tail_page: Laid,
     pitch: f32,
-    /// The paper's length as drawn.
-    paper: f32,
     max: u32,
     hidden: bool,
 }
@@ -132,15 +134,22 @@ impl PageAxis {
                 lead
             }
         };
+        // A column wider than the page has room for has a page to itself,
+        // whose paper is as wide as it takes: the next page would else
+        // start before the column ends.
+        let paper_of = |used: f32, margin: f32, over: bool| {
+            let after = if over { px(spec.margins.1) } else { 0. };
+            paper.max(margin + used + after)
+        };
         // Where the page after one that starts at `start` puts its paper.
         let next_paper = |before: Option<&Laid>| match before {
             None if spec.hidden => 0.,
             None => EDGE_GAP,
             Some(b) if spec.hidden => b.start + b.used + HIDDEN_GAP,
-            Some(b) => b.start - b.margin + paper + PAGE_GAP,
+            Some(b) => b.start - b.margin + b.paper + PAGE_GAP,
         };
         let mut laid: Vec<Laid> = Vec::new();
-        let push = |laid: &mut Vec<Laid>, first: u32, used: f32| {
+        let push = |laid: &mut Vec<Laid>, first: u32, used: f32, over: bool| {
             let margin = margin_of(used);
             let start = next_paper(laid.last()) + margin;
             laid.push(Laid {
@@ -148,6 +157,7 @@ impl PageAxis {
                 start,
                 used,
                 margin,
+                paper: paper_of(used, margin, over),
             });
         };
         let end = spec.end.min(spec.max);
@@ -159,7 +169,7 @@ impl PageAxis {
             let (n, s) = size(line);
             let forced = spec.breaks.contains(&line);
             if line > first && (forced || (any && n > 0. && natural + n > room + SLACK)) {
-                push(&mut laid, first, shown);
+                push(&mut laid, first, shown, natural > room + SLACK);
                 (first, natural, shown, any) = (line, 0., 0., false);
             }
             if n > 0. {
@@ -178,7 +188,8 @@ impl PageAxis {
         };
         let tail = end + more;
         if tail > first {
-            push(&mut laid, first, shown + more as f32 * d_shown);
+            let over = natural > room + SLACK;
+            push(&mut laid, first, shown + more as f32 * d_shown, over);
         }
         let used = per as f32 * d_shown;
         let margin = margin_of(used);
@@ -187,11 +198,12 @@ impl PageAxis {
             start: next_paper(laid.last()) + margin,
             used,
             margin,
+            paper: paper_of(used, margin, d > room + SLACK),
         };
         let pitch = if spec.hidden {
             used + HIDDEN_GAP
         } else {
-            paper + PAGE_GAP
+            tail_page.paper + PAGE_GAP
         };
         Self {
             laid,
@@ -199,15 +211,9 @@ impl PageAxis {
             per,
             tail_page,
             pitch,
-            paper,
             max: spec.max,
             hidden: spec.hidden,
         }
-    }
-
-    /// The paper's length along the axis, as drawn.
-    pub fn paper(&self) -> f32 {
-        self.paper
     }
 
     /// Whether the white space is hidden, and so no paper drawn.
@@ -249,6 +255,7 @@ impl PageAxis {
             start: page.start,
             used: page.used,
             margin: page.margin,
+            paper: page.paper,
         })
     }
 
@@ -595,10 +602,13 @@ impl GridState {
             (end, shut)
         };
         let px = |points: f32| points * metrics::PX_PER_POINT / scale;
+        // With those the sheet's pivot tables ask for.
+        let mut asked = setup.row_breaks.clone();
+        asked.extend(self.book.pivot_page_breaks(self.sheet));
         let row_breaks = if fitted(setup.fit_height) {
             &none
         } else {
-            &setup.row_breaks
+            &asked
         };
         let col_breaks = if fitted(setup.fit_width) {
             &none
@@ -659,7 +669,9 @@ impl GridState {
                 }
             },
         );
-        let data_pages = used.map_or((0, 0), |r| {
+        // The first page has a header to type in on an empty sheet too, as
+        // a new book of Excel's.
+        let data_pages = used.map_or((1, 1), |r| {
             (rows.index_of(r.end.row) + 1, cols.index_of(r.end.col) + 1)
         });
         PageAxes {
@@ -877,9 +889,9 @@ impl GridState {
         };
         let from = first - page.margin;
         Some(Ruler {
-            paper: (from, from + pages.paper()),
+            paper: (from, from + page.paper),
             zero: from + lead,
-            end: from + pages.paper() - trail,
+            end: from + page.paper - trail,
             inch: POINTS_PER_INCH * metrics::PX_PER_POINT * m.factor,
             active: (at, at + size),
         })
@@ -917,6 +929,12 @@ impl GridState {
         let Some(margins) = self.margin_dragged(grip, pos) else {
             return;
         };
+        // Let go where it was taken hold of, the margin stays what it is:
+        // one of 0.2362 inches is not rounded to 0.24.
+        let place = |r: &Ruler| if grip.leading { r.zero } else { r.end };
+        if self.ruler(grip.axis).is_some_and(|r| place(&r) == pos) {
+            return;
+        }
         let mut setup = self.page_setup().clone();
         setup.margins = margins;
         self.set_page_setup(setup);
@@ -963,8 +981,8 @@ impl GridState {
                 let rect = if hidden {
                     cells
                 } else {
-                    let [x, width] = across(*left, axes.cols.paper());
-                    [x, *top, width, axes.rows.paper()]
+                    let [x, width] = across(*left, col.paper);
+                    [x, *top, width, row.paper]
                 };
                 out.push(Paper {
                     down: row.index,
@@ -1174,7 +1192,7 @@ mod tests {
             ..spec(&none)
         };
         let axis = PageAxis::build(&half, |_| unreachable!());
-        assert_eq!(axis.paper(), 500.);
+        assert_eq!(axis.page_of(0).paper, 500.);
         let second = axis.page(1).unwrap();
         assert_eq!((second.first, second.margin), (42, 50.));
         assert_eq!(second.start, EDGE_GAP + 500. + PAGE_GAP + 50.);
@@ -1186,6 +1204,50 @@ mod tests {
         let axis = PageAxis::build(&centred, |_| unreachable!());
         // 840 pixels of lines in 850 of room.
         assert_eq!(axis.page_of(0).margin, 105.);
+    }
+
+    #[test]
+    fn a_column_wider_than_its_page_is_not_run_over_by_the_next() {
+        let none = BTreeSet::new();
+        let wide = AxisSpec {
+            end: 3,
+            ..spec(&none)
+        };
+        let size = |line: u32| {
+            if line == 1 {
+                (1500., 1500.)
+            } else {
+                (20., 20.)
+            }
+        };
+        let axis = PageAxis::build(&wide, size);
+        let page = axis.page_of(1);
+        assert_eq!((page.first, page.last), (1, 1));
+        assert_eq!(page.paper, 100. + 1500. + 50.);
+        assert_eq!(axis.page_of(2).start, page.start + 1550. + PAGE_GAP + 100.);
+        for line in 0..200 {
+            assert!(axis.leads_between(line, line + 1) >= 0., "line {line}");
+        }
+        assert_eq!(axis.page_of(0).paper, 1000.);
+        // Nor where the margins leave no room, or every line is that wide.
+        for (margins, default) in [((5000., 50.), 20.), ((100., 50.), 1500.)] {
+            let odd = AxisSpec {
+                margins,
+                default: (default, default),
+                ..spec(&none)
+            };
+            let axis = PageAxis::build(&odd, |_| unreachable!());
+            for line in 0..200 {
+                assert!(axis.leads_between(line, line + 1) >= 0., "line {line}");
+            }
+        }
+        // On a sheet: column B 200 characters wide.
+        let mut s = state();
+        s.book.set_col_width(s.sheet(), 1, Some(200.));
+        s.resizes += 1;
+        assert!(s.col_span(1, 2) >= s.col_width(1));
+        let papers = s.papers();
+        assert!(papers.iter().all(|p| p.rect[2] >= p.cells[2]));
     }
 
     #[test]
@@ -1222,8 +1284,8 @@ mod tests {
         // 20.
         assert_eq!(axes.cols.page_of(0).last, 9);
         assert_eq!(axes.rows.page_of(0).last, 44);
-        assert_eq!(axes.cols.paper(), 816.);
-        assert_eq!(axes.rows.paper(), 1056.);
+        assert_eq!(axes.cols.page_of(0).paper, 816.);
+        assert_eq!(axes.rows.page_of(0).paper, 1056.);
         assert_eq!(axes.data_pages, (3, 2));
         assert_eq!(axes.ordinal(1, 0), Some(2));
         assert_eq!(axes.ordinal(0, 1), Some(4));
@@ -1297,7 +1359,7 @@ mod tests {
         s.set_page_setup(setup);
         let axes = s.page_axes().unwrap();
         assert_eq!(s.default_col_width(), w);
-        assert_eq!(axes.cols.paper(), 1632.);
+        assert_eq!(axes.cols.page_of(0).paper, 1632.);
         assert_eq!(axes.cols.page_of(0).last, 20);
         assert_eq!(axes.cols.page_of(0).margin, (0.7f32 * 96. * 2.).round());
     }
@@ -1441,9 +1503,12 @@ mod tests {
         let mut s = GridState::new(Book::new());
         s.set_viewport(600., 800.);
         s.set_view_mode(SheetViewMode::PageLayout);
-        // Nothing to print: every page asks for data.
-        assert_eq!(s.page_axes().unwrap().page_count(), 0);
-        assert!(s.papers().iter().all(|p| p.number.is_none()));
+        // Nothing to print: every page but the first asks for data.
+        assert_eq!(s.page_axes().unwrap().page_count(), 1);
+        let numbers = |s: &GridState| s.papers().iter().map(|p| p.number).collect::<Vec<_>>();
+        assert_eq!(numbers(&s)[0], Some(1));
+        s.scroll_to(Axis::Rows, 60);
+        assert!(numbers(&s).iter().all(Option::is_none));
         // A fill prints, so its page has a number and a header.
         s.select(CellRef::new(50, 0), false);
         s.set_fill(Some(zcel_core::Color::rgb(0xFF0000)));
@@ -1539,6 +1604,25 @@ mod tests {
         assert_eq!(s.page_setup().margins.left, 8.5 - 0.7 - 0.5);
         s.drag_margin(left, -500.);
         assert_eq!(s.page_setup().margins.left, 0.);
+    }
+
+    #[test]
+    fn a_margin_let_go_where_it_was_is_not_rounded() {
+        let mut s = state();
+        let mut setup = s.page_setup().clone();
+        setup.margins.left = 0.2362;
+        setup.margins.right = 0.2362;
+        s.set_page_setup(setup);
+        let revision = s.revision();
+        for leading in [true, false] {
+            let ruler = s.ruler(Axis::Cols).unwrap();
+            let at = if leading { ruler.zero } else { ruler.end };
+            let axis = Axis::Cols;
+            s.drag_margin(MarginGrip { axis, leading }, at);
+        }
+        let margins = s.page_setup().margins;
+        assert_eq!((margins.left, margins.right), (0.2362, 0.2362));
+        assert_eq!(s.revision(), revision);
     }
 
     #[test]

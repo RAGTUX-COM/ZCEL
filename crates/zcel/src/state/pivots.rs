@@ -1441,6 +1441,25 @@ mod tests {
     }
 
     #[test]
+    fn page_layout_view_breaks_the_page_after_an_item_that_asks() {
+        use zcel_core::{Axis, SheetViewMode};
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        state.book.arrange_pivot(0, |p| {
+            p.rows = vec![0, 2];
+            p.fields[0].page_break = true;
+        });
+        state.book.refresh_pivot(0).unwrap();
+        let breaks = state.book.pivot_page_breaks(state.sheet());
+        assert_eq!(breaks.len(), 2);
+        state.set_view_mode(SheetViewMode::PageLayout);
+        let axes = state.page_axes().unwrap();
+        let starts = [1, 2].map(|i| axes.axis(Axis::Rows).page(i).unwrap().first);
+        assert_eq!(starts[..], breaks[..]);
+    }
+
+    #[test]
     fn a_table_is_made_refreshed_rearranged_and_removed_with_undo() {
         let mut state = state();
         let data = state.sheet();
