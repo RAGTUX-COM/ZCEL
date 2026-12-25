@@ -1072,6 +1072,8 @@ ordinary code changes meet the optimised build before a tag.
 - Under manual calculation, a formula copied and pasted later shows what
   its source shows when it is pasted, as in Excel, and not what it showed
   when it was copied.
+- An embedded object or a control renamed in the Selection pane has its
+  new name everywhere the file gives it, as Excel writes it.
 
 ## [0.2.0] - 2026-12-15
 

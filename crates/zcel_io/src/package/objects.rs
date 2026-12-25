@@ -23,7 +23,7 @@ use super::controls::{
     vml_anchor,
 };
 use super::drawings::copies::{Carrier, each_tag};
-use super::drawings::{Out, dir_of, marker, place_of, relationship_ids};
+use super::drawings::{Out, dir_of, marker, names_of, place_of, relationship_ids};
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, children, escape, local, malformed, rels_part,
     split_element, vml,
@@ -382,6 +382,7 @@ pub(super) fn write_sheet(
         .drawings(sheet)
         .filter_map(|d| stands_for(&d.source.as_ref()?.0))
         .collect();
+    let numbered_so_far: HashSet<u32> = was_read.keys().chain(&still).copied().collect();
     let mut legacy = VmlPart::read(out, &doc, &rels, part);
     let (mut changed, mut gone) = (false, Vec::new());
     for (list, (list_name, ..)) in LISTS.iter().enumerate() {
@@ -408,15 +409,22 @@ pub(super) fn write_sheet(
                 d.source.as_ref().and_then(|(xml, _)| stands_for(xml)) == Some(entry.shape)
             });
             if let Some((drawing, _)) = found.map(|at| wanted.remove(at)) {
-                let new = moved(&item.xml, list, &entry, drawing);
+                let mut new = moved(&item.xml, list, &entry, drawing);
                 if new != item.xml {
                     differs = true;
                     legacy.change(entry.shape, |shape| {
                         moved_shape(shape, &entry, drawing, book, sheet)
                     });
                 }
+                if controls::is_renamed(drawing, was_read.get(&entry.shape)) {
+                    differs = true;
+                    new = controls::named_item(&new, &drawing.name);
+                    legacy.change(entry.shape, |shape| {
+                        controls::named_shape(shape, &drawing.name, entry.shape)
+                    });
+                }
                 kept.push(new);
-            } else if was_read.contains(&entry.shape) && !still.contains(&entry.shape) {
+            } else if was_read.contains_key(&entry.shape) && !still.contains(&entry.shape) {
                 differs = true;
                 gone.extend(relationship_ids(&item.xml));
                 legacy.remove(entry.shape, out);
@@ -450,7 +458,9 @@ pub(super) fn write_sheet(
     }
     for (drawing, object) in wanted {
         changed = true;
-        let number = legacy.next_number(out, &(&was_read | &still));
+        let number = legacy.next_number(out, &numbered_so_far);
+        let was_called = drawing.source.as_ref().and_then(|(xml, _)| names_of(xml));
+        let renamed = controls::is_renamed(drawing, was_called.as_ref());
         numbers.insert((sheet, drawing.id), number);
         if let Some(shape) = &object.shape {
             let mut shape_claimed = legacy.claimed();
@@ -473,6 +483,8 @@ pub(super) fn write_sheet(
                 }
                 _ => xml,
             };
+            let named = renamed.then(|| controls::named_shape(&xml, &drawing.name, number));
+            let xml = named.flatten().unwrap_or(xml);
             legacy.add(xml, object.shape_type.as_deref());
         }
         let list = usize::from(object.is_control);
@@ -487,6 +499,10 @@ pub(super) fn write_sheet(
         let element = match Entry::parse(&element, list) {
             Some(entry) => moved(&element, list, &entry, drawing),
             None => element,
+        };
+        let element = match renamed {
+            true => controls::named_item(&element, &drawing.name),
+            false => element,
         };
         add_item(&mut doc, list, &element);
     }
