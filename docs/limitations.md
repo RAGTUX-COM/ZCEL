@@ -481,13 +481,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Results is kept in the file and disabled in the dialog. Its reports
   are headed "zcel" where Excel's name Excel and its version. A run that
   comes to its time or iteration limit ends there, where Excel asks
-  whether to go on. Of 44 models Excel solved, zcel ends all with the
-  same result or one as good, and one of them with "Solver found a
-  solution" where Excel says it has converged. Evolutionary draws other
-  random numbers than Excel's, so that its solutions differ from
-  Excel's in the last places and, for a hard model, may be others. A
-  model of more than 200 variables is solved, which Excel's add-in
-  refuses. The dialogs and messages follow Excel's documentation and
+  whether to go on. Of 75 models Excel solved, zcel ends 67 with the
+  same result or one as good. Four end with "Solver found a
+  solution" where Excel says it has converged, and one, at the best
+  whole numbers there are, with a solution "within tolerance" where
+  Excel says it found one. Text or TRUE in the cell a constraint is
+  compared with, or text as a variable's bound, is an error value in a
+  constraint cell to zcel; Excel calls the first a model error and
+  leaves the second out, finding no end to the objective. A linear
+  model with numbers twenty digits apart, which Excel's Simplex calls
+  unbounded unless Use Automatic Scaling is on, is solved. Evolutionary
+  draws other random numbers than Excel's, so that its solutions differ
+  from Excel's in the last places and, for a hard model, may be others;
+  it asks for bounds on every variable only with Multistart on, where
+  Excel's is said to ask whenever Require Bounds is on, which was not
+  tried in Excel. A model of
+  more than 200 variables is solved, which Excel's add-in refuses; GRG
+  Nonlinear takes up to 1,000, and says the problem is too large
+  beyond. The dialogs and messages follow Excel's documentation and
   were not read from its windows, nor was the Sensitivity report.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
@@ -546,7 +557,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   fine), for steps of four months and of two years or more, for steps in
   days that Excel at times counts by the calendar (30, 31, 90 to 92 and
   182 to 184 days over fewer than six dates, and more than 345 days), and
-  for more than 10,000 points with the season to be found. For a series
+  for more than 10,000 points with the season to be found. With values
+  near 1E+300, with two points only, at targets between the hours of a
+  timeline in hours, and for FORECAST.ETS.CONFINT far ahead of the
+  series, the last digits can differ (from the ninth on in a trial of
+  3,400 formulas). For a series
   that fits exactly, the parameters and errors FORECAST.ETS.STAT gives may
   differ from Excel's by rounding. A formula zcel gives `#N/A` for in a
   file Excel saved is kept with the value Excel stored, as one zcel cannot
@@ -558,11 +573,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see FORECAST.ETS above) the forecast shows `#N/A` until the seasonality
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
-  spaced nor months apart are refused.
+  spaced nor months apart are refused. The sheet is made while the
+  dialog waits, and looking for the season of several thousand points
+  takes seconds, which cannot be stopped.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
-    that is off at first. The labels and access keys of the dialogs were
-    not compared with Excel's on the screen.
+    that is off at first. The labels and access keys of the dialogs are
+    those of Excel's add-in; where things stand in them is zcel's own.
+  - A tool works while its dialog waits, and cannot be stopped. Random
+    Number Generation of hundreds of millions of numbers, which Excel's
+    takes minutes over too, holds the window as long.
+  - A report written over cells that have number formats shows in the
+    General format; Excel's keeps the formats that were there.
+  - A hypothesized mean difference below nought is refused by the three
+    t-tests and the z-test with Excel's message. Excel shows it for the
+    paired test; its z-test writes nothing and says nothing, and its
+    other two t-tests were not tried.
+  - Anova: Two-Factor Without Replication of rows that differ by the same
+    amounts in every column has no error left: zcel shows 0 for it, and
+    Excel what rounding leaves, 1E-30 or so, with an F of 1E+30.
+  - The z-Test's P values below 1E-10 or so are more exact than Excel's,
+    which loses digits in taking them from 1.
   - Random Number Generation with a seed gives Excel's numbers, normal
     ones to about four digits (Excel's inverse of the normal distribution
     is the rougher). Without a seed, and in Sampling at random, no two runs
@@ -594,7 +625,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or cut a word's last letters. Of 327 columns filled by Excel it fills
   294 the same, leaves 24 alone, and fills nine as the example meant where
   Excel's fill goes wrong further down (`one; two;three` for a list that
-  should read `one; two; three`).
+  should read `one; two; three`). A pattern not found in three seconds,
+  as among a dozen columns of long text, is given up.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it

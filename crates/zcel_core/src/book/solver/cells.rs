@@ -238,7 +238,7 @@ impl Book {
     pub fn has_solver_model(&self, sheet: SheetId) -> bool {
         self.names()
             .iter()
-            .any(|n| n.scope() == Some(sheet) && n.name().starts_with(PREFIX))
+            .any(|n| n.scope() == Some(sheet) && n.hidden() && n.name().starts_with(PREFIX))
     }
 }
 

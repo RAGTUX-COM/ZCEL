@@ -94,6 +94,14 @@ impl GridState {
         if !reports.is_empty() && self.book.structure_locked() {
             return Err(super::protection::STRUCTURE.to_owned());
         }
+        // The answer is of the sheet it was found on, whichever is shown
+        // by now.
+        if self.sheet != answer.sheet {
+            if self.book.sheet_index(answer.sheet).is_none() {
+                return Err("The sheet Solver ran on is no longer there.".to_owned());
+            }
+            self.switch_sheet(answer.sheet);
+        }
         let mut edits = Vec::new();
         if self.book.solver_model(self.sheet).as_ref() != Some(&answer.model) {
             edits.push(SheetEdit::SolverModel(Some(Box::new(answer.model.clone()))));
@@ -217,6 +225,21 @@ mod tests {
 
     fn shown(s: &GridState, cell: &str) -> String {
         s.display(at(cell)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_solution_goes_to_the_sheet_it_was_found_on() {
+        let (mut s, model) = state();
+        let sheet = s.sheet();
+        let answer = s.book.solve(sheet, &model).unwrap();
+        let other = s.book.add_sheet(None, None).unwrap();
+        s.switch_sheet(other);
+        s.finish_solver(&answer, true, &[], "Book1", "now").unwrap();
+        assert_eq!(s.sheet(), sheet);
+        assert_eq!([shown(&s, "A1"), shown(&s, "A2")], ["4", "0"]);
+        assert!(s.book.has_solver_model(sheet));
+        assert!(!s.book.has_solver_model(other));
+        assert_eq!(s.book.get(other, at("A1")), None);
     }
 
     #[test]

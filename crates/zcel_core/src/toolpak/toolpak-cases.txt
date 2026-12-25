@@ -9533,3 +9533,4662 @@ run Random D1 1 12 5 77 12.5
 = D10	11
 = D11	17
 = D12	8
+case rv descr large offset
+set A1	1000000000000001
+set A2	1000000000000002
+set A3	1000000000000004
+set A4	1000000000000008
+run Descr A1:A4 D1 "C" FALSE TRUE 1 1 95
+= D1	"Column1"
+= D3	"Mean"
+= E3	1000000000000000
+= D4	"Standard Error"
+= E4	0
+= D5	"Median"
+= E5	1000000000000000
+= D6	"Mode"
+= E6	1000000000000000
+= D7	"Standard Deviation"
+= E7	0
+= D8	"Sample Variance"
+= E8	0
+= D9	"Kurtosis"
+= E9	#DIV/0!
+= D10	"Skewness"
+= E10	#DIV/0!
+= D11	"Range"
+= E11	0
+= D12	"Minimum"
+= E12	1000000000000000
+= D13	"Maximum"
+= E13	1000000000000000
+= D14	"Sum"
+= E14	4000000000000000
+= D15	"Count"
+= E15	4
+= D16	"Largest(1)"
+= E16	1000000000000000
+= D17	"Smallest(1)"
+= E17	1000000000000000
+= D18	"Confidence Level(95.0%)"
+= E18	0
+~ D1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+case rv descr tiny
+set A1	1E-12
+set A2	3E-12
+set A3	2E-12
+set A4	7E-12
+set A5	3E-12
+run Descr A1:A5 D1 "C" FALSE TRUE 2 2 99
+= D1	"Column1"
+= D3	"Mean"
+= E3	3.2E-12
+= D4	"Standard Error"
+= E4	1.019803902718557E-12
+= D5	"Median"
+= E5	3E-12
+= D6	"Mode"
+= E6	3E-12
+= D7	"Standard Deviation"
+= E7	2.280350850198276E-12
+= D8	"Sample Variance"
+= E8	5.200000000000001E-24
+= D9	"Kurtosis"
+= E9	2.8180473372781076
+= D10	"Skewness"
+= E10	1.4926852828590782
+= D11	"Range"
+= E11	6E-12
+= D12	"Minimum"
+= E12	1E-12
+= D13	"Maximum"
+= E13	7E-12
+= D14	"Sum"
+= E14	1.6E-11
+= D15	"Count"
+= E15	5
+= D16	"Largest(2)"
+= E16	3E-12
+= D17	"Smallest(2)"
+= E17	2E-12
+= D18	"Confidence Level(99.0%)"
+= E18	4.695273918289214E-12
+~ A1 format=Scientific
+~ D1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ A2 format=Scientific
+~ A3 format=Scientific
+~ A4 format=Scientific
+~ A5 format=Scientific
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+case rv descr mixed signs
+set A1	-5
+set A2	0
+set A3	5
+set A4	-5
+set A5	0.1
+set A6	1E+10
+set A7	-1E+10
+run Descr A1:A7 D1 "C" FALSE TRUE 7 7 50
+= D1	"Column1"
+= D3	"Mean"
+= E3	-0.6999999455043248
+= D4	"Standard Error"
+= E4	2182178902.359924
+= D5	"Median"
+= E5	0
+= D6	"Mode"
+= E6	-5
+= D7	"Standard Deviation"
+= E7	5773502691.896257
+= D8	"Sample Variance"
+= E8	3.333333333333333E+19
+= D9	"Kurtosis"
+= E9	3.0000000000000036
+= D10	"Skewness"
+= E10	5.092233597755088E-10
+= D11	"Range"
+= E11	20000000000
+= D12	"Minimum"
+= E12	-10000000000
+= D13	"Maximum"
+= E13	10000000000
+= D14	"Sum"
+= E14	-4.899999618530273
+= D15	"Count"
+= E15	7
+= D16	"Largest(7)"
+= E16	-10000000000
+= D17	"Smallest(7)"
+= E17	10000000000
+= D18	"Confidence Level(50.0%)"
+= E18	1565840357.5989964
+~ D1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ A6 format=Scientific
+~ A7 format=Scientific
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+case rv descr uneven columns
+set A1	a
+set A2	1
+set A3	2
+set A4	3
+set A5	4
+set A6	5
+set B1	b
+set B2	10
+set B3	20
+run Descr A1:B6 D1 "C" TRUE TRUE 2 2 95
+= D1	"a"
+= F1	"b"
+= D3	"Mean"
+= E3	3
+= F3	"Mean"
+= G3	15
+= D4	"Standard Error"
+= E4	0.7071067811865476
+= F4	"Standard Error"
+= G4	5
+= D5	"Median"
+= E5	3
+= F5	"Median"
+= G5	15
+= D6	"Mode"
+= E6	#N/A
+= F6	"Mode"
+= G6	#N/A
+= D7	"Standard Deviation"
+= E7	1.5811388300841898
+= F7	"Standard Deviation"
+= G7	7.0710678118654755
+= D8	"Sample Variance"
+= E8	2.5
+= F8	"Sample Variance"
+= G8	50
+= D9	"Kurtosis"
+= E9	-1.1999999999999984
+= F9	"Kurtosis"
+= G9	#DIV/0!
+= D10	"Skewness"
+= E10	0
+= F10	"Skewness"
+= G10	#DIV/0!
+= D11	"Range"
+= E11	4
+= F11	"Range"
+= G11	10
+= D12	"Minimum"
+= E12	1
+= F12	"Minimum"
+= G12	10
+= D13	"Maximum"
+= E13	5
+= F13	"Maximum"
+= G13	20
+= D14	"Sum"
+= E14	15
+= F14	"Sum"
+= G14	30
+= D15	"Count"
+= E15	5
+= F15	"Count"
+= G15	2
+= D16	"Largest(2)"
+= E16	4
+= F16	"Largest(2)"
+= G16	10
+= D17	"Smallest(2)"
+= E17	2
+= F17	"Smallest(2)"
+= G17	20
+= D18	"Confidence Level(95.0%)"
+= E18	1.963243161477557
+= F18	"Confidence Level(95.0%)"
+= G18	63.531023680873474
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+case rv descr confidence near all
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Descr A1:A8 D1 "C" FALSE FALSE - - 99.999
+= D1	"Column1"
+= D3	"Confidence Level(100.0%)"
+= E3	9.697881159609812
+~ D1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D3 bottom=Continuous/2
+~ E3 bottom=Continuous/2
+case rv descr rows uneven
+set A1	a
+set B1	3
+set C1	5
+set D1	8
+set E1	2
+set A2	b
+set B2	4
+set C2	1
+run Descr A1:E2 A5 "R" TRUE TRUE 2 1 95
+= A5	"a"
+= C5	"b"
+= A7	"Mean"
+= B7	4.5
+= C7	"Mean"
+= D7	2.5
+= A8	"Standard Error"
+= B8	1.3228756555322954
+= C8	"Standard Error"
+= D8	1.4999999999999998
+= A9	"Median"
+= B9	4
+= C9	"Median"
+= D9	2.5
+= A10	"Mode"
+= B10	#N/A
+= C10	"Mode"
+= D10	#N/A
+= A11	"Standard Deviation"
+= B11	2.6457513110645907
+= C11	"Standard Deviation"
+= D11	2.1213203435596424
+= A12	"Sample Variance"
+= B12	7
+= C12	"Sample Variance"
+= D12	4.5
+= A13	"Kurtosis"
+= B13	-0.28571428571429003
+= C13	"Kurtosis"
+= D13	#DIV/0!
+= A14	"Skewness"
+= B14	0.8639187954496618
+= C14	"Skewness"
+= D14	#DIV/0!
+= A15	"Range"
+= B15	6
+= C15	"Range"
+= D15	3
+= A16	"Minimum"
+= B16	2
+= C16	"Minimum"
+= D16	1
+= A17	"Maximum"
+= B17	8
+= C17	"Maximum"
+= D17	4
+= A18	"Sum"
+= B18	18
+= C18	"Sum"
+= D18	5
+= A19	"Count"
+= B19	4
+= C19	"Count"
+= D19	2
+= A20	"Largest(2)"
+= B20	5
+= C20	"Largest(2)"
+= D20	1
+= A21	"Smallest(1)"
+= B21	2
+= C21	"Smallest(1)"
+= D21	1
+= A22	"Confidence Level(95.0%)"
+= B22	4.209980742298516
+= C22	"Confidence Level(95.0%)"
+= D22	19.05930710426204
+~ A5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ B5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ C5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A22 bottom=Continuous/2
+~ B22 bottom=Continuous/2
+~ C22 bottom=Continuous/2
+~ D22 bottom=Continuous/2
+case rv rank ties
+set A1	5
+set A2	3
+set A3	5
+set A4	-2
+set A5	5
+set A6	3
+set A7	0
+run RankPerc A1:A7 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	1
+= E2	5
+= F2	1
+= G2	0.666
+= D3	3
+= E3	5
+= F3	1
+= G3	0.666
+= D4	5
+= E4	5
+= F4	1
+= G4	0.666
+= D5	2
+= E5	3
+= F5	4
+= G5	0.333
+= D6	6
+= E6	3
+= F6	4
+= G6	0.333
+= D7	7
+= E7	0
+= F7	6
+= G7	0.166
+= D8	4
+= E8	-2
+= F8	7
+= G8	0
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G2 format=Percent
+~ G3 format=Percent
+~ G4 format=Percent
+~ G5 format=Percent
+~ G6 format=Percent
+~ G7 format=Percent
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ F8 bottom=Continuous/2
+~ G8 format=Percent bottom=Continuous/2
+case rv rank all same
+set A1	4
+set A2	4
+set A3	4
+run RankPerc A1:A3 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	1
+= E2	4
+= F2	1
+= G2	0
+= D3	2
+= E3	4
+= F3	1
+= G3	0
+= D4	3
+= E4	4
+= F4	1
+= G4	0
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G2 format=Percent
+~ G3 format=Percent
+~ D4 bottom=Continuous/2
+~ E4 bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 format=Percent bottom=Continuous/2
+case rv rank seven
+set A1	1
+set A2	2
+set A3	3
+set A4	4
+set A5	5
+set A6	6
+set A7	7
+run RankPerc A1:A7 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	7
+= E2	7
+= F2	1
+= G2	1
+= D3	6
+= E3	6
+= F3	2
+= G3	0.833
+= D4	5
+= E4	5
+= F4	3
+= G4	0.666
+= D5	4
+= E5	4
+= F5	4
+= G5	0.5
+= D6	3
+= E6	3
+= F6	5
+= G6	0.333
+= D7	2
+= E7	2
+= F7	6
+= G7	0.166
+= D8	1
+= E8	1
+= F8	7
+= G8	0
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G2 format=Percent
+~ G3 format=Percent
+~ G4 format=Percent
+~ G5 format=Percent
+~ G6 format=Percent
+~ G7 format=Percent
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ F8 bottom=Continuous/2
+~ G8 format=Percent bottom=Continuous/2
+case rv rank uneven columns
+set A1	1
+set A2	2
+set A3	3
+set A4	4
+set B1	9
+set B2	8
+run RankPerc A1:B4 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= H1	"Point"
+= I1	"Column2"
+= J1	"Rank"
+= K1	"Percent"
+= D2	4
+= E2	4
+= F2	1
+= G2	1
+= H2	1
+= I2	9
+= J2	1
+= K2	1
+= D3	3
+= E3	3
+= F3	2
+= G3	0.666
+= H3	2
+= I3	8
+= J3	2
+= K3	0
+= D4	2
+= E4	2
+= F4	3
+= G4	0.333
+= H4	3
+= J4	#N/A
+= K4	#N/A
+= D5	1
+= E5	1
+= F5	4
+= G5	0
+= H5	4
+= J5	#N/A
+= K5	#N/A
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G2 format=Percent
+~ K2 format=Percent
+~ G3 format=Percent
+~ K3 format=Percent
+~ G4 format=Percent
+~ K4 format=Percent
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 bottom=Continuous/2
+~ G5 format=Percent bottom=Continuous/2
+~ H5 bottom=Continuous/2
+~ I5 bottom=Continuous/2
+~ J5 bottom=Continuous/2
+~ K5 format=Percent bottom=Continuous/2
+case rv histogram negative and edges
+set A1	-3
+set A2	-1
+set A3	0
+set A4	0
+set A5	1
+set A6	2
+set A7	2
+set A8	5
+set B1	-1
+set B2	0
+set B3	2
+run Histogram A1:A8 D1 B1:B3 TRUE TRUE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= F1	"Cumulative %"
+= G1	"Bin"
+= H1	"Frequency"
+= I1	"Cumulative %"
+= D2	-1
+= E2	2
+= F2	0.25
+= G2	2
+= H2	3
+= I2	0.375
+= D3	0
+= E3	2
+= F3	0.5
+= G3	-1
+= H3	2
+= I3	0.625
+= D4	2
+= E4	3
+= F4	0.875
+= G4	0
+= H4	2
+= I4	0.875
+= D5	"More"
+= E5	1
+= F5	1
+= G5	"More"
+= H5	1
+= I5	1
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F2 format=Percent
+~ I2 format=Percent
+~ F3 format=Percent
+~ I3 format=Percent
+~ F4 format=Percent
+~ I4 format=Percent
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 format=Percent bottom=Continuous/2
+~ G5 bottom=Continuous/2
+~ H5 bottom=Continuous/2
+~ I5 format=Percent bottom=Continuous/2
+case rv histogram duplicate bins
+set A1	1
+set A2	2
+set A3	2
+set A4	3
+set A5	4
+set B1	2
+set B2	2
+set B3	3
+run Histogram A1:A5 D1 B1:B3 FALSE TRUE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= F1	"Cumulative %"
+= D2	2
+= E2	3
+= F2	0.6
+= D3	2
+= E3	0
+= F3	0.6
+= D4	3
+= E4	1
+= F4	0.8
+= D5	"More"
+= E5	1
+= F5	1
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F2 format=Percent
+~ F3 format=Percent
+~ F4 format=Percent
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 format=Percent bottom=Continuous/2
+case rv histogram pareto ties
+set A1	1
+set A2	1
+set A3	2
+set A4	2
+set A5	3
+set A6	3
+set A7	4
+set B1	1
+set B2	2
+set B3	3
+run Histogram A1:A7 D1 B1:B3 TRUE FALSE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= F1	"Bin"
+= G1	"Frequency"
+= D2	1
+= E2	2
+= F2	1
+= G2	2
+= D3	2
+= E3	2
+= F3	2
+= G3	2
+= D4	3
+= E4	2
+= F4	3
+= G4	2
+= D5	"More"
+= E5	1
+= F5	"More"
+= G5	1
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 bottom=Continuous/2
+~ G5 bottom=Continuous/2
+case rv histogram own bins large
+set A1	1E+15
+set A2	2E+15
+set A3	3E+15
+set A4	1E+15
+set A5	5E+15
+set A6	4E+15
+set A7	2.5E+15
+set A8	1E+15
+set A9	9E+15
+run Histogram A1:A9 D1 - FALSE TRUE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= F1	"Cumulative %"
+= D2	1000000000000000
+= E2	3
+= F2	0.3333333333333333
+= D3	3666666666666666.5
+= E3	3
+= F3	0.6666666666666666
+= D4	6333333333333333
+= E4	2
+= F4	0.8888888888888888
+= D5	"More"
+= E5	1
+= F5	1
+~ A1 format=Scientific
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A2 format=Scientific
+~ F2 format=Percent
+~ A3 format=Scientific
+~ F3 format=Percent
+~ A4 format=Scientific
+~ F4 format=Percent
+~ A5 format=Scientific
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 format=Percent bottom=Continuous/2
+~ A6 format=Scientific
+~ A7 format=Scientific
+~ A8 format=Scientific
+~ A9 format=Scientific
+case rv histogram own bins negative
+set A1	-9
+set A2	-4
+set A3	-1
+set A4	0
+set A5	3
+set A6	7
+set A7	12
+set A8	-9
+set A9	5
+run Histogram A1:A9 D1 - TRUE TRUE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= F1	"Cumulative %"
+= G1	"Bin"
+= H1	"Frequency"
+= I1	"Cumulative %"
+= D2	-9
+= E2	2
+= F2	0.2222222222222222
+= G2	5
+= H2	4
+= I2	0.4444444444444444
+= D3	-2
+= E3	1
+= F3	0.3333333333333333
+= G3	-9
+= H3	2
+= I3	0.6666666666666666
+= D4	5
+= E4	4
+= F4	0.7777777777777778
+= G4	"More"
+= H4	2
+= I4	0.8888888888888888
+= D5	"More"
+= E5	2
+= F5	1
+= G5	-2
+= H5	1
+= I5	1
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F2 format=Percent
+~ I2 format=Percent
+~ F3 format=Percent
+~ I3 format=Percent
+~ F4 format=Percent
+~ I4 format=Percent
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+~ F5 format=Percent bottom=Continuous/2
+~ G5 bottom=Continuous/2
+~ H5 bottom=Continuous/2
+~ I5 format=Percent bottom=Continuous/2
+case rv histogram own bins thirds
+set A1	0
+set A2	0.1
+set A3	0.2
+set A4	0.3
+set A5	0.4
+set A6	0.5
+set A7	0.6
+set A8	0.7
+set A9	1
+run Histogram A1:A9 D1 - FALSE FALSE FALSE FALSE
+= D1	"Bin"
+= E1	"Frequency"
+= D2	0
+= E2	1
+= D3	0.3333333333333333
+= E3	3
+= D4	0.6666666666666666
+= E4	3
+= D5	"More"
+= E5	2
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D5 bottom=Continuous/2
+~ E5 bottom=Continuous/2
+case rv correlation large offset
+set A1	1000000001
+set A2	1000000002
+set A3	1000000003
+set A4	1000000005
+set B1	2E-9
+set B2	4.1E-9
+set B3	5.9E-9
+set B4	1E-8
+set C1	-1
+set C2	-2
+set C3	-3
+set C4	-6
+run Mcorrel A1:C4 E1 "C" FALSE
+= F1	"Column 1"
+= G1	"Column 2"
+= H1	"Column 3"
+= E2	"Column 1"
+= F2	1
+= E3	"Column 2"
+= F3	0.9997276182643327
+= G3	1
+= E4	"Column 3"
+= F4	-0.9938586931957764
+= G4	-0.9947559951931759
+= H4	1
+~ B1 format=Scientific
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ B2 format=Scientific
+~ B3 format=Scientific
+~ B4 format=Scientific
+~ E4 bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 bottom=Continuous/2
+~ H4 bottom=Continuous/2
+case rv covariance large offset
+set A1	1000000001
+set A2	1000000002
+set A3	1000000003
+set A4	1000000005
+set B1	2E-9
+set B2	4.1E-9
+set B3	5.9E-9
+set B4	1E-8
+set C1	-1
+set C2	-2
+set C3	-3
+set C4	-6
+run Mcovar A1:C4 E1 "C" FALSE
+= F1	"Column 1"
+= G1	"Column 2"
+= H1	"Column 3"
+= E2	"Column 1"
+= F2	=VARP(Sheet1!$A$1:$A$4)	2.1875
+= E3	"Column 2"
+= F3	4.35E-09
+= G3	=VARP(Sheet1!$B$1:$B$4)	8.654999999999999E-18
+= E4	"Column 3"
+= F4	-2.75
+= G4	-5.475E-09
+= H4	=VARP(Sheet1!$C$1:$C$4)	3.5
+~ B1 format=Scientific
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ B2 format=Scientific
+~ B3 format=Scientific
+~ B4 format=Scientific
+~ E4 bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 bottom=Continuous/2
+~ H4 bottom=Continuous/2
+case rv covariance uneven
+set A1	1
+set A2	2
+set A3	3
+set A4	4
+set A5	5
+set B1	2
+set B2	4
+set B3	5
+set C1	5
+set C2	3
+set C4	1
+set C5	0
+run Mcovar A1:C5 E1 "C" FALSE
+= F1	"Column 1"
+= G1	"Column 2"
+= H1	"Column 3"
+= E2	"Column 1"
+= F2	=VARP(Sheet1!$A$1:$A$5)	2
+= E3	"Column 2"
+= F3	1
+= G3	=VARP(Sheet1!$B$1:$B$5)	1.5555555555555556
+= E4	"Column 3"
+= F4	-3
+= G4	-1
+= H4	=VARP(Sheet1!$C$1:$C$5)	3.6875
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E4 bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 bottom=Continuous/2
+~ H4 bottom=Continuous/2
+case rv t unequal large
+set A1	1E+10
+set A2	1.0000001E+10
+set A3	1.0000003E+10
+set A4	9.999999E+9
+set B1	1
+set B2	2
+set B3	3
+set B4	4
+set B5	5
+run Pttestv A1:A4 B1:B5 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Unequal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	10000000750
+= F4	3
+= D5	"Variance"
+= E5	2916666.6666666665
+= F5	2.5
+= D6	"Observations"
+= E6	4
+= F6	5
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"df"
+= E8	3
+= D9	"t Stat"
+= E9	11710797.73504926
+= D10	"P(T<=t) one-tail"
+= E10	6.865644469506214E-22
+= D11	"t Critical one-tail"
+= E11	2.3533634348018233
+= D12	"P(T<=t) two-tail"
+= E12	1.3731288939012427E-21
+= D13	"t Critical two-tail"
+= E13	3.182446305283709
+~ A1 format=Scientific
+~ A2 format=Scientific
+~ A3 format=Scientific
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A4 format=Scientific
+~ D13 bottom=Continuous/2
+~ E13 bottom=Continuous/2
+~ F13 bottom=Continuous/2
+case rv t unequal identical
+set A1	1
+set A2	2
+set A3	3
+set B1	1
+set B2	2
+set B3	3
+run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Unequal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	2
+= D5	"Variance"
+= E5	1
+= F5	1
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"df"
+= E8	4
+= D9	"t Stat"
+= E9	0
+= D10	"P(T<=t) one-tail"
+= E10	0.5
+= D11	"t Critical one-tail"
+= E11	2.13184678632665
+= D12	"P(T<=t) two-tail"
+= E12	1
+= D13	"t Critical two-tail"
+= E13	2.7764451051977934
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D13 bottom=Continuous/2
+~ E13 bottom=Continuous/2
+~ F13 bottom=Continuous/2
+case rv t unequal one constant
+set A1	2
+set A2	2
+set A3	2
+set B1	3
+set B2	4
+set B3	5
+run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Unequal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	4
+= D5	"Variance"
+= E5	0
+= F5	1
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"df"
+= E8	2
+= D9	"t Stat"
+= E9	-3.464101615137755
+= D10	"P(T<=t) one-tail"
+= E10	0.037089950113724235
+= D11	"t Critical one-tail"
+= E11	2.919985580353727
+= D12	"P(T<=t) two-tail"
+= E12	0.07417990022744847
+= D13	"t Critical two-tail"
+= E13	4.302652729749464
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D13 bottom=Continuous/2
+~ E13 bottom=Continuous/2
+~ F13 bottom=Continuous/2
+case rv t paired rows
+set A1	3
+set B1	5
+set C1	8
+set D1	2
+set E1	9
+set F1	4
+set G1	7
+set H1	5
+set A2	10.5
+set B2	12.25
+set C2	9
+set D2	14
+set E2	11
+set F2	13.5
+set G2	8
+set H2	12
+run Pttestm A1:H1 A2:H2 A5 FALSE 0.05 0
+= A5	"t-Test: Paired Two Sample for Means"
+= B7	"Variable 1"
+= C7	"Variable 2"
+= A8	"Mean"
+= B8	5.375
+= C8	11.28125
+= A9	"Variance"
+= B9	5.982142857142857
+= C9	4.347098214285714
+= A10	"Observations"
+= B10	8
+= C10	8
+= A11	"Pearson Correlation"
+= B11	-0.6539498843259569
+= A12	"Hypothesized Mean Difference"
+= B12	0
+= A13	"df"
+= B13	7
+= A14	"t Stat"
+= B14	-4.051787078639292
+= A15	"P(T<=t) one-tail"
+= B15	0.0024299021405297817
+= A16	"t Critical one-tail"
+= B16	1.8945786050900073
+= A17	"P(T<=t) two-tail"
+= B17	0.004859804281059563
+= A18	"t Critical two-tail"
+= B18	2.364624251592785
+~ A7 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ B7 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ C7 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A18 bottom=Continuous/2
+~ B18 bottom=Continuous/2
+~ C18 bottom=Continuous/2
+case rv t paired constant column
+set A1	2
+set A2	2
+set A3	2
+set A4	2
+set B1	1
+set B2	3
+set B3	2
+set B4	5
+run Pttestm A1:A4 B1:B4 D1 FALSE 0.05 0
+= D1	"t-Test: Paired Two Sample for Means"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	2.75
+= D5	"Variance"
+= E5	0
+= F5	2.9166666666666665
+= D6	"Observations"
+= E6	4
+= F6	4
+= D7	"Pearson Correlation"
+= E7	#DIV/0!
+= D8	"Hypothesized Mean Difference"
+= E8	0
+= D9	"df"
+= E9	3
+= D10	"t Stat"
+= E10	-0.8783100656536799
+= D11	"P(T<=t) one-tail"
+= E11	0.22221904256736547
+= D12	"t Critical one-tail"
+= E12	2.3533634348018233
+= D13	"P(T<=t) two-tail"
+= E13	0.44443808513473093
+= D14	"t Critical two-tail"
+= E14	3.182446305283709
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t equal row and column
+set A1	3
+set B1	5
+set C1	8
+set D1	2
+set E1	9
+set F1	4
+set G1	7
+set H1	5
+set A3	10.5
+set A4	12.25
+set A5	9
+set A6	14
+set A7	11
+set A8	13.5
+set A9	8
+set A10	12
+run Ttestm A1:H1 A3:A10 D3 FALSE 0.05 0
+= D3	"t-Test: Two-Sample Assuming Equal Variances"
+= E5	"Variable 1"
+= F5	"Variable 2"
+= D6	"Mean"
+= E6	5.375
+= F6	11.28125
+= D7	"Variance"
+= E7	5.982142857142857
+= F7	4.347098214285714
+= D8	"Observations"
+= E8	8
+= F8	8
+= D9	"Pooled Variance"
+= E9	5.164620535714286
+= D10	"Hypothesized Mean Difference"
+= E10	0
+= D11	"df"
+= E11	14
+= D12	"t Stat"
+= E12	-5.197836477984264
+= D13	"P(T<=t) one-tail"
+= E13	6.755955794957548E-05
+= D14	"t Critical one-tail"
+= E14	1.7613101357748921
+= D15	"P(T<=t) two-tail"
+= E15	0.00013511911589915096
+= D16	"t Critical two-tail"
+= E16	2.1447866879178044
+~ D5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F5 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D16 bottom=Continuous/2
+~ E16 bottom=Continuous/2
+~ F16 bottom=Continuous/2
+case rv z far apart
+set A1	100
+set A2	101
+set A3	102
+set B1	1
+set B2	2
+set B3	3
+run Ztestm A1:A3 B1:B3 D1 FALSE 0.05 0 1 1
+= D1	"z-Test: Two Sample for Means"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	101
+= F4	2
+= D5	"Known Variance"
+= E5	1
+= F5	1
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"z"
+= E8	121.24974226776732
+= D9	"P(Z<=z) one-tail"
+= E9	0
+= D10	"z Critical one-tail"
+= E10	1.6448536269514715
+= D11	"P(Z<=z) two-tail"
+= E11	0
+= D12	"z Critical two-tail"
+= E12	1.9599639845400536
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D12 bottom=Continuous/2
+~ E12 bottom=Continuous/2
+~ F12 bottom=Continuous/2
+case rv z alpha high
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ztestm A1:A8 B1:B8 D1 FALSE 0.9 0 2 3
+= D1	"z-Test: Two Sample for Means"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	5.375
+= F4	11.28125
+= D5	"Known Variance"
+= E5	2
+= F5	3
+= D6	"Observations"
+= E6	8
+= F6	8
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"z"
+= E8	-7.470880972147795
+= D9	"P(Z<=z) one-tail"
+= E9	3.985700658404312E-14
+= D10	"z Critical one-tail"
+= E10	-1.2815515655446006
+= D11	"P(Z<=z) two-tail"
+= E11	7.971401316808624E-14
+= D12	"z Critical two-tail"
+= E12	0.12566134685507416
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D12 bottom=Continuous/2
+~ E12 bottom=Continuous/2
+~ F12 bottom=Continuous/2
+case rv f alpha high
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ftestv A1:A8 B1:B8 D1 FALSE 0.9
+= D1	"F-Test Two-Sample for Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	5.375
+= F4	11.28125
+= D5	"Variance"
+= E5	5.982142857142857
+= F5	4.347098214285714
+= D6	"Observations"
+= E6	8
+= F6	8
+= D7	"df"
+= E7	7
+= F7	7
+= D8	"F"
+= E8	1.3761232349165595
+= D9	"P(F<=f) one-tail"
+= E9	0.3420931003297766
+= D10	"F Critical one-tail"
+= E10	0.35907543737438335
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D10 bottom=Continuous/2
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+case rv f large ratio
+set A1	1E+10
+set A2	-1E+10
+set A3	5
+set B1	1
+set B2	1.0001
+set B3	1.0002
+run Ftestv A1:A3 B1:B3 D1 FALSE 0.05
+= D1	"F-Test Two-Sample for Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	1.6666666666666667
+= F4	1.0001
+= D5	"Variance"
+= E5	1E+20
+= F5	9.999999999997797E-09
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"df"
+= E7	2
+= F7	2
+= D8	"F"
+= E8	1.0000000000002203E+28
+= D9	"P(F<=f) one-tail"
+= E9	9.999999999997843E-29
+= D10	"F Critical one-tail"
+= E10	18.999999999999996
+~ A1 format=Scientific
+~ A2 format=Scientific
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D10 bottom=Continuous/2
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+case rv f first constant
+set A1	2
+set A2	2
+set A3	2
+set B1	1
+set B2	3
+set B3	4
+run Ftestv A1:A3 B1:B3 D1 FALSE 0.05
+= D1	"F-Test Two-Sample for Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	2.6666666666666665
+= D5	"Variance"
+= E5	0
+= F5	2.333333333333334
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"df"
+= E7	2
+= F7	2
+= D8	"F"
+= E8	0
+= D9	"P(F<=f) one-tail"
+= E9	0
+= D10	"F Critical one-tail"
+= E10	0.05263157894736848
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D10 bottom=Continuous/2
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+case rv anova single large
+set A1	1E+12
+set A2	1.000001E+12
+set A3	1.000002E+12
+set B1	1.000001E+12
+set B2	1.000003E+12
+set B3	1.000002E+12
+set C1	1.000004E+12
+set C2	1.000003E+12
+set C3	1.000005E+12
+run Anova1 A1:C3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	3000003000000
+= H5	1000001000000
+= I5	1000000000000
+= E6	"Column 2"
+= F6	3
+= G6	3000006000000
+= H6	1000002000000
+= I6	1000000000000
+= E7	"Column 3"
+= F7	3
+= G7	3000012000000
+= H7	1000004000000
+= I7	1000000000000
+= E10	"ANOVA"
+= E11	"Source of Variation"
+= F11	"SS"
+= G11	"df"
+= H11	"MS"
+= I11	"F"
+= J11	"P-value"
+= K11	"F crit"
+= E12	"Between Groups"
+= F12	14000000000000.004
+= G12	2
+= H12	7000000000000.002
+= I12	7.000000000000002
+= J12	0.026999999999999982
+= K12	5.143252849784718
+= E13	"Within Groups"
+= F13	6000000000000
+= G13	6
+= H13	1000000000000
+= E15	"Total"
+= F15	20000000000000.004
+= G15	8
+~ A1 format=Scientific
+~ B1 format=Scientific
+~ C1 format=Scientific
+~ A2 format=Scientific
+~ B2 format=Scientific
+~ C2 format=Scientific
+~ A3 format=Scientific
+~ B3 format=Scientific
+~ C3 format=Scientific
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E7 bottom=Continuous/2
+~ F7 bottom=Continuous/2
+~ G7 bottom=Continuous/2
+~ H7 bottom=Continuous/2
+~ I7 bottom=Continuous/2
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E15 bottom=Continuous/2
+~ F15 bottom=Continuous/2
+~ G15 bottom=Continuous/2
+~ H15 bottom=Continuous/2
+~ I15 bottom=Continuous/2
+~ J15 bottom=Continuous/2
+~ K15 bottom=Continuous/2
+case rv anova single identical groups
+set A1	1
+set A2	2
+set A3	3
+set B1	1
+set B2	2
+set B3	3
+run Anova1 A1:B3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	6
+= H5	2
+= I5	1
+= E6	"Column 2"
+= F6	3
+= G6	6
+= H6	2
+= I6	1
+= E9	"ANOVA"
+= E10	"Source of Variation"
+= F10	"SS"
+= G10	"df"
+= H10	"MS"
+= I10	"F"
+= J10	"P-value"
+= K10	"F crit"
+= E11	"Between Groups"
+= F11	0
+= G11	1
+= H11	0
+= I11	0
+= J11	1
+= K11	7.708647422176786
+= E12	"Within Groups"
+= F12	4
+= G12	4
+= H12	1
+= E14	"Total"
+= F14	4
+= G14	5
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E6 bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 bottom=Continuous/2
+~ H6 bottom=Continuous/2
+~ I6 bottom=Continuous/2
+~ E10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ K14 bottom=Continuous/2
+case rv moving average two errors
+set A1	12
+set A2	15
+set A3	11
+set A4	19
+set A5	22
+set A6	18
+set A7	25
+set A8	29
+set A9	24
+set A10	31
+set A11	30
+set A12	35
+run Moveavg A1:A12 D1 2 TRUE FALSE FALSE
+= D1	#N/A
+= E1	#N/A
+= D2	=AVERAGE(A1:A2)	13.5
+= E2	#N/A
+= D3	=AVERAGE(A2:A3)	13
+= E3	=SQRT(SUMXMY2(A2:A3,D2:D3)/2)	1.7677669529663689
+= D4	=AVERAGE(A3:A4)	15
+= E4	=SQRT(SUMXMY2(A3:A4,D3:D4)/2)	3.1622776601683795
+= D5	=AVERAGE(A4:A5)	20.5
+= E5	=SQRT(SUMXMY2(A4:A5,D4:D5)/2)	3.020761493398643
+= D6	=AVERAGE(A5:A6)	20
+= E6	=SQRT(SUMXMY2(A5:A6,D5:D6)/2)	1.7677669529663689
+= D7	=AVERAGE(A6:A7)	21.5
+= E7	=SQRT(SUMXMY2(A6:A7,D6:D7)/2)	2.850438562747845
+= D8	=AVERAGE(A7:A8)	27
+= E8	=SQRT(SUMXMY2(A7:A8,D7:D8)/2)	2.850438562747845
+= D9	=AVERAGE(A8:A9)	26.5
+= E9	=SQRT(SUMXMY2(A8:A9,D8:D9)/2)	2.2638462845343543
+= D10	=AVERAGE(A9:A10)	27.5
+= E10	=SQRT(SUMXMY2(A9:A10,D9:D10)/2)	3.0413812651491097
+= D11	=AVERAGE(A10:A11)	30.5
+= E11	=SQRT(SUMXMY2(A10:A11,D10:D11)/2)	2.5
+= D12	=AVERAGE(A11:A12)	32.5
+= E12	=SQRT(SUMXMY2(A11:A12,D11:D12)/2)	1.8027756377319946
+case rv smoothing damping seven tenths
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 0.7 FALSE FALSE FALSE
+= D1	#N/A
+= D2	=A1	3
+= D3	=0.3*A2+0.7*D2	3.5999999999999996
+= D4	=0.3*A3+0.7*D3	4.92
+= D5	=0.3*A4+0.7*D4	4.044
+= D6	=0.3*A5+0.7*D5	5.530799999999999
+= D7	=0.3*A6+0.7*D6	5.071559999999999
+= D8	=0.3*A7+0.7*D7	5.650091999999999
+case rv smoothing damping small
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 0.000001 FALSE FALSE FALSE
+= D1	#N/A
+= D2	=A1	3
+= D3	=0.999999*A2+0.000001*D2	4.999998000000001
+= D4	=0.999999*A3+0.000001*D3	7.999996999997999
+= D5	=0.999999*A4+0.000001*D4	2.000005999997
+= D6	=0.999999*A5+0.000001*D5	8.999993000006
+= D7	=0.999999*A6+0.000001*D6	4.000004999993
+= D8	=0.999999*A7+0.000001*D7	6.999997000005
+case rv regression magnitudes
+set A1	1E+9
+set A2	2E+9
+set A3	3E+9
+set A4	4E+9
+set A5	5E+9
+set A6	6E+9
+set B1	1.1E-6
+set B2	1.9E-6
+set B3	3.2E-6
+set B4	3.9E-6
+set B5	5.1E-6
+set B6	6.05E-6
+run Regress B1:B6 A1:A6 FALSE FALSE 99 D1 TRUE TRUE FALSE FALSE - TRUE -
+= D1	"SUMMARY OUTPUT"
+= D3	"Regression Statistics"
+= D4	"Multiple R"
+= E4	0.997953663877078
+= D5	"R Square"
+= E5	0.995911515245684
+= D6	"Adjusted R Square"
+= E6	0.9948893940571051
+= D7	"Standard Error"
+= E7	1.3420843774481815E-07
+= D8	"Observations"
+= E8	6
+= D10	"ANOVA"
+= E11	"df"
+= F11	"SS"
+= G11	"MS"
+= H11	"F"
+= I11	"Significance F"
+= D12	"Regression"
+= E12	1
+= F12	1.7550035714285714E-11
+= G12	1.7550035714285714E-11
+= H12	974.3575677462013
+= I12	6.27695278437394E-06
+= D13	"Residual"
+= E13	4
+= F13	7.204761904761893E-14
+= G13	1.801190476190473E-14
+= D14	"Total"
+= E14	5
+= F14	1.7622083333333334E-11
+= E16	"Coefficients"
+= F16	"Standard Error"
+= G16	"t Stat"
+= H16	"P-value"
+= I16	"Lower 95%"
+= J16	"Upper 95%"
+= K16	"Lower 99.0%"
+= L16	"Upper 99.0%"
+= D17	"Intercept"
+= E17	3.666666666666787E-08
+= F17	1.2494125603785738E-07
+= G17	0.29347125064564594
+= H17	0.7837585596478819
+= I17	-3.102258720969055E-07
+= J17	3.8355920543024123E-07
+= K17	-5.385747294772577E-07
+= L17	6.119080628105934E-07
+= D18	"X Variable 1"
+= E18	1.0014285714285711E-15
+= F18	3.208195288133611E-17
+= G18	31.21470114779574
+= H18	6.276952784373951E-06
+= I18	9.123547903859994E-16
+= J18	1.090502352471143E-15
+= K18	8.537202167047194E-16
+= L18	1.1491369261524228E-15
+= D22	"RESIDUAL OUTPUT"
+= I22	"PROBABILITY OUTPUT"
+= D24	"Observation"
+= E24	"Predicted Y"
+= F24	"Residuals"
+= G24	"Standard Residuals"
+= I24	"Percentile"
+= J24	"Y"
+= D25	1
+= E25	1.038095238095239E-06
+= F25	6.1904761904761E-08
+= G25	0.5157025075173755
+= I25	8.333333333333334
+= J25	1.1E-06
+= D26	2
+= E26	2.0395238095238102E-06
+= F26	-1.3952380952381022E-07
+= G26	-1.1623141130968766
+= I26	25
+= J26	1.9E-06
+= D27	3
+= E27	3.0409523809523812E-06
+= F27	1.5904761904761863E-07
+= G27	1.324958750083119
+= I27	41.66666666666667
+= J27	3.2E-06
+= D28	4
+= E28	4.042380952380953E-06
+= F28	-1.4238095238095312E-07
+= G28	-1.186115767289987
+= I28	58.333333333333336
+= J28	3.9E-06
+= D29	5
+= E29	5.043809523809524E-06
+= F29	5.61904761904767E-08
+= G29	0.46809919913116727
+= I29	75
+= J29	5.1E-06
+= D30	6
+= E30	6.045238095238094E-06
+= F30	4.761904761905523E-09
+= G30	0.03966942365518965
+= I30	91.66666666666667
+= J30	6.05E-06
+~ A1 format=Scientific
+~ B1 format=Scientific
+~ A2 format=Scientific
+~ B2 format=Scientific
+~ A3 format=Scientific
+~ B3 format=Scientific
+~ D3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ A4 format=Scientific
+~ B4 format=Scientific
+~ A5 format=Scientific
+~ B5 format=Scientific
+~ A6 format=Scientific
+~ B6 format=Scientific
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ D11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ D16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+~ L18 bottom=Continuous/2
+~ D24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D30 bottom=Continuous/2
+~ E30 bottom=Continuous/2
+~ F30 bottom=Continuous/2
+~ G30 bottom=Continuous/2
+~ I30 bottom=Continuous/2
+~ J30 bottom=Continuous/2
+chart type=-4169 at=M1 left=637.28564453125 top=14.1428346633911 width=308.571411132812 height=147 legend= style=2 name=Chart 1
+  title Normal Probability Plot
+  axis 1/1 grid=False Sample Percentile
+  axis 2/1 grid=False Y
+  series type=-4169 group=1 marker=-4105 line=0 =SERIES(,Sheet1!$I$25:$I$30,Sheet1!$J$25:$J$30,1)
+  gap 150
+case rv regression no constant residuals
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Regress B1:B8 A1:A8 TRUE FALSE 90 D1 TRUE TRUE FALSE FALSE - TRUE -
+= D1	"SUMMARY OUTPUT"
+= D3	"Regression Statistics"
+= D4	"Multiple R"
+= E4	0.8630350217858902
+= D5	"R Square"
+= E5	0.744829448828972
+= D6	"Adjusted R Square"
+= E6	0.6019723059718292
+= D7	"Standard Error"
+= E7	6.182489917527116
+= D8	"Observations"
+= E8	8
+= D10	"ANOVA"
+= E11	"df"
+= F11	"SS"
+= G11	"MS"
+= H11	"F"
+= I11	"Significance F"
+= D12	"Regression"
+= E12	1
+= F12	781.0002289377289
+= G12	781.0002289377289
+= H12	20.432632675971494
+= I12	0.004016515580024949
+= D13	"Residual"
+= E13	7
+= F13	267.5622710622711
+= G13	38.22318158032444
+= D14	"Total"
+= E14	8
+= F14	1048.5625
+= E16	"Coefficients"
+= F16	"Standard Error"
+= G16	"t Stat"
+= H16	"P-value"
+= I16	"Lower 95%"
+= J16	"Upper 95%"
+= K16	"Lower 90.0%"
+= L16	"Upper 90.0%"
+= D17	"Intercept"
+= E17	0
+= F17	#N/A
+= G17	#N/A
+= H17	#N/A
+= I17	#N/A
+= J17	#N/A
+= K17	#N/A
+= L17	#N/A
+= D18	"X Variable 1"
+= E18	1.6913919413919414
+= F18	0.3741813118534684
+= G18	4.520246970683293
+= H18	0.002731345302398019
+= I18	0.8065937368904271
+= J18	2.5761901458934555
+= K18	0.9824760335298481
+= L18	2.400307849254035
+= D22	"RESIDUAL OUTPUT"
+= I22	"PROBABILITY OUTPUT"
+= D24	"Observation"
+= E24	"Predicted Y"
+= F24	"Residuals"
+= G24	"Standard Residuals"
+= I24	"Percentile"
+= J24	"Y"
+= D25	1
+= E25	5.074175824175824
+= F25	5.425824175824176
+= G25	0.9382061447561534
+= I25	6.25
+= J25	8
+= D26	2
+= E26	8.456959706959706
+= F26	3.7930402930402938
+= G26	0.655873392671728
+= I26	18.75
+= J26	9
+= D27	3
+= E27	13.531135531135531
+= F27	-4.531135531135531
+= G27	-0.7835010977642948
+= I27	31.25
+= J27	10.5
+= D28	4
+= E28	3.3827838827838828
+= F28	10.617216117216117
+= G28	1.8358754501776946
+= I28	43.75
+= J28	11
+= D29	5
+= E29	15.222527472527473
+= F29	-4.222527472527473
+= G29	-0.7301381491089659
+= I29	56.25
+= J29	12
+= D30	6
+= E30	6.7655677655677655
+= F30	6.7344322344322345
+= G30	1.164484048698186
+= I30	68.75
+= J30	12.25
+= D31	7
+= E31	11.83974358974359
+= F31	-3.8397435897435894
+= G31	-0.6639490911329199
+= I31	81.25
+= J31	13.5
+= D32	8
+= E32	8.456959706959706
+= F32	3.5430402930402938
+= G32	0.612644653850052
+= I32	93.75
+= J32	14
+~ D3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ D11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ D16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+~ L18 bottom=Continuous/2
+~ D24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D32 bottom=Continuous/2
+~ E32 bottom=Continuous/2
+~ F32 bottom=Continuous/2
+~ G32 bottom=Continuous/2
+~ I32 bottom=Continuous/2
+~ J32 bottom=Continuous/2
+chart type=-4169 at=M1 left=637.28564453125 top=14.1428346633911 width=308.571411132812 height=147 legend= style=2 name=Chart 1
+  title Normal Probability Plot
+  axis 1/1 grid=False Sample Percentile
+  axis 2/1 grid=False Y
+  series type=-4169 group=1 marker=-4105 line=0 =SERIES(,Sheet1!$I$25:$I$32,Sheet1!$J$25:$J$32,1)
+  gap 150
+case rv regression no constant two variables
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set C1	10.5
+set C2	12.25
+set C3	9
+set C4	14
+set C5	11
+set C6	13.5
+set C7	8
+set C8	12
+set B1	1
+set B2	4
+set B3	2
+set B4	8
+set B5	5
+set B6	7
+set B7	3
+set B8	6
+run Regress C1:C8 A1:B8 TRUE FALSE 95 E1 TRUE TRUE FALSE FALSE - FALSE -
+= E1	"SUMMARY OUTPUT"
+= E3	"Regression Statistics"
+= E4	"Multiple R"
+= F4	0.9681621779621569
+= E5	"R Square"
+= F5	0.9373380028364272
+= E6	"Adjusted R Square"
+= F6	0.7602276699758317
+= E7	"Standard Error"
+= F7	3.3092048491248556
+= E8	"Observations"
+= F8	8
+= E10	"ANOVA"
+= F11	"df"
+= G11	"SS"
+= H11	"MS"
+= I11	"F"
+= J11	"Significance F"
+= E12	"Regression"
+= F12	2
+= G12	982.8574795991713
+= H12	491.4287397995856
+= I12	44.87590781967588
+= J12	0.0006396702591797822
+= E13	"Residual"
+= F13	6
+= G13	65.70502040082874
+= H13	10.950836733471457
+= E14	"Total"
+= F14	8
+= G14	1048.5625
+= F16	"Coefficients"
+= G16	"Standard Error"
+= H16	"t Stat"
+= I16	"P-value"
+= J16	"Lower 95%"
+= K16	"Upper 95%"
+= L16	"Lower 95.0%"
+= M16	"Upper 95.0%"
+= E17	"Intercept"
+= F17	0
+= G17	#N/A
+= H17	#N/A
+= I17	#N/A
+= J17	#N/A
+= K17	#N/A
+= L17	#N/A
+= M17	#N/A
+= E18	"X Variable 1"
+= F18	0.6905416261468861
+= G18	0.30733638717631817
+= H18	2.246859320796024
+= I18	0.06572431792550587
+= J18	-0.061483421922925774
+= K18	1.4425666742166978
+= L18	-0.061483421922925774
+= M18	1.4425666742166978
+= E19	"X Variable 2"
+= F19	1.5264365143122909
+= G19	0.3555332489274106
+= H19	4.293372051467243
+= I19	0.005129875108120479
+= J19	0.6564779940357353
+= K19	2.3963950345888465
+= L19	0.6564779940357353
+= M19	2.3963950345888465
+= E23	"RESIDUAL OUTPUT"
+= E25	"Observation"
+= F25	"Predicted Y"
+= G25	"Residuals"
+= H25	"Standard Residuals"
+= E26	1
+= F26	3.5980613927529492
+= G26	6.90193860724705
+= H26	2.408334506023812
+= E27	2
+= F27	9.558454187983594
+= G27	2.6915458120164057
+= H27	0.939177095376758
+= E28	3
+= F28	8.57720603779967
+= G28	0.4227939622003305
+= H28	0.14752801293196674
+= E29	4
+= F29	13.592575366792099
+= G29	0.407424633207901
+= H29	0.1421651015163197
+= E30	5
+= F30	13.847057206883429
+= G30	-2.847057206883429
+= H30	-0.9934406117089514
+= E31	6
+= F31	13.44722210477358
+= G31	0.05277789522641996
+= H31	0.01841610501948455
+= E32	7
+= F32	9.413100925965075
+= G32	-1.4131009259650753
+= H32	-0.49308171430596376
+= E33	8
+= F33	12.611327216608176
+= G33	-0.611327216608176
+= H33	-0.21331404319984332
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E8 bottom=Continuous/2
+~ F8 bottom=Continuous/2
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ M16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2
+~ L19 bottom=Continuous/2
+~ M19 bottom=Continuous/2
+~ E25 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F25 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G25 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H25 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E33 bottom=Continuous/2
+~ F33 bottom=Continuous/2
+~ G33 bottom=Continuous/2
+~ H33 bottom=Continuous/2
+case rv regression offset x
+set A1	100001
+set A2	100002
+set A3	100003
+set A4	100004
+set A5	100005
+set B1	3
+set B2	5
+set B3	4
+set B4	8
+set B5	9
+run Regress B1:B5 A1:A5 FALSE FALSE 95 D1 TRUE TRUE FALSE FALSE - TRUE -
+= D1	"SUMMARY OUTPUT"
+= D3	"Regression Statistics"
+= D4	"Multiple R"
+= E4	0.9162708326722891
+= D5	"R Square"
+= E5	0.8395522388059701
+= D6	"Adjusted R Square"
+= E6	0.7860696517412934
+= D7	"Standard Error"
+= E7	1.1972189997378648
+= D8	"Observations"
+= E8	5
+= D10	"ANOVA"
+= E11	"df"
+= F11	"SS"
+= G11	"MS"
+= H11	"F"
+= I11	"Significance F"
+= D12	"Regression"
+= E12	1
+= F12	22.5
+= G12	22.5
+= H12	15.69767441860465
+= I12	0.028715608406808913
+= D13	"Residual"
+= E13	3
+= F13	4.3
+= G13	1.4333333333333333
+= D14	"Total"
+= E14	4
+= F14	26.8
+= E16	"Coefficients"
+= F16	"Standard Error"
+= G16	"t Stat"
+= H16	"P-value"
+= I16	"Lower 95%"
+= J16	"Upper 95%"
+= K16	"Lower 95.0%"
+= L16	"Upper 95.0%"
+= D17	"Intercept"
+= E17	-149998.7
+= F17	37860.52475745681
+= G17	-3.9618758842072586
+= H17	0.02871850766904323
+= I17	-270487.78713047085
+= J17	-29509.612869529185
+= K17	-270487.78713047085
+= L17	-29509.612869529185
+= D18	"X Variable 1"
+= E18	1.5
+= F18	0.37859388972001823
+= G18	3.9620290784653074
+= H18	0.028715608406808913
+= I18	0.29514527445754
+= J18	2.70485472554246
+= K18	0.29514527445754
+= L18	2.70485472554246
+= D22	"RESIDUAL OUTPUT"
+= I22	"PROBABILITY OUTPUT"
+= D24	"Observation"
+= E24	"Predicted Y"
+= F24	"Residuals"
+= G24	"Standard Residuals"
+= I24	"Percentile"
+= J24	"Y"
+= D25	1
+= E25	2.7999999999883585
+= F25	0.20000000001164153
+= G25	0.19289712887939295
+= I25	10
+= J25	3
+= D26	2
+= E26	4.2999999999883585
+= F26	0.7000000000116415
+= G26	0.6751399510498051
+= I26	30
+= J26	4
+= D27	3
+= E27	5.7999999999883585
+= F27	-1.7999999999883585
+= G27	-1.7360741598022558
+= I27	50
+= J27	5
+= D28	4
+= E28	7.2999999999883585
+= F28	0.7000000000116415
+= G28	0.6751399510498051
+= I28	70
+= J28	8
+= D29	5
+= E29	8.799999999988358
+= F29	0.20000000001164153
+= G29	0.19289712887939295
+= I29	90
+= J29	9
+~ D3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ D11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ D16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+~ L18 bottom=Continuous/2
+~ D24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D29 bottom=Continuous/2
+~ E29 bottom=Continuous/2
+~ F29 bottom=Continuous/2
+~ G29 bottom=Continuous/2
+~ I29 bottom=Continuous/2
+~ J29 bottom=Continuous/2
+chart type=-4169 at=M1 left=637.28564453125 top=14.1428346633911 width=308.571411132812 height=147 legend= style=2 name=Chart 1
+  title Normal Probability Plot
+  axis 1/1 grid=False Sample Percentile
+  axis 2/1 grid=False Y
+  series type=-4169 group=1 marker=-4105 line=0 =SERIES(,Sheet1!$I$25:$I$29,Sheet1!$J$25:$J$29,1)
+  gap 150
+case rv regression ties in y
+set A1	1
+set A2	2
+set A3	3
+set A4	4
+set A5	5
+set A6	6
+set B1	4
+set B2	2
+set B3	4
+set B4	2
+set B5	9
+set B6	4
+run Regress B1:B6 A1:A6 FALSE FALSE 95 D1 FALSE FALSE FALSE FALSE - TRUE -
+= D1	"SUMMARY OUTPUT"
+= D3	"Regression Statistics"
+= D4	"Multiple R"
+= E4	0.39632100729924213
+= D5	"R Square"
+= E5	0.15707034082668592
+= D6	"Adjusted R Square"
+= E6	-0.053662073966642604
+= D7	"Standard Error"
+= E7	2.630408260906968
+= D8	"Observations"
+= E8	6
+= D10	"ANOVA"
+= E11	"df"
+= F11	"SS"
+= G11	"MS"
+= H11	"F"
+= I11	"Significance F"
+= D12	"Regression"
+= E12	1
+= F12	5.157142857142855
+= G12	5.157142857142855
+= H12	0.7453544390915343
+= I12	0.4366436268977706
+= D13	"Residual"
+= E13	4
+= F13	27.67619047619048
+= G13	6.91904761904762
+= D14	"Total"
+= E14	5
+= F14	32.833333333333336
+= E16	"Coefficients"
+= F16	"Standard Error"
+= G16	"t Stat"
+= H16	"P-value"
+= I16	"Lower 95%"
+= J16	"Upper 95%"
+= K16	"Lower 95.0%"
+= L16	"Upper 95.0%"
+= D17	"Intercept"
+= E17	2.2666666666666666
+= F17	2.44877682456118
+= G17	0.9256321947888627
+= H17	0.40702694306451265
+= I17	-4.532227761608016
+= J17	9.06556109494135
+= K17	-4.532227761608016
+= L17	9.06556109494135
+= D18	"X Variable 1"
+= E18	0.5428571428571429
+= F18	0.6287878415331073
+= G18	0.8633391217195794
+= H18	0.43664362689777064
+= I18	-1.2029377819753386
+= J18	2.2886520676896245
+= K18	-1.2029377819753386
+= L18	2.2886520676896245
+= D22	"PROBABILITY OUTPUT"
+= D24	"Percentile"
+= E24	"Y"
+= D25	8.333333333333334
+= E25	2
+= D26	25
+= E26	2
+= D27	41.66666666666667
+= E27	4
+= D28	58.333333333333336
+= E28	4
+= D29	75
+= E29	4
+= D30	91.66666666666667
+= E30	9
+~ D3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ D11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ D16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+~ L18 bottom=Continuous/2
+~ D24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D30 bottom=Continuous/2
+~ E30 bottom=Continuous/2
+chart type=-4169 at=M1 left=637.28564453125 top=14.1428346633911 width=308.571411132812 height=147 legend= style=2 name=Chart 1
+  title Normal Probability Plot
+  axis 1/1 grid=False Sample Percentile
+  axis 2/1 grid=False Y
+  series type=-4169 group=1 marker=-4105 line=0 =SERIES(,Sheet1!$D$25:$D$30,Sheet1!$E$25:$E$30,1)
+  gap 150
+case rv regression number labels
+set A1	2020
+set A2	1
+set A3	2
+set A4	3
+set A5	4
+set A6	5
+set B1	2021
+set B2	3
+set B3	5
+set B4	4
+set B5	8
+set B6	9
+run Regress B1:B6 A1:A6 FALSE TRUE 95 D1 TRUE FALSE FALSE FALSE - TRUE -
+= D1	"SUMMARY OUTPUT"
+= D3	"Regression Statistics"
+= D4	"Multiple R"
+= E4	0.9162708326722891
+= D5	"R Square"
+= E5	0.8395522388059701
+= D6	"Adjusted R Square"
+= E6	0.7860696517412934
+= D7	"Standard Error"
+= E7	1.1972189997378648
+= D8	"Observations"
+= E8	5
+= D10	"ANOVA"
+= E11	"df"
+= F11	"SS"
+= G11	"MS"
+= H11	"F"
+= I11	"Significance F"
+= D12	"Regression"
+= E12	1
+= F12	22.5
+= G12	22.5
+= H12	15.69767441860465
+= I12	0.028715608406808913
+= D13	"Residual"
+= E13	3
+= F13	4.3
+= G13	1.4333333333333333
+= D14	"Total"
+= E14	4
+= F14	26.8
+= E16	"Coefficients"
+= F16	"Standard Error"
+= G16	"t Stat"
+= H16	"P-value"
+= I16	"Lower 95%"
+= J16	"Upper 95%"
+= K16	"Lower 95.0%"
+= L16	"Upper 95.0%"
+= D17	"Intercept"
+= E17	1.2999999999999998
+= F17	1.2556538801224908
+= G17	1.0353171527437028
+= H17	0.3766550143152621
+= I17	-2.6960510515109744
+= J17	5.2960510515109736
+= K17	-2.6960510515109744
+= L17	5.2960510515109736
+= D18	2020
+= E18	1.5
+= F18	0.37859388972001823
+= G18	3.9620290784653074
+= H18	0.028715608406808913
+= I18	0.29514527445754
+= J18	2.70485472554246
+= K18	0.29514527445754
+= L18	2.70485472554246
+= D22	"RESIDUAL OUTPUT"
+= H22	"PROBABILITY OUTPUT"
+= D24	"Observation"
+= E24	"Predicted 2021"
+= F24	"Residuals"
+= H24	"Percentile"
+= I24	2021
+= D25	1
+= E25	2.8
+= F25	0.20000000000000018
+= H25	10
+= I25	3
+= D26	2
+= E26	4.3
+= F26	0.7000000000000002
+= H26	30
+= I26	4
+= D27	3
+= E27	5.8
+= F27	-1.7999999999999998
+= H27	50
+= I27	5
+= D28	4
+= E28	7.3
+= F28	0.7000000000000002
+= H28	70
+= I28	8
+= D29	5
+= E29	8.8
+= F29	0.1999999999999993
+= H29	90
+= I29	9
+~ D3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ D8 bottom=Continuous/2
+~ E8 bottom=Continuous/2
+~ D11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ D16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L16 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D18 bottom=Continuous/2
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+~ L18 bottom=Continuous/2
+~ D24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D29 bottom=Continuous/2
+~ E29 bottom=Continuous/2
+~ F29 bottom=Continuous/2
+~ H29 bottom=Continuous/2
+~ I29 bottom=Continuous/2
+chart type=-4169 at=M1 left=637.28564453125 top=14.1428346633911 width=308.571411132812 height=147 legend= style=2 name=Chart 1
+  title Normal Probability Plot
+  axis 1/1 grid=False Sample Percentile
+  axis 2/1 grid=False 2021
+  series type=-4169 group=1 marker=-4105 line=0 =SERIES(,Sheet1!$H$25:$H$29,Sheet1!$I$25:$I$29,1)
+  gap 150
+case rv random patterned tenths
+run Random D1 1 - 6 - 0 1 0.1 1 1
+= D1	0
+= D2	0.1
+= D3	0.2
+= D4	0.30000000000000004
+= D5	0.4
+= D6	0.5
+= D7	0.6
+= D8	0.7
+= D9	0.7999999999999999
+= D10	0.8999999999999999
+= D11	0.9999999999999999
+case rv random patterned thirds
+run Random D1 1 - 6 - 0 2 0.3 2 1
+= D1	0
+= D2	0
+= D3	0.3
+= D4	0.3
+= D5	0.6
+= D6	0.6
+= D7	0.8999999999999999
+= D8	0.8999999999999999
+= D9	1.2
+= D10	1.2
+= D11	1.5
+= D12	1.5
+= D13	1.8
+= D14	1.8
+= D15	2
+= D16	2
+case rv random binomial fifty
+run Random D1 2 4 4 7 0.3 50
+= D1	14
+= E1	14
+= D2	15
+= E2	19
+= D3	8
+= E3	11
+= D4	14
+= E4	16
+case rv random poisson small
+run Random D1 2 5 5 9 0.01
+= D1	0
+= E1	0
+= D2	0
+= E2	0
+= D3	0
+= E3	0
+= D4	0
+= E4	0
+= D5	0
+= E5	0
+case rv random uniform top seed
+run Random D1 1 5 1 32767 -10000000000 10000000000
+= D1	-4667195654.16425
+= D2	-3721121860.4083376
+= D3	-4511551255.836664
+= D4	3075350199.8962364
+= D5	597857600.6347866
+case rv random discrete repeated
+set A1	5
+set A2	5
+set A3	7
+set A4	-1
+set B1	0.25
+set B2	0.25
+set B3	0
+set B4	0.5
+run Random D1 2 6 7 3 A1:B4
+= D1	5
+= E1	5
+= D2	5
+= E2	5
+= D3	5
+= E3	-1
+= D4	-1
+= E4	-1
+= D5	-1
+= E5	5
+= D6	5
+= E6	-1
+case rv sampling periodic one
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Sample A1:A8 D1 "P" 1 FALSE
+= D1	3
+= D2	5
+= D3	8
+= D4	2
+= D5	9
+= D6	4
+= D7	7
+= D8	5
+case rv sampling periodic all
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Sample A1:A8 D1 "P" 8 FALSE
+= D1	5
+case rv descr sixty
+set A1	1E+60
+set A2	3E+60
+set A3	2E+60
+set A4	7E+60
+run Descr A1:A4 D1 "C" FALSE TRUE - - 95
+= D1	"Column1"
+= D3	"Mean"
+= E3	3.2500000000000004E+60
+= D4	"Standard Error"
+= E4	1.3149778198382914E+60
+= D5	"Median"
+= E5	2.5E+60
+= D6	"Mode"
+= E6	#N/A
+= D7	"Standard Deviation"
+= E7	2.629955639676583E+60
+= D8	"Sample Variance"
+= E8	6.916666666666665E+120
+= D9	"Kurtosis"
+= E9	2.234867179561615
+= D10	"Skewness"
+= E10	1.4430588355316414
+= D11	"Range"
+= E11	6.0000000000000004E+60
+= D12	"Minimum"
+= E12	1E+60
+= D13	"Maximum"
+= E13	7E+60
+= D14	"Sum"
+= E14	1.3000000000000001E+61
+= D15	"Count"
+= E15	4
+= D16	"Confidence Level(95.0%)"
+= E16	4.184846304274396E+60
+~ A1 format=Scientific
+~ D1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=CenterAcrossSelection top=Continuous/2 bottom=Continuous/1
+~ A2 format=Scientific
+~ A3 format=Scientific
+~ A4 format=Scientific
+~ D16 bottom=Continuous/2
+~ E16 bottom=Continuous/2
+case rv anova without large
+set A1	1000000000001
+set B1	1000000000002
+set C1	1000000000004
+set A2	1000000000002
+set B2	1000000000005
+set C2	1000000000003
+set A3	1000000000007
+set B3	1000000000006
+set C3	1000000000009
+run Anova3 A1:C3 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	3000000000007
+= H4	1000000000002.3334
+= I4	2.33333333581686
+= E5	"Row 2"
+= F5	3
+= G5	3000000000010
+= H5	1000000000003.3334
+= I5	2.33333333581686
+= E6	"Row 3"
+= F6	3
+= G6	3000000000022
+= H6	1000000000007.3334
+= I6	2.33333333581686
+= E8	"Column 1"
+= F8	3
+= G8	3000000000010
+= H8	1000000000003.3334
+= I8	10.33333333581686
+= E9	"Column 2"
+= F9	3
+= G9	3000000000013
+= H9	1000000000004.3334
+= I9	4.33333333581686
+= E10	"Column 3"
+= F10	3
+= G10	3000000000016
+= H10	1000000000005.3334
+= I10	10.33333333581686
+= E13	"ANOVA"
+= E14	"Source of Variation"
+= F14	"SS"
+= G14	"df"
+= H14	"MS"
+= I14	"F"
+= J14	"P-value"
+= K14	"F crit"
+= E15	"Rows"
+= F15	42
+= G15	2
+= H15	21
+= I15	10.499999980442226
+= J15	0.025600000080108643
+= K15	6.944271909999157
+= E16	"Columns"
+= F16	6
+= G16	2
+= H16	3
+= I16	1.4999999972060323
+= J16	0.32653061276622136
+= K16	6.944271909999157
+= E17	"Error"
+= F17	8.000000014901161
+= G17	4
+= H17	2.0000000037252903
+= E19	"Total"
+= F19	56.00000001490116
+= G19	8
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+~ G10 bottom=Continuous/2
+~ H10 bottom=Continuous/2
+~ I10 bottom=Continuous/2
+~ E14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2
+case rv anova replication large
+set B1	x
+set C1	y
+set A2	a
+set B2	1000000000001
+set C2	1000000000002
+set B3	1000000000003
+set C3	1000000000002
+set A4	b
+set B4	1000000000003
+set C4	1000000000005
+set B5	1000000000004
+set C5	1000000000008
+run Anova2 A1:C5 F1 2 0.05
+= F1	"Anova: Two-Factor With Replication"
+= F3	"SUMMARY"
+= G3	"x"
+= H3	"y"
+= I3	"Total"
+= F4	"a"
+= F5	"Count"
+= G5	2
+= H5	2
+= I5	4
+= F6	"Sum"
+= G6	2000000000004
+= H6	2000000000004
+= I6	4000000000008
+= F7	"Average"
+= G7	1000000000002
+= H7	1000000000002
+= I7	1000000000002
+= F8	"Variance"
+= G8	2
+= H8	0
+= I8	0.6666666666666666
+= F10	"b"
+= F11	"Count"
+= G11	2
+= H11	2
+= I11	4
+= F12	"Sum"
+= G12	2000000000007
+= H12	2000000000013
+= I12	4000000000020
+= F13	"Average"
+= G13	1000000000003.5
+= H13	1000000000006.5
+= I13	1000000000005
+= F14	"Variance"
+= G14	0.5
+= H14	4.5
+= I14	4.666666666666667
+= F16	"Total"
+= F17	"Count"
+= G17	4
+= H17	4
+= F18	"Sum"
+= G18	4000000000011
+= H18	4000000000017
+= F19	"Average"
+= G19	1000000000002.75
+= H19	1000000000004.25
+= F20	"Variance"
+= G20	1.5833333333333333
+= H20	8.25
+= F23	"ANOVA"
+= F24	"Source of Variation"
+= G24	"SS"
+= H24	"df"
+= I24	"MS"
+= J24	"F"
+= K24	"P-value"
+= L24	"F crit"
+= F25	"Sample"
+= G25	18
+= H25	1
+= I25	18
+= J25	10.285714285714286
+= K25	0.03267792333680298
+= L25	7.708647422176786
+= F26	"Columns"
+= G26	4.5
+= H26	1
+= I26	4.5
+= J26	2.5714285714285716
+= K26	0.18407403195057687
+= L26	7.708647422176786
+= F27	"Interaction"
+= G27	4.5
+= H27	1
+= I27	4.5
+= J27	2.5714285714285716
+= K27	0.18407403195057687
+= L27	7.708647422176786
+= F28	"Within"
+= G28	7
+= H28	4
+= I28	1.75
+= F30	"Total"
+= G30	34
+= H30	7
+~ F4 italic align=Right bottom=Continuous/2
+~ G4 italic align=Right bottom=Continuous/2
+~ H4 italic align=Right bottom=Continuous/2
+~ I4 italic align=Right bottom=Continuous/2
+~ F10 italic align=Right bottom=Continuous/2
+~ G10 italic align=Right bottom=Continuous/2
+~ H10 italic align=Right bottom=Continuous/2
+~ I10 italic align=Right bottom=Continuous/2
+~ F16 italic align=Right bottom=Continuous/2
+~ G16 italic align=Right bottom=Continuous/2
+~ H16 italic align=Right bottom=Continuous/2
+~ I16 italic align=Right bottom=Continuous/2
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F30 bottom=Continuous/2
+~ G30 bottom=Continuous/2
+~ H30 bottom=Continuous/2
+~ I30 bottom=Continuous/2
+~ J30 bottom=Continuous/2
+~ K30 bottom=Continuous/2
+~ L30 bottom=Continuous/2
+case rv anova replication additive
+set B1	x
+set C1	y
+set A2	a
+set B2	1
+set C2	2
+set B3	2
+set C3	3
+set A4	b
+set B4	4
+set C4	5
+set B5	5
+set C5	6
+run Anova2 A1:C5 F1 2 0.05
+= F1	"Anova: Two-Factor With Replication"
+= F3	"SUMMARY"
+= G3	"x"
+= H3	"y"
+= I3	"Total"
+= F4	"a"
+= F5	"Count"
+= G5	2
+= H5	2
+= I5	4
+= F6	"Sum"
+= G6	3
+= H6	5
+= I6	8
+= F7	"Average"
+= G7	1.5
+= H7	2.5
+= I7	2
+= F8	"Variance"
+= G8	0.5
+= H8	0.5
+= I8	0.6666666666666666
+= F10	"b"
+= F11	"Count"
+= G11	2
+= H11	2
+= I11	4
+= F12	"Sum"
+= G12	9
+= H12	11
+= I12	20
+= F13	"Average"
+= G13	4.5
+= H13	5.5
+= I13	5
+= F14	"Variance"
+= G14	0.5
+= H14	0.5
+= I14	0.6666666666666666
+= F16	"Total"
+= F17	"Count"
+= G17	4
+= H17	4
+= F18	"Sum"
+= G18	12
+= H18	16
+= F19	"Average"
+= G19	3
+= H19	4
+= F20	"Variance"
+= G20	3.3333333333333335
+= H20	3.3333333333333335
+= F23	"ANOVA"
+= F24	"Source of Variation"
+= G24	"SS"
+= H24	"df"
+= I24	"MS"
+= J24	"F"
+= K24	"P-value"
+= L24	"F crit"
+= F25	"Sample"
+= G25	18
+= H25	1
+= I25	18
+= J25	36
+= K25	0.003882537046960512
+= L25	7.708647422176786
+= F26	"Columns"
+= G26	2
+= H26	1
+= I26	2
+= J26	4
+= K26	0.11611652351681555
+= L26	7.708647422176786
+= F27	"Interaction"
+= G27	0
+= H27	1
+= I27	0
+= J27	0
+= K27	1
+= L27	7.708647422176786
+= F28	"Within"
+= G28	2
+= H28	4
+= I28	0.5
+= F30	"Total"
+= G30	22
+= H30	7
+~ F4 italic align=Right bottom=Continuous/2
+~ G4 italic align=Right bottom=Continuous/2
+~ H4 italic align=Right bottom=Continuous/2
+~ I4 italic align=Right bottom=Continuous/2
+~ F10 italic align=Right bottom=Continuous/2
+~ G10 italic align=Right bottom=Continuous/2
+~ H10 italic align=Right bottom=Continuous/2
+~ I10 italic align=Right bottom=Continuous/2
+~ F16 italic align=Right bottom=Continuous/2
+~ G16 italic align=Right bottom=Continuous/2
+~ H16 italic align=Right bottom=Continuous/2
+~ I16 italic align=Right bottom=Continuous/2
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F30 bottom=Continuous/2
+~ G30 bottom=Continuous/2
+~ H30 bottom=Continuous/2
+~ I30 bottom=Continuous/2
+~ J30 bottom=Continuous/2
+~ K30 bottom=Continuous/2
+~ L30 bottom=Continuous/2
+case rv anova single thirds
+set A1	0.1
+set A2	0.2
+set A3	0.3
+set B1	0.1
+set B2	0.2
+set B3	0.3
+set C1	0.1
+set C2	0.2
+set C3	0.3
+run Anova1 A1:C3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	0.6000000000000001
+= H5	0.20000000000000004
+= I5	0.009999999999999988
+= E6	"Column 2"
+= F6	3
+= G6	0.6000000000000001
+= H6	0.20000000000000004
+= I6	0.009999999999999988
+= E7	"Column 3"
+= F7	3
+= G7	0.6000000000000001
+= H7	0.20000000000000004
+= I7	0.009999999999999988
+= E10	"ANOVA"
+= E11	"Source of Variation"
+= F11	"SS"
+= G11	"df"
+= H11	"MS"
+= I11	"F"
+= J11	"P-value"
+= K11	"F crit"
+= E12	"Between Groups"
+= F12	0
+= G12	2
+= H12	0
+= I12	0
+= J12	1
+= K12	5.143252849784718
+= E13	"Within Groups"
+= F13	0.05999999999999999
+= G13	6
+= H13	0.009999999999999998
+= E15	"Total"
+= F15	0.05999999999999999
+= G15	8
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E7 bottom=Continuous/2
+~ F7 bottom=Continuous/2
+~ G7 bottom=Continuous/2
+~ H7 bottom=Continuous/2
+~ I7 bottom=Continuous/2
+~ E11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K11 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E15 bottom=Continuous/2
+~ F15 bottom=Continuous/2
+~ G15 bottom=Continuous/2
+~ H15 bottom=Continuous/2
+~ I15 bottom=Continuous/2
+~ J15 bottom=Continuous/2
+~ K15 bottom=Continuous/2
+case rv t equal alpha high
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ttestm A1:A8 B1:B8 D1 FALSE 0.75 3
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	5.375
+= F4	11.28125
+= D5	"Variance"
+= E5	5.982142857142857
+= F5	4.347098214285714
+= D6	"Observations"
+= E6	8
+= F6	8
+= D7	"Pooled Variance"
+= E7	5.164620535714286
+= D8	"Hypothesized Mean Difference"
+= E8	3
+= D9	"df"
+= E9	14
+= D10	"t Stat"
+= E10	-7.838007387436589
+= D11	"P(T<=t) one-tail"
+= E11	8.681276842743922E-07
+= D12	"t Critical one-tail"
+= E12	-0.6924170695700054
+= D13	"P(T<=t) two-tail"
+= E13	1.7362553685487845E-06
+= D14	"t Critical two-tail"
+= E14	0.3249822233625122
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t equal constants same
+set A1	2
+set A2	2
+set A3	2
+set B1	2
+set B2	2
+set B3	2
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	2
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Pooled Variance"
+= E7	0
+= D8	"Hypothesized Mean Difference"
+= E8	0
+= D9	"df"
+= E9	4
+= D10	"t Stat"
+= E10	#NUM!
+= D11	"P(T<=t) one-tail"
+= E11	#NUM!
+= D12	"t Critical one-tail"
+= E12	2.13184678632665
+= D13	"P(T<=t) two-tail"
+= E13	#NUM!
+= D14	"t Critical two-tail"
+= E14	2.7764451051977934
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t equal constants apart
+set A1	2
+set A2	2
+set A3	2
+set B1	3
+set B2	3
+set B3	3
+run Ttestm A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Equal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	3
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Pooled Variance"
+= E7	0
+= D8	"Hypothesized Mean Difference"
+= E8	0
+= D9	"df"
+= E9	4
+= D10	"t Stat"
+= E10	#NUM!
+= D11	"P(T<=t) one-tail"
+= E11	#NUM!
+= D12	"t Critical one-tail"
+= E12	2.13184678632665
+= D13	"P(T<=t) two-tail"
+= E13	#NUM!
+= D14	"t Critical two-tail"
+= E14	2.7764451051977934
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D14 bottom=Continuous/2
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+case rv t unequal constants apart
+set A1	2
+set A2	2
+set A3	2
+set B1	3
+set B2	3
+set B3	3
+run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0
+= D1	"t-Test: Two-Sample Assuming Unequal Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	3
+= D5	"Variance"
+= E5	0
+= F5	0
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"Hypothesized Mean Difference"
+= E7	0
+= D8	"df"
+= E8	#NUM!
+= D9	"t Stat"
+= E9	#NUM!
+= D10	"P(T<=t) one-tail"
+= E10	#NUM!
+= D11	"t Critical one-tail"
+= E11	#NUM!
+= D12	"P(T<=t) two-tail"
+= E12	#NUM!
+= D13	"t Critical two-tail"
+= E13	#NUM!
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D13 bottom=Continuous/2
+~ E13 bottom=Continuous/2
+~ F13 bottom=Continuous/2
+case rv f same variances
+set A1	1
+set A2	2
+set A3	3
+set B1	4
+set B2	5
+set B3	6
+run Ftestv A1:A3 B1:B3 D1 FALSE 0.05
+= D1	"F-Test Two-Sample for Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	5
+= D5	"Variance"
+= E5	1
+= F5	1
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"df"
+= E7	2
+= F7	2
+= D8	"F"
+= E8	1
+= D9	"P(F<=f) one-tail"
+= E9	0.5
+= D10	"F Critical one-tail"
+= E10	0.05263157894736848
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D10 bottom=Continuous/2
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+case rv anova single constant groups
+set A1	1
+set A2	1
+set A3	1
+set B1	2
+set B2	2
+set B3	2
+run Anova1 A1:B3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E6	"Column 2"
+= F6	3
+= G6	6
+= H6	2
+= I6	0
+= E9	"ANOVA"
+= E10	"Source of Variation"
+= F10	"SS"
+= G10	"df"
+= H10	"MS"
+= I10	"F"
+= J10	"P-value"
+= K10	"F crit"
+= E11	"Between Groups"
+= F11	1.5
+= G11	1
+= H11	1.5
+= I11	#NUM!
+= J11	#NUM!
+= K11	7.708647422176786
+= E12	"Within Groups"
+= F12	0
+= G12	4
+= H12	0
+= E14	"Total"
+= F14	1.5
+= G14	5
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E6 bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 bottom=Continuous/2
+~ H6 bottom=Continuous/2
+~ I6 bottom=Continuous/2
+~ E10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ K14 bottom=Continuous/2
+case rv anova single all same
+set A1	1
+set A2	1
+set A3	1
+set B1	1
+set B2	1
+set B3	1
+run Anova1 A1:B3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E6	"Column 2"
+= F6	3
+= G6	3
+= H6	1
+= I6	0
+= E9	"ANOVA"
+= E10	"Source of Variation"
+= F10	"SS"
+= G10	"df"
+= H10	"MS"
+= I10	"F"
+= J10	"P-value"
+= K10	"F crit"
+= E11	"Between Groups"
+= F11	0
+= G11	1
+= H11	0
+= I11	#NUM!
+= J11	#NUM!
+= K11	7.708647422176786
+= E12	"Within Groups"
+= F12	0
+= G12	4
+= H12	0
+= E14	"Total"
+= F14	0
+= G14	5
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E6 bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 bottom=Continuous/2
+~ H6 bottom=Continuous/2
+~ I6 bottom=Continuous/2
+~ E10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ K14 bottom=Continuous/2
+case rv anova without constant
+set A1	1
+set B1	1
+set C1	1
+set A2	1
+set B2	1
+set C2	1
+run Anova3 A1:C2 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	3
+= H4	1
+= I4	0
+= E5	"Row 2"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E7	"Column 1"
+= F7	2
+= G7	2
+= H7	1
+= I7	0
+= E8	"Column 2"
+= F8	2
+= G8	2
+= H8	1
+= I8	0
+= E9	"Column 3"
+= F9	2
+= G9	2
+= H9	1
+= I9	0
+= E12	"ANOVA"
+= E13	"Source of Variation"
+= F13	"SS"
+= G13	"df"
+= H13	"MS"
+= I13	"F"
+= J13	"P-value"
+= K13	"F crit"
+= E14	"Rows"
+= F14	0
+= G14	1
+= H14	0
+= I14	#NUM!
+= J14	#NUM!
+= K14	18.51282051282051
+= E15	"Columns"
+= F15	0
+= G15	2
+= H15	0
+= I15	#NUM!
+= J15	#NUM!
+= K15	18.999999999999996
+= E16	"Error"
+= F16	0
+= G16	2
+= H16	0
+= E18	"Total"
+= F18	0
+= G18	5
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E9 bottom=Continuous/2
+~ F9 bottom=Continuous/2
+~ G9 bottom=Continuous/2
+~ H9 bottom=Continuous/2
+~ I9 bottom=Continuous/2
+~ E13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+case rv anova replication constant cells
+set B1	x
+set C1	y
+set A2	a
+set B2	1
+set C2	2
+set B3	1
+set C3	2
+set A4	b
+set B4	3
+set C4	5
+set B5	3
+set C5	5
+run Anova2 A1:C5 F1 2 0.05
+= F1	"Anova: Two-Factor With Replication"
+= F3	"SUMMARY"
+= G3	"x"
+= H3	"y"
+= I3	"Total"
+= F4	"a"
+= F5	"Count"
+= G5	2
+= H5	2
+= I5	4
+= F6	"Sum"
+= G6	2
+= H6	4
+= I6	6
+= F7	"Average"
+= G7	1
+= H7	2
+= I7	1.5
+= F8	"Variance"
+= G8	0
+= H8	0
+= I8	0.3333333333333333
+= F10	"b"
+= F11	"Count"
+= G11	2
+= H11	2
+= I11	4
+= F12	"Sum"
+= G12	6
+= H12	10
+= I12	16
+= F13	"Average"
+= G13	3
+= H13	5
+= I13	4
+= F14	"Variance"
+= G14	0
+= H14	0
+= I14	1.3333333333333333
+= F16	"Total"
+= F17	"Count"
+= G17	4
+= H17	4
+= F18	"Sum"
+= G18	8
+= H18	14
+= F19	"Average"
+= G19	2
+= H19	3.5
+= F20	"Variance"
+= G20	1.3333333333333333
+= H20	3
+= F23	"ANOVA"
+= F24	"Source of Variation"
+= G24	"SS"
+= H24	"df"
+= I24	"MS"
+= J24	"F"
+= K24	"P-value"
+= L24	"F crit"
+= F25	"Sample"
+= G25	12.5
+= H25	1
+= I25	12.5
+= J25	#NUM!
+= K25	#NUM!
+= L25	7.708647422176786
+= F26	"Columns"
+= G26	4.5
+= H26	1
+= I26	4.5
+= J26	#NUM!
+= K26	#NUM!
+= L26	7.708647422176786
+= F27	"Interaction"
+= G27	0.5
+= H27	1
+= I27	0.5
+= J27	#NUM!
+= K27	#NUM!
+= L27	7.708647422176786
+= F28	"Within"
+= G28	0
+= H28	4
+= I28	0
+= F30	"Total"
+= G30	17.5
+= H30	7
+~ F4 italic align=Right bottom=Continuous/2
+~ G4 italic align=Right bottom=Continuous/2
+~ H4 italic align=Right bottom=Continuous/2
+~ I4 italic align=Right bottom=Continuous/2
+~ F10 italic align=Right bottom=Continuous/2
+~ G10 italic align=Right bottom=Continuous/2
+~ H10 italic align=Right bottom=Continuous/2
+~ I10 italic align=Right bottom=Continuous/2
+~ F16 italic align=Right bottom=Continuous/2
+~ G16 italic align=Right bottom=Continuous/2
+~ H16 italic align=Right bottom=Continuous/2
+~ I16 italic align=Right bottom=Continuous/2
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F30 bottom=Continuous/2
+~ G30 bottom=Continuous/2
+~ H30 bottom=Continuous/2
+~ I30 bottom=Continuous/2
+~ J30 bottom=Continuous/2
+~ K30 bottom=Continuous/2
+~ L30 bottom=Continuous/2
+case rv anova without additive
+set A1	1
+set B1	2
+set C1	3
+set A2	2
+set B2	3
+set C2	4
+set A3	5
+set B3	6
+set C3	7
+run Anova3 A1:C3 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	6
+= H4	2
+= I4	1
+= E5	"Row 2"
+= F5	3
+= G5	9
+= H5	3
+= I5	1
+= E6	"Row 3"
+= F6	3
+= G6	18
+= H6	6
+= I6	1
+= E8	"Column 1"
+= F8	3
+= G8	8
+= H8	2.6666666666666665
+= I8	4.333333333333334
+= E9	"Column 2"
+= F9	3
+= G9	11
+= H9	3.6666666666666665
+= I9	4.333333333333332
+= E10	"Column 3"
+= F10	3
+= G10	14
+= H10	4.666666666666667
+= I10	4.333333333333336
+= E13	"ANOVA"
+= E14	"Source of Variation"
+= F14	"SS"
+= G14	"df"
+= H14	"MS"
+= I14	"F"
+= J14	"P-value"
+= K14	"F crit"
+= E15	"Rows"
+= F15	26
+= G15	2
+= H15	13
+= I15	#NUM!
+= J15	#NUM!
+= K15	6.944271909999157
+= E16	"Columns"
+= F16	6
+= G16	2
+= H16	3
+= I16	#NUM!
+= J16	#NUM!
+= K16	6.944271909999157
+= E17	"Error"
+= F17	0
+= G17	4
+= H17	0
+= E19	"Total"
+= F19	32
+= G19	8
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+~ G10 bottom=Continuous/2
+~ H10 bottom=Continuous/2
+~ I10 bottom=Continuous/2
+~ E14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2
+case rv anova without nearly additive
+set A1	1.1
+set B1	2.2
+set C1	3.3
+set A2	2.1
+set B2	3.2
+set C2	4.3
+set A3	5.1
+set B3	6.2
+set C3	7.3
+run Anova3 A1:C3 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	6.6
+= H4	2.1999999999999997
+= I4	1.21
+= E5	"Row 2"
+= F5	3
+= G5	9.600000000000001
+= H5	3.2000000000000006
+= I5	1.2099999999999955
+= E6	"Row 3"
+= F6	3
+= G6	18.6
+= H6	6.2
+= I6	1.2100000000000009
+= E8	"Column 1"
+= F8	3
+= G8	8.3
+= H8	2.766666666666667
+= I8	4.33333333333333
+= E9	"Column 2"
+= F9	3
+= G9	11.600000000000001
+= H9	3.866666666666667
+= I9	4.333333333333332
+= E10	"Column 3"
+= F10	3
+= G10	14.899999999999999
+= H10	4.966666666666666
+= I10	4.333333333333336
+= E13	"ANOVA"
+= E14	"Source of Variation"
+= F14	"SS"
+= G14	"df"
+= H14	"MS"
+= I14	"F"
+= J14	"P-value"
+= K14	"F crit"
+= E15	"Rows"
+= F15	26
+= G15	2
+= H15	13
+= I15	-7318349394477056
+= J15	#NUM!
+= K15	6.944271909999157
+= E16	"Columns"
+= F16	7.260000000000002
+= G16	2
+= H16	3.630000000000001
+= I16	-2043508330919363
+= J16	#NUM!
+= K16	6.944271909999157
+= E17	"Error"
+= F17	-7.105427357601002E-15
+= G17	4
+= H17	-1.7763568394002505E-15
+= E19	"Total"
+= F19	33.26
+= G19	8
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+~ G10 bottom=Continuous/2
+~ H10 bottom=Continuous/2
+~ I10 bottom=Continuous/2
+~ E14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2
+case rv smoothing long damping
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 0.123456789012345 TRUE FALSE FALSE
+= D1	#N/A
+= E1	#N/A
+= D2	=A1	3
+= E2	#N/A
+= D3	=0.876543211*A2+0.123456789*D2	4.753086421999999
+= E3	#N/A
+= D4	=0.876543211*A3+0.123456789*D3	7.5991464754996185
+= E4	#N/A
+= D5	=0.876543211*A4+0.123456789*D4	2.69125264500585
+= E5	=SQRT(SUMXMY2(A2:A4,D2:D4)/3)	3.911218439186633
+= D6	=0.876543211*A5+0.123456789*D5	8.221142308940179
+= E6	=SQRT(SUMXMY2(A3:A5,D3:D5)/3)	5.218338887240084
+= D7	=0.876543211*A6+0.123456789*D6	4.5211286753738005
+= E7	=SQRT(SUMXMY2(A4:A6,D4:D6)/3)	5.4457560489972465
+= D8	=0.876543211*A7+0.123456789*D7	6.693966505917473
+= E8	=SQRT(SUMXMY2(A5:A7,D5:D7)/3)	4.610247232181971
+case rv smoothing damping twelve
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 12.3456789012345 FALSE FALSE FALSE
+= D1	#N/A
+= D2	=A1	3
+= D3	=-11.3456789*A2+12.3456789*D2	-19.69135779999999
+= D4	=-11.3456789*A3+12.3456789*D3	-333.8686117038103
+= D5	=-11.3456789*A4+12.3456789*D4	-4144.526032684024
+= D6	=-11.3456789*A5+12.3456789*D5	-51269.09870230786
+= D7	=-11.3456789*A6+12.3456789*D6	-632997.2127866995
+= D8	=-11.3456789*A7+12.3456789*D7	-7814859.753411866
+case rv smoothing damping small digits
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 0.000123456789012345 FALSE FALSE FALSE
+= D1	#N/A
+= D2	=A1	3
+= D3	=0.999876543*A2+0.000123457*D2	4.999753085999999
+= D4	=0.999876543*A3+0.000123457*D3	7.999629598516738
+= D5	=0.999876543*A4+0.000123457*D4	2.000740696271344
+= D6	=0.999876543*A5+0.000123457*D5	8.999135892444139
+= D7	=0.999876543*A6+0.000123457*D6	4.000617178319874
+= D8	=0.999876543*A7+0.000123457*D7	6.999629705194983
+case rv smoothing damping third
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+run Expon A1:A8 D1 0.333333333333333 FALSE FALSE FALSE
+= D1	#N/A
+= D2	=A1	3
+= D3	=0.666666667*A2+0.333333333*D2	4.333333334
+= D4	=0.666666667*A3+0.333333333*D3	6.777777779222222
+= D5	=0.666666667*A4+0.333333333*D4	3.5925925914814814
+= D6	=0.666666667*A5+0.333333333*D5	7.19753086562963
+= D7	=0.666666667*A6+0.333333333*D6	5.0658436208107
+= D8	=0.666666667*A7+0.333333333*D7	6.355281207581618
+case rv regression ranges overlap
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+set C1	1
+set C2	4
+set C3	2
+set C4	8
+set C5	5
+set C6	7
+set C7	3
+set C8	6
+run Regress B1:B8 A1:C8 TRUE FALSE 95 E1 TRUE TRUE FALSE FALSE - FALSE -
+! Regression - X range and Y range cannot overlap. [OK]
+case rv t paired negative difference
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Pttestm A1:A8 B1:B8 D1 FALSE 0.6 -2.5
+! t-Test: Paired Two Sample for Means - The Mean Difference should be a positive number. [OK]
+case rv z negative difference
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ztestm A1:A8 B1:B8 D1 FALSE 0.0001 -6 2 3
+case rv fourier complex
+set A1	1+2i
+set A2	3
+set A3	-i
+set A4	2.5-0.5i
+run Fourier A1:A4 D1 FALSE FALSE
+= D1	"6.5+0.5i"
+= D2	"1.5+2.5i"
+= D3	"-4.5+1.5i"
+= D4	"0.5+3.5i"
+case rv fourier inverse complex
+set A1	1+2i
+set A2	3
+set A3	-i
+set A4	2.5-0.5i
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"1.625+0.125i"
+= D2	"0.125+0.875i"
+= D3	"-1.125+0.375i"
+= D4	"0.375+0.625i"
+case rv fourier fractions
+set A1	0.1
+set A2	0.2
+set A3	0.3
+set A4	0.4
+set A5	0.5
+set A6	0.6
+set A7	0.7
+set A8	0.8
+run Fourier A1:A8 D1 TRUE FALSE
+= D1	"0.45"
+= D2	"-4.99999999999999E-002-0.120710678118655i"
+= D3	"-5E-002-5E-002i"
+= D4	"-4.99999999999999E-002-2.07106781186548E-002i"
+= D5	"-5E-002"
+= D6	"-5E-002+2.07106781186547E-002i"
+= D7	"-5E-002+5E-002i"
+= D8	"-5.00000000000001E-002+0.120710678118655i"
+case rv fourier tenth
+set A1	0.1
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0.1"
+= D2	"0.1"
+case rv fourier below tenth
+set A1	0.09
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"9E-002"
+= D2	"9E-002"
+case rv fourier tiny
+set A1	1E-20
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier very tiny
+set A1	1.5E-120
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier fifteen digits
+set A1	123456789012345
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"123456789012345"
+= D2	"123456789012345"
+case rv fourier sixteen digits
+set A1	1234567890123456
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.23456789012345E+015"
+= D2	"1.23456789012345E+015"
+case rv fourier quadrillion
+set A1	1000000000000000
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E+015"
+= D2	"1E+015"
+case rv fourier mixed small
+set A1	0.05i
+set A2	-0.25
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-0.25+5E-002i"
+= D2	"0.25+5E-002i"
+case rv fourier seventeen digits
+set A1	0.123456789012345678
+set A2	1
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.12345678901235"
+= D2	"-0.876543210987655"
+case rv fourier j
+set A1	1+2j
+set A2	3
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"4+2j"
+= D2	"-2+2j"
+case rv fourier small e5
+set A1	1.5E-5
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.5E-005"
+= D2	"1.5E-005"
+~ A1 format=Scientific
+case rv fourier small e10
+set A1	1.5E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.5E-010"
+= D2	"1.5E-010"
+~ A1 format=Scientific
+case rv fourier small e14
+set A1	1.5E-14
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e15
+set A1	1.5E-15
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e16
+set A1	1.5E-16
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e17
+set A1	1.5E-17
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e18
+set A1	1.5E-18
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small e19
+set A1	1.5E-19
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier residue
+set A1	0.1
+set A2	0.2
+set A3	0.3
+set A4	0.4
+set A5	0.5
+set A6	0.6
+set A7	0.7
+set A8	0.9
+run Fourier A1:A8 D1 FALSE FALSE
+= D1	"3.7"
+= D2	"-0.329289321881344+1.03639610306789i"
+= D3	"-0.4+0.5i"
+= D4	"-0.470710678118654+0.236396103067893i"
+= D5	"-0.5"
+= D6	"-0.470710678118655-0.236396103067892i"
+= D7	"-0.4-0.5i"
+= D8	"-0.329289321881347-1.03639610306789i"
+case rv fourier residue inverse
+set A1	0.1
+set A2	0.7
+set A3	0.3
+set A4	0.4
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"0.375"
+= D2	"-5E-002+7.5E-002i"
+= D3	"-0.175"
+= D4	"-4.99999999999999E-002-7.5E-002i"
+case rv fourier text small
+set A1	1E-17i
+set A2	3E-18
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A2 format=Scientific
+case rv fourier small 1.5E-11
+set A1	1.5E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.5E-12
+set A1	1.5E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.5E-13
+set A1	1.5E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-13
+set A1	9.9E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-12
+set A1	1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.1E-12
+set A1	1.1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-14
+set A1	9.9E-14
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-13
+set A1	1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1.1E-13
+set A1	1.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 4.9E-13
+set A1	4.9E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-13
+set A1	5E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5.1E-13
+set A1	5.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 4.9E-12
+set A1	4.9E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-12
+set A1	5E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5.1E-12
+set A1	5.1E-12
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small -5.1E-13
+set A1	-5.1E-13
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small beside large
+set A1	1000000
+set A2	1000000.000000001
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2000000"
+= D2	"0"
+case rv fourier small imaginary
+set A1	3+2E-13i
+set A2	1
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"4"
+= D2	"2"
+case rv fourier small 2E-11
+set A1	2E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 5E-11
+set A1	5E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9E-11
+set A1	9E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 9.9E-11
+set A1	9.9E-11
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+~ A1 format=Scientific
+case rv fourier small 1E-10
+set A1	1E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E-010"
+= D2	"1E-010"
+~ A1 format=Scientific
+case rv fourier small 1.1E-10
+set A1	1.1E-10
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1.1E-010"
+= D2	"1.1E-010"
+~ A1 format=Scientific
+case rv fourier computed small
+set A1	1
+set A2	1.00000000005
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2.00000000005"
+= D2	"0"
+case rv fourier computed less small
+set A1	1
+set A2	1.0000000005
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2.0000000005"
+= D2	"-5.00000041370185E-010"
+case rv fourier computed inverse small
+set A1	4E-10
+set A2	0
+set A3	0
+set A4	0
+run Fourier A1:A4 D1 TRUE FALSE
+= D1	"1E-010"
+= D2	"1E-010"
+= D3	"1E-010"
+= D4	"1E-010"
+~ A1 format=Scientific
+case rv fourier unit i
+set A1	i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"i"
+= D2	"i"
+case rv fourier unit -i
+set A1	-i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-i"
+= D2	"-i"
+case rv fourier unit 1+i
+set A1	1+i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1+i"
+= D2	"1+i"
+case rv fourier unit 3-i
+set A1	3-i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"3-i"
+= D2	"3-i"
+case rv fourier unit 2i
+set A1	2i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"2i"
+= D2	"2i"
+case rv fourier unit 0.05i
+set A1	0.05i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"5E-002i"
+= D2	"5E-002i"
+case rv fourier unit -1.5E-7i
+set A1	-1.5E-7i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"-1.5E-007i"
+= D2	"-1.5E-007i"
+case rv fourier unit 1E+20+1E+20i
+set A1	1E+20+1E+20i
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"1E+020+1E+020i"
+= D2	"1E+020+1E+020i"
+case rv fourier unit 0
+set A1	0
+set A2	0
+run Fourier A1:A2 D1 FALSE FALSE
+= D1	"0"
+= D2	"0"
+case rv rank large
+set A1	1E+15
+set A2	1E-15
+set A3	-1E+15
+set A4	0
+set A5	1E+15
+run RankPerc A1:A5 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	1
+= E2	1000000000000000
+= F2	1
+= G2	0.75
+= D3	5
+= E3	1000000000000000
+= F3	1
+= G3	0.75
+= D4	2
+= E4	1E-15
+= F4	3
+= G4	0.5
+= D5	4
+= E5	0
+= F5	4
+= G5	0.25
+= D6	3
+= E6	-1000000000000000
+= F6	5
+= G6	0
+~ A1 format=Scientific
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A2 format=Scientific
+~ E2 format=Scientific
+~ G2 format=Percent
+~ A3 format=Scientific
+~ E3 format=Scientific
+~ G3 format=Percent
+~ E4 format=Scientific
+~ G4 format=Percent
+~ A5 format=Scientific
+~ E5 format=Scientific
+~ G5 format=Percent
+~ D6 bottom=Continuous/2
+~ E6 format=Scientific bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 format=Percent bottom=Continuous/2
+case rv rank formats
+set A1	5
+set A2	3
+set A3	9
+format A1:A3 0.00
+run RankPerc A1:A3 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	3
+= E2	9
+= F2	1
+= G2	1
+= D3	1
+= E3	5
+= F3	2
+= G3	0.5
+= D4	2
+= E4	3
+= F4	3
+= G4	0
+~ A1 format=Fixed
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A2 format=Fixed
+~ E2 format=Fixed
+~ G2 format=Percent
+~ A3 format=Fixed
+~ E3 format=Fixed
+~ G3 format=Percent
+~ D4 bottom=Continuous/2
+~ E4 format=Fixed bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 format=Percent bottom=Continuous/2
+case rv rank percent format
+set A1	0.5
+set A2	0.25
+set A3	0.75
+format A1:A3 0%
+run RankPerc A1:A3 D1 "C" FALSE
+= D1	"Point"
+= E1	"Column1"
+= F1	"Rank"
+= G1	"Percent"
+= D2	3
+= E2	0.75
+= F2	1
+= G2	1
+= D3	1
+= E3	0.5
+= F3	2
+= G3	0.5
+= D4	2
+= E4	0.25
+= F4	3
+= G4	0
+~ A1 format=0%
+~ D1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G1 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ A2 format=0%
+~ E2 format=0%
+~ G2 format=Percent
+~ A3 format=0%
+~ E3 format=0%
+~ G3 format=Percent
+~ D4 bottom=Continuous/2
+~ E4 format=0% bottom=Continuous/2
+~ F4 bottom=Continuous/2
+~ G4 format=Percent bottom=Continuous/2

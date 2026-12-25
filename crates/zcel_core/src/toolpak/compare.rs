@@ -60,6 +60,14 @@ fn both(name: &str, a: &[f64], b: &[f64]) -> Stat {
     )
 }
 
+/// Refuses a difference below nought, as Excel's tests of means do.
+fn check_difference(difference: f64) -> Result<(), ToolError> {
+    match difference < 0. {
+        true => refuse("The Mean Difference should be a positive number."),
+        false => Ok(()),
+    }
+}
+
 /// The two variables of a test, and the title and headings over them.
 fn samples(page: &mut Page, title: &str, asked: &Samples) -> Result<[Variable; 2], ToolError> {
     let first = page.one_line(asked.first, asked.labels)?;
@@ -104,6 +112,7 @@ pub(super) fn t_test(
         difference,
     }
     .name();
+    check_difference(difference)?;
     let [first, second] = samples(page, title, asked)?;
     let (a, b) = (first.numbers(), second.numbers());
     if kind == TTest::Paired {
@@ -148,10 +157,12 @@ pub(super) fn t_test(
                 _ => Err(CellError::Value),
             };
             rows.push(("Pooled Variance", pooled, None));
+            // Samples that do not vary have no statistic: #NUM!, where
+            // the paired test's is #DIV/0!.
             let t = pooled.and_then(|v| {
                 let error = (v * (1. / n1 + 1. / n2)).sqrt();
                 match error == 0. {
-                    true => Err(CellError::Div0),
+                    true => Err(CellError::Num),
                     false => Ok(apart(mean1?, mean2?) / error),
                 }
             });
@@ -162,12 +173,12 @@ pub(super) fn t_test(
             let df = parts.and_then(|(a, b)| {
                 let squares = a * a / (n1 - 1.) + b * b / (n2 - 1.);
                 match squares == 0. {
-                    true => Err(CellError::Div0),
+                    true => Err(CellError::Num),
                     false => Ok(((a + b) * (a + b) / squares).round()),
                 }
             });
             let t = parts.and_then(|(a, b)| match a + b == 0. {
-                true => Err(CellError::Div0),
+                true => Err(CellError::Num),
                 false => Ok(apart(mean1?, mean2?) / (a + b).sqrt()),
             });
             (df, t)
@@ -183,9 +194,14 @@ pub(super) fn t_test(
         }
         with("T.INV.2T", &[alpha, df?])
     };
+    // Past one half the one-tailed value lies below nought.
+    let one_tail = match asked.alpha > 0.5 && asked.alpha < 1. {
+        true => critical(2. * (1. - asked.alpha)).map(|t| -t),
+        false => critical(2. * asked.alpha),
+    };
     rows.push(("t Stat", t, None));
     rows.push(("P(T<=t) one-tail", two.map(|p| p / 2.), None));
-    rows.push(("t Critical one-tail", critical(2. * asked.alpha), None));
+    rows.push(("t Critical one-tail", one_tail, None));
     rows.push(("P(T<=t) two-tail", two, None));
     rows.push(("t Critical two-tail", critical(asked.alpha), None));
     table(page, rows);
@@ -205,6 +221,7 @@ pub(super) fn z_test(
             )));
         }
     }
+    check_difference(difference)?;
     let [first, second] = samples(page, "z-Test: Two Sample for Means", asked)?;
     let (a, b) = (first.numbers(), second.numbers());
     let (n1, n2) = (a.len() as f64, b.len() as f64);
@@ -242,8 +259,9 @@ pub(super) fn f_test(page: &mut Page, asked: &Samples) -> Result<(), ToolError> 
         0. => Err(CellError::Div0),
         v2 => Ok(v1 / v2),
     });
-    // The tail on the side the ratio is on.
-    let p = f.and_then(|f| match f < 1. {
+    // The tail on the side the ratio is on; equal variances are on the
+    // lower.
+    let p = f.and_then(|f| match f <= 1. {
         true => {
             let given = [f, df1, df2].map(Given::Number);
             let given = [given[0], given[1], given[2], Given::Truth(true)];
@@ -251,7 +269,7 @@ pub(super) fn f_test(page: &mut Page, asked: &Samples) -> Result<(), ToolError> 
         }
         false => with("F.DIST.RT", &[f, df1, df2]),
     });
-    let critical = f.and_then(|f| match f < 1. {
+    let critical = f.and_then(|f| match f <= 1. {
         true => with("F.INV", &[asked.alpha, df1, df2]),
         false => with("F.INV.RT", &[asked.alpha, df1, df2]),
     });

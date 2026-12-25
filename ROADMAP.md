@@ -8144,8 +8144,10 @@ under "Not planned" with its reason.
   for 236 inputs (`tools/oracle/windows/toolpak.ps1`) is replayed by
   `tools_write_what_excels_write`, random numbers with a seed among them;
   the tests of the other two files hold the rest. The button is always
-  there, not off at first, for zcel has no add-ins to turn on. Left: the
-  dialogs' labels and access keys compared with Excel's on the screen.
+  there, not off at first, for zcel has no add-ins to turn on. The
+  dialogs' labels and access keys are those in the dialog tables of
+  Excel's add-in file, read 2026-12-25 without a dialog shown; a review
+  that day added 54 inputs at the edges to the 236.
 - **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's

@@ -36,6 +36,11 @@ const MAX_STEPS: u32 = 2000;
 
 type Matrix = Vec<Vec<f64>>;
 
+/// The most variables the engine takes: with more, the squares it keeps
+/// and the work of one step have no end a user would wait for. Excel's
+/// takes 200.
+const MAX_VARIABLES: usize = 1000;
+
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -314,6 +319,10 @@ impl Grg<'_, '_, '_> {
             // Of a small objective less counts, down to a thousandth.
             let flat = FLAT * here.objective.abs().max(1e-3);
             let Some(way) = self.direction(&x, &here, &slopes, &bend, flat) else {
+                // Stopped, or out of time, while it looked for one.
+                if let Some(result) = self.search.ended {
+                    return Relaxed::Ended(result, x);
+                }
                 if !central {
                     // As good as forward differences can tell; central
                     // ones have the last word.
@@ -382,9 +391,11 @@ impl Grg<'_, '_, '_> {
         done(SolverResult::Converged, x, &here)
     }
 
-    /// Where to go from `x`, or `None` at a point no direction improves.
+    /// Where to go from `x`, or `None` at a point no direction improves,
+    /// or when the search was ended meanwhile: among hundreds of variables
+    /// this is long work without a trial, in which it looks up.
     fn direction(
-        &self,
+        &mut self,
         x: &[f64],
         here: &Trial,
         slopes: &Slopes,
@@ -392,7 +403,7 @@ impl Grg<'_, '_, '_> {
         flat: f64,
     ) -> Option<Way> {
         let n = x.len();
-        let senses = &self.search.rows;
+        let senses = self.search.rows.clone();
         let gaps: Vec<f64> = here.rows.iter().map(|r| r.0 - r.1).collect();
         let met: Vec<usize> = (0..senses.len())
             .filter(|&i| senses[i] == Sense::Equal || gaps[i].abs() <= 1e-8 * size(here.rows[i].1))
@@ -403,6 +414,10 @@ impl Grg<'_, '_, '_> {
         // Rows let go because the objective is better off them.
         let mut off: Vec<usize> = Vec::new();
         for round in 0..4 * (n + met.len()) + 8 {
+            self.search.look_up();
+            if self.search.ended.is_some() {
+                return None;
+            }
             let rows: Vec<usize> = met.iter().copied().filter(|i| !off.contains(i)).collect();
             let split = Split::new(self, x, slopes, &rows, &held);
             // The multipliers of the rows held, and what is left of the
@@ -486,14 +501,20 @@ impl Grg<'_, '_, '_> {
                     z
                 })
                 .collect();
-            let bent: Vec<Vec<f64>> = along
-                .iter()
-                .map(|z| bend.iter().map(|row| dot(row, z)).collect())
-                .collect();
             let k = free.len();
-            let mut a: Matrix = (0..k)
-                .map(|r| (0..k).map(|c| dot(&along[r], &bent[c])).collect())
-                .collect();
+            let mut bent: Vec<Vec<f64>> = Vec::with_capacity(k);
+            for z in &along {
+                bent.push(bend.iter().map(|row| dot(row, z)).collect());
+                self.search.look_up();
+            }
+            let mut a: Matrix = Vec::with_capacity(k);
+            for z in &along {
+                a.push(bent.iter().map(|b| dot(z, b)).collect());
+                self.search.look_up();
+            }
+            if self.search.ended.is_some() {
+                return None;
+            }
             let top = (0..k).map(|i| a[i][i]).fold(0., f64::max);
             for (i, row) in a.iter_mut().enumerate() {
                 row[i] += 1e-12 * top;
@@ -853,6 +874,10 @@ fn learn(
 const MAX_SEARCHES: usize = 30;
 
 pub(super) fn solve(search: &mut Search, problem: &Problem) -> Solved {
+    // The search keeps a square of the variables, several times over.
+    if problem.start.len() > MAX_VARIABLES {
+        return solved(SolverResult::TooLarge, problem.start.clone());
+    }
     let mut relax = |search: &mut Search, lower: &[f64], upper: &[f64], from: &[f64]| {
         Grg {
             search,
