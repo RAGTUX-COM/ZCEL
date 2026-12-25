@@ -453,17 +453,25 @@ impl Original {
         self.0.starts_with(b"II\xbc")
     }
 
-    pub fn pixels(&self) -> Option<RgbaImage> {
-        if !self.is_jpeg_xr() {
-            let (width, height) = image::ImageReader::new(std::io::Cursor::new(&self.0))
+    /// How many dots it says it has, which is read off its head; `None`
+    /// for one that cannot be read or has more than are worked on.
+    pub fn dots(&self) -> Option<u64> {
+        let (width, height) = match self.is_jpeg_xr() {
+            true => jpeg_xr_size(&self.0)?,
+            false => image::ImageReader::new(std::io::Cursor::new(&self.0))
                 .with_guessed_format()
                 .ok()?
                 .into_dimensions()
-                .ok()?;
-            let few = u64::from(width) * u64::from(height) <= MOST_DOTS;
-            return few
-                .then(|| super::unpacked(&self.0))?
-                .map(|i| i.into_rgba8());
+                .ok()?,
+        };
+        let dots = u64::from(width) * u64::from(height);
+        (dots <= MOST_DOTS).then_some(dots)
+    }
+
+    pub fn pixels(&self) -> Option<RgbaImage> {
+        if !self.is_jpeg_xr() {
+            self.dots()?;
+            return super::unpacked(&self.0).map(|i| i.into_rgba8());
         }
         from_jpeg_xr(&self.0)
     }
@@ -509,6 +517,14 @@ fn read_jpeg_xr(bytes: &[u8]) -> Option<RgbaImage> {
         }
     }
     RgbaImage::from_raw(image.width, image.height, data)
+}
+
+/// How wide and high an image in JPEG XR says it is, by its head alone.
+fn jpeg_xr_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    super::guard::guarded("jpeg-xr", None, || {
+        let said = jpeg_xr::probe_with(bytes, &JPEG_XR).ok()?;
+        Some((said.width, said.height))
+    })
 }
 
 fn written(image: RgbaImage) -> Option<Picture> {

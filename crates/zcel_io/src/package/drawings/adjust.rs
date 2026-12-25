@@ -216,10 +216,13 @@ fn element(effect: &PictureEffect) -> Element {
 }
 
 impl Adjusting {
-    /// How many dots the image has: what making it anew takes goes by it.
+    /// How many dots the image has, or the one it is made from if that has
+    /// more: what making it anew takes goes by it. A file can keep a large
+    /// image beside a small one shown.
     pub fn dots(&self) -> u64 {
         let size = self.now.pixel_size();
-        size.map_or(u64::MAX, |(w, h)| u64::from(w) * u64::from(h))
+        let shown = size.map_or(u64::MAX, |(w, h)| u64::from(w) * u64::from(h));
+        shown.max(self.original.dots().unwrap_or(0))
     }
 
     /// The picture with its image made anew; `None` when the image it was

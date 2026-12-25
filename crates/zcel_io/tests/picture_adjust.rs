@@ -211,6 +211,47 @@ fn a_change_starts_from_the_image_excel_kept() {
     assert!(none.is_none());
 }
 
+/// The image a file keeps beside the one shown can be far larger than it:
+/// what making the picture anew takes goes by the larger, so that the
+/// window does not wait for it.
+#[test]
+fn the_work_goes_by_the_image_kept_when_that_is_larger() {
+    use std::io::Write;
+    let file = File::excels();
+    let effects = asked("light 0.4 0");
+    let dots = |file: &File| {
+        let dark = file.named("light -0.4 0");
+        let package = Some(&file.bytes[..]);
+        shapes::adjusting(&file.book, file.sheet(), &dark, package, &effects).map(|a| a.dots())
+    };
+    assert_eq!(dots(&file), Some(160 * 120));
+
+    // Excel's file, the images it kept now saying they are 3000 by 3000.
+    let mut zip = zip::ZipArchive::new(Cursor::new(&file.bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for at in 0..zip.len() {
+        let mut part = zip.by_index(at).unwrap();
+        let name = part.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        if name.ends_with(".wdp") {
+            let head = bytes.windows(8).position(|w| w == b"WMPHOTO\0").unwrap();
+            // Sizes of 16 bits, one less than they are.
+            assert_eq!(bytes[head + 12..head + 16], [0, 159, 0, 119]);
+            bytes[head + 12..head + 16].copy_from_slice(&[0x0b, 0xb7, 0x0b, 0xb7]);
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    let bytes = out.finish().unwrap().into_inner();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.xlsx");
+    std::fs::write(&path, &bytes).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    assert_eq!(dots(&File { book, bytes }), Some(3000 * 3000));
+}
+
 /// What zcel changes is said in the file as Excel says it, with the image
 /// that was beside the one that is; a second save changes nothing, and
 /// what is no longer shown goes.
