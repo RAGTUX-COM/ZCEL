@@ -128,7 +128,7 @@ fn layout(place: &Place, part: Part) -> String {
 /// `xml`, a chart's part, with the parts of `chart` where they were put;
 /// `None` when they are there.
 pub(super) fn apply(xml: &str, chart: &Chart) -> Option<String> {
-    let was = crate::charts::read(xml, chart.accents)?;
+    let was = crate::charts::read_like(xml, chart)?;
     if was.places == chart.places {
         return None;
     }

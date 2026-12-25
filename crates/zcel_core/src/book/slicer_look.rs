@@ -5,6 +5,7 @@
 //! writes to a file.
 
 use super::Slicer;
+use crate::chart::Face;
 use crate::chart::{Align, Mark};
 use crate::style::tint_rgb;
 use crate::theme::Theme;
@@ -361,13 +362,13 @@ pub fn slicer_look(name: Option<&str>, theme: &Theme) -> SlicerLook {
 }
 
 /// A slicer as marks, for paper: `measure` gives a text's width at a size
-/// in pixels, bold or not.
+/// in pixels, in a face.
 pub fn slicer_marks(
     slicer: &Slicer,
     items: &[SlicerItem],
     look: &SlicerLook,
     size: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Vec<Mark> {
     let first_row = slicer.start_item / slicer.columns.max(1);
     let layout = slicer_layout(slicer, items.len(), size, first_row as usize);
@@ -382,9 +383,11 @@ pub fn slicer_marks(
     let text = |b: &SlicerBox, inset: f32, text: &str, bold: bool, color: u32| Mark::Text {
         x: b.x + inset,
         y: b.y + (b.h - TEXT * 1.3) / 2.,
-        text: shortened(text, b.w - 2. * inset, &|t| measure(t, TEXT, bold)),
+        text: shortened(text, b.w - 2. * inset, &|t| {
+            measure(t, TEXT, Face::weighted(bold))
+        }),
         size: TEXT,
-        bold,
+        face: Face::weighted(bold),
         color,
         align: Align::Start,
     };

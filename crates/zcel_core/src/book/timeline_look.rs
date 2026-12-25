@@ -9,6 +9,7 @@ use super::timelines::{
     DEFAULT_TIMELINE_STYLE, Timeline, TimelineChoice, TimelineLevel, TimelineShown,
 };
 use crate::SlicerBox;
+use crate::chart::Face;
 use crate::chart::{Align, Mark};
 use crate::style::tint_rgb;
 use crate::theme::Theme;
@@ -519,14 +520,14 @@ pub fn timeline_look(name: Option<&str>, theme: &Theme) -> TimelineLook {
 }
 
 /// A timeline as marks, for paper: `measure` gives a text's width at a size
-/// in pixels, bold or not. What is below its frame is the caller's to cut
+/// in pixels, in a face. What is below its frame is the caller's to cut
 /// off.
 pub fn timeline_marks(
     timeline: &Timeline,
     shown: &TimelineShown,
     look: &TimelineLook,
     size: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Vec<Mark> {
     let layout = timeline_layout(timeline, shown, size, timeline.scroll);
     let (w, h) = size;
@@ -543,14 +544,14 @@ pub fn timeline_marks(
         y: middle - size * LINE / 2.,
         text,
         size,
-        bold: size == CAPTION_TEXT,
+        face: Face::weighted(size == CAPTION_TEXT),
         color,
         align: Align::Start,
     };
     let whole = SlicerBox { x: 0., y: 0., w, h };
     let mut marks = vec![rect(&whole, look.back, Some(look.border))];
     if let Some((caption, _)) = &layout.header {
-        let fits = |t: &str| measure(t, CAPTION_TEXT, true);
+        let fits = |t: &str| measure(t, CAPTION_TEXT, Face::weighted(true));
         marks.push(text(
             caption.x,
             caption.y + caption.h / 2.,
@@ -568,13 +569,13 @@ pub fn timeline_marks(
         });
     }
     if let Some(b) = &layout.label {
-        let fits = |t: &str| measure(t, LABEL_TEXT, false);
+        let fits = |t: &str| measure(t, LABEL_TEXT, Face::PLAIN);
         let said = shortened(&shown.label, b.w, &fits);
         marks.push(text(b.x, b.y + b.h / 2., said, LABEL_TEXT, look.label));
     }
     if let Some(b) = &layout.level {
         let name = timeline.level.name().to_owned();
-        let x = b.x + b.w - 18. - measure(&name, SMALL_TEXT, false);
+        let x = b.x + b.w - 18. - measure(&name, SMALL_TEXT, Face::PLAIN);
         marks.push(text(x, b.y + b.h / 2., name, SMALL_TEXT, look.level));
     }
     let view = &layout.view;
@@ -585,7 +586,7 @@ pub fn timeline_marks(
     let upper = layout.upper.iter().map(|(x, t)| (*x, t, layout.upper_y));
     for (x, label, y) in upper.chain(lower) {
         // A label cut off at an edge is left out.
-        if x >= view.x && x + measure(label, SMALL_TEXT, false) <= view.x + view.w {
+        if x >= view.x && x + measure(label, SMALL_TEXT, Face::PLAIN) <= view.x + view.w {
             marks.push(text(x, y, label.clone(), SMALL_TEXT, look.periods));
         }
     }

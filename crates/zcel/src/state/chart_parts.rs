@@ -10,8 +10,9 @@
 use std::sync::Arc;
 
 use zcel_core::DrawingId;
-use zcel_core::chart::look::Lettering;
-use zcel_core::chart::{self, Boxed, Chart, Dash, FormatEdit, Part, Parts, Step, Takes};
+use zcel_core::chart::look::{Family, Lettering};
+use zcel_core::chart::{self, Boxed, Chart, Dash, Face, FormatEdit, Ink, Part, Parts, Step, Takes};
+use zcel_core::shape::color::{ColorBase, Rgba, ShapeColor};
 use zcel_io::shapes::{LetterEdit, ShapeEdit};
 
 use super::{Direction, GridState};
@@ -74,7 +75,7 @@ impl GridState {
             return Some(parts.clone());
         }
         let data = self.book.chart_data(self.sheet, &chart);
-        let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+        let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.5;
         let size = (rect.w, rect.h);
         let parts = Arc::new(chart::parts::parts(&chart, &data, size, &measure));
         *self.chart_parts.borrow_mut() = Some((key, parts.clone()));
@@ -193,7 +194,7 @@ impl GridState {
         let mut chart = (*chart).clone();
         let mut any = false;
         for edit in edits {
-            any |= chart.format_part(part, *edit);
+            any |= chart.format_part(part, edit);
         }
         any && self.edit_chart(id, chart)
     }
@@ -220,22 +221,26 @@ impl GridState {
 
     /// What a command on a shape's look is on a part of a chart, colours
     /// as this book's theme shows them. `None` for what a part has not
-    /// got (arrow heads, italics).
+    /// got (arrow heads, effects).
     fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
-        let rgb = |color: &zcel_core::shape::color::ShapeColor| {
+        let ink = |color: &ShapeColor| {
             let theme = self.book.theme().colors.colors;
-            color
-                .resolve(&theme, zcel_core::shape::color::Rgba::BLACK)
-                .rgb
+            Ink {
+                rgb: color.resolve(&theme, Rgba::BLACK).rgb,
+                theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
+            }
         };
         Some(match edit {
-            ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(rgb)),
-            ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(rgb)),
+            ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(ink)),
+            ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(ink)),
             ShapeEdit::LineWidth(points) => FormatEdit::Weight(*points as f32),
             ShapeEdit::LineDash(name) => FormatEdit::Dash(Dash::named(name)?),
             ShapeEdit::Letters(LetterEdit::Bold(on)) => FormatEdit::Bold(*on),
+            ShapeEdit::Letters(LetterEdit::Italic(on)) => FormatEdit::Italic(*on),
+            ShapeEdit::Letters(LetterEdit::Underline(on)) => FormatEdit::Underline(*on),
+            ShapeEdit::Letters(LetterEdit::Family(name)) => FormatEdit::Family(Family::named(name)),
             ShapeEdit::Letters(LetterEdit::Size(points)) => FormatEdit::Size(*points as f32),
-            ShapeEdit::Letters(LetterEdit::Color(Some(color))) => FormatEdit::Color(rgb(color)),
+            ShapeEdit::Letters(LetterEdit::Color(Some(color))) => FormatEdit::Color(ink(color)),
             _ => return None,
         })
     }
@@ -249,7 +254,7 @@ impl GridState {
         let edits: Vec<FormatEdit> = edits.iter().filter_map(|e| self.part_edit(e)).collect();
         let takes = edits.iter().any(|e| {
             let mut tried = (*chart).clone();
-            tried.format_part(part, *e)
+            tried.format_part(part, e)
         });
         // With no part selected, what the chart's area does not take is
         // for the cells, as before.
@@ -496,11 +501,11 @@ mod tests {
         let mut s = charted();
         s.select_chart_part(Some(Part::Legend));
         let was = s.chart_part_text().unwrap();
-        assert!(!was.bold);
+        assert_eq!(was.face, Face::PLAIN);
         s.toggle_font(FontToggle::Bold);
-        assert!(chart(&s).look().legend.bold);
+        assert!(chart(&s).look().legend.face.bold);
         s.toggle_font(FontToggle::Bold);
-        assert!(!chart(&s).look().legend.bold);
+        assert!(!chart(&s).look().legend.face.bold);
         // Larger, from the nine points Excel gives a legend.
         assert_eq!(s.active_font_points(), 9.);
         s.change_font_size(true);
@@ -517,6 +522,39 @@ mod tests {
         s.toggle_font(FontToggle::Bold);
         assert_eq!(chart(&s), before);
         assert!(!s.own_style(s.active).bold);
+    }
+
+    #[test]
+    fn italics_underline_and_a_font_are_the_parts_one_step_each() {
+        use crate::state::FontToggle;
+        let mut s = charted();
+        s.select_chart_part(Some(Part::Title));
+        let plain = chart(&s);
+        s.toggle_font(FontToggle::Italic);
+        assert!(s.chart_part_text().unwrap().face.italic);
+        s.undo();
+        assert_eq!(chart(&s), plain);
+        s.toggle_font(FontToggle::Underline);
+        assert!(s.chart_part_text().unwrap().face.underline);
+        s.toggle_font(FontToggle::Underline);
+        assert_eq!(s.chart_part_text().unwrap().face, Face::PLAIN);
+        s.set_font_family(Some(zcel_core::FontFamily::named("Georgia")));
+        let family = s.chart_part_text().unwrap().face.family;
+        assert_eq!(family.map(|f| f.name()), Some("Georgia"));
+        // The title has a box too, in the colour the theme calls it.
+        let accent = ShapeColor {
+            base: ColorBase::Theme(5),
+            changes: Vec::new(),
+        };
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(accent.clone()))]));
+        let made = chart(&s);
+        let rgb = s.book.theme().colors.colors[5];
+        let body = made.part_surface(Part::Title).unwrap();
+        assert_eq!(body.fill.color(0), Some(rgb));
+        let (_, format) = made.formats.last().unwrap();
+        let ink = format.fill.clone().unwrap().unwrap();
+        assert_eq!((ink.rgb, ink.theme), (rgb, Some(accent)));
+        assert_eq!(s.chart_part(), Some(Part::Title));
     }
 
     #[test]

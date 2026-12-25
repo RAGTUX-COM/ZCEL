@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use zcel_core::chart::Face;
 
 use gpui::accesskit::Role;
 use gpui::{
@@ -703,8 +704,8 @@ impl Workbook {
             Some((cached, marks, _)) if *cached == key => marks.clone(),
             _ => {
                 let data = self.state.book.chart_data(self.state.sheet(), chart);
-                let measure = |text: &str, size: f32, bold: bool| {
-                    f32::from(chart_line(window, text, size, bold, 0).width)
+                let measure = |text: &str, size: f32, face: Face| {
+                    f32::from(chart_line(window, text, size, face, 0).width)
                 };
                 let size = (key.1 as f32, key.2 as f32);
                 let marks: Rc<[Mark]> =
@@ -1096,18 +1097,31 @@ pub(super) fn resize_cursor(handle: Handle) -> CursorStyle {
     }
 }
 
+/// The font of a chart's text of `face`: the window's, unless it names
+/// its own.
+fn chart_font(window: &Window, face: Face) -> gpui::Font {
+    let mut font = window.text_style().font();
+    if let Some(family) = face.family {
+        font.family = family.name().into();
+    }
+    if face.bold {
+        font.weight = gpui::FontWeight::BOLD;
+    }
+    if face.italic {
+        font.style = gpui::FontStyle::Italic;
+    }
+    font
+}
+
 /// One line of a chart's text, shaped at `size` pixels in `color`.
 pub(super) fn chart_line(
     window: &Window,
     text: &str,
     size: f32,
-    bold: bool,
+    face: Face,
     color: u32,
 ) -> gpui::ShapedLine {
-    let mut font = window.text_style().font();
-    if bold {
-        font.weight = gpui::FontWeight::BOLD;
-    }
+    let font = chart_font(window, face);
     // Shaping takes one line at a time.
     let text = text.replace('\n', " ");
     let run = gpui::TextRun {
@@ -1194,6 +1208,17 @@ pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
                     bounds.origin.y + px(y * zoom),
                 )
             };
+            let underline = |mark: &Mark, width, size: f32, color, window: &mut Window| {
+                let Some([from, to]) = mark.underline(width) else {
+                    return;
+                };
+                let mut path = gpui::PathBuilder::stroke(px((size / 14.).max(1.) * zoom));
+                path.move_to(at(from.0, from.1));
+                path.line_to(at(to.0, to.1));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, gpui::rgb(color));
+                }
+            };
             let mask = gpui::ContentMask { bounds };
             window.with_content_mask(Some(mask), |window| {
                 for mark in marks.iter() {
@@ -1258,13 +1283,15 @@ pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
                             y,
                             text,
                             size,
-                            bold,
+                            face,
                             color,
                             degrees,
                         } => {
-                            let mut font = window.text_style().font();
-                            if *bold {
-                                font.weight = gpui::FontWeight::BOLD;
+                            let font = chart_font(window, *face);
+                            if face.underline {
+                                let line = chart_line(window, text, size * zoom, *face, *color);
+                                let width = f32::from(line.width) / zoom;
+                                underline(mark, width, *size, *color, window);
                             }
                             paint_turned(
                                 at(*x, *y),
@@ -1282,12 +1309,13 @@ pub(super) fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
                             y,
                             text,
                             size,
-                            bold,
+                            face,
                             color,
                             align,
                         } => {
-                            let line = chart_line(window, text, size * zoom, *bold, *color);
+                            let line = chart_line(window, text, size * zoom, *face, *color);
                             let width = f32::from(line.width) / zoom;
+                            underline(mark, width, *size, *color, window);
                             let left = match align {
                                 Align::Start => *x,
                                 Align::Center => x - width / 2.,

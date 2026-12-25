@@ -71,6 +71,26 @@ impl Node {
         (stack.len() == 1).then(|| stack.pop())?
     }
 
+    /// Says the colours named as the theme's lights and darks as the
+    /// colours they are.
+    fn color_grounds(&mut self, grounds: &[u32; 4]) {
+        for node in &mut self.children {
+            if node.name == "schemeClr" {
+                let n = match node.attr("val") {
+                    Some("bg1" | "lt1") => 0,
+                    Some("tx1" | "dk1") => 1,
+                    Some("bg2" | "lt2") => 2,
+                    Some("tx2" | "dk2") => 3,
+                    _ => continue,
+                };
+                node.name = "srgbClr".to_owned();
+                node.attrs = vec![("val".to_owned(), format!("{:06X}", grounds[n]))];
+            } else {
+                node.color_grounds(grounds);
+            }
+        }
+    }
+
     /// For a formula: its place among the part's formulas.
     pub(crate) fn slot(&self) -> u32 {
         self.slot
@@ -138,7 +158,19 @@ impl Node {
 /// colours, which the chart's automatic and scheme colours come from.
 /// `None` if the part is not a chart zcel can read at all.
 pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
-    let root = Node::parse(xml)?;
+    read_in(xml, accents, Chart::default().grounds)
+}
+
+/// [`read`] in the colours `chart` was read in.
+pub(crate) fn read_like(xml: &str, chart: &Chart) -> Option<Chart> {
+    read_in(xml, chart.accents, chart.grounds)
+}
+
+/// [`read`] with the theme's lights and darks, in the order of
+/// [`Chart::grounds`].
+pub(crate) fn read_in(xml: &str, accents: [u32; 6], grounds: [u32; 4]) -> Option<Chart> {
+    let mut root = Node::parse(xml)?;
+    root.color_grounds(&grounds);
     let space = root.child("chartSpace")?;
     let chart = space.child("chart")?;
     let area = chart.child("plotArea")?;
@@ -378,6 +410,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         secondary_value_axis: secondary_value_axis.unwrap_or_else(AxisOptions::facing),
         secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
+        grounds,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),

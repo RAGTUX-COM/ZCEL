@@ -9,6 +9,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use zcel_core::chart::Face;
 
 use zcel_core::chart::{Boxed, Chart, Part, Place, parts};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
@@ -41,7 +42,7 @@ fn chart(book: &Book, name: &str) -> (SheetId, DrawingId, Chart) {
 }
 
 /// Widths near enough to Aptos Narrow's.
-fn measure(text: &str, size: f32, _: bool) -> f32 {
+fn measure(text: &str, size: f32, _: Face) -> f32 {
     text.chars().count() as f32 * size * 0.46
 }
 

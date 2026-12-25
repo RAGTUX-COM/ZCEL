@@ -6,6 +6,7 @@
 //! The places and sizes of the buttons are measured on pictures Excel 365
 //! exported of its own PivotCharts (`make-pivot-charts.ps1`).
 
+use super::Face;
 use super::{Align, Chart, ChartForm, LINE, Mark, Plot, PlotKind, Series};
 use crate::SheetId;
 
@@ -251,22 +252,22 @@ fn drawn_alike(a: &Series, b: &Series) -> bool {
 /// What Excel writes on a PivotChart of a table without fields.
 const EMPTY: &str = "To build a PivotChart, choose fields from the PivotChart Field List.";
 
-fn width(spec: &ButtonSpec, measure: &dyn Fn(&str, f32, bool) -> f32) -> f32 {
+fn width(spec: &ButtonSpec, measure: &dyn Fn(&str, f32, Face) -> f32) -> f32 {
     let arrow = match spec.kind {
         ButtonKind::Field(_) => ARROW,
         _ => 0.,
     };
-    measure(&spec.text, TEXT, false) + PAD * 2. + arrow
+    measure(&spec.text, TEXT, Face::PLAIN) + PAD * 2. + arrow
 }
 
-fn widest(specs: &[ButtonSpec], measure: &dyn Fn(&str, f32, bool) -> f32) -> f32 {
+fn widest(specs: &[ButtonSpec], measure: &dyn Fn(&str, f32, Face) -> f32) -> f32 {
     specs.iter().map(|s| width(s, measure)).fold(0., f32::max)
 }
 
 /// The room the legend's buttons take over it: how wide and how high.
 pub(super) fn legend_room(
     buttons: &ButtonsShown,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> (f32, f32) {
     let rows = buttons.legend.len() as f32;
     (widest(&buttons.legend, measure), rows * PITCH)
@@ -278,7 +279,7 @@ pub(super) fn over_legend(
     buttons: &ButtonsShown,
     (x, y): (f32, f32),
     wide: f32,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     placed: &mut Vec<FieldButton>,
 ) {
     let several = buttons.legend.len() > 1;
@@ -302,7 +303,7 @@ pub(super) fn over_legend(
 pub(super) fn abreast_legend(
     buttons: &ButtonsShown,
     (middle, y): (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     placed: &mut Vec<FieldButton>,
 ) {
     let widths: Vec<f32> = buttons.legend.iter().map(|s| width(s, measure)).collect();
@@ -326,7 +327,7 @@ pub(super) fn place(
     (w, h): (f32, f32),
     sideways: bool,
     area: &mut (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Vec<FieldButton> {
     let mut out = Vec::new();
     let line = |specs: &[ButtonSpec], place, (mut x, y): (f32, f32), out: &mut Vec<_>| {
@@ -403,7 +404,7 @@ pub(super) fn place(
 /// Draws the buttons, over all the rest.
 pub(super) fn draw(
     buttons: &[FieldButton],
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     for button in buttons {
@@ -426,14 +427,14 @@ pub(super) fn draw(
             y: y + (h - line) / 2.,
             text: button.spec.text.clone(),
             size: TEXT,
-            bold: sign,
+            face: Face::weighted(sign),
             color: if sign { 0x7F7F7F } else { 0x000000 },
             align: if sign { Align::Center } else { Align::Start },
         });
         if !matches!(button.spec.kind, ButtonKind::Field(_)) {
             continue;
         }
-        let text = measure(&button.spec.text, TEXT, false);
+        let text = measure(&button.spec.text, TEXT, Face::PLAIN);
         let (cx, cy) = ((x + w - 8.).max(x + PAD + text + 6.), y + h / 2.);
         let points = if button.spec.filtered {
             // A funnel, as on the table's own buttons.

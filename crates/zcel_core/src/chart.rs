@@ -42,8 +42,9 @@ pub use elements::{
 };
 pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
-pub use format::{Dash, FormatEdit, PartFormat, Takes};
+pub use format::{Dash, FormatEdit, Ink, PartFormat, Takes};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
+pub use look::Face;
 pub use parts::{Handles, Part, Parts, Step};
 pub use pivot::{
     ButtonKind, ButtonPlace, ButtonSet, ButtonSpec, ButtonsShown, FieldButton, FieldButtons,
@@ -615,6 +616,8 @@ pub struct Chart {
     pub secondary_category_axis: AxisOptions,
     /// The theme's six accent colours, which series take in turn.
     pub accents: [u32; 6],
+    /// The theme's other colours: light 1, dark 1, light 2 and dark 2.
+    pub grounds: [u32; 4],
     /// The Change Colors palette (Excel's `ChartColor`, the number its
     /// colours part has), which gives series without a colour of their
     /// own theirs.
@@ -778,6 +781,7 @@ impl Default for Chart {
             secondary_value_axis: AxisOptions::facing(),
             secondary_category_axis: AxisOptions::hidden(),
             accents: OFFICE_ACCENTS,
+            grounds: [0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A],
             palette: palette::DEFAULT_PALETTE,
             style: None,
             visible_only: true,
@@ -1171,7 +1175,7 @@ pub enum Mark {
         y: f32,
         text: String,
         size: f32,
-        bold: bool,
+        face: Face,
         color: u32,
         align: Align,
     },
@@ -1182,7 +1186,7 @@ pub enum Mark {
         y: f32,
         text: String,
         size: f32,
-        bold: bool,
+        face: Face,
         color: u32,
         degrees: f32,
     },
@@ -1396,12 +1400,12 @@ fn line_width(series: &Series) -> f32 {
 }
 
 /// Lays a chart out in a box `w` by `h` pixels. `measure` gives the width
-/// of text at a size, bold or not.
+/// of text at a size in a face.
 pub fn layout(
     chart: &Chart,
     data: &ChartData,
     (w, h): (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Vec<Mark> {
     let (mut marks, buttons) = arranged(chart, data, (w, h), measure);
     pivot::draw(&buttons, measure, &mut marks);
@@ -1414,7 +1418,7 @@ pub fn field_buttons(
     chart: &Chart,
     data: &ChartData,
     size: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Vec<FieldButton> {
     match &data.buttons {
         Some(_) => arranged(chart, data, size, measure).1,
@@ -1427,7 +1431,7 @@ fn arranged(
     chart: &Chart,
     data: &ChartData,
     (w, h): (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> (Vec<Mark>, Vec<FieldButton>) {
     let settled = match chart.plots.is_empty() {
         true => None,
@@ -1497,6 +1501,7 @@ fn arranged(
         let y = area.1 + (room - 14. * shrink - look.title.line()) / 2.;
         marks.push(look.title.mark(w / 2., y, &title, Align::Center));
         chart.put_text(Part::Title, &mut marks, TITLE_PAD, measure);
+        chart.paint_title_box(Part::Title, &mut marks, TITLE_PAD, measure);
         parts::note_text(Part::Title, &marks, TITLE_PAD, measure);
         if !chart.title_overlay {
             area.1 += room;
@@ -1588,7 +1593,7 @@ fn pie(
     chart: &Chart,
     data: &ChartData,
     (l, t, r, b): (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let PlotKind::Pie { hole, first_angle } = chart.plots[0].kind else {
@@ -1689,7 +1694,7 @@ fn ring(
     (radius, inner): (f32, f32),
     first_angle: f32,
     room: (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) -> Vec<Mark> {
     let (Some(spec), Some(series)) = (chart.plots[0].series.get(n), data.plots[0].get(n)) else {
@@ -1853,7 +1858,7 @@ fn cartesian(
     chart: &Chart,
     data: &ChartData,
     (mut l, t, mut r, mut b): (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     // A plot area with a place of its own: within its axes, or with
@@ -2346,12 +2351,14 @@ fn cartesian(
         let middle = (plot_top + b) / 2.;
         marks.push(looks[*n].title.about(*x, middle, title, *turn));
         chart.put_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
+        chart.paint_title_box(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
         parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     for (title, n, y) in &level_titles {
         let middle = (l + r) / 2.;
         marks.push(looks[*n].title.mark(middle, *y, title, Align::Center));
         chart.put_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
+        chart.paint_title_box(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
         parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     let x_scale = scatter.then(|| x_scale_for(r - l));
@@ -3248,7 +3255,7 @@ mod tests {
 
     const S: SheetId = SheetId(0);
 
-    fn measure(text: &str, size: f32, _: bool) -> f32 {
+    fn measure(text: &str, size: f32, _: Face) -> f32 {
         text.chars().count() as f32 * size * 0.5
     }
 
@@ -3766,7 +3773,7 @@ mod tests {
         assert_eq!(small.len(), 5);
         for (i, a) in small.iter().enumerate() {
             for b in &small[i + 1..] {
-                let wide = measure(a.0, LABEL_SIZE, false);
+                let wide = measure(a.0, LABEL_SIZE, Face::PLAIN);
                 let apart = (a.1 - b.1).abs() >= wide || (a.2 - b.2).abs() >= LABEL_SIZE * LINE;
                 assert!(apart, "{a:?} on {b:?}");
             }

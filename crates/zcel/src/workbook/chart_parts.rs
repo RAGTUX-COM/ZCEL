@@ -8,6 +8,7 @@
 //! (`state/chart_parts.rs`).
 
 use std::rc::Rc;
+use zcel_core::chart::Face;
 
 use gpui::accesskit::Role;
 use gpui::{
@@ -88,8 +89,8 @@ impl Workbook {
             return parts.clone();
         }
         let data = self.state.book.chart_data(self.state.sheet(), chart);
-        let measure = |text: &str, size: f32, bold: bool| {
-            f32::from(chart_line(window, text, size, bold, 0).width)
+        let measure = |text: &str, size: f32, face: Face| {
+            f32::from(chart_line(window, text, size, face, 0).width)
         };
         let size = (key.1 as f32, key.2 as f32);
         let parts = Rc::new(zcel_core::chart::parts::parts(chart, &data, size, &measure));

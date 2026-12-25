@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, HashSet};
 
 use zcel_core::chart::look::{
-    AxisLook, Hatch, Lettering, Look, Paint, SeriesLook, Shade, Shadow, Stroke, Surface, Symbol,
+    AxisLook, Family, Hatch, Lettering, Look, Paint, PartLook, SeriesLook, Shade, Shadow, Stroke,
+    Surface, Symbol,
 };
 use zcel_core::chart::palette::{Change, changed_by};
-use zcel_core::chart::{Chart, PlotKind, of_point};
+use zcel_core::chart::{Chart, Part, PlotKind, Series, of_point};
 
 use crate::charts::Node;
 
@@ -291,7 +292,16 @@ fn lettering(owner: &Node, accents: &[u32; 6], default: Lettering) -> Lettering 
             out.size = (size / 100. * 96. / 72.).clamp(4., 96.);
         }
         if let Some(bold) = props.attr("b") {
-            out.bold = matches!(bold, "1" | "true");
+            out.face.bold = matches!(bold, "1" | "true");
+        }
+        if let Some(italic) = props.attr("i") {
+            out.face.italic = matches!(italic, "1" | "true");
+        }
+        if let Some(underline) = props.attr("u") {
+            out.face.underline = underline != "none";
+        }
+        if let Some(font) = props.child("latin").and_then(|l| l.attr("typeface")) {
+            out.face.family = Family::named(font);
         }
         if let Some(caps) = props.attr("cap") {
             out.caps = caps == "all";
@@ -407,6 +417,51 @@ pub(crate) fn read_extended(
     look
 }
 
+/// Reads the looks of the trendlines and the error bars of `series`, whose
+/// node is `ser`.
+fn details(look: &mut Look, ser: &Node, series: &Series, accents: &[u32; 6]) {
+    let line = |node: &Node| {
+        let line = stroke(node.at(&["spPr", "ln"])?, accents)?;
+        Some(Surface {
+            line,
+            ..Surface::NONE
+        })
+    };
+    let index = series.index;
+    for (n, (node, trend)) in ser
+        .all("trendline")
+        .zip(&series.detail.trendlines)
+        .enumerate()
+    {
+        let n = n as u32;
+        let part = Part::Trendline { series: index, n };
+        look.parts.extend(line(node).map(|body| PartLook {
+            body: Some(body),
+            spec: (trend.color, trend.width),
+            ..PartLook::new(part)
+        }));
+        let label = node.child("trendlineLbl");
+        if let Some(label) = label.filter(|l| l.child("txPr").is_some()) {
+            look.parts.push(PartLook {
+                text: Some(lettering(label, accents, look.label)),
+                body: Some(surface(label, accents, &Surface::NONE)),
+                ..PartLook::new(Part::TrendlineLabel { series: index, n })
+            });
+        }
+    }
+    for (node, bars) in ser.all("errBars").zip(&series.detail.error_bars) {
+        let part = Part::ErrorBars {
+            series: index,
+            along_x: bars.along_x,
+        };
+        look.parts.extend(line(node).map(|body| PartLook {
+            body: Some(body),
+            spec: (bars.color, bars.width),
+            ..PartLook::new(part)
+        }));
+    }
+}
+
 /// The look of `chart`, read from `space`, its part; `axes` are the nodes
 /// of its axes, in the order of [`Chart::axes`].
 pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Look {
@@ -478,16 +533,40 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
                 .map_or(Surface::NONE, |w| surface(w, accents, &Surface::NONE))
         }),
         series: Vec::new(),
+        parts: Vec::new(),
     };
     for (look, node) in look.axes.iter_mut().zip(axes) {
         if let Some(node) = node {
             *look = axis(node, accents, *look);
         }
     }
+    let own = |part: Part, node: &Node| PartLook {
+        body: Some(surface(node, accents, &Surface::NONE)),
+        ..PartLook::new(part)
+    };
+    let title = part.and_then(|c| c.child("title"));
+    look.parts.extend(title.map(|t| own(Part::Title, t)));
+    for (n, node) in axes.iter().enumerate() {
+        let title = node.and_then(|n| n.child("title"));
+        look.parts.extend(title.map(|t| own(Part::AxisTitle(n), t)));
+    }
+    look.parts.extend(table.map(|t| own(Part::DataTable, t)));
+    for entry in legend.into_iter().flat_map(|l| l.all("legendEntry")) {
+        let Some(n) = entry.val("idx").and_then(|i| i.parse().ok()) else {
+            continue;
+        };
+        if entry.child("txPr").is_some() {
+            look.parts.push(PartLook {
+                text: Some(lettering(entry, accents, look.legend)),
+                ..PartLook::new(Part::LegendEntry(n))
+            });
+        }
+    }
     let plots = area.into_iter().flat_map(|a| &a.children);
     let plots = plots.filter(|n| n.name.ends_with("Chart"));
     for (node, plot) in plots.zip(&chart.plots) {
         for (ser, series) in node.all("ser").zip(&plot.series) {
+            details(&mut look, ser, series, accents);
             let color = chart.drawn_color(plot, series);
             let lined = chart.is_lined(plot);
             let plain = Surface {

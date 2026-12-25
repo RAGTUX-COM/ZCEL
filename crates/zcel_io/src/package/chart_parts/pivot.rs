@@ -26,7 +26,7 @@ const AFTER_FORMATS: &[&str] = &["view3D", "floor", "sideWall", "backWall", "plo
 /// another place than the file has it takes along all the file says of it.
 /// `None` when they are where they were.
 pub(super) fn arranged(xml: &str, chart: &Chart) -> Option<(String, Chart)> {
-    let was = crate::charts::read(xml, chart.accents)?;
+    let was = crate::charts::read_like(xml, chart)?;
     let slot = |s: &Series| s.values.as_ref().and_then(|v| v.slot);
     // By the index of each series, the index the file has it at.
     let from: Vec<(u32, Option<u32>)> = chart
@@ -96,7 +96,7 @@ pub(super) fn arranged(xml: &str, chart: &Chart) -> Option<(String, Chart)> {
     doc.children[at].xml = rebuilt(&doc.children[at].xml, &kids)?;
     let xml = doc.to_xml();
     // Its formulas are counted anew.
-    let now = crate::charts::read(&xml, chart.accents)?;
+    let now = crate::charts::read_like(&xml, chart)?;
     let mut chart = chart.clone();
     let renew = |mine: &mut Option<Source>, theirs: &Option<Source>| {
         if let Some(mine) = mine {
@@ -242,7 +242,7 @@ fn options(link: &PivotLink, legend: bool) -> [String; 2] {
 /// what `chart` says, or nothing for a chart that is of none. `None` when
 /// it says so already.
 pub(super) fn dressed(xml: &str, chart: &Chart, book: &Book) -> Option<String> {
-    let was = crate::charts::read(xml, chart.accents)?;
+    let was = crate::charts::read_like(xml, chart)?;
     let mut doc = Doc::parse(xml)?;
     let Some(link) = &chart.pivot else {
         was.pivot.as_ref()?;

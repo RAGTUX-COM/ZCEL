@@ -1536,21 +1536,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2016 brought (waterfall, treemap and the rest) offer only their chart
   area, title, legend and data labels as parts to select. Tick marks, the
   category labels of a radar chart, walls and floors cannot be selected.
-  A legend entry and a single data label can be selected and not deleted.
+  A legend entry can be selected and not deleted.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. Format Selection is
   disabled: there is no Format pane for charts yet. A part takes a solid
   fill or none, an outline's colour, weight and dashes, and for its text
-  bold, a size and a colour: no gradients, pictures, effects, italics,
-  underline or another font. A chart title and an axis title take text
-  formats only, a single point a fill only, and trendlines, error bars,
-  a data table, a legend entry and a single data label none. A colour
-  picked from the theme is saved as the colour it shows, so it no longer
-  follows a change of theme. The plot area of a 3-D or a surface chart
-  cannot be dragged, and a place Excel gave it is met roughly. A legend
-  entry cannot be dragged on its own, as in Excel.
-  A dark fill given to the chart area does not turn the text of parts
-  the chart has not got yet light, as Excel does when it adds them.
+  bold, italics, underline, a font, a size and a colour: no gradients,
+  pictures or effects. A single point of a line takes no outline of its
+  own. The plot area of a 3-D or a surface chart cannot be dragged, and a
+  place Excel gave it is met roughly. A legend entry cannot be dragged on
+  its own, as in Excel.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text

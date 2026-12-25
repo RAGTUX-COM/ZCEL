@@ -3,6 +3,7 @@
 //! value axis' steps (a contour), or only the lines between the bands and
 //! those of the grid (a wireframe).
 
+use super::Face;
 use super::{Align, Chart, ChartData, Mark, PlotKind, axis_label, axis_scale, look, steps};
 
 /// The most cells drawn across: a chart is not wider than so many it can
@@ -86,7 +87,7 @@ pub(super) fn draw(
     chart: &Chart,
     data: &ChartData,
     (l, t, r, b): (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) {
     let PlotKind::Surface { wireframe } = chart.plots[0].kind else {

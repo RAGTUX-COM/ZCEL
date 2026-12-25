@@ -12,6 +12,7 @@
 //! thread that draws. Nothing is kept otherwise, and the marks are the
 //! same either way.
 
+use super::Face;
 use std::cell::RefCell;
 
 use super::look::Lettering;
@@ -183,7 +184,7 @@ pub(super) fn note_text(
     part: Part,
     marks: &[Mark],
     pad: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) {
     note_marks(part, &marks[marks.len().saturating_sub(1)..], pad, measure);
 }
@@ -193,7 +194,7 @@ pub(super) fn note_marks(
     part: Part,
     marks: &[Mark],
     pad: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) {
     if !noting() {
         return;
@@ -216,7 +217,7 @@ pub(super) fn noting() -> bool {
 /// The box round a mark: left, top, right, bottom.
 pub(super) fn mark_box(
     mark: &Mark,
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Option<(f32, f32, f32, f32)> {
     Some(match mark {
         Mark::Rect { x, y, w, h, .. } => (*x, *y, x + w, y + h),
@@ -231,11 +232,11 @@ pub(super) fn mark_box(
             y,
             text,
             size,
-            bold,
+            face,
             align,
             ..
         } => {
-            let w = measure(text, *size, *bold);
+            let w = measure(text, *size, *face);
             let left = match align {
                 super::Align::Start => *x,
                 super::Align::Center => x - w / 2.,
@@ -248,11 +249,11 @@ pub(super) fn mark_box(
             y,
             text,
             size,
-            bold,
+            face,
             degrees,
             ..
         } => {
-            let flat = (measure(text, *size, *bold), size * LINE);
+            let flat = (measure(text, *size, *face), size * LINE);
             let (w, h) = Lettering::turned_box(flat, *degrees);
             (x - w / 2., y - h / 2., x + w / 2., y + h / 2.)
         }
@@ -284,7 +285,7 @@ pub fn parts(
     chart: &Chart,
     data: &ChartData,
     size: (f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
 ) -> Parts {
     // A layout that asks within one that asks is not known here; the
     // notes of the outer one are kept apart all the same.
@@ -535,13 +536,16 @@ impl Chart {
                     labels.hidden.sort_unstable();
                 }
             }),
-            Part::Trendline { series: index, n } => series(self, index, &mut |s| {
-                let mut lines = s.trendlines().to_vec();
-                if (n as usize) < lines.len() {
-                    lines.remove(n as usize);
-                    s.set_trendlines(lines);
-                }
-            }),
+            Part::Trendline { series: index, n } => {
+                series(self, index, &mut |s| {
+                    let mut lines = s.trendlines().to_vec();
+                    if (n as usize) < lines.len() {
+                        lines.remove(n as usize);
+                        s.set_trendlines(lines);
+                    }
+                });
+                self.forget_trendline(index, n);
+            }
             Part::TrendlineLabel { series: index, n } => series(self, index, &mut |s| {
                 if let Some(line) = s.detail.trendlines.get_mut(n as usize) {
                     line.equation = false;
@@ -885,7 +889,7 @@ mod tests {
 
     const S: SheetId = SheetId(0);
 
-    fn measure(text: &str, size: f32, _: bool) -> f32 {
+    fn measure(text: &str, size: f32, _: Face) -> f32 {
         text.chars().count() as f32 * size * 0.5
     }
 

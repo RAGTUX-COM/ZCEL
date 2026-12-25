@@ -884,7 +884,8 @@ mod tests {
         // As many rows as columns make series of the rows.
         chart = book.chart_switched(sheet, &chart).unwrap();
         let draw = |chart: &Chart| {
-            let measure = |t: &str, size: f32, _: bool| t.chars().count() as f32 * size / 2.;
+            let measure =
+                |t: &str, size: f32, _: crate::chart::Face| t.chars().count() as f32 * size / 2.;
             layout(
                 chart,
                 &book.chart_data(sheet, chart),

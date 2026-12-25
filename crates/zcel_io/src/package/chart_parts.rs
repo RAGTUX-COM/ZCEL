@@ -912,7 +912,7 @@ fn part_alone(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
 /// places the part has them.
 fn placed(chart: &Chart, xml: &str) -> Chart {
     let mut placed = chart.clone();
-    if let Some(read) = crate::charts::read(xml, chart.accents) {
+    if let Some(read) = crate::charts::read_like(xml, chart) {
         for (s, t) in placed
             .plots
             .iter_mut()
@@ -1014,7 +1014,7 @@ pub(crate) fn styled(
     }
     let plain = plain_part(&chart, book, sheet)?;
     let xml = styles::restyle(&plain, &chart, id, picked)?;
-    let read = crate::charts::read(&xml, chart.accents)?;
+    let read = crate::charts::read_like(&xml, &chart)?;
     Some(as_styled(&chart, &read, picked))
 }
 
@@ -1485,7 +1485,7 @@ fn patched_alone(
             .collect::<Vec<_>>()
     };
     let mut new = false;
-    let rekinded = crate::charts::read(xml, chart.accents).is_some_and(|was| {
+    let rekinded = crate::charts::read_like(xml, chart).is_some_and(|was| {
         // Lines made in their first style and since given markers, or
         // rid of them, are in the first style of what they are now.
         let remarked = was.form() != chart.form()
@@ -1532,7 +1532,7 @@ fn reconciled(
     sheet: SheetId,
     palette: u32,
 ) -> Option<String> {
-    let mut was = crate::charts::read(xml, chart.accents)?;
+    let mut was = crate::charts::read_like(xml, chart)?;
     was.palette = palette;
 
     // Formulas, in the places the part has them now, with the sources
@@ -1617,7 +1617,7 @@ fn reconciled(
     if let Some(edited) = edits::apply(&out, &was, chart, &data, &namespaces(&out)) {
         out = edited;
     }
-    let mut now = crate::charts::read(&out, chart.accents)?;
+    let mut now = crate::charts::read_like(&out, chart)?;
     now.palette = chart.palette;
     let same_plots = chart.same_plots(&now);
 
@@ -1637,7 +1637,7 @@ fn reconciled(
     }
     // Labels, trendlines and error bars the chart was given with a new
     // kind (or before it was first written) go on the plots written.
-    let mut now = crate::charts::read(&out, chart.accents)?;
+    let mut now = crate::charts::read_like(&out, chart)?;
     if !same_plots || !details::same(&now, chart) {
         now.palette = chart.palette;
         let placed = placed(chart, &out);
@@ -1820,7 +1820,7 @@ fn restructure(
             kids[i].xml = declared(&area, &decls);
             // Turned as it is when it has depth, flat when not; its walls
             // as they were if it had them.
-            let was = crate::charts::read(xml, chart.accents)?;
+            let was = crate::charts::read_like(xml, chart)?;
             let turned = was.view == chart.view && is_surface(&was) == is_surface(chart);
             let parts = views::chart_xml(chart);
             let mut wanted = Vec::new();

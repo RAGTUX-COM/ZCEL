@@ -1,11 +1,12 @@
 //! A chart's legend: a key and a name for each series (or slice, or band
 //! of a surface) and each trendline, placed as Excel 365 places them.
 
-use super::look::{self, Marker, Stroke, Surface};
+use super::Face;
+use super::look::{self, Lettering, Marker, Stroke, Surface};
 use super::parts::{self, Part};
 use super::{
-    Align, Chart, ChartData, FieldButton, Grouping, LABEL_SIZE, LegendPos, MARGIN, Mark, Plot,
-    PlotKind, decor, pivot, surface,
+    Align, Chart, ChartData, FieldButton, Grouping, LABEL_SIZE, LINE, LegendPos, MARGIN, Mark,
+    Plot, PlotKind, decor, pivot, surface,
 };
 
 /// What stands before a name.
@@ -28,6 +29,7 @@ impl Key {
 
 struct Entry {
     name: String,
+    text: Lettering,
     key: Key,
 }
 
@@ -46,6 +48,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
             .into_iter()
             .map(|(name, color)| Entry {
                 name,
+                text: chart.look().legend,
                 // The wires of a sheet in depth have keys that are lines
                 // round nothing.
                 key: Key::Box(match first.kind {
@@ -66,6 +69,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         };
         (0..series.values.len())
             .map(|i| Entry {
+                text: chart.look().legend,
                 name: series
                     .categories
                     .get(i)
@@ -80,6 +84,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         plots
             .flat_map(|(plot, series)| {
                 plot.series.iter().zip(series).map(|(s, d)| Entry {
+                    text: chart.look().legend,
                     name: d.name.clone(),
                     key: key(chart, plot, s),
                 })
@@ -91,13 +96,22 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
             for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
                 let shown = s.extras.trendlines as usize;
-                for trend in s.detail.trendlines.iter().take(shown) {
-                    let line = Stroke::new(decor::trend_color(chart, p, n, trend), 2.);
+                for (at, trend) in s.detail.trendlines.iter().take(shown).enumerate() {
+                    let part = Part::Trendline {
+                        series: s.index,
+                        n: at as u32,
+                    };
+                    // None for one that is not seen.
+                    let line = match chart.detail_line(part) {
+                        Some(line) => line.map(|l| Stroke::new(l.shade.over(0xFFFFFF), 2.)),
+                        None => Some(Stroke::new(decor::trend_color(chart, p, n, trend), 2.)),
+                    };
                     out.push(Entry {
+                        text: chart.look().legend,
                         name: decor::trend_name(trend, &d.name),
                         key: Key::Line(
                             Surface {
-                                line: Some(line),
+                                line,
                                 ..Surface::NONE
                             },
                             None,
@@ -207,7 +221,7 @@ pub(super) fn draw(
     data: &ChartData,
     (w, h): (f32, f32),
     area: &mut (f32, f32, f32, f32),
-    measure: &dyn Fn(&str, f32, bool) -> f32,
+    measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
 ) -> Vec<FieldButton> {
     let mut placed = Vec::new();
@@ -218,14 +232,18 @@ pub(super) fn draw(
     if entries.is_empty() {
         return placed;
     }
+    for (n, entry) in entries.iter_mut().enumerate() {
+        entry.text = chart.entry_text(n as u32);
+    }
     // The buttons of a PivotChart's fields stand over the entries.
     let buttons = data.buttons.as_ref().filter(|b| !b.legend.is_empty());
     let (wide, high) = buttons.map_or((0., 0.), |b| pivot::legend_room(b, measure));
     let look = chart.look();
-    let text = look.legend;
     let ground = look.area.fill.color(0xFFFFFF).unwrap_or(0xFFFFFF);
     let under = look.legend_box.fill.color(ground).unwrap_or(ground);
-    let scale = text.size / LABEL_SIZE;
+    // As high as the largest text of its entries.
+    let largest = entries.iter().map(|e| e.text.size).fold(0., f32::max);
+    let scale = largest / LABEL_SIZE;
     let pitch = 22.4 * scale;
     // Beside keys that are lines the others are as long.
     let long = entries
@@ -238,7 +256,7 @@ pub(super) fn draw(
     };
     let widths: Vec<f32> = entries
         .iter()
-        .map(|e| key_width(&e.key) + text.width(&e.name, measure))
+        .map(|e| key_width(&e.key) + e.text.width(&e.name, measure))
         .collect();
     let widest = widths.iter().copied().fold(0., f32::max);
     let side = matches!(pos, LegendPos::Left | LegendPos::Right);
@@ -332,7 +350,7 @@ pub(super) fn draw(
             // The widths as the entries were before any was turned round.
             for entry in entries.iter().take(columns) {
                 places.push((x, first));
-                x += key_width(&entry.key) + text.width(&entry.name, measure) + gap;
+                x += key_width(&entry.key) + entry.text.width(&entry.name, measure) + gap;
             }
             frame = (start - 7., first - pitch / 2., total + 14., pitch);
         } else {
@@ -354,17 +372,17 @@ pub(super) fn draw(
             .map_or((frame.2, frame.3), |(w, h)| (w as f32, h as f32));
         let widths: Vec<f32> = entries
             .iter()
-            .map(|e| key_width(&e.key) + text.width(&e.name, measure))
+            .map(|e| key_width(&e.key) + e.text.width(&e.name, measure))
             .collect();
         frame = (x, y, w, h);
-        places = spread(&widths, frame, text.line());
+        places = spread(&widths, frame, largest * LINE);
     }
     look::paint_rect(frame, &look.legend_box, ground, marks);
     parts::note_box(Part::Legend, frame);
     for (i, (entry, (x, middle))) in entries.iter().zip(places).enumerate() {
         // As the legend lists them, whichever way they are drawn.
         let n = if turned { entries.len() - 1 - i } else { i };
-        let wide = key_width(&entry.key) + text.width(&entry.name, measure);
+        let wide = key_width(&entry.key) + entry.text.width(&entry.name, measure);
         let place = (x - 2., middle - pitch / 2. + 1., wide + 4., pitch - 2.);
         parts::note_box(Part::LegendEntry(n as u32), place);
         match &entry.key {
@@ -400,9 +418,9 @@ pub(super) fn draw(
                 }
             }
         }
-        marks.push(text.mark(
+        marks.push(entry.text.mark(
             x + key_width(&entry.key),
-            middle - text.line() / 2.,
+            middle - entry.text.line() / 2.,
             &entry.name,
             Align::Start,
         ));

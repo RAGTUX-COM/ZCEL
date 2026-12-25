@@ -33,6 +33,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
 pub(crate) mod copies;
 pub mod edits;
+pub(crate) use edits::paint_xml;
 mod looks;
 mod omml;
 mod retype;
@@ -69,7 +70,9 @@ pub(crate) fn read(
 ) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
-    let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
+    let theme = archive.read_entry(THEME);
+    let accents = crate::styles::theme_accents(theme.as_deref());
+    let grounds = crate::styles::theme_grounds(theme.as_deref());
     let names = crate::chart_ex::names(&workbook);
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
@@ -126,7 +129,7 @@ pub(crate) fn read(
             let mut chart = if is_chart_ex(&rel.kind) {
                 crate::chart_ex::read(&xml, accents, &names)?
             } else {
-                crate::charts::read(&xml, accents)?
+                crate::charts::read_in(&xml, accents, grounds)?
             };
             // Its palette is in the colours part beside it.
             if let Some(palette) = archive

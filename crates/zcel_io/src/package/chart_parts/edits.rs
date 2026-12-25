@@ -33,7 +33,8 @@ use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Sou
 
 use super::super::{Child, Tag, children, local};
 use super::{
-    Data, child, declared, details, esc, looks, num, rebuilt, series_xml, title_is, with_val,
+    Data, child, declared, details, esc, formats, looks, num, rebuilt, series_xml, title_is,
+    with_val,
 };
 
 /// The fill elements a shape or a line has one of.
@@ -260,6 +261,23 @@ fn patch_series(
             line.as_ref().map(Option::as_deref),
             width,
         );
+        // What Excel keeps of a line turned off, and of a fill until there
+        // is one again.
+        let sp = sp.and_then(|sp| {
+            let mut now = children(&sp);
+            let was = i.map(|i| children(&kids[i].xml)).unwrap_or_default();
+            if let Some(Some(line)) = &line {
+                if line == NO_FILL {
+                    formats::keep_line_of(&was, &mut now, ctx.accents, ctx.decls);
+                } else {
+                    formats::forget_line(&mut now);
+                }
+            }
+            if let Some(Some(_)) = &fill {
+                formats::forget_fill(&mut now);
+            }
+            rebuilt(&sp, &now)
+        });
         match (i, sp) {
             (Some(i), Some(sp)) => kids[i].xml = sp,
             (Some(i), None) => {

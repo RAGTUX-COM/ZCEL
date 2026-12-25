@@ -8,6 +8,7 @@
 //! Where everything lies was measured on pictures Excel 365 for Windows
 //! exported of the charts `tools/oracle/windows/make-chart-ex.ps1` makes.
 
+use super::Face;
 use std::collections::HashMap;
 
 use super::look::{self, Lettering, Stroke, Surface};
@@ -147,7 +148,7 @@ pub(super) fn of(chart: &Chart) -> Option<&Extended> {
     }
 }
 
-type Measure<'a> = &'a dyn Fn(&str, f32, bool) -> f32;
+type Measure<'a> = &'a dyn Fn(&str, f32, Face) -> f32;
 
 /// The margin round what the chart shows.
 const EDGE: f32 = 7.7;

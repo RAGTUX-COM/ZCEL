@@ -962,6 +962,7 @@ fn chart(book: &Book, title: &str, axes: (&str, &str), legend: bool, plots: Vec<
         category_axis: axis(axes.0),
         value_axis: axis(axes.1),
         accents: book.chart_accents(),
+        grounds: book.chart_grounds(),
         plots,
         ..Chart::default()
     }

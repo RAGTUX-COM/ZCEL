@@ -1270,6 +1270,7 @@ impl Book {
             },
             value_axis: gridlines,
             accents: self.chart_accents(),
+            grounds: self.chart_grounds(),
             ..Chart::default()
         };
         if let ChartChoice::Combo(_) = choice {

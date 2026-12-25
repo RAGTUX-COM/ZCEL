@@ -7,6 +7,7 @@
 //! and a legend given a size sets its entries in rows and columns that
 //! fill it.
 
+use super::Face;
 use super::parts::{Part, mark_box};
 use super::{Chart, Mark, PlotKind};
 
@@ -180,7 +181,7 @@ impl Chart {
         part: Part,
         marks: &mut [Mark],
         pad: (f32, f32),
-        measure: &dyn Fn(&str, f32, bool) -> f32,
+        measure: &dyn Fn(&str, f32, Face) -> f32,
     ) {
         if let Some(place) = self.place(part)
             && let Some(mark) = marks.last_mut()

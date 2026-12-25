@@ -496,6 +496,12 @@ pub(crate) fn theme_accents(theme: Option<&str>) -> [u32; 6] {
     std::array::from_fn(|i| colors[4 + i])
 }
 
+/// The theme's lights and darks: light 1, dark 1, light 2 and dark 2.
+pub(crate) fn theme_grounds(theme: Option<&str>) -> [u32; 4] {
+    let colors = theme.map_or_else(|| OFFICE_THEME.to_vec(), theme_colors);
+    std::array::from_fn(|i| colors[i])
+}
+
 /// The theme's colours, in the order files number them.
 pub(crate) fn theme_colors(xml: &str) -> Vec<u32> {
     let mut found = [None; 12];

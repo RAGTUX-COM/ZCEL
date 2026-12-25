@@ -7506,13 +7506,8 @@ and every chart element Excel can add can be added.
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
   radar chart's category labels, walls and floors are not parts; a
-  legend entry and a single label are selected and cannot be deleted or
-  formatted; a title and an axis title take text formats and no fill or
-  outline (their box is not drawn), a point takes a fill and no outline,
-  a filled series of lines no fill for its markers, trendlines, error
-  bars and the data table none; italics, underline and the font's name
-  on a part; theme colours are written as the colours they show
-  (`srgbClr`).
+  legend entry is selected and cannot be deleted; a filled series of lines
+  takes no fill for its markers; gradients, pictures and effects on a part.
   Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
   plot area and a single label are dragged, and the legend and the plot
   area sized by their handles, one undo step each
@@ -7528,6 +7523,21 @@ and every chart element Excel can add can be added.
   engineer's work found and fixed: a line changed on one series wrote
   every series of its plot anew; what was undone after a save stayed in
   the file; a single label deleted came back; undo let go of the part.
+  The rest of the formats, 2026-12-25: the box of a title and an axis
+  title, the outline of a point, a legend entry, a single label,
+  trendlines, error bars and the data table; italics, underline and the
+  font's name; colours of the theme written as `schemeClr` with their
+  tints; and the extension in which Excel keeps the fill or the line a
+  part had before it was given none. `zcel_io/tests/chart_part_formats_more.rs`
+  holds 18 more formats, and what Reset to Match Style gives those parts,
+  against charts Excel formatted (`chart-part-formats-more.xlsx`,
+  `make-chart-part-formats-more.ps1`), and Excel read all 18 of zcel's file
+  as of its own. The theme's lights and darks are now the file's own in
+  charts, not those of the Office theme of 2013. Measured and not as
+  thought: Excel does not turn the text of a part light when it is added
+  to a chart whose area was filled dark by hand; it adds it in the style's
+  colours, and so does zcel. Decision: the points of a lined series take
+  no formats of their own but a colour.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.

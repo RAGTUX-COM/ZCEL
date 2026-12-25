@@ -3,6 +3,7 @@
 //! anchored to and cut off at the edge of the part of the page those
 //! cells print in, so one that spans a page break shows partly on each.
 
+use crate::chart::Face;
 use std::sync::Arc;
 
 use super::layout::{Font, Item, Measure, Rect, Region};
@@ -113,6 +114,17 @@ fn marks_to_items(
     items: &mut Vec<Item>,
 ) {
     let at = |x: f32, y: f32| (origin.0 + x * k, origin.1 + y * k);
+    let underline = |mark: &Mark, width: f32, size: f32, color: u32, items: &mut Vec<Item>| {
+        if let Some(ends) = mark.underline(width) {
+            items.push(Item::Shape {
+                points: ends.iter().map(|(x, y)| at(*x, *y)).collect(),
+                closed: false,
+                fill: None,
+                stroke: Some((color, (size / 14.).max(1.) * k)),
+                clip,
+            });
+        }
+    };
     for mark in marks {
         match mark {
             Mark::Rect {
@@ -152,17 +164,13 @@ fn marks_to_items(
                 y,
                 text,
                 size,
-                bold,
+                face,
                 color,
                 align,
             } => {
-                let font = Font {
-                    family: CHART_FONT.to_owned(),
-                    size: size * k,
-                    bold: *bold,
-                    italic: false,
-                };
+                let font = chart_font(size * k, *face);
                 let width = measure.width(text, &font);
+                underline(mark, width / k, *size, *color, items);
                 let (px, py) = at(*x, *y);
                 let left = match align {
                     Align::Start => px,
@@ -187,17 +195,13 @@ fn marks_to_items(
                 y,
                 text,
                 size,
-                bold,
+                face,
                 color,
                 degrees,
             } => {
-                let font = Font {
-                    family: CHART_FONT.to_owned(),
-                    size: size * k,
-                    bold: *bold,
-                    italic: false,
-                };
+                let font = chart_font(size * k, *face);
                 let width = measure.width(text, &font);
+                underline(mark, width / k, *size, *color, items);
                 let (ascent, descent) = (measure.ascent(&font), measure.descent(&font));
                 let (sin, cos) = degrees.to_radians().sin_cos();
                 let (mx, my) = at(*x, *y);
@@ -225,6 +229,16 @@ fn marks_to_items(
                 });
             }
         }
+    }
+}
+
+/// The font of a chart's text of `face`, `size` points large.
+fn chart_font(size: f32, face: chart::look::Face) -> Font {
+    Font {
+        family: face.family.map_or(CHART_FONT, |f| f.name()).to_owned(),
+        size,
+        bold: face.bold,
+        italic: face.italic,
     }
 }
 
@@ -265,13 +279,8 @@ fn chart_items(
     items: &mut Vec<Item>,
 ) {
     let data = book.chart_data(sheet, chart);
-    let text = |text: &str, size: f32, bold: bool| {
-        let font = Font {
-            family: CHART_FONT.to_owned(),
-            size: size * POINTS_PER_PIXEL,
-            bold,
-            italic: false,
-        };
+    let text = |text: &str, size: f32, face: Face| {
+        let font = chart_font(size * POINTS_PER_PIXEL, face);
         measure.width(text, &font) / POINTS_PER_PIXEL
     };
     let marks = chart::layout(chart, &data, (rect.w / k, rect.h / k), &text);
@@ -407,13 +416,8 @@ pub(super) fn objects(
                     chart_items(book, sheet, c, rect, k, region.clip, measure, items);
                 }
                 DrawingKind::Slicer(slicer) => {
-                    let text = |text: &str, size: f32, bold: bool| {
-                        let font = Font {
-                            family: CHART_FONT.to_owned(),
-                            size: size * POINTS_PER_PIXEL,
-                            bold,
-                            italic: false,
-                        };
+                    let text = |text: &str, size: f32, face: Face| {
+                        let font = chart_font(size * POINTS_PER_PIXEL, face);
                         measure.width(text, &font) / POINTS_PER_PIXEL
                     };
                     let shown = book.slicer_items(&slicer.cache, &[]);
@@ -438,13 +442,8 @@ pub(super) fn objects(
                     let Some(shown) = book.timeline_shown(&timeline.cache) else {
                         continue;
                     };
-                    let text = |text: &str, size: f32, bold: bool| {
-                        let font = Font {
-                            family: CHART_FONT.to_owned(),
-                            size: size * POINTS_PER_PIXEL,
-                            bold,
-                            italic: false,
-                        };
+                    let text = |text: &str, size: f32, face: Face| {
+                        let font = chart_font(size * POINTS_PER_PIXEL, face);
                         measure.width(text, &font) / POINTS_PER_PIXEL
                     };
                     let look = crate::timeline_look(timeline.style.as_deref(), book.theme());

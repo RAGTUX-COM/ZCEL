@@ -90,8 +90,12 @@ ordinary code changes meet the optimised build before a tag.
   Excel are drawn.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
-  a line weight and dashes; Bold, the font size and Font Color on the Home
-  tab format its text. Reset to Match Style puts the part back as the
+  a line weight and dashes; Bold, Italic, Underline, the font, its size and
+  Font Color on the Home tab format its text. Titles have a box to fill and
+  outline, and single points, data labels and legend entries, trendlines,
+  error bars and the data table are formatted on their own. A colour picked
+  from the theme is saved by its name and follows a change of theme in
+  Excel. Reset to Match Style puts the part back as the
   chart's style has it. Each is one undo step and is saved as Excel saves
   it.
 - The Format Shape pane, called Format Picture, Format Slicer or Format

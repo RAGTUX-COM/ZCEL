@@ -4,6 +4,7 @@
 //! drawing itself is kept for zcel's own windows.
 
 use std::sync::Arc;
+use zcel_core::chart::Face;
 
 use gpui::{App, ClipboardEntry, ClipboardItem, Context, Global};
 use zcel_core::chart::{self, Align};
@@ -268,7 +269,7 @@ impl ToDraw {
     /// The drawing as a PNG, two pixels to one at 100%.
     fn png(self) -> Option<Vec<u8>> {
         let fonts = FontBook::system();
-        let measure = |text: &str, size: f32, bold: bool| fonts.width(text, &font(size, bold));
+        let measure = |text: &str, size: f32, face: Face| fonts.width(text, &font(size, face));
         let mut within = None;
         let marks = match self {
             Self::Marks(marks) => marks,
@@ -329,12 +330,12 @@ fn draw_for_clipboard(id: u64, drawing: ToDraw, cx: &mut Context<Workbook>) {
 }
 
 /// The font of a chart's text, `size` pixels large.
-fn font(size: f32, bold: bool) -> Font {
+fn font(size: f32, face: Face) -> Font {
     Font {
-        family: "Calibri".to_owned(),
+        family: face.family.map_or("Calibri", |f| f.name()).to_owned(),
         size,
-        bold,
-        italic: false,
+        bold: face.bold,
+        italic: face.italic,
     }
 }
 
@@ -367,7 +368,26 @@ fn shape_marks(mark: &chart::Mark, fonts: &FontBook) -> Vec<Mark> {
         place,
         clip: None,
     };
-    vec![match mark {
+    let under = match mark {
+        chart::Mark::Text {
+            text,
+            size,
+            face,
+            color,
+            ..
+        }
+        | chart::Mark::Turned {
+            text,
+            size,
+            face,
+            color,
+            ..
+        } => mark
+            .underline(fonts.width(text, &font(*size, *face)))
+            .map(|ends| stroke(path(&ends, false), *color, (size / 14.).max(1.))),
+        _ => None,
+    };
+    let drawn = match mark {
         chart::Mark::Rect {
             x,
             y,
@@ -399,11 +419,11 @@ fn shape_marks(mark: &chart::Mark, fonts: &FontBook) -> Vec<Mark> {
             y,
             text,
             size,
-            bold,
+            face,
             color,
             align,
         } => {
-            let font = font(*size, *bold);
+            let font = font(*size, *face);
             let width = fonts.width(text, &font);
             let left = match align {
                 Align::Start => *x,
@@ -425,11 +445,11 @@ fn shape_marks(mark: &chart::Mark, fonts: &FontBook) -> Vec<Mark> {
             y,
             text,
             size,
-            bold,
+            face,
             color,
             degrees,
         } => {
-            let font = font(*size, *bold);
+            let font = font(*size, *face);
             let (up, down) = (fonts.ascent(&font), fonts.descent(&font));
             let place = Affine::translate(
                 f64::from(-fonts.width(text, &font) / 2.),
@@ -439,7 +459,8 @@ fn shape_marks(mark: &chart::Mark, fonts: &FontBook) -> Vec<Mark> {
             .then(Affine::translate(f64::from(*x), f64::from(*y)));
             words(text, font, *color, place)
         }
-    }]
+    };
+    std::iter::once(drawn).chain(under).collect()
 }
 
 #[cfg(test)]

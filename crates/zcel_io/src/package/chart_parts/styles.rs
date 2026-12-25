@@ -537,7 +537,7 @@ fn point_count(series: &[Child]) -> Option<u32> {
 
 /// A title's look made the style's: its overlay, fill and text, and the
 /// paragraphs of text written in it.
-fn restyle_title(title: &str, from: &[Child], decls: &str) -> Option<String> {
+pub(super) fn restyle_title(title: &str, from: &[Child], decls: &str) -> Option<String> {
     let mut kids = children(title);
     put(&mut kids, &["overlay", "spPr", "txPr"], from, TITLE, decls);
     // Text written in the title has the style's body and paragraph look.

@@ -9,12 +9,12 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use zcel_core::chart::{Chart, Dash, FormatEdit, Part};
+use zcel_core::chart::{Chart, Dash, FormatEdit, Ink, Part};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
 
-const RED: u32 = 0xFF_0000;
-const GREEN: u32 = 0x00_B050;
-const BLUE: u32 = 0x00_70C0;
+const RED: Ink = Ink::rgb(0xFF_0000);
+const GREEN: Ink = Ink::rgb(0x00_B050);
+const BLUE: Ink = Ink::rgb(0x00_70C0);
 
 fn source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -124,7 +124,7 @@ type Case = (&'static str, Part, Vec<FormatEdit>);
 /// The sheet with what Excel set, and the same set in zcel.
 fn cases() -> Vec<Case> {
     use FormatEdit::{Bold, Color, Fill, Line, Size, Weight};
-    let dashed = FormatEdit::Dash(Dash::Dash);
+    let dashed = || FormatEdit::Dash(Dash::Dash);
     let grid = Part::Gridlines {
         axis: 1,
         minor: false,
@@ -137,7 +137,7 @@ fn cases() -> Vec<Case> {
         (
             "AreaLine",
             Part::ChartArea,
-            vec![Line(Some(BLUE)), Weight(3.), dashed],
+            vec![Line(Some(BLUE)), Weight(3.), dashed()],
         ),
         ("PlotFill", Part::PlotArea, vec![Fill(Some(GREEN))]),
         (
@@ -166,7 +166,7 @@ fn cases() -> Vec<Case> {
             Part::Axis(1),
             vec![Bold(true), Size(12.), Color(RED)],
         ),
-        ("Grid", grid, vec![Line(Some(RED)), Weight(1.5), dashed]),
+        ("Grid", grid, vec![Line(Some(RED)), Weight(1.5), dashed()]),
         ("GridRoundDot", grid, vec![FormatEdit::Dash(Dash::RoundDot)]),
         (
             "GridSquareDot",
@@ -179,7 +179,7 @@ fn cases() -> Vec<Case> {
         (
             "SeriesLine",
             Part::Series(1),
-            vec![Line(Some(BLUE)), Weight(2.25), dashed],
+            vec![Line(Some(BLUE)), Weight(2.25), dashed()],
         ),
         (
             "PointFill",
@@ -194,7 +194,7 @@ fn cases() -> Vec<Case> {
         (
             "LineSeries",
             Part::Series(0),
-            vec![Line(Some(RED)), Weight(4.5), dashed],
+            vec![Line(Some(RED)), Weight(4.5), dashed()],
         ),
     ]
 }
@@ -204,7 +204,7 @@ fn formatted(book: &mut Book, name: &str, part: Part, edits: &[FormatEdit]) -> C
     let sheet = book.sheet_by_name(name).unwrap();
     let (id, mut chart) = chart(book, sheet);
     for edit in edits {
-        assert!(chart.format_part(part, *edit), "{part:?} takes {edit:?}");
+        assert!(chart.format_part(part, edit), "{part:?} takes {edit:?}");
     }
     assert!(book.set_chart(sheet, id, chart.clone()));
     chart
@@ -344,8 +344,8 @@ fn a_new_chart_formatted_is_saved_with_its_formats() {
     let (id, chart_made) = chart(&book, sheet);
     // A chart with no part in a file: written whole, then formatted.
     let mut new = chart_made.clone();
-    assert!(new.format_part(Part::PlotArea, FormatEdit::Fill(Some(GREEN))));
-    assert!(new.format_part(Part::Legend, FormatEdit::Bold(true)));
+    assert!(new.format_part(Part::PlotArea, &FormatEdit::Fill(Some(GREEN))));
+    assert!(new.format_part(Part::Legend, &FormatEdit::Bold(true)));
     assert!(book.set_chart(sheet, id, new));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.xlsx");
@@ -353,6 +353,6 @@ fn a_new_chart_formatted_is_saved_with_its_formats() {
     let read = zcel_io::load(&path).unwrap().book;
     let saved = chart_of(&read, "AreaFillWas");
     let look = saved.look();
-    assert_eq!(look.plot.fill.color(0), Some(GREEN));
-    assert!(look.legend.bold);
+    assert_eq!(look.plot.fill.color(0), Some(GREEN.rgb));
+    assert!(look.legend.face.bold);
 }

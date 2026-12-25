@@ -554,6 +554,7 @@ impl Book {
             .unwrap_or(0);
         let mut chart = Chart {
             accents: self.chart_accents(),
+            grounds: self.chart_grounds(),
             legend: Some(LegendPos::Right),
             pivot: Some(PivotLink::new(pivot.sheet, pivot.name.clone(), id)),
             // Turned as Excel turns a new chart of the form, if it has depth.
@@ -1041,7 +1042,8 @@ mod tests {
         let buttons = |book: &Book| {
             let chart = chart(book, sheet, id);
             let data = book.chart_data(sheet, &chart);
-            let wide = |text: &str, size: f32, _: bool| text.len() as f32 * size * 0.5;
+            let wide =
+                |text: &str, size: f32, _: crate::chart::Face| text.len() as f32 * size * 0.5;
             crate::chart::field_buttons(&chart, &data, (480., 288.), &wide)
         };
         let shown = buttons(&book);

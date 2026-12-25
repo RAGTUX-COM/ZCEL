@@ -6,10 +6,10 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use zcel_core::chart::{Chart, ChartElement, FormatEdit, Part};
+use zcel_core::chart::{Chart, ChartElement, FormatEdit, Ink, Part};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
 
-const RED: u32 = 0xFF_0000;
+const RED: Ink = Ink::rgb(0xFF_0000);
 
 fn source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -75,8 +75,8 @@ fn what_was_undone_since_the_last_save_is_gone_from_the_file() {
     let mut o = open(&source(), "TitleBoxWas");
     let plain = o.chart();
     o.change(|c| {
-        assert!(c.format_part(Part::Legend, FormatEdit::Fill(Some(RED))));
-        assert!(c.format_part(Part::Series(0), FormatEdit::Fill(Some(RED))));
+        assert!(c.format_part(Part::Legend, &FormatEdit::Fill(Some(RED))));
+        assert!(c.format_part(Part::Series(0), &FormatEdit::Fill(Some(RED))));
     });
     zcel_io::save_as(&o.book, o.sheet, &path, Some(&source())).unwrap();
     assert_ne!(part(&path, o.at), part(&source(), o.at));
@@ -97,7 +97,7 @@ fn a_chart_made_here_is_written_the_same_save_after_save() {
     let first = part(&path, 0);
     // As the chart is after a save: read from no part, and in the file.
     o.change(|c| {
-        c.format_part(Part::PlotArea, FormatEdit::Fill(Some(RED)));
+        c.format_part(Part::PlotArea, &FormatEdit::Fill(Some(RED)));
     });
     zcel_io::save_as(&o.book, o.sheet, &path, None).unwrap();
     assert_ne!(part(&path, 0), first);
@@ -113,7 +113,7 @@ fn the_outline_of_one_series_leaves_the_others_as_the_file_has_them() {
     let mut o = open(&source(), "TitleBoxWas");
     o.change(|c| {
         let s = &mut c.plots[0].series[1];
-        s.line = Some(RED);
+        s.line = Some(RED.rgb);
         s.no_line = false;
         s.line_width = Some(3.);
     });
@@ -135,7 +135,7 @@ fn a_line_turned_off_and_on_again_is_patched_where_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lines.xlsx");
     let mut o = open(&source(), "LineNoLineWas");
-    o.change(|c| assert!(c.format_part(Part::Series(0), FormatEdit::Line(None))));
+    o.change(|c| assert!(c.format_part(Part::Series(0), &FormatEdit::Line(None))));
     zcel_io::save_as(&o.book, o.sheet, &path, Some(&source())).unwrap();
     let (was, now) = (part(&source(), o.at), part(&path, o.at));
     assert!(ser(&now, 0).contains(r#"<a:ln w="28575" cap="rnd"><a:noFill/><a:round/></a:ln>"#));
@@ -157,8 +157,8 @@ fn a_line_turned_off_and_on_again_is_patched_where_it_is() {
 fn a_part_added_again_does_not_take_what_was_set_on_the_one_before() {
     let mut o = open(&source(), "TitleBoxWas");
     o.change(|c| {
-        assert!(c.format_part(Part::Legend, FormatEdit::Fill(Some(RED))));
-        assert!(c.format_part(Part::Series(1), FormatEdit::Line(Some(RED))));
+        assert!(c.format_part(Part::Legend, &FormatEdit::Fill(Some(RED))));
+        assert!(c.format_part(Part::Series(1), &FormatEdit::Line(Some(RED))));
     });
     let legend = o.chart().legend;
     o.change(|c| c.legend = None);
