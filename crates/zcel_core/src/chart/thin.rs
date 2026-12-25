@@ -3,11 +3,11 @@
 //! is as good as one through the highest and the lowest of each pixel,
 //! and the window cannot draw one of so many corners at all.
 
-use super::Mark;
+use super::{Mark, Span};
 
 /// Lines and shapes of fewer corners, and runs of fewer bars, stay as
 /// they are.
-const MANY: usize = 2000;
+pub(super) const MANY: usize = 2000;
 /// The most corners one line has; a longer one is drawn in pieces.
 const LONGEST: usize = 8000;
 /// Pixels in which corners and bars count as one place. The marks are
@@ -90,6 +90,80 @@ pub(super) fn slice(
         return None;
     }
     Some((at / places, to.max((at + 1.) / places).min(1.)))
+}
+
+/// The least of a chart one of very many pieces of its piles takes, in
+/// square pixels: with less, none of them can be told from the next.
+const PIECE: f32 = 4.;
+
+/// The pieces of piles, `spans` being those of each series category by
+/// category, with those too low to see by themselves in one with the next
+/// or, at the end of a pile, with the one before. A category is `wide`
+/// pixels, and `at` is where a value is along the pile. Few stay as they
+/// are.
+pub(super) fn piles(spans: &[Vec<Span>], wide: f32, at: impl Fn(f64) -> f32) -> Vec<Vec<Span>> {
+    let count = spans.first().map_or(0, Vec::len);
+    if count * spans.len() <= MANY {
+        return spans.to_vec();
+    }
+    let least = (PIECE / wide.max(0.01)).clamp(0.5, PIECE);
+    let mut out = vec![vec![None; count]; spans.len()];
+    for i in 0..count {
+        // Each way from the foot: where the piece not yet drawn starts and
+        // ends and whose it is, and which series the last one drawn is.
+        let mut open: [Option<(f64, f64, usize)>; 2] = [None; 2];
+        let mut drawn = [None; 2];
+        for (n, series) in spans.iter().enumerate() {
+            let Some((from, to)) = series.get(i).copied().flatten() else {
+                continue;
+            };
+            let way = usize::from(to < from);
+            let from = open[way].map_or(from, |o| o.0);
+            if (at(to) - at(from)).abs() < least {
+                open[way] = Some((from, to, n));
+            } else {
+                open[way] = None;
+                drawn[way] = Some(n);
+                out[n][i] = Some((from, to));
+            }
+        }
+        for (open, drawn) in open.into_iter().zip(drawn) {
+            let Some((from, to, n)) = open else { continue };
+            match drawn {
+                Some(last) => {
+                    let piece: &mut Span = &mut out[last][i];
+                    *piece = piece.map(|(from, _)| (from, to));
+                }
+                None => out[n][i] = Some((from, to)),
+            }
+        }
+    }
+    out
+}
+
+/// Of bars beside or behind one another, a category's each `strip` pixels
+/// after the one before, those that reach furthest either way of each half
+/// a pixel.
+pub(super) fn rows(spans: &[Vec<Span>], strip: f32) -> Vec<Vec<Span>> {
+    let many = (0.5 / strip.max(1e-4)).max(1.) as usize;
+    if many == 1 {
+        return spans.to_vec();
+    }
+    let count = spans.first().map_or(0, Vec::len);
+    let mut out = vec![vec![None; count]; spans.len()];
+    for from in (0..spans.len()).step_by(many) {
+        let group = from..(from + many).min(spans.len());
+        for i in 0..count {
+            let ends = || group.clone().filter_map(|n| Some((n, spans[n][i]?.1)));
+            let first = ends().min_by(|a, b| a.1.total_cmp(&b.1));
+            let last = ends().max_by(|a, b| a.1.total_cmp(&b.1));
+            // The lowest shows by itself where it is below the axis.
+            for (n, _) in last.into_iter().chain(first.filter(|f| f.1 < 0.)) {
+                out[n][i] = spans[n][i];
+            }
+        }
+    }
+    out
 }
 
 /// Cells to the pixel, each way, in which a shape hides another.
@@ -347,7 +421,7 @@ pub(super) fn thinned(marks: Vec<Mark>) -> Vec<Mark> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::{ChartForm, layout};
+    use crate::chart::{ChartForm, layout, solid::BarShape};
     use crate::{Book, CellRange, CellRef, SheetId};
 
     fn drawn(form: ChartForm) -> Vec<Mark> {
@@ -413,6 +487,60 @@ mod tests {
             let marks = drawn(form);
             assert!(marks.len() < 9000, "{form:?}: {}", marks.len());
         }
+    }
+
+    /// Piles of very many pieces, flat and in three dimensions, are of no
+    /// more than can be told apart, and end where they did.
+    #[test]
+    fn piles_of_very_many_pieces_are_drawn_in_as_many_as_can_be_seen() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for row in 0..300u32 {
+            for col in 0..255 {
+                let value = 1 + (row * 7919 + col * 31) % 100;
+                let at = CellRef::new(row, col);
+                book.set_input(sheet, at, &value.to_string()).unwrap();
+            }
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(299, 254));
+        for (form, shape) in [
+            ChartForm::StackedColumn,
+            ChartForm::PercentBar,
+            ChartForm::Stacked3dColumn,
+            ChartForm::Percent3dBar,
+            ChartForm::Clustered3dColumn,
+        ]
+        .into_iter()
+        .flat_map(|form| {
+            [BarShape::Box, BarShape::Cylinder, BarShape::ConeToMax].map(|s| (form, s))
+        }) {
+            let mut chart = book.chart_from_range(sheet, range, form).unwrap();
+            match &mut chart.view {
+                Some(view) => view.shape = shape,
+                None if shape == BarShape::Box => {}
+                None => continue,
+            }
+            assert_eq!(chart.plots[0].series.len(), 255);
+            chart.legend = None;
+            let data = book.chart_data(sheet, &chart);
+            let size = (480., 288.);
+            let marks = layout(&chart, &data, size, &|t, s, _| t.len() as f32 * s / 2.);
+            assert!(marks.len() < 40_000, "{form:?} {shape:?}: {}", marks.len());
+        }
+        let pile: Vec<Vec<Span>> = (0..3000)
+            .map(|n| vec![Some((f64::from(n), f64::from(n + 1)))])
+            .collect();
+        let drawn = piles(&pile, 8., |v| v as f32 / 100.);
+        let pieces: Vec<(f64, f64)> = drawn.iter().filter_map(|s| s[0]).collect();
+        assert!(pieces.len() < 62 && pieces.windows(2).all(|p| p[0].1 == p[1].0));
+        assert_eq!((pieces[0].0, pieces.last().unwrap().1), (0., 3000.));
+        // Of ten bars in one half pixel, the highest and the lowest.
+        let bars: Vec<Vec<Span>> = [3., 9., -4., 5., 1., -7., 2., 8., 6., 4.]
+            .map(|to| vec![Some((0., to))])
+            .to_vec();
+        let drawn = rows(&bars, 0.05);
+        let kept: Vec<usize> = (0..10).filter(|n| drawn[*n][0].is_some()).collect();
+        assert_eq!(kept, [1, 5]);
     }
 
     #[test]

@@ -2596,6 +2596,13 @@ fn cartesian(
                 let vary = plot.vary_colors && series.len() == 1;
                 // Bars too many to see how each is shaded are of one colour.
                 let many = count * series.len() > 400;
+                let drawn = match piled {
+                    true => thin::piles(plot_spans, band, |v| match v == 0. {
+                        true => stand,
+                        false => value_at(v),
+                    }),
+                    false => Vec::new(),
+                };
                 // Every shadow lies under every bar.
                 let mut boxes = Vec::new();
                 for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
@@ -2606,6 +2613,21 @@ fn cartesian(
                         };
                         let (a, z) = (base_at(*from), value_at(*to));
                         let (across, bar) = bars(i, n);
+                        placed.push(decor::Placed {
+                            plot: p,
+                            series: n,
+                            point: i,
+                            anchor: decor::Anchor::Bar {
+                                base: a,
+                                end: z,
+                                across: across + bar / 2.,
+                            },
+                        });
+                        let (a, z) = match drawn.get(n).map(|s| s[i]) {
+                            Some(None) => continue,
+                            Some(Some((from, to))) => (base_at(from), value_at(to)),
+                            None => (a, z),
+                        };
                         let mut body = chart.point_body(plot, s, i, points, vary);
                         if many {
                             body = body.flat(ground);
@@ -2617,16 +2639,6 @@ fn cartesian(
                         };
                         look::cast_rect(place, &body, ground, marks);
                         look::paint_box(place, &body, ground, &mut boxes);
-                        placed.push(decor::Placed {
-                            plot: p,
-                            series: n,
-                            point: i,
-                            anchor: decor::Anchor::Bar {
-                                base: a,
-                                end: z,
-                                across: across + bar / 2.,
-                            },
-                        });
                     }
                 }
                 marks.append(&mut boxes);

@@ -48,7 +48,7 @@ use super::look::{self, Stroke, Surface};
 use super::{
     Align, AxisOptions, BESIDE, Chart, ChartData, Grouping, LabelPos, LabelSide, MARGIN, Mark,
     PlotKind, SIDE, Span, TickMark, axis_label, axis_scale, axis_title, decor, runs_joined,
-    spans_of, steps, steps_along, surface,
+    spans_of, steps, steps_along, surface, thin,
 };
 
 /// The shape of the columns or bars of a 3-D chart.
@@ -437,13 +437,15 @@ struct Column {
     ends: (f32, f32),
     /// Its size at each end, as a share of the whole.
     sizes: (f32, f32),
-    round: bool,
+    /// The sides a round one is drawn with.
+    round: Option<usize>,
     /// It lies along the width rather than up.
     lying: bool,
 }
 
-/// The sides a cylinder is drawn with.
+/// The sides a cylinder is drawn with, and one of very many.
 const ROUNDED: usize = 32;
+const ROUNDED_OF_MANY: usize = 8;
 
 impl Column {
     fn point(&self, (u, w): (f32, f32), end: bool) -> P3 {
@@ -471,10 +473,10 @@ impl Column {
     /// Its faces, each running against the clock seen from outside, with
     /// whether it is one of many on a round side.
     fn faces(&self) -> Vec<(Vec<P3>, bool)> {
-        let round: Vec<(f32, f32)> = if self.round {
-            (0..ROUNDED)
+        let round: Vec<(f32, f32)> = if let Some(sides) = self.round {
+            (0..sides)
                 .map(|i| {
-                    let (sin, cos) = (i as f32 / ROUNDED as f32 * std::f32::consts::TAU).sin_cos();
+                    let (sin, cos) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
                     (cos, sin)
                 })
                 .collect()
@@ -490,7 +492,7 @@ impl Column {
             if flipped {
                 points.reverse();
             }
-            out.push((points, side && self.round));
+            out.push((points, side && self.round.is_some()));
         };
         for i in 0..n {
             let (a, b) = (round[i], round[(i + 1) % n]);
@@ -1142,9 +1144,32 @@ fn with_axes(
             let whole = (0..count).fold((0f64, foremost), |a, i| {
                 (a.0.min(top(i, true)), a.1.max(top(i, false)))
             });
+            // Of very many, those with something to see.
+            let many = count * series.len() > thin::MANY;
+            let long = value_edge(&frame).length(&frame.eye);
+            let across = match lying {
+                true => frame.upright(),
+                false => frame.foot(0.),
+            };
+            let category = across.length(&frame.eye) / count as f32;
+            let drawn = match (many, grouping) {
+                (false, _) => spans.clone(),
+                (true, Grouping::Standard) => {
+                    let strip = match deep {
+                        true => frame.deep().length(&frame.eye) * row,
+                        false => category * wide / slot,
+                    };
+                    thin::rows(&spans, strip)
+                }
+                _ => thin::piles(&spans, category, |v| up(v) * long),
+            };
             for (n, spans) in spans.iter().enumerate() {
                 for i in (0..count).step_by(step) {
-                    let Some((from, to)) = spans[i] else { continue };
+                    let Some(piece) = spans[i] else {
+                        continue;
+                    };
+                    let shown = drawn[n][i];
+                    let (from, to) = shown.unwrap_or(piece);
                     let place = if beside { n as f32 } else { 0. };
                     let at = along((i as f32 + 0.5) * slot + wide * (place + 0.5 - m as f32 / 2.));
                     let z = if deep { (n as f32 + 0.5) * row } else { 0.5 };
@@ -1177,10 +1202,24 @@ fn with_axes(
                         round: matches!(
                             view.shape,
                             BarShape::Cylinder | BarShape::Cone | BarShape::ConeToMax
-                        ),
+                        )
+                        .then_some(if many {
+                            ROUNDED_OF_MANY
+                        } else {
+                            ROUNDED
+                        }),
                         lying,
                     };
-                    columns.push((column, n, i));
+                    // The next of a pile of many lies on this one's end.
+                    let covered = many
+                        && shown.is_some()
+                        && grouping != Grouping::Standard
+                        && !matches!(view.shape, BarShape::ConeToMax | BarShape::PyramidToMax)
+                        && drawn[n + 1..]
+                            .iter()
+                            .find_map(|s| s[i].filter(|s| (s.1 < s.0) == (to < from)))
+                            .is_some_and(|next| next.0 == to);
+                    columns.push((column, n, i, shown.map(|_| covered)));
                 }
             }
             // Rounding does not make two rows of one: how far each is, in
@@ -1192,11 +1231,17 @@ fn with_axes(
                 (step(2), step(0), step(1))
             });
             let vary = plot.vary_colors && plot.series.len() == 1;
-            for (column, n, i) in columns {
-                let body = chart.point_body(plot, &plot.series[n], i, count, vary);
-                let body = Body::new(&body, ground);
-                for (points, closed) in column.faces() {
-                    scene.face(&points, &body, closed);
+            for (column, n, i, covered) in columns {
+                if let Some(covered) = covered {
+                    let body = chart.point_body(plot, &plot.series[n], i, count, vary);
+                    let body = Body::new(&body, ground);
+                    let mut faces = column.faces();
+                    if covered && column.sizes.1 > 0. && body.color.is_some() {
+                        faces.pop();
+                    }
+                    for (points, closed) in faces {
+                        scene.face(&points, &body, closed);
+                    }
                 }
                 // A label is where the face before it ends.
                 let near = |v: f32| {
