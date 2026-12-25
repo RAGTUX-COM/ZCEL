@@ -895,16 +895,32 @@ fn paragraph(node: &Node, list: &Node) -> Paragraph {
         .children
         .iter()
         .filter_map(|run| {
+            let mut look = look.clone();
             let text = match run.name.as_str() {
                 "r" | "fld" => run.child("t")?.text.clone(),
                 "br" => "\n".to_owned(),
+                // An equation (`a14:m`), in the look of its first run.
+                "m" => {
+                    let equation = super::equations::read(run)?;
+                    if let Some(props) = super::equations::look(run) {
+                        run_look(props, &mut look);
+                    }
+                    return Some(TextRun {
+                        text: zcel_core::math::linear::zone(&equation),
+                        look,
+                        math: Some(Arc::new(equation)),
+                    });
+                }
                 _ => return None,
             };
-            let mut look = look.clone();
             if let Some(props) = run.child("rPr") {
                 run_look(props, &mut look);
             }
-            Some(TextRun { text, look })
+            Some(TextRun {
+                text,
+                look,
+                math: None,
+            })
         })
         .collect();
     out.end = look;

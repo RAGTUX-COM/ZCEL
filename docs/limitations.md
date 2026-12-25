@@ -774,8 +774,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Grouped sheets.** With several tabs selected, what is typed,
   cleared, pasted, filled, formatted, sized, hidden, inserted or
   deleted goes to every sheet of the group, as in Excel. Not everything
-  does: the Series dialog, a formula entered with Ctrl+Shift+Enter and
-  the Wrap Text that a line break turns on
+  does: the Series dialog and the Wrap Text that a line break turns on
   reach the sheet shown only. The
   commands Excel greys while sheets are grouped (Sort, Filter, tables,
   PivotTables, charts, conditional formatting, data validation,
@@ -783,9 +782,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas and others) are greyed in the ribbon and refused with a notice
   from a shortcut or a menu; the cell menu still lists them as
   available, and Excel says nothing where zcel shows the notice. The
-  Notes menu was not read from Excel and stays on. Deleting a comment
-  thread takes the shown sheet's only, where Excel takes the same
-  cell's on every sheet. The
+  Notes menu was not read from Excel and stays on. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
   where Excel brings them back one at a time. Move or Copy and Rename
@@ -1598,6 +1595,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
+- **Equations** in text boxes and shapes are drawn and typed, but there is
+  no Equation tab: no Structures or Symbols galleries, no Ink Equation,
+  no switch between Professional and Linear. An equation is typed in
+  linear form after Insert > Equation, and while its shape is typed in it
+  shows in that form, as typed; it is built up when the typing ends, not
+  at each space as in Excel. `\alpha` and the other names become their
+  sign at the space after them. An equation Excel made is opened in
+  linear form as well, and what that form does not say is lost if the
+  equation itself is changed: whether a sum's limits are beside or under
+  it, which sides of a box are drawn, a phantom's options, letters set
+  upright by hand. Several equations in one paragraph become one of
+  several lines then. Changing the text about an equation leaves it as it
+  was.
+  An equation has one size and colour, those of its first letters, is
+  not broken over lines (one wider than its shape runs over the edge),
+  and is spelled past. zcel carries no math font: it uses Cambria Math
+  when the computer has it, else STIX Two Math, Latin Modern Math or Noto
+  Sans Math, else the font of the text, in which some signs may be
+  missing. Distances are those measured from
+  Excel with Cambria Math and are not read from the font, so with
+  another font they are a little off; radicals, brackets, bars and
+  arrows over are drawn by zcel and not taken from the font, integral
+  signs are the font's sign made larger and so a little heavier than
+  Excel's, and a bar over is as wide as what is under it.
+  The text box Insert > Equation makes is a plain one in the middle of
+  the window, without Excel's "Type equation here."; an equation left
+  empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
   Format Control has the Control and Properties tabs only: not Size,
   Protection, or a label's and a button's font and alignment; its Alt Text
@@ -1841,11 +1865,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Columns print at Windows Excel's widths, so page breaks can differ
   somewhat from Excel for Mac.
 - Changing page setup cannot be undone.
-- A print area or titles made of a formula (`OFFSET`, a name) are kept in
-  the `.xlsx` file but not used: zcel prints the whole sheet, does not
-  adjust the formula when cells are inserted or a sheet is renamed, and
-  Clear Print Area does not take it away; Set Print Area replaces it. In
-  a new file they are left out.
+- A file with more than 1,024 page breaks of someone's own across the rows
+  or the columns of a sheet, or with a header or footer longer than 255
+  characters, opens and prints as it says, and is saved with all of them.
+  Excel refuses such a file, before zcel saved it and after; take breaks
+  out or shorten the header for Excel to open it. zcel does not say so
+  when it opens the file.
+- A print area or titles made of a formula zcel does not read, such as
+  `Sheet1!$A$1:INDEX(Sheet1!$B:$B,9)`, are kept in the file but not used:
+  the whole sheet prints. The Name Manager lists a print area only when a
+  formula gives it, where Excel lists every one, and an `.ods` file has
+  such a print area as a name and not as the print range of its sheet.
 - A sheet used down to its last cells has millions of pages, and printing
   it or making a PDF of it lays them all out first.
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in

@@ -566,7 +566,7 @@ impl GridState {
     }
 
     fn build_page_axes(&self) -> PageAxes {
-        let setup = self.page_setup();
+        let setup = &*self.print_setup();
         let scale = page_scale(self, setup);
         let paper = setup.paper_points();
         let m = &setup.margins;
@@ -798,7 +798,7 @@ impl GridState {
         if self.header_string(sheet, place) == joined {
             return;
         }
-        let mut setup = self.book.page_setup(sheet).clone();
+        let mut setup = self.book.print_setup(sheet).into_owned();
         let hf = &mut setup.header_footer;
         let first = hf.different_first && place.page == 1;
         let even = !first && hf.different_odd_even && place.page.is_multiple_of(2);
@@ -813,13 +813,13 @@ impl GridState {
         *field = joined;
         // Typed on the sheet shown, it goes to those grouped with it.
         if sheet == self.sheet {
-            self.set_page_setup(setup);
+            self.set_print_setup(setup);
             return;
         }
         if !self.commit() || self.refuse_final() {
             return;
         }
-        self.book.set_page_setup(sheet, setup);
+        self.book.change_print_setup(sheet, setup);
         self.revision += 1;
     }
 
@@ -902,13 +902,20 @@ impl GridState {
     /// paper, and leaving the cells half an inch.
     pub fn margin_dragged(&self, grip: MarginGrip, pos: f32) -> Option<zcel_core::print::Margins> {
         let ruler = self.ruler(grip.axis)?;
-        let mut m = self.page_setup().margins;
-        let paper = f64::from((ruler.paper.1 - ruler.paper.0) / ruler.inch);
         let inches = if grip.leading {
             pos - ruler.paper.0
         } else {
             ruler.paper.1 - pos
         } / ruler.inch;
+        self.margins_with(grip, (f64::from(inches) * 100.).round() / 100.)
+    }
+
+    /// The margins with the one `grip` has hold of `inches`, kept on the
+    /// paper and leaving the cells half an inch.
+    fn margins_with(&self, grip: MarginGrip, inches: f64) -> Option<zcel_core::print::Margins> {
+        let ruler = self.ruler(grip.axis)?;
+        let mut m = self.page_setup().margins;
+        let paper = f64::from((ruler.paper.1 - ruler.paper.0) / ruler.inch);
         // The margin before the columns is the right one on a
         // right-to-left sheet.
         let left = grip.leading != self.right_to_left();
@@ -919,8 +926,18 @@ impl GridState {
             (Axis::Rows, false) => (&mut m.bottom, m.top),
         };
         let most = (paper - other - MIN_ROOM).max(0.);
-        *this = ((f64::from(inches) * 100.).round() / 100.).clamp(0., most);
+        *this = inches.clamp(0., most);
         Some(m)
+    }
+
+    /// Sets a margin to `inches`, as a screen reader does on its ruler,
+    /// within what a drag can make of it.
+    pub fn set_margin(&mut self, grip: MarginGrip, inches: f64) {
+        if let Some(margins) = self.margins_with(grip, inches) {
+            let mut setup = self.page_setup().clone();
+            setup.margins = margins;
+            self.set_page_setup(setup);
+        }
     }
 
     /// Drags a margin on its ruler to `pos`. As the Page Setup dialog's

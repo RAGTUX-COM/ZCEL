@@ -33,9 +33,9 @@ pub struct JobPart {
 /// The parts of a job printing `what` with the sheet `shown` in front.
 pub fn print_job(book: &Book, shown: SheetId, what: PrintWhat) -> Vec<JobPart> {
     let sheets: Vec<(SheetId, PageSetup)> = match what {
-        PrintWhat::Sheet => vec![(shown, book.page_setup(shown).clone())],
+        PrintWhat::Sheet => vec![(shown, book.print_setup(shown).into_owned())],
         PrintWhat::Selection(areas) => {
-            let mut setup = book.page_setup(shown).clone();
+            let mut setup = book.print_setup(shown).into_owned();
             setup.print_area = areas;
             vec![(shown, setup)]
         }
@@ -43,7 +43,7 @@ pub fn print_job(book: &Book, shown: SheetId, what: PrintWhat) -> Vec<JobPart> {
             .sheet_ids()
             .into_iter()
             .filter(|s| book.sheet_visibility(*s) == SheetVisibility::Visible)
-            .map(|s| (s, book.page_setup(s).clone()))
+            .map(|s| (s, book.print_setup(s).into_owned()))
             .collect(),
     };
     let mut next = 1;

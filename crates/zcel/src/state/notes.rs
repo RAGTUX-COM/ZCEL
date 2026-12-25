@@ -367,12 +367,18 @@ impl GridState {
     }
 
     /// Deletes a comment of the thread on the active cell, the whole thread
-    /// for the first one, as one undoable step.
+    /// for the first one, as one undoable step. A whole thread goes from
+    /// every sheet of a group, with whatever thread or note the others have
+    /// on that cell, as in Excel.
     pub fn delete_thread_comment(&mut self, index: usize) -> Result<(), String> {
         self.finish_entry()?;
+        let others = self.group_others();
         self.edit_thread(false, |book, sheet, at| {
             if index == 0 {
                 book.set_note(sheet, at, None);
+                for other in others {
+                    book.take_notes(other, CellRange::single(at));
+                }
                 Ok(())
             } else {
                 book.delete_thread_reply(sheet, at, index)

@@ -746,7 +746,7 @@ impl Workbook {
         self.print_ui.dialog = Some(PageSetupDialog::new(
             sheet,
             self.state.book.sheet_name(sheet),
-            self.state.page_setup().clone(),
+            self.state.print_setup().into_owned(),
         ));
         window.focus(&self.print_ui.focus, cx);
         cx.notify();
@@ -776,7 +776,7 @@ impl Workbook {
         };
         match d.result() {
             Ok(setup) => {
-                self.apply(cx, |s| s.set_page_setup(setup));
+                self.apply(cx, |s| s.set_print_setup(setup));
                 self.close_page_setup(window, cx);
                 self.refresh_preview(cx);
             }

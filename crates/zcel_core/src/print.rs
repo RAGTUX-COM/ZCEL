@@ -237,6 +237,12 @@ pub struct PageSetup {
     /// Manual page breaks: each row (column) here starts a new page.
     pub row_breaks: BTreeSet<u32>,
     pub col_breaks: BTreeSet<u32>,
+    /// Those of the manual breaks a file says a PivotTable made (`pt`).
+    /// Excel treats them as any other manual break and writes the mark
+    /// back, and so does zcel. What a PivotTable asks for itself is
+    /// [`crate::Book::pivot_page_breaks`], which no file holds.
+    pub pivot_row_breaks: BTreeSet<u32>,
+    pub pivot_col_breaks: BTreeSet<u32>,
 }
 
 impl Default for PageSetup {
@@ -265,6 +271,8 @@ impl Default for PageSetup {
             title_cols: None,
             row_breaks: BTreeSet::new(),
             col_breaks: BTreeSet::new(),
+            pivot_row_breaks: BTreeSet::new(),
+            pivot_col_breaks: BTreeSet::new(),
         }
     }
 }
@@ -317,6 +325,8 @@ impl PageSetup {
         };
         next.row_breaks = breaks(&self.row_breaks, crate::Axis::Rows);
         next.col_breaks = breaks(&self.col_breaks, crate::Axis::Cols);
+        next.pivot_row_breaks = breaks(&self.pivot_row_breaks, crate::Axis::Rows);
+        next.pivot_col_breaks = breaks(&self.pivot_col_breaks, crate::Axis::Cols);
         next
     }
 }

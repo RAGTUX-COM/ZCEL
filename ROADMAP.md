@@ -6145,7 +6145,11 @@ Names groups runs; none is shown disabled.
   Reviewed 2026-12-25 with two sheets grouped in Excel 365: Clear
   Comments and Notes, Clear Hyperlinks, AutoSum over a selection and
   Ctrl+8 are done to both, and Reset All Page Breaks is greyed; zcel does
-  the same.
+  the same. Done 2026-12-25, read from Excel the same way: a formula
+  entered as an array is on both, each reading its own cells, and refused
+  on both where one has part of another array; Delete Comment takes the
+  thread, replies and all, and on the other sheet the thread or the note
+  of that cell.
   Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
   model holds, each read from Excel through `ExecuteMso` or COM first:
   Orientation (`GridState::toggle_rotation`: an angle chosen again goes
@@ -6710,7 +6714,21 @@ right to left, zeros and headings) shows as the file has it.
   makes only the pages on screen (`page_bands`,
   `BreakPreview::pages_among`), where a sheet used to its last cell had
   38 million. A sheet has at most 1,024 manual breaks each way, the most
-  Excel 365 opens.
+  Excel 365 opens. Done 2026-12-25: a break marked `pt="1"` keeps its mark
+  (`PageSetup::pivot_row_breaks`). Excel 365 treats a manual one as any
+  other: Remove Page Break and Reset All take it, rows inserted move it,
+  refreshing the PivotTable or turning off its breaks between items does
+  not touch it, and it is written back with the mark. The breaks Excel's
+  own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: a print area or titles made of a formula are an
+  ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
+  when the sheet is to be printed (`Book::print_setup`); plain ranges stay
+  in the `PageSetup`. `Book::change_print_setup` does with the names what
+  Excel 365 was seen to do through `PageSetup`: new page breaks leave the
+  formulas, a new area or titles replace their own, and any other setting
+  puts the ranges the formulas give then in their place, or no name where
+  they give none. A formula that gives cells of another sheet, a value, an
+  error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -6772,7 +6790,9 @@ right to left, zeros and headings) shows as the file has it.
   Reviewed 2026-12-25: a line wider than its page has paper as long as
   it takes; page 1 of an empty sheet has a header and footer; headers are
   held to 255 characters, the most Excel 365 opens; a PivotTable's page
-  breaks count.
+  breaks count. Done 2026-12-25: a margin on the ruler is set by a screen
+  reader too (`GridState::set_margin`), as a number in the ruler's unit or
+  with `in` or `cm` after it, within what a drag can make of it.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
@@ -8295,8 +8315,60 @@ under "Not planned" with its reason.
 - **L** Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.
-- **L** Equations: OMML in text boxes drawn, and typed in linear form.
-  Needs shapes drawn.
+- **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
+  Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
+  - Kept: an equation in a text box or shape (`a14:m` in the paragraph,
+    the shape in `mc:AlternateContent` with the linear text as fallback)
+    is read into a tree (`zcel_core::math`) and stays in the file as it
+    was when the text about it is edited
+    (`zcel_io/src/package/drawings/retype.rs`).
+  - Laid out: `math/layout.rs` sets fractions (bar, skewed, linear, no
+    bar), scripts on either side, radicals, sums and integrals with
+    limits beside or under and over, brackets that grow, matrices and
+    equation arrays, accents, bars, boxes, limits, group characters and
+    phantoms. It is pure and has its tests; the distances are shares of
+    the em measured from Excel's PDF of the corpus, not read from a
+    font's MATH table. Depth is at most 40 and an equation at most 20,000
+    elements, in the reader, the layout and the builder.
+  - Fonts: no font is in the repository. At run time the first of
+    Cambria Math, STIX Two Math, Latin Modern Math and Noto Sans Math
+    that the machine has is used, and without any the text's own font. Radicals, brackets that grow, bars
+    and the like are drawn as paths, so they need no font; sums and
+    integrals are the font's sign, larger.
+  - Drawn: in the line of its paragraph and alone in the middle
+    (`shape/text.rs`), on the grid and in the PDF and print output.
+  - Typed: Insert > Equation (`workbook/equation.rs`) puts an empty
+    equation where a shape is typed in, in the shape selected, or in a
+    text box made for it. The linear form is built up
+    (`math/linear/build.rs`) and written as OMML
+    (`drawings/omml.rs`), with the fallback Excel writes. Decided: while
+    the shape is typed in, the equation shows as typed, in linear form,
+    and is built up when the typing ends, not at each space as Excel
+    does; that needs a caret that moves in two dimensions. `\name` and a
+    space is its sign at once. An equation is opened again as its linear
+    form, so what that form cannot say is lost when the equation itself
+    is edited (`LOST_IN_LINEAR` in the test lists them), not when the
+    text about it is.
+  - Oracle: `tools/oracle/windows/make-equations.ps1` has Excel build up
+    the 241 lines of `equation-cases.txt` unseen;
+    `zcel_io/tests/equations.rs` holds zcel's linear form and build-up to
+    what Excel wrote, with the differences named (`KNOWN`,
+    `BUILT_OTHERWISE`). The other way, `write_typed_equations_for_excel`
+    (ignored, with `ZCEL_ORACLE_DIR`) writes a workbook with each line
+    typed here: Excel opened it clean (`open-check.ps1`) and its own
+    save of it held the same 241 equations. Two things learnt from it:
+    Greek and Latin letters go in runs of their own, as Excel reads a
+    run of both wrongly and then writes a lone surrogate; and Excel
+    leaves out an equation with nothing in it.
+  - Left: the Equation tab (Tools, Symbols and the Structures
+    galleries), which is not there at all; build-up in place at each
+    space, with a caret inside the built equation; Ink Equation; Excel's
+    Professional/Linear switch and "Change to Inline"; equations broken
+    over lines (one wider than its shape runs over the edge); a size or
+    colour for part of an equation (it has those of its first run);
+    the text box Insert > Equation makes is a plain one in the middle
+    of the view, not Excel's with "Type equation here."; glyph variants
+    and the measures of a font's MATH table.
 - **M** Screenshot: a window or a clipping inserted as a picture, on
   each platform.
 - **M** Signature line: the shape and its setup dialog; signing with the

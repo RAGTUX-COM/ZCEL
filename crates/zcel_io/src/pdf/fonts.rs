@@ -462,4 +462,14 @@ impl Measure for FontBook {
             |(a, d, g)| (a + d + g) * font.size,
         )
     }
+    fn has_family(&self, family: &str) -> bool {
+        let font = Font {
+            family: family.to_owned(),
+            size: 10.,
+            bold: false,
+            italic: false,
+        };
+        self.face_for(&font)
+            .is_some_and(|(found, _)| found.eq_ignore_ascii_case(family))
+    }
 }

@@ -262,6 +262,12 @@ mod tests {
         {
             use std::os::windows::fs::{symlink_dir, symlink_file};
             let away = dir.path().join("away.xlsx");
+            // Looking for a computer that is not there takes seconds. So
+            // many are named that asking for them cannot pass for a busy
+            // machine.
+            let asked: Vec<_> = (0..30)
+                .map(|n| (dir.path().join(format!("{n}.xlsx")), format!("no-such-{n}")))
+                .collect();
             if symlink_file(r"\\no-such-computer\share\x.xlsx", &away).is_err() {
                 eprintln!("links on the disk not tested: no right to make one");
                 return;
@@ -277,7 +283,11 @@ mod tests {
                     Some("no-such-computer")
                 );
             }
-            assert!(started.elapsed().as_secs() < 2, "nobody was asked");
+            for (link, host) in &asked {
+                symlink_file(format!(r"\\{host}\share\x.xlsx"), link).unwrap();
+                assert_eq!(led_away(link, is_own_disk).as_ref(), Some(host));
+            }
+            assert!(started.elapsed().as_secs() < 30, "nobody was asked");
             let near = dir.path().join("near.xlsx");
             symlink_file("x.xlsx", &near).unwrap();
             assert_eq!(led_away(&near, is_own_disk), None);

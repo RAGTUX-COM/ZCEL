@@ -234,7 +234,7 @@ impl Book {
     fn kept_looks(&self, sheet: SheetId, grid: &Grid) -> Kept {
         let mut kept = Kept {
             blocks: HashMap::new(),
-            ranges: self.page_setup(sheet).print_area.clone(),
+            ranges: self.print_setup(sheet).into_owned().print_area,
             merged: self
                 .merges(sheet)
                 .iter()
