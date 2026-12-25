@@ -709,9 +709,30 @@ pub(crate) fn merge(
         if !name.starts_with("_xlnm.")
             || name == "_xlnm._FilterDatabase"
             || crate::advanced_filter_name(&name).is_some()
-            || crate::print::is_print_name(&name)
         {
             continue;
+        }
+        // The book writes the print areas and titles it could read. One
+        // made of a formula, such as OFFSET, it could not, and it stays
+        // unless the sheet has been given another.
+        if crate::print::is_print_name(&name) {
+            let index = tag.get("localSheetId").and_then(|i| i.parse().ok());
+            let Some(index) = index else {
+                continue;
+            };
+            let read = orig_sheets.get(index).is_none_or(|o: &SheetEntry| {
+                crate::print::reads_as_ranges(&inner_text(&child.xml), &o.name)
+            });
+            let now = placed.iter().position(|p| p.original == Some(index));
+            let replaced = now.is_some_and(|now| {
+                names.iter().filter_map(|n| Tag::parse(n)).any(|t| {
+                    t.get("name").is_some_and(|n| n.eq_ignore_ascii_case(&name))
+                        && t.get("localSheetId") == Some(now.to_string())
+                })
+            });
+            if read || replaced {
+                continue;
+            }
         }
         match tag.get("localSheetId") {
             Some(index) => {

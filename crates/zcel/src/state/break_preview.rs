@@ -154,8 +154,24 @@ impl GridState {
                 });
             }
         };
+        // Where a line is takes adding up the lines before it, so those
+        // past the view are not asked: a long sheet has thousands.
+        let last = |lines: Vec<u32>| lines.last().map_or(0, |l| l + 1);
+        let end = (
+            last(self.rows_on_screen(self.viewport_height())),
+            last(self.cols_on_screen(self.viewport_width())),
+        );
+        let near = |axis: Axis, at: u32| {
+            let (frozen, origin, ..) = self.axis_view(axis);
+            let end = match axis {
+                Axis::Rows => end.0,
+                Axis::Cols => end.1,
+            };
+            at <= frozen || (origin..=end).contains(&at)
+        };
         for manual in [false, true] {
-            for b in preview.breaks.iter().filter(|b| b.manual == manual) {
+            let breaks = preview.breaks.iter().filter(|b| b.manual == manual);
+            for b in breaks.filter(|b| near(b.axis, b.at)) {
                 let grip = BreakGrip::Break {
                     axis: b.axis,
                     area: b.area,
@@ -215,17 +231,9 @@ impl GridState {
         rows: &[u32],
         cols: &[u32],
     ) -> Vec<PageLabel> {
-        let within = |lines: &[u32], lo: u32, hi: u32| {
-            let from = lines.partition_point(|l| *l < lo);
-            lines.get(from).is_some_and(|l| *l <= hi)
-        };
         preview
-            .pages
-            .iter()
-            .filter(|p| {
-                let r = p.range;
-                within(rows, r.start.row, r.end.row) && within(cols, r.start.col, r.end.col)
-            })
+            .pages_among(rows, cols)
+            .into_iter()
             .filter_map(|p| {
                 let r = p.range;
                 let size = (
@@ -415,14 +423,14 @@ mod tests {
         let cols = s.cols_on_screen(640.);
         let labels = s.page_labels(&preview, &rows, &cols);
         let first = labels[0];
-        let across = preview.pages[0].range.end.col + 1;
+        let across = preview.pages_among(&[0], &[0])[0].range.end.col + 1;
         assert_eq!(first.number, 1);
         assert_eq!(first.size, (across as f32 * w, 29. * h));
         assert_eq!(first.center, (across as f32 * w / 2., 14.5 * h));
         // Only the pages with cells on screen: the first of each band of
         // columns in view.
         assert!(labels.iter().all(|l| l.center.1 == 14.5 * h));
-        assert!(labels.len() < preview.pages.len());
+        assert!(labels.len() < preview.page_count());
     }
 
     #[test]
@@ -455,7 +463,7 @@ mod tests {
         assert_eq!(first.size.1, 29. * h);
         // The second page starts under the frozen rows, and what of it is
         // scrolled under them does not count.
-        let second = s.break_preview().pages[1].range;
+        let second = s.break_preview().pages_among(&[29], &[0])[0].range;
         assert_eq!(second.start.row, 29);
         s.scroll_to(Axis::Rows, 40);
         let shown = (second.end.row + 1 - 40) as f32;

@@ -517,7 +517,12 @@ impl PageSetupDialog {
                     })?,
             ),
         };
-        Ok(s)
+        // What the sheet does not take (a header too long for Excel) is
+        // said here, where it can be mended.
+        match crate::state::too_much(&self.setup, &s) {
+            Some(reason) => Err(reason.to_owned()),
+            None => Ok(s),
+        }
     }
 }
 

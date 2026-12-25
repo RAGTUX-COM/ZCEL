@@ -61,7 +61,17 @@ impl GridState {
             return;
         }
         if mode == SheetViewMode::PageLayout {
+            // Nor is it split, on any of the sheets.
             self.remove_split();
+            for sheet in self.shown_together() {
+                if self.book.is_chart_sheet(sheet) {
+                    continue;
+                }
+                self.book.set_sheet_split(sheet, None);
+                if let Some(view) = self.views.get_mut(&sheet) {
+                    view.split = None;
+                }
+            }
         }
         self.revision += 1;
         self.origin = self.clamp_origin(self.origin);

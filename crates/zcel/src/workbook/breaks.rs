@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gpui::{Context, Div, actions, div, prelude::*, px};
 use zcel_core::SheetId;
-use zcel_core::print::paginate;
+use zcel_core::print::{AreaBands, page_bands};
 
 use super::{Workbook, colors};
 
@@ -64,7 +64,16 @@ impl Workbook {
         }
         let sheet = self.state.sheet();
         let setup = self.state.page_setup().clone();
-        let pagination = paginate(&self.state.book, sheet, &setup);
+        let areas = page_bands(&self.state.book, sheet, &setup).areas;
+        // Where each band but the first of all starts.
+        let starts = |bands: fn(&AreaBands) -> &[(u32, u32)]| {
+            let mut starts: BTreeSet<u32> = areas
+                .iter()
+                .flat_map(|a| bands(a).iter().map(|b| b.0))
+                .collect();
+            starts.pop_first();
+            starts
+        };
         // Fitting to a number of pages sets aside the breaks across it.
         let kept = |pages: u32, breaks: &BTreeSet<u32>| {
             if setup.fit_to_page && pages > 0 {
@@ -74,8 +83,8 @@ impl Workbook {
             }
         };
         let breaks = Rc::new(Breaks {
-            rows: pagination.row_breaks(),
-            cols: pagination.col_breaks(),
+            rows: starts(|a| &a.rows),
+            cols: starts(|a| &a.cols),
             manual_rows: kept(setup.fit_height, &setup.row_breaks),
             manual_cols: kept(setup.fit_width, &setup.col_breaks),
         });

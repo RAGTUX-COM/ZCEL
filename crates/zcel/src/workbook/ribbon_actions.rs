@@ -271,8 +271,22 @@ pub fn print_area_menu() -> Vec<MenuItem> {
     submenu(super::print::menu_items(), "Print Area")
 }
 
-pub fn page_breaks_menu() -> Vec<MenuItem> {
-    submenu(super::print::menu_items(), "Page Breaks")
+/// `grouped` is whether sheets are, when Excel greys Reset All Page
+/// Breaks and not the others.
+pub fn page_breaks_menu(grouped: bool) -> Vec<MenuItem> {
+    let items = submenu(super::print::menu_items(), "Page Breaks").into_iter();
+    let off = |item: &MenuItem| {
+        let MenuItem::Action { action, .. } = item else {
+            return false;
+        };
+        action.partial_eq(&super::print::ResetPageBreaks)
+    };
+    items
+        .map(|item| {
+            let off = grouped && off(&item);
+            item.disabled(off)
+        })
+        .collect()
 }
 
 /// The Tab Color submenu of a sheet tab's menu.
