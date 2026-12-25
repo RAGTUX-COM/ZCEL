@@ -100,6 +100,7 @@ struct Entry {
     shape: u32,
     rid: String,
     prints: bool,
+    locked: bool,
     alt: Option<String>,
 }
 
@@ -110,6 +111,7 @@ impl Entry {
         let look = item
             .find("<controlPr")
             .and_then(|at| Tag::parse(&item[at..]));
+        let is_on = |key: &str| says_yes(look.as_ref().and_then(|t| t.get(key)));
         Some(Self {
             shape: tag.get("shapeId")?.parse().ok()?,
             rid: tag.get("r:id")?,
@@ -121,6 +123,11 @@ impl Entry {
             locked: is_on("locked"),
         })
     }
+}
+
+/// What an attribute says that is on when it is left out.
+fn says_yes(value: Option<String>) -> bool {
+    value.is_none_or(|v| v != "0" && v != "false")
 }
 
 fn read_props(props: &Doc) -> Option<Control> {
@@ -162,7 +169,6 @@ fn read_props(props: &Doc) -> Option<Control> {
             .iter()
             .filter_map(|item| Tag::parse(&item.xml)?.get("val"))
             .take(MOST_ITEMS)
-    locked: bool,
             .collect(),
         checked: match tag.get("checked").as_deref() {
             Some("Checked") => Checked::On,
@@ -173,7 +179,6 @@ fn read_props(props: &Doc) -> Option<Control> {
             number("sel", 0)
         } else {
             number("val", 0)
-        let is_on = |key: &str| says_yes(look.as_ref().and_then(|t| t.get(key)));
         },
         picked,
         picks: match tag.get("seltype").as_deref() {
@@ -188,11 +193,7 @@ fn read_props(props: &Doc) -> Option<Control> {
         page: number("page", plain.page),
         lines: number("dropLines", plain.lines),
         across: yes("horiz"),
-/// What an attribute says that is on when it is left out.
-fn says_yes(value: Option<String>) -> bool {
-    value.is_none_or(|v| v != "0" && v != "false")
-}
-
+        text_locked: !kind.locks_text() || yes("lockText"),
         shaded: !yes("noThreeD") && !yes("noThreeD2"),
         ..plain
     })
@@ -256,7 +257,6 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
         .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
         .collect();
     let mut out = Parts {
-        text_locked: !kind.locks_text() || yes("lockText"),
         zip: &mut zip,
         types,
         taken,
@@ -994,6 +994,22 @@ fn differences(
             );
         }
     }
+    if now.kind.locks_text() {
+        // One says it is locked, the other that it is not.
+        let differs = now.text_locked != base.text_locked;
+        put(
+            "lockText",
+            "",
+            now.text_locked.then(String::new),
+            fresh || differs,
+        );
+        put(
+            "",
+            "LockText",
+            (!now.text_locked).then(|| "False".to_owned()),
+            fresh || differs,
+        );
+    }
     let flat = (!now.shaded).then(String::new);
     if matches!(now.kind, ControlKind::List | ControlKind::Drop) {
         put(
@@ -1063,22 +1079,6 @@ fn with_data(shape: &str, data: &Data<'_>) -> Option<String> {
         .position(|c| local(&c.name) == "ClientData")?;
     let old = &doc.children[at].xml;
     let client = vml::read(old)?;
-    if now.kind.locks_text() {
-        // One says it is locked, the other that it is not.
-        let differs = now.text_locked != base.text_locked;
-        put(
-            "lockText",
-            "",
-            now.text_locked.then(String::new),
-            fresh || differs,
-        );
-        put(
-            "",
-            "LockText",
-            (!now.text_locked).then(|| "False".to_owned()),
-            fresh || differs,
-        );
-    }
     let mut fields = client.children.clone();
     set_fields(&mut fields, data);
     if fields
@@ -1118,6 +1118,7 @@ fn set_fields(fields: &mut Vec<Child>, data: &Data<'_>) {
         set("SizeWithCells", (!sizes).then_some(""));
         set("Anchor", Some(&vml_anchor(anchor)));
         set("PrintObject", (!data.now.prints).then_some("False"));
+        set("Locked", (!data.now.locked).then_some("False"));
     }
     for (_, element, value) in differences(data.now, data.was) {
         if !element.is_empty() {
@@ -1187,7 +1188,6 @@ fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     let mut out = item.to_owned();
     let Some(start) = out.find("<controlPr") else {
         return out;
-        set("Locked", (!data.now.locked).then_some("False"));
     };
     let Some(end) = out[start..].find('>').map(|e| start + e + 1) else {
         return out;
@@ -1249,6 +1249,7 @@ fn new_item(drawing: &Drawing, now: &Control, shape: u32, rid: &str) -> String {
         ""
     };
     let print = if now.prints { "" } else { r#" print="0""# };
+    let lock = if now.locked { "" } else { r#" locked="0""# };
     let alt = drawing.description.as_deref().unwrap_or_default();
     let alt = match alt {
         "" => String::new(),
@@ -1318,7 +1319,6 @@ fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> Stri
             anchor: Some(&drawing.anchor),
             first,
         },
-    let lock = if now.locked { "" } else { r#" locked="0""# };
     );
     if let Some(body) = &now.look.text {
         let across = body.paragraphs.first().map(|p| p.align);

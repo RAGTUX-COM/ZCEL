@@ -1415,6 +1415,7 @@ mod tests {
             rect: [0.; 4],
             rgba: [200, 30, 30, 255].repeat(4),
         };
+        let dot = dot.png().unwrap();
         let dir = std::env::temp_dir().join(format!("zcel-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let files = ["one.png", "two.png", "three.png"].map(|name| dir.join(name));
@@ -1465,4 +1466,3 @@ mod tests {
         assert_eq!(told(&state).description.as_deref(), Some("A ring"));
     }
 }
-        let dot = dot.png().unwrap();
