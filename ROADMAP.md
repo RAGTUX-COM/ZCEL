@@ -8381,6 +8381,17 @@ under "Not planned" with its reason.
     a file zcel wrote.
   - Reset Picture brings the first image back, also one Excel kept as
     JPEG XR (read by the crate `jpeg-xr`; zcel writes none).
+  - The crate `jpeg-xr` is pinned at 0.1.0, which was read in full on
+    2026-12-25 before it was taken: 2750 lines of safe Rust with no
+    dependency, no build script and no access to files or the network,
+    the same as its repository at the tag. It reads both of Excel's images
+    in the fixture exactly as Windows' own decoder does. An image may have
+    50 million dots and 250 million samples (`JPEG_XR` in
+    `raster/adjust.rs`), a gigabyte while it is read, and is read on a
+    guarded thread (`raster/guard.rs`). `raster/adjust/hostile.rs` gives
+    it Excel's images cut short at every length and with bytes changed,
+    sizes no file holds, and noise. A later version is to be read again
+    before the pin moves.
   - Decided: the image that was is kept as the PNG or JPEG it is, which
     Excel reads, since there is no encoder of JPEG XR to be had without
     unsafe code. There is no cache of images made: each is in its drawing,
