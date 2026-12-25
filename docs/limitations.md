@@ -574,8 +574,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
   spaced nor months apart are refused. The sheet is made off the
-  window's thread, and Stop leaves the book as it was; the work already
-  begun ends by itself, unseen.
+  window's thread, and Stop leaves the book as it was. The work ends at
+  the next 4,096 cells written; only the search for the season of a long
+  series, a few seconds at most, is not broken off. Excel holds its
+  window until the sheet is made and has no Stop.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
@@ -1601,9 +1603,25 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   3-D rotation among the effects, no WordArt styles or
   text effects, no Edit Points and no scribble or
   curve drawn by hand. In the Format Shape pane those are shown and off,
-  as are Sketched style, Columns and the tiling of a picture fill; the
+  as are Sketched style, Columns and the tiling of a picture fill;
+  stacked text has no Order of lines, and goes from the left; the
   stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. An object that is not Locked is
+  around letters is saved and not drawn. Measured against Excel's pane
+  on 2026-12-25 and left as they are: Gradient fill always starts from
+  the first preset, where Excel starts from the gradient last used in
+  the session; Linear chosen after another type goes down, where Excel
+  was seen to go from the top left; a gradient stop's Position has a
+  slider; Picture or texture fill can be chosen only for a shape that
+  has one, and such a shape gets no Picture page; the sizes of an arrow
+  wait for an arrowhead; a text outline has no compound, cap or join
+  type; the first of an effect's presets is named No Shadow and the
+  like, where Excel's is None, and a glow is named without its colour;
+  Depth and Contour have no colour, 3-D Format and 3-D Rotation no
+  bevel menus, Reset, Keep text flat or Distance from ground; a
+  picture has no Artistic Effects and no presets on its Picture page; a
+  timeline's first section is named as a slicer's; with nothing selected
+  every control is shown, off, where Excel shows only the choices of
+  fill and line. An object that is not Locked is
   kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
