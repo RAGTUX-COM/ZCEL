@@ -3582,7 +3582,12 @@ mod tests {
     fn counts_no_table_can_have_are_bounded() {
         let most = u32::MAX.to_string();
         let mut table = TABLE.to_owned();
-        for key in ["firstDataRow", "firstDataCol", "rowPageCount", "colPageCount"] {
+        for key in [
+            "firstDataRow",
+            "firstDataCol",
+            "rowPageCount",
+            "colPageCount",
+        ] {
             let at = table.find(&format!(r#"{key}=""#)).unwrap() + key.len() + 2;
             let end = at + table[at..].find('"').unwrap();
             table.replace_range(at..end, &most);

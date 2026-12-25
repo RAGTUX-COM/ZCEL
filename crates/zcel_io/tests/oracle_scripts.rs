@@ -82,9 +82,14 @@ fn the_excel_to_stop_is_named() {
 fn no_process_is_stopped_by_name() {
     let by_name = |_: &str, code: &str| {
         let code = code.to_lowercase();
-        ["stop-process -name", "taskkill", "get-process excel", "get-process -name"]
-            .iter()
-            .any(|way| code.contains(way))
+        [
+            "stop-process -name",
+            "taskkill",
+            "get-process excel",
+            "get-process -name",
+        ]
+        .iter()
+        .any(|way| code.contains(way))
     };
     assert_eq!(that(by_name), [""; 0]);
 }

@@ -592,11 +592,21 @@ fn write_effects_for_excel() {
         text: ShapeColor::theme(0),
     };
     let styled = ShapeEdit::Style(intense);
-    put(&mut book, "style", rectangle, &[styled.clone()]);
+    put(&mut book, "style", rectangle, std::slice::from_ref(&styled));
     let none = ShapeEdit::NoEffect(EffectKind::Shadow);
-    put(&mut book, "style no shadow", rectangle, &[styled.clone(), none]);
+    put(
+        &mut book,
+        "style no shadow",
+        rectangle,
+        &[styled.clone(), none],
+    );
     let glow = ShapeEdit::Look(glows()[0]);
-    put(&mut book, "style glow", rectangle, &[styled.clone(), glow.clone()]);
+    put(
+        &mut book,
+        "style glow",
+        rectangle,
+        &[styled.clone(), glow.clone()],
+    );
     let none = ShapeEdit::NoEffect(EffectKind::Glow);
     put(&mut book, "style no glow", rectangle, &[styled, none]);
     put(&mut book, "line glow", by_label("Line").unwrap(), &[glow]);
@@ -605,10 +615,25 @@ fn write_effects_for_excel() {
     let text = ShapeEdit::Text("Text".into());
     let color = |c: Option<ShapeColor>| ShapeEdit::Letters(LetterEdit::Color(c));
     let theme = color(Some(ShapeColor::theme(5)));
-    put(&mut book, "text theme", rectangle, &[text.clone(), theme.clone()]);
+    put(
+        &mut book,
+        "text theme",
+        rectangle,
+        &[text.clone(), theme.clone()],
+    );
     let red = color(Some(ShapeColor::rgb(0xC0_0000)));
-    put(&mut book, "text red", rectangle, &[text.clone(), red.clone()]);
-    put(&mut book, "text automatic", rectangle, &[text.clone(), red.clone(), color(None)]);
+    put(
+        &mut book,
+        "text red",
+        rectangle,
+        &[text.clone(), red.clone()],
+    );
+    put(
+        &mut book,
+        "text automatic",
+        rectangle,
+        &[text.clone(), red.clone(), color(None)],
+    );
     put(&mut book, "text coloured first", rectangle, &[red, text]);
     let path = out.join("made-effects.xlsx");
     zcel_io::save_as(&book, sheet, &path, None).unwrap();
