@@ -284,7 +284,7 @@ impl Writer<'_> {
                     .and_then(|l| part(self.archive, &l.target))
                     .and_then(|c| chart::document(&c, &self.styles.theme(), size));
                 let Some((xml, less)) = chart else {
-                    self.lost.add("some charts");
+                    self.lost.add("some charts and diagrams");
                     return None;
                 };
                 if less {

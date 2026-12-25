@@ -503,7 +503,7 @@ fn dimension(name: &str, kind: &str, source: &Source, along_row: bool) -> String
             .enumerate()
             .filter_map(|(n, d)| {
                 let text = match d.as_ref()? {
-                    Datum::Number(n) => n.to_string(),
+                    Datum::Number(n) => crate::numbers::text(*n),
                     Datum::Text(t) => escape(t),
                 };
                 Some(format!(r#"<cx:pt idx="{n}">{text}</cx:pt>"#))

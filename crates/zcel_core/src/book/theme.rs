@@ -5,11 +5,13 @@
 //! theme colour or is called as a theme font is the cell's own, and stays.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::cell_styles::{NamedStyle, SheetLooks, looks_of};
 use super::sparklines::Sparklines;
 use super::table_styles::TableLooks;
 use super::{Book, SheetId};
+use crate::shape::ShapeTheme;
 use crate::theme::{Retheme, Theme, ThemeColors, ThemeFonts};
 use crate::{
     Border, CellRef, CellStyle, Color, ConditionalRule, DefaultFont, Gradient, GradientFill,
@@ -23,6 +25,7 @@ pub struct ThemeSnapshot {
     theme: Theme,
     table_looks: TableLooks,
     chart_accents: [u32; 6],
+    shape_theme: Arc<ShapeTheme>,
     default_font: DefaultFont,
     named_styles: Vec<NamedStyle>,
     sheets: Vec<SheetLooks>,
@@ -175,7 +178,7 @@ impl Book {
             }
         }
         self.theme = theme;
-        self.shapes_take_fonts();
+        self.shapes_take_theme();
         self.appearance_changed();
         was
     }
@@ -196,11 +199,15 @@ impl Book {
             .collect()
     }
 
-    /// Gives shapes the theme's fonts; its colours they look up.
-    fn shapes_take_fonts(&mut self) {
-        let shapes = std::sync::Arc::make_mut(&mut self.shape_theme);
+    /// Gives shapes the theme's fonts, and its lines and fills where they
+    /// are known; its colours they look up.
+    fn shapes_take_theme(&mut self) {
+        let shapes = Arc::make_mut(&mut self.shape_theme);
         shapes.major.clone_from(&self.theme.fonts.major);
         shapes.minor.clone_from(&self.theme.fonts.minor);
+        if let Some(looks) = &self.theme.effects.looks {
+            shapes.take((**looks).clone());
+        }
     }
 
     /// Changes the theme's colours to `colors`, the rest of it staying.
@@ -228,6 +235,7 @@ impl Book {
             theme: self.theme.clone(),
             table_looks: (*self.table_looks).clone(),
             chart_accents: self.chart_accents,
+            shape_theme: self.shape_theme.clone(),
             default_font: self.default_font,
             named_styles: self.named_styles.clone(),
             sheets: grids.clone().map(|(s, grid)| looks_of(s, grid)).collect(),
@@ -255,6 +263,7 @@ impl Book {
         self.theme = snapshot.theme;
         *self.table_looks = snapshot.table_looks;
         self.chart_accents = snapshot.chart_accents;
+        self.shape_theme = snapshot.shape_theme;
         self.default_font = snapshot.default_font;
         self.named_styles = snapshot.named_styles;
         for was in snapshot.sheets {
@@ -275,7 +284,6 @@ impl Book {
         for (sheet, tab) in snapshot.tabs {
             self.set_tab_color(sheet, tab);
         }
-        self.shapes_take_fonts();
         self.appearance_changed();
         now
     }
@@ -291,7 +299,8 @@ fn accents(colors: &ThemeColors) -> [u32; 6] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{COLOR_SETS, FONT_SETS, THEMES};
+    use crate::shape::{Fill, LineLook};
+    use crate::theme::{COLOR_SETS, EffectLooks, FONT_SETS, THEMES};
     use crate::{CellRange, CellRef, FontFamily, Rule, ScalePoint, ThemeFont, Threshold};
 
     fn at(s: &str) -> CellRef {
@@ -309,13 +318,35 @@ mod tests {
     #[test]
     fn shapes_take_the_new_themes_fonts() {
         let (mut book, _) = themed();
+        let before = book.shape_theme().clone();
         let was = book.apply_theme(facet());
         let fonts = facet().fonts;
         assert_eq!(book.shape_theme().major, fonts.major);
         assert_eq!(book.shape_theme().minor, fonts.minor);
         book.swap_theme(was);
-        assert_eq!(book.shape_theme().minor, book.theme().fonts.minor);
-        assert_ne!(book.shape_theme().minor, fonts.minor);
+        assert_eq!(*book.shape_theme(), before);
+        assert_ne!(before.minor, fonts.minor);
+    }
+
+    #[test]
+    fn shapes_take_the_new_themes_effects() {
+        let mut book = Book::new();
+        let before = book.shape_theme().clone();
+        let thick = LineLook {
+            width: Some(99_999.),
+            ..LineLook::default()
+        };
+        let mut theme = facet();
+        theme.effects.looks = Some(Arc::new(EffectLooks {
+            lines: vec![thick.clone()],
+            fills: vec![Fill::None],
+            backgrounds: Vec::new(),
+        }));
+        let was = book.apply_theme(theme);
+        assert_eq!(book.shape_theme().lines, [thick]);
+        assert_eq!(book.shape_theme().fills, [Fill::None]);
+        book.swap_theme(was);
+        assert_eq!(*book.shape_theme(), before);
     }
 
     /// A book with cells, a rule and a tab in theme colours and fonts.

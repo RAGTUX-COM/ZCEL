@@ -404,7 +404,7 @@ fn with_default_extension(path: PathBuf) -> PathBuf {
 
 impl Workbook {
     pub(super) fn is_dirty(&self) -> bool {
-        self.state.revision() != self.saved_revision
+        self.state.kept_revision() != self.saved_revision
     }
 
     /// A fresh untitled window nobody has typed into, which Open may reuse.
@@ -495,7 +495,7 @@ impl Workbook {
         for path in paths.paths() {
             // A dropped image goes on the sheet; anything else opens.
             if path.is_file() && super::drawings::is_picture_file(path) {
-                self.insert_picture_file(path.clone(), cx);
+                self.insert_picture_file(path.clone(), false, cx);
                 continue;
             }
             if path.is_file() {
@@ -1121,7 +1121,7 @@ impl Workbook {
                 },
                 Ok(1) => this
                     .update(cx, |wb, _| {
-                        wb.saved_revision = wb.state.revision();
+                        wb.saved_revision = wb.state.kept_revision();
                         wb.clear_recovery();
                     })
                     .is_ok(),

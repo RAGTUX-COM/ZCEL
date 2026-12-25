@@ -396,5 +396,35 @@ pub const DATA: Tab = Tab {
                 ]),
             ],
         },
+        // Excel's group is there once its add-in is on; zcel has the tools
+        // built in and shows it always.
+        Group {
+            id: "data.analyze",
+            label: "Analyze",
+            keytip: "ZA",
+            icon: fluent("data_histogram"),
+            controls: &[
+            button(
+                "data.analyze.data_analysis",
+                "Data Analysis",
+                "I",
+                fluent("data_histogram"),
+                act!(ra::DataAnalysis),
+            )
+            .with(st::idle)
+            .says("Describe, compare and model data with the tools of statistics."),
+            button(
+                "data.analyze.solver",
+                "Solver",
+                "SV",
+                fluent("calculator"),
+                act!(ra::OpenSolver),
+            )
+            .with(st::data_tool)
+            .says("Find the values of some cells that make a formula largest, smallest or a given number, within constraints."),
+            ],
+            launcher: None,
+            templates: &[Template(&[Stack(3, &[Lab("data_analysis"), Lab("solver")])])],
+        },
     ],
 };

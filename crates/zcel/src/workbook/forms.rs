@@ -16,7 +16,7 @@ use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, arrange, autocorrect, chart_design, commands,
     create_names, custom_lists, custom_views, dialog, error_checking, forecast_sheet,
-    format_control, function_dialogs, series_dialog, special_dialog, spelling, what_if,
+    format_control, function_dialogs, series_dialog, special_dialog, spelling, toolpak, what_if,
     zoom_dialog,
 };
 
@@ -35,6 +35,8 @@ pub(super) enum Form {
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
     Forecast(Box<forecast_sheet::ForecastForm>),
+    Tools(toolpak::ToolList),
+    Tool(Box<toolpak::ToolForm>),
     Evaluate(Box<zcel_core::FormulaSteps>),
     Error(error_checking::ErrorDialog),
     MoveChart(chart_design::MoveChartDialog),
@@ -91,7 +93,9 @@ impl FormsUi {
             Form::DataTable(d) => Some(d.buffer()),
             Form::Control(d) => d.buffer(),
             Form::Forecast(d) => Some(d.buffer()),
+            Form::Tool(d) => Some(d.buffer()),
             Form::Special(_)
+            | Form::Tools(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
@@ -121,7 +125,9 @@ impl FormsUi {
             Form::DataTable(d) => Some(d.buffer_ref()),
             Form::Control(d) => d.buffer_ref(),
             Form::Forecast(d) => Some(d.buffer_ref()),
+            Form::Tool(d) => Some(d.buffer_ref()),
             Form::Special(_)
+            | Form::Tools(_)
             | Form::CreateNames(_)
             | Form::GoalStatus(_)
             | Form::Evaluate(_)
@@ -257,6 +263,8 @@ impl Workbook {
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),
             Form::Forecast(d) => self.forecast_panel(d, window, cx),
+            Form::Tools(d) => self.tool_list_panel(d, window, cx),
+            Form::Tool(d) => self.tool_panel(d, window, cx),
             Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
             Form::Error(d) => self.error_panel(d, window, cx),
             Form::MoveChart(d) => self.move_chart_panel(d, window, cx),
@@ -274,7 +282,7 @@ impl Workbook {
         // Function Arguments and the What-If dialogs leave the grid in
         // reach, for the cells pointed at; the rest of the window waits
         // (`press_waits`).
-        if self.arguments_open() || self.what_if_takes_cells() {
+        if self.arguments_open() || self.what_if_takes_cells() || self.tool_takes_cells() {
             return Some(div().child(panel));
         }
         Some(

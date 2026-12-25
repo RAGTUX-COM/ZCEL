@@ -15,7 +15,7 @@ mod numbers;
 mod page;
 mod rules;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, Cursor, Write as _};
 use std::rc::Rc;
@@ -117,12 +117,38 @@ struct Table {
 /// cells it has instead.
 struct Formulas<'a> {
     tables: &'a [Table],
+    /// The names that are not written, in lower case: they are of other
+    /// files, say.
+    gone: HashSet<String>,
 }
 
 impl Formulas<'_> {
     /// The formula `text` of a cell, or of what else counts from it, in
-    /// OpenFormula; `None` for one that has no form there.
+    /// OpenFormula; `None` for one that has no form there, or uses a name
+    /// that has none.
     fn expression(&self, text: &str, sheet: &str, cell: (u32, u32)) -> Option<String> {
+        self.translated(text, sheet, cell)
+            .filter(|out| self.gone.is_empty() || !formula::uses(out, &self.gone))
+    }
+
+    /// Finds the names that cannot be written, those that use such ones
+    /// among them.
+    fn find_gone(&mut self, names: &[Name]) {
+        loop {
+            let nowhere = (u32::MAX, u32::MAX);
+            let before = self.gone.len();
+            for name in names {
+                if self.expression(&name.formula, "", nowhere).is_none() {
+                    self.gone.insert(name.name.to_lowercase());
+                }
+            }
+            if self.gone.len() == before {
+                return;
+            }
+        }
+    }
+
+    fn translated(&self, text: &str, sheet: &str, cell: (u32, u32)) -> Option<String> {
         if !text.contains('[') || self.tables.is_empty() {
             return formula::expression(text).ok();
         }
@@ -491,7 +517,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         archive: &archive,
         styles,
         strings,
-        formulas: Formulas { tables: &tables },
+        formulas: Formulas {
+            tables: &tables,
+            gone: HashSet::new(),
+        },
         lost,
         system: if from_1904 {
             DateSystem::From1904
@@ -505,6 +534,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         objects: drawings::Objects::default(),
         shown: 0,
     };
+    writer.formulas.find_gone(&names);
     let mut body = Body::new()?;
     for (i, sheet) in sheets.iter().enumerate() {
         let named = writer.names(&names, Some(i));
@@ -674,6 +704,10 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
             "threads of comments, which become notes",
         ),
         ("xl/externalLinks/", "links to other files"),
+        (
+            "xl/richData/",
+            "pictures and data types in cells, which become errors",
+        ),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
     ] {
@@ -697,6 +731,9 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         let setup = sheet.root.child("pageSetup");
         if setup.is_some_and(|p| is_set(p, "blackAndWhite", false)) {
             lost.add("printing in black and white");
+        }
+        if sheet.root.child("picture").is_some() {
+            lost.add("the backgrounds of sheets");
         }
         let styled = |t: &Node| {
             t.child("tableStyleInfo")

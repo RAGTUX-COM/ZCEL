@@ -27,6 +27,11 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::layout::{attributes, elements};
 
+mod numbers;
+mod reach;
+
+pub use reach::{Reach, led_away, reach};
+
 const LINK_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
 const PATH_REL: &str =
@@ -38,7 +43,8 @@ const LINK_TYPE: &str =
 
 /// Whether a path is written as Windows writes them.
 fn is_windows(path: &str) -> bool {
-    path.starts_with("\\\\") || path.as_bytes().get(1) == Some(&b':')
+    path.starts_with("\\\\")
+        || path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic()
 }
 
 /// Whether a path or address says by itself where the file is.
@@ -130,11 +136,16 @@ fn target_path(target: &str, dir: Option<&str>) -> String {
     if parts.last() == Some(&"") {
         parts.pop();
     }
+    // `..` goes no higher than the drive, or the share of a computer: a
+    // path that did could end on a computer it does not name.
+    let root = if dir.starts_with("\\\\") { 4 } else { 1 };
     for part in path.split(['/', '\\']) {
         match part {
             "" | "." => {}
-            ".." if parts.len() > 1 => {
-                parts.pop();
+            ".." => {
+                if parts.len() > root {
+                    parts.pop();
+                }
             }
             part => parts.push(part),
         }
@@ -227,6 +238,7 @@ fn link_parts(workbook: &Doc, rels: &Rels) -> Vec<Option<String>> {
     let Some(list) = workbook.child("externalReferences") else {
         return Vec::new();
     };
+    let rels = rels.by_ids();
     children(&list.xml)
         .iter()
         .map(|c| {
@@ -235,7 +247,7 @@ fn link_parts(workbook: &Doc, rels: &Rels) -> Vec<Option<String>> {
                 .attrs
                 .iter()
                 .find(|(k, _)| k == "id" || k.ends_with(":id"))?;
-            Some(rels.by_id(&id.1)?.part("xl"))
+            Some(rels.get(&id.1)?.part("xl"))
         })
         .collect()
 }
@@ -264,26 +276,41 @@ pub(crate) fn read(archive: &Archive, path: Option<&Path>) -> Vec<ExternalBook> 
         return Vec::new();
     }
     let dir = path.and_then(folder_of);
+    // Each part is read once. Excel writes no part for two links, and a
+    // small file could name a large one any number of times.
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let first: Vec<usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| {
+            part.as_ref()
+                .map_or(i, |part| *seen.entry(part).or_insert(i))
+        })
+        .collect();
     let mut books: Vec<ExternalBook> = parts
         .iter()
         .enumerate()
         .map(|(i, part)| {
             let mut book = part
                 .as_ref()
+                .filter(|_| first[i] == i)
                 .and_then(|part| read_book(archive, part, dir.as_deref()))
                 .unwrap_or_default();
             book.part = Some(i + 1);
             book
         })
         .collect();
+    for (i, &first) in first.iter().enumerate().filter(|(i, first)| i != *first) {
+        books[i].path = books[first].path.clone();
+    }
     // What else than cells and names reads them.
     for name in archive.entry_names() {
-        if name.ends_with(".xml")
+        if numbers::is_xml(&name)
             && !is_modelled(&name)
             && let Some(xml) = archive.read_entry(&name)
         {
-            for (n, _) in numbers_in(&xml) {
-                if let Some(book) = n.checked_sub(1).and_then(|i| books.get_mut(i)) {
+            for called in numbers::named_in(&xml) {
+                if let Some(book) = numbers::place(&called).and_then(|i| books.get_mut(i)) {
                     book.elsewhere = true;
                 }
             }
@@ -427,74 +454,6 @@ pub(crate) fn numbered(book: &Book, src: &str) -> String {
     })
 }
 
-// ---- Numbers in formulas ---------------------------------------------------
-
-/// The numbers of links that formulas in a part's XML name (`[1]`), each
-/// with where its digits stand. Formulas are the text of the elements
-/// that hold them and attributes such as a control's linked cell.
-fn numbers_in(xml: &str) -> Vec<(usize, std::ops::Range<usize>)> {
-    let mut out = Vec::new();
-    for (open, _) in xml.match_indices('[') {
-        let rest = &xml[open + 1..];
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        if digits == 0 || !rest[digits..].starts_with(']') {
-            continue;
-        }
-        let Ok(n) = rest[..digits].parse() else {
-            continue;
-        };
-        // A sheet's name, or nothing, and then `!`.
-        let after = &rest[digits + 1..];
-        let Some(end) = after.find(['!', '<', '"', '[']) else {
-            continue;
-        };
-        if !after[end..].starts_with('!') || !in_formula(xml, open) {
-            continue;
-        }
-        out.push((n, open + 1..open + 1 + digits));
-    }
-    out
-}
-
-/// Whether the text at `at` is a formula: in an element that holds one,
-/// or in an attribute.
-fn in_formula(xml: &str, at: usize) -> bool {
-    let Some(start) = xml[..at].rfind('<') else {
-        return false;
-    };
-    let tag = &xml[start + 1..at];
-    let Some(end) = tag.find('>') else {
-        return true;
-    };
-    let name = tag[..end].split([' ', '\n', '\t', '\r']).next();
-    let name = name.unwrap_or_default().rsplit(':').next();
-    matches!(
-        name.unwrap_or_default(),
-        "f" | "definedName" | "formula" | "formula1" | "formula2" | "oldFormula"
-    )
-}
-
-/// `xml` with the links' numbers in formulas changed as `to` says, by
-/// their old place; `None` when none changes.
-fn renumbered(xml: &str, to: &[Option<usize>]) -> Option<String> {
-    let mut out = String::with_capacity(xml.len());
-    let mut copied = 0;
-    for (n, digits) in numbers_in(xml) {
-        let new = n.checked_sub(1).and_then(|i| *to.get(i)?);
-        let Some(new) = new.filter(|new| new + 1 != n) else {
-            continue;
-        };
-        out.push_str(&xml[copied..digits.start]);
-        out.push_str(&(new + 1).to_string());
-        copied = digits.end;
-    }
-    if copied == 0 {
-        return None;
-    }
-    out.push_str(&xml[copied..]);
-    Some(out)
-}
-
 // ---- Writing -------------------------------------------------------------
 
 /// The package with the book's links: the parts of those that did not
@@ -558,21 +517,26 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
     // Links nothing reads go, and the others close ranks.
     let droppable =
         |link: &ExternalBook| !link.path.is_empty() && (link.broken || link.part.is_none());
-    let read: HashSet<usize> = if books.iter().any(droppable) {
-        let mut read = HashSet::new();
+    // Whatever holds a formula may name one, by its number or, where zcel
+    // took the formula from a cell, by its path, which a file does not have.
+    let place = |called: &str| numbers::place(called).or_else(|| book.external_index(called));
+    let mut read: HashSet<usize> = HashSet::new();
+    let mut by_path = false;
+    if !books.is_empty() {
         for name in names.iter().filter(|n| is_formula_part(n)) {
-            if let Some(xml) = text(&mut zip, name) {
-                read.extend(numbers_in(&xml).into_iter().map(|(n, _)| n));
+            let Some(xml) = text(&mut zip, name) else {
+                continue;
+            };
+            for called in numbers::named_in(&xml) {
+                read.extend(place(&called));
+                by_path |= numbers::place(&called).is_none();
             }
         }
-        read
-    } else {
-        HashSet::new()
-    };
+    }
     let mut to: Vec<Option<usize>> = Vec::new();
     let mut count = 0;
     for (i, link) in books.iter().enumerate() {
-        let stays = !droppable(link) || read.contains(&(i + 1));
+        let stays = !droppable(link) || read.contains(&i);
         to.push(stays.then_some(count));
         count += usize::from(stays);
     }
@@ -580,17 +544,21 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
         .iter()
         .enumerate()
         .any(|(i, new)| new.is_some_and(|new| new != i));
-    if moves {
+    if moves || by_path {
+        let number = |called: &str| {
+            let new = to.get(place(called)?).copied().flatten()?;
+            Some((new + 1).to_string())
+        };
         for name in names
             .iter()
             .filter(|n| is_formula_part(n) && *n != WORKBOOK)
         {
-            if let Some(xml) = text(&mut zip, name).and_then(|xml| renumbered(&xml, &to)) {
+            if let Some(xml) = text(&mut zip, name).and_then(|xml| numbers::mapped(&xml, &number)) {
                 replaced.insert(name.clone(), xml.into_bytes());
             }
         }
         for child in &mut workbook.children {
-            if let Some(xml) = renumbered(&child.xml, &to) {
+            if let Some(xml) = numbers::mapped(&child.xml, &number) {
                 child.xml = xml;
             }
         }
@@ -605,15 +573,29 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
         removed.insert(part.to_owned());
         removed.insert(rels_of(part));
     };
+    let used: HashSet<String> = parts
+        .iter()
+        .zip(&to)
+        .filter_map(|(part, new)| part.clone().filter(|_| new.is_some()))
+        .collect();
     for (part, _) in free.into_iter().flatten() {
-        drop_part(&part, &mut rels, &mut types);
-        taken.remove(&part);
+        if !used.contains(&part) {
+            drop_part(&part, &mut rels, &mut types);
+            taken.remove(&part);
+        }
     }
     let dir = folder_of(path);
     let mut references = String::new();
+    let mut ids: HashMap<String, String> = rels
+        .all()
+        .into_iter()
+        .rev()
+        .filter(|r| r.kind.ends_with("/externalLink"))
+        .map(|r| (r.part("xl"), r.id))
+        .collect();
     for (i, ((link, part), new)) in books.iter().zip(parts).zip(&to).enumerate() {
         if new.is_none() {
-            if let Some(part) = part {
+            if let Some(part) = part.filter(|part| !used.contains(part)) {
                 drop_part(&part, &mut rels, &mut types);
             }
             continue;
@@ -644,15 +626,11 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
                 types.add_override(&part, LINK_TYPE);
                 let id = rels.fresh_id();
                 rels.add(&id, LINK_REL, part.strip_prefix("xl/").unwrap_or(&part));
+                ids.insert(part.clone(), id);
                 part
             }
         };
-        let id = rels
-            .all()
-            .into_iter()
-            .find(|r| r.kind.ends_with("/externalLink") && r.part("xl") == part)
-            .map(|r| r.id)
-            .unwrap_or_default();
+        let id = ids.get(&part).cloned().unwrap_or_default();
         references.push_str(&format!(
             r#"<externalReference xmlns:r="{OFFICE_RELS}" r:id="{}"/>"#,
             escape(&id)
@@ -677,7 +655,7 @@ const OFFICE_RELS: &str = "http://schemas.openxmlformats.org/officeDocument/2006
 
 /// Whether a part may hold formulas that name a link.
 fn is_formula_part(part: &str) -> bool {
-    part.ends_with(".xml")
+    numbers::is_xml(part)
         && part.starts_with("xl/")
         && !part.starts_with("xl/externalLinks/")
         && part != "xl/sharedStrings.xml"
@@ -834,10 +812,11 @@ fn part_xml(link: &ExternalBook, targets: &Targets) -> String {
             out.push_str(&format!(r#"<row r="{}">"#, row[0].0.row + 1));
             for (at, value) in row {
                 let (kind, text) = match value {
-                    CellValue::Number(n) => ("", n.to_string()),
+                    CellValue::Number(n) => ("", crate::numbers::text(*n)),
                     CellValue::Text(t) => (r#" t="str""#, escape(t)),
                     CellValue::Bool(b) => (r#" t="b""#, u8::from(*b).to_string()),
                     CellValue::Error(e) => (r#" t="e""#, cached_error(*e).to_owned()),
+                    CellValue::Picture(_) => (r#" t="e""#, "#VALUE!".to_owned()),
                 };
                 out.push_str(&format!(r#"<cell r="{at}"{kind}><v>{text}</v></cell>"#));
             }
@@ -952,18 +931,19 @@ mod tests {
     }
 
     #[test]
-    fn links_are_renumbered_in_formulas_only() {
-        let xml = r#"<c:f>[2]Sheet1!$A$1+'[3]My "x" S'!B2</c:f><v>[2]a!</v><f t="n">[1]!Rate</f><control fmlaLink="[3]S!A1"/>"#;
-        let to = [Some(0), None, Some(1)];
-        assert_eq!(
-            renumbered(xml, &to).unwrap(),
-            r#"<c:f>[2]Sheet1!$A$1+'[3]My "x" S'!B2</c:f><v>[2]a!</v><f t="n">[1]!Rate</f><control fmlaLink="[2]S!A1"/>"#
-        );
-        let to = [None, Some(0), Some(1)];
-        assert_eq!(
-            renumbered("<f>[2]S!A1+[3]!N</f><t>[2]S!A1</t>", &to).unwrap(),
-            "<f>[1]S!A1+[2]!N</f><t>[2]S!A1</t>"
-        );
-        assert_eq!(renumbered("<f>A1</f>", &to), None);
+    fn a_relative_path_does_not_climb_out() {
+        for (target, dir, path) in [
+            ("../../../../x.xlsx", r"C:\a\b", r"C:\x.xlsx"),
+            ("../x.xlsx", r"\\nas\share\a", r"\\nas\share\x.xlsx"),
+            // The name of another computer in the place of this one's.
+            (
+                "../../../../../evil/share/x.xlsx",
+                r"\\nas\share\a",
+                r"\\nas\share\evil\share\x.xlsx",
+            ),
+            ("../../../x.xlsx", "/home/a", "/x.xlsx"),
+        ] {
+            assert_eq!(target_path(target, Some(dir)), path, "{target}");
+        }
     }
 }

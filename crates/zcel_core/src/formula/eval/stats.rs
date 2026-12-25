@@ -44,6 +44,7 @@ impl Eval<'_> {
                             Value::Number(n) => f(*n),
                             Value::Bool(b) => f(f64::from(u8::from(*b))),
                             Value::Error(e) => return Err(*e),
+                            Value::Picture(_) => return Err(CellError::Value),
                             Value::Text(_) | Value::Array(_) | Value::Lambda(_) => f(0.),
                         }
                     }
@@ -57,6 +58,9 @@ impl Eval<'_> {
                         CellValue::Text(_) => f(0.),
                         CellValue::Error(e) => {
                             error.get_or_insert(*e);
+                        }
+                        CellValue::Picture(_) => {
+                            error.get_or_insert(CellError::Value);
                         }
                     });
                     if let Some(e) = error {
@@ -331,8 +335,10 @@ impl Eval<'_> {
                     let (lo, hi) = (all[below as usize - 1], all[below as usize]);
                     below - 1. + (x - lo) / (hi - lo)
                 };
-                let fraction = if exclusive {
+                let fraction = if exclusive && n > 1. {
                     (rank + 1.) / (n + 1.)
+                } else if n == 1. {
+                    1.
                 } else {
                     rank / (n - 1.)
                 };

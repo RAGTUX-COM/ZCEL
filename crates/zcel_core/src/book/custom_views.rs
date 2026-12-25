@@ -4,10 +4,10 @@
 //! filtered out, to go back to at once. Each sheet's part moves with its
 //! rows and columns and goes with the sheet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 
-use super::{AutoFilter, Book, Grid, LineSplit, SheetView};
+use super::{AutoFilter, Book, Grid, LineSet, LineSplit, SheetView};
 use crate::print::PageSetup;
 use crate::{Axis, CellRange, CellRef, Frozen, LineEdit, PaneSplit, SheetId, SheetVisibility};
 
@@ -32,8 +32,8 @@ pub struct CustomView {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HiddenView {
     /// Hidden by someone; none are recorded while a filter hides rows.
-    pub rows: BTreeSet<u32>,
-    pub cols: BTreeSet<u32>,
+    pub rows: LineSet,
+    pub cols: LineSet,
     pub filter: Option<AutoFilter>,
 }
 
@@ -87,7 +87,7 @@ struct LookSnapshot {
     /// To the pixel, unlike in a view.
     split: Option<PaneSplit>,
     /// Those a filter hides are among them, unlike in a view.
-    hidden_rows: BTreeSet<u32>,
+    hidden_rows: LineSet,
 }
 
 /// A new GUID as files write them.
@@ -153,7 +153,7 @@ impl Book {
             print: print.then(|| Box::new(self.page_setup(sheet).clone())),
             hidden: hidden.then(|| HiddenView {
                 rows: if filtered {
-                    BTreeSet::new()
+                    LineSet::new()
                 } else {
                     grid.hidden_rows.clone()
                 },
@@ -355,7 +355,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
                 Axis::Rows => &mut hidden.rows,
                 Axis::Cols => &mut hidden.cols,
             };
-            *lines = lines.iter().filter_map(|l| edit.map_line(*l)).collect();
+            *lines = super::hidden::shifted(lines, edit);
             hidden.filter = hidden.filter.take().and_then(|f| f.after(edit));
         }
     }

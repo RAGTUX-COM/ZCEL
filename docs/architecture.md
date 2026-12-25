@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, CSV, PDF; read-only xls/xlsb/ods
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -74,9 +74,9 @@ does not model and what was not understood, so the user is told once.
 
 - **xlsx/xlsm** are read by zcel's own code over the zip package
   (`archive.rs`): `cells.rs` streams each worksheet's XML in one pass,
-  reading values the way calamine does (shared strings, shared formulas
-  expanded with `calamine::expand_shared_formula`, whose cells then share
-  one tree again as copies); `layout.rs`, `styles.rs`,
+  with shared strings, and shared formulas expanded as Excel does
+  (`shared_formulas.rs`), whose cells then share one tree again as
+  copies; `layout.rs`, `styles.rs`,
   `names.rs`, `conditional.rs`, `validation.rs`, `tables.rs`, `metadata.rs`
   and the `package/*` modules read the rest. Formula text has its
   `_xlfn.` prefixes stripped and `ANCHORARRAY(A1)` turned back into `A1#`
@@ -101,6 +101,10 @@ does not model and what was not understood, so the user is told once.
   `Workbook` stream, rewrites those .xlsb has too as .xlsb's and calls its
   readers, and writes the rest as XML itself. `encryption/legacy.rs`
   decrypts the stream first where it is encrypted.
+- **xls** files older than Excel 97 have nearly the same records, with
+  text in a code page and narrower references. `binary/older.rs` rewrites
+  the stream as one of Excel 97's, which `xls.rs` then reads, so there is
+  one reader to keep safe.
 - **ods** goes the same way too: `binary/ods.rs` reads `content.xml` with a
   pull reader (`ods/xml.rs`) that knows no entities but XML's own, and
   writes the same package; `ods/formula.rs` turns OpenFormula into
@@ -118,9 +122,20 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
-- **.xls files older than Excel 97** are read through
-  `calamine::open_workbook_auto` (`read_other`). All of these are
-  read-only.
+- **Saving as .xlsb and .ods** goes the reader's way backwards: the
+  `.xlsx` package a save would write is made first, whole, and
+  `binary/xlsb/write.rs` or `binary/ods/write.rs` writes the other format
+  from it, a sheet at a time, so there is no second model of a workbook.
+  What the format has no place for is gathered in words
+  (`Written::lost`) and asked about before anything reaches the disk
+  (`Prepared::left_out`). `xlsb/write/tokens.rs` parses formulas into
+  Excel's tokens, with the kind of value each argument takes from
+  `classes.rs`; the kinds were measured from files Excel saved, and
+  `tests/fixtures/tokens` holds samples. Excel is unforgiving of an
+  `.xlsb`: a rule whose tokens have another kind, a name of another
+  workbook without its cells, or an array one of whose cells is missing
+  makes it refuse the file, or close.
+- .xls files are read-only.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 
@@ -190,7 +205,9 @@ way. What is chosen in one is what its linked cell says, so it is asked of
 `Book::control`, not of the drawing; `Book::work_control` is what a press
 does to both. Its file has it three times, in its `ctrlProp` part, the
 sheet's `<control>` and the VML drawing, and a save patches all three
-(`package/controls.rs`).
+(`package/controls.rs`). Embedded objects and ActiveX controls have the
+same places but for the first, and Excel goes by the sheet's element:
+`package/objects.rs` writes them.
 
 ## Cell storage
 

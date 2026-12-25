@@ -93,7 +93,15 @@ impl Collapsed {
         let xml = with_depths(xml, self.row_depth, self.col_depth);
         let xml = mark_cols(&xml, &self.cols, "collapsed");
         let xml = mark_cols(&xml, &self.fitted, "bestFit");
-        mark_rows(&xml, &self.rows)
+        if self.rows.is_empty() {
+            return xml;
+        }
+        mark_rows(
+            &xml,
+            self.rows.iter().copied(),
+            " collapsed=\"1\"",
+            u32::MAX,
+        )
     }
 }
 
@@ -118,15 +126,21 @@ fn with_depths(xml: &str, rows: u8, cols: u8) -> String {
     format!("{}{}{}", &xml[..start], tag.to_xml(""), &xml[end..])
 }
 
-/// The part with `collapsed="1"` on each of `rows`; a row the part has no
-/// element for gets one, in its place.
-fn mark_rows(xml: &str, rows: &[u32]) -> String {
-    if rows.is_empty() {
-        return xml.to_owned();
-    }
-    let new_row = |row: u32| format!("<row r=\"{}\" collapsed=\"1\"/>", row + 1);
+/// A generated worksheet part whose rows from `first` on are all hidden,
+/// and which says that rows without an element are (`zeroHeight`): the
+/// rows above all have one, and those that have one below say they are
+/// hidden.
+pub(crate) fn hide_rest(xml: &str, first: u32) -> String {
+    mark_rows(xml, 0..first, "", first)
+}
+
+/// The part with ` collapsed="1"`, or whatever `mark` is, on each of
+/// `rows`; a row the part has no element for gets one, in its place. The
+/// elements from the row `hidden` on are marked hidden.
+fn mark_rows(xml: &str, rows: impl Iterator<Item = u32>, mark: &str, hidden: u32) -> String {
+    let new_row = |row: u32| format!("<row r=\"{}\"{mark}/>", row + 1);
     if let Some(at) = xml.find("<sheetData/>") {
-        let rows: String = rows.iter().map(|r| new_row(*r)).collect();
+        let rows: String = rows.map(new_row).collect();
         return format!(
             "{}<sheetData>{rows}</sheetData>{}",
             &xml[..at],
@@ -136,8 +150,8 @@ fn mark_rows(xml: &str, rows: &[u32]) -> String {
     let Some(end) = xml.find("</sheetData>") else {
         return xml.to_owned();
     };
-    let mut out = String::with_capacity(xml.len() + rows.len() * 32);
-    let mut left = rows.iter().copied().peekable();
+    let mut out = String::with_capacity(xml.len() + rows.size_hint().0 * 32);
+    let mut left = rows.peekable();
     let mut done = 0;
     const OPEN: &str = "<row r=\"";
     while let Some(found) = xml[done..end].find(OPEN) {
@@ -170,7 +184,10 @@ fn mark_rows(xml: &str, rows: &[u32]) -> String {
         };
         out.push_str(&xml[start..tag_end]);
         if left.next_if_eq(&row).is_some() {
-            out.push_str(" collapsed=\"1\"");
+            out.push_str(mark);
+        }
+        if row >= hidden && !xml[start..tag_end].contains(" hidden=\"") {
+            out.push_str(" hidden=\"1\"");
         }
         done = tag_end;
     }
@@ -308,6 +325,32 @@ pub(crate) fn with_summary_sides(inner: &str, built: Option<&Tag>) -> String {
 mod tests {
     use super::*;
 
+    fn collapsed(xml: &str, rows: &[u32]) -> String {
+        mark_rows(xml, rows.iter().copied(), " collapsed=\"1\"", u32::MAX)
+    }
+
+    #[test]
+    fn rows_above_hidden_ones_have_an_element_and_those_below_say_so() {
+        let xml = |rows: &str| format!("<worksheet><sheetData>{rows}</sheetData></worksheet>");
+        let cell = r#"<c r="B6"><v>1</v></c>"#;
+        assert_eq!(
+            hide_rest(
+                &xml(&format!(
+                    r#"<row r="2" ht="20"/><row r="5" hidden="1"/><row r="6">{cell}</row>"#
+                )),
+                3
+            ),
+            xml(&format!(
+                r#"<row r="1"/><row r="2" ht="20"/><row r="3"/><row r="5" hidden="1"/><row r="6" hidden="1">{cell}</row>"#
+            ))
+        );
+        assert_eq!(
+            hide_rest("<worksheet><sheetData/></worksheet>", 1),
+            xml(r#"<row r="1"/>"#)
+        );
+        assert_eq!(hide_rest(&xml(""), 0), xml(""));
+    }
+
     #[test]
     fn summary_sides_replace_the_files_and_keep_its_other_settings() {
         let above = Tag::parse(r#"<outlinePr summaryBelow="0"/>"#).unwrap();
@@ -346,7 +389,7 @@ mod tests {
     fn rows_are_marked_where_they_are_or_added_in_their_place() {
         let xml = r#"<worksheet><sheetData><row r="2" spans="1:1"><c r="A2"><v>1</v></c></row><row r="4" hidden="1" outlineLevel="1"/><row r="9"><c r="A9"><v>2</v></c></row></sheetData></worksheet>"#;
         assert_eq!(
-            mark_rows(xml, &[0, 1, 3, 5, 11]),
+            collapsed(xml, &[0, 1, 3, 5, 11]),
             concat!(
                 r#"<worksheet><sheetData><row r="1" collapsed="1"/>"#,
                 r#"<row r="2" spans="1:1" collapsed="1"><c r="A2"><v>1</v></c></row>"#,
@@ -356,10 +399,10 @@ mod tests {
             )
         );
         assert_eq!(
-            mark_rows("<worksheet><sheetData/></worksheet>", &[2]),
+            collapsed("<worksheet><sheetData/></worksheet>", &[2]),
             r#"<worksheet><sheetData><row r="3" collapsed="1"/></sheetData></worksheet>"#
         );
-        assert_eq!(mark_rows(xml, &[]), xml);
+        assert_eq!(collapsed(xml, &[]), xml);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use tiny_skia::FillRule;
 use zcel_core::shape::mark::{Affine, Cap, Join, Point, Segment};
 
 use super::Bytes;
-use super::canvas::{Clip, Combine, Cover};
+use super::canvas::{Canvas, Clip, Combine, Cover};
 use super::dib::Bitmap;
 use super::player::{Brush, Color, Dash, Pen, Player, Put, State, arc_path, box_path};
 use super::text::Letter;
@@ -174,7 +174,7 @@ fn records(part: &[u8]) -> impl Iterator<Item = (u16, u16, Bytes<'_>)> {
 impl Plus {
     /// `None` when the file's older records are to be played: it has no
     /// newer ones, or has both and asks for what zcel does not know.
-    pub(super) fn new(parts: &[&[u8]]) -> Option<Self> {
+    pub(super) fn new(parts: &[&[u8]], canvas: &mut Canvas) -> Option<Self> {
         let (0x4001, flags, _) = records(parts.first()?).next()? else {
             return None;
         };
@@ -189,33 +189,10 @@ impl Plus {
             dpi: (96., 96.),
         };
         let both = flags & 1 != 0;
-        if both && !plus.knows(parts) {
+        if both && !knows(parts, canvas) {
             return None;
         }
         Some(plus)
-    }
-
-    fn knows(&self, parts: &[&[u8]]) -> bool {
-        let mut pending = None;
-        parts
-            .iter()
-            .flat_map(|p| records(p))
-            .all(|(kind, flags, r)| match kind {
-                0x4008 => match gather(&mut pending, flags, &r) {
-                    Some(whole) => match whole.as_deref() {
-                        Some(whole) => {
-                            object(flags >> 8 & 0x7f, whole).is_some_and(|(_, sure)| sure)
-                        }
-                        None => true,
-                    },
-                    None => false,
-                },
-                // Curves through points, effects, and the terminal server's.
-                0x4003 | 0x4016..=0x4018 | 0x4037..=0x403a => false,
-                // Text is where the older records put it.
-                0x401c => false,
-                _ => (0x4001..=0x403a).contains(&kind),
-            })
     }
 
     pub(super) fn play(&mut self, part: &[u8], player: &mut Player) {
@@ -260,6 +237,10 @@ impl Plus {
     }
 
     fn fill(&self, player: &mut Player, path: &[Segment], paint: &Paint, winding: bool) {
+        // One object may be drawn by many records.
+        if !player.canvas.spend(8 * path.len() as u64 + 64) {
+            return;
+        }
         let path = player.map().path(path);
         let within = player.shown_area();
         let rule = if winding {
@@ -282,7 +263,8 @@ impl Plus {
                 let at = |x: i32, y: i32| {
                     gradient.at(back.apply((f64::from(x) + 0.5, f64::from(y) + 0.5)).0)
                 };
-                player.paint_each(cover, &at);
+                // Light is worked out by powers.
+                player.paint_each(cover, &at, if gradient.light { 60 } else { 12 });
             }
         }
     }
@@ -291,6 +273,9 @@ impl Plus {
         let Some(Object::Stroke(stroke)) = self.objects.get(&pen) else {
             return;
         };
+        if !player.canvas.spend(8 * path.len() as u64 + 64) {
+            return;
+        }
         let map = player.map();
         let of_pen = if stroke.unit == 0 {
             map
@@ -333,6 +318,13 @@ impl Plus {
 
     fn region(&self, player: &mut Player, region: &Region, depth: u32) -> Clip {
         let bare = player.canvas.no_clip();
+        let length = match region {
+            Region::Path(path) => path.len() as u64,
+            _ => 0,
+        };
+        if !player.canvas.spend(8 * length + 64) {
+            return bare;
+        }
         let cover = match region {
             Region::Whole => return bare,
             Region::Empty => None,
@@ -371,7 +363,7 @@ impl Plus {
             0x4004 => self.hands_over = true,
             0x4008 => {
                 if let Some(Some(whole)) = gather(&mut self.pending, flags, r) {
-                    let (object, _) = object(flags >> 8 & 0x7f, &whole)?;
+                    let (object, _) = object(flags >> 8 & 0x7f, &whole, &mut player.canvas, false)?;
                     self.objects.insert(id, object);
                 }
             }
@@ -751,6 +743,31 @@ impl Plus {
     }
 }
 
+/// Whether zcel knows all that a file's newer records ask for. Images are
+/// only looked at, not unpacked.
+fn knows(parts: &[&[u8]], canvas: &mut Canvas) -> bool {
+    let mut pending = None;
+    parts
+        .iter()
+        .flat_map(|p| records(p))
+        .all(|(kind, flags, r)| match kind {
+            0x4008 => match gather(&mut pending, flags, &r) {
+                Some(whole) => match whole.as_deref() {
+                    Some(whole) => {
+                        object(flags >> 8 & 0x7f, whole, canvas, true).is_some_and(|(_, sure)| sure)
+                    }
+                    None => true,
+                },
+                None => false,
+            },
+            // Curves through points, effects, and the terminal server's.
+            0x4003 | 0x4016..=0x4018 | 0x4037..=0x403a => false,
+            // Text is where the older records put it.
+            0x401c => false,
+            _ => (0x4001..=0x403a).contains(&kind),
+        })
+}
+
 fn join(player: &mut Player, a: &Clip, b: &Clip, how: u32) -> Clip {
     // The last way is the fourth the other way round.
     let (a, b, how) = match how {
@@ -802,16 +819,17 @@ fn gather(pending: &mut Option<(u16, Vec<u8>)>, flags: u16, r: &Bytes) -> Option
     Some(None)
 }
 
-/// An object from its data, and whether zcel knows all it says.
-fn object(kind: u16, data: &[u8]) -> Option<(Object, bool)> {
+/// An object from its data, and whether zcel knows all it says. An image
+/// is one dot when only `asked` for that.
+fn object(kind: u16, data: &[u8], canvas: &mut Canvas, asked: bool) -> Option<(Object, bool)> {
     let r = Bytes(data);
     Some(match kind {
         1 => {
-            let (paint, sure) = brush(data)?;
+            let (paint, sure) = brush(data, canvas, asked)?;
             (Object::Paint(paint), sure)
         }
         2 => {
-            let (stroke, sure) = pen(&r)?;
+            let (stroke, sure) = pen(&r, canvas, asked)?;
             (Object::Stroke(Rc::new(stroke)), sure)
         }
         3 => (Object::Path(Rc::new(path(data)?)), true),
@@ -820,7 +838,7 @@ fn object(kind: u16, data: &[u8]) -> Option<(Object, bool)> {
             let region = region(&r, &mut at, 0)?;
             (Object::Region(region), true)
         }
-        5 => (Object::Image(Rc::new(image(&r)?)), true),
+        5 => (Object::Image(Rc::new(image(&r, canvas, asked)?)), true),
         6 => {
             let name = r.slice(24, (r.u32(20)? as usize).checked_mul(2)?)?;
             let face = Face {
@@ -846,7 +864,7 @@ fn object(kind: u16, data: &[u8]) -> Option<(Object, bool)> {
     })
 }
 
-fn brush(data: &[u8]) -> Option<(Paint, bool)> {
+fn brush(data: &[u8], canvas: &mut Canvas, asked: bool) -> Option<(Paint, bool)> {
     let r = Bytes(data);
     let solid = |v: u32| Paint::Plain(Brush::Solid(argb(v)));
     Some(match r.u32(4)? {
@@ -860,7 +878,7 @@ fn brush(data: &[u8]) -> Option<(Paint, bool)> {
         }
         2 => {
             let at = if r.u32(8)? & 2 != 0 { 40 } else { 16 };
-            let map = image(&Bytes(data.get(at..)?))?;
+            let map = image(&Bytes(data.get(at..)?), canvas, asked)?;
             let brush = Brush::Tile {
                 map: Rc::new(map),
                 mono: false,
@@ -917,7 +935,7 @@ fn brush(data: &[u8]) -> Option<(Paint, bool)> {
     })
 }
 
-fn pen(r: &Bytes) -> Option<(Stroke, bool)> {
+fn pen(r: &Bytes, canvas: &mut Canvas, asked: bool) -> Option<(Stroke, bool)> {
     let (flags, unit) = (r.u32(8)?, r.u32(12)?);
     let width = r.real(16)?.abs();
     let mut at = 20;
@@ -961,7 +979,7 @@ fn pen(r: &Bytes) -> Option<(Stroke, bool)> {
             at = at.checked_add(4 + r.u32(at)? as usize)?;
         }
     }
-    let (paint, known) = brush(r.0.get(at..)?)?;
+    let (paint, known) = brush(r.0.get(at..)?, canvas, asked)?;
     // Dashes of its own may come without a style.
     let dashed = style != 0 || !own_dash.is_empty();
     let cap = match if dashed { dash_cap } else { start } {
@@ -1059,7 +1077,7 @@ fn region(r: &Bytes, at: &mut usize, depth: u32) -> Option<Region> {
     })
 }
 
-fn image(r: &Bytes) -> Option<Bitmap> {
+fn image(r: &Bytes, canvas: &mut Canvas, asked: bool) -> Option<Bitmap> {
     if r.u32(4)? != 1 {
         return None;
     }
@@ -1067,10 +1085,18 @@ fn image(r: &Bytes) -> Option<Bitmap> {
     let stride = r.i32(16)?.unsigned_abs() as usize;
     let (format, packed) = (r.u32(20)?, r.u32(24)?);
     let bits = r.0.get(28..)?;
-    if packed == 1 {
-        return Bitmap::packed(bits);
+    if asked {
+        if packed == 1 {
+            Bitmap::packed_size(bits)?;
+        } else if !matches!(format, 0x21808 | 0x22009 | 0x26200a | 0xe200b) {
+            return None;
+        }
+        return Bitmap::made(1, 1, canvas);
     }
-    let mut out = Bitmap::bare(width, height)?;
+    if packed == 1 {
+        return Bitmap::packed(bits, canvas);
+    }
+    let mut out = Bitmap::made(width, height, canvas)?;
     let rows = out.rgba.chunks_mut(width as usize);
     for (row, line) in rows.zip(bits.chunks(stride.max(1))) {
         let line = Bytes(line);

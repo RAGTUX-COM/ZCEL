@@ -1,8 +1,8 @@
 //! Column widths, row heights, cell number formats and styles, hidden
 //! rows and columns, the AutoFilter and frozen panes from an xlsx
-//! package, which calamine does not expose.
+//! package.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
 use quick_xml::events::{BytesStart, Event};
@@ -40,6 +40,10 @@ pub struct SheetLayout {
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
     pub hidden_rows: Vec<u32>,
+    /// The rows the file does not have are hidden (`zeroHeight`), and then
+    /// those it has and does not hide.
+    pub zero_height: bool,
+    pub shown_rows: Vec<u32>,
     /// Zero-based columns marked hidden.
     pub hidden_cols: Vec<u32>,
     /// The groups of rows and of columns: each grouped line's level, the
@@ -93,13 +97,26 @@ pub struct SheetLayout {
     pub outline_symbols_hidden: bool,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
-    /// Styles whole columns and rows have (`<col style>`, `<row s>`).
+    /// Styles whole columns and rows have (`<col style>`, `<row s>`), and
+    /// their number formats. Where a cell's column or row has one, the
+    /// cell's plain style and General are listed too, and so are a row's
+    /// on a sheet whose columns have one.
     pub col_styles: Vec<(u32, CellStyle)>,
     pub row_styles: Vec<(u32, CellStyle)>,
+    pub col_formats: Vec<(u32, String)>,
+    pub row_formats: Vec<(u32, String)>,
+    /// The columns, and the rows, that have a style, and those that have
+    /// a number format.
+    styled_cols: HashSet<u32>,
+    styled_rows: HashSet<u32>,
+    formatted_cols: HashSet<u32>,
+    formatted_rows: HashSet<u32>,
     /// The tab's colour as the `<tabColor>` attributes name it, resolved
     /// into `tab_color` by [`read_layout`].
     pub(crate) tab_color_attrs: Option<HashMap<String, String>>,
     pub tab_color: Option<Color>,
+    /// The relationship of the picture behind the cells (`<picture>`).
+    pub background: Option<String>,
     /// Where the first view left the sheet: its selection and scroll.
     pub view: Option<SheetView>,
     /// Every area of the first view's selection, when it has several.
@@ -135,7 +152,7 @@ pub(crate) fn read_layout(
         let mut layout = sheet_layout(xml.as_bytes(), &styles, &looks);
         if let Some(read) = cells.remove(&name) {
             for row in &read.rows {
-                layout.add_row(row, &looks);
+                layout.add_row(row, &styles, &looks);
             }
             for &(at, style) in &read.styles {
                 layout.add_cell(at, style, &styles, &looks);
@@ -164,10 +181,12 @@ pub(crate) fn read_layout(
 
 impl SheetLayout {
     /// Takes in a `<row>`'s hidden flag, style, height and outline level.
-    fn add_row(&mut self, row: &RowRecord, looks: &[CellStyle]) {
+    fn add_row(&mut self, row: &RowRecord, styles: &[Option<String>], looks: &[CellStyle]) {
         let index = row.row - 1;
         if row.hidden {
             self.hidden_rows.push(index);
+        } else if self.zero_height {
+            self.shown_rows.push(index);
         }
         if row.outline_level > 0 {
             self.row_levels.push((index, row.outline_level));
@@ -175,13 +194,20 @@ impl SheetLayout {
         if row.collapsed {
             self.collapsed_rows.push(index);
         }
-        if row.custom_format
-            && let Some(look) = row
-                .style
-                .and_then(|i| looks.get(i))
-                .filter(|l| !l.is_default())
-        {
-            self.row_styles.push((index, *look));
+        if row.custom_format {
+            // Without a style it has the plain one.
+            let style = row.style.unwrap_or(0);
+            let look = looks.get(style).copied().unwrap_or_default();
+            if !self.styled_cols.is_empty() || !look.is_default() {
+                self.row_styles.push((index, look));
+                self.styled_rows.insert(index);
+            }
+            let lent = !self.formatted_cols.is_empty();
+            let code = styles.get(style).cloned().flatten();
+            if let Some(code) = code.or_else(|| lent.then(general)) {
+                self.row_formats.push((index, code));
+                self.formatted_rows.insert(index);
+            }
         }
         if let Some(points) = row.height {
             let height = RowHeight {
@@ -201,13 +227,21 @@ impl SheetLayout {
         styles: &[Option<String>],
         looks: &[CellStyle],
     ) {
-        if let Some(code) = styles.get(style).and_then(Option::as_ref) {
-            self.formats.push((at, code.clone()));
+        let lent = self.formatted_rows.contains(&at.row) || self.formatted_cols.contains(&at.col);
+        let code = styles.get(style).cloned().flatten();
+        if let Some(code) = code.or_else(|| lent.then(general)) {
+            self.formats.push((at, code));
         }
-        if let Some(look) = looks.get(style).filter(|l| !l.is_default()) {
-            self.styles.push((at, *look));
+        let look = looks.get(style).copied().unwrap_or_default();
+        let lent = self.styled_rows.contains(&at.row) || self.styled_cols.contains(&at.col);
+        if lent || !look.is_default() {
+            self.styles.push((at, look));
         }
     }
+}
+
+fn general() -> String {
+    "General".to_owned()
 }
 
 pub(crate) fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
@@ -240,7 +274,10 @@ pub(crate) fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
 fn style_formats(xml: &str) -> Vec<Option<String>> {
     let custom: HashMap<u32, String> = elements(xml, "numFmt")
         .into_iter()
-        .filter_map(|mut a| Some((a.get("numFmtId")?.parse().ok()?, a.remove("formatCode")?)))
+        .filter_map(|mut a| {
+            let code = crate::styles::number_codes::shown(&a.remove("formatCode")?);
+            Some((a.get("numFmtId")?.parse().ok()?, code))
+        })
         .collect();
 
     // Only `<xf>` inside `<cellXfs>` are cell styles; `<cellStyleXfs>` also
@@ -420,6 +457,9 @@ fn sheet_layout(
             match event {
                 Ok(Event::Start(e) | Event::Empty(e)) => {
                     let attrs = attributes(&e);
+                    if e.local_name().as_ref() == "picture" {
+                        layout.background = relationship(&attrs);
+                    }
                     read_filter(e.local_name().as_ref(), &attrs, &mut layout, &mut column);
                     if empty {
                         end_filter(e.local_name().as_ref(), &mut layout, &mut column);
@@ -552,6 +592,7 @@ fn sheet_layout(
                         .and_then(|h| h.parse::<f32>().ok())
                         .filter(|h| *h > 0.);
                     layout.custom_default_height = col_flag(&attrs, "customHeight");
+                    layout.zero_height = col_flag(&attrs, "zeroHeight");
                     layout.default_col_width = zcel_core::DefaultColWidth {
                         base: attrs
                             .get("baseColWidth")
@@ -579,29 +620,46 @@ fn sheet_layout(
                             layout.collapsed_cols.extend(span);
                         }
                     }
-                    let look = attrs
-                        .get("style")
-                        .and_then(|s| s.parse::<usize>().ok())
-                        .and_then(|i| looks.get(i))
-                        .filter(|l| !l.is_default());
-                    if let Some(look) = look {
+                    let style = attrs.get("style").and_then(|s| s.parse::<usize>().ok());
+                    let look = style.and_then(|i| looks.get(i));
+                    let look = look.filter(|l| !l.is_default());
+                    let code = style.and_then(|i| styles.get(i)?.as_ref());
+                    if look.is_some() || code.is_some() {
                         let bound = |key: &str| attrs.get(key).and_then(|v| v.parse::<u32>().ok());
                         if let (Some(min), Some(max)) = (bound("min"), bound("max"))
                             && min >= 1
                             && max >= min
-                            && max - min < MAX_SPAN
                         {
-                            layout
-                                .col_styles
-                                .extend((min - 1..max.min(MAX_COLS)).map(|c| (c, *look)));
+                            // A file may say any number of times that all
+                            // have one; the first counts.
+                            let all = MAX_COLS as usize;
+                            let cols = min - 1..max.min(MAX_COLS);
+                            for (col, look) in cols.clone().zip(look.into_iter().cycle()) {
+                                if layout.styled_cols.len() == all {
+                                    break;
+                                }
+                                if layout.styled_cols.insert(col) {
+                                    layout.col_styles.push((col, *look));
+                                }
+                            }
+                            for (col, code) in cols.zip(code.into_iter().cycle()) {
+                                if layout.formatted_cols.len() == all {
+                                    break;
+                                }
+                                if layout.formatted_cols.insert(col) {
+                                    layout.col_formats.push((col, code.clone()));
+                                }
+                            }
                         }
                     }
                 }
+                // Here on a sheet without cells: its `<sheetData/>` has no end.
+                "picture" => layout.background = relationship(&attributes(&e)),
                 // Loading reads these with the cells and leaves them out of
                 // the part; a whole worksheet part still has them.
                 "row" => {
                     if let Some(row) = RowRecord::of(&e) {
-                        layout.add_row(&row, looks);
+                        layout.add_row(&row, styles, looks);
                     }
                 }
                 "c" => {
@@ -624,6 +682,12 @@ fn sheet_layout(
         }
         buf.clear();
     }
+}
+
+/// The `r:id` among `attrs`.
+fn relationship(attrs: &HashMap<String, String>) -> Option<String> {
+    let id = attrs.iter().find(|(key, _)| key.ends_with(":id"));
+    id.map(|(_, id)| id.clone())
 }
 
 /// A `<filterColumn>` being read.

@@ -53,7 +53,14 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
     let from = sources.drawing_part(sheet_id)?;
     let mut carried = Carried::default();
     let mut done = HashMap::new();
-    for id in relationship_ids(xml) {
+    let mut ids = relationship_ids(xml);
+    // The element of a diagram does not name its drawing: its data does.
+    let drawing_of = diagram_data(xml).and_then(|id| {
+        let data = from.rels.by_id(&id).filter(|r| !r.external)?;
+        diagram_drawing(&text(&mut sources.zip, &data.part(dir_of(&from.part)))?)
+    });
+    ids.extend(drawing_of.filter(|id| from.rels.by_id(id).is_some()));
+    for id in ids {
         if id.is_empty() || carried.rels.iter().any(|r| r.id == id) {
             continue;
         }
@@ -64,6 +71,7 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
             &from.part,
             &mut carried.parts,
             &mut done,
+            super::MOST_LINKS,
         )?;
         carried.rels.push(rel);
     }
@@ -71,14 +79,17 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
 }
 
 /// A relationship of `owner` with the part it names, and what that names
-/// in turn, added to `parts`. `done` has the parts added, by name.
+/// in turn, added to `parts`. `done` has the parts added, by name; a chain
+/// of more than `links` of them is not carried.
 fn carry_rel(
     sources: &mut Sources<'_>,
     rel: &super::super::Rel,
     owner: &str,
     parts: &mut Vec<CarriedPart>,
     done: &mut HashMap<String, usize>,
+    links: usize,
 ) -> Option<CarriedRel> {
+    let links = links.checked_sub(1)?;
     let target = if rel.external {
         CarriedTarget::External(rel.target.clone())
     } else {
@@ -100,7 +111,7 @@ fn carry_rel(
                     .and_then(Rels::parse)
                     .map_or_else(Vec::new, |r| r.all());
                 for rel in rels {
-                    let rel = carry_rel(sources, &rel, &name, parts, done)?;
+                    let rel = carry_rel(sources, &rel, &name, parts, done, links)?;
                     parts[at].rels.push(rel);
                 }
                 at
@@ -112,6 +123,18 @@ fn carry_rel(
         kind: rel.kind.clone(),
         target,
     })
+}
+
+/// Whether the part `rel` names can be carried; for the tests.
+#[cfg(test)]
+pub(super) fn carried(
+    sources: &mut Sources<'_>,
+    rel: &super::super::Rel,
+    owner: &str,
+    parts: &mut Vec<CarriedPart>,
+) -> bool {
+    let mut done = HashMap::new();
+    carry_rel(sources, rel, owner, parts, &mut done, super::MOST_LINKS).is_some()
 }
 
 /// `xml` declaring the namespaces that `root`, which it was in, declares.
@@ -176,7 +199,7 @@ pub(super) fn renumbered(xml: &str, next: &mut u32) -> String {
 /// `xml` with the start tag of every element called `name`, whatever its
 /// prefix, as `change` has it. An empty element it gives nothing for is
 /// left out.
-pub(super) fn each_tag(
+pub(in crate::package) fn each_tag(
     xml: &str,
     name: &str,
     mut change: impl FnMut(Tag) -> Option<Tag>,
@@ -231,7 +254,7 @@ fn tag_end(xml: &str) -> Option<usize> {
 }
 
 /// Where the parts copies carry are written.
-pub(super) struct Carrier<'a, 'z, 'b> {
+pub(in crate::package) struct Carrier<'a, 'z, 'b> {
     pub zip: &'z mut Zip<'b>,
     pub out: Out<'a>,
     /// Image parts written in this save.
@@ -256,7 +279,13 @@ impl Carrier<'_, '_, '_> {
         names: &crate::chart_ex::Names,
     ) -> String {
         let mut ids: HashMap<&str, String> = HashMap::new();
-        for rel in &carried.rels {
+        // The data of a diagram names its drawing, whose id comes first.
+        let data = diagram_data(xml);
+        let (last, first): (Vec<_>, Vec<_>) = carried
+            .rels
+            .iter()
+            .partition(|r| Some(&r.id) == data.as_ref());
+        for rel in first.into_iter().chain(last) {
             let id = match &rel.target {
                 CarriedTarget::External(target) => {
                     let held = self
@@ -275,6 +304,18 @@ impl Carrier<'_, '_, '_> {
                 }
                 CarriedTarget::Part(at) => {
                     let mut parts = carried.parts.clone();
+                    if Some(&rel.id) == data.as_ref() {
+                        let xml = String::from_utf8_lossy(&parts[*at].bytes).into_owned();
+                        let named = diagram_drawing(&xml);
+                        let now = named.as_deref().and_then(|old| ids.get(old));
+                        if let Some(now) = now {
+                            let renamed = each_tag(&xml, "dataModelExt", |mut tag| {
+                                tag.set("relId", now.clone());
+                                Some(tag)
+                            });
+                            parts[*at].bytes = renamed.into_bytes().into();
+                        }
+                    }
                     let chart = match &drawing.kind {
                         DrawingKind::Chart(chart) if is_chart(&rel.kind) => Some(&**chart),
                         _ => None,
@@ -459,9 +500,12 @@ pub(super) fn with_ids(xml: &str, ids: &HashMap<&str, String>) -> String {
         let Some(end) = value.find('"') else {
             break;
         };
-        let key = before.rsplit([' ', '<']).next().unwrap_or_default();
+        let key = before
+            .rsplit([' ', '<', '\t', '\r', '\n'])
+            .next()
+            .unwrap_or_default();
         out.push_str(&rest[..at + 2]);
-        match ids.get(&value[..end]).filter(|_| key.starts_with("r:")) {
+        match ids.get(&value[..end]).filter(|_| names_relationship(key)) {
             Some(id) => out.push_str(id),
             None => out.push_str(&value[..end]),
         }

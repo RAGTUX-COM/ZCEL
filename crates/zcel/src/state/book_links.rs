@@ -256,16 +256,7 @@ impl GridState {
             return;
         }
         let was = self.book.links();
-        // Together, so that a formula that reads two of them shows what
-        // it showed.
-        let mut edits = LinkEdits::default();
-        for index in links {
-            for edit in self.book.break_link(*index).cells {
-                if !edits.cells.iter().any(|e| (e.0, e.1) == (edit.0, edit.1)) {
-                    edits.cells.push(edit);
-                }
-            }
-        }
+        let edits = self.book.break_links(links);
         self.link_step(was, edits, |_| ());
     }
 
@@ -544,6 +535,53 @@ mod tests {
         s.redo();
         assert!(s.book_links().is_empty());
         assert_eq!(held(&s, "D1"), "5");
+    }
+
+    #[test]
+    fn undoing_a_step_with_links_puts_arrays_back_whole() {
+        let mut s = linked();
+        let far = r"'C:\money\[Plan.xlsx]Sheet1'!A1:A3";
+        enter(&mut s, "E1", &format!("={far}"));
+        let sheet = s.sheet();
+        let block = zcel_core::CellRange::new(at("G1"), at("G3"));
+        s.book
+            .set_array_formula(sheet, block, &format!("={far}*2"))
+            .unwrap();
+        s.define_name("Far", None, r"'C:\money\[Plan.xlsx]Sheet1'!$A$1")
+            .unwrap();
+        read_wanted(&mut s, &source(1.));
+        let cells = [
+            "A1", "B2", "C1", "E1", "E2", "E3", "G1", "G2", "G3", "E4", "G4",
+        ];
+        let state = |s: &GridState| {
+            let each = cells.map(|c| (held(s, c), show(s, c)));
+            let blocks = ["E1", "G1"].map(|c| {
+                let fixed = s.book.fixed_array(s.sheet(), at(c));
+                (fixed, s.book.spill_range(s.sheet(), at(c)))
+            });
+            let far = s.book.name_formula("Far", None).map(ToOwned::to_owned);
+            (each, blocks, far, s.book.links())
+        };
+        let before = state(&s);
+        assert_eq!((show(&s, "E3"), show(&s, "G3")), ("3".into(), "6".into()));
+        let index = s.book_links()[0].index;
+
+        s.break_links(&[index]);
+        assert_eq!((held(&s, "E3"), held(&s, "G3")), ("3".into(), "6".into()));
+        let broken = state(&s);
+        s.undo();
+        assert_eq!(state(&s), before);
+        s.redo();
+        assert_eq!(state(&s), broken);
+        s.undo();
+
+        s.change_link_source(index, OTHER, &source(5.));
+        assert_eq!((show(&s, "E3"), show(&s, "G3")), ("15".into(), "30".into()));
+        let changed = state(&s);
+        s.undo();
+        assert_eq!(state(&s), before);
+        s.redo();
+        assert_eq!(state(&s), changed);
     }
 
     #[test]

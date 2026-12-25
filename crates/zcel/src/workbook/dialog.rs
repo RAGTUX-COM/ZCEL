@@ -2181,6 +2181,17 @@ mod tests {
                 vec![Act(Box::new(sizes::ColumnWidthDialog))],
             ),
             ("Sort", vec![Act(Box::new(SortDialog))]),
+            (
+                "Data Analysis",
+                vec![Act(Box::new(crate::workbook::toolpak::DataAnalysis))],
+            ),
+            (
+                "Anova: Single Factor",
+                vec![
+                    Act(Box::new(crate::workbook::toolpak::DataAnalysis)),
+                    Press("enter"),
+                ],
+            ),
             ("Zoom", vec![Act(Box::new(zoom_dialog::OpenZoom))]),
             (
                 "Custom Views",
@@ -2289,6 +2300,10 @@ mod tests {
                 vec![Act(Box::new(crate::workbook::scenarios::ScenarioManager))],
             ),
             (
+                "Solver Parameters",
+                vec![Act(Box::new(crate::workbook::solver::OpenSolver))],
+            ),
+            (
                 "Series",
                 vec![Act(Box::new(crate::workbook::series_dialog::FillSeries))],
             ),
@@ -2344,6 +2359,10 @@ mod tests {
                 vec![Act(Box::new(
                     crate::workbook::book_themes::CustomizeThemeFonts,
                 ))],
+            ),
+            (
+                "Symbol",
+                vec![Act(Box::new(crate::workbook::symbol::InsertSymbol))],
             ),
             (
                 "New Formatting Rule",

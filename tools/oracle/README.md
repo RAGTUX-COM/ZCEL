@@ -134,6 +134,8 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
 pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
+pwsh tools/oracle/windows/make-solver.ps1 [-Only name]  # Excel's Solver solves the models of solver-cases.txt
+pwsh tools/oracle/windows/make-solver-file.ps1 [-Check file]  # a workbook with Solver models, or what the add-in reads of one
 python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
@@ -147,6 +149,7 @@ pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
+pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
 pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins
@@ -154,6 +157,7 @@ pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
 pwsh tools/oracle/windows/check-data-table.ps1 saved.xlsx  # are zcel's saved data tables still tables, and recalculated?
+pwsh tools/oracle/windows/toolpak.ps1 [-Only pattern] [-Out file]  # the Analysis ToolPak's tools run on toolpak-cases.txt, for that session only: Excel's setting for the add-in stays as it is (the cases a tool refuses show its message for a moment)
 pwsh tools/oracle/windows/make-advanced-filter.ps1 [-Check saved.xlsx]  # an advanced filter; can Excel clear it in zcel's save?
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
@@ -173,6 +177,7 @@ pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles
 pwsh tools/oracle/windows/make-cf-shown.ps1            # Excel makes cf-shown.xlsx: conditional formats of every kind and, on its Shown sheet, what each cell shows under them
 pwsh tools/oracle/windows/make-new-rules.ps1           # Excel's New Formatting Rule dialog makes new-rules.xlsx, OK pressed on four rule types; -Log lists its controls
 pwsh tools/oracle/windows/make-themes.ps1               # measures every installed theme, colour set and font pair into tools/themes/themes.tsv (then `python tools/themes/generate.py`), and makes theme-src.xlsx, theme-facet.xlsx and theme-parts.xlsx with -Out
+pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)

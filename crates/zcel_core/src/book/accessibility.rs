@@ -230,6 +230,7 @@ fn needs_text(drawing: &Drawing) -> bool {
         DrawingKind::Control(_)
         | DrawingKind::Slicer(_)
         | DrawingKind::Timeline(_)
+        | DrawingKind::Diagram(_)
         | DrawingKind::Embedded(_) => false,
         DrawingKind::Other(kind) => match &**kind {
             "pic" => true,

@@ -39,6 +39,9 @@ ICONS = {
     "chart_element_add": ("data_bar_vertical", "add", (32, 16)),
     "select_data": ("table", "select_object", (32, 16)),
     "change_chart_type": ("data_bar_vertical", "arrow_swap", (32, 16)),
+    "picture_in_cell": ("image", "table_cell_center", (32, 16)),
+    "picture_corrections": ("image", "brightness_high", (32, 16)),
+    "picture_transparency": ("image", "circle_half_fill", (32, 16)),
     # Its base is zcel's own drawing of a sparkline.
     "sparkline_edit_data": ("zcel_sparkline_line", "edit", (32, 16)),
 }

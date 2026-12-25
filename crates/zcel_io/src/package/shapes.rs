@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use zcel_core::Picture;
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
+use zcel_core::shape::effect::{Effects, Reflection, Shadow, Tone};
 use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, PathFill, Site};
 use zcel_core::shape::line::{Compound, Head, HeadKind};
 use zcel_core::shape::mark::{Cap, Join};
@@ -19,6 +19,7 @@ use zcel_core::shape::{
     Dash, Fill, Gradient, GradientWay, LineLook, Object, ObjectKind, PictureFill, PictureLay,
     Place, Shape, ShapeStyle, ShapeTheme,
 };
+use zcel_core::{EffectLooks, Picture};
 
 use crate::charts::Node;
 
@@ -43,34 +44,38 @@ pub(crate) fn theme(xml: &str) -> Option<ShapeTheme> {
     if let Some(font) = font("minorFont") {
         out.minor = font;
     }
-    let looks = elements.child("fmtScheme");
-    let mut none = |_: &str| None;
-    let mut fills = |name: &str| -> Vec<Fill> {
-        looks
-            .and_then(|l| l.child(name))
-            .map(|l| {
-                l.children
-                    .iter()
-                    .filter_map(|f| fill(f, &mut none))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (inside, backgrounds) = (fills("fillStyleLst"), fills("bgFillStyleLst"));
-    if !inside.is_empty() {
-        out.fills = inside;
-    }
-    if !backgrounds.is_empty() {
-        out.backgrounds = backgrounds;
-    }
-    let lines: Vec<LineLook> = looks
-        .and_then(|l| l.child("lnStyleLst"))
-        .map(|l| l.all("ln").map(line).collect())
-        .unwrap_or_default();
-    if !lines.is_empty() {
-        out.lines = lines;
+    if let Some(looks) = elements.child("fmtScheme").map(looks_of) {
+        out.take(looks);
     }
     Some(out)
+}
+
+/// The lines and fills of the `a:fmtScheme` element `xml`.
+pub(crate) fn effect_looks(xml: &str) -> Option<EffectLooks> {
+    Some(looks_of(Node::parse(xml)?.child("fmtScheme")?))
+}
+
+fn looks_of(scheme: &Node) -> EffectLooks {
+    let mut none = |_: &str| None;
+    let mut fills = |name: &str| -> Vec<Fill> {
+        let list = scheme.child(name).map_or(&[][..], |l| &l.children);
+        let fills = list.iter().map(|f| {
+            // A picture dyed in the colour asked for is drawn as that
+            // colour; styles count it like any other.
+            fill(f, &mut none).unwrap_or(Fill::Solid(ShapeColor {
+                base: ColorBase::Asked,
+                changes: Vec::new(),
+            }))
+        });
+        fills.collect()
+    };
+    let (fills, backgrounds) = (fills("fillStyleLst"), fills("bgFillStyleLst"));
+    let lines = scheme.child("lnStyleLst");
+    EffectLooks {
+        lines: lines.map_or_else(Vec::new, |l| l.all("ln").map(line).collect()),
+        fills,
+        backgrounds,
+    }
 }
 
 /// The object an anchor holds, from the anchor's XML; `None` when it is
@@ -84,6 +89,83 @@ pub(super) fn read(anchor: &str, images: Images<'_>) -> Option<Object> {
     }
     let object = found.into_iter().next()?;
     (!matches!(object.kind, ObjectKind::Unknown(_))).then_some(object)
+}
+
+/// The shapes of a SmartArt diagram, from the drawing part Office saves
+/// with one (`dsp:drawing`).
+pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
+    let root = Node::parse(xml)?;
+    let tree = root.at(&["drawing", "spTree"])?;
+    let mut members = Vec::new();
+    for child in &tree.children {
+        if let Some(room) = child.child("txXfrm") {
+            members.push(with_text_apart(object(child, images), place(room)));
+        } else {
+            member(child, images, &mut members);
+        }
+    }
+    let object = Object {
+        name: String::new(),
+        hidden: false,
+        place: Place::default(),
+        kind: ObjectKind::Group {
+            space: [0.; 4],
+            fill: None,
+            members,
+        },
+    };
+    object.is_drawn().then_some(object)
+}
+
+/// A shape of a diagram, whose text has a place of its own, `room`: turned
+/// and flipped with the shape, in whose plane it lies.
+fn with_text_apart(mut object: Object, room: Place) -> Object {
+    let own = object.place;
+    let level = Place {
+        turn: 0.,
+        flip_h: false,
+        flip_v: false,
+        ..own
+    };
+    let ObjectKind::Shape(shape) = &mut object.kind else {
+        return object;
+    };
+    // A rectangle's text has all of it already; another form has a smaller
+    // place for text within its box.
+    let square = matches!(&shape.geometry, Geometry::Preset { name, .. } if name == "rect");
+    if room == level && square {
+        return object;
+    }
+    let Some(text) = shape.text.take() else {
+        return object;
+    };
+    let words = Object {
+        name: String::new(),
+        hidden: false,
+        place: room,
+        kind: ObjectKind::Shape(Box::new(Shape {
+            fill: Some(Fill::None),
+            line: LineLook {
+                fill: Some(Fill::None),
+                ..LineLook::default()
+            },
+            // Its text takes the style's font and colour.
+            style: shape.style.clone(),
+            text: Some(text),
+            ..Shape::default()
+        })),
+    };
+    object.place = level;
+    Object {
+        name: String::new(),
+        hidden: object.hidden,
+        place: own,
+        kind: ObjectKind::Group {
+            space: [own.x, own.y, own.w, own.h],
+            fill: None,
+            members: vec![object, words],
+        },
+    }
 }
 
 fn number(node: &Node, key: &str) -> Option<f64> {
@@ -217,8 +299,16 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
             .attr("textlink")
             .filter(|f| !f.is_empty())
             .map(str::to_owned),
+        effects: look
+            .and_then(|p| p.child("effectLst"))
+            .map(effects)
+            .unwrap_or_default(),
+        behind: None,
+        is_picture: node.name == "pic",
+        tilt: look.and_then(tilt).unwrap_or(0.),
     };
-    if node.name == "pic" {
+    if out.is_picture {
+        out.behind = out.fill.take();
         // A picture that cannot be read is not drawn at all.
         out.fill = Some(Fill::Picture(picture_fill(
             node.child("blipFill")?,
@@ -226,6 +316,100 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
         )?));
     }
     Some(out)
+}
+
+/// How far a camera looking straight on is turned about the way it looks,
+/// as the shape shows then: the other way. Any other camera sees the shape
+/// in perspective, which is not drawn.
+fn tilt(look: &Node) -> Option<f64> {
+    let camera = look.at(&["scene3d", "camera"])?;
+    let rot = camera.child("rot")?;
+    let level = |key: &str| number(rot, key).unwrap_or(0.) == 0.;
+    (camera.attr("prst") == Some("orthographicFront") && level("lat") && level("lon"))
+        .then(|| degrees(rot, "rev").map(|v| -v))
+        .flatten()
+}
+
+/// The effects drawn; the others are only kept in the file.
+fn effects(list: &Node) -> Effects {
+    let length = |of: &Node, key: &str| number(of, key).unwrap_or(0.);
+    let scale = |of: &Node| ["sx", "sy"].map(|k| share_of(of, k).unwrap_or(1.)).into();
+    let skew = |of: &Node| ["kx", "ky"].map(|k| degrees(of, k).unwrap_or(0.)).into();
+    let fixed = |of: &Node| {
+        let word = of.attr("algn").unwrap_or("b");
+        let across = match word {
+            "l" | "tl" | "bl" => 0.,
+            "r" | "tr" | "br" => 1.,
+            _ => 0.5,
+        };
+        let down = match word {
+            "t" | "tl" | "tr" => 0.,
+            "b" | "bl" | "br" => 1.,
+            _ => 0.5,
+        };
+        (across, down)
+    };
+    let shadow = |name: &str| {
+        let of = list.child(name)?;
+        Some(Shadow {
+            color: of.children.iter().find_map(color)?,
+            blur: length(of, "blurRad"),
+            distance: length(of, "dist"),
+            way: degrees(of, "dir").unwrap_or(0.),
+            scale: scale(of),
+            skew: skew(of),
+            fixed: fixed(of),
+            turns: flag(of, "rotWithShape").unwrap_or(true),
+        })
+    };
+    let share = |of: &Node, key: &str, default: f64| share_of(of, key).unwrap_or(default);
+    Effects {
+        shadow: shadow("outerShdw"),
+        inner: shadow("innerShdw"),
+        glow: list
+            .child("glow")
+            .and_then(|g| Some((length(g, "rad"), g.children.iter().find_map(color)?))),
+        soft: list.child("softEdge").map(|s| length(s, "rad")),
+        reflection: list.child("reflection").map(|r| Reflection {
+            blur: length(r, "blurRad"),
+            distance: length(r, "dist"),
+            way: degrees(r, "dir").unwrap_or(0.),
+            from: (share(r, "stA", 1.), share(r, "stPos", 0.)),
+            to: (share(r, "endA", 0.), share(r, "endPos", 1.)),
+            scale: scale(r),
+            skew: skew(r),
+            fixed: fixed(r),
+            turns: flag(r, "rotWithShape").unwrap_or(true),
+        }),
+    }
+}
+
+/// What a picture's colours are put through.
+fn tones(blip: &Node) -> Vec<Tone> {
+    let mut out = Vec::new();
+    for child in &blip.children {
+        let mut colors = child.children.iter().filter_map(color);
+        out.extend(match child.name.as_str() {
+            "lum" => Some(Tone::Light {
+                bright: share_of(child, "bright").unwrap_or(0.),
+                contrast: share_of(child, "contrast").unwrap_or(0.),
+            }),
+            "grayscl" => Some(Tone::Gray),
+            "biLevel" => Some(Tone::TwoLevel(share_of(child, "thresh").unwrap_or(0.5))),
+            "duotone" => colors
+                .next()
+                .zip(colors.next())
+                .map(|(dark, light)| Tone::Duotone(dark, light)),
+            "clrChange" => {
+                let of = |name: &str| child.child(name)?.children.iter().find_map(color);
+                of("clrFrom")
+                    .zip(of("clrTo"))
+                    .map(|(from, to)| Tone::Instead { from, to })
+            }
+            _ => None,
+        });
+    }
+    out
 }
 
 fn geometry(look: &Node) -> Option<Geometry> {
@@ -397,8 +581,12 @@ fn gradient(node: &Node) -> Option<Gradient> {
 
 fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
     let blip = node.child("blip")?;
-    let rel = blip.attr("embed")?;
-    let picture = images(rel)?;
+    // One both kept and linked shows what is kept.
+    let named = [blip.attr("embed"), blip.attr("link")];
+    let (rel, picture) = named
+        .into_iter()
+        .flatten()
+        .find_map(|rel| Some((rel, images(rel)?)))?;
     let sides = |of: Option<&Node>| {
         ["l", "t", "r", "b"].map(|k| of.and_then(|r| share_of(r, k)).unwrap_or(0.))
     };
@@ -424,6 +612,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
             .child("alphaModFix")
             .and_then(|a| share_of(a, "amt"))
             .unwrap_or(1.) as f32,
+        tones: tones(blip),
     })
 }
 
@@ -856,6 +1045,21 @@ mod tests {
             &format!("<xdr:oneCellAnchor>{xml}</xdr:oneCellAnchor>"),
             images,
         )
+    }
+
+    /// As many groups in one another as are read at all, on the stack a
+    /// test has, and more.
+    #[test]
+    fn groups_nested_without_end_are_not_read() {
+        let nested = |depth: usize| {
+            format!(
+                "{}<xdr:sp><xdr:spPr/></xdr:sp>{}",
+                "<xdr:grpSp>".repeat(depth),
+                "</xdr:grpSp>".repeat(depth)
+            )
+        };
+        assert!(read(&nested(300_000), &mut |_| None).is_none());
+        assert!(read(&nested(super::super::MAX_NESTING - 3), &mut |_| None).is_some());
     }
 
     fn read_shape(xml: &str) -> Shape {

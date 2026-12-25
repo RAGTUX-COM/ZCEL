@@ -194,6 +194,10 @@ pub struct Theme {
     pub grid_selection_fill: u32,
     /// The handles that change a shape's form.
     pub shape_grip: u32,
+    /// What lies over the part of a picture that is cropped off, and the
+    /// marks that crop it.
+    pub crop_shade: u32,
+    pub crop_mark: u32,
     pub grid_line: u32,
     /// The line between headers and cells.
     pub grid_header_line: u32,
@@ -282,6 +286,8 @@ impl Theme {
         grid_selection: GRID_SELECTION,
         grid_selection_fill: 0x00000038,
         shape_grip: opaque(0xFFC000),
+        crop_shade: 0x606060A0,
+        crop_mark: opaque(0x000000),
         grid_line: GREY_88,
         grid_header_line: opaque(0xABABAB),
         grid_header_text: opaque(0x444444),
@@ -353,6 +359,8 @@ impl Theme {
         grid_selection: GRID_SELECTION,
         grid_selection_fill: 0x00000038,
         shape_grip: opaque(0xFFC000),
+        crop_shade: 0x606060A0,
+        crop_mark: opaque(0x000000),
         grid_line: GREY_88,
         grid_header_line: GREY_60,
         grid_header_text: opaque(0xDADADA),
@@ -444,6 +452,8 @@ impl Theme {
             // The highlight at 30%.
             grid_selection_fill: (c.highlight & 0xffff_ff00) | 0x4d,
             shape_grip: c.highlight,
+            crop_shade: (c.window & 0xffff_ff00) | 0xb0,
+            crop_mark: c.window_text,
             grid_line: text,
             grid_header_line: text,
             grid_header_text: text,
@@ -619,6 +629,8 @@ pub mod colors {
         grid_selection,
         grid_selection_fill,
         shape_grip,
+        crop_shade,
+        crop_mark,
         grid_line,
         grid_header_line,
         grid_header_text,

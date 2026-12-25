@@ -9,8 +9,9 @@
 //! (see `formula/external.rs`); a file numbers them, in the order of
 //! [`Book::external_books`].
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use super::{Addr, Book, CellInput};
 use crate::formula::{self, Expr, ExternalPlace, ExternalRead, external_reads};
@@ -53,12 +54,6 @@ impl ExternalBook {
     /// The workbook's file name.
     pub fn name(&self) -> &str {
         formula::book_file_name(&self.path)
-    }
-
-    fn sheet(&self, name: &str) -> Option<&ExternalSheet> {
-        self.sheets
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -104,6 +99,100 @@ pub enum LinkUpdate {
 pub struct Links {
     books: Vec<ExternalBook>,
     update: LinkUpdate,
+    places: Places,
+}
+
+impl Links {
+    fn new(books: Vec<ExternalBook>, update: LinkUpdate) -> Self {
+        Self {
+            books,
+            update,
+            places: Places::default(),
+        }
+    }
+
+    fn places(&self) -> &Index {
+        self.places.0.get_or_init(|| Index::of(&self.books))
+    }
+
+    fn sheet(&self, book: usize, name: &str) -> Option<&ExternalSheet> {
+        let at = self.places().sheets.get(book)?;
+        self.books[book]
+            .sheets
+            .get(*at.get(&name.to_ascii_lowercase())?)
+    }
+
+    fn name(&self, book: usize, name: &str) -> Option<&ExternalBookName> {
+        let at = self.places().names.get(book)?;
+        self.books[book]
+            .names
+            .get(*at.get(&name.to_ascii_lowercase())?)
+    }
+
+    /// The books, to change them.
+    fn books_mut(&mut self) -> &mut Vec<ExternalBook> {
+        self.places = Places::default();
+        &mut self.books
+    }
+}
+
+/// Where the links, their sheets and their names are, worked out when
+/// first asked for: a file may have as many of each as it has formulas,
+/// and every formula looks its own up.
+#[derive(Debug, Default)]
+struct Places(OnceLock<Index>);
+
+impl Clone for Places {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// It follows from the links, so two of the same links are alike.
+impl PartialEq for Places {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Default)]
+struct Index {
+    paths: HashMap<String, usize>,
+    /// By path without capitals, the first of those alike.
+    folded: HashMap<String, usize>,
+    /// By file name; `None` where several links have it.
+    named: HashMap<String, Option<usize>>,
+    /// Of each link, by name without capitals.
+    sheets: Vec<HashMap<String, usize>>,
+    names: Vec<HashMap<String, usize>>,
+}
+
+impl Index {
+    fn of(books: &[ExternalBook]) -> Self {
+        fn first<'a>(names: impl Iterator<Item = &'a str>) -> HashMap<String, usize> {
+            let mut out = HashMap::new();
+            for (i, name) in names.enumerate() {
+                out.entry(name.to_ascii_lowercase()).or_insert(i);
+            }
+            out
+        }
+        let mut out = Self::default();
+        for (i, book) in books.iter().enumerate() {
+            out.paths.entry(book.path.clone()).or_insert(i);
+            let folded = book.path.to_ascii_lowercase();
+            out.folded.entry(folded).or_insert(i);
+            if !book.path.is_empty() {
+                let name = book.name().to_ascii_lowercase();
+                let named = out.named.entry(name);
+                named.and_modify(|n| *n = None).or_insert(Some(i));
+            }
+            let sheets = book.sheets.iter().map(|s| s.name.as_str());
+            out.sheets.push(first(sheets));
+            let names = book.names.iter().map(|n| n.name.as_str());
+            out.names.push(first(names));
+        }
+        out
+    }
 }
 
 /// A link the book has, and what reads it.
@@ -127,6 +216,61 @@ pub struct LinkEdits {
     pub cells: Vec<(SheetId, CellRef, CellInput)>,
     /// Names and the definitions they take.
     pub names: Vec<(String, Option<SheetId>, String)>,
+}
+
+fn holds_all(sheet: &ExternalSheet, range: CellRange) -> bool {
+    (range.start.row..=range.end.row).all(|row| {
+        (range.start.col..=range.end.col)
+            .all(|col| sheet.cells.contains_key(&CellRef::new(row, col)))
+    })
+}
+
+/// Reads of a workbook gathered by sheet: its name without capitals, as it
+/// is first written, and the ranges read of it.
+fn by_sheet(reads: Vec<(String, CellRange)>) -> BTreeMap<String, (String, Vec<CellRange>)> {
+    let mut out: BTreeMap<String, (String, Vec<CellRange>)> = BTreeMap::new();
+    for (name, range) in reads {
+        let key = name.to_ascii_lowercase();
+        let (_, ranges) = out.entry(key).or_insert_with(|| (name, Vec::new()));
+        ranges.push(range);
+    }
+    out
+}
+
+/// Those of `cells` that lie in one of `ranges`, going down the sheet once
+/// with the columns the ranges cover there.
+fn within(mut cells: Vec<CellRef>, mut ranges: Vec<CellRange>) -> Vec<CellRef> {
+    cells.sort_unstable_by_key(|at| (at.row, at.col));
+    let corners = |r: &CellRange| (r.start.row, r.end.row, r.start.col, r.end.col);
+    ranges.sort_unstable_by_key(corners);
+    ranges.dedup();
+    let last = ranges.iter().map(|r| r.end.col).max().unwrap_or(0);
+    // How many of the ranges that reach this row cover each column.
+    let mut covered = vec![0_i32; last as usize + 1];
+    let cover = |covered: &mut [i32], r: &CellRange, by: i32| {
+        let columns = &mut covered[r.start.col as usize..=r.end.col as usize];
+        columns.iter_mut().for_each(|c| *c += by);
+    };
+    let mut ends: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::new();
+    let mut next = 0;
+    let mut out = Vec::new();
+    for row in cells.chunk_by(|a, b| a.row == b.row) {
+        let at = row[0].row;
+        while let Some(range) = ranges.get(next).filter(|r| r.start.row <= at) {
+            if range.end.row >= at {
+                cover(&mut covered, range, 1);
+                ends.push(Reverse((range.end.row, next)));
+            }
+            next += 1;
+        }
+        while let Some(Reverse((_, i))) = ends.peek().copied().filter(|e| e.0.0 < at) {
+            cover(&mut covered, &ranges[i], -1);
+            ends.pop();
+        }
+        let is_read = |at: &&CellRef| covered.get(at.col as usize).is_some_and(|n| *n > 0);
+        out.extend(row.iter().filter(is_read));
+    }
+    out
 }
 
 fn reads_external(expr: &Expr) -> bool {
@@ -153,7 +297,7 @@ impl Book {
     /// Replaces what the book knows of other workbooks.
     pub fn set_external_books(&mut self, books: Vec<ExternalBook>) {
         let update = self.links.update;
-        self.set_links(Arc::new(Links { books, update }));
+        self.set_links(Arc::new(Links::new(books, update)));
     }
 
     /// The other workbooks the book knows of, in the order files number
@@ -218,13 +362,13 @@ impl Book {
         for read in external_reads(formula) {
             let link = self
                 .external_index(read.book())
-                .map(|i| &self.links.books[i]);
-            let known = link.is_some_and(|link| {
+                .map(|i| (i, &self.links.books[i]));
+            let known = link.is_some_and(|(index, _)| {
                 let cells = match &read {
                     ExternalRead::Cells { sheet, range, .. } => Some((sheet.clone(), *range)),
                     ExternalRead::Name { name, .. } => {
-                        let of = |n: &&ExternalBookName| n.name.eq_ignore_ascii_case(name);
-                        match link.names.iter().find(of).map(|n| name_target(&n.formula)) {
+                        let of = self.links.name(index, name);
+                        match of.map(|n| name_target(&n.formula)) {
                             Some(Some(ExternalTarget::Cells(sheet, range))) => Some((sheet, range)),
                             Some(_) => return true,
                             None => None,
@@ -232,16 +376,14 @@ impl Book {
                     }
                 };
                 cells.is_some_and(|(sheet, range)| {
-                    link.sheet(&sheet).is_some_and(|s| {
+                    self.links.sheet(index, &sheet).is_some_and(|s| {
+                        // No more cells are looked at than are there.
                         let size = u64::from(range.rows()) * u64::from(range.cols());
-                        s.missing
-                            || size <= s.cells.len() as u64
-                                && s.cells.keys().filter(|at| range.contains(**at)).count() as u64
-                                    == size
+                        s.missing || size <= s.cells.len() as u64 && holds_all(s, range)
                     })
                 })
             });
-            let path = link.map_or(read.book(), |l| &l.path);
+            let path = link.map_or(read.book(), |(_, l)| &l.path);
             if !known && !path.is_empty() && !out.iter().any(|p| p == path) {
                 out.push(path.to_owned());
             }
@@ -265,17 +407,26 @@ impl Book {
         if let Ok(n) = book.parse::<usize>() {
             return n.checked_sub(1).filter(|i| *i < books.len());
         }
-        let path = books
-            .iter()
-            .position(|b| b.path == book)
-            .or_else(|| books.iter().position(|b| b.path.eq_ignore_ascii_case(book)));
-        path.or_else(|| {
-            let mut named = books
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| !b.path.is_empty() && b.name().eq_ignore_ascii_case(book));
-            let first = named.next()?.0;
-            named.next().is_none().then_some(first)
+        let places = self.links.places();
+        if let Some(index) = places.paths.get(book) {
+            return Some(*index);
+        }
+        let folded = book.to_ascii_lowercase();
+        let path = places.folded.get(&folded).copied();
+        path.or_else(|| places.named.get(&folded).copied().flatten())
+    }
+
+    /// Whether a formula reads what another program gives (a DDE or OLE
+    /// link of a file), which only the file knows the value of.
+    pub(super) fn reads_program(&self, expr: &Expr) -> bool {
+        let is_program = |book: &str| {
+            let index = self.external_index(book);
+            index.is_some_and(|i| self.links.books[i].path.is_empty())
+        };
+        super::inspect::reads(expr, &|e| match e {
+            Expr::External(e) => is_program(&e.book),
+            Expr::ExternalName(n) => is_program(&n.book),
+            _ => false,
         })
     }
 
@@ -283,13 +434,13 @@ impl Book {
     pub fn add_external(&mut self, path: &str) -> usize {
         if let Some(index) = self.external_index(path) {
             if self.links.books[index].broken {
-                let book = &mut Arc::make_mut(&mut self.links).books[index];
+                let book = &mut Arc::make_mut(&mut self.links).books_mut()[index];
                 book.broken = false;
                 book.changed = true;
             }
             return index;
         }
-        let books = &mut Arc::make_mut(&mut self.links).books;
+        let books = Arc::make_mut(&mut self.links).books_mut();
         books.push(ExternalBook {
             changed: true,
             ..ExternalBook::at(path)
@@ -300,15 +451,14 @@ impl Book {
     /// A sheet of another workbook: `None` when the workbook or sheet is
     /// not known.
     pub(crate) fn external_sheet(&self, book: &str, sheet: &str) -> Option<&ExternalSheet> {
-        self.links.books[self.external_index(book)?]
-            .sheet(sheet)
+        self.links
+            .sheet(self.external_index(book)?, sheet)
             .filter(|s| !s.missing)
     }
 
     /// What a name of another workbook stands for.
     pub(crate) fn external_name(&self, book: &str, name: &str) -> Option<ExternalTarget> {
-        let names = &self.links.books[self.external_index(book)?].names;
-        let found = names.iter().find(|n| n.name.eq_ignore_ascii_case(name))?;
+        let found = self.links.name(self.external_index(book)?, name)?;
         name_target(&found.formula)
     }
 
@@ -414,7 +564,7 @@ impl Book {
             (&was.sheets, &was.names) == (&read.sheets, &read.names)
         };
         if !same {
-            links.books[index] = read;
+            links.books_mut()[index] = read;
             self.set_links(Arc::new(links));
         }
     }
@@ -422,6 +572,12 @@ impl Book {
     /// The sheets and cells of link `index` that formulas and names read,
     /// its own names standing for what `names` says.
     fn link_reads(&self, index: usize, names: &[ExternalBookName]) -> Vec<(String, CellRange)> {
+        let mut by_name: HashMap<String, &ExternalBookName> = HashMap::new();
+        for name in names {
+            by_name
+                .entry(name.name.to_ascii_lowercase())
+                .or_insert(name);
+        }
         let mut wanted: Vec<(String, CellRange)> = Vec::new();
         let formulas = self.external_formulas();
         let texts = formulas
@@ -435,7 +591,7 @@ impl Book {
             match read {
                 ExternalRead::Cells { sheet, range, .. } => wanted.push((sheet, range)),
                 ExternalRead::Name { name, .. } => {
-                    let of = names.iter().find(|n| n.name.eq_ignore_ascii_case(&name));
+                    let of = by_name.get(&name.to_ascii_lowercase());
                     if let Some(ExternalTarget::Cells(sheet, range)) =
                         of.and_then(|n| name_target(&n.formula))
                     {
@@ -459,16 +615,16 @@ impl Book {
         if link.elsewhere {
             return link;
         }
-        let reads = self.link_reads(index, &link.names);
+        let mut reads = by_sheet(self.link_reads(index, &link.names));
         for sheet in &mut link.sheets {
-            let of_sheet: Vec<CellRange> = reads
-                .iter()
-                .filter(|(name, _)| name.eq_ignore_ascii_case(&sheet.name))
-                .map(|(_, range)| *range)
-                .collect();
-            sheet
-                .cells
-                .retain(|at, _| of_sheet.iter().any(|r| r.contains(*at)));
+            let ranges = reads.remove(&sheet.name.to_ascii_lowercase());
+            let ranges = ranges.map(|(_, ranges)| ranges).unwrap_or_default();
+            let cells = sheet.cells.keys().copied().collect();
+            let mut kept = HashMap::new();
+            for at in within(cells, ranges) {
+                kept.extend(sheet.cells.remove_entry(&at));
+            }
+            sheet.cells = kept;
         }
         link
     }
@@ -501,38 +657,44 @@ impl Book {
             let cells = sheet.cells.keys();
             wanted.extend(cells.map(|at| (sheet.name.clone(), CellRange::single(*at))));
         }
-        for (name, range) in wanted {
+        let mut places: HashMap<String, usize> = HashMap::new();
+        for (i, sheet) in sheets.iter().enumerate() {
+            places.entry(sheet.name.to_ascii_lowercase()).or_insert(i);
+        }
+        for (key, (name, ranges)) in by_sheet(wanted) {
             let from = source_sheet(source, &name);
-            let i = match sheets
-                .iter()
-                .position(|s| s.name.eq_ignore_ascii_case(&name))
-            {
-                Some(i) => i,
-                None => {
-                    sheets.push(ExternalSheet {
-                        name,
-                        missing: from.is_none(),
-                        ..ExternalSheet::default()
-                    });
-                    sheets.len() - 1
-                }
-            };
+            let i = *places.entry(key).or_insert_with(|| {
+                sheets.push(ExternalSheet {
+                    name,
+                    missing: from.is_none(),
+                    ..ExternalSheet::default()
+                });
+                sheets.len() - 1
+            });
             let Some(from) = from else {
                 continue;
             };
-            let Some(used) = source.used_range(from) else {
-                continue;
-            };
-            let (last_row, last_col) = (
-                range.end.row.min(used.end.row),
-                range.end.col.min(used.end.col),
-            );
-            for row in range.start.row..=last_row {
-                for col in range.start.col..=last_col {
-                    let at = CellRef::new(row, col);
-                    if let Some(value) = source.get(from, at) {
-                        sheets[i].cells.insert(at, value.clone());
-                    }
+            // By the cells that are there and not by those asked for: a
+            // few formulas can ask for whole sheets over and over.
+            let bounds = ranges.iter().copied().reduce(|a, b| {
+                CellRange::new(
+                    CellRef::new(a.start.row.min(b.start.row), a.start.col.min(b.start.col)),
+                    CellRef::new(a.end.row.max(b.end.row), a.end.col.max(b.end.col)),
+                )
+            });
+            let mut there: Vec<CellRef> = bounds
+                .into_iter()
+                .flat_map(|bounds| source.values_in(from, bounds))
+                .map(|(at, _)| at)
+                .collect();
+            for area in source.spill_areas(from) {
+                let rows = area.start.row..=area.end.row;
+                let cols = area.start.col..=area.end.col;
+                there.extend(rows.flat_map(|r| cols.clone().map(move |c| CellRef::new(r, c))));
+            }
+            for at in within(there, ranges) {
+                if let Some(value) = source.get(from, at) {
+                    sheets[i].cells.insert(at, value.clone());
                 }
             }
         }
@@ -552,7 +714,7 @@ impl Book {
             return LinkEdits::default();
         }
         let same = self.external_index(path) == Some(index);
-        let edits = self.link_edits(index, |_, _, _, text| {
+        let edits = self.link_edits(&[index], |_, _, _, text| {
             let text = formula::map_externals(text, &|book, sheet| {
                 (self.external_index(book) == Some(index)).then(|| ExternalPlace {
                     book: path.to_owned(),
@@ -571,7 +733,7 @@ impl Book {
                 .books
                 .iter()
                 .position(|b| b.path.eq_ignore_ascii_case(path));
-            let book = &mut Arc::make_mut(&mut self.links).books[index];
+            let book = &mut Arc::make_mut(&mut self.links).books_mut()[index];
             match known {
                 // The formulas go over to the link there already is.
                 Some(known) => {
@@ -590,37 +752,43 @@ impl Book {
         edits
     }
 
-    /// Breaks link `index`: gives the edits that put, for every formula
-    /// that reads it, the value it shows. Defined names keep reading it,
-    /// as in Excel.
+    /// Breaks link `index` alone; see [`Self::break_links`].
     pub fn break_link(&mut self, index: usize) -> LinkEdits {
-        if index >= self.links.books.len() {
-            return LinkEdits::default();
-        }
-        let mut edits = self.link_edits(index, |_, _, _, _| None);
+        self.break_links(&[index])
+    }
+
+    /// Breaks links: gives the edits that put, for every formula that
+    /// reads one of them, the value it shows, a formula that reads two
+    /// showing what it showed. Defined names keep reading them, as in
+    /// Excel.
+    pub fn break_links(&mut self, links: &[usize]) -> LinkEdits {
+        let mut edits = self.link_edits(links, |_, _, _, _| None);
         edits.names.clear();
-        let in_name = self
-            .link_uses()
-            .iter()
-            .any(|u| u.index == index && u.in_name);
-        if !in_name {
-            Arc::make_mut(&mut self.links).books[index].broken = true;
+        let uses = self.link_uses();
+        let in_name: HashSet<usize> = uses.iter().filter(|u| u.in_name).map(|u| u.index).collect();
+        let books = Arc::make_mut(&mut self.links).books_mut();
+        for index in links.iter().filter(|i| !in_name.contains(i)) {
+            if let Some(book) = books.get_mut(*index) {
+                book.broken = true;
+            }
         }
         edits
     }
 
-    /// Edits of every formula and name that reads link `index`: `text`
+    /// Edits of every formula and name that reads one of `links`: `text`
     /// gives a cell's new input from its formula, or `None` for the values
     /// the formula shows.
     fn link_edits(
         &self,
-        index: usize,
+        links: &[usize],
         text: impl Fn(&Self, SheetId, CellRef, &str) -> Option<CellInput>,
     ) -> LinkEdits {
+        let links: HashSet<usize> = links.iter().copied().collect();
         let reads = |text: &str| {
-            external_reads(text)
-                .iter()
-                .any(|r| self.external_index(r.book()) == Some(index))
+            external_reads(text).iter().any(|r| {
+                let index = self.external_index(r.book());
+                index.is_some_and(|i| links.contains(&i))
+            })
         };
         let mut out = LinkEdits::default();
         for (Addr { sheet, at }, formula) in self.external_formulas() {
@@ -694,6 +862,7 @@ impl Book {
                         CellInput::Typed(if *b { "TRUE" } else { "FALSE" }.to_owned())
                     }
                     Some(CellValue::Error(e)) => CellInput::Typed(e.as_str().to_owned()),
+                    Some(CellValue::Picture(p)) => CellInput::Picture(p.clone()),
                 };
                 (sheet, cell, input)
             })
@@ -976,5 +1145,72 @@ mod tests {
             name_target("=\"a\"\"b\""),
             Some(ExternalTarget::Value(CellValue::Text("a\"b".into())))
         );
+    }
+
+    #[test]
+    fn whole_sheets_asked_for_over_and_over_cost_what_is_there() {
+        let mut from = Book::new();
+        let s = from.first_sheet();
+        // Two cells as far apart as a sheet goes, and an array's.
+        for (cell, input) in [("A1", "1"), ("XFD1048576", "2"), ("C5", "=SEQUENCE(3)")] {
+            from.set_input(s, at(cell), input).unwrap();
+        }
+        let mut b = Book::new();
+        let s = b.first_sheet();
+        let index = b.add_external(SOURCE);
+        for row in 1..400 {
+            let f = format!(r"=SUM('C:\money\[Source.xlsx]Sheet1'!A{row}:XFD1048576)");
+            b.set_input(s, at(&format!("B{row}")), &f).unwrap();
+        }
+        let started = std::time::Instant::now();
+        b.update_link(index, &from);
+        assert_eq!(b.link_to_save(index).sheets[0].cells.len(), 5);
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn cells_are_found_in_the_ranges_that_hold_them() {
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        let ranges = vec![
+            range("B2", "C3"),
+            range("B2", "B9"),
+            range("A5", "A5"),
+            range("E1", "E1"),
+        ];
+        for row in 0..10 {
+            for col in 0..7 {
+                let cell = CellRef::new(row, col);
+                let found = within(vec![cell], ranges.clone()) == [cell];
+                let is_in = ranges.iter().any(|r| r.contains(cell));
+                assert_eq!(found, is_in, "{cell}");
+            }
+        }
+        let all = (0..10).flat_map(|r| (0..7).map(move |c| CellRef::new(r, c)));
+        let found = within(all.collect(), ranges).len();
+        assert_eq!(found, 4 + 6 + 2);
+        assert!(within(vec![at("A1")], Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn many_links_are_each_found_at_once() {
+        let mut b = Book::new();
+        let s = b.first_sheet();
+        let path = |i: usize| format!(r"C:\Money\B{i}.xlsx");
+        let books = (0..30_000).map(|i| ExternalBook::at(path(i))).collect();
+        b.set_external_books(books);
+        let started = std::time::Instant::now();
+        for i in 0..30_000 {
+            assert_eq!(b.external_index(&path(i).to_uppercase()), Some(i));
+        }
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+        assert_eq!(b.external_index("b7.xlsx"), Some(7));
+        assert_eq!(b.external_index("3"), Some(2));
+        // One changed is found where it is now, and by a name two have no
+        // more.
+        b.add_external(r"D:\B7.xlsx");
+        assert_eq!(b.external_index("B7.xlsx"), None);
+        assert_eq!(b.external_index(r"d:\b7.xlsx"), Some(30_000));
+        b.set_input(s, at("A1"), r"='D:\[B7.xlsx]S'!A1").unwrap();
+        assert_eq!(b.link_uses().len(), 1);
     }
 }

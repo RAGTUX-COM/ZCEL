@@ -1081,9 +1081,7 @@ Saving was not worked on and is the slowest thing left: about half of
 it is writing the package and a third merging it into the file already
 there, and the writer makes up to seven passes over what it generated.
 Also left for later: inserting a row re-parses the formulas it
-rewrites, formulas have a tree each rather than one per filled column,
-and .xls and .ods still go through calamine's dense grid (.xls no longer
-does, see 0.4-B).
+rewrites, and formulas have a tree each rather than one per filled column.
 
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
@@ -5299,6 +5297,9 @@ need has its API in `zcel_core`, tested without a window.
   after it, where Excel computes tables in an order of its own and can
   show the earlier table's previous values until the next
   recalculation; zcel shows what Excel shows after F9.
+  Since 2026-12-24 the tables of one calculation share one scratch
+  copy, where each made its own
+  (`many_tables_are_worked_out_in_reasonable_time`).
 - **S** ~~Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
@@ -5941,19 +5942,60 @@ found") come back from zcel's save with nothing dropped, and
   ciphers, the properties and damaged files. Left: charts, pictures,
   shapes and controls, tables (their cells stay), PivotTables, macros,
   connections, custom views, a remembered sort and phonetic guides, which
-  the message on opening names when the file has them; files older
-  than Excel 97, which calamine still reads as cells and formulas.
+  the message on opening names when the file has them. (Files older than
+  Excel 97 are read too since 2026-12-24, see below.)
   Reviewed 2026-12-24 with files made to do harm, both formats: what a
   record repeats or points at is read once, formula text and array
   formulas come out of a fixed room, and data tables no larger than
   their sheet are worked out. `binary.rs` holds tests that change bytes
   and rearrange whole records of the fixtures.
-- **S** Damaged `.xls` files from before Excel 97 still end zcel: calamine
+- **S** ~~A chart part nested without end overflows the stack.~~ Done
+  2026-12-24: `charts::Node::parse` and the drawings' `Element::parse`
+  read no part nested past `package::MAX_NESTING` (128), so what walks or
+  drops their trees is bounded too; `.ods` parts and metafile regions had
+  such a limit already. The text of notes is read without recursion, an
+  anchor's wrappers and the chains of parts a copy follows have limits of
+  their own. Tests beside each, with parts deeper than the stack: the
+  chart one overflowed it before.
+- **S** ~~`zeroHeight` (rows hidden by default) is written for `.xlsb` and
+  read by nothing.~~ Done 2026-12-24: hidden rows and columns are held as
+  runs (`book/line_set.rs`), so that a million of them cost one;
+  `cells.rs` and `layout.rs` read the attribute, and `outline::hide_rest`
+  writes it when all rows from one in the upper half on are hidden. An
+  `.ods` file of Excel's gives those rows no height, which counts as
+  hidden. `tests/lines.rs`, with workbooks Excel made in every format.
+- **S** ~~A format on a whole column or row is saved only as far as the
+  sheet is used.~~ Done 2026-12-24: `Book::saved_looks`
+  (`book/line_looks.rs`) works out what a file says of the columns, of the
+  rows and of the cells that differ, as measured in Excel 365: a block to
+  the end of the sheet is its columns' look and the rows above it have
+  their own, and where a row and a column cross the cell has both. Read
+  back, a cell without a style in such a line is a plain one. Number
+  formats of columns and rows are kept in the book beside their styles.
+  Tests: random layers in `line_looks.rs`, `tests/lines.rs`, and
+  `tests/twins.rs` for `.xlsb` and `.xls`. Left: a block of more than
+  500,000 cells that is neither whole lines nor reaches the end of the
+  sheet is still saved as far as the sheet is used.
+- **S** ~~Damaged `.xls` files from before Excel 97 still end zcel: calamine
   panics on some (`xls.rs:1868` and `:2102` of 0.39.0), and the release
   build aborts on any panic, so it cannot be caught. Reading them with
   `binary/xls.rs` too would end that and calamine's part in `.xls`: the
   records are nearly the same, with text of one byte a character in the
-  file's code page, no shared strings, and narrower references.
+  file's code page, no shared strings, and narrower references.~~ Done
+  2026-12-24: `binary/older.rs` rewrites the records of BIFF2 to BIFF5 as
+  BIFF8's, which `binary/xls.rs` reads as it did, and no `.xls` file is
+  given to calamine any more. With zcel's `.ods` reader, nothing zcel
+  itself does goes through it: it is a dev-dependency, the outside reader
+  the tests compare saved values with (`tests/support/compare.rs`). Excel 365 still
+  writes Excel 5.0/95 workbooks (file format 39) and none older:
+  `make-other-formats.ps1` makes seven, and `tests/twins.rs` compares each
+  with the `.xlsx` Excel saved after it opened it. The tests in
+  `binary.rs` that change bytes and rearrange records go over them too.
+  Left: sheets of Excel 2 to 4 are read by the published layout and
+  tested with files made by hand, as Excel's File Block refuses to open
+  any; workbooks of Excel 4.0 (`.xlw`) are refused, as are files with a
+  password from before Excel 97 (obscured by XOR); and the colours Excel
+  keeps for newer versions beside an old file's styles are not read.
 - **L** ~~`.ods`.~~ Done 2026-12-24: `binary/ods.rs` and `binary/ods/`
   turn an OpenDocument spreadsheet into the `.xlsx` package that says the
   same, as the readers of the two formats above do: values, formulas and
@@ -5975,8 +6017,7 @@ found") come back from zcel's save with nothing dropped, and
   to other files (the values stay), shapes, text boxes and form controls,
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
-  protection, files with a password to open; saving as `.ods` is an item
-  of 0.4-K.
+  protection, files with a password to open.
 
 ### 0.4-C. Everyday editing
 
@@ -6953,11 +6994,24 @@ dashed outline.
   `checkbox_cells_print_boxes_for_true_and_false_only`, and 0.4-B's two
   round trips in `cell_formats.rs`. Left: a whole column is filled with
   FALSE only as far as the sheet is used.
-- **M** Picture formatting: crop (with aspect ratios and to a shape),
+- **M** ~~Picture formatting: crop (with aspect ratios and to a shape),
   rotate and flip, Reset, Compress, border and the common effects. Done
   when Excel reads back zcel's crop and rotation as set. (Alt text for
   charts, pictures and shapes, and the Size boxes, came with shapes on
-  2026-12-24.)
+  2026-12-24.)~~ Done 2026-12-24: a picture is a shape filled with its
+  image (`DrawingKind::Picture` holds an `Object`), so it is drawn, turned
+  and edited by the code of shapes; what its colours are put through and
+  its effects are `zcel_core/src/shape/effect.rs`, drawn by
+  `zcel_io/src/raster/effects.rs` with the blurs measured on Excel's own
+  PDFs. The looks of Excel's galleries are the elements it writes
+  (`package/drawings/looks.txt`). The state is `state/pictures.rs`, the
+  galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
+  `zcel_io/tests/pictures.rs` holds the elements to Excel's;
+  `check-pictures.ps1` has Excel read back crops, turns, light, recolours
+  and every picture style from a file zcel wrote. Decided: Corrections
+  write `a:lum`, where Excel's menu writes the image again. Left: Remove
+  Background, Artistic Effects, sharpen and soften, saturation and tone,
+  bevels and depth, the Format Picture pane.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7045,20 +7099,66 @@ dashed outline.
   hatch, texture and path gradient brushes, cardinal curves, image effects
   and custom line caps (arrow heads drawn that way fall back to the EMF
   records); square dash ends lie half a pen's width early; turned or
-  flipped pictures (with picture formatting).
-- **M** Pictures in cells: Place in Cell and Place over Cells, pictures
+  flipped pictures (with picture formatting). Reviewed 2026-12-24 with a
+  fuzzer (random and damaged records of all three kinds, 40 to 4000
+  pixels wide). Fixed: lines millions of pixels off the page made
+  tiny-skia write outside its image, which ends a shipped zcel, so every
+  path from a file, a shape's too, goes through `raster::fillable`;
+  bitmaps and clips kept by a file are limited together (`Canvas::hold`);
+  paths, dashes, curves, regions and gradients are counted before they are
+  made (`Canvas::spend`), and a page's work is a third of what it was; a
+  missing font is replaced by its pitch and family, as `GetTextFace`
+  answered here. Tests: `metafile::{canvas,player,text}`, `raster`. Left:
+  an ActiveX control's picture from a real file is still not checked, as
+  Excel would insert none over COM on the machine used ("Cannot insert
+  object"); a missing font in a code page of its own (Japanese, Russian)
+  gets the same three substitutes and not Windows' for that code page; SVG
+  pictures are drawn by a library that uses tiny-skia too, and were not
+  tried with such paths.
+- ~~**M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
-  and printed. Done when Excel's in-cell pictures round-trip and show.
-- **S** Linked pictures shown, and the sheet background: drawn tiled
+  and printed. Done when Excel's in-cell pictures round-trip and show.~~
+  Done 2026-12-24: a picture is a value of its cell (`CellValue::Picture`),
+  so formulas pass it on; 38 formulas reading one give what Excel gives.
+  `package/cell_pictures.rs` writes the parts from the cells and
+  `metadata.rs` reads them; `workbook/cell_pictures.rs` draws them and has
+  the commands. Tests: `zcel_io/tests/pictures.rs`, `state::pictures` and
+  `workbook::cell_pictures`. Left: the IMAGE function (it needs the
+  network), Create Reference, and the preview Excel shows over a cell.
+- ~~**S** Linked pictures shown, and the sheet background: drawn tiled
   behind the cells (not printed, as in Excel), set and deleted from Page
-  Layout. Done when Excel's background round-trips and shows.
-- **S** SmartArt shown from the drawing Excel saves with it. Needs
-  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
+  Layout. Done when Excel's background round-trips and shows.~~ Done
+  2026-12-24: the background is `Book::background`, written by
+  `package/background.rs` and drawn by `workbook/background.rs` a dot of the
+  image for a dot of the screen at any zoom, as measured. Linked files are
+  read by `zcel_io/src/linked.rs`, which refuses servers and the web. Tests:
+  `zcel_io/tests/pictures.rs`, `linked` and `workbook::background`. Left:
+  Insert > Pictures' Link to File, and the link in Excel's Edit Links.
+- ~~**S** SmartArt shown from the drawing Excel saves with it. Needs
+  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.~~
+  Done 2026-12-24: `DrawingKind::Diagram`, read by `read_diagram` in
+  `zcel_io/src/package/shapes.rs` and drawn, printed, moved, copied and
+  saved with the parts it names. The fixture is six layouts Excel made
+  (`tools/oracle/windows/make-smartart.ps1`); tests in
+  `zcel_io/tests/pictures.rs`. Left: a diagram saved without its drawing
+  shows as an outline, and one inside a group is not drawn.
 - **S** Pictures in headers and footers and SVG pictures printed. Done
   when they print where Excel prints them.
-- **S** Symbol: the dialog of a font's characters by subset, with
+- **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
-  inserts is the character Excel inserts.
+  inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
+  Symbol lists the characters of a font sixteen to a row, by Unicode
+  block, with name and code, the symbols used last and Excel's 27
+  special characters (`workbook/symbol.rs`, `symbol/chart.rs`; the fonts'
+  characters and the names in `zcel_io/src/characters.rs`, from the
+  Unicode Character Database 17.0). Measured in Excel 365: the dialog's
+  lists, boxes and first recent symbols, and that Insert starts editing
+  the cell with the symbol after what it holds and leaves the dialog
+  open. Compared by inserting it in Excel: the euro sign alone. Left: a
+  comparison of the special characters and of a font of symbols
+  (Wingdings), which zcel inserts as the character of the font's own
+  code in that font; a font for a symbol in a text box; Equation, beside
+  it on the ribbon, is 0.4-K.
 
 ### 0.4-H. Charts
 
@@ -7617,11 +7717,11 @@ Themes galleries apply what Excel's do.
   not galleries of pictures; a font is taken for a theme font when its
   name is the theme's heading or body font, files' `scheme` flag not
   being in the model (changed the same day: see the next item).
-- **M** Themes, the rest: the Effects gallery and the rest of the theme
+- **M** Themes, the rest: ~~the Effects gallery and the rest of the theme
   part (a theme applied by zcel keeps the file's effects, its fonts for
   other scripts and writes no `panose`; Excel replaces all of it, which
-  cannot be done without Excel's theme files); ~~Customize Colors and
-  Customize Fonts~~; saving and opening `.thmx`; the 19 themes Excel's
+  cannot be done without Excel's theme files)~~; ~~Customize Colors and
+  Customize Fonts~~; ~~saving and opening `.thmx`~~; the 19 themes Excel's
   gallery fetches online (Banded to Wood Type), which were not installed
   to measure; ~~the `scheme` flag on fonts, so that a cell set by hand to
   the font the theme happens to use stays~~; ~~the default row height, which
@@ -7739,6 +7839,44 @@ Themes galleries apply what Excel's do.
   box says a theme font by its plain name until one is chosen from the
   list; the Theme Fonts of the Home tab are the first two items of its
   menu, without Excel's headings "Theme Fonts" and "All Fonts".
+  Done 2026-12-24, the effects, the theme files and the sets a person
+  keeps: what Excel writes into the theme part for each of its 15 sets
+  of effects, 26 font pairs and 11 installed themes was measured
+  (`tools/oracle/windows/make-theme-effects.ps1`, then
+  `tools/themes/parts.py` into `zcel_io/src/theme/parts.tsv`). A set of
+  effects changes the `a:fmtScheme` alone, its name and its content; a
+  font pair changes the `a:fontScheme` with the fonts of other scripts; a
+  theme replaces the whole part, `panose`, `a:objectDefaults` and the
+  theme family included; `a:extraClrSchemeLst` was empty in every one.
+  zcel does the same: `a_theme_applied_writes_the_whole_part_excel_writes`
+  (`zcel_io/tests/themes.rs`) finds the part of a workbook given Facet
+  equal to Excel's, character for character. The model has a theme's
+  effects (`ThemeEffects` in `zcel_core/src/theme.rs`), and shapes in a
+  theme style are drawn in their fills and lines (`EffectLooks`). Page
+  Layout > Effects is a gallery of 14 sets, each drawn in itself. Browse
+  for Themes reads a `.thmx` file or any Office document with a theme,
+  its pictures too (`zcel_io/src/package/themes.rs`), and Save Current
+  Theme writes one. Excel keeps a custom colour set as an `a:clrScheme`
+  and a font pair as an `a:fontScheme` in a file named as the set, in
+  `Document Themes` of the user's templates; zcel writes the same files
+  into its own configuration folder and lists them under Custom in every
+  workbook, with Apply, Edit and Delete (`book_themes/kept.rs`). Pointing
+  at a cell of a gallery shows the sheet in it
+  (`GridState::preview_theme`), which no save, recovery copy or other
+  window sees. Checked in Excel 365
+  (`make-theme-effects.ps1 -Check` over `write_files_for_excel` of
+  `themes.rs`): a workbook in each of the 11 themes and 14 sets of
+  effects opens with no repair in the theme's colours and fonts, and
+  Excel's `ApplyTheme`, `ThemeColorScheme.Load` and
+  `ThemeFontScheme.Load` take zcel's `.thmx`, colour and font files.
+  Decisions: the measured format schemes are data Excel writes into every
+  file, kept as text, without the pictures of Integral, Ion, Ion
+  Boardroom, Organic and Grunge Texture, which are Microsoft's: a plain
+  fill stands in for each, and Grunge Texture is left out; zcel never
+  writes into Office's folders. Left: the themes Excel fetches online;
+  the pictures of a theme's fills, and its shadows, glows and bevels,
+  drawn; charts restyled by a new theme; the Normal style, changed from
+  Cell Styles; the eight fonts Office fetches on demand.
 - **M** ~~Custom table and PivotTable styles: New Table Style, Modify,
   Duplicate and Set as default. Done when they are written as Excel
   writes them.~~ Done 2026-12-23, but the PivotTable gallery: the
@@ -7847,6 +7985,24 @@ under "Not planned" with its reason.
   the person asks. Left: cells pointed at in another window while
   typing, links to a workbook not saved yet, links that follow a source
   saved under another name, and `SUMIF` and its like on an open source.
+  Reviewed 2026-12-24, for what a hostile file could do first. Fixed: a
+  path on another computer, a link's second place among them, is touched
+  only after a question that names the computer, and an answer is about the
+  workbook that asked (`workbook/link_sources.rs`); what a path leads to is
+  told from its text (`package/links/reach.rs`), and devices, pipes,
+  streams and links on the disk that lead away are refused; a source is
+  read in the background, one at a time, up to 1 GB, and can be stopped;
+  many links or formulas over whole sheets no longer take time by their
+  product; numbers are kept right in tables' columns, controls and linked
+  objects; a DDE or OLE link's value is kept. Excel opened what zcel saved
+  with links kept, broken and changed, without repair, and gave the same
+  formulas. Pictures a workbook links to had the same review
+  (`linked.rs`). Left: conditional formats, validation lists and OLE and
+  DDE links are held by tests on made parts only, as Excel would not make
+  them over COM; symbolic links to another computer are tested on their
+  text only, where the person may not make one; a mapped network drive
+  counts as this computer; and a copy of a linked picture in another
+  workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
   Excel writes them.~~ Done 2026-12-23: the commands are in
@@ -7903,7 +8059,8 @@ under "Not planned" with its reason.
   the cases measured, held by its tests and by
   `cleared_formatting_is_not_in_the_file`; the pane is
   `workbook/performance_pane.rs`. Clearing is one undo step here, though
-  not in Excel.
+  not in Excel. Since the same day it reads the workbook off the UI
+  thread.
 - Decided 2026-12-24, with those: circular references follow what a
   formula reads as it is worked out (`book/value_reads.rs`, against
   `tools/oracle/windows/circular.ps1`'s answers in
@@ -7932,23 +8089,74 @@ under "Not planned" with its reason.
   workbook with one of each feature. Held by the tests of those modules
   and `what_the_inspector_removes_is_not_saved`. What differs is in
   `docs/limitations.md`.
-- **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
+- **L** ~~The Analysis ToolPak: Descriptive Statistics, Histogram,
   Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
   Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,
   Random Number Generation and Fourier Analysis, each writing Excel's
   table. An add-in shipped with Excel and off by default; offered the
   same way. Done when each tool's output matches Excel's for the same
-  input (random numbers excepted).
-- **XL** Solver: the model (objective, variables, constraints, integer
+  input (random numbers excepted).~~ Done 2026-12-24: Data > Analyze >
+  Data Analysis lists the 19 tools, and each has a dialog that writes to
+  a range (asking before it writes over something), a new sheet or a new
+  workbook, as one undo step. The tools are `zcel_core/src/toolpak.rs`
+  and the files under it, the writing `zcel/src/state/toolpak.rs`, the
+  dialogs `zcel/src/workbook/toolpak.rs`. What Excel's own tools wrote
+  for 236 inputs (`tools/oracle/windows/toolpak.ps1`) is replayed by
+  `tools_write_what_excels_write`, random numbers with a seed among them;
+  the tests of the other two files hold the rest. The button is always
+  there, not off at first, for zcel has no add-ins to turn on. Left: the
+  dialogs' labels and access keys compared with Excel's on the screen.
+- **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's
   hidden names as Excel keeps it. Split before starting: **L** the model
   and Simplex LP, **L** GRG Nonlinear, **M** Evolutionary and reports.
-  Done when Excel's Solver models in the corpus solve to its answers.
-- **L** Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
-  corpus without repair.
-- **L** Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
-  corpus without repair.
+  Done when Excel's Solver models in the corpus solve to its answers.~~
+  Done 2026-12-24 but for what is left below. The model is read from and
+  written to the hidden names in `zcel_core/src/book/solver.rs`, the
+  engines are in `zcel_core/src/solver/`, own code without a dependency,
+  the reports in `book/solver/report.rs` and Save Model's cells in
+  `book/solver/cells.rs`; the dialogs are in
+  `zcel/src/workbook/solver.rs`. `tests/solver_oracle.rs` holds 44 models
+  to what Excel's add-in answered (`tools/oracle/windows/make-solver.ps1`)
+  and `zcel_io/tests/solver.rs` a file of Excel's to a round trip, whose
+  result Excel's add-in read and solved. The last nine of the 44 were
+  added when the engines were done and none was changed for them: all
+  reach Excel's optimum and one ends with another message. Left: the
+  Limits, Feasibility, Linearity and Population reports; Show Iteration
+  Results; the question at a limit; the dialogs, their access keys and
+  the Sensitivity report read from Excel, whose add-in shows them only on
+  the desktop; names Excel leaves out of a file, of which only
+  `solver_neg` was measured.
+- **L** ~~Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
+  corpus without repair.~~ Done 2026-12-24: `binary/xlsb/write.rs` and
+  the files under it write BIFF12 from the `.xlsx` package a save makes,
+  with formulas as Excel's own tokens. Excel 365 opened, without repair,
+  the `.xlsb` of all 53 workbooks of the corpus and the twins and of 164
+  other fixtures, and read the same values, formulas and formats; zcel
+  reads the 53 back without a difference
+  (`save_xlsb.rs`), and the tokens equal those Excel saved for the
+  samples in `tests/fixtures/tokens`. A book of 500,000 cells is written
+  in 4.4 s, against 2.9 s as `.xlsx`, and needs no more memory at its
+  peak. Decided: zcel asks before it saves when the file leaves
+  something out, which Excel, leaving nothing out, never does. Left, and
+  said before saving: PivotTables, slicers and timelines, data
+  connections, scenarios, custom views, remembered sorts, embedded
+  objects, links to other programs, pictures and data types in cells,
+  phonetic guides, sheets of macros and dialogs.
+- **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
+  corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
+  the files under it write the format from the same package, in the
+  words Excel uses for it. Excel 365 opened the `.ods` of the corpus,
+  the twins and the other fixtures without repair, but for those with a
+  password, which the format refuses there as in Excel; `save_ods.rs`
+  lists what does not come back. The 500,000 cells take 5.9 s and no
+  more memory than an `.xlsx`. Decided: saving in place asks each time,
+  in Excel's words; Save As asks only when something is left out, and
+  says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
+  form controls, PivotTables, sparklines, links to other files, macros
+  and the rest listed in `docs/limitations.md`; LibreOffice shows
+  `#NAME?` for a name of another sheet used in a formula.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
@@ -8004,7 +8212,7 @@ contain user-submitted files of unclear provenance):
 - rust_xlsxwriter and XlsxWriter `test/comparison/xlsx_files`: hundreds of
   Excel-authored reference files built for byte comparison of writer output.
   The most directly useful for our writer.
-- calamine `tests/`: fixtures for the reader we already use.
+- calamine `tests/`: fixtures for the reader our tests compare with.
 - openpyxl `tests/data`, ExcelJS `spec/integration/data`, ClosedXML
   `ClosedXML.Tests/Resource`: focused files for styles, CF, validation,
   tables, images (MIT).

@@ -375,7 +375,7 @@ impl Workbook {
             Key::Up | Key::Down => {
                 if at == Control::ZoomSlider {
                     let by = if key == Key::Up { 1 } else { -1 };
-                    self.update(cx, |s| s.zoom_by(by));
+                    self.look(cx, |s| s.zoom_by(by));
                 }
             }
         }

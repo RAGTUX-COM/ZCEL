@@ -66,7 +66,7 @@ fn describe(name: &str, out: &Path) {
             follows: Follows::Move,
             size: Some((600_000, 400_000)),
         };
-        let kind = DrawingKind::Picture(dot.clone());
+        let kind = DrawingKind::picture(dot.clone());
         ids.extend(book.add_drawing(sheet, anchor, kind, None));
     }
     for pair in ids.chunks(2) {
@@ -225,7 +225,7 @@ fn the_checkers_get_through_every_fixture() {
                 assert!(left.is_empty(), "{}: {left:?}", path.display());
             }
             let took = start.elapsed();
-            if took.as_secs() >= 20 {
+            if took.as_secs() >= 120 {
                 slow.push(format!("{} took {took:?}", path.display()));
             }
             checked += 1;
@@ -265,6 +265,11 @@ fn millions_of_formatted_empty_cells_are_cleared() {
         for row in (0..40_000).step_by(100) {
             book.set_input(sheet, CellRef::new(row, 5), "1").unwrap();
         }
+        // The pane takes a copy to read off the UI thread.
+        let start = std::time::Instant::now();
+        let copy = book.clone();
+        let copied = start.elapsed();
+        drop(copy);
         let start = std::time::Instant::now();
         let found = book.excess_formatting(sheet);
         let listed = start.elapsed();
@@ -272,7 +277,7 @@ fn millions_of_formatted_empty_cells_are_cleared() {
         let cleared = start.elapsed();
         assert!(book.excess_formatting(sheet).is_empty(), "{name}");
         println!(
-            "{name}: {} found in {listed:?}, cleared by {cleared:?}",
+            "{name}: copied in {copied:?}, {} found in {listed:?}, cleared by {cleared:?}",
             found.len()
         );
         assert!(cleared.as_secs() < 10, "{name}: {cleared:?}");

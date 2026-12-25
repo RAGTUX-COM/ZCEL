@@ -139,10 +139,9 @@ fn names_of_other_books_keep_their_cells() {
     let book = zcel_io::load(&path).unwrap().book;
     zcel_io::save_as(&book, book.first_sheet(), &back, Some(&path)).unwrap();
     let link = part(&back, "xl/externalLinks/externalLink1.xml");
-    assert!(
-        link.contains(r#"<definedName name="Pair" refersTo="=Sheet1!$A$1:$A$2"/>"#),
-        "{link}"
-    );
+    let pair = link.split(r#"name="Pair""#).nth(1).unwrap();
+    let pair = pair.split('>').next().unwrap();
+    assert!(pair.contains("!$A$1:$A$2"), "{link}");
 }
 
 /// Cells shown as checkboxes stay ones.

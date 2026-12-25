@@ -120,6 +120,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "support/compare.rs"]
+mod compare;
+
 use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartChoice, ChartForm, ChartType, Combo, SeriesPart,
     automatic_color,
@@ -159,7 +162,7 @@ fn groupby_and_pivotby_match_excel() {
     let loaded = zcel_io::load(&path).unwrap();
     let book = loaded.book;
     let list = book.sheet_by_name("Formulas").unwrap();
-    let result = zcel_io::compare_with(&path, &book).unwrap();
+    let result = compare::compare_with(&path, &book).unwrap();
     println!(
         "groupby.xlsx: {} cells compared, {} formulas, {} mismatches",
         result.compared,
@@ -195,7 +198,7 @@ fn groupby_and_pivotby_match_excel() {
 #[test]
 fn odd_period_bonds_match_excel() {
     let path = fixtures().join("bonds.xlsx");
-    let result = zcel_io::compare_cached(&path).unwrap();
+    let result = compare::compare_cached(&path).unwrap();
     println!(
         "bonds.xlsx: {} formulas, {} mismatches",
         result.formulas,
@@ -1605,6 +1608,7 @@ fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
                     DrawingKind::Picture(_) => "picture".to_owned(),
                     DrawingKind::Chart(_) => "chart".to_owned(),
                     DrawingKind::Shape(_) => "shape".to_owned(),
+                    DrawingKind::Diagram(_) => "diagram".to_owned(),
                     DrawingKind::Slicer(_) => "slicer".to_owned(),
                     DrawingKind::Timeline(_) => "timeline".to_owned(),
                     DrawingKind::Control(control) => control.kind.name().to_owned(),
@@ -6775,22 +6779,24 @@ fn a_theme_applied_gives_the_colours_fonts_and_theme_part_excel_gives() {
     use zcel_core::theme::{COLOR_SETS, FONT_SETS, THEMES};
     let dir = tempfile::tempdir().unwrap();
     let source = fixtures().join("theme-src.xlsx");
-    let facet = THEMES.iter().find(|t| t.label == "Facet").unwrap();
+    let facet = THEMES.iter().position(|t| t.label == "Facet").unwrap();
+    let facet = zcel_io::themes::preset(facet).unwrap();
     let blue = COLOR_SETS.iter().find(|s| s.label == "Blue").unwrap();
-    let arial = FONT_SETS.iter().find(|s| s.label == "Arial").unwrap();
+    let arial = FONT_SETS.iter().position(|s| s.label == "Arial").unwrap();
+    let arial = zcel_io::themes::font_set(arial).unwrap();
     type Change = Box<dyn Fn(&mut Book)>;
     let cases: [(&str, Change); 2] = [
         (
             "theme-facet.xlsx",
-            Box::new(|book| {
-                book.apply_theme(facet.into());
+            Box::new(move |book| {
+                book.apply_theme(facet.clone());
             }),
         ),
         (
             "theme-parts.xlsx",
-            Box::new(|book| {
+            Box::new(move |book| {
                 book.apply_theme_colors(blue.into());
-                book.apply_theme_fonts(arial.into());
+                book.apply_theme_fonts(arial.clone());
             }),
         ),
     ];

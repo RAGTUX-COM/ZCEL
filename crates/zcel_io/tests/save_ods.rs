@@ -160,24 +160,52 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
             ("corpus-structured.xlsx", 29),
             ("corpus-tables.xlsx", 7),
             ("twins-formulas.xlsx", 9),
+            ("twins-gone95.xls.xlsx", 1),
+            ("twins-links95.xls.xlsx", 10),
         ],
     ),
     // Patterns, and two ways to align.
     (
         "style",
-        &[("twins-looks.xls.xlsx", 3), ("twins-looks.xlsx", 3)],
+        &[
+            ("twins-looks.xls.xlsx", 3),
+            ("twins-looks.xlsx", 3),
+            ("twins-looks95.xls.xlsx", 2),
+        ],
     ),
-    // Printing in black and white.
-    ("page", &[("twins-rules.xls.xlsx", 1)]),
+    // Printing in black and white, and a header that does not keep to the
+    // margins.
+    (
+        "page",
+        &[
+            ("twins-formulas95.xls.xlsx", 3),
+            ("twins-gone95.xls.xlsx", 3),
+            ("twins-lines95.xls.xlsx", 6),
+            ("twins-links95.xls.xlsx", 4),
+            ("twins-looks95.xls.xlsx", 3),
+            ("twins-objects95.xls.xlsx", 1),
+            ("twins-rules.xls.xlsx", 1),
+            ("twins-rules95.xls.xlsx", 3),
+            ("twins-texts95.xls.xlsx", 4),
+        ],
+    ),
     // Hours past a day, beside a letter.
     (
         "format",
-        &[("twins-looks.xls.xlsx", 1), ("twins-looks.xlsx", 1)],
+        &[
+            ("twins-looks.xls.xlsx", 1),
+            ("twins-looks.xlsx", 1),
+            ("twins-looks95.xls.xlsx", 1),
+        ],
     ),
     // The numbers a top ten filter was worked out to.
     (
         "filter",
-        &[("twins-rules.ods.xlsx", 1), ("twins-rules.xls.xlsx", 1)],
+        &[
+            ("twins-rules.ods.xlsx", 1),
+            ("twins-rules.xls.xlsx", 1),
+            ("twins-rules95.xls.xlsx", 1),
+        ],
     ),
     // A formula that could not spill, which becomes an array that fits.
     (
@@ -190,6 +218,8 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
             ("corpus-references.xlsx", 1),
             ("corpus-structured.xlsx", 1),
             ("corpus-values.xlsx", 1),
+            // A sum of a link's values to its last digit.
+            ("twins-links95.xls.xlsx", 1),
         ],
     ),
     // The same.
@@ -287,6 +317,14 @@ fn what_is_left_out_is_said_first() {
     let book = zcel_io::load(&fixture("corpus/lambda.xlsx")).unwrap().book;
     assert!(
         left_out(&book).contains(&"formulas that spill, which fill the same cells and no more")
+    );
+    let book = zcel_io::load(&fixture("excel-oracle/pictures-in-cells.xlsx"))
+        .unwrap()
+        .book;
+    let all = left_out(&book);
+    assert!(
+        all.iter().any(|what| what.starts_with("pictures")),
+        "{all:?}"
     );
     let loaded = zcel_io::load(&saved(&book, dir.path(), "a.ods")).unwrap();
     assert!(

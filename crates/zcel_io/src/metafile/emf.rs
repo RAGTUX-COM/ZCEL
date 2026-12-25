@@ -99,7 +99,7 @@ pub(super) fn play(bytes: &[u8], player: &mut Player) -> Option<()> {
         .filter(|(kind, _)| *kind == COMMENT)
         .filter_map(|(_, record)| plus_part(&record))
         .collect();
-    let mut newer = plus::Plus::new(&newer);
+    let mut newer = plus::Plus::new(&newer, &mut player.canvas);
     let mut objects: HashMap<u32, Object> = HashMap::new();
     for (kind, record) in records(bytes) {
         if kind == 14 || player.canvas.is_spent() {
@@ -201,8 +201,7 @@ pub(super) fn read_bitmap(
     } else {
         Table::Rgb
     };
-    let map = Bitmap::read(header, bits, &table)?;
-    player.canvas.spend(map.rgba.len() as u64).then_some(map)
+    Bitmap::read(header, bits, &table, &mut player.canvas)
 }
 
 /// The corners of a box: top left, top right, bottom left.
@@ -368,9 +367,15 @@ fn one(
                 .into_iter()
                 .take_while(|c| *c != '\0')
                 .collect();
+            // Fonts are looked for among all there are.
+            if !player.canvas.spend(20_000) {
+                return None;
+            }
             let font = Font {
                 // One written on its side starts with this.
-                family: family.trim_start_matches('@').to_owned(),
+                family: player
+                    .letters
+                    .family(family.trim_start_matches('@'), r.u8(39)?),
                 height: r.long(12)?,
                 width: r.long(16)?,
                 turn: r.long(20)? / 10.,

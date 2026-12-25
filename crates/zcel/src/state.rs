@@ -18,12 +18,14 @@ mod group;
 mod justify;
 mod scenarios;
 mod series;
+mod solver;
 pub use format_painter::Painter;
 pub use functions::CallPlace;
 pub use group::FillAcross;
 pub(crate) use notes::comment_author;
 pub use scenarios::cells_reference;
 pub use series::SeriesRequest;
+pub use solver::solver_reference;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -151,10 +153,12 @@ mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
 pub mod page_layout;
+pub mod pictures;
 mod shapes;
 mod shortcuts;
 mod spelling;
 mod stats;
+mod toolpak;
 mod tracing;
 mod watches;
 mod what_if;
@@ -169,6 +173,7 @@ pub use error_checks::ErrorFix;
 pub use forecast_sheet::ForecastRanges;
 pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
+pub use toolpak::{ToolEnd, ToolOutput};
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
@@ -412,6 +417,8 @@ enum SheetStep {
     Visibility(SheetId, zcel_core::SheetVisibility),
     /// A sheet's tab had this colour: colour it so again.
     TabColor(SheetId, Option<zcel_core::Color>),
+    /// The picture behind a sheet's cells, to put back.
+    Background(SheetId, Option<std::sync::Arc<zcel_core::Picture>>),
 }
 
 /// How many steps undo keeps, as other spreadsheets do.
@@ -655,6 +662,10 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
+    /// A theme the workbook is shown in and does not have, and how many
+    /// there have been.
+    theme_preview: Option<Box<theme::ThemePreview>>,
+    theme_previews: u64,
     /// Bumped by each step of dragging a row or column to a new size,
     /// which changes where things sit but not what the cells hold, so
     /// only what depends on sizes is worked out again while dragging.
@@ -793,6 +804,8 @@ impl GridState {
             clip: None,
             painter: None,
             revision: 0,
+            theme_preview: None,
+            theme_previews: 0,
             resizes: 0,
             origin: start.origin,
             viewport_height: DEFAULT_ROW_H,
@@ -1220,6 +1233,20 @@ impl GridState {
         self.record_sheet(SheetStep::TabColor(self.sheet, before), view);
     }
 
+    /// Puts a picture behind the current sheet's cells, or takes it away,
+    /// as one undoable step.
+    pub fn set_background(&mut self, picture: Option<std::sync::Arc<zcel_core::Picture>>) {
+        if !self.commit() || self.book.background(self.sheet) == picture.as_ref() {
+            return;
+        }
+        if self.on_chart_sheet() || self.book.active_protection(self.sheet).is_some() {
+            return;
+        }
+        let view = self.view();
+        let before = self.book.set_background(self.sheet, picture);
+        self.record_sheet(SheetStep::Background(self.sheet, before), view);
+    }
+
     /// Renames the current sheet, as one undoable step. Formulas naming it
     /// are rewritten; older steps keep the old name, which is the name
     /// again by the time they are undone.
@@ -1303,7 +1330,8 @@ impl GridState {
                         | SheetStep::Renamed(s, _)
                         | SheetStep::Moved(s, _)
                         | SheetStep::Visibility(s, _)
-                        | SheetStep::TabColor(s, _),
+                        | SheetStep::TabColor(s, _)
+                        | SheetStep::Background(s, _),
                     ) => *s == gone,
                     Some(SheetStep::Removed(r)) => r.id() == gone,
                     None => false,
@@ -3660,6 +3688,10 @@ impl GridState {
                 let now = self.book.tab_color(id);
                 self.book.set_tab_color(id, color);
                 Some(SheetStep::TabColor(id, now))
+            }
+            SheetStep::Background(id, picture) => {
+                let now = self.book.set_background(id, picture);
+                Some(SheetStep::Background(id, now))
             }
         }
     }

@@ -380,6 +380,10 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
             "xl/pivotTables/",
             "PivotTables, whose cells become plain values",
         ),
+        (
+            "xl/richData/",
+            "pictures and data types in cells, which become errors",
+        ),
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
         ("xl/connections", "data connections"),

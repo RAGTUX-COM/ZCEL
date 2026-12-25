@@ -44,6 +44,9 @@ pub struct Clip {
     pub(super) cells: Vec<(CellRef, String)>,
     /// The cells' computed values typed back as inputs, for Paste Values.
     pub(super) values: Vec<(CellRef, String)>,
+    /// Under manual calculation, what the copied formulas show, which
+    /// their copies show until they are calculated.
+    pub(super) shown: Vec<(CellRef, CellValue)>,
     /// The styles, number formats, merged cells and conditional formats
     /// of the source; text from elsewhere has none.
     pub(super) formats: Option<CopiedFormats>,
@@ -63,8 +66,12 @@ pub struct Clip {
     pub(super) text: String,
     /// The validation rules of the copied cells, which pasting brings.
     pub(super) validations: Vec<ValidationRule>,
-    /// The runs of copied cells holding rich text, which pasting brings.
-    pub(super) rich: Vec<(CellRef, zcel_core::RichText)>,
+    /// The runs of copied cells holding rich text and the pictures of
+    /// those holding one, which pasting brings.
+    pub(super) untyped: Vec<(CellRef, CellInput)>,
+    /// The pictures the copied cells show, formulas' results among them,
+    /// which pasting values brings.
+    pub(super) pictures: Vec<(CellRef, CellInput)>,
     /// The copied cells holding formulas kept from a file, which paste as
     /// kept formulas (see [`KeptFormula::copied`]).
     pub(super) kept: Vec<(CellRef, KeptFormula)>,
@@ -117,6 +124,7 @@ impl Clip {
             sheet: None,
             source: CellRange::new(CellRef::new(0, 0), end),
             values: cells.clone(),
+            shown: Vec::new(),
             cells,
             formats: None,
             col_widths: Vec::new(),
@@ -127,7 +135,8 @@ impl Clip {
             follow: true,
             text: text.to_owned(),
             validations: Vec::new(),
-            rich: Vec::new(),
+            untyped: Vec::new(),
+            pictures: Vec::new(),
             kept: Vec::new(),
             notes: Vec::new(),
             sparklines: Vec::new(),
@@ -186,10 +195,16 @@ impl Clip {
             cells.iter().map(|(_, text)| HELD + text.len()).sum()
         };
         // What few cells have, at about what one takes.
-        let rare = self.rich.len() + self.kept.len() + self.notes.len() + self.links.len();
+        let rare = self.untyped.len() + self.kept.len() + self.notes.len() + self.links.len();
+        let image = |(_, input): &(CellRef, CellInput)| match input {
+            CellInput::Picture(picture) => picture.image.bytes.len(),
+            _ => 0,
+        };
         self.text.len()
+            + self.untyped.iter().map(image).sum::<usize>()
             + strings(&self.cells)
             + strings(&self.values)
+            + self.shown.len() * HELD
             + rare * 512
             + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
     }
@@ -207,6 +222,11 @@ impl Clip {
             source: CellRange::new(origin, flip(self.source.end)),
             cells: flip_all(&self.cells),
             values: flip_all(&self.values),
+            shown: self
+                .shown
+                .iter()
+                .map(|(at, v)| (flip(*at), v.clone()))
+                .collect(),
             formats: self.formats.as_ref().map(CopiedFormats::transposed),
             col_widths: Vec::new(),
             merges: self
@@ -224,10 +244,15 @@ impl Clip {
                 .map(|v| v.clone().transposed(origin))
                 .collect(),
             turned: !self.turned,
-            rich: self
-                .rich
+            untyped: self
+                .untyped
                 .iter()
                 .map(|(at, r)| (flip(*at), r.clone()))
+                .collect(),
+            pictures: self
+                .pictures
+                .iter()
+                .map(|(at, p)| (flip(*at), p.clone()))
                 .collect(),
             kept: self
                 .kept
@@ -424,6 +449,7 @@ fn value_as_input(value: &CellValue) -> String {
         CellValue::Number(n) => zcel_core::fill::number_input(*n),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         CellValue::Error(e) => e.to_string(),
+        CellValue::Picture(p) => p.label().to_owned(),
         CellValue::Text(t) => {
             // Text that would read as something else keeps its quote.
             match CellValue::parse_input(t) {
@@ -573,13 +599,28 @@ impl GridState {
                 (*at, value)
             })
             .collect();
+        let shown = match book.calc_settings().automatic {
+            true => Vec::new(),
+            false => cells
+                .iter()
+                .filter(|(_, input)| input.starts_with('='))
+                .filter_map(|(at, _)| Some((*at, book.get(sheet, *at)?.clone())))
+                .collect(),
+        };
         let col_widths = (source.start.col..=last_col)
             .map(|col| (col, book.col_width_setting(sheet, col)))
             .collect();
         let merges = self.merges_inside(source);
-        let rich = cells
+        let untyped = cells
             .iter()
-            .filter_map(|(at, _)| Some((*at, book.rich_text(sheet, *at)?.clone())))
+            .filter_map(|(at, _)| Some((*at, book.untyped_input(sheet, *at)?)))
+            .collect();
+        let pictures = cells
+            .iter()
+            .filter_map(|(at, _)| {
+                let picture = book.cell_picture(sheet, *at)?;
+                Some((*at, CellInput::Picture(picture.clone())))
+            })
             .collect();
         let kept = cells
             .iter()
@@ -591,6 +632,7 @@ impl GridState {
             source,
             cells,
             values,
+            shown,
             formats: Some(book.copied_formats(sheet, source)),
             col_widths,
             merges,
@@ -600,7 +642,8 @@ impl GridState {
             follow: true,
             text: text.clone(),
             validations: book.validations_in(sheet, source),
-            rich,
+            untyped,
+            pictures,
             kept,
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
@@ -1037,27 +1080,29 @@ impl GridState {
             edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
         }
         // Rich text keeps its runs, unless only values are pasted or the
-        // paste computes with them.
-        let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = if special.what.inputs()
-            && !special.what.values()
-            && special.operation == Operation::None
-        {
-            origins
-                .iter()
-                .flat_map(|origin| {
-                    clip.rich.iter().filter_map(move |(from, text)| {
-                        let row = origin.row + (from.row - clip.source.start.row);
-                        let col = origin.col + (from.col - clip.source.start.col);
-                        (row < MAX_ROWS && col < MAX_COLS).then(|| {
-                            let to = CellRef::new(row, col);
-                            (sheet, to, zcel_core::CellInput::Rich(text.clone()))
+        // paste computes with them. A picture is a value.
+        let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> =
+            if special.what.inputs() && special.operation == Operation::None {
+                let untyped = match special.what.values() {
+                    true => &clip.pictures,
+                    false => &clip.untyped,
+                };
+                origins
+                    .iter()
+                    .flat_map(|origin| {
+                        untyped.iter().filter_map(move |(from, input)| {
+                            let row = origin.row + (from.row - clip.source.start.row);
+                            let col = origin.col + (from.col - clip.source.start.col);
+                            (row < MAX_ROWS && col < MAX_COLS).then(|| {
+                                let to = CellRef::new(row, col);
+                                (sheet, to, input.clone())
+                            })
                         })
                     })
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
         let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
         let paints = clip.formats.as_ref().zip(special.what.paints(clip.cut));
@@ -1356,6 +1401,8 @@ impl GridState {
             .iter()
             .map(|(at, s)| (*at, s.as_str()))
             .collect();
+        let shown: HashMap<CellRef, &CellValue> =
+            clip.shown.iter().map(|(at, v)| (*at, v)).collect();
         let mut edits = Vec::new();
         for origin in origins {
             for from_row in clip.source.start.row..=clip.source.end.row {
@@ -1376,7 +1423,7 @@ impl GridState {
                             if !special.skip_blanks
                                 && let Some(input) = self.combined(to, "", special.operation)
                             {
-                                edits.push((sheet, to, CellInput::Typed(input)));
+                                edits.push((sheet, to, self.combined_input(to, input)));
                             }
                             continue;
                         }
@@ -1427,17 +1474,30 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
-                        Operation::None => input,
+                        Operation::None => {
+                            let value = shown.get(&from).copied();
+                            self.book.copied_input(input, value)
+                        }
                         op => match self.combined(to, &input, op) {
-                            Some(input) => input,
+                            Some(input) => self.combined_input(to, input),
                             None => continue,
                         },
                     };
-                    edits.push((sheet, to, CellInput::Typed(input)));
+                    edits.push((sheet, to, input));
                 }
             }
         }
         edits
+    }
+
+    /// What an operation made of the cell at `at`, to write there. Under
+    /// manual calculation Excel leaves a formula there its value until it
+    /// is calculated, and shows 0 where there was none.
+    fn combined_input(&self, at: CellRef, input: String) -> CellInput {
+        let there = self.book.get(self.sheet, at);
+        let there = there.filter(|_| self.book.is_formula(self.sheet, at));
+        self.book
+            .copied_input(input, Some(there.unwrap_or(&CellValue::Number(0.))))
     }
 
     /// What a pasted input combined by `op` with what the cell holds
@@ -2795,6 +2855,82 @@ mod tests {
                 assert_eq!(s.input(at("G8")).as_deref(), Some("=D4"));
             }
         }
+    }
+
+    /// Measured in Excel: under manual calculation a pasted or filled
+    /// formula shows what its source shows, stale or not, until F9.
+    #[test]
+    fn under_manual_calculation_copies_show_their_sources_values() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet;
+        for (cell, input) in [
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("B1", "=A1*10"),
+            ("C1", "=A1"),
+            ("H1", "=B1+A1"),
+            ("J1", "=A1+5"),
+            ("K1", "3"),
+        ] {
+            s.book.set_input(sheet, at(cell), input).unwrap();
+        }
+        s.book.set_calc_settings(zcel_core::CalcSettings {
+            automatic: false,
+            ..Default::default()
+        });
+        let show = |s: &GridState, cells: &[&str]| -> Vec<String> {
+            let shown = cells.iter().map(|c| s.display(at(c)).unwrap_or_default());
+            shown.collect()
+        };
+        // Paste.
+        select(&mut s, "B1", "B1");
+        s.copy(false);
+        select(&mut s, "B2", "B3");
+        s.paste(None);
+        assert_eq!(show(&s, &["B2", "B3"]), ["10", "10"]);
+        s.undo();
+        assert_eq!(show(&s, &["B2", "B3"]), ["", ""]);
+        s.redo();
+        assert_eq!(show(&s, &["B2", "B3"]), ["10", "10"]);
+        s.calculate_now();
+        assert_eq!(show(&s, &["B2", "B3"]), ["20", "30"]);
+        // Fill Down, Fill Right and a drag of the handle, whose source
+        // shows a value already out of date.
+        s.book.set_input(sheet, at("A1"), "7").unwrap();
+        select(&mut s, "C1", "C2");
+        s.fill_down();
+        select(&mut s, "C1", "D1");
+        s.fill_right();
+        select(&mut s, "B1", "B1");
+        s.fill_to(CellRange::new(at("B1"), at("B4")));
+        assert_eq!(show(&s, &["C2", "D1", "B2", "B4"]), ["1", "1", "10", "10"]);
+        // An operation leaves a formula there its value, and shows 0 else.
+        select(&mut s, "J1", "J1");
+        s.copy(false);
+        let clip = s.clip().cloned();
+        let add = PasteSpecial {
+            operation: Operation::Add,
+            ..PasteSpecial::default()
+        };
+        for cell in ["K1", "C1"] {
+            select(&mut s, cell, cell);
+            s.try_paste_from(clip.clone(), None, &add).unwrap();
+        }
+        assert_eq!(show(&s, &["K1", "C1"]), ["0", "1"]);
+        // A cut, and what reads it, go on showing what they did.
+        select(&mut s, "B1", "B1");
+        s.copy(true);
+        select(&mut s, "B9", "B9");
+        s.paste(None);
+        assert_eq!(show(&s, &["B9", "H1"]), ["10", "11"]);
+        assert_eq!(s.book.input(sheet, at("H1")).unwrap(), "=B9+A1");
+        s.calculate_now();
+        assert_eq!(
+            show(&s, &["B9", "H1", "C2", "D1", "B4"]),
+            ["70", "77", "2", "70", "40"]
+        );
     }
 
     #[test]

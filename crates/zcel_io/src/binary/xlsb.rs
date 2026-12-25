@@ -13,10 +13,13 @@ use std::fmt::Write;
 use super::Converted;
 use super::extended::{Extended, guid};
 use super::filters::Filter;
-use super::formula::{Formula, Refs, SheetRef, TableNames, decode, error_name, number};
+use super::formula::{
+    Formula, Refs, SheetRef, TableNames, decode, error_name, external_name, number,
+};
 use super::model::*;
 use super::reader::Bytes;
 use crate::Error;
+use crate::archive::zip_error;
 use crate::layout::elements;
 use crate::package::escape;
 
@@ -194,7 +197,6 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
         return Ok(None);
     };
     crate::archive::check_bytes(bytes)?;
-    let zip_error = |e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e)));
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
     let mut parts = Parts::default();
     for i in 0..zip.len() {
@@ -687,8 +689,8 @@ impl Converter {
             if let Some(data) = part.as_deref().and_then(|p| self.parts.get(p)) {
                 let (tabs, defined) = external_names(data);
                 sheets = tabs;
-                for (i, name) in defined.into_iter().enumerate() {
-                    self.refs.others.insert((number, i as u32 + 1), name.name);
+                for (i, (name, _)) in defined.into_iter().enumerate() {
+                    self.refs.others.insert((number, i as u32 + 1), name);
                 }
             }
             external_sheets.push(sheets);
@@ -1207,7 +1209,7 @@ impl Converter {
         let (mut sheet_open, mut row_open) = (false, false);
         let mut row = 0;
         let mut ordinary = false;
-        let (_, defined) = external_names(self.parts.get(name).unwrap_or_default());
+        let (tabs, defined) = external_names(self.parts.get(name).unwrap_or_default());
         for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
             let _ = (|| -> Option<()> {
                 let mut cell = |value: Value| -> Option<()> {
@@ -1287,7 +1289,10 @@ impl Converter {
         if !ordinary {
             return format!("{DECLARATION}<externalLink {MAIN}/>");
         }
-        let names: String = defined.iter().map(ExternalName::xml).collect();
+        let names: String = defined
+            .iter()
+            .map(|(name, meaning)| external_name(name, meaning, &tabs))
+            .collect();
         let names = if names.is_empty() {
             names
         } else {
@@ -2214,9 +2219,9 @@ fn table_element_name(element: u32) -> Option<&'static str> {
 
 /// The names of the parts of a book another refers to: its sheets, and
 /// the names it defines.
-fn external_names(data: &[u8]) -> (Vec<String>, Vec<ExternalName>) {
+fn external_names(data: &[u8]) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
     let mut sheets = Vec::new();
-    let mut names: Vec<ExternalName> = Vec::new();
+    let mut names: Vec<(String, Vec<u8>)> = Vec::new();
     for (kind, mut r) in known(data) {
         match kind {
             359 => {
@@ -2225,83 +2230,17 @@ fn external_names(data: &[u8]) -> (Vec<String>, Vec<ExternalName>) {
                     sheets.push(name);
                 }
             }
-            577 => names.push(ExternalName {
-                name: r.wide().unwrap_or_default(),
-                ..ExternalName::default()
-            }),
+            577 => names.push((r.wide().unwrap_or_default(), Vec::new())),
             585 => {
-                if let Some(name) = names.last_mut() {
-                    name.cells = older_cells(&mut r, &sheets);
-                }
-            }
-            586 => {
-                if let Some(name) = names.last_mut() {
-                    r.take(2);
-                    name.sheet = r.u32().and_then(|sheet| sheet.checked_sub(1));
+                let size = r.u32().unwrap_or(0) as usize;
+                if let (Some(tokens), Some(name)) = (r.take(size), names.last_mut()) {
+                    name.1 = tokens.to_vec();
                 }
             }
             _ => {}
         }
     }
     (sheets, names)
-}
-
-/// A name another book defines.
-#[derive(Default)]
-struct ExternalName {
-    name: String,
-    /// The sheet it is of, unless it is the whole book's.
-    sheet: Option<u32>,
-    /// The cells it is of, where that is known.
-    cells: Option<String>,
-}
-
-impl ExternalName {
-    fn xml(&self) -> String {
-        let mut out = format!(r#"<definedName name="{}""#, text_value(&self.name));
-        if let Some(cells) = &self.cells {
-            out += &format!(r#" refersTo="={}""#, text_value(cells));
-        }
-        if let Some(sheet) = self.sheet {
-            out += &attr("sheetId", sheet);
-        }
-        out + "/>"
-    }
-}
-
-/// The cells a name of another book is of, said in the tokens of Excel 97.
-fn older_cells(r: &mut Bytes, sheets: &[String]) -> Option<String> {
-    r.u32()?;
-    let area = match r.u8()? {
-        0x3A => false,
-        0x3B => true,
-        _ => return None,
-    };
-    let (first, last) = (r.u16()?, r.u16()?);
-    let run = SheetRef::new(None, sheets, first.into(), last.into()).prefix?;
-    let first = r.u16()?;
-    let mut ends = [(first, 0), (first, 0)];
-    if area {
-        ends[1].0 = r.u16()?;
-    }
-    ends[0].1 = r.u16()?;
-    ends[1].1 = if area { r.u16()? } else { ends[0].1 };
-    let end = |(row, col): (u16, u16)| {
-        let dollar = |moves: u16| if col & moves == 0 { "$" } else { "" };
-        format!(
-            "{}{}{}{}",
-            dollar(1 << 14),
-            zcel_core::column_name(u32::from(col & 0xFF)),
-            dollar(1 << 15),
-            u32::from(row) + 1
-        )
-    };
-    let [a, b] = ends.map(end);
-    Some(if area {
-        format!("{run}{a}:{b}")
-    } else {
-        run + &a
-    })
 }
 
 struct NameRecord {

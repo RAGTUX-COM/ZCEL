@@ -43,6 +43,8 @@ pub(super) struct Letter {
 /// The faces and outlines a metafile has used so far.
 pub(super) struct Letters<'a> {
     fonts: &'a FontBook,
+    /// The families asked for, and whether they are installed.
+    known: HashMap<String, bool>,
     looks: HashMap<(String, bool, bool), Look>,
     outlines: HashMap<(usize, u16, bool), Rc<[Segment]>>,
 }
@@ -60,8 +62,26 @@ impl<'a> Letters<'a> {
     pub(super) fn new(fonts: &'a FontBook) -> Self {
         Self {
             fonts,
+            known: HashMap::new(),
             looks: HashMap::new(),
             outlines: HashMap::new(),
+        }
+    }
+
+    /// The family a font of this name is drawn in. For one that is not
+    /// installed GDI goes by what the file says of its letters, as
+    /// `GetTextFace` answered: Courier New where all are as wide, Times New
+    /// Roman where they have serifs, and else Arial.
+    pub(super) fn family(&mut self, name: &str, pitch: u8) -> String {
+        let fonts = self.fonts;
+        let known = self.known.entry(name.to_owned());
+        if *known.or_insert_with(|| fonts.has_family(name)) {
+            return name.to_owned();
+        }
+        match (pitch & 3, pitch >> 4) {
+            (1, _) => "Courier New".to_owned(),
+            (_, 1) => "Times New Roman".to_owned(),
+            _ => name.to_owned(),
         }
     }
 
@@ -264,4 +284,29 @@ impl ttf_parser::OutlineBuilder for Pen {
 fn quad(from: (f64, f64), c: (f64, f64), to: (f64, f64)) -> Segment {
     let toward = |p: (f64, f64)| (p.0 + (c.0 - p.0) * 2. / 3., p.1 + (c.1 - p.1) * 2. / 3.);
     Segment::Cubic(toward(from), toward(to), to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_that_is_missing_is_drawn_in_one_of_its_kind() {
+        let mut letters = Letters::new(FontBook::system());
+        // Any pitch and family, as LOGFONT has them in one byte.
+        for (pitch, family) in [
+            (0, "No Such Font"),
+            (0x01, "Courier New"),
+            (0x31, "Courier New"),
+            (0x12, "Times New Roman"),
+            (0x10, "Times New Roman"),
+            (0x22, "No Such Font"),
+            (0x42, "No Such Font"),
+        ] {
+            assert_eq!(letters.family("No Such Font", pitch), family, "{pitch}");
+        }
+        if FontBook::system().has_family("Arial") {
+            assert_eq!(letters.family("Arial", 0x12), "Arial");
+        }
+    }
 }

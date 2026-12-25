@@ -104,9 +104,26 @@ fn differences(name: &str) -> Vec<String> {
         format!("{}.xlsx", name.split('.').next().unwrap())
     }));
     let mut theirs = parts(&load(name));
-    if ["formulas.xls", "objects.xls"].contains(&name) && std::env::var_os("ZCEL_TWINS").is_none() {
+    let objects = [
+        "formulas.xls",
+        "objects.xls",
+        "formulas95.xls",
+        "objects95.xls",
+    ];
+    if objects.contains(&name) && std::env::var_os("ZCEL_TWINS").is_none() {
         without_objects(&mut ours);
         without_objects(&mut theirs);
+    }
+    if name.ends_with(".xls") {
+        // The theme Excel puts in an .xls file does not say its family.
+        for (part, xml) in &mut ours {
+            if part.starts_with("xl/theme/")
+                && let Some(start) = xml.rfind("<a:extLst>")
+            {
+                let end = xml.rfind("</a:extLst>").unwrap() + "</a:extLst>".len();
+                xml.replace_range(start..end, "");
+            }
+        }
     }
     if name == "looks.xls" {
         // Two rows as high as their text, which Excel measured again as it
@@ -116,6 +133,16 @@ fn differences(name: &str) -> Vec<String> {
                 *xml = xml.replace(&format!(r#" ht="{height}" customHeight="1""#), "");
             }
         }
+    }
+    if name == "lines95.xls" {
+        // A sheet scrolled to its end, which was sooner in Excel 5.0/95.
+        for (_, xml) in &mut ours {
+            *xml = xml.replace(r#""A65536""#, r#""A16384""#);
+        }
+    }
+    if name.ends_with("95.xls") {
+        as_newer_ones(&mut ours);
+        as_newer_ones(&mut theirs);
     }
     if name.ends_with(".ods") {
         for (_, xml) in ours.iter_mut().chain(&mut theirs) {
@@ -182,6 +209,37 @@ fn differences(name: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Without what a workbook of Excel 5.0/95 has no place for and Excel
+/// gives the twin of its own: its theme, with the workbook's font from it,
+/// and the mark that personal information is left out. And without what
+/// zcel reads otherwise: two colours that Excel put beside the old ones in
+/// a record for newer versions, and the heights Excel measured again.
+fn as_newer_ones(parts: &mut Vec<(String, String)>) {
+    parts.retain(|(name, _)| name != "xl/theme/theme1.xml");
+    for (part, xml) in parts {
+        for (from, to) in [
+            (r#"<scheme val="minor"/>"#, ""),
+            (r#" filterPrivacy="1""#, ""),
+            ("FF006100", "FF008000"),
+            ("FF00B0F0", "FF00CCFF"),
+        ] {
+            *xml = xml.replace(from, to);
+        }
+        if part.starts_with("xl/comments") {
+            // Excel says one or the other of the notes' font.
+            for more in [r#"<family val="2"/>"#, r#"<charset val="1"/>"#] {
+                *xml = xml.replace(more, "");
+            }
+        }
+        if part == "xl/sharedStrings.xml" {
+            *xml = xml.replace(r#"<color theme="1"/>"#, "");
+        }
+        for height in ["29.25", "58.5", "30.75", "33.75"] {
+            *xml = xml.replace(&format!(r#" ht="{height}" customHeight="1""#), "");
+        }
+    }
 }
 
 /// Without what Excel makes of an .ods file by the screen it was opened
@@ -374,6 +432,14 @@ fn an_xlsb_workbooks_chart_and_picture_are_its_xlsx_twins() {
     assert_twin("objects.xlsb");
 }
 
+/// The looks of whole columns and rows, and rows hidden to the end.
+#[test]
+fn whole_lines_are_their_xlsx_twins() {
+    for name in ["lines.xlsb", "lines.xls", "lines95.xls"] {
+        assert_twin(name);
+    }
+}
+
 #[test]
 fn an_ods_workbooks_looks_are_what_excel_reads_of_it() {
     assert_twin("looks.ods");
@@ -412,6 +478,30 @@ fn an_xls_workbooks_rules_and_page_are_what_excel_reads_of_it() {
 #[test]
 fn an_xls_workbooks_formulas_are_what_excel_reads_of_it() {
     assert_twin("formulas.xls");
+}
+
+#[test]
+fn an_excel_95_workbook_is_what_excel_reads_of_it() {
+    for name in ["looks", "rules", "formulas", "objects"] {
+        assert_twin(&format!("{name}95.xls"));
+    }
+}
+
+/// How it says what goes to another workbook, to a sheet that is gone and
+/// to names of sheets, and text by its code page.
+#[test]
+fn an_excel_95_workbooks_links_and_texts_are_what_excel_reads_of_it() {
+    for name in ["links", "gone", "texts"] {
+        assert_twin(&format!("{name}95.xls"));
+    }
+    let book = load("texts95.xls");
+    let input = |at: &str| book.input(book.first_sheet(), at.parse().unwrap());
+    assert_eq!(input("B1").as_deref(), Some("café € “q”"));
+    assert_eq!(input("B5").as_deref(), Some("=A1&\"é\""));
+    let warnings = zcel_io::load(&twin("objects95.xls")).unwrap();
+    let warnings = format!("{:?}", warnings.report.warnings());
+    assert!(warnings.contains("charts"), "{warnings}");
+    assert!(warnings.contains("pictures"), "{warnings}");
 }
 
 /// What zcel does not read from an .xls file, it says.

@@ -1403,6 +1403,31 @@ pub fn transpose_references(src: &str, from: CellRef, to: CellRef) -> String {
     out
 }
 
+/// Rewrites formula text (without its `=`) with `prefix`, a sheet's name
+/// quoted where it needs to be, before every reference that names no
+/// sheet: `C3+1` is `Sheet1!C3+1`.
+pub fn qualify_references(src: &str, prefix: &str) -> String {
+    let tokens = rewrite_tokens(src);
+    let mut out = String::with_capacity(src.len() + prefix.len() + 1);
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((_, last)) = RangeText::at(&tokens, i) else {
+            i += 1;
+            continue;
+        };
+        if i == 0 || !matches!(tokens[i - 1].0, Token::Sheet(_) | Token::Colon) {
+            out.push_str(&src[copied..tokens[i].1]);
+            out.push_str(prefix);
+            out.push('!');
+            copied = tokens[i].1;
+        }
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Like [`shift_references`], but `None` when a reference would leave the
 /// sheet or the text does not tokenize, so the copy is a true copy.
 pub fn shift_references_checked(src: &str, rows: i64, cols: i64) -> Option<String> {

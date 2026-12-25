@@ -239,8 +239,13 @@ fn one(kind: u16, r: &Bytes, player: &mut Player, objects: &mut Objects) -> Opti
             let charset = r.u8(13)?;
             let name = r.0.get(18..r.0.len().min(50))?;
             let name = name.split(|b| *b == 0).next()?;
+            if !player.canvas.spend(20_000) {
+                return None;
+            }
+            let family = narrow(name, charset).0;
+            let family = family.trim_start_matches('@');
             let font = Font {
-                family: narrow(name, charset).0.trim_start_matches('@').to_owned(),
+                family: player.letters.family(family, r.u8(17)?),
                 height: short(r, 0)?,
                 width: short(r, 2)?,
                 turn: short(r, 4)? / 10.,

@@ -13,7 +13,7 @@
 //! since undoing them is the grid's.
 
 use crate::{
-    Book, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS, MAX_ROWS, MergeError,
+    Axis, Book, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS, MAX_ROWS, MergeError,
     NamedStyle, NumberFormat, SheetId, StylePatch,
 };
 
@@ -211,10 +211,10 @@ impl Book {
         for rule in self.conditional_rules(sheet) {
             rule.ranges.iter().for_each(&mut take);
         }
-        for (row, _) in self.row_styles(sheet) {
+        for row in self.formatted_lines(sheet, Axis::Rows) {
             end.row = end.row.max(row);
         }
-        for (col, _) in self.col_styles(sheet) {
+        for col in self.formatted_lines(sheet, Axis::Cols) {
             end.col = end.col.max(col);
         }
         end

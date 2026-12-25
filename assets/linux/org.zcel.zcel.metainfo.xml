@@ -7,8 +7,8 @@
   <summary>Fast, native spreadsheet editor</summary>
   <description>
     <p>
-      zcel opens, edits and saves Excel workbooks (.xlsx and .xlsm) and CSV
-      and TSV files, and reads .xls, .xlsb and .ods. It keeps the parts of a
+      zcel opens, edits and saves Excel workbooks (.xlsx and .xlsm) and CSV,
+      TSV, .xlsb and .ods files, and reads .xls. It keeps the parts of a
       workbook it does not show, so saving does not lose them, and says when
       a file holds something it cannot keep.
     </p>

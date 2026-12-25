@@ -2,6 +2,8 @@
 //! writes them (`of:=SUM([.A1:.B2];[Sheet2.C3])`): the other way round
 //! from `ods/formula.rs`, and in the words Excel itself writes.
 
+use std::collections::HashSet;
+
 use zcel_core::{MAX_COLS, MAX_ROWS};
 
 use super::super::formula::{Foreign, arguments, quoted};
@@ -283,6 +285,16 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
         rest = &rest[taken..];
     }
     Ok(out)
+}
+
+/// Whether the formula `text`, in OpenFormula, uses one of `names`, which
+/// are in lower case.
+pub(super) fn uses(text: &str, names: &HashSet<String>) -> bool {
+    text.split('"').step_by(2).any(|part| {
+        part.split("$$")
+            .skip(1)
+            .any(|rest| names.contains(&rest[..word(rest)].to_lowercase()))
+    })
 }
 
 /// The arguments of `BETA.DIST` as `BETADIST` has them: the bounds, which

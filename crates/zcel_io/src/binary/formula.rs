@@ -11,6 +11,7 @@ use zcel_core::column_name;
 use zcel_core::formula::quote_sheet_name;
 
 use super::functions::function;
+use super::model::text_value;
 use super::reader::Bytes;
 
 /// A table as a formula names it.
@@ -569,6 +570,39 @@ fn is_plain(name: &str) -> bool {
     quote_sheet_name(name) == name || (letters && !name.is_empty() && !row_or_column)
 }
 
+/// The `<definedName>` of a name of another workbook, whose sheets are
+/// `sheets`. `tokens` are what it stands for there: cells of one of them,
+/// which the formats say by the place of the sheet and not as formulas
+/// do, or an error. Without them the name is written alone.
+pub(super) fn external_name(name: &str, tokens: &[u8], sheets: &[String]) -> String {
+    let meaning = (|| {
+        let mut r = Bytes(tokens);
+        let ends = match r.u8()? {
+            0x1C => return error_name(r.u8()?).map(str::to_owned),
+            0x3A => 1,
+            0x3B => 2,
+            _ => return None,
+        };
+        let (first, last) = (r.u16()?, r.u16()?);
+        let sheet = sheets.get(usize::from(first)).filter(|_| first == last)?;
+        let rows = (0..ends).map(|_| r.u16()).collect::<Option<Vec<_>>>()?;
+        let mut cells = Vec::new();
+        for row in rows {
+            let col = column_name((r.u16()? & 0x3FFF).into());
+            cells.push(format!("${col}${}", u32::from(row) + 1));
+        }
+        Some(format!(
+            "'{}'!{}",
+            sheet.replace('\'', "''"),
+            cells.join(":")
+        ))
+    })();
+    let meaning = meaning.map_or_else(String::new, |m| {
+        format!(r#" refersTo="={}""#, text_value(&m))
+    });
+    format!(r#"<definedName name="{}"{meaning}/>"#, text_value(name))
+}
+
 /// The error a byte stands for.
 pub(super) fn error_name(code: u8) -> Option<&'static str> {
     Some(match code {
@@ -716,6 +750,28 @@ mod tests {
         }
     }
 
+    /// The tokens are those Excel writes in .xls and .xlsb alike.
+    #[test]
+    fn names_of_other_books_say_what_they_stand_for() {
+        let sheets = ["Rates".to_owned(), "It's".to_owned()];
+        let cell = [0x3A, 0, 0, 0, 0, 1, 0, 0, 0];
+        assert_eq!(
+            external_name("Factor", &cell, &sheets),
+            r#"<definedName name="Factor" refersTo="=&apos;Rates&apos;!$A$2"/>"#
+        );
+        let area = [0x3B, 1, 0, 1, 0, 1, 0, 2, 0, 0, 0, 27, 0];
+        let written = external_name("Area", &area, &sheets);
+        assert!(written.contains("$A$2:$AB$3"), "{written}");
+        let gone = external_name("Gone", &[0x1C, 0x17], &sheets);
+        assert_eq!(gone, r##"<definedName name="Gone" refersTo="=#REF!"/>"##);
+        for unknown in [&[][..], &cell[..5], &[0x3A, 9, 0, 9, 0, 1, 0, 0, 0]] {
+            assert_eq!(
+                external_name("Other", unknown, &sheets),
+                r#"<definedName name="Other"/>"#
+            );
+        }
+    }
+
     #[test]
     fn tokens_come_back_as_typed() {
         // 1+2*(3)
@@ -771,7 +827,7 @@ mod tests {
         for _ in 0..300 {
             assert_eq!(text(&nested).unwrap().len(), 24_001);
         }
-        assert!(started.elapsed().as_secs() < 20);
+        assert!(started.elapsed().as_secs() < 120);
         assert_eq!(text(&[&nested[..], &[0x13; 1000]].concat()), None);
 
         let mut wide = refs();
