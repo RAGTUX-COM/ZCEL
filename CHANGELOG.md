@@ -826,6 +826,13 @@ ordinary code changes meet the optimised build before a tag.
   begun, in the cells selected there, when it has been pointing at cells
   of another sheet. They wrote it over the other sheet. Enter keeps the
   selection there too.
+- Printing, a PDF and the print preview end with the last page that
+  something is on, as in Excel: zcel printed the blank pages after it too.
+  A whole column with a fill prints down to the last used row.
+- Printing or exporting a sheet used far down makes its pages one at a
+  time, shows how many are done and can be cancelled. A sheet with
+  something in its last cell, which has some 40 million pages, took all
+  the memory there was; more than 100,000 pages are now refused.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

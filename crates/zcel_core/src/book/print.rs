@@ -24,6 +24,21 @@ pub const PRINT_TITLES_NAME: &str = "Print_Titles";
 /// What [`PRINT_AREA_NAME`] and [`PRINT_TITLES_NAME`] of a sheet say.
 pub(super) type PrintNames = [Option<String>; 2];
 
+/// The part of `range`, which has a fill or a border, that prints as empty
+/// cells do, `last_row` being the last that holds something: as in Excel
+/// whole columns down to it, unless they go on to the edge of the sheet,
+/// and nothing of whole rows.
+fn filled_block(range: CellRange, last_row: Option<u32>) -> Option<CellRange> {
+    if range.is_whole_rows() {
+        return None;
+    }
+    if !range.is_whole_columns() {
+        return Some(range);
+    }
+    let end = (range.end.col < MAX_COLS - 1).then_some(range.end.col)?;
+    Some(CellRange::new(range.start, CellRef::new(last_row?, end)))
+}
+
 fn default_setup() -> &'static PageSetup {
     static DEFAULT: OnceLock<PageSetup> = OnceLock::new();
     DEFAULT.get_or_init(PageSetup::default)
@@ -235,8 +250,8 @@ impl Book {
                 || [patch.left, patch.right, patch.top, patch.bottom]
                     .iter()
                     .any(|b| matches!(b, Some(Some(_))));
-            if visible && !range.is_whole_rows() && !range.is_whole_columns() {
-                add(*range);
+            if visible && let Some(block) = filled_block(*range, last_row) {
+                add(block);
             }
         }
         // A table prints whole, its empty cells too.
@@ -255,6 +270,135 @@ impl Book {
             }
         }
         extent.map(|e| CellRange::new(CellRef::new(0, 0), e.end))
+    }
+
+    /// Shows `seen` the blocks of `area`, the cells `sheet` prints without a
+    /// print area, that something prints in, until it says to stop: what
+    /// [`Book::print_extent`] goes by, but for hidden rows and columns,
+    /// which print nothing.
+    pub(crate) fn each_printed(
+        &self,
+        sheet: SheetId,
+        area: CellRange,
+        seen: &mut dyn FnMut(CellRange) -> bool,
+    ) {
+        let Some(grid) = self.grid(sheet) else {
+            return;
+        };
+        // From the first line that shows to the last.
+        let mut show = |block: CellRange| {
+            let Some(b) = block.intersection(&area) else {
+                return true;
+            };
+            let rows = (b.start.row..=b.end.row).rfind(|r| !self.is_row_hidden(sheet, *r));
+            let cols = (b.start.col..=b.end.col).rfind(|c| !self.is_col_hidden(sheet, *c));
+            let first = (b.start.row..=b.end.row).find(|r| !self.is_row_hidden(sheet, *r));
+            let left = (b.start.col..=b.end.col).find(|c| !self.is_col_hidden(sheet, *c));
+            match (first, left, rows, cols) {
+                (Some(r0), Some(c0), Some(r1), Some(c1)) => {
+                    seen(CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1)))
+                }
+                _ => true,
+            }
+        };
+        // The likely last page first, which ends most searches at once.
+        let corner = (grid.cells.last_row(), grid.cells.last_col());
+        if let (Some(row), Some(col)) = corner
+            && grid.cells.contains_key(&CellRef::new(row, col))
+            && !show(CellRange::single(CellRef::new(row, col)))
+        {
+            return;
+        }
+        let last_row = grid.cells.last_row();
+        let blocks =
+            self.spill_areas(sheet)
+                .chain(grid.merges.iter().copied())
+                .chain(
+                    self.tables
+                        .iter()
+                        .filter(|t| t.sheet == sheet)
+                        .map(|t| t.range),
+                )
+                .chain(
+                    grid.styles
+                        .iter()
+                        .filter(|(_, patch)| {
+                            matches!(patch.fill, Some(Some(_)))
+                                || matches!(patch.gradient, Some(Some(_)))
+                                || [patch.left, patch.right, patch.top, patch.bottom]
+                                    .iter()
+                                    .any(|b| matches!(b, Some(Some(_))))
+                        })
+                        .filter_map(|(range, _)| filled_block(*range, last_row)),
+                )
+                .chain(
+                    grid.cell_styles
+                        .iter()
+                        .filter(|(_, style)| {
+                            style.shown_fill().is_some()
+                                || style.gradient.is_some()
+                                || !style.borders.is_empty()
+                        })
+                        .map(|(at, _)| CellRange::single(*at)),
+                )
+                .chain(
+                    grid.sparklines
+                        .groups()
+                        .iter()
+                        .flat_map(|g| g.sparklines.iter().map(|s| CellRange::single(s.at))),
+                )
+                .chain(grid.drawings.iter().filter_map(|d| {
+                    let from = match d.anchor {
+                        crate::Anchor::TwoCell { from, .. }
+                        | crate::Anchor::OneCell { from, .. } => CellRef::new(from.row, from.col),
+                        crate::Anchor::Absolute { .. } => CellRef::new(0, 0),
+                    };
+                    let end = self.drawing_end(sheet, &d.anchor)?;
+                    Some(CellRange::new(
+                        CellRef::new(from.row.min(end.row), from.col.min(end.col)),
+                        end,
+                    ))
+                }));
+        for block in blocks {
+            if !show(block) {
+                return;
+            }
+        }
+        for (at, _) in grid.cells.iter() {
+            let end = self.text_reach(sheet, at, area.end.col);
+            if !show(CellRange::new(at, CellRef::new(at.row, end))) {
+                return;
+            }
+        }
+    }
+
+    /// The last column the text of `at` may run over, up to `last`: a guess
+    /// that is rather too far than too near.
+    fn text_reach(&self, sheet: SheetId, at: CellRef, last: u32) -> u32 {
+        /// What a character takes in pixels, in 11 points.
+        const CHARACTER: f32 = 8.;
+        let Some(crate::CellValue::Text(text)) = self.get(sheet, at) else {
+            return at.col;
+        };
+        // Most text fits its cell, whose style need not be looked up.
+        let chars = text.chars().count() as f32;
+        let width = |col| self.col_width(sheet, col).map_or(64., |w| w * 7.);
+        if at.col >= last || chars * CHARACTER * 0.5 < width(at.col) {
+            return at.col;
+        }
+        let style = self.style_at(sheet, at);
+        if style.wrap || matches!(style.h_align, HAlign::Right | HAlign::Fill) {
+            return at.col;
+        }
+        let mut left = chars * CHARACTER * style.font_size.map_or(11., crate::FontSize::points)
+            / 11.
+            - width(at.col);
+        let mut end = at.col;
+        while left > 0. && end < last && !self.is_occupied(sheet, CellRef::new(at.row, end + 1)) {
+            end += 1;
+            left -= width(end);
+        }
+        end
     }
 
     /// The last cell a drawing reaches into, going by the sizes Excel

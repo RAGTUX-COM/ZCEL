@@ -1793,8 +1793,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - The Name Manager lists a print area only when a
   formula gives it, where Excel lists every one, and an `.ods` file has
   such a print area as a name and not as the print range of its sheet.
-- A sheet used down to its last cells has millions of pages, and printing
-  it or making a PDF of it lays them all out first.
+- zcel prints or exports at most 100,000 pages at a time and says so for
+  more; Excel sets out to print them all, some 40 million for a sheet with
+  something in its last cell. The Print page shows any of them.
+- Excel also prints the pages past the used cells that a long text runs on
+  to; zcel cuts the text at the last used column. Which blank pages come
+  before a text that runs over is judged from its length and not measured,
+  so that zcel may print a blank page more at the end.
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in
   the text's own colour.
 - Printing to a real printer has not been tested on any platform; zcel

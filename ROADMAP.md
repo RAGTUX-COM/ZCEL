@@ -6711,6 +6711,16 @@ right to left, zeros and headings) shows as the file has it.
   refreshing the PivotTable or turning off its breaks between items does
   not touch it, and it is written back with the mark. The breaks Excel's
   own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: printing and PDF export work from the bands too
+  (`print::Pages`, which makes a page when it is asked for), one page at a
+  time, with a dialog that says how far it is and has Cancel once it takes
+  longer than 0.3 seconds, and no more than `zcel_io::MAX_PAGES` (100,000)
+  pages. Which pages there are was counted from PDF files Excel 365 made
+  of some 60 sheets: without a print area, those up to the last, in the
+  order they print, that holds a cell, a fill, a border, a merged cell, a
+  drawing or a printed title with something in it; blank pages before it
+  print. Number formats, notes, conditional fills, filled rows and hidden
+  cells do not count, whole filled columns do unless they reach the edge.
   Done 2026-12-25: a print area or titles made of a formula are an
   ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
   when the sheet is to be printed (`Book::print_setup`); plain ranges stay
