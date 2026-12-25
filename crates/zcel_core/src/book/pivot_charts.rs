@@ -364,10 +364,7 @@ impl Book {
             let Some(link) = chart.pivot.as_mut() else {
                 continue;
             };
-            let after = link
-                .source
-                .rsplit_once(']')
-                .map_or(&*link.source, |(_, s)| s);
+            let after = &link.source[link.source_file().len()..];
             let found = self.pivots.iter().position(|p| {
                 let name = format!("{}!{}", self.sheet_name(p.sheet), p.name);
                 name.eq_ignore_ascii_case(after)

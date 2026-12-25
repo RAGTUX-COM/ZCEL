@@ -42,6 +42,16 @@ pub struct PivotLink {
 }
 
 impl PivotLink {
+    /// The file `source` names, in brackets, or nothing. A file's name
+    /// holds no bracket, but a table's can, and a table's and a sheet's
+    /// can both hold the mark between them; Excel writes them as they are.
+    pub fn source_file(&self) -> &str {
+        match self.source.find(']') {
+            Some(end) if self.source.starts_with('[') => &self.source[..=end],
+            _ => "",
+        }
+    }
+
     /// The link of a new chart to the table `name` on `sheet`.
     pub fn new(sheet: SheetId, name: impl Into<String>, id: u32) -> Self {
         Self {

@@ -131,6 +131,28 @@ fn excels_pivot_charts_are_found_with_their_tables_and_buttons() {
     assert!(all.iter().all(|c| book.pivot_of_chart(&c.2).is_some()));
 }
 
+/// Excel lets a table's name hold `]` and `!`, and a sheet's `!`, and
+/// writes both as they are.
+#[test]
+fn a_table_named_with_what_parts_its_name_from_the_file_is_found() {
+    let source = fixture(FILES[0]);
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.sheet_by_name("Column").unwrap();
+    book.rename_sheet(sheet, "p'q!6").unwrap();
+    let index = table(&book, "TColumn");
+    book.arrange_pivot(index, |p| p.name = "i]j!k]l".to_owned());
+    let (_dir, out, mut again) = saved(&book, Some(&source), "names.xlsx");
+    let chart = chart_on(&again, "p'q!6");
+    let found = again.pivot_of_chart(&chart).expect("its table");
+    assert_eq!(again.pivot_tables()[found].name, "i]j!k]l");
+    // And named anew, the file's name stays and no more.
+    again.arrange_pivot(found, |p| p.name = "m]n".to_owned());
+    let (_dir, _, last) = saved(&again, Some(&out), "names-again.xlsx");
+    let link = chart_on(&last, "p'q!6").pivot.clone().unwrap();
+    assert_eq!(link.source, "[pivot-charts.xlsx]p'q!6!m]n");
+    assert!(link.table.is_some());
+}
+
 #[test]
 fn a_refresh_that_changes_nothing_leaves_excels_charts_as_they_are() {
     for file in FILES {
