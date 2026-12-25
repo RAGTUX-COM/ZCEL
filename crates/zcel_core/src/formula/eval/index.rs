@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use super::criteria::{
     Criterion, Glob, Order, Span, Unequal, Wanted, glob_match_folded, glob_prefix, text_as_number,
 };
+use super::ets::EtsCache;
 use super::fold::{FoldedText, cmp_text, fold_hash, with_folded};
 use super::groupby::GroupCache;
 use super::{CellSource, compare_numbers};
@@ -55,6 +56,8 @@ pub struct LookupCache {
     entries: Mutex<Entries>,
     /// The groupings of GROUPBY and PIVOTBY, dropped as indexes are.
     groups: GroupCache,
+    /// The series FORECAST.ETS fitted last.
+    ets: EtsCache,
 }
 
 /// A copy of a book starts with an empty cache rather than sharing one.
@@ -140,7 +143,13 @@ impl LookupCache {
     /// Forgets everything.
     pub fn clear(&mut self) {
         self.groups.clear();
+        self.ets.clear();
         *self.entries.get_mut().unwrap_or_else(|e| e.into_inner()) = Entries::default();
+    }
+
+    /// The series FORECAST.ETS fitted last.
+    pub(super) fn ets(&self) -> &EtsCache {
+        &self.ets
     }
 
     /// The groupings of GROUPBY and PIVOTBY.
