@@ -76,6 +76,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- PivotTable Analyze > Options > Show Report Filter Pages makes a sheet
+  for every item of a report filter, named after it, with a copy of the
+  PivotTable that shows that item alone.
 - Formulas > Define Name > Apply Names puts names in the place of the
   references they stand for, in the formulas selected or in the whole
   sheet's, with Excel's choices: ignore relative and absolute, use the

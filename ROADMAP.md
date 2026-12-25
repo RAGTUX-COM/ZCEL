@@ -7663,6 +7663,21 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   with two or more value fields; Defer Layout Update holds changes until
   Update. Each change is one undo step, the grid stays usable, and the
   pane shows while the selection is in a table or on a report filter of
+- **S** ~~Show Report Filter Pages. Done when the sheets are those
+  `PivotTable.ShowPages` makes.~~ Done 2026-12-25
+  (`zcel_core/src/book/pivot_pages.rs`, `state/pivot_pages.rs`,
+  `workbook/pivot_pages.rs`). Measured over COM: each item the filter
+  lets through gets a sheet, before the table's and in the field's order;
+  with the filter set to one item, every item but that one; the sheet
+  holds the table alone, from A1, under a name of its own; it is named
+  after the item, "North (2)" where that is taken and Sheet4 where no
+  sheet can be called that, dates among them; the first page is shown;
+  a slicer of the table is not connected to its pages. Refused in a
+  workbook whose structure is protected; the ribbon greys it on a
+  protected sheet and without a report filter. One undo step, where Excel
+  cannot undo it. Left: Excel's dialog was not looked at; conditional
+  formats of the table do not go to the pages; the pages have a
+  cache each in the file where Excel's share the table's.
   it. An empty table has Excel's frame. Operated over UI Automation,
   light and dark; the tables of the same steps in Excel 365 are equal
   cell for cell (fields down the rows; a field and two value fields

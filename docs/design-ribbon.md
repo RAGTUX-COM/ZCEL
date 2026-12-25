@@ -1907,7 +1907,7 @@ KeyTip J T. Shown while the selection is a cell of a PivotTable.
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | PivotTable | PivotTable Name | textbox | small | J T, N | `pivots::PivotOptions` (the name is changed in PivotTable Options) | yes | none (field) |
-| 2 |  | Options | split | small | J T, T | `pivots::PivotOptions` | yes | `settings` 16 |
+| 2 |  | Options | split | small | J T, T | `pivots::PivotOptions`; menu: Options, Show Report Filter Pages (`pivot_pages::ShowReportFilterPages`), Generate GetPivotData | yes | `settings` 16 |
 | 3 | Active Field | PivotField Name | textbox | small | J T, M | `pivot_dialogs::PivotValueSettings` on a value field, else `pivots::PivotFieldSettings` (the name is changed in the settings) | yes | none (field) |
 | 4 |  | Field Settings | button | small | J T, G | `pivots::PivotFieldSettings` | yes | compose: table + settings |
 | 5 |  | Show Details | button | large | J T, D | `pivot_manage::PivotShowDetails` | yes |  |

@@ -104,6 +104,7 @@ mod notes;
 mod pivot_charts;
 mod pivot_drill;
 pub mod pivot_fields;
+mod pivot_pages;
 mod pivot_recommend;
 mod pivot_sort;
 mod pivots;

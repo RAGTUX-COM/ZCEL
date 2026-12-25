@@ -1732,7 +1732,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   are compared cell for cell. A table of an external source is shown and
   kept but refused a refresh. Two tables reading one cache whose
   data's headings change have a cache each when next refreshed, where
-  Excel keeps them on one. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  Excel keeps them on one. The sheets of Show Report Filter Pages have a
+  cache each too, and none of the table's conditional formats. Grouping
+  follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,

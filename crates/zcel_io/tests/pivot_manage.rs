@@ -445,3 +445,33 @@ fn a_heading_of_two_lines_is_written_as_excel_writes_it() {
         .filter(|c| c.contains(r#"name="Unit_x000A_Price""#));
     assert_eq!(caches.count(), 1);
 }
+
+/// The pages of a report filter are tables of their own in the file, and
+/// the table they are of is still the file's.
+#[test]
+fn the_pages_of_a_filter_are_saved() {
+    let source = fixture("corpus/pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    book.arrange_pivot(0, |p| {
+        p.filters = vec![(2, None)];
+        p.cols.clear();
+    });
+    book.refresh_pivot(0).unwrap();
+    let items = book.pivot_page_items(0, 2);
+    assert!(items.len() > 1, "{items:?}");
+    for item in &items {
+        let name = book.pivot_page_name(0, 2, item);
+        let sheet = book.add_sheet(name.as_deref(), None).unwrap();
+        let page = book.pivot_page(0, 2, item, sheet).unwrap();
+        let page = book.add_pivot_table(page);
+        book.refresh_pivot(page).unwrap();
+        assert_eq!(book.display(sheet, at("B1")).as_ref(), Some(item));
+    }
+    let (_dir, out, again) = saved(&book, &source, "filter-pages.xlsx");
+    for item in &items {
+        let sheet = again.sheet_by_name(item).unwrap();
+        let page = again.pivot_tables().iter().find(|p| p.sheet == sheet);
+        assert_eq!(page.unwrap().filters, [(2, Some(item.clone()))]);
+    }
+    assert!(part(&out, "xl/pivotTables/pivotTable1.xml").is_some());
+}

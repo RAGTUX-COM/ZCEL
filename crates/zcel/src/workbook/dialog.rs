@@ -2219,7 +2219,7 @@ mod tests {
 
     /// The text fields drawn before a dialog that are not its own: those
     /// of the PivotTable Fields pane and of the dialog it opens over.
-    const BEHIND: [(&str, &str); 8] = [
+    const BEHIND: [(&str, &str); 9] = [
         ("Value Field Settings", "Type field name to search for"),
         ("Number Format", "Type field name to search for"),
         ("Number Format", "Custom Name"),
@@ -2228,6 +2228,7 @@ mod tests {
         ("Insert Calculated Field", "Type field name to search for"),
         ("Insert Calculated Item", "Type field name to search for"),
         ("Grouping", "Type field name to search for"),
+        ("Show Report Filter Pages", "Type field name to search for"),
     ];
 
     /// Opens every dialog in turn and checks its default button; with
@@ -2622,6 +2623,22 @@ mod tests {
                 ],
             ),
             ("Grouping", vec![Act(Box::new(pivot_dialogs::PivotGroup))]),
+            (
+                "Show Report Filter Pages",
+                vec![
+                    Grid(|s| {
+                        let index = s.active_pivot().unwrap();
+                        s.arrange_pivot(index, |p| {
+                            p.rows = vec![1];
+                            p.filters = vec![(0, None)];
+                        })
+                        .unwrap();
+                    }),
+                    Act(Box::new(
+                        crate::workbook::pivot_pages::ShowReportFilterPages,
+                    )),
+                ],
+            ),
         ];
         let count = dialogs.len();
         let mut opened = Vec::new();

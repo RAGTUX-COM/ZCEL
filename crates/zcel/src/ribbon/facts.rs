@@ -91,6 +91,8 @@ pub struct Facts {
     /// Whether the PivotTable in hand has a slicer or a timeline it is or
     /// can be connected to.
     pub pivot_filters: bool,
+    /// The PivotTable has a report filter.
+    pub pivot_pages: bool,
     pub pivot_field_name: String,
     /// The PivotTable shows its + and - buttons, and its field headers.
     pub pivot_buttons: bool,
@@ -692,6 +694,7 @@ impl Facts {
             pivot_headers: state
                 .active_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].show_headers),
+            pivot_pages: state.has_pivot_pages(),
             pivot_style: PIVOT_STYLE_OPTIONS.map(|o| state.pivot_style_option(o) == Some(true)),
             pivot_value: state.active_pivot().is_some_and(|i| {
                 let table = &state.book.pivot_tables()[i];
