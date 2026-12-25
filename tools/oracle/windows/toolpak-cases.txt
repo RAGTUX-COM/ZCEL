@@ -1328,3 +1328,14 @@ run Fourier A1:A2 D1 FALSE FALSE
 case rv fourier unit 0
 col A1 0 0
 run Fourier A1:A2 D1 FALSE FALSE
+case rv rank large
+col A1 1E+15 1E-15 -1E+15 0 1E+15
+run RankPerc A1:A5 D1 "C" FALSE
+case rv rank formats
+col A1 5 3 9
+format A1:A3 0.00
+run RankPerc A1:A3 D1 "C" FALSE
+case rv rank percent format
+col A1 0.5 0.25 0.75
+format A1:A3 0%
+run RankPerc A1:A3 D1 "C" FALSE

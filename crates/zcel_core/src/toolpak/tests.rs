@@ -130,6 +130,10 @@ fn book_of(case: &Case) -> Book {
     let mut book = Book::new();
     let sheet = book.first_sheet();
     for line in &case.setup {
+        if let Some(format) = line.strip_prefix("format ") {
+            let (cells, code) = format.split_once(' ').unwrap();
+            book.set_format(sheet, range(cells), NumberFormat::new(code));
+        }
         if let Some(cell) = line.strip_prefix("set ") {
             let (cell, input) = cell.split_once('\t').unwrap();
             book.apply(&[(sheet, at(cell), input.to_owned())]);
@@ -450,12 +454,23 @@ fn looks(report: &Report) -> std::collections::BTreeMap<CellRef, String> {
     for range in &report.percents {
         styles.entry(range.start).or_default();
     }
+    for (at, _) in &report.formats {
+        styles.entry(*at).or_default();
+    }
     styles
         .into_iter()
         .map(|(at, patch)| {
             let mut words = Vec::new();
             if report.percents.contains(&CellRange::single(at)) {
                 words.push("format=Percent".to_owned());
+            }
+            if let Some((_, format)) = report.formats.iter().find(|(cell, _)| *cell == at) {
+                // The names the script reads for these two.
+                words.push(match format.code() {
+                    "0.00" => "format=Fixed".to_owned(),
+                    "0.00E+00" => "format=Scientific".to_owned(),
+                    code => format!("format={code}"),
+                });
             }
             if patch.italic == Some(true) {
                 words.push("italic".into());
@@ -636,14 +651,17 @@ fn differences(case: &Case) -> Vec<String> {
     let ours = looks(&report);
     let theirs: std::collections::BTreeMap<CellRef, &str> = (case.results.iter())
         .filter_map(|line| line.strip_prefix("~ ")?.split_once(' '))
-        // What the input's own cells look like.
-        .filter(|(_, look)| {
-            !matches!(
+        .map(|(cell, look)| (at(cell), look))
+        // What the input's own cells look like, and the formats of the
+        // cells the report was written over, which Excel keeps.
+        .filter(|(cell, look)| {
+            let format = look.starts_with("format=") && !look.contains(' ');
+            let kept = matches!(
                 *look,
                 "format=Fixed" | "format=Short Date" | "format=Scientific"
-            )
+            );
+            !(format && !report.block.contains(*cell) || kept && !ours.contains_key(cell))
         })
-        .map(|(cell, look)| (at(cell), look))
         .collect();
     for (at, look) in &theirs {
         if ours.get(at).map(String::as_str) != Some(look) {

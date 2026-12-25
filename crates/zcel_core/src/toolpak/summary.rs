@@ -316,6 +316,13 @@ pub(super) fn rank(
             match value {
                 Some(value) => {
                     page.put(row, col + 1, *value);
+                    // The value is shown as its cell shows it.
+                    let start = variable.range.start;
+                    let from = match by {
+                        GroupedBy::Columns => CellRef::new(start.row + *point as u32, start.col),
+                        GroupedBy::Rows => CellRef::new(start.row, start.col + *point as u32),
+                    };
+                    page.format_of(row, col + 1, input, from);
                     let above = sorted.len() - sorted.partition_point(|v| v <= value);
                     page.put(row, col + 2, 1 + above);
                     page.put(row, col + 3, percent_rank(&sorted, *value));
