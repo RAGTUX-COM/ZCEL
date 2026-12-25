@@ -308,6 +308,20 @@ impl Part {
         }
     }
 
+    /// The index of the series it is of, or a part of.
+    pub fn series(self) -> Option<u32> {
+        match self {
+            Self::Series(series)
+            | Self::DataLabels(series)
+            | Self::Point { series, .. }
+            | Self::DataLabel { series, .. }
+            | Self::Trendline { series, .. }
+            | Self::TrendlineLabel { series, .. }
+            | Self::ErrorBars { series, .. } => Some(series),
+            _ => None,
+        }
+    }
+
     /// The part Esc goes to from this one: the group of a member, the
     /// plot area from what is in it, the chart area from the rest, and
     /// `None`, out of the chart's parts, from the chart area.

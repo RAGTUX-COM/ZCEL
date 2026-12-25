@@ -392,9 +392,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         painted: Default::default(),
         formats: Vec::new(),
+        origin: Default::default(),
         pivot: pivot_link(space, &accents, &room),
         view: view(chart, area),
     };
+    // Bars, areas and slices with no outline are no lines turned off.
+    let solid = chart.view.is_some();
+    for plot in &mut chart.plots {
+        let lined = plot.kind.is_lined() && !solid;
+        plot.series.iter_mut().for_each(|s| s.no_line &= lined);
+    }
     // One that says nothing shows the only series' name, or Excel's words
     // where there are several.
     chart.title = title.and_then(|t| {

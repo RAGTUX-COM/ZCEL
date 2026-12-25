@@ -9,7 +9,7 @@ use zcel_core::chart::{
 };
 
 use super::super::{Child, children, local};
-use super::edits::{Ctx, after, find};
+use super::edits::{Ctx, after, find, index_of};
 use super::{esc, label_positions, looks, num, rebuilt, with_val};
 
 /// The name of a label's place in the file (`ST_DLblPos`).
@@ -166,6 +166,19 @@ fn new_labels(labels: &DataLabels, pie: bool) -> String {
 fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
     let mut kids = children(xml);
     kids.retain(|k| !matches!(local(&k.name), "delete" | "dLblPos"));
+    // The labels taken away on their own, and those that are back.
+    let point = |k: &Child| index_of(&k.xml).filter(|_| local(&k.name) == "dLbl");
+    let deleted = |k: &Child| find(&children(&k.xml), "delete").is_some();
+    kids.retain(|k| point(k).is_none_or(|p| deleted(k) == labels.hidden.contains(&p)));
+    for p in &labels.hidden {
+        if kids.iter().any(|k| point(k) == Some(*p)) {
+            continue;
+        }
+        let before = |k: &Child| point(k).is_some_and(|at| at < *p);
+        let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+        let xml = format!(r#"<c:dLbl><c:idx val="{p}"/><c:delete val="1"/></c:dLbl>"#);
+        kids.insert(at, ctx.el("c:dLbl", xml));
+    }
     let before = ["dLbl", "numFmt", "spPr", "txPr"];
     let at = after(&kids, &before, 0);
     if let Some(pos) = labels.position {
@@ -446,7 +459,11 @@ pub(super) fn patch_labels(
         let first = plot.series.first().and_then(of);
         let all = plot.series.iter().all(|s| of(s) == first);
         let xml = match first.filter(|_| all) {
-            Some(labels) => relabelled(&kids[i].xml, &labels, ctx),
+            // Each series says which of its own are gone.
+            Some(labels) => {
+                let hidden = Vec::new();
+                relabelled(&kids[i].xml, &DataLabels { hidden, ..labels }, ctx)
+            }
             None => cleared(&kids[i].xml, ctx),
         };
         if let Some(xml) = xml {

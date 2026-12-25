@@ -10,6 +10,7 @@
 //! which a save writes afresh, carrying over what the file had that zcel
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
+use super::look::Painted;
 use super::{
     AxisOptions, Blanks, Chart, ChartChoice, ChartForm, Crossing, Extended, Grouping, LegendPos,
     Plot, PlotKind, Series, Source, palette,
@@ -406,7 +407,7 @@ impl Chart {
     /// but the formulas they read: what decides whether a save can patch a
     /// chart part's formulas or must write its plots afresh.
     pub fn same_plots(&self, other: &Self) -> bool {
-        let shape = |s: &Series, varies: bool| {
+        let shape = |s: &Series, varies: bool, lined: bool| {
             let has = |s: &Option<Source>| s.as_ref().map(|s| s.formula.is_some());
             // Slices Excel writes out in the palette's colours are none
             // of their own either.
@@ -437,8 +438,8 @@ impl Chart {
                 // alike.
                 (has(&s.values), has(&s.sizes) == Some(true)),
                 own(s.fill),
-                own(s.line),
-                s.no_line,
+                own(s.drawn_line(lined)),
+                lined && s.no_line,
                 s.line_width,
                 s.markers,
                 s.smooth,
@@ -460,7 +461,8 @@ impl Chart {
                     && a.lines.same_as(&b.lines)
                     && a.series.len() == b.series.len()
                     && a.series.iter().zip(&b.series).all(|(x, y)| {
-                        shape(x, varies(a)) == shape(y, varies(b))
+                        shape(x, varies(a), self.is_lined(a))
+                            == shape(y, varies(b), other.is_lined(b))
                             // Text written in the chart is no formula to
                             // patch.
                             && [(&x.name, &y.name), (&x.categories, &y.categories), (&x.values, &y.values)]
@@ -478,6 +480,14 @@ impl Chart {
                     .iter()
                     .zip(other.axes())
                     .all(|(a, b)| a.same_as(b)))
+    }
+}
+
+impl Series {
+    /// The colour of its line where one is drawn, `lined` for a line or a
+    /// scatter series: that of one turned off is not in its file.
+    pub fn drawn_line(&self, lined: bool) -> Option<u32> {
+        self.line.filter(|_| !(lined && self.no_line))
     }
 }
 
@@ -676,7 +686,8 @@ impl Chart {
         for p in 0..self.plots.len() {
             let count = self.plots[p].series.len();
             if at < count {
-                self.plots[p].series.remove(at);
+                let gone = self.plots[p].series.remove(at).index;
+                self.forget_series(gone);
                 if self.plots[p].series.is_empty() && self.plots.len() > 1 {
                     self.plots.remove(p);
                 }
@@ -685,6 +696,19 @@ impl Chart {
             at -= count;
         }
         false
+    }
+
+    /// Forgets what was set by hand on the series of `index` and how it
+    /// was painted: a series added later can take its index, and is
+    /// another.
+    fn forget_series(&mut self, index: u32) {
+        self.formats
+            .retain(|(part, _)| part.series() != Some(index));
+        if self.look().series.iter().any(|l| l.index == index) {
+            let mut look = self.look().clone();
+            look.series.retain(|l| l.index != index);
+            self.painted = Painted::new(look);
+        }
     }
 
     /// The plot the `n`th series is in.

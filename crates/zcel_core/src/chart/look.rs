@@ -430,6 +430,15 @@ impl Painted {
         Self(Some(Arc::new(look)))
     }
 
+    /// Whether it is the very look `other` is.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     /// The look, or Excel's default style's.
     pub fn look(&self) -> &Look {
         static DEFAULT: OnceLock<Look> = OnceLock::new();

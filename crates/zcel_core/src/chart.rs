@@ -22,6 +22,7 @@ mod forms;
 mod layouts;
 mod legend;
 pub mod look;
+pub mod origin;
 pub mod palette;
 pub mod parts;
 pub mod pivot;
@@ -249,7 +250,8 @@ pub struct Series {
     pub fill: Option<u32>,
     /// The line colour, when the file sets one.
     pub line: Option<u32>,
-    /// The line is turned off.
+    /// The line of a line or a scatter series is turned off. (Bars whose
+    /// outline is turned off have no colour for one.)
     pub no_line: bool,
     /// Line width in points.
     pub line_width: Option<f32>,
@@ -634,6 +636,8 @@ pub struct Chart {
     /// made, which a writer puts into those parts of its file
     /// ([`Chart::format_part`]).
     pub formats: Vec<(Part, PartFormat)>,
+    /// The part of the file it was read from.
+    pub origin: origin::Origin,
     /// The PivotTable it is a PivotChart of. Its series then draw what
     /// was last read from the table, not the cells of their formulas,
     /// which take in the table's totals.
@@ -777,6 +781,7 @@ impl Default for Chart {
             data_table: None,
             painted: look::Painted::default(),
             formats: Vec::new(),
+            origin: origin::Origin::default(),
             pivot: None,
             view: None,
         }

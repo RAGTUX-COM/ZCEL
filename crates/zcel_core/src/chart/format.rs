@@ -5,7 +5,7 @@
 //! with it, which is what is drawn.
 
 use super::look::{Lettering, Look, Paint, Painted, SeriesLook, Shade, Stroke, Surface};
-use super::{Chart, Part, PlotKind};
+use super::{Chart, Part, PlotKind, PlotLines, Series};
 
 /// Pixels to the point.
 const PX: f32 = 96. / 72.;
@@ -436,6 +436,127 @@ impl Chart {
         let entry = self.series_entry(look, plot, at);
         entry.body = body;
         entry.color = Some(color);
+    }
+
+    /// Whether the chart has `part` for a format to be kept for: an axis
+    /// that is hidden keeps its own, as in Excel's file.
+    pub fn has_part(&self, part: Part) -> bool {
+        let any = |test: &dyn Fn(&PlotLines) -> bool| self.plots.iter().any(|p| test(&p.lines));
+        let axis = |n: usize| self.axes()[n % 4];
+        let of =
+            |index: u32, test: &dyn Fn(&Series) -> bool| self.series_of(index).is_some_and(test);
+        match part {
+            Part::ChartArea | Part::PlotArea | Part::Axis(_) => true,
+            Part::Title => self.title.is_some() || !self.auto_title_deleted,
+            Part::Legend | Part::LegendEntry(_) => self.legend.is_some(),
+            Part::AxisTitle(n) => axis(n).title.is_some(),
+            Part::Gridlines { axis: n, minor } => {
+                if minor {
+                    axis(n).minor_gridlines
+                } else {
+                    axis(n).gridlines
+                }
+            }
+            Part::Series(index) | Part::Point { series: index, .. } => of(index, &|_| true),
+            Part::DataLabels(index) => of(index, &|s| s.labels().is_some()),
+            Part::DataLabel { series, point } => of(series, &|s| {
+                s.labels().is_some_and(|l| !l.hidden.contains(&point))
+            }),
+            Part::Trendline { series, n } => of(series, &|s| (n as usize) < s.trendlines().len()),
+            Part::TrendlineLabel { series, n } => of(series, &|s| {
+                let line = s.trendlines().get(n as usize);
+                line.is_some_and(|l| l.equation || l.r_squared)
+            }),
+            Part::ErrorBars { series, along_x } => {
+                of(series, &|s| s.error_bars().any(|e| e.along_x == along_x))
+            }
+            Part::DataTable => self.data_table.is_some(),
+            Part::DropLines => any(&|l| l.drop),
+            Part::SeriesLines => any(&|l| l.series),
+            Part::HighLowLines => any(&|l| l.high_low),
+            Part::UpBars | Part::DownBars => any(&|l| l.up_down.is_some()),
+        }
+    }
+
+    /// Settles what is kept of the parts by hand after the chart was
+    /// changed from `was`: what was set on a part it no longer has goes,
+    /// so another in its place (a title taken away and added again) does
+    /// not take it; and a part it did not have is drawn in Excel's default
+    /// look, which is what it is written with, whatever the file had made
+    /// of a part it did not have. (Excel's stays dark on a chart area
+    /// darkened by hand: `chart-part-formats-more.xlsx`, `DarkTitles`.)
+    pub(crate) fn settle_parts(&mut self, was: &Self) {
+        let formats = std::mem::take(&mut self.formats);
+        self.formats = formats
+            .into_iter()
+            .filter(|(part, _)| self.has_part(*part))
+            .collect();
+        // Without a style an added part is written bare, for the reader to
+        // give a look.
+        if self.style.is_none() || !self.painted.is(&was.painted) {
+            return;
+        }
+        let mut parts = vec![
+            Part::Title,
+            Part::Legend,
+            Part::DataTable,
+            Part::DropLines,
+            Part::HighLowLines,
+            Part::UpBars,
+        ];
+        for axis in 0..4 {
+            parts.push(Part::AxisTitle(axis));
+            parts.push(Part::Gridlines { axis, minor: false });
+            parts.push(Part::Gridlines { axis, minor: true });
+        }
+        parts.extend(self.all_series().map(|s| Part::DataLabels(s.index)));
+        parts.retain(|p| self.has_part(*p) && !was.has_part(*p));
+        if parts.is_empty() {
+            return;
+        }
+        let mut look = self.look().clone();
+        let plain = Look::default();
+        for part in parts {
+            match part {
+                Part::Title => look.title = plain.title,
+                Part::Legend => {
+                    look.legend = plain.legend;
+                    look.legend_box = plain.legend_box.clone();
+                }
+                Part::DataTable => look.table = plain.table,
+                Part::DropLines => look.drop = plain.drop,
+                Part::HighLowLines => look.high_low = plain.high_low,
+                Part::UpBars => {
+                    look.up = plain.up.clone();
+                    look.down = plain.down.clone();
+                }
+                Part::AxisTitle(n) => look.axes[n].title = plain.axes[n].title,
+                Part::Gridlines { axis, minor: false } => {
+                    look.axes[axis].gridlines = plain.axes[axis].gridlines;
+                }
+                Part::Gridlines { axis, minor: true } => {
+                    look.axes[axis].minor_gridlines = plain.axes[axis].minor_gridlines;
+                }
+                Part::DataLabels(index) => {
+                    let Some((plot, series)) = self.series_at(index) else {
+                        continue;
+                    };
+                    // Only one whose look the series would not say needs
+                    // an entry of its own.
+                    look.series
+                        .retain(|l| !(l.index == index && l.point.is_some() && l.color.is_none()));
+                    for l in look.series.iter_mut().filter(|l| l.index == index) {
+                        l.labels = None;
+                    }
+                    if look.label != plain.label {
+                        self.series_entry(&mut look, plot, series).labels =
+                            Some((plain.label, Surface::NONE));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.painted = Painted::new(look);
     }
 
     /// Draws again what was set by hand on its parts, over a look the

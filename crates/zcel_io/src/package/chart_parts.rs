@@ -1405,6 +1405,30 @@ fn title_is(title: Option<&Source>) -> TitleIs {
     }
 }
 
+/// What a save writes for `chart` where the file has `xml`; `None` when
+/// that is what it has. The file's part can be what an earlier save made
+/// of it, with what was set by hand then and undone since, so the chart
+/// is written into the part it was read from, and one made in zcel is
+/// written whole each time. `beside` are the palette and the style the
+/// file's parts name.
+pub(crate) fn saved(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: SheetId,
+    beside: (u32, Option<u32>),
+) -> Option<String> {
+    let new = match chart.origin.part() {
+        Some(from) => patched(&from.xml, chart, book, sheet, from.palette, from.style)
+            .unwrap_or_else(|| from.xml.clone()),
+        None => match part(chart, book, sheet) {
+            Some(whole) => whole,
+            None => return patched(xml, chart, book, sheet, beside.0, beside.1),
+        },
+    };
+    (new != xml).then_some(new)
+}
+
 /// `xml`, a chart part the file had, changed to show `chart`; `None` if
 /// it already does, or cannot be read. `palette` and `style` are the ones
 /// the file's colours and style parts name for it. A chart given another
@@ -2623,7 +2647,7 @@ mod tests {
         for kept in [
             r#"<a:schemeClr val="accent1"><a:shade val="76000"/></a:schemeClr>"#,
             r#"<a:schemeClr val="accent1"><a:tint val="77000"/></a:schemeClr>"#,
-            r#"<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/>"#,
+            r#"<c:dPt><c:idx val="2"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/>"#,
             r#"<c:title><c:tx><c:strRef><c:f>Sheet1!$C$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>South &amp; east</c:v>"#,
         ] {
             assert!(xml.contains(kept), "{kept}");

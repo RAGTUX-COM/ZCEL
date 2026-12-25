@@ -885,6 +885,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Formatting one series of a chart no longer writes the others anew: a
+  bar's outline or a line turned off is changed where the file has it, and
+  the rest of the chart keeps the look Excel gave it. What was set on a
+  chart and undone after a save is gone from the file at the next one. A
+  single data label deleted stays deleted in the saved file, a part added
+  again does not take what was set on the one before, and titles, labels
+  and a legend added to a dark chart are drawn in the colour they are
+  saved in.
+- Undo and redo keep the part of a chart that is selected selected.
 - KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
   `#NUM!` as in Excel, where they were a number that meant nothing. VAR
   and STDEV are `#NUM!` as soon as the squares of the numbers are too

@@ -46,6 +46,9 @@ pub(super) const FILLS: [&str; 6] = [
     "grpFill",
 ];
 
+/// The fill of a shape or a line that has none.
+const NO_FILL: &str = "<a:noFill/>";
+
 pub(super) fn find(kids: &[Child], name: &str) -> Option<usize> {
     kids.iter().position(|k| local(&k.name) == name)
 }
@@ -117,7 +120,12 @@ impl Ctx<'_> {
             kids.remove(i);
         }
         if let Some(fill) = fill {
-            kids.insert(at, self.el("a:solidFill", fill.to_owned()));
+            let name = if fill == NO_FILL {
+                "a:noFill"
+            } else {
+                "a:solidFill"
+            };
+            kids.insert(at, self.el(name, fill.to_owned()));
         }
     }
 
@@ -225,8 +233,22 @@ fn patch_series(
         (own_new.is_none() && used && old_auto != new_auto).then(|| Some(tone.clone()))
     };
     let fill = paint(old.fill, new.fill, !on_line);
-    let line = paint(old.line, new.line, on_line);
-    let width = (lined && old.line_width != new.line_width).then_some(new.line_width);
+    let was_drawn = old.drawn_line(ctx.was.is_lined(was));
+    let line = if lined && old.no_line != new.no_line {
+        // The line turned off, or on again in the colour it has.
+        let color = match new.line.filter(|c| *c != new_auto) {
+            Some(c) => solid(c, ctx.accents),
+            None => tone.clone(),
+        };
+        Some(Some(if new.no_line {
+            NO_FILL.to_owned()
+        } else {
+            color
+        }))
+    } else {
+        paint(was_drawn, new.drawn_line(lined), on_line)
+    };
+    let width = (old.line_width != new.line_width).then_some(new.line_width);
     let markers = (lined && old.markers != new.markers).then_some(new.markers);
     let mut kids = children(xml);
     let mut changed = false;
@@ -256,7 +278,10 @@ fn patch_series(
             &mut kids,
             new,
             fill.as_ref().map(Option::as_deref),
-            line.as_ref().map(Option::as_deref),
+            // The points keep their outline when the line goes.
+            line.as_ref()
+                .map(Option::as_deref)
+                .filter(|line| *line != Some(NO_FILL)),
             markers,
             ctx,
         );

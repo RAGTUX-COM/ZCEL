@@ -52,6 +52,14 @@ impl GridState {
         self.select_chart_part(part);
     }
 
+    /// Selects again `held`, the part that was selected before a step was
+    /// undone or redone, when the selected chart still has it.
+    pub(super) fn hold_chart_part(&mut self, held: Option<Part>) {
+        let has = |part: &Part| self.chart_alone().is_some_and(|(_, c)| c.has_part(*part));
+        let part = held.filter(has);
+        self.select_chart_part(part);
+    }
+
     /// The parts of the selected chart as the Chart Elements box lists
     /// them. Its text is measured roughly, which tells which parts there
     /// are, not where to the pixel.
@@ -148,10 +156,6 @@ impl GridState {
         }
     }
 
-    /// Delete on a part of the selected chart: takes it out of the chart,
-    /// one undoable step, and leaves the chart selected as a whole. Says
-    /// whether a part took the key; a point, a legend entry and the plot
-    /// area take it and stay.
     /// The part of the selected chart that commands format: the one
     /// selected, or the chart's area.
     fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
@@ -250,6 +254,10 @@ impl GridState {
         }
     }
 
+    /// Delete on a part of the selected chart: takes it out of the chart,
+    /// one undoable step, and leaves the chart selected as a whole. Says
+    /// whether a part took the key; a point, a legend entry and the plot
+    /// area take it and stay.
     pub fn delete_chart_part(&mut self) -> bool {
         let (Some(part), Some((id, chart))) = (self.chart_part(), self.chart_alone()) else {
             return false;
@@ -259,8 +267,7 @@ impl GridState {
             return false;
         }
         let mut chart = (*chart).clone();
-        if chart.delete_part(part) {
-            self.edit_chart(id, chart);
+        if chart.delete_part(part) && self.edit_chart(id, chart) {
             self.chart_part = None;
         }
         true
@@ -287,11 +294,6 @@ mod tests {
         }
         s.insert_chart(ChartType::Column).unwrap();
         s
-    }
-
-    fn reselect(s: &mut GridState) {
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
     }
 
     fn chart(s: &GridState) -> Chart {
@@ -391,16 +393,12 @@ mod tests {
         s.undo();
         assert!(chart(&s).legend.is_some());
         // A series goes as one step too.
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
         s.select_chart_part(Some(Part::Series(0)));
         s.clear_contents();
         assert_eq!(chart(&s).all_series().count(), 1);
         s.undo();
         assert_eq!(chart(&s).all_series().count(), 2);
         // A point cannot be deleted, and the chart is not deleted for it.
-        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
-        s.select_drawing(id);
         let point = Part::Point {
             series: 0,
             point: 0,
@@ -426,8 +424,6 @@ mod tests {
         assert_eq!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
         s.undo();
         assert_ne!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
-        // Undo leaves no drawing selected.
-        reselect(&mut s);
         // A series takes a fill and an outline, its bars drawn so.
         s.select_chart_part(Some(Part::Series(1)));
         let edits = [
@@ -457,7 +453,11 @@ mod tests {
         assert_eq!(s.chart_part(), Some(Part::Series(1)));
         s.undo();
         assert_eq!(chart(&s).formats, Vec::new());
-        reselect(&mut s);
+        // Undone, the part is still the one selected.
+        assert_eq!(s.chart_part(), Some(Part::Series(1)));
+        s.redo();
+        assert_eq!(s.chart_part(), Some(Part::Series(1)));
+        s.undo();
         // Gridlines take a line and no fill; nothing is done to the cells
         // under the chart for it.
         s.select_chart_part(Some(Part::Gridlines {

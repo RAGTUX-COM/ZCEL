@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use zip::ZipArchive;
 
+use zcel_core::chart::origin::{Origin, OriginPart};
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
 use zcel_core::{
@@ -154,6 +155,13 @@ pub(crate) fn read(
                     archive.read_entry(&rel.part(dir_of(&name)))
                 })
                 .and_then(|x| styles::style_id(&x));
+            if !is_chart_ex(&rel.kind) {
+                chart.origin = Origin::new(OriginPart {
+                    xml: xml.to_string(),
+                    palette: chart.palette,
+                    style: chart.style,
+                });
+            }
             Some(Arc::new(chart))
         };
         // The drawing of a diagram is named by its data, which the frame
@@ -607,7 +615,7 @@ pub(crate) fn apply(
                     if is_extended(chart) {
                         crate::chart_ex::patched(&xml, chart, book, sheet, &names)
                     } else {
-                        super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                        super::chart_parts::saved(&xml, chart, book, sheet, (palette, style))
                     }
                 }) {
                     replaced.insert(chart_part.clone(), new.into_bytes());
@@ -1489,7 +1497,7 @@ fn rewritten(
     if is_extended(chart) {
         crate::chart_ex::patched(xml, chart, book, sheet, names)
     } else {
-        super::chart_parts::patched(xml, chart, book, sheet, beside.0, beside.1)
+        super::chart_parts::saved(xml, chart, book, sheet, beside)
     }
 }
 
