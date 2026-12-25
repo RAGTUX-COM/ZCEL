@@ -76,6 +76,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- An object that is not Locked can be selected, moved, sized, formatted and
+  deleted on a protected sheet, and the text of a shape without Lock text
+  can be typed there, as in Excel. Format Control has a Protection tab with
+  both settings for form controls.
+- Ctrl+Alt+5 selects the first object of the sheet, and Tab goes on from it.
+- Screen readers are told the items of a list box and which are chosen, and
+  the number of a spin button or scroll bar with its ends, and can change
+  them. Charts, shapes, text boxes, groups and SmartArt say which they are,
+  and what is in a group is told too.
+- The Selection Pane hides and shows form controls and embedded objects, and
+  the file says so where Excel looks for it.
 - The Format Shape pane, called Format Picture, Format Slicer or Format
   Timeline after what is selected. It opens from the launchers of Shape
   Styles, WordArt Styles, Picture Styles and Size, and from Format Shape
@@ -725,6 +736,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- A press on a locked object of a protected sheet does nothing and says
+  nothing; the message comes only when a change is tried, as in Excel.
+- Pictures inserted together, or dropped together on the window, are one
+  step to undo. Text typed in a shape, left and gone on with later is two.
 - PivotChart Analyze, Shape Format, Slicer and Timeline fold as Excel's
   tabs do when the window narrows, measured from Excel.
 - A new chart has a title, as Excel gives it: the name of its only
@@ -872,6 +887,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Compress Pictures for all pictures no longer changes the locked pictures
+  of protected sheets.
+- Form controls: a check box linked to a cell holding 0.4 is off, and an
+  error other than #N/A leaves it as it was; a list box that takes several
+  leaves the number in its linked cell; a list has an item for every cell of
+  its range, the empty ones after the data too; Format Control does not take
+  a minimum above the maximum; an option button is in its group box when
+  another program placed it by one cell and a size, or as large as the box.
 - KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
   `#NUM!` as in Excel, where they were a number that meant nothing. VAR
   and STDEV are `#NUM!` as soon as the squares of the numbers are too

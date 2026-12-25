@@ -7041,8 +7041,19 @@ dashed outline.
   `each_control_pressed_changes_its_cell` makes in zcel;
   `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
   repair and reads back in the same state. Left: Format Control's Size,
-  Protection, Alt Text, Colors and Font tabs, and making a control
-  (Developer > Insert).
+  Alt Text, Colors and Font tabs, and making a control (Developer >
+  Insert). Added 2026-12-25, each measured on Excel over COM and UI
+  Automation: Locked and Lock text (Format Control's Protection tab);
+  a control hidden by the Selection Pane, which only the legacy drawing's
+  style says; an item for every cell of a list's range; a linked cell
+  counted down to a whole number, and only #N/A making a check box mixed;
+  a list that takes several leaving its cell's number; a control placed by
+  the sheet where its stand-in is not from one cell to another. A screen
+  reader is told the options of a list and the number, ends and step of a
+  spin button or scroll bar, and changes them. Decided: Excel exposes its
+  controls as bare images, so zcel keeps the richer roles, and adds no key
+  that works a selected control, as Excel has none: Ctrl+Alt+5 goes to the
+  objects, and Tab from one to the next.
 - **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
@@ -7115,8 +7126,10 @@ dashed outline.
   and its tiling, Sketched style, Columns, stops dragged on their bar,
   text effects, the line around letters drawn on the sheet, 3-D format and
   rotation, sharpness, saturation, tone and recolour in the Picture page,
-  Alt with a letter for the pane's controls, unlocked objects on a
-  protected sheet, and the names in the menus of Direction, Compound type,
+  Alt with a letter for the pane's controls, ~~unlocked objects on a
+  protected sheet~~ (done 2026-12-25: `state/protection.rs` and
+  `DrawingSnapshot::allows_locked` go by each object's Locked and Lock
+  text, as measured), and the names in the menus of Direction, Compound type,
   Dash type, Preset gradients and Vertical alignment read from Excel.
 - **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
@@ -7160,9 +7173,9 @@ dashed outline.
   read and kept once for each; several pictures decoded at once each take
   their memory; option buttons are grouped anew for each one drawn;
   drawings can be dragged, pasted and then deleted while sheets are
-  grouped; undo leaves the drawing unselected; objects have no lock of
+  grouped; undo leaves the drawing unselected; ~~objects have no lock of
   their own on a protected sheet; list boxes, spin buttons and scroll
-  bars cannot be worked from the keyboard or by a screen reader, and the
+  bars cannot be worked by a screen reader~~ (done 2026-12-25), and the
   handles of a selected drawing are not told to one.
 - **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step

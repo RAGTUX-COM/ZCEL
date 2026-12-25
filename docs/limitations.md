@@ -1585,8 +1585,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   curve drawn by hand. In the Format Shape pane those are shown and off,
   as are Sketched style, Columns and the tiling of a picture fill; the
   stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. An object that is not Locked is
-  kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
+  around letters is saved and not drawn. A connector is not
+  joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
   shadow beside it and zcel does not, so the shadow goes.
@@ -1625,17 +1625,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the window, without Excel's "Type equation here."; an equation left
   empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
-  Format Control has the Control and Properties tabs only: not Size,
-  Protection, or a label's and a button's font and alignment; its Alt Text
+  Format Control has the Protection, Properties and Control tabs only: not
+  Size, or a label's and a button's font and alignment; its Alt Text
   is the pane of that name. A
-  button's macro does not run, as no macro does. The wheel over a list
+  button's macro does not run, as no macro does. A control whose linked
+  cell is given text, or an error other than #N/A, shows what was last
+  chosen in it, where Excel shows what its cell last said. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. The Selection pane does not hide form
-  controls. Several objects selected are moved, sized, aligned, ordered,
+  Snap to Grid or Snap to Shape. Several objects selected are moved, sized, aligned, ordered,
   formatted, grouped and deleted together, but only the last one selected
   is copied.
 - **SmartArt** is shown from the drawing the program that saved it left in
