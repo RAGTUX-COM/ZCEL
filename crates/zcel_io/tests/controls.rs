@@ -204,3 +204,43 @@ fn each_kind_is_pressed_part_by_part() {
     assert_eq!(part("List single", (120., 106.), (30., 20.)), Some(Item(2)));
     assert_eq!(part("List single", (120., 106.), (110., 100.)), Some(More));
 }
+
+/// Every control of a sheet given a list of a hundred thousand items of
+/// its own: a control keeps as many as Excel's lists offer, and the sheet
+/// a few lists' worth, not millions.
+#[test]
+fn lists_of_any_length_are_kept_up_to_what_a_list_offers() {
+    use std::io::{Read, Write};
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("controls-long-lists.xlsx");
+    let mut from = zip::ZipArchive::new(std::fs::File::open(fixture()).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let long = format!(
+        r#"<formControlPr xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" objectType="List" sel="2"><itemLst>{}</itemLst></formControlPr>"#,
+        r#"<item val="a"/>"#.repeat(100_000)
+    );
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name.starts_with("xl/ctrlProps/") {
+            bytes = long.clone().into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let lists: Vec<usize> = book
+        .drawings(sheet)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Control(control) => Some(control.items.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists.len(), 25);
+    assert_eq!(lists[0], 32_767);
+    assert!(lists.iter().sum::<usize>() <= 8 * 32_767, "{lists:?}");
+}

@@ -29,6 +29,9 @@ pub(crate) enum Others {
     Unreadable,
 }
 
+/// Elements inside one another past this many are no drawing.
+const MOST_OPEN: usize = 256;
+
 /// `xml` split as [`Doc::parse`] splits a part, but read loosely: an end
 /// tag closes the elements opened since the one it names, as
 /// `</x:ClientData>` closes an unclosed `<br>` before it, and an end tag
@@ -64,6 +67,11 @@ pub(crate) fn read(xml: &str) -> Option<Doc> {
             Event::Start(e) => {
                 if open.len() == 1 {
                     child_start = start;
+                }
+                // Each end tag is looked for among the open elements, so
+                // a file may not have them without end.
+                if open.len() >= MOST_OPEN {
+                    return None;
                 }
                 open.push(e.name().as_ref().to_owned());
             }
@@ -316,6 +324,22 @@ pub(super) fn with_blocks(layout: &str, blocks: &BTreeSet<u32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A million elements never closed and a million end tags that close
+    /// none of them: not a million times a million comparisons.
+    #[test]
+    fn elements_open_without_end_are_no_drawing() {
+        let started = std::time::Instant::now();
+        let xml = format!(
+            "<xml>{}{}",
+            "<a>".repeat(1_000_000),
+            "</z>".repeat(1_000_000)
+        );
+        assert!(read(&xml).is_none());
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        let deep = format!("<xml>{}{}</xml>", "<a>".repeat(200), "</a>".repeat(200));
+        assert_eq!(read(&deep).unwrap().children.len(), 1);
+    }
 
     const ORIG: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t201" coordsize="21600,21600" o:spt="201" path="m,l,21600r21600,l21600,xe"/><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"/><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row></x:ClientData></v:shape><v:shape id="_x0000_s1030" o:spid="_x0000_s1030" type="#_x0000_t201"><x:ClientData ObjectType="Button"><x:FmlaMacro>Go</x:FmlaMacro></x:ClientData></v:shape></xml>"##;
     const GENERATED: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"/><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>4</x:Row></x:ClientData></v:shape></xml>"##;

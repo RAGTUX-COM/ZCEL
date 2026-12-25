@@ -156,6 +156,52 @@ pub fn join_sections(sections: &[String; 3]) -> String {
     out
 }
 
+/// The most characters a header or footer has, its three sections and
+/// their codes together: Excel does not open a file with a longer one.
+pub const HEADER_LIMIT: usize = 255;
+
+/// How long `header` is as Excel counts it, in UTF-16 units.
+pub fn header_length(header: &str) -> usize {
+    header.encode_utf16().count()
+}
+
+/// Whether `header`, the sections joined, is one Excel opens.
+pub fn fits_header(header: &str) -> bool {
+    header_length(header) <= HEADER_LIMIT
+}
+
+/// As much of `section` from its start as `room` characters hold, no
+/// code cut in two.
+pub fn cut_header(section: &str, room: usize) -> &str {
+    let mut end = 0;
+    let mut used = 0;
+    let mut rest = section;
+    while !rest.is_empty() {
+        let mut chars = rest.chars();
+        let first = chars.next().map_or(0, char::len_utf8);
+        let code = chars.next().filter(|_| rest.starts_with('&'));
+        let piece = match code {
+            None => first,
+            Some('"') => rest[2..].find('"').map_or(rest.len(), |at| at + 3),
+            Some('K' | 'k') => rest
+                .char_indices()
+                .nth(2 + COLOR_CODE)
+                .map_or(rest.len(), |(at, _)| at),
+            Some(c) if c.is_ascii_digit() => rest[1..]
+                .find(|c: char| !c.is_ascii_digit())
+                .map_or(rest.len(), |at| at + 1),
+            Some(c) => first + c.len_utf8(),
+        };
+        used += header_length(&rest[..piece]);
+        if used > room {
+            break;
+        }
+        end += piece;
+        rest = &rest[piece..];
+    }
+    &section[..end]
+}
+
 /// One section's text with its fields filled in for a page, as lines of
 /// runs.
 pub fn render_section(section: &str, ctx: &HeaderContext) -> Vec<Vec<HeaderRun>> {
@@ -364,6 +410,30 @@ pub fn section_from_edit(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_section_is_cut_between_its_codes() {
+        let text = "ab&P&\"Arial,Bold\"c&K04+000&12\u{1F600}x";
+        let cases = [
+            (1, "a"),
+            (3, "ab"),
+            (4, "ab&P"),
+            (16, "ab&P"),
+            (17, "ab&P&\"Arial,Bold\""),
+            (25, "ab&P&\"Arial,Bold\"c"),
+            (28, "ab&P&\"Arial,Bold\"c&K04+000"),
+            (30, "ab&P&\"Arial,Bold\"c&K04+000&12"),
+            (31, "ab&P&\"Arial,Bold\"c&K04+000&12\u{1F600}"),
+        ];
+        for (room, cut) in cases {
+            assert!(header_length(cut) <= room);
+            assert_eq!(cut_header(text, room), cut, "{room}");
+        }
+        assert_eq!(cut_header(text, 255), text);
+        assert_eq!(cut_header("a&", 255), "a&");
+        assert_eq!(cut_header("&\"open", 3), "");
+        assert_eq!(cut_header("&\u{e9}", 3), "&\u{e9}");
+    }
 
     #[test]
     fn fields_are_edited_by_name() {

@@ -21,7 +21,11 @@ use crate::cells::unescape_excel;
 
 /// The workbook's texts.
 #[derive(Default)]
-pub(super) struct Strings(Vec<Text>);
+pub(super) struct Strings {
+    all: Vec<Text>,
+    /// Some text has how it is said beside it, which is not written.
+    pub(super) phonetic: bool,
+}
 
 pub(super) enum Text {
     Plain(Box<str>),
@@ -51,21 +55,24 @@ impl Text {
 
 impl Strings {
     pub(super) fn read(archive: &Archive) -> Self {
-        let mut out = Vec::new();
+        let mut all = Vec::new();
+        let mut phonetic = false;
         archive.stream("xl/sharedStrings.xml", |r| {
             let mut pull = Pull::new(r);
             loop {
                 match pull.next() {
                     Item::Open(tag) if tag.name == "si" => {
                         pull.refill();
-                        out.push(Text::read(&pull.node(tag)));
+                        let node = pull.node(tag);
+                        phonetic |= node.child("rPh").is_some();
+                        all.push(Text::read(&node));
                     }
                     Item::Over => break,
                     _ => {}
                 }
             }
         });
-        Self(out)
+        Self { all, phonetic }
     }
 }
 
@@ -805,11 +812,11 @@ impl Writer<'_> {
         let text = match cell.get("t").unwrap_or("n") {
             "s" => {
                 let place = held.as_deref().and_then(|v| v.trim().parse::<usize>().ok());
-                match place.filter(|p| *p < self.strings.0.len()) {
+                match place.filter(|p| *p < self.strings.all.len()) {
                     Some(place) => {
                         out += r#" office:value-type="string""#;
                         let strings = std::mem::take(&mut self.strings);
-                        self.text(&strings.0[place], format, link, &mut shown);
+                        self.text(&strings.all[place], format, link, &mut shown);
                         self.strings = strings;
                         return (out, shown);
                     }

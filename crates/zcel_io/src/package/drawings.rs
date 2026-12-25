@@ -1662,12 +1662,25 @@ fn names_relationship(key: &str) -> bool {
     key.starts_with("r:") || key == "o:relid"
 }
 
+/// The name of the attribute whose `=` is at `at`. One longer than any
+/// that names a relationship is cut short, so that text without a space in
+/// it is not gone through once for each `=` it has.
+pub(super) fn key_before(xml: &str, at: usize) -> &str {
+    const LONGEST: usize = 64;
+    let bytes = &xml.as_bytes()[..at];
+    let from = at.saturating_sub(LONGEST);
+    match bytes[from..].iter().rposition(|b| b" <\t\r\n".contains(b)) {
+        Some(place) => &xml[from + place + 1..at],
+        None if from == 0 => &xml[..at],
+        None => "",
+    }
+}
+
 /// The relationship ids an element names.
 pub(super) fn relationship_ids(xml: &str) -> Vec<String> {
     xml.match_indices("=\"")
         .filter_map(|(at, _)| {
-            let key = xml[..at].rsplit([' ', '<', '\t', '\r', '\n']).next()?;
-            if !names_relationship(key) {
+            if !names_relationship(key_before(xml, at)) {
                 return None;
             }
             let value = &xml[at + 2..];
@@ -2638,5 +2651,23 @@ mod tests {
             read_anchor(&child(&moved(absolute, &to)), &mut |_| None, &mut |_| None).2,
             to
         );
+    }
+
+    /// An element that is all `="`, a hundred thousand times, is read as
+    /// fast as any other of its length.
+    #[test]
+    fn many_attributes_without_a_space_are_gone_through_once() {
+        let started = std::time::Instant::now();
+        let long = format!(
+            "<xdr:graphicFrame {} r:id=\"rId7\"/>",
+            "=\"".repeat(400_000)
+        );
+        assert_eq!(relationship_ids(&long), ["rId7"]);
+        let ids = HashMap::from([("rId7", "rId9".to_owned())]);
+        assert!(copies::with_ids(&long, &ids).ends_with(" r:id=\"rId9\"/>"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        // A name at the very start, and one in another script.
+        assert_eq!(relationship_ids("r:id=\"a\""), ["a"]);
+        assert_eq!(relationship_ids("<a é=\"b\" r:embed=\"c\"/>"), ["c"]);
     }
 }

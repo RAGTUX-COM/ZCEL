@@ -802,6 +802,8 @@ impl Looks {
     /// The styles part, when no more cells come.
     pub(super) fn finish(&mut self) -> String {
         let mut used = HashSet::new();
+        // The last number put after a name that many styles have.
+        let mut numbered: HashMap<String, usize> = HashMap::new();
         let default = self.cell_look(NAMED, "Default");
         for (i, name) in self.order.clone().into_iter().enumerate() {
             let look = self.cell_look(NAMED, &name);
@@ -827,8 +829,19 @@ impl Looks {
             // As LibreOffice calls the ones it took from Excel.
             let shown = shown.strip_prefix("Excel Built-in ").unwrap_or(shown);
             let mut shown = if i == 0 { "Normal" } else { shown }.to_owned();
+            // After a few, a number goes on: a file may give thousands
+            // of styles one name.
+            let given = shown.clone();
+            let mut tries = 0;
             while !used.insert(shown.to_lowercase()) {
-                shown.push('_');
+                tries += 1;
+                if tries <= 4 {
+                    shown.push('_');
+                } else {
+                    let next = numbered.entry(given.to_lowercase()).or_insert(1_usize);
+                    *next += 1;
+                    shown = format!("{given}_{next}");
+                }
             }
             let xf = self.xf(&look, None, applied);
             self.out.style_formats.push(xf.xml());

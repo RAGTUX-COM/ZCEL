@@ -280,6 +280,9 @@ struct Converter {
     started: bool,
     sheets: Vec<Sheet>,
     shown: HashSet<String>,
+    /// The next number for a sheet whose name another has, by the start
+    /// of the name.
+    numbered: HashMap<String, u32>,
     names: Vec<Name>,
     strings: Vec<Rc<str>>,
     string_places: HashMap<Rc<str>, u32>,
@@ -462,12 +465,13 @@ impl Converter {
         if shown.is_empty() {
             shown = format!("Sheet{}", self.sheets.len() + 1);
         }
-        let mut n = 2;
+        // The number is counted on from the last one given to a sheet of
+        // this name: a file may call thousands of sheets the same.
+        let kept: String = shown.chars().take(20).collect();
+        let n = self.numbered.entry(kept.to_lowercase()).or_insert(2);
         while !self.shown.insert(shown.to_lowercase()) {
-            let end = format!("_{n}");
-            let kept: String = formula::sheet_name(name).chars().take(20).collect();
-            shown = kept + &end;
-            n += 1;
+            shown = format!("{kept}_{n}");
+            *n += 1;
         }
         let style = tag.get("table:style-name").map(str::to_owned);
         let display = self.looks.property(
@@ -697,7 +701,8 @@ impl Converter {
         }
         sheet.next_row = first + count;
         let own = self.row_style(tag.get("table:style-name"));
-        if own.page_break && first > 0 && sheet.xml.row_breaks.len() < 1026 {
+        if own.page_break && first > 0 && sheet.xml.row_breaks.len() < zcel_core::print::MAX_BREAKS
+        {
             sheet.xml.row_breaks.push(format!(
                 r#"<brk id="{first}" max="{}" man="1"/>"#,
                 MAX_COLS - 1

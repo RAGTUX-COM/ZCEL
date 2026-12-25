@@ -6117,6 +6117,10 @@ Names groups runs; none is shown disabled.
   does to a selection of locked and unlocked cells, and Clear Comments
   and Notes, were not asked of Excel (no `ExecuteMso` name was found for
   them).
+  Reviewed 2026-12-25 with two sheets grouped in Excel 365: Clear
+  Comments and Notes, Clear Hyperlinks, AutoSum over a selection and
+  Ctrl+8 are done to both, and Reset All Page Breaks is greyed; zcel does
+  the same.
   Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
   model holds, each read from Excel through `ExecuteMso` or COM first:
   Orientation (`GridState::toggle_rotation`: an angle chosen again goes
@@ -6677,6 +6681,11 @@ right to left, zeros and headings) shows as the file has it.
   selection does here, and not on while the pointer rests there; with
   frozen panes a page's number stands in the middle of what is not
   scrolled under them, which was not compared with Excel.
+  Reviewed 2026-12-25: the view keeps the bands of rows and columns and
+  makes only the pages on screen (`page_bands`,
+  `BreakPreview::pages_among`), where a sheet used to its last cell had
+  38 million. A sheet has at most 1,024 manual breaks each way, the most
+  Excel 365 opens.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -6735,6 +6744,10 @@ right to left, zeros and headings) shows as the file has it.
   the window's; a merged cell is drawn over its cells in the view,
   where it stood a margin up and to the left of them; and a test has
   the header stay open when another ribbon tab is clicked.
+  Reviewed 2026-12-25: a line wider than its page has paper as long as
+  it takes; page 1 of an empty sheet has a header and footer; headers are
+  held to 255 characters, the most Excel 365 opens; a PivotTable's page
+  breaks count.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
@@ -6798,6 +6811,7 @@ right to left, zeros and headings) shows as the file has it.
   bar swapped in the tab bar; the direction in `.xls`; icon sets, the
   indent and the entry box as `docs/limitations.md` has under
   "Right-to-left sheets".
+  Reviewed 2026-12-25 by reading, without finding a fault to fix.
 - **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
@@ -7053,7 +7067,31 @@ dashed outline.
   Font group changes all the text of a shape. Left: effects, WordArt
   styles, gradient and picture fills, the Format Shape pane, Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
-  of a text only (`docs/limitations.md`).
+  of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
+  rest of 0.4-G, by reading and with files made to do harm. Fixed, each
+  with a test: a blur of any width (`raster/effects.rs`), a picture that
+  says it has more than 120 million dots (`raster::unpacked`), parts of
+  an embedded object naming one another without end
+  (`package/objects.rs`), relationships looked up once for each of
+  thousands of pictures (`Rels::by_id`, `key_before`), a legacy drawing
+  never closed (`vml::read`), an arrowhead on very many points
+  (`shape/line.rs`), a word of any length cut in a narrow shape
+  (`shape/text.rs`), lists of form controls without end; typing in a
+  shape of a workbook marked as final, Cut with several drawings
+  selected, a spin button without a cell held down, Place in Cell and
+  Place over Cells on a sheet whose objects are protected, a hidden shape
+  that took presses; a shape's text and its decorative mark told to
+  screen readers. Excel opened zcel's `.xlsx`, `.xlsb` and `.ods` of
+  eleven fixtures of drawings without repair and counted the same shapes,
+  and the same linked cells and values of the 25 controls, in the first
+  two. Left: a drawing part or a chart named by many anchors or sheets is
+  read and kept once for each; several pictures decoded at once each take
+  their memory; option buttons are grouped anew for each one drawn;
+  drawings can be dragged, pasted and then deleted while sheets are
+  grouped; undo leaves the drawing unselected; objects have no lock of
+  their own on a protected sheet; list boxes, spin buttons and scroll
+  bars cannot be worked from the keyboard or by a screen reader, and the
+  handles of a selected drawing are not told to one.
 - **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and
@@ -8170,7 +8208,21 @@ under "Not planned" with its reason.
   says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
   form controls, PivotTables, sparklines, links to other files, macros
   and the rest listed in `docs/limitations.md`; LibreOffice shows
-  `#NAME?` for a name of another sheet used in a formula.
+  `#NAME?` for a name of another sheet used in a formula. Reviewed
+  2026-12-25 with the `.ods` reader and the `.xlsb` writer. Fixed: line
+  breaks and control characters in attributes (`model::attr`); the
+  question now names what `docs/limitations.md` listed and the writer
+  dropped unsaid (`unsaid` in `ods/write.rs`, held by
+  `each_thing_left_out_has_its_words`); in the reader, names, styles, conditional formats, a
+  chart's own data and nested functions that a file could multiply into
+  hours or gigabytes (`tests/ods.rs`). Left for `.ods`: what the
+  limitations call not named; a chart series reading a name is written
+  empty. Left for `.xlsb`, none of it named in the question: a
+  workbook's read-only recommendation and write password
+  (`fileSharing`), an array formula past the two million cells a sheet's
+  arrays are filled for, custom views of the workbook, what a defined
+  name is besides its formula (a function, a macro), phonetic guides
+  outside the shared strings.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

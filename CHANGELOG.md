@@ -813,6 +813,43 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Files made to do harm through their drawings no longer hold zcel up or
+  end it: a shadow whose blur is millions of pixels wide, a bitmap of a
+  thousand bytes that says it is a gigabyte of dots, an embedded object
+  whose parts name one another forty thousand deep, a drawing that names
+  a relationship for each of thousands of pictures, a line of some
+  hundred thousand points under an arrowhead, a legacy drawing of a
+  million elements never closed, and lists of a hundred thousand items
+  in every form control. In an `.ods` file the same holds for a sheet's
+  name of a million characters, thousands of sheets or styles of one
+  name, thousands of conditional formats for thousands of ranges each, a
+  chart whose every series names all of its own data, and functions
+  inside one another fifty thousand deep.
+- Saving as `.ods` keeps a line break or a tab inside a formula's text,
+  which became a space, and a control character in the title of a data
+  validation message no longer makes a file that cannot be opened.
+- The question before saving as `.ods` now also names embedded objects,
+  checkboxes in cells, phonetic guides, custom views, remembered sorts,
+  split panes, pictures in headers and footers, the ranges of a protected
+  sheet that may be edited, names of tables in formulas, conditional
+  formats after the first that holds, and pictures that are turned,
+  recoloured, outlined or given effects, all of which were left out
+  without a word.
+- A workbook marked as final no longer takes text typed in a shape on the
+  second try, and commands on shapes no longer report that they did
+  something when the mark refused them.
+- Cut with several drawings selected removed all of them and copied one;
+  it now removes the one it copied.
+- A spin button or scroll bar without a linked cell, held down or
+  dragged, is one step to undo and no longer fills the undo history with
+  one step for each value.
+- Place in Cell and Place over Cells are refused on a protected sheet
+  that does not let its objects be edited, as other changes to pictures
+  are.
+- A shape hidden in the Selection Pane no longer takes the presses meant
+  for the cells under it.
+- A screen reader is told the text in a shape, a text box and the shapes
+  of a group, and that a drawing is marked as decorative.
 - LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
   combination of the others: that variable gets a coefficient of 0, as in
   Excel, where the whole result was #DIV/0!. A fit through every point
@@ -1219,6 +1256,26 @@ ordinary code changes meet the optimised build before a tag.
   as a value or spilled by an array, is saved as an error and not as text
   that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
   other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
+- A print area or titles made of a formula, such as a print area with
+  OFFSET that grows with its data, stay in the file when zcel saves over
+  it. They were dropped.
+- zcel does not make a header or footer longer than 255 characters, or
+  more than 1,024 page breaks across the rows or the columns of a sheet:
+  Excel does not open a file that has them.
+- While sheets are grouped, AutoSum over a selection writes on every sheet
+  of the group, and Clear Comments and Notes, Delete Note, Clear Hyperlinks, Ctrl+8,
+  Ruler and the white space of Page Layout view are for all of them, as
+  one step to undo where they can be undone. Reset All Page Breaks is
+  greyed, as in Excel. An entry that would change part of an array on
+  another sheet of the group is refused.
+- Page Break Preview, View > Page Breaks and Page Layout view are quick on
+  a sheet used down to its last cell, where they made each of its 38
+  million pages.
+- In Page Layout view a column wider than its page is not run over by the
+  next one, an empty sheet has a header and footer to type in on its
+  first page, the page breaks a PivotTable asks for are kept, a margin
+  taken hold of and let go keeps its size, and a screen reader can press
+  the space between pages.
 
 ## [0.2.0] - 2026-12-15
 

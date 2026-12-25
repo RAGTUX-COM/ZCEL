@@ -107,7 +107,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
                     "Breaks",
                     "B",
                     fluent("document_page_break"),
-                    |_| ra::page_breaks_menu(),
+                    |f| ra::page_breaks_menu(f.grouped),
                 )
                 .says("Start a new printed page at the active cell."),
                 button(
