@@ -188,6 +188,11 @@ pub trait Measure {
     fn line_height(&self, font: &Font) -> f32 {
         font.size * 1.22
     }
+    /// Whether a font of this family can be measured and drawn with;
+    /// equations ask for the fonts of mathematics by name.
+    fn has_family(&self, _family: &str) -> bool {
+        false
+    }
 }
 
 /// A measure for tests and for when no fonts can be read: every

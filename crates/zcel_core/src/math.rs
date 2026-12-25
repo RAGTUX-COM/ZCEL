@@ -1,7 +1,9 @@
 //! Equations as Office writes them (OMML, `m:oMath`): a tree of runs and
 //! of the structures mathematics is set in, read from a file by
-//! `zcel_io`, and written in linear form (UnicodeMath) by [`linear`].
+//! `zcel_io`, laid out by [`layout`] and written in linear form
+//! (UnicodeMath) by [`linear`].
 
+pub mod layout;
 pub mod linear;
 
 /// What is set side by side on one baseline.
