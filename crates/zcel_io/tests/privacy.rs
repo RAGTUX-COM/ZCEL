@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zcel_core::print::HeaderFooter;
 use zcel_core::{Book, CellRange, DocProperties, MAX_ROWS, NO_ONE, Note};
@@ -25,6 +26,26 @@ fn fixture(name: &str) -> PathBuf {
     let all = fixtures();
     let found = all.iter().find(|p| p.file_name().unwrap() == name);
     found.unwrap().clone()
+}
+
+/// How many of the fixtures `check` says it had something to check in. It
+/// goes over several at once: most of the time of a save is spent waiting
+/// for the disk, and whatever watches it, to let the new file be, and there
+/// are hundreds of files.
+fn checked(check: impl Fn(&Path) -> bool + Sync) -> usize {
+    let files = fixtures();
+    let (next, seen) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().max(4));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    seen.fetch_add(usize::from(check(file)), Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    seen.into_inner()
 }
 
 fn parts(path: &Path) -> BTreeMap<String, String> {
@@ -69,27 +90,26 @@ fn saved(book: &Book, source: &Path, dir: &Path, name: &str) -> BTreeMap<String,
 #[test]
 fn a_workbook_that_keeps_no_personal_information_names_no_one() {
     let dir = tempfile::tempdir().unwrap();
-    let mut seen = 0;
-    for source in fixtures() {
-        let before = parts(&source);
+    let seen = checked(|source| {
+        let before = parts(source);
         let names = |parts: &BTreeMap<String, String>| -> Vec<String> {
             let named = parts.iter().filter(|(_, xml)| xml.contains("Excel User"));
             named.map(|(name, _)| name.clone()).collect()
         };
         // The few large files say nothing the others do not.
-        if names(&before).len() < 2 || std::fs::metadata(&source).unwrap().len() > 200_000 {
-            continue;
+        if names(&before).len() < 2 || std::fs::metadata(source).unwrap().len() > 200_000 {
+            return false;
         }
-        seen += 1;
-        let mut book = zcel_io::load(&source).unwrap().book;
+        let mut book = zcel_io::load(source).unwrap().book;
         let mut properties = book.properties().clone();
         properties.remove_personal = true;
         properties.last_modified_by = "Excel User".into();
         book.set_properties(properties);
         let name = source.file_name().unwrap().to_string_lossy().into_owned();
-        let after = saved(&book, &source, dir.path(), &format!("private-{name}"));
+        let after = saved(&book, source, dir.path(), &format!("private-{name}"));
         assert_eq!(names(&after), Vec::<String>::new(), "{name}");
-    }
+        true
+    });
     assert!(seen > 5, "{seen}");
 }
 
@@ -168,14 +188,13 @@ fn a_header_removed_takes_its_picture_along() {
 #[test]
 fn what_is_deleted_leaves_no_part_behind() {
     let dir = tempfile::tempdir().unwrap();
-    let mut seen = 0;
-    for source in fixtures() {
-        if std::fs::metadata(&source).unwrap().len() > 200_000 {
-            continue;
+    let seen = checked(|source| {
+        if std::fs::metadata(source).unwrap().len() > 200_000 {
+            return false;
         }
         let name = source.file_name().unwrap().to_string_lossy().into_owned();
-        let before = parts(&source);
-        let mut book = zcel_io::load(&source).unwrap().book;
+        let before = parts(source);
+        let mut book = zcel_io::load(source).unwrap().book;
         let last = *book.visible_sheet_ids().last().unwrap();
         for sheet in book.sheet_ids() {
             if sheet != last {
@@ -186,10 +205,7 @@ fn what_is_deleted_leaves_no_part_behind() {
         for id in drawings {
             book.remove_drawing(last, id);
         }
-        let after = saved(&book, &source, dir.path(), &format!("less-{name}"));
-        if after.len() < before.len() {
-            seen += 1;
-        }
+        let after = saved(&book, source, dir.path(), &format!("less-{name}"));
         let left: Vec<String> = unnamed(&after)
             .difference(&unnamed(&before))
             .cloned()
@@ -201,7 +217,8 @@ fn what_is_deleted_leaves_no_part_behind() {
             assert!(!types.contains(&format!("\"/{part}\"")), "{name}: {part}");
         }
         zcel_io::load(&dir.path().join(format!("less-{name}"))).unwrap();
-    }
+        after.len() < before.len()
+    });
     assert!(seen > 20, "{seen}");
 }
 
