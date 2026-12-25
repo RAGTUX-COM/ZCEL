@@ -528,6 +528,12 @@ fn hostile_letters_are_drawn_without_harm() {
         }
     }
     let line = format!("{}\n", "a").repeat(3_000);
+    // No more than so many lines have their effects.
+    let lined = shapes::edited(&sample(&line), &[styled_as(8)]).unwrap();
+    let over = r#"vertOverflow="overflow""#;
+    let lined = draw(&crafted(&lined, r#"vertOverflow="clip""#, over));
+    let layers = lined.iter().filter(|m| matches!(m, Mark::Layer { .. }));
+    assert_eq!(layers.count(), 200);
     for warp in ["textButton", "textDeflateInflateDeflate"] {
         let bend = ShapeEdit::Body(BodyEdit::Warp(Some(warp)));
         draw(&shapes::edited(&sample(&line), &[styled_as(4), bend]).unwrap());
