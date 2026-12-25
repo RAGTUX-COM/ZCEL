@@ -1086,6 +1086,8 @@ ordinary code changes meet the optimised build before a tag.
 - A sheet split into panes opens with the active cell of the pane that is
   active. Where that was A1 of the top left pane, another pane's cell was
   taken.
+- Page Layout view is quick on a sheet whose rows are hidden to the end:
+  it went through each of the million.
 
 ## [0.2.0] - 2026-12-15
 

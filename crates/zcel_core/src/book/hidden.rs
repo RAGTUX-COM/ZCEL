@@ -76,6 +76,21 @@ impl Book {
             .flat_map(move |g| g.hidden(axis).iter().copied())
     }
 
+    /// The first of the lines hidden to the end of the sheet, one past
+    /// the sheet's last when that one is shown, and the last hidden line
+    /// before them.
+    pub fn hidden_to_end(&self, sheet: SheetId, axis: Axis) -> (u32, Option<u32>) {
+        let mut first = axis.size();
+        let hidden = self.grid(sheet).map(|g| g.hidden(axis).iter().rev());
+        for &line in hidden.into_iter().flatten() {
+            if line + 1 != first {
+                return (first, Some(line));
+            }
+            first = line;
+        }
+        (first, None)
+    }
+
     /// How many of `lines` are hidden.
     pub fn hidden_lines_in(&self, sheet: SheetId, axis: Axis, lines: Range<u32>) -> u32 {
         self.grid(sheet).map_or(0, |g| {
@@ -238,6 +253,19 @@ mod tests {
         assert_eq!(book.hidden_rows_in(S, 0..7), 3);
         book.set_row_hidden(S, MAX_ROWS - 1, true);
         assert_eq!(book.step_visible_rows(S, MAX_ROWS - 1, 0), MAX_ROWS - 2);
+    }
+
+    #[test]
+    fn lines_hidden_to_the_end_are_told_from_those_before() {
+        let mut book = Book::new();
+        let end = |book: &Book| book.hidden_to_end(S, Axis::Rows);
+        assert_eq!(end(&book), (MAX_ROWS, None));
+        book.set_lines_hidden(S, Axis::Rows, 3..5, true);
+        assert_eq!(end(&book), (MAX_ROWS, Some(4)));
+        book.set_lines_hidden(S, Axis::Rows, 10..MAX_ROWS, true);
+        assert_eq!(end(&book), (10, Some(4)));
+        book.set_lines_hidden(S, Axis::Rows, 0..MAX_ROWS, true);
+        assert_eq!(end(&book), (0, None));
     }
 
     #[test]

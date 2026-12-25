@@ -56,6 +56,8 @@ pub struct AxisSpec<'a> {
     /// One past the last line laid out by its own size; the lines after
     /// it all have the default size.
     pub end: u32,
+    /// The first of the lines hidden to the end of the sheet, or `max`.
+    pub shut: u32,
     /// One past the last line of the sheet.
     pub max: u32,
     /// The size of a line nobody sized: at 100%, and as drawn.
@@ -150,7 +152,10 @@ impl PageAxis {
         };
         let end = spec.end.min(spec.max);
         let (mut first, mut natural, mut shown, mut any) = (0, 0., 0., false);
-        for line in 0..end {
+        // Lines hidden to the end of the sheet take no room: there may be a
+        // million, and they matter only where a break starts a page.
+        let shut = spec.shut.min(end);
+        for line in (0..shut).chain(spec.breaks.range(shut..end).copied()) {
             let (n, s) = size(line);
             let forced = spec.breaks.contains(&line);
             if line > first && (forced || (any && n > 0. && natural + n > room + SLACK)) {
@@ -554,7 +559,8 @@ impl GridState {
         let used = self.book.print_extent(self.sheet);
         let fitted = |pages: u32| setup.fit_to_page && pages > 0;
         let none = BTreeSet::new();
-        // One past the last line that is anything but a default one.
+        // One past the last line that is anything but a default one, and
+        // the first of the lines hidden to the end of the sheet.
         let end = |axis: Axis, breaks: &BTreeSet<u32>| {
             let cells = used.map_or(0, |r| axis.of(r.end) + 1);
             let sized = match axis {
@@ -569,12 +575,16 @@ impl GridState {
                     .last()
                     .map(|(c, _)| c),
             };
-            let hidden = self.book.hidden_lines(self.sheet, axis).last();
             let broken = breaks.iter().next_back().copied();
-            [sized, hidden, broken]
+            let (shut, hidden) = self.book.hidden_to_end(self.sheet, axis);
+            if shut < axis.size() {
+                return (axis.size(), shut);
+            }
+            let end = [sized, hidden, broken]
                 .into_iter()
                 .flatten()
-                .fold(cells, |end, line| end.max(line + 1))
+                .fold(cells, |end, line| end.max(line + 1));
+            (end, shut)
         };
         let px = |points: f32| points * metrics::PX_PER_POINT / scale;
         let row_breaks = if fitted(setup.fit_height) {
@@ -587,13 +597,16 @@ impl GridState {
         } else {
             &setup.col_breaks
         };
+        let (row_end, row_shut) = end(Axis::Rows, row_breaks);
+        let (col_end, col_shut) = end(Axis::Cols, col_breaks);
         let rows = PageAxis::build(
             &AxisSpec {
                 paper: px(paper.1),
                 margins: (inches_px(m.top) / scale, inches_px(m.bottom) / scale),
                 center: setup.center_vertically,
                 zoom: self.zoom,
-                end: end(Axis::Rows, row_breaks),
+                end: row_end,
+                shut: row_shut,
                 max: MAX_ROWS,
                 default: (
                     metrics::height_px(self.book.default_row_height(self.sheet)),
@@ -623,7 +636,8 @@ impl GridState {
                 },
                 center: setup.center_horizontally,
                 zoom: self.zoom,
-                end: end(Axis::Cols, col_breaks),
+                end: col_end,
+                shut: col_shut,
                 max: MAX_COLS,
                 default: (self.col_default_at(1.), self.default_col_width()),
                 breaks: col_breaks,
@@ -1029,6 +1043,7 @@ mod tests {
             center: false,
             zoom: 1.,
             end: 0,
+            shut: 10_000,
             max: 10_000,
             default: (20., 20.),
             breaks,
@@ -1099,6 +1114,33 @@ mod tests {
             axis.leads_between(60, 200),
             lead(70) + lead(112) + lead(154) + lead(196)
         );
+    }
+
+    #[test]
+    fn lines_hidden_to_the_end_are_not_walked() {
+        let breaks = BTreeSet::from([5, 9_000]);
+        let walked = std::cell::Cell::new(0);
+        let size = |line: u32| {
+            walked.set(walked.get() + 1);
+            if line < 60 { (20., 20.) } else { (0., 0.) }
+        };
+        let spec = AxisSpec {
+            end: 10_000,
+            ..spec(&breaks)
+        };
+        let slow = PageAxis::build(&spec, size);
+        assert_eq!(walked.replace(0), 10_000);
+        let quick = PageAxis::build(&AxisSpec { shut: 60, ..spec }, size);
+        assert_eq!(walked.get(), 61, "the lines shown and the break");
+        assert_eq!(quick, slow);
+        assert_eq!(quick.count(), 4);
+
+        let mut s = state();
+        s.book
+            .set_lines_hidden(s.sheet, Axis::Rows, 60..MAX_ROWS, true);
+        let rows = s.build_page_axes().rows;
+        assert_eq!(rows.count(), 2);
+        assert_eq!(rows.page_of(59).last, MAX_ROWS - 1);
     }
 
     #[test]
