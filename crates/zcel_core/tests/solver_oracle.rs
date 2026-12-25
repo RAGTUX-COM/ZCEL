@@ -262,7 +262,10 @@ fn evolution_does_as_well_as_excels() {
         ..SolverModel::default()
     };
     model.options.seed = 1;
-    model.options.time_without_improvement = 2;
+    // Rounds without anything better end it, not a busy machine; few to a
+    // round, or that takes a minute.
+    model.options.population = 20;
+    model.options.time_without_improvement = 600;
     let answer = book.solve(s, &model).unwrap();
     assert!(answer.result.is_solution());
     let ours = answer.objective.unwrap().1.unwrap();

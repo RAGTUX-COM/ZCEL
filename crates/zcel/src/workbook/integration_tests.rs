@@ -155,20 +155,35 @@ fn saved(
     parts_of(&out)
 }
 
-/// The parts of the package at `path`, by name, as text.
+/// The parts of the package at `path`, by name, as text, without its
+/// properties.
 fn parts_of(path: &Path) -> BTreeMap<String, String> {
+    let mut parts = undated_parts_of(path);
+    parts.retain(|name, _| !name.starts_with("docProps/"));
+    parts
+}
+
+/// The parts of the package at `path`, by name, as text, without the
+/// times it was made and saved: two saves of one book are then alike
+/// whenever they are made.
+pub(super) fn undated_parts_of(path: &Path) -> BTreeMap<String, String> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     let mut parts = BTreeMap::new();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();
-        // The properties carry the time of the save.
         let name = file.name().unwrap().into_owned();
-        if name.starts_with("docProps/") {
-            continue;
-        }
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
-        parts.insert(name, String::from_utf8_lossy(&bytes).into_owned());
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
+        if name == "docProps/core.xml" {
+            for time in ["created", "modified"] {
+                let (open, close) = (format!("<dcterms:{time}"), format!("</dcterms:{time}>"));
+                if let (Some(from), Some(to)) = (text.find(&open), text.find(&close)) {
+                    text.replace_range(from..to + close.len(), "");
+                }
+            }
+        }
+        parts.insert(name, text);
     }
     parts
 }
