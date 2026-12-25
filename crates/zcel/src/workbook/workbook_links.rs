@@ -887,6 +887,58 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[gpui::test]
+    fn a_drive_that_is_another_computers_is_asked_about_too(cx: &mut TestAppContext) {
+        let (_dir, source, path) = pair(LinkUpdate::Never);
+        let link = link_path(&source);
+        let drive = zcel_io::links::drive_of(&link).unwrap();
+        // As if the drive the source is on were mapped, and the workbook
+        // had come from another.
+        let open_from = |from: &Path, wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            open(wb, &path, vcx);
+            wb.update(vcx, |wb, _| {
+                wb.links_ui.sources.disks.0 = |_| false;
+                wb.path = Some(from.to_path_buf());
+            });
+        };
+        let refresh = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            wb.update_in(vcx, |wb, window, cx| wb.refresh_all_links(window, cx));
+            vcx.run_until_parked();
+        };
+        let (wb, vcx) = window(cx);
+        open_from(Path::new(r"\\nas\books\Book.xlsx"), &wb, vcx);
+        refresh(&wb, vcx);
+        let (question, detail) = vcx.pending_prompt().expect("asks");
+        assert!(question.contains(&format!("drive {drive}:")), "{question}");
+        assert!(detail.contains(&link), "{detail}");
+        assert!(!touched(&link));
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+        assert!(!touched(&link));
+        let status = wb.update(vcx, |wb, _| wb.links_ui.status.get(&link).cloned());
+        assert!(matches!(status, Some(Status::Failed(why)) if why.contains("drive")));
+        wb.update_in(vcx, |wb, window, cx| wb.open_link(link.clone(), window, cx));
+        assert!(vcx.has_pending_prompt(), "to open it is to connect too");
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+
+        // Agreed to once, it is not asked about again.
+        refresh(&wb, vcx);
+        vcx.simulate_prompt_answer("Connect");
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "A1", vcx), "5");
+        refresh(&wb, vcx);
+        assert!(!vcx.has_pending_prompt());
+
+        // The drive the workbook itself is on was agreed to by opening it.
+        open_from(&path, &wb, vcx);
+        assert_eq!(shown(&wb, "A1", vcx), "1");
+        refresh(&wb, vcx);
+        assert!(!vcx.has_pending_prompt());
+        assert_eq!(shown(&wb, "A1", vcx), "5");
+    }
+
     #[gpui::test]
     fn the_other_place_of_a_link_is_asked_about_too(cx: &mut TestAppContext) {
         const HOST: &str = "zcel-test-no-such-2";

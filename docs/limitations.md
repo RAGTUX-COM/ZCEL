@@ -288,8 +288,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - A source on the web (an `http` or `https` address, such as
     OneDrive's) is not read; the values the file has stay. Nor is one
     with a password, unless it is open in zcel.
-  - A source on another computer (`\\server\share`) is read only after a
-    question that names that computer, once for each workbook opened.
+  - A source on another computer (`\\server\share`, or a drive letter
+    mapped to such a folder) is read only after a question that names that
+    computer or drive, once for each workbook opened. A drive the workbook
+    itself was opened from is not asked about.
     Excel asks once for all of a file's links and names nothing. A source
     larger than 1 GB is not read; opened in zcel, it can be.
   - A file set to update its links without asking ("Always refresh" in
@@ -1555,9 +1557,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   shown. A
   diagram saved without that drawing shows as an outline with its name.
 - **Linked pictures and backgrounds.** A picture linked to a file is read
-  from this computer's drives (mapped ones among them) when the workbook is
-  opened, and not again until it is opened anew. One on a server
-  (`\\server\share`) or on the web is not asked for and shows Excel's box
+  from this computer's disks, and from the drive the workbook is on, when
+  the workbook is opened, and not again until it is opened anew. One on a
+  server (`\\server\share`, or another drive letter mapped or substituted to
+  such a folder) or on the web is not asked for and shows Excel's box
   for a picture that is not there, as do one that a link on the disk (a
   symbolic link or a junction) leads to on another computer, one larger
   than 64 MB, and what a workbook links to past 512 MB in all. A picture

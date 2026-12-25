@@ -783,7 +783,10 @@ ordinary code changes meet the optimised build before a tag.
   first, gives that computer's name, and leaves the path alone until you
   answer; so does the second place a link may give, which was tried
   without being shown. A link to a device or a pipe is refused, and a
-  relative path cannot climb from one server to another.
+  relative path cannot climb from one server to another. A drive letter
+  that stands for another computer's folder is asked about in the same
+  way, unless the workbook was opened from that drive, and a picture linked
+  to a file on one is not read.
 - Agreeing to update one workbook's links could update those of another
   opened in the same window before the answer.
 - A linked source is read up to 1 GB, one source at a time, and reading can
