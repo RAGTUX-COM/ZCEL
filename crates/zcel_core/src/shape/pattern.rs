@@ -7,6 +7,7 @@
 pub fn tile(name: &str) -> [u8; 8] {
     // Shades set as many of the 64 dots as they say, spread evenly.
     if let Some(share) = name.strip_prefix("pct").and_then(|n| n.parse::<u32>().ok()) {
+        let share = share.min(100);
         return dots(|x, y| {
             let (mut rank, mut bit) = (0, 16);
             let (mut a, b) = (x ^ y, y);
@@ -86,5 +87,10 @@ mod tests {
         }
         assert_eq!(tile("horz"), [0xff, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(tile("dnDiag")[1], 0x40);
+    }
+
+    #[test]
+    fn a_shade_of_more_than_all_is_all() {
+        assert_eq!(tile("pct4294967295"), [0xff; 8]);
     }
 }

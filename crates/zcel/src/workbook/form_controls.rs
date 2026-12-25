@@ -211,15 +211,15 @@ impl Workbook {
         };
         let step = if list { 1 } else { control.step };
         let by = match held.part {
-            ControlPart::Less => -step,
+            ControlPart::Less => step.saturating_neg(),
             ControlPart::More => step,
-            ControlPart::PageLess => -page,
+            ControlPart::PageLess => page.saturating_neg(),
             ControlPart::PageMore => page,
             _ => return false,
         };
         // The arrow at the top of a spin button makes more.
         let by = if control.kind == ControlKind::Spin {
-            -by
+            by.saturating_neg()
         } else {
             by
         };
@@ -369,7 +369,7 @@ impl Workbook {
         };
         let sheet = self.state.sheet();
         let items = self.state.book.control_items(sheet, &control);
-        let lit = usize::try_from(control.value - 1).unwrap_or(0);
+        let lit = usize::try_from(control.value.saturating_sub(1)).unwrap_or(0);
         let scroll = UniformListScrollHandle::new();
         scroll.scroll_to_item(lit, ScrollStrategy::Center);
         let focus = self
@@ -431,10 +431,13 @@ impl Workbook {
         };
         let name = drawing.name.clone();
         let rect = self.drawing_in_window(drawing);
-        let rows = (list.items.len().max(1)).min(control.lines.max(1) as usize);
-        let height = LIST_ITEM_H * rows as f32;
         let (above, below) = (rect.y, rect.y + rect.h);
         let room = f32::from(window.viewport_size().height);
+        // A file may ask for any number of lines: no more are laid out
+        // than the window has room for.
+        let most = ((room / LIST_ITEM_H) as usize).max(1);
+        let rows = (list.items.len().max(1)).min(control.lines.max(1) as usize);
+        let height = LIST_ITEM_H * rows.min(most) as f32;
         let top = if below + height > room && above - height > self.grid_top() {
             above - height
         } else {

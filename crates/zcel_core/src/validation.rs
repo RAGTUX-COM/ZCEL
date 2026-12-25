@@ -192,7 +192,7 @@ impl DataValidation {
     }
 
     /// The formulas the rule uses, for checking and moving references.
-    pub(crate) fn formulas(&self) -> impl Iterator<Item = &String> {
+    pub fn formulas(&self) -> impl Iterator<Item = &String> {
         let second = self.kind.uses_operator() && self.op.is_range();
         let first = self.restricts();
         [(first, &self.formula1), (second, &self.formula2)]

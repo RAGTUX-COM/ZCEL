@@ -232,7 +232,36 @@ impl Default for TextBody {
     }
 }
 
+/// An equation of a shape's text as it was drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedEquation {
+    /// Which of the text's equations, counted from none.
+    pub index: usize,
+    /// The way from the left end of its baseline to where the shape is
+    /// drawn.
+    pub to: Affine,
+    pub laid: Laid,
+    pub color: Rgba,
+    /// What was drawn of it, to tell it from the letters about it.
+    pub marks: Vec<Mark>,
+}
+
 impl TextBody {
+    /// The text as it is typed in, a line to a paragraph: each equation
+    /// as its tree between the marks of [`crate::math::edit`], where
+    /// [`Self::plain`] has its linear form.
+    pub fn typed(&self) -> String {
+        let line = |p: &Paragraph| -> String {
+            let runs = p.runs.iter().map(|r| match &r.math {
+                Some(equation) => crate::math::edit::zone(equation),
+                None => r.text.clone(),
+            });
+            runs.collect()
+        };
+        let lines: Vec<String> = self.paragraphs.iter().map(line).collect();
+        lines.join("\n")
+    }
+
     /// The text, a line to a paragraph.
     pub fn plain(&self) -> String {
         self.paragraphs
@@ -433,8 +462,8 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
             line_room,
             origin,
             (&faces, &maths),
-            plane,
-            clip,
+            (plane, clip),
+            look.equations,
             &mut out,
         );
     }
@@ -601,7 +630,7 @@ fn lay_out_paragraph(
                 Bullet::Number(kind, from) => {
                     let number = match numbers.iter_mut().find(|(k, _)| k == kind) {
                         Some((_, n)) => {
-                            *n += 1;
+                            *n = n.saturating_add(1);
                             *n
                         }
                         None => {
@@ -806,8 +835,8 @@ fn draw_line(
     room: f64,
     (x, y): Point,
     (faces, maths): (&[Face], &[Laid]),
-    plane: Affine,
-    clip: Option<[Point; 4]>,
+    (plane, clip): (Affine, Option<[Point; 4]>),
+    noted: Option<&std::cell::RefCell<Vec<PlacedEquation>>>,
     out: &mut Vec<Mark>,
 ) {
     let slack = room - line.width;
@@ -840,7 +869,17 @@ fn draw_line(
         }
         if let Kind::Math(n) = piece.kind {
             let to = Affine::translate(left + at, y).then(plane);
-            out.extend(maths[n].placed(to, clip));
+            let marks = maths[n].placed(to, clip);
+            if let Some(noted) = noted {
+                noted.borrow_mut().push(PlacedEquation {
+                    index: n,
+                    to,
+                    laid: maths[n].clone(),
+                    color: faces[piece.face].color,
+                    marks: marks.clone(),
+                });
+            }
+            out.extend(marks);
             continue;
         }
         let end = at + piece.width + if piece.kind == Kind::Space { each } else { 0. };
@@ -1069,6 +1108,7 @@ mod tests {
             minor: "Body",
             family: None,
             text: Rgba::BLACK,
+            equations: None,
         };
         draw(body, [0., 0., w, h], Affine::IDENTITY, &look)
             .into_iter()
@@ -1223,6 +1263,16 @@ mod tests {
         assert_eq!(numbered("romanUcPeriod", 14), "XIV.");
         assert_eq!(numbered("arabicParenBoth", 2), "(2)");
         assert_eq!(numbered("alphaUcPlain", 28), "BB");
+    }
+
+    #[test]
+    fn numbers_stop_at_the_greatest() {
+        let mut text = body("one|two");
+        for p in &mut text.paragraphs {
+            p.bullet = Some(Bullet::Number("arabicPlain".into(), u32::MAX));
+        }
+        let lines = set(&text, 400., 100.);
+        assert_eq!(words(&lines), ["4294967295", "one", "4294967295", "two"]);
     }
 
     #[test]

@@ -110,7 +110,8 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
                 before: child.name == "sPre",
             },
             "rad" => Element::Radical {
-                degree: Some(arg("deg")).filter(|d| !on(props, "degHide") && !d.is_empty()),
+                // A degree shown and not yet typed is a place to type in.
+                degree: (!on(props, "degHide")).then(|| arg("deg")),
                 body: arg("e"),
             },
             "nary" => Element::Nary {
@@ -133,6 +134,7 @@ fn row(node: &Node, depth: usize, left: &mut usize) -> Row {
                     .all("mr")
                     .map(|r| r.all("e").map(|e| row(e, depth + 1, left)).collect())
                     .collect(),
+                places: !on(props, "plcHide"),
             },
             "acc" => Element::Accent {
                 mark: character(props, "chr", '\u{302}').unwrap_or('\u{302}'),
@@ -219,6 +221,39 @@ mod tests {
         let xml = format!(r#"<a14:m xmlns:m="{M}">{inner}</a14:m>"#);
         let root = Node::parse(&xml).unwrap();
         read(&root.children[0]).unwrap()
+    }
+
+    /// Makes `gallery.txt` of zcel_core from the lines
+    /// `tools/excel_equation/galleries.py` wrote: each equation as zcel
+    /// reads it, spelled on one line.
+    #[test]
+    #[ignore = "a tool: needs ZCEL_EQUATION_LINES and ZCEL_EQUATION_OUT"]
+    fn the_galleries_are_written() {
+        use zcel_core::math::edit;
+
+        let lines = std::fs::read_to_string(std::env::var("ZCEL_EQUATION_LINES").unwrap());
+        let mut out = String::new();
+        for line in lines.unwrap().lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let (kept, omml) = match fields[0] {
+                "S" => (&fields[..5], fields[5]),
+                "B" => (&fields[..2], fields[2]),
+                _ => {
+                    out.push_str(line);
+                    out.push('\n');
+                    continue;
+                }
+            };
+            let root = Node::parse(omml).unwrap();
+            let equation = read(&root).or_else(|| read(&root.children[0])).unwrap();
+            // Runs alike that follow each other are one on the line.
+            let line = edit::encode(&equation.row);
+            let spelled = edit::spelled(&line);
+            assert_eq!(edit::unspelled(&spelled), line);
+            assert_eq!(edit::encode(&edit::decode(&line)), line);
+            out.push_str(&format!("{}\t{spelled}\n", kept.join("\t")));
+        }
+        std::fs::write(std::env::var("ZCEL_EQUATION_OUT").unwrap(), out).unwrap();
     }
 
     #[test]

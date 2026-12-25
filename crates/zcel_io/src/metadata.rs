@@ -171,7 +171,7 @@ pub(crate) fn rich_errors(structures: &str, values: &str) -> Vec<Option<CellErro
 /// The error for a rich value's `errorType`, which counts from 0 in the
 /// order ERROR.TYPE numbers them from 1.
 fn error_code(code: u32) -> Option<CellError> {
-    Some(match code + 1 {
+    Some(match code.checked_add(1)? {
         1 => CellError::Null,
         2 => CellError::Div0,
         3 => CellError::Value,
@@ -357,6 +357,12 @@ fn tagged_cells(source: impl std::io::BufRead) -> Vec<(CellRef, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_greatest_error_code_is_none() {
+        assert_eq!(error_code(u32::MAX), None);
+        assert_eq!(error_code(0), Some(CellError::Null));
+    }
 
     #[test]
     fn maps_vm_indexes_to_errors() {

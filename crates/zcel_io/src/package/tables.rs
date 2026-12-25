@@ -154,7 +154,7 @@ pub(super) fn render(table: &Table, dxfs: &mut Vec<String>) -> String {
     }
     out.push_str(&format!(r#"<tableColumns count="{}">"#, t.columns.len()));
     let mut ids: HashSet<u32> = HashSet::new();
-    let mut next = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+    let mut next = zcel_core::free_number(t.columns.iter().map(|c| c.id));
     for c in &t.columns {
         let id = if c.id != 0 && ids.insert(c.id) {
             c.id

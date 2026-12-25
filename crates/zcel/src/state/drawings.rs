@@ -12,18 +12,27 @@ use zcel_core::{
 
 use super::{Change, GridState};
 
-/// Drawings to put back, reversing a step that changed them.
+/// Drawings to put back, reversing a step that changed them, with those
+/// that are selected then and those that are when it is done again.
 #[derive(Debug, Clone)]
-pub(super) struct DrawingStep(pub(super) DrawingSnapshot);
+pub(super) struct DrawingStep(
+    pub(super) DrawingSnapshot,
+    pub(super) Vec<DrawingId>,
+    pub(super) Vec<DrawingId>,
+);
 
 impl DrawingStep {
     pub(super) fn capture(state: &GridState) -> Self {
-        Self(state.book.drawing_snapshot())
+        let selected = match state.on_chart_sheet() {
+            true => Vec::new(),
+            false => state.selected_in_order(),
+        };
+        Self(state.book.drawing_snapshot(), selected, Vec::new())
     }
 
     /// Puts these drawings back and returns the ones they replaced.
     pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
-        Self(book.restore_drawings(self.0))
+        Self(book.restore_drawings(self.0), self.2, self.1)
     }
 }
 
@@ -117,7 +126,11 @@ impl GridState {
         if id.is_some() && (self.is_grouped() || !self.commit()) {
             return;
         }
-        self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        let id = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        if id != self.drawing {
+            self.chart_part = None;
+        }
+        self.drawing = id;
         self.also_drawings.1.clear();
     }
 
@@ -300,7 +313,7 @@ impl GridState {
     /// undoable step.
     pub fn place_drawing(&mut self, id: DrawingId, rect: Rect) {
         // A chart sheet's chart is where it is.
-        if self.on_chart_sheet() {
+        if self.on_chart_sheet() || self.refuse_group() {
             return;
         }
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
@@ -415,16 +428,26 @@ impl GridState {
             size: Some((0, 0)),
         };
         let anchor = self.anchor_at(&like, rect);
+        self.add_drawings(|s| {
+            let kind = DrawingKind::picture(Arc::new(picture));
+            let id = s.book.add_drawing(s.sheet, anchor, kind, description);
+            id.into_iter().collect()
+        })
+    }
+
+    /// Makes drawings on the sheet one undoable step, and selects them.
+    /// Says whether they are there: a workbook marked as final, a
+    /// protected sheet and a group of sheets take none.
+    pub(super) fn add_drawings(&mut self, add: impl FnOnce(&mut Self) -> Vec<DrawingId>) -> bool {
+        if !self.may_drag_drawing() {
+            return false;
+        }
         let before = DrawingStep::capture(self);
-        let id = self.book.add_drawing(
-            self.sheet,
-            anchor,
-            DrawingKind::picture(Arc::new(picture)),
-            description,
-        );
-        self.drawing = id;
+        let was = before.0.clone();
+        let made = add(self);
+        self.select_drawings(&made);
         self.record_drawings(before);
-        id.is_some()
+        self.book.drawing_snapshot() != was
     }
 
     /// What Insert Chart draws: the selection, or the block of data
@@ -453,6 +476,9 @@ impl GridState {
         if !self.commit() {
             return Err("Finish the entry first");
         }
+        if self.is_grouped() {
+            return Err(super::group::NO_DRAWING);
+        }
         let choice = choice.into();
         // In a PivotTable every chart is of the whole of it.
         if let Some(index) = self.active_pivot() {
@@ -479,6 +505,9 @@ impl GridState {
     pub fn insert_combo_chart(&mut self, forms: &[SeriesForm]) -> Result<(), &'static str> {
         if !self.commit() {
             return Err("Finish the entry first");
+        }
+        if self.is_grouped() {
+            return Err(super::group::NO_DRAWING);
         }
         if let Some(index) = self.active_pivot() {
             return self.insert_pivot_combo(index, forms);
@@ -574,7 +603,7 @@ impl GridState {
     /// Gives a drawing of this sheet its alternative text, or marks it as
     /// decorative, which has none, as one undoable step.
     pub fn set_alt_text(&mut self, id: DrawingId, text: Option<String>, decorative: bool) -> bool {
-        if !self.commit() || self.refuse_final() {
+        if !self.commit() || self.refuse_final() || self.refuse_group() {
             return false;
         }
         let before = DrawingStep::capture(self);

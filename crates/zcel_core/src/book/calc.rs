@@ -52,6 +52,10 @@ const PARALLEL_MIN: usize = 2048;
 /// How many formulas a thread takes at a time.
 const PARALLEL_CHUNK: usize = 256;
 
+/// The stack of the threads that evaluate, in bytes, as large as the main thread's: a
+/// formula of thousands of operators is worked out level by level.
+const CALC_STACK: usize = 8 << 20;
+
 /// How many threads evaluate a large batch: one per processor up to
 /// eight, or what `ZCEL_CALC_THREADS` says (1 turns the threads off).
 fn calc_threads() -> usize {
@@ -565,7 +569,13 @@ impl Book {
             }
         };
         let chunks = std::thread::scope(|scope| {
-            let others: Vec<_> = (1..threads).map(|_| scope.spawn(work)).collect();
+            // One that cannot be started leaves its work to the others.
+            let others: Vec<_> = (1..threads)
+                .filter_map(|_| {
+                    let thread = std::thread::Builder::new().stack_size(CALC_STACK);
+                    thread.spawn_scoped(scope, work).ok()
+                })
+                .collect();
             let mut chunks = work();
             for other in others {
                 match other.join() {

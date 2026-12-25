@@ -307,7 +307,7 @@ impl Book {
         }
         let mut table = table;
         if table.id == 0 || self.tables.iter().any(|t| t.id == table.id) {
-            table.id = self.tables.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+            table.id = crate::free_number(self.tables.iter().map(|t| t.id));
         }
         table.sync_filter();
         self.tables.push(table);

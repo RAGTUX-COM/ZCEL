@@ -17,6 +17,7 @@ mod rules;
 mod text;
 mod write;
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::io::{BufRead, Cursor, Read};
@@ -50,6 +51,18 @@ const XML: &str = "application/vnd.openxmlformats-officedocument.";
 /// many times the one before. A few bytes can ask for every cell there is,
 /// seventeen thousand million of them; this is about three million.
 const MAX_REPEATED: usize = 128 << 20;
+
+/// The most columns looked at for all rows together: a file can have a
+/// million rows of one element each over sixteen thousand columns.
+const MAX_STEPS: u64 = 400_000_000;
+
+/// The most text read to name the columns of tables: many can start in the
+/// same row. The ranges past it are names and no tables.
+const MAX_HEADS: usize = 32 << 20;
+
+/// The most XML the conditional formats and validations of all sheets are
+/// written as: a rule stands in a file once for any number of sheets.
+const MAX_RULES: usize = 128 << 20;
 
 /// More sheets than this would each be a part of a package past the limit
 /// of those.
@@ -200,6 +213,9 @@ struct Rows {
 struct Run {
     first: u32,
     last: u32,
+    /// The first column of its cell in the file, of which this can be only
+    /// a part.
+    from: u32,
     format: Rc<Format>,
     /// The style is only the one its column gives it.
     of_column: bool,
@@ -294,7 +310,16 @@ struct Converter {
     calculation: String,
     protection: bool,
     repeated: usize,
+    /// Columns looked at for rows.
+    steps: u64,
     tables: Vec<String>,
+    /// Bytes of the names of tables' columns read.
+    heads: usize,
+    /// The first row of a table last read: its sheet and row, and the text
+    /// of its cells, by column, as places in `strings`.
+    head: Option<((usize, u32), HashMap<u32, usize>)>,
+    /// Bytes of rules for cells written.
+    rules: usize,
 }
 
 impl Converter {
@@ -345,7 +370,7 @@ impl Converter {
                         self.looks.add_faces(&node);
                     }
                     "office:automatic-styles" if !self.started => {
-                        let node = pull.node(tag);
+                        let node = pull.node_kept(tag);
                         self.looks.add(node, true);
                     }
                     "office:scripts" => {
@@ -359,7 +384,7 @@ impl Converter {
                         self.calculation(&node);
                     }
                     "table:content-validations" => {
-                        let node = pull.node(tag);
+                        let node = pull.node_kept(tag);
                         for child in node.children {
                             if let Child::Node(node) = child
                                 && let Some(name) = node.get("table:name").map(str::to_owned)
@@ -373,7 +398,7 @@ impl Converter {
                         self.named(&node, None);
                     }
                     "table:database-ranges" => {
-                        let node = pull.node(tag);
+                        let node = pull.node_kept(tag);
                         self.databases
                             .extend(node.children.into_iter().filter_map(|c| match c {
                                 Child::Node(n) if n.is("table:database-range") => Some(n),
@@ -534,7 +559,7 @@ impl Converter {
                         let node = pull.node(tag);
                         self.named(&node, Some(place));
                     }
-                    "calcext:conditional-formats" => sheet.listed = Some(pull.node(tag)),
+                    "calcext:conditional-formats" => sheet.listed = Some(pull.node_kept(tag)),
                     "loext:table-protection" | "table:table-protection" => {
                         if !sheet.xml.protection.is_empty() {
                             allow(&mut sheet.xml.protection, &tag);
@@ -668,6 +693,18 @@ impl Converter {
         true
     }
 
+    /// Whether one more column may be looked at for a row, which a file can
+    /// ask for the product of. Once they may not, cells look like the last
+    /// column that was.
+    fn step(&mut self) -> bool {
+        self.steps += 1;
+        if self.steps > MAX_STEPS {
+            self.lost.add("some of the cells that repeat others");
+            return false;
+        }
+        true
+    }
+
     fn row<R: BufRead>(&mut self, sheet: &mut Sheet, pull: &mut Pull<R>, tag: &Tag) {
         let first = sheet.next_row;
         let asked = tag.count("table:number-rows-repeated");
@@ -759,7 +796,7 @@ impl Converter {
             let from = sheet.columns.partition_point(|c| c.last < run.first);
             let mut at = run.first;
             for column in &sheet.columns[from..] {
-                if column.first > run.last {
+                if column.first > run.last || !self.step() {
                     break;
                 }
                 let end = column.last.min(run.last);
@@ -801,7 +838,7 @@ impl Converter {
                         formula,
                         false,
                     );
-                    if (row > first || col > *from) && !self.room(sheet.cells.len() - before) {
+                    if (row > first || col > run.from) && !self.room(sheet.cells.len() - before) {
                         sheet.cells.truncate(before);
                         full = true;
                         break 'cells;
@@ -852,9 +889,7 @@ impl Converter {
             (covered && *end >= first && *bottom >= row).then(|| format.clone())
         });
         let validation = node.get("table:content-validation-name");
-        if let Some(name) = validation
-            && self.room(64)
-        {
+        if let Some(name) = validation {
             sheet
                 .validations
                 .add(name, [row, row + rows - 1, first, last]);
@@ -867,7 +902,7 @@ impl Converter {
                 let from = sheet.columns.partition_point(|c| c.last < first);
                 let mut at = first;
                 for column in &sheet.columns[from..] {
-                    if at > last {
+                    if at > last || !self.step() {
                         break;
                     }
                     let end = column.last.min(last);
@@ -884,16 +919,18 @@ impl Converter {
                 if at <= last {
                     parts.push((at, last, self.looks.format("Default"), true));
                 }
-                if parts.len() > 1 && !self.room(parts.len() * 32) {
-                    parts.truncate(1);
-                }
             }
         }
         for (from, to, format, _) in &parts {
-            if format.conditional && self.room(64) {
-                sheet
-                    .conditional
-                    .add(&format.name, [row, row + rows - 1, *from, *to]);
+            let rect = [row, row + rows - 1, *from, *to];
+            // Those of the cell's first column are the file's own; the
+            // others it may ask for with a few bytes.
+            if format.conditional
+                && (*from == first
+                    || sheet.conditional.goes_on(&format.name, rect)
+                    || self.room(64))
+            {
+                sheet.conditional.add(&format.name, rect);
             }
         }
         self.merge(sheet, node, (row, first), &parts[0].2);
@@ -914,6 +951,7 @@ impl Converter {
             runs.push(Run {
                 first: from,
                 last: to,
+                from: first,
                 format,
                 of_column,
                 value: value.clone(),
@@ -1059,7 +1097,7 @@ impl Converter {
                     Value::None
                 } else {
                     let font = format.font;
-                    let styled = words.runs.iter().any(|(_, styles)| !styles.is_empty());
+                    let styled = words.runs.iter().any(|(_, styles)| *styles != 0);
                     let rich = words.rich(|styles| self.looks.text_font(font, styles));
                     let rich = super::model::Rich {
                         runs: if styled { rich.runs } else { Vec::new() },
@@ -1181,10 +1219,13 @@ impl Converter {
 
     fn filters(&mut self) {
         let names: HashSet<String> = self.names.iter().map(|n| n.name.to_lowercase()).collect();
+        let mut places: HashMap<String, usize> = HashMap::new();
+        for (place, sheet) in self.sheets.iter().enumerate() {
+            places.entry(sheet.name.clone()).or_insert(place);
+        }
         for node in std::mem::take(&mut self.databases) {
             let address = node.get("table:target-range-address").unwrap_or_default();
-            let place =
-                sheet_of(address).and_then(|name| self.sheets.iter().position(|s| s.name == name));
+            let place = sheet_of(address).and_then(|name| places.get(&name).copied());
             let (Some(place), Some(rect)) = (place, rules::cells(address)) else {
                 self.lost.add("some filters");
                 continue;
@@ -1288,22 +1329,40 @@ impl Converter {
 
     /// The texts of cells next to each other, when each is text and no two
     /// are the same.
-    fn heads(&self, place: usize, row: u32, c1: u32, c2: u32) -> Option<Vec<String>> {
-        let sheet = &self.sheets[place];
-        let at = sheet.rows.binary_search_by(|r| r.first.cmp(&row)).ok()?;
-        let cells = &sheet.cells[sheet.rows[at].cells.clone()];
-        let whole = Pull::new(cells.as_bytes()).all();
-        let mut texts: HashMap<&str, String> = HashMap::new();
-        for cell in whole.all("c").filter(|c| c.get("t") == Some("s")) {
-            let string = cell.child("v")?.text().trim().parse::<usize>().ok()?;
-            let xml = self.strings.get(string)?;
-            texts.insert(cell.get("r")?, Pull::new(xml.as_bytes()).all().text());
+    fn heads(&mut self, place: usize, row: u32, c1: u32, c2: u32) -> Option<Vec<String>> {
+        if self.head.as_ref().is_none_or(|(of, _)| *of != (place, row)) {
+            self.head = Some(((place, row), self.texts_of(place, row)));
         }
+        let (_, texts) = self.head.as_ref()?;
         let mut seen = HashSet::new();
         (c1..=c2)
             .map(|col| {
-                let text = texts.remove(range_text(row, row, col, col).as_str())?;
+                let xml = self.strings.get(*texts.get(&col)?)?;
+                self.heads += xml.len() + 32;
+                if self.heads > MAX_HEADS {
+                    return None;
+                }
+                let text = Pull::new(xml.as_bytes()).all().text();
                 seen.insert(text.to_lowercase()).then_some(text)
+            })
+            .collect()
+    }
+
+    /// The cells of a row that are text, by column, as places in
+    /// `strings`.
+    fn texts_of(&self, place: usize, row: u32) -> HashMap<u32, usize> {
+        let sheet = &self.sheets[place];
+        let Ok(at) = sheet.rows.binary_search_by(|r| r.first.cmp(&row)) else {
+            return HashMap::new();
+        };
+        let cells = &sheet.cells[sheet.rows[at].cells.clone()];
+        let whole = Pull::new(cells.as_bytes()).all();
+        whole
+            .all("c")
+            .filter(|c| c.get("t") == Some("s"))
+            .filter_map(|cell| {
+                let at = cell.get("r")?.parse::<zcel_core::CellRef>().ok()?;
+                Some((at.col, cell.child("v")?.text().trim().parse().ok()?))
             })
             .collect()
     }
@@ -1511,7 +1570,7 @@ impl Converter {
     }
 
     fn rules(&mut self, sheet: &mut Sheet) {
-        let mut conditional = Conditional::default();
+        let mut conditional = Conditional::with_room(MAX_RULES.saturating_sub(self.rules));
         let styled = sheet.conditional.take();
         match sheet.listed.take() {
             Some(list) => conditional.listed(&mut self.looks, &list),
@@ -1519,6 +1578,7 @@ impl Converter {
         }
         sheet.xml.extensions += &conditional.extension();
         sheet.xml.conditional = conditional.xml;
+        self.rules += sheet.xml.conditional.len() + sheet.xml.extensions.len();
         if conditional.lost {
             self.lost.add("some conditional formats");
         }
@@ -1526,15 +1586,44 @@ impl Converter {
             let made = self
                 .validations
                 .get(&name)
+                .filter(|_| self.rules <= MAX_RULES)
                 .and_then(|node| rules::validation(node, &rects));
             match made {
-                Some(v) => sheet.xml.validations.push(v.xml()),
+                Some(v) => {
+                    let xml = v.xml();
+                    self.rules += xml.len();
+                    sheet.xml.validations.push(xml);
+                }
                 None => self.lost.add("some data validation"),
             }
         }
     }
 
-    fn printing(&mut self, place: usize) {
+    /// Takes out the names Excel says what is printed (`false`) and
+    /// repeated (`true`) with, by their sheets.
+    fn print_names(&mut self) -> HashMap<(usize, bool), String> {
+        let mut out = HashMap::new();
+        self.names.retain_mut(|n| {
+            let name = n.name.strip_prefix("Excel_BuiltIn_").unwrap_or(&n.name);
+            let titles = name.eq_ignore_ascii_case("Print_Titles");
+            let Some(place) = n
+                .sheet
+                .filter(|_| titles || name.eq_ignore_ascii_case("Print_Area"))
+            else {
+                return true;
+            };
+            match out.entry((place, titles)) {
+                Entry::Occupied(_) => true,
+                Entry::Vacant(at) => {
+                    at.insert(std::mem::take(&mut n.formula));
+                    false
+                }
+            }
+        });
+        out
+    }
+
+    fn printing(&mut self, place: usize, said: &mut HashMap<(usize, bool), String>) {
         let sheet = &mut self.sheets[place];
         let style = sheet.style.as_deref();
         let mut properties = String::new();
@@ -1565,18 +1654,8 @@ impl Converter {
 
         // What is printed and repeated: as the sheet says it, or else the
         // names Excel says it with.
-        let mut builtin = |name: &str| {
-            let at = self.names.iter().position(|n| {
-                n.sheet == Some(place)
-                    && n.name
-                        .strip_prefix("Excel_BuiltIn_")
-                        .unwrap_or(&n.name)
-                        .eq_ignore_ascii_case(name)
-            })?;
-            Some(self.names.remove(at).formula)
-        };
-        let area = builtin("Print_Area");
-        let titles = builtin("Print_Titles");
+        let area = said.remove(&(place, false));
+        let titles = said.remove(&(place, true));
         let area = match sheet.print.as_deref().map(rules::ranges) {
             Some(ranges) if !ranges.is_empty() => Some(
                 ranges
@@ -1622,8 +1701,9 @@ impl Converter {
             return Err(Error::NoWorksheet);
         }
         self.filters();
+        let mut said = self.print_names();
         for place in 0..self.sheets.len() {
-            self.printing(place);
+            self.printing(place, &mut said);
         }
         let mut parts: Vec<(String, String, Vec<u8>)> = Vec::new();
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
@@ -2157,4 +2237,129 @@ fn relationships(list: &str) -> String {
     format!(
         r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{list}</Relationships>"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sheet of `inside`, in a file whose styles are `styles` and that
+    /// has `before` ahead of its sheets, read by `reader`.
+    fn read(mut reader: Converter, styles: &str, before: &str, inside: &str) -> Converter {
+        let xml = format!(
+            "<office:document-content><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:spreadsheet>{before}<table:table table:name=\"A\">{inside}</table:table></office:spreadsheet></office:body></office:document-content>"
+        );
+        reader.content(Pull::new(xml.as_bytes()));
+        reader
+    }
+
+    const TEXT: &str =
+        r#"<table:table-cell office:value-type="string"><text:p>x</text:p></table:table-cell>"#;
+
+    /// What cells repeat is counted, and not what they are asked: with no
+    /// room left for more repeats a file's own cells keep all they have.
+    #[test]
+    fn only_what_repeats_takes_room() {
+        let styles = r#"<style:style style:name="c" style:family="table-cell"><style:map style:condition="cell-content()=1" style:apply-style-name="d"/></style:style>"#;
+        let cell = r#"<table:table-cell table:style-name="c" table:content-validation-name="v" office:value-type="float" office:value="1"/>"#;
+        let empty = r#"<table:table-cell table:number-columns-repeated="16383"/>"#;
+        let columns = r#"<table:table-column table:default-cell-style-name="c"/><table:table-column table:number-columns-repeated="16383"/>"#;
+        let row = format!("<table:table-row>{cell}{empty}</table:table-row>");
+        let full = Converter {
+            repeated: MAX_REPEATED,
+            ..Converter::default()
+        };
+        let read = read(full, styles, "", &(columns.to_owned() + &row.repeat(3)));
+        assert!(read.lost.0.is_empty(), "{:?}", read.lost.0);
+        assert_eq!(read.repeated, MAX_REPEATED);
+        let sheet = &read.sheets[0];
+        assert_eq!(sheet.validations.list, [("v".into(), vec![[0, 2, 0, 0]])]);
+        assert_eq!(sheet.conditional.list, [("c".into(), vec![[0, 2, 0, 0]])]);
+        assert_eq!(sheet.cells.matches("<c ").count(), 3);
+    }
+
+    /// A cell repeated over columns that each look another way is written
+    /// once for each, which counts.
+    #[test]
+    fn a_cell_over_many_looks_takes_room_for_each() {
+        let styles: String = (0..2)
+            .map(|n| format!(r#"<style:style style:name="s{n}" style:family="table-cell"><style:text-properties fo:font-weight="{}00"/></style:style>"#, 4 + 3 * n))
+            .collect();
+        let columns: String = (0..100)
+            .map(|n| {
+                format!(
+                    r#"<table:table-column table:default-cell-style-name="s{}"/>"#,
+                    n % 2
+                )
+            })
+            .collect();
+        let row = r#"<table:table-row><table:table-cell table:number-columns-repeated="100" office:value-type="float" office:value="1"/></table:table-row>"#;
+        let read = read(Converter::default(), &styles, "", &(columns + row));
+        let sheet = &read.sheets[0];
+        assert_eq!(sheet.cells.matches("<c ").count(), 100);
+        let first = sheet.cells.find("</c>").unwrap() + 4;
+        assert_eq!(read.repeated, sheet.cells.len() - first);
+    }
+
+    /// Rows of one element over columns that differ are not gone through
+    /// without end.
+    #[test]
+    fn rows_times_columns_are_looked_at_only_so_often() {
+        let columns = r#"<table:table-column/>"#.repeat(1000);
+        let row = r#"<table:table-row><table:table-cell table:number-columns-repeated="1000"/></table:table-row>"#;
+        let almost = Converter {
+            steps: MAX_STEPS - 1500,
+            ..Converter::default()
+        };
+        let read = read(almost, "", "", &(columns + &row.repeat(3)));
+        assert_eq!(read.sheets[0].next_row, 3);
+        assert!(!read.lost.0.is_empty());
+    }
+
+    /// Any number of tables can start in one row of a sheet: it is read
+    /// once, and the names of their columns only so often.
+    #[test]
+    fn the_first_row_of_many_tables_is_read_once() {
+        let ranges: String = (0..3)
+            .map(|n| format!(r#"<table:database-range table:name="table_{n}" table:target-range-address="A.A1:A.A3" table:display-filter-buttons="true"/>"#))
+            .collect();
+        let before = format!("<table:database-ranges>{ranges}</table:database-ranges>");
+        let inside = format!("<table:table-row>{TEXT}</table:table-row>").repeat(3);
+        let mut read = read(Converter::default(), "", &before, &inside);
+        let text = read.strings.first().unwrap().len();
+        read.heads = MAX_HEADS - 2 * (text + 32);
+        read.filters();
+        assert_eq!(read.tables.len(), 2, "there was room for two");
+        let named = read.names.iter().filter(|n| n.name == "table_2").count();
+        assert_eq!(named, 1);
+        assert_eq!(read.head.unwrap().0, (0, 0));
+    }
+
+    /// Validations are kept until the file is read: a file has room for so
+    /// many, however many lists they are in.
+    #[test]
+    fn a_rule_of_many_sheets_is_written_only_so_often() {
+        let before = r#"<table:content-validations><table:content-validation table:name="v" table:condition="of:cell-content()=1"/></table:content-validations>"#;
+        let cell = r#"<table:table-row><table:table-cell table:content-validation-name="v"/></table:table-row>"#;
+        let full = Converter {
+            rules: MAX_RULES,
+            ..Converter::default()
+        };
+        for (reader, written) in [
+            (Converter::default(), 1),
+            (full, 1),
+            (
+                Converter {
+                    rules: MAX_RULES + 1,
+                    ..Converter::default()
+                },
+                0,
+            ),
+        ] {
+            let mut read = read(reader, "", before, cell);
+            let mut sheet = read.sheets.remove(0);
+            read.rules(&mut sheet);
+            assert_eq!(sheet.xml.validations.len(), written);
+        }
+    }
 }

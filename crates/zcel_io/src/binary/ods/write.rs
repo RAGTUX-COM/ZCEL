@@ -463,6 +463,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             places.push(None);
             continue;
         };
+        if node.get("state") == Some("veryHidden") {
+            lost.add("that Unhide does not list some hidden sheets");
+        }
         let (root, levels) = archive.stream(&link.target, skeleton).unwrap_or_default();
         if has_password(root.child("sheetProtection")) {
             return Err(Error::PasswordInOpenDocument);
@@ -491,6 +494,18 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     }
     archive.check()?;
     unsaid(&archive, &sheets, &mut lost);
+    let calculated = workbook.child("calcPr").and_then(|c| c.get("calcMode"));
+    if calculated.is_some_and(|mode| mode != "auto") {
+        lost.add("that formulas are calculated by hand");
+    }
+    if workbook.child("fileSharing").is_some() {
+        lost.add("the advice to open it read-only and the password to change it");
+    }
+    let app = part(&archive, "docProps/app.xml").unwrap_or_default();
+    let is_said = |name: &str| app.child(name).is_some_and(|n| !n.text().trim().is_empty());
+    if is_said("Company") || is_said("Manager") {
+        lost.add("the company and the manager in the properties");
+    }
 
     let tables = tables(&sheets);
     let theme = archive.read_entry("xl/theme/theme1.xml");
@@ -548,6 +563,8 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         formats: HashMap::new(),
         objects: drawings::Objects::default(),
         shown: 0,
+        names: &names,
+        sheet_names: sheets.iter().map(|s| s.name.as_str()).collect(),
     };
     writer.formulas.find_gone(&names);
     let mut body = Body::new()?;
@@ -746,6 +763,19 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         if extensions.any(|n| n.tag.name.ends_with("sparklineGroups")) {
             lost.add("sparklines");
         }
+        let outline = sheet.root.child("sheetPr");
+        let outline = outline.and_then(|p| p.child("outlinePr"));
+        let above = |o: &Node| !is_set(o, "summaryBelow", true) || !is_set(o, "summaryRight", true);
+        if outline.is_some_and(above) {
+            lost.add("that the summaries of an outline are above or left of it");
+        }
+        let links = sheet.root.child("hyperlinks").into_iter();
+        if links
+            .flat_map(Node::nodes)
+            .any(|l| l.get("tooltip").is_some_and(|t| !t.is_empty()))
+        {
+            lost.add("the tips of links");
+        }
         if sheet.root.child("scenarios").is_some() {
             lost.add("scenarios");
         }
@@ -820,9 +850,37 @@ struct Writer<'a> {
     objects: drawings::Objects,
     /// How many pictures and charts there were.
     shown: usize,
+    names: &'a [Name],
+    sheet_names: Vec<&'a str>,
 }
 
 impl Writer<'_> {
+    /// The formula of the name a chart reads: `Sheet1!Sales` for one of a
+    /// sheet, `Book.xlsx!Sales` or `[0]!Sales` for one of the workbook.
+    fn named(&self, formula: &str) -> Option<String> {
+        let (of, name) = formula.trim().rsplit_once('!').unwrap_or(("", formula));
+        let of = match of.strip_prefix('\'').and_then(|q| q.strip_suffix('\'')) {
+            Some(quoted) => quoted.replace("''", "'"),
+            None => of.to_owned(),
+        };
+        let place = self
+            .sheet_names
+            .iter()
+            .position(|s| s.to_lowercase() == of.to_lowercase());
+        // Of another file, whose name comes before.
+        if place.is_none() && of.contains('[') && of != "[0]" {
+            return None;
+        }
+        let of_sheet = |sheet: Option<usize>| {
+            let mut names = self.names.iter();
+            names.find(|n| n.sheet == sheet && n.name.to_lowercase() == name.to_lowercase())
+        };
+        let found = place
+            .and_then(|p| of_sheet(Some(p)))
+            .or_else(|| of_sheet(None))?;
+        Some(found.formula.clone())
+    }
+
     /// The names of the book, or of the sheet at `sheet`.
     fn names(&mut self, names: &[Name], sheet: Option<usize>) -> String {
         let mut out = String::new();

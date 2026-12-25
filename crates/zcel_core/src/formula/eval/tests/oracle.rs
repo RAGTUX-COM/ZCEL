@@ -189,11 +189,20 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
         let name = lines.next().unwrap_or_default();
         let mut book = Book::new();
         let s = book.first_sheet();
+        let mut cells = s;
         for line in lines {
             let parts: Vec<&str> = line.split('\t').collect();
             match parts[..] {
+                ["S", other] => {
+                    cells = book.add_sheet(Some(other), None).expect("another sheet");
+                }
+                ["N", defined, refers_to] => {
+                    if let Err(e) = book.define_name(defined, Some(s), refers_to) {
+                        panic!("{name}: {defined} {refers_to:?}: {e}");
+                    }
+                }
                 ["C", cell, input] => {
-                    book.set_input(s, at(cell), input)
+                    book.set_input(cells, at(cell), input)
                         .unwrap_or_else(|e| panic!("{name}: {cell} {input:?}: {e}"));
                 }
                 ["H", cell, alignment] => {
@@ -212,7 +221,7 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
                         h_align: Some(h_align),
                         ..StylePatch::default()
                     };
-                    book.set_style(s, CellRange::single(at(cell)), patch);
+                    book.set_style(cells, CellRange::single(at(cell)), patch);
                 }
                 ["P", cell, source, rows, cols, data, options] => {
                     pivot(&mut book, s, [cell, source, rows, cols, data, options]);
@@ -261,6 +270,12 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
 fn small_math_and_text_agree_with_excel() {
     let n = run(include_str!("oracle/math-small.txt"), Close::USUAL, &[]);
     assert!(n >= 270, "{n} cases");
+}
+
+#[test]
+fn the_range_operator_agrees_with_excel() {
+    let n = run(include_str!("oracle/range-operator.txt"), Close::USUAL, &[]);
+    assert!(n >= 165, "{n} cases");
 }
 
 #[test]

@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 371 run a zcel command, 47 are missing
-(18 shown disabled, 29 left out with their groups), and 28 are out of
+Counts over the 466 controls: 391 run a zcel command, 47 are missing
+(23 shown disabled, 24 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2000,14 +2000,14 @@ KeyTip J A. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Current Selection | Chart Elements | combo | small | J A, E | missing | left out | none (field) |
-| 2 |  | Format Selection | button | small | J A, M | missing | left out | compose: select_object + paint_brush |
-| 3 |  | Reset to Match Style | button | small | J A, V | missing | left out | `arrow_reset` 20→16 |
+| 1 | Current Selection | Chart Elements | combo | small | J A, E | `chart_parts::SelectChartPart` for each part the chart has, by Excel's names; shows the part selected | yes | none (field) |
+| 2 |  | Format Selection | button | small | J A, M | missing | disabled | compose: select_object + paint_brush |
+| 3 |  | Reset to Match Style | button | small | J A, V | `chart_parts::ResetChartPart`: the selected part as the chart's style has it | yes | `arrow_reset` 20→16 |
 | 4 | Insert Shapes | Shapes | gallery | inline | J A, S H | missing | left out | none (gallery of previews) |
 | 5 |  | Change Shape | dropdown | large | J A, I | missing | left out | `shapes` 32/16 |
 | 6 | Shape Styles | Quick Styles | gallery | inline | J A, S S | missing | left out | none (gallery of previews) |
-| 7 |  | Shape Fill | split | small | J A, S F | missing | left out | `color_fill` 16; accent: `color_fill_accent` |
-| 8 |  | Shape Outline | split | small | J A, S O | missing | left out | `color_line` 16; accent: `color_line_accent` |
+| 7 |  | Shape Fill | split | small | J A, S F | `shape_tools::ApplyShapeFill` on the selected part of the chart (the chart area when none is); menu: Fill Colors (`shape_tools::ShapeFillGallery`, with No Fill) | yes | `color_fill` 16; accent: `color_fill_accent` |
+| 8 |  | Shape Outline | split | small | J A, S O | `shape_tools::ApplyShapeOutline` on the selected part; menu: Outline Colors, Weight, Dashes (`shape_tools::SetShapeLine`); Sketched disabled | yes | `color_line` 16; accent: `color_line_accent` |
 | 9 |  | Shape Effects | dropdown | small | J A, S E | missing | left out | compose: shapes + sparkle |
 | 10 |  | Format Object... | launcher | small | J A, O | missing | left out | `launcher` (ours, 16) |
 | 11 | WordArt Styles | Quick Styles | gallery | inline | J A, Q | missing | left out | none (gallery of previews) |
@@ -2186,6 +2186,44 @@ UI Automation on 2026-12-24 (names, kinds and KeyTips).
 | 15 |  | Different Odd & Even Pages | checkbox | small | J H, V | `ToggleHeaderOption { DifferentOddEven }` | yes | none (check box) |
 | 16 |  | Scale with Document | checkbox (on) | small | J H, A | `ToggleHeaderOption { ScaleWithDocument }` | yes | none (check box) |
 | 17 |  | Align with Page Margins | checkbox (on) | small | J H, L | `ToggleHeaderOption { AlignWithMargins }` | yes | none (check box) |
+
+### Equation (contextual)
+
+KeyTip J E. Shown while the caret is in an equation of a shape's text;
+Excel selects it when an equation is put in. Read from Excel's window
+with UI Automation on 2026-12-25, in a process of its own on a desktop
+of its own (names, kinds, KeyTips, and every entry of every gallery with
+what it puts in: `tools/excel_equation/`). The KeyTips of the groups
+were not read. The galleries hold Excel's entries under Excel's names,
+each drawn by zcel's own layout of the equation it puts in
+(`zcel_core::math::gallery`); an entry is put in where the caret is, and
+what is selected goes into its first empty place. How the tab folds is
+the ribbon sweep's table of the Equation tab; which controls of
+Conversions and Structures become small first was not read and is
+guessed (the last ones).
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Tools | Equation | dropdown | large | J E, E | `equation::EquationGallery { BuiltIn }`: the nine built-in equations, each drawn by zcel | yes | `math_formula` 32/16 |
+| 2 |  | Ink Equation | button | large | J E, K | missing (no ink) | disabled | `math_symbols` 32/16 |
+| 3 | Conversions | LaTeX to Math | button | small | J E, J | missing | disabled | `arrow_swap` 16 |
+| 4 |  | Math to LaTeX | button | small | J E, H | missing | disabled | `arrow_swap` 16 |
+| 5 |  | Professional | button | small | J E, P | `equation::EquationProfessional`: builds the whole equation up | yes | drawn: `zcel_equation_professional` |
+| 6 |  | Linear | button | small | J E, L | `equation::EquationLinear`: the whole equation on one line | yes | drawn: `zcel_equation_linear` |
+| 7 |  | Normal Text | toggle | small | J E, N | `equation::EquationNormalText`: the selected letters; with nothing selected it is disabled, where Excel's sets what is typed next | yes | drawn: `zcel_equation_normal_text` |
+| 8 |  | Equation Options... | launcher | small | J E, T | missing | disabled | `launcher` 16 |
+| 9 | Symbols | Equation Symbols | gallery | inline | J E, Q | `equation::EquationGallery { Symbols }`; the first rows of the set chosen, in the ribbon; the sets are chosen in the gallery opened | yes | none (gallery of signs) |
+| 10 | Structures | Fraction | dropdown | large | J E, F | `equation::EquationGallery { Structures(0) }` | yes | drawn: `zcel_equation_fraction` |
+| 11 |  | Script | dropdown | large | J E, S | `equation::EquationGallery { Structures(1) }` | yes | drawn: `zcel_equation_script` |
+| 12 |  | Radical | dropdown | large | J E, R | `equation::EquationGallery { Structures(2) }` | yes | drawn: `zcel_equation_radical` |
+| 13 |  | Integral | dropdown | large | J E, I | `equation::EquationGallery { Structures(3) }` | yes | drawn: `zcel_equation_integral` |
+| 14 |  | Large Operator | dropdown | large | J E, G | `equation::EquationGallery { Structures(4) }` | yes | drawn: `zcel_equation_large_operator` |
+| 15 |  | Bracket | dropdown | large | J E, B | `equation::EquationGallery { Structures(5) }` | yes | drawn: `zcel_equation_bracket` |
+| 16 |  | Function | dropdown | large | J E, U | `equation::EquationGallery { Structures(6) }` | yes | drawn: `zcel_equation_function` |
+| 17 |  | Accent | dropdown | large | J E, A | `equation::EquationGallery { Structures(7) }` | yes | drawn: `zcel_equation_accent` |
+| 18 |  | Limit and Log | dropdown | large | J E, M | `equation::EquationGallery { Structures(8) }` | yes | drawn: `zcel_equation_limit` |
+| 19 |  | Operator | dropdown | large | J E, O | `equation::EquationGallery { Structures(9) }` | yes | drawn: `zcel_equation_operator` |
+| 20 |  | Matrix | dropdown | large | J E, X | `equation::EquationGallery { Structures(10) }` | yes | drawn: `zcel_equation_matrix` |
 
 ## Build pieces
 

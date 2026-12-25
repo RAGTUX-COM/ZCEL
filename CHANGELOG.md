@@ -90,6 +90,19 @@ ordinary code changes meet the optimised build before a tag.
   as Excel saves it.
 - Shape Format > Text Outline draws a line around the letters of a shape.
   It is saved for Excel; zcel does not show it yet.
+- The parts of a chart can be selected. Click a chart that is selected to
+  pick the part under the pointer (the title, the legend, an axis, the
+  gridlines, the plot area, a series), and click again for a single
+  point, data label or legend entry. The arrow keys go from part to part,
+  Esc steps back out, and Delete removes the part. The Chart Elements box
+  on the Chart Format tab lists the parts by Excel's names and selects
+  the one you choose. Screen readers hear each part by its name.
+- The selected part of a chart can be formatted. Shape Fill and Shape
+  Outline on the Chart Format tab give it a colour, no fill or no outline,
+  a line weight and dashes; Bold, the font size and Font Color on the Home
+  tab format its text. Reset to Match Style puts the part back as the
+  chart's style has it. Each is one undo step and is saved as Excel saves
+  it.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and
@@ -112,9 +125,27 @@ ordinary code changes meet the optimised build before a tag.
   PDF. They are set in Cambria Math when the computer has it, else in
   another math font it has. Insert > Equation puts one in a text box,
   typed in linear form (`a/b`, `x^2`, `\sqrt x`, `\sum_(i=1)^n i`,
-  `\alpha`) and built up as Excel builds it when the typing ends; it is
-  saved as Excel saves its own. An equation Excel wrote is kept in the
-  file as it was.
+  `\alpha`) and built up at each space, as Excel builds it, with the
+  caret in what was built: the arrow keys go through numerator and
+  denominator, scripts and limits, and Backspace at a fraction or a root
+  selects it before it takes it out. It is saved as Excel saves its own.
+  An equation Excel wrote is kept in the file as it was, and typing in
+  it changes only what is typed: where its limits stand, which sides of
+  a box are drawn and letters set upright by hand stay as they were.
+  Copying text that holds an equation puts the equation on the clipboard
+  in linear form. A screen reader is told a shape's text, an equation in
+  it in linear form.
+- The Equation tab, shown while the caret is in an equation: the
+  Equation gallery of ready-made equations, Professional and Linear,
+  Normal Text for the letters selected, the Symbols gallery with its
+  eight sets (Basic Math, Greek Letters, Letter-Like Symbols, Operators,
+  Arrows, Negated Relations, Scripts, Geometry) and the eleven
+  Structures galleries (Fraction, Script, Radical, Integral, Large
+  Operator, Bracket, Function, Accent, Limit and Log, Operator, Matrix),
+  each with Excel's entries under Excel's names. An entry goes where the
+  caret is, its empty places to be typed in, and what is selected goes
+  into the first of them. Ink Equation, the LaTeX conversions and
+  Equation Options are shown disabled.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format
@@ -890,6 +921,77 @@ ordinary code changes meet the optimised build before a tag.
   columns than it has filters, or its headings more rows than a sheet has,
   is read with counts a table can have, where the places worked out from
   them ran off the sheet.
+- Copy and Cut take every drawing selected, and Paste puts them all back
+  as far apart as they were, in one step to undo, as in Excel.
+- Undo and Redo leave the drawings they changed selected, as in Excel.
+- Drawings are not dragged, inserted, pasted, renamed or hidden while
+  sheets are grouped, when Excel greys all of it.
+- OK in Format Control leaves the formula in a list's or a drop-down's
+  linked cell when it shows the same item, as in Excel.
+- Saving as `.xlsb` keeps the recommendation to open a workbook read-only
+  and its password to modify, the workbook's own settings (such as how
+  links are updated and whether a backup is made), and what a defined
+  name says of itself: a function or a macro, its shortcut key and its
+  descriptions. The question before the save now names custom views, the
+  cells of very large array formulas, phonetic guides in cells and
+  ActiveX controls. Pictures of cells are no longer left in the file.
+- Saving as `.ods` keeps the values of a chart series that reads a
+  defined name, which was written empty. The question before the save now
+  names links' screen tips, links on empty cells, a sheet only a macro
+  can show, the company and the manager, the advice to open the workbook
+  read-only and its password to modify, manual calculation and the
+  summary direction of outlines.
+- A formula of thousands of operators, brackets or signs no longer ends
+  zcel. Brackets go 256 deep, as in Excel.
+- Saving a workbook of macros keeps what its names say of themselves (that
+  one is a macro or a function, its shortcut key, its descriptions).
+- More files made to do harm no longer hold zcel up or end it: a chart,
+  a diagram, a drawing part or a picture named by thousands of anchors is
+  read and unpacked once, plain pictures have the same limit of 120
+  million dots as others, a chart that claims a million points for every
+  series, option buttons by the thousand, numbers at the end of their
+  range in shapes, form controls, tables, PivotTables and sheet ids, and
+  in `.ods` files styles, validations, database ranges and picture names
+  repeated without end. An `.ods` file with very many validated cells no
+  longer loses some of them.
+- A workbook whose drawing part is not valid UTF-8 throughout opens with
+  its shapes. Excel itself can write such a part (a half of a character
+  pair in an equation); zcel took the part for missing, showed the sheet
+  with no drawings, said nothing, and dropped them on the next save. The
+  part is now read with the bad characters replaced, the status bar says
+  which part it was, and a save that changes nothing in the part leaves
+  its bytes as they were. The same holds for every other part read as
+  text, and a part that cannot be read at all (it does not unpack, or a
+  drawing part is not XML) is named in the warning where it was passed
+  over in silence.
+- A range can go between references of every kind, as in Excel:
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`, `A1:Total`,
+  `(A1):(B2)`, `A1:B2:C3`, `Data!A1:Data!C3`, or `x:y` in a LET, in cells,
+  names and print areas. zcel refused most of them, showed the value a file
+  had for them and did not calculate it again. XLOOKUP, TAKE, DROP and
+  REDUCE give cells where they found cells, for `ROW`, `ISREF` and ranges.
+- A data validation or a conditional format no longer takes a formula with
+  a union, an intersection, a range between calculated references or an
+  array constant, which Excel does not take there; a name for it does.
+- Ctrl+Enter and Ctrl+Shift+Enter enter a formula on the sheet where it was
+  begun, in the cells selected there, when it has been pointing at cells
+  of another sheet. They wrote it over the other sheet. Enter keeps the
+  selection there too.
+- Printing, a PDF and the print preview end with the last page that
+  something is on, as in Excel: zcel printed the blank pages after it too.
+  A whole column with a fill prints down to the last used row.
+- Printing or exporting a sheet used far down makes its pages one at a
+  time, shows how many are done and can be cancelled. A sheet with
+  something in its last cell, which has some 40 million pages, took all
+  the memory there was; more than 100,000 pages are now refused.
+- The Name Manager lists the print area and the print titles of every
+  sheet (`Print_Area` and `Print_Titles`), as Excel does; it had only those
+  that a formula gives. Editing one changes what prints, renaming or
+  deleting it takes it away, and each can be undone. Go To and the name
+  box know a sheet's `Print_Area` too, and Go To lists no names of other
+  sheets.
+- A screen reader can open and close the list of the Search box in the
+  title bar. The box said that it expands, and expanding it did nothing.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
@@ -915,8 +1017,6 @@ ordinary code changes meet the optimised build before a tag.
 - A workbook marked as final no longer takes text typed in a shape on the
   second try, and commands on shapes no longer report that they did
   something when the mark refused them.
-- Cut with several drawings selected removed all of them and copied one;
-  it now removes the one it copied.
 - A spin button or scroll bar without a linked cell, held down or
   dragged, is one step to undo and no longer fills the undo history with
   one step for each value.

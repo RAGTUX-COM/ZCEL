@@ -1,10 +1,12 @@
 //! The text of a shape typed over: the letters that stay keep their run,
 //! with all it says of them, and the paragraphs that stay keep theirs. An
-//! equation is in the text as its linear form between two marks, and
+//! equation is in the text between two marks, as its linear form or as
+//! its tree (`zcel_core::math::edit`, which is how one is typed in), and
 //! stays the element it was while nothing between them changes.
 
-use zcel_core::math::Equation;
+use zcel_core::math::edit::{self, ZONE_TREE};
 use zcel_core::math::linear::{self, ZONE_END, ZONE_START};
+use zcel_core::math::{Equation, Justify};
 
 use super::super::{equations, escape, unescape};
 use super::omml;
@@ -41,16 +43,29 @@ fn run_of(run: &Element, text: &str) -> Element {
     out.holding(letters)
 }
 
-/// The text an equation is among the letters: its linear form between
-/// the marks.
-fn zone_of(holder: &Element) -> Option<String> {
+/// The equation an element holds.
+fn equation_in(holder: &Element) -> Option<Equation> {
     let root = Node::parse(&holder.to_xml())?;
-    Some(linear::zone(&equations::read(root.children.first()?)?))
+    equations::read(root.children.first()?)
+}
+
+/// The text an equation is among the letters: its linear form between
+/// the marks, or with `tree` its tree.
+fn zone_of(holder: &Element, tree: bool) -> Option<String> {
+    let equation = equation_in(holder)?;
+    Some(if tree {
+        edit::zone(&equation)
+    } else {
+        linear::zone(&equation)
+    })
 }
 
 /// `text` without the marks of equations, which only an equation has.
 fn unmarked(text: &str) -> String {
-    text.replace([ZONE_START, ZONE_END], "")
+    let letters = text
+        .chars()
+        .filter(|c| !edit::is_zone_mark(*c) && !edit::is_structure_mark(*c));
+    letters.collect()
 }
 
 /// What `text`, typed where the equation `was` or between two marks, is
@@ -59,10 +74,11 @@ fn unmarked(text: &str) -> String {
 /// is gone. `alone` says that nothing else is in the paragraph, which
 /// makes it a display.
 fn equation_of(was: &Element, text: &str, plain: &Element, alone: bool) -> Option<Element> {
+    let tree = text.starts_with(ZONE_TREE);
     let inside = text
-        .strip_prefix(ZONE_START)
+        .strip_prefix([ZONE_START, ZONE_TREE])
         .and_then(|t| t.strip_suffix(ZONE_END))
-        .filter(|t| !t.contains([ZONE_START, ZONE_END]));
+        .filter(|t| !t.contains(edit::is_zone_mark));
     let Some(inside) = inside else {
         let text = unmarked(text);
         return (!text.is_empty()).then(|| run_of(plain, &text));
@@ -74,10 +90,15 @@ fn equation_of(was: &Element, text: &str, plain: &Element, alone: bool) -> Optio
     };
     // Each run says for itself whether it is upright.
     look.tag.set("i", "1");
+    // Its tree is the equation as it is; its linear form is built up.
     let equation = Equation {
         display: alone,
-        row: linear::build(inside),
-        ..Equation::default()
+        justify: equation_in(was).map_or(Justify::default(), |e| e.justify),
+        row: if tree {
+            edit::decode(inside)
+        } else {
+            linear::build(inside)
+        },
     };
     Some(omml::written(&equation, &look))
 }
@@ -94,12 +115,12 @@ fn first_look(element: &Element) -> Option<&Element> {
     })
 }
 
-fn text_of(run: &mut Element) -> String {
+fn text_of(run: &mut Element, tree: bool) -> String {
     if run.name() == "br" {
         return "\n".to_owned();
     }
     if run.name() == "m" {
-        return zone_of(run).unwrap_or_default();
+        return zone_of(run, tree).unwrap_or_default();
     }
     let raw: String = run
         .child_mut("t")
@@ -114,8 +135,11 @@ fn text_of(run: &mut Element) -> String {
     unescape(&raw)
 }
 
-/// Makes `text` the text of `body`, a paragraph to a line.
+/// Makes `text` the text of `body`, a paragraph to a line. Its equations
+/// are told from those the body has by the form `text` has any in: trees
+/// where it has a tree, linear forms otherwise.
 pub(super) fn retype(body: &mut Element, text: &str) {
+    let tree = text.contains(ZONE_TREE);
     body.child_or("a:bodyPr", BODY);
     body.child_or("a:lstStyle", BODY);
     let mut paragraphs: Vec<Element> = Vec::new();
@@ -143,7 +167,7 @@ pub(super) fn retype(body: &mut Element, text: &str) {
             if !matches!(run.name(), "r" | "br" | "fld" | "m") {
                 continue;
             }
-            let text = text_of(run);
+            let text = text_of(run, tree);
             old.extend(text.chars().map(|char| Letter {
                 char,
                 run: Some(runs.len()),
@@ -225,7 +249,7 @@ pub(super) fn retype(body: &mut Element, text: &str) {
         let mut open = None;
         for i in 0..line.len() {
             match line[i].char {
-                ZONE_START => open = Some(i),
+                ZONE_START | ZONE_TREE => open = Some(i),
                 ZONE_END => {
                     let Some(start) = open.take() else { continue };
                     let was = [start, i]
@@ -260,7 +284,23 @@ pub(super) fn retype(body: &mut Element, text: &str) {
             let long = line[at..].iter().take_while(|l| l.run == run).count();
             let text: String = line[at..at + long].iter().map(|l| l.char).collect();
             let element = match run {
-                Some(run) if runs[run].1 == text => Some(runs[run].0.clone()),
+                Some(run) if runs[run].1 == text => {
+                    let kept = &runs[run].0;
+                    // One that stood by itself and now has text beside it
+                    // is in the line of that text.
+                    let beside = long < line.len();
+                    let shown = equation_in(kept).filter(|e| e.display && beside);
+                    Some(match (shown, first_look(kept)) {
+                        (Some(equation), Some(look)) => {
+                            let inline = Equation {
+                                display: false,
+                                ..equation
+                            };
+                            omml::written(&inline, look)
+                        }
+                        _ => kept.clone(),
+                    })
+                }
                 Some(run) if runs[run].0.name() == "m" => {
                     // It looks as the letters before it do.
                     let before = line[..at].iter().rev().find_map(|l| l.run);
@@ -364,7 +404,7 @@ pub(super) fn refresh_fallbacks(element: &mut Element) {
             let mut run = Element::new("a:r");
             run.items
                 .extend(first_look(child).cloned().map(Item::Element));
-            let text = unmarked(&zone_of(child).unwrap_or_default());
+            let text = unmarked(&zone_of(child, false).unwrap_or_default());
             *child = run_of(&run, &text);
         }
     }

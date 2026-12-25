@@ -37,7 +37,7 @@ use super::{
 };
 
 /// The fill elements a shape or a line has one of.
-const FILLS: [&str; 6] = [
+pub(super) const FILLS: [&str; 6] = [
     "noFill",
     "solidFill",
     "gradFill",
@@ -555,7 +555,7 @@ pub(super) fn same_series(old: &Series, new: &Series) -> bool {
 }
 
 /// The `idx` of a `ser` or a `dPt`.
-fn index_of(xml: &str) -> Option<u32> {
+pub(super) fn index_of(xml: &str) -> Option<u32> {
     let kids = children(xml);
     super::val_of(&kids[find(&kids, "idx")?].xml)?.parse().ok()
 }
@@ -1204,7 +1204,7 @@ fn rebuilt_or_empty(xml: &str, kids: &[Child]) -> Option<String> {
 
 /// The secondary category (or x) axis and value axis, found as
 /// `charts::read` finds them: axes the first plot with axes does not name.
-fn secondary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
+pub(super) fn secondary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
     let ids = |xml: &str| super::axis_ids(&children(xml));
     let primary = area
         .iter()
@@ -1268,7 +1268,7 @@ fn restyled(xml: &str, legacy: u32) -> String {
 
 /// Which of the plot area's axes are the primary category (or x) and
 /// value axes, found as `charts::read` finds them.
-fn primary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
+pub(super) fn primary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
     let ids = |xml: &str| super::axis_ids(&children(xml));
     let primary = area
         .iter()

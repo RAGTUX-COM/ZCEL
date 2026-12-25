@@ -23,7 +23,7 @@ use gpui::{
 };
 use zcel_core::TextBuffer;
 
-use super::a11y_shell::{Access, Press, on_press, on_set_text};
+use super::a11y_shell::{Access, Press, on_expand, on_press, on_set_text};
 use super::chrome::icon;
 use super::keyboard::Part;
 use super::shell_keys::Control;
@@ -323,7 +323,14 @@ impl Workbook {
         } else {
             div().text_color(colors::fg3()).child("Search")
         };
-        let toggle: Press = Rc::new(|this, window, cx| this.open_search(window, cx));
+        let start: Press = Rc::new(|this, window, cx| this.open_search(window, cx));
+        // Expanded, it takes the typing its list is for; collapsed, it
+        // forgets what was typed.
+        let toggle: Press = if listed {
+            Rc::new(|this, window, cx| this.close_search(window, cx))
+        } else {
+            start.clone()
+        };
         let el = Access::new(Role::SearchInput, "Search")
             .value(typed)
             .popup(HasPopup::Listbox)
@@ -336,7 +343,7 @@ impl Workbook {
             .editable()
             .current(ring)
             .apply(div().id("search-box"));
-        let el = on_set_text(on_press(el, cx, toggle.clone()), cx, toggle)
+        let el = on_set_text(on_expand(el, listed, cx, toggle), cx, start)
             .key_context(SEARCH_CONTEXT)
             .track_focus(&self.search.focus)
             .relative()

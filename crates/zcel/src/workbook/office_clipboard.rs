@@ -59,7 +59,7 @@ impl Held {
         let text = match self {
             Self::Cells(clip, _) => clip.text(),
             Self::Text(text) => text,
-            Self::Drawing(copied, ..) => return copied.drawing.name.clone(),
+            Self::Drawing(copied, ..) => return copied.name(),
         };
         // No more is read than is shown: a copy may be a whole sheet.
         let start: String = text.chars().take(PREVIEW_CHARS).collect();

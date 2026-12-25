@@ -350,6 +350,9 @@ impl Writer<'_> {
             "inlineStr" => {
                 let nothing = Node::default();
                 let text = node.child("is").unwrap_or(&nothing);
+                if text.child("rPh").is_some() {
+                    self.lost.add(super::super::PHONETIC);
+                }
                 data.extend(self.fonts.rich(text, false));
                 (62, None)
             }
@@ -447,6 +450,8 @@ impl Writer<'_> {
             .unwrap_or(one);
         let size = |[r1, r2, c1, c2]: Range| u64::from(r2 - r1 + 1) * u64::from(c2 - c1 + 1);
         if size(cells) > rows.left {
+            self.lost
+                .add("some array formulas, which stay in their first cell");
             cells = one;
         }
         rows.left = rows.left.saturating_sub(size(cells));

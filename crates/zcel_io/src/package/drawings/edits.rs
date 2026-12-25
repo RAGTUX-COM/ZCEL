@@ -1621,12 +1621,12 @@ pub fn grouped(
 
 /// A number no object of a sheet's drawings has in the file.
 pub fn free_number(book: &Book, sheet: zcel_core::SheetId) -> u32 {
-    book.drawings(sheet)
+    let used = book
+        .drawings(sheet)
         .filter_map(|d| d.source.as_ref())
-        .flat_map(|(xml, _)| shape_ids(xml))
-        .max()
-        .unwrap_or(1)
-        + 1
+        .flat_map(|(xml, _)| shape_ids(xml));
+    // The first is the sheet's own.
+    zcel_core::free_number(used.chain([1]))
 }
 
 /// Where an object's transform puts it.

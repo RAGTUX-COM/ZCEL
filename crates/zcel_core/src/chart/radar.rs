@@ -2,6 +2,7 @@
 //! a filled shape) through its values on them.
 
 use super::decor::{self, Anchor, Placed};
+use super::parts::{self, Part};
 use super::{
     Align, Blanks, Chart, ChartData, Mark, PlotKind, as_zero, axis_label, axis_scale, look,
     runs_joined, steps, steps_up,
@@ -64,10 +65,17 @@ pub(super) fn draw(
     let share = |v: f64| (((v - v0) / (v1 - v0)) as f32).clamp(0., 1.);
     let ring = |share: f32| -> Vec<(f32, f32)> { (0..=count).map(|i| at(i, share)).collect() };
 
+    let around = (cx - radius, cy - radius, radius * 2., radius * 2.);
+    parts::note_box(Part::PlotArea, around);
     let ticks = steps(scale);
     if chart.value_axis.gridlines {
+        let part = Part::Gridlines {
+            axis: 1,
+            minor: false,
+        };
         for v in ticks.iter().skip(1) {
             look::stroke(&ring(share(*v)), &value_look.gridlines, ground, marks);
+            parts::note_line(part, &ring(share(*v)), value_look.gridlines.width);
         }
     }
     if labelled {
@@ -96,6 +104,7 @@ pub(super) fn draw(
             let point = |i: usize, v: f64| at(i, share(v));
             placed.extend(d.values.iter().enumerate().filter_map(|(i, v)| {
                 let (x, y) = point(i, (*v)?);
+                parts::note_dot(s.index, i, (x, y), 3.5);
                 Some(Placed {
                     plot: p,
                     series: n,
@@ -113,6 +122,10 @@ pub(super) fn draw(
                     .map(|i| point(i, d.values.get(i).copied().flatten().unwrap_or(v0)))
                     .collect();
                 look::paint(&points, &body, ground, marks);
+                parts::note(Part::Series(s.index), || parts::Shape::Area {
+                    corners: Vec::new(),
+                    points: points.clone(),
+                });
                 continue;
             }
             let zero = as_zero(chart, &plot.kind).then_some(0.);
@@ -141,6 +154,7 @@ pub(super) fn draw(
                 }
                 look::cast_line(&path, &body, ground, marks);
                 look::paint_line(&path, &body, ground, marks);
+                parts::note_line(Part::Series(s.index), &path, 3.);
                 if let Some(marker) = chart.marker(plot, s, markers) {
                     for at in &points {
                         look::paint_marker(*at, &marker, ground, marks);
@@ -155,6 +169,7 @@ pub(super) fn draw(
             let label = axis_label(&chart.value_axis, data.value_format.as_ref(), step, *v);
             let text = &value_look.text;
             marks.push(text.mark(x - 8., y - text.line() / 2., &label, Align::End));
+            parts::note_text(Part::Axis(1), marks, (2., 0.), measure);
         }
     }
     decor::draw_labels(false, chart, data, &placed, measure, marks);

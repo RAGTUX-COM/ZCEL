@@ -304,7 +304,14 @@ impl Book {
     /// The cells `name` stands for, as a formula on `sheet` sees it, when it
     /// stands for a cell or a range (possibly through other names).
     pub fn name_target(&self, sheet: SheetId, name: &str) -> Option<(SheetId, CellRange)> {
-        let mut expr = self.name_expr(sheet, name)?;
+        let Some(mut expr) = self.name_expr(sheet, name) else {
+            // A print area that is one plain range is no name here.
+            let is_area = name.eq_ignore_ascii_case(super::PRINT_AREA_NAME);
+            return match self.page_setup(sheet).print_area[..] {
+                [area] if is_area => Some((sheet, area)),
+                _ => None,
+            };
+        };
         // A name standing for a name, at most as deep as evaluation goes.
         for _ in 0..32 {
             match expr {

@@ -154,8 +154,10 @@ impl GridState {
 
     /// The names Go To lists: those that stand for cells, by name.
     pub fn go_to_names(&self) -> Vec<String> {
+        let sheet = self.sheet;
         self.name_list()
             .into_iter()
+            .filter(|n| n.scope.is_none_or(|s| s == sheet))
             .filter(|n| self.book.name_target(self.sheet, &n.name).is_some())
             .map(|n| n.name)
             .collect()
@@ -211,8 +213,23 @@ impl GridState {
         areas.join(",")
     }
 
-    /// The names the Name Manager shows: every visible name, by name.
+    /// The names the Name Manager shows: every visible name, by name, with
+    /// every print area and titles, as Excel lists them.
     pub fn name_list(&self) -> Vec<NameInfo> {
+        let label = |scope: Option<SheetId>| {
+            scope.map_or_else(
+                || "Workbook".to_owned(),
+                |s| self.book.sheet_name(s).to_owned(),
+            )
+        };
+        let print = self.book.plain_print_names().into_iter();
+        let print = print.map(|(name, sheet, formula)| NameInfo {
+            name: name.to_owned(),
+            scope: Some(sheet),
+            scope_label: label(Some(sheet)),
+            formula,
+            comment: None,
+        });
         let mut names: Vec<NameInfo> = self
             .book
             .names()
@@ -221,13 +238,11 @@ impl GridState {
             .map(|n| NameInfo {
                 name: n.name().to_owned(),
                 scope: n.scope(),
-                scope_label: n.scope().map_or_else(
-                    || "Workbook".to_owned(),
-                    |s| self.book.sheet_name(s).to_owned(),
-                ),
+                scope_label: label(n.scope()),
                 formula: n.formula().to_owned(),
                 comment: n.comment().map(str::to_owned),
             })
+            .chain(print)
             .collect();
         names.sort_by_key(|n| n.name.to_lowercase());
         names
@@ -245,9 +260,15 @@ impl GridState {
             return Ok(());
         }
         self.type_links(&format!("={formula}"))?;
+        // Excel makes one for the whole workbook the sheet's.
+        let print = [zcel_core::PRINT_AREA_NAME, zcel_core::PRINT_TITLES_NAME];
+        let scope = match print.iter().any(|p| p.eq_ignore_ascii_case(name)) {
+            true => scope.or(Some(self.sheet)),
+            false => scope,
+        };
         let previous = self
             .book
-            .define_name(name, scope, formula)
+            .redefine(name, scope, formula)
             .map_err(|e| e.to_string())?;
         self.record_name(NameStep {
             name: name.to_owned(),
@@ -263,7 +284,7 @@ impl GridState {
         if !self.commit() {
             return false;
         }
-        let Some(formula) = self.book.remove_name(name, scope) else {
+        let Some(formula) = self.book.undefine(name, scope) else {
             return false;
         };
         self.record_name(NameStep {
@@ -287,9 +308,9 @@ impl GridState {
             return self.define_name(name, scope, formula);
         }
         let undo_len = self.undo.len();
-        let kept = self.book.name_formula(old.0, old.1).map(str::to_owned);
+        let kept = self.book.definition(old.0, old.1).is_some();
         self.define_name(name, scope, formula)?;
-        if kept.is_some() {
+        if kept {
             self.delete_name(old.0, old.1);
         }
         self.merge_changes_since(undo_len);
@@ -323,13 +344,16 @@ impl GridState {
             scope,
             formula,
         } = step;
-        let current = self.book.name_formula(&name, scope).map(str::to_owned);
+        let current = self
+            .book
+            .definition(&name, scope)
+            .map(std::borrow::Cow::into_owned);
         match &formula {
             Some(f) => {
-                let _ = self.book.define_name(&name, scope, f);
+                let _ = self.book.redefine(&name, scope, f);
             }
             None => {
-                self.book.remove_name(&name, scope);
+                self.book.undefine(&name, scope);
             }
         }
         NameStep {
@@ -460,6 +484,84 @@ mod tests {
             "A name cannot contain \" \""
         );
         assert!(s.define_name("Oops", None, "=1+").is_err());
+    }
+
+    /// Read from Excel 365's `Names` and `PageSetup`.
+    #[test]
+    fn print_areas_and_titles_are_names_of_their_sheets() {
+        let mut s = state();
+        let sheet = s.sheet();
+        let other = s.book.add_sheet(Some("My Data"), None).unwrap();
+        let mut setup = s.book.page_setup(other).clone();
+        setup.print_area = vec![range("A1", "B2"), range("D1", "E2")];
+        setup.title_rows = Some((0, 1));
+        setup.title_cols = Some((0, 1));
+        s.book.set_page_setup(other, setup);
+        let list = |s: &GridState| -> Vec<(String, String, String)> {
+            let names = s.name_list().into_iter();
+            names.map(|n| (n.name, n.scope_label, n.formula)).collect()
+        };
+        let row = |name: &str, on: &str, is: &str| (name.into(), on.into(), is.into());
+        let area = "'My Data'!$A$1:$B$2,'My Data'!$D$1:$E$2";
+        let titles = "'My Data'!$A:$B,'My Data'!$1:$2";
+        assert_eq!(
+            list(&s),
+            [
+                row("Print_Area", "My Data", area),
+                row("Print_Titles", "My Data", titles)
+            ]
+        );
+        let prints = |s: &GridState| {
+            let setup = s.book.print_setup(other).into_owned();
+            let area: Vec<String> = setup.print_area.iter().map(ToString::to_string).collect();
+            (area.join(","), setup.title_rows, setup.title_cols)
+        };
+        let whole = Some((0, 1));
+        // Editing one changes what prints, and undo puts it back.
+        let slot = ("Print_Area", Some(other));
+        s.edit_name(slot, "Print_Area", slot.1, "'My Data'!$B$2:$D$4")
+            .unwrap();
+        assert_eq!(prints(&s), ("B2:D4".into(), whole, whole));
+        assert!(s.book.names().is_empty(), "plain ranges stay the setup's");
+        s.undo();
+        assert_eq!(prints(&s).0, "A1:B2,D1:E2");
+        s.redo();
+        assert_eq!(prints(&s).0, "B2:D4");
+        // One that is no range of the sheet is kept, and none prints.
+        for formula in ["Sheet1!$B$2:$D$4", "5"] {
+            s.edit_name(slot, "Print_Area", slot.1, formula).unwrap();
+            assert_eq!(prints(&s).0, "", "{formula}");
+            assert_eq!(list(&s)[0], row("Print_Area", "My Data", formula));
+        }
+        s.edit_name(slot, "Print_Area", slot.1, "OFFSET('My Data'!$A$1,0,0,3,2)")
+            .unwrap();
+        assert_eq!(prints(&s).0, "A1:B3");
+        // Titles of rows only, and a block, which is no titles.
+        let slot = ("Print_Titles", Some(other));
+        s.edit_name(slot, "Print_Titles", slot.1, "'My Data'!$3:$3")
+            .unwrap();
+        assert_eq!((prints(&s).1, prints(&s).2), (Some((2, 2)), None));
+        s.edit_name(slot, "Print_Titles", slot.1, "'My Data'!$A$1:$B$2")
+            .unwrap();
+        assert_eq!((prints(&s).1, prints(&s).2), (None, None));
+        s.undo();
+        assert_eq!(prints(&s).1, Some((2, 2)));
+        // Renamed, it is a name like any other; deleted, it is gone.
+        s.edit_name(slot, "Mine", slot.1, "'My Data'!$3:$3")
+            .unwrap();
+        assert_eq!((prints(&s).1, list(&s).len()), (None, 2));
+        assert_eq!(list(&s)[0], row("Mine", "My Data", "'My Data'!$3:$3"));
+        assert!(s.delete_name("Print_Area", Some(other)));
+        assert_eq!(prints(&s).0, "");
+        s.undo();
+        assert_eq!(prints(&s).0, "A1:B3");
+        // One made for the workbook is the sheet's.
+        s.define_name("print_area", None, "Sheet1!$C$3:$D$4")
+            .unwrap();
+        assert_eq!(s.book.page_setup(sheet).print_area, [range("C3", "D4")]);
+        assert_eq!(s.go_to_names(), ["Print_Area"]);
+        s.go_to_reference("Print_Area").unwrap();
+        assert_eq!(s.selection(), range("C3", "D4"));
     }
 
     #[test]

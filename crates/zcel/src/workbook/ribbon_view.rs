@@ -254,6 +254,14 @@ pub(super) struct RibbonUi {
     shortcuts: RefCell<HashMap<&'static str, SharedString>>,
 }
 
+#[cfg(test)]
+impl Workbook {
+    /// Shows a tab of the ribbon, as a click on it does.
+    pub(super) fn show_ribbon_tab_in_tests(&mut self, id: &'static str) {
+        self.ribbon.tabs.select(id);
+    }
+}
+
 impl RibbonUi {
     /// The tab selected.
     pub(super) fn tab(&self) -> &'static str {
@@ -291,6 +299,7 @@ impl RibbonUi {
                         "shape" => Some(C::Shape),
                         "sparkline" => Some(C::Sparkline),
                         "header_footer" => Some(C::HeaderFooter),
+                        "equation" => Some(C::Equation),
                         _ => None,
                     })
                     .collect()
@@ -527,7 +536,7 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
-                "shape_format.shape_styles.shape_fill" => {
+                "shape_format.shape_styles.shape_fill" | "chart_format.shape_styles.shape_fill" => {
                     wb.last_shape_color(super::shape_tools::Paint::Fill)
                 }
                 "shape_format.wordart_styles.text_fill" => {
@@ -537,6 +546,7 @@ impl<'a> Drawn<'a> {
                     wb.last_shape_color(super::shape_tools::Paint::TextLine)
                 }
                 "shape_format.shape_styles.shape_outline"
+                | "chart_format.shape_styles.shape_outline"
                 | "picture_format.picture_styles.picture_border" => {
                     wb.last_shape_color(super::shape_tools::Paint::Line)
                 }
@@ -633,7 +643,11 @@ struct GalleryPreview {
 
 /// How many rows of previews the gallery `id` shows in the ribbon.
 fn gallery_rows(id: &str) -> usize {
-    if id == CELL_STYLES { 2 } else { 1 }
+    match id {
+        CELL_STYLES => 2,
+        super::equation::SYMBOLS => 3,
+        _ => 1,
+    }
 }
 
 /// The file an icon is drawn from, in a box `size` wide.
@@ -1229,6 +1243,10 @@ impl Workbook {
                 .contexts
                 .push(crate::ribbon::model::Context::HeaderFooter);
         }
+        facts.equation = self.equation_facts();
+        if facts.equation.is_some() {
+            facts.contexts.push(crate::ribbon::model::Context::Equation);
+        }
         facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         facts.watch_open = self.task_pane_open(super::task_pane::PaneId::WatchWindow);
         facts.accessibility_open = self.task_pane_open(super::task_pane::PaneId::Accessibility);
@@ -1330,6 +1348,10 @@ impl Workbook {
             facts
                 .contexts
                 .push(crate::ribbon::model::Context::HeaderFooter);
+        }
+        facts.equation = self.equation_facts();
+        if facts.equation.is_some() {
+            facts.contexts.push(crate::ribbon::model::Context::Equation);
         }
         for context in &self.ribbon.forced {
             if !facts.contexts.contains(context) {
@@ -2029,6 +2051,13 @@ impl Workbook {
             .activate(crate::ribbon::model::Context::HeaderFooter);
     }
 
+    /// An equation was put in: its tab is selected.
+    pub(super) fn ribbon_opened_equation(&mut self) {
+        self.ribbon
+            .tabs
+            .activate(crate::ribbon::model::Context::Equation);
+    }
+
     pub(super) fn ribbon_opened_drawing(&mut self, cx: &mut Context<Self>) {
         let context = match self.state.selected_drawing().map(|d| &d.kind) {
             Some(zcel_core::DrawingKind::Chart(_)) if self.state.chart_pivot().is_some() => {
@@ -2158,6 +2187,7 @@ impl Workbook {
                 if menu.is_some()
                     && let Some(gallery) = super::shape_tools::gallery_of(control.id)
                         .or_else(|| super::picture_tools::gallery_of(control.id))
+                        .or_else(|| super::equation::gallery_of(control.id))
                 {
                     if state.enabled && !frame.facts.modal {
                         self.close_menu(cx);
@@ -2452,6 +2482,17 @@ impl Workbook {
                     })
                     .collect()
             }
+            super::equation::SYMBOLS => self
+                .equation_symbols(shown)
+                .into_iter()
+                .map(|(name, picture, pick)| GalleryPreview {
+                    name,
+                    selected: false,
+                    picture,
+                    pick,
+                    style: None,
+                })
+                .collect(),
             _ => Vec::new(),
         }
     }

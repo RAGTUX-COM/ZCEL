@@ -102,12 +102,9 @@ impl Workbook {
         if let Some(shown) = shown.filter(|s| s.key == key) {
             return shown.reach;
         }
-        // While it is typed in, its equations are the letters typed.
-        let typed = self.typed_view(id);
-        let drawing = match (&typed, preview) {
-            (Some(drawing), _) => drawing,
-            (None, Some((drawing, _))) => drawing,
-            (None, None) => self.state.book.drawing(sheet, id)?,
+        let drawing = match preview {
+            Some((drawing, _)) => drawing,
+            None => self.state.book.drawing(sheet, id)?,
         };
         let shapes = &mut self.drawings.shapes.shown;
         let size = (f64::from(size.0), f64::from(size.1));

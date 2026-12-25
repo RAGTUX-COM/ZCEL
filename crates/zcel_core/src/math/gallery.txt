@@ -1,0 +1,867 @@
+S	Fraction	Fraction	Stacked Fraction	1	{F0|;}
+S	Fraction	Fraction	Skewed Fraction	1	{F1|;}
+S	Fraction	Fraction	Linear Fraction	1	{F2|;}
+S	Fraction	Fraction	Small Fraction	1	{X|{F0|;}}
+S	Fraction	Common Fraction	dy over dx	1	{F0|𝑑𝑦;𝑑𝑥}
+S	Fraction	Common Fraction	cap delta y over cap delta x	1	{F0|{T~s0.|Δ}𝑦;{T~s0.|Δ}𝑥}
+S	Fraction	Common Fraction	partial y over partial x	1	{F0|𝜕𝑦;𝜕𝑥}
+S	Fraction	Common Fraction	delta y over delta x	1	{F0|𝛿𝑦;𝛿𝑥}
+S	Fraction	Common Fraction	pi Over 2	1	{F0|𝜋;2}
+S	Script	Subscripts and Superscripts	Superscript	1	{S2|;}
+S	Script	Subscripts and Superscripts	Subscript	1	{S1|;}
+S	Script	Subscripts and Superscripts	Subscript-Superscript	1	{S3|;;}
+S	Script	Subscripts and Superscripts	Left Subscript-Superscript	1	{S7|;;}
+S	Script	Common Subscripts and Superscripts	x subscript y squared	1	{S1|𝑥;{S2|𝑦;2}}
+S	Script	Common Subscripts and Superscripts	e to the minus i omega t	1	{S2|𝑒;−𝑖𝜔𝑡}
+S	Script	Common Subscripts and Superscripts	x squared	1	{S2|𝑥;2}
+S	Script	Common Subscripts and Superscripts	Y left superscript n left subscript one	1	{S7|𝑌;1;𝑛}
+S	Radical	Radicals	Square Root	1	{R0|}
+S	Radical	Radicals	Radical With Degree	1	{R1|;}
+S	Radical	Radicals	Square Root With Degree	1	{R1|2;}
+S	Radical	Radicals	Cubic Root	1	{R1|3;}
+S	Radical	Common Radicals	Right hand side of Quadratic Formula	2	{F0|−𝑏±{R0|{S2|𝑏;2}−4𝑎𝑐};2𝑎}
+S	Radical	Common Radicals	Square root of a squared plus b squared	2	{R0|{S2|𝑎;2}+{S2|𝑏;2}}
+S	Integral	Integrals	Integral	1	{N∫10|}
+S	Integral	Integrals	Integral with Limits	1	{N∫n3|;;}
+S	Integral	Integrals	Integral with Stacked Limits	1	{N∫13|;;}
+S	Integral	Integrals	Double Integral	1	{N∬10|}
+S	Integral	Integrals	Double Integral with Limits	1	{N∬n3|;;}
+S	Integral	Integrals	Double Integral with Stacked Limits	1	{N∬13|;;}
+S	Integral	Integrals	Triple Integral	1	{N∭10|}
+S	Integral	Integrals	Triple Integral with Limits	1	{N∭n3|;;}
+S	Integral	Integrals	Triple Integral with Stacked Limits	1	{N∭13|;;}
+S	Integral	Contour Integrals	Contour Integral	1	{N∮10|}
+S	Integral	Contour Integrals	Contour Integral with Limits	1	{N∮n3|;;}
+S	Integral	Contour Integrals	Contour Integral with Stacked Limits	1	{N∮13|;;}
+S	Integral	Contour Integrals	Surface Integral	1	{N∯10|}
+S	Integral	Contour Integrals	Surface Integral with Limits	1	{N∯n3|;;}
+S	Integral	Contour Integrals	Surface Integral with Stacked Limits	1	{N∯13|;;}
+S	Integral	Contour Integrals	Volume Integral	1	{N∰10|}
+S	Integral	Contour Integrals	Volume Integral with Limits	1	{N∰n3|;;}
+S	Integral	Contour Integrals	Volume Integral with Stacked Limits	1	{N∰13|;;}
+S	Integral	Differentials	Differential x	1	ⅆ𝑥
+S	Integral	Differentials	Differential y	1	ⅆ𝑦
+S	Integral	Differentials	Differential θ	1	ⅆ𝜃
+S	Large Operator	Summations	Summation	1	{N∑n0|}
+S	Large Operator	Summations	Summation with Limits	1	{N∑n3|;;}
+S	Large Operator	Summations	Summation with Subscript/Superscript Limits	1	{N∑03|;;}
+S	Large Operator	Summations	Summation with Lower Limit	1	{N∑n1|;}
+S	Large Operator	Summations	Summation with Subscript Lower Limit	1	{N∑01|;}
+S	Large Operator	Products and Co-Products	Product	1	{N∏n0|}
+S	Large Operator	Products and Co-Products	Product with Limits	1	{N∏n3|;;}
+S	Large Operator	Products and Co-Products	Product with Subscript/Superscript Limits	1	{N∏03|;;}
+S	Large Operator	Products and Co-Products	Product with Lower Limit	1	{N∏n1|;}
+S	Large Operator	Products and Co-Products	Product with Subscript Lower Limit	1	{N∏01|;}
+S	Large Operator	Products and Co-Products	CoProduct	1	{N∐n0|}
+S	Large Operator	Products and Co-Products	CoProduct with Limits	1	{N∐n3|;;}
+S	Large Operator	Products and Co-Products	CoProduct with Subscript/Superscript Limits	1	{N∐03|;;}
+S	Large Operator	Products and Co-Products	CoProduct with Lower Limit	1	{N∐n1|;}
+S	Large Operator	Products and Co-Products	CoProduct with Subscript Lower Limit	1	{N∐01|;}
+S	Large Operator	Unions and Intersections	Union	1	{N⋃n0|}
+S	Large Operator	Unions and Intersections	Union with Limits	1	{N⋃n3|;;}
+S	Large Operator	Unions and Intersections	Union with Subscript/Superscript Limits	1	{N⋃03|;;}
+S	Large Operator	Unions and Intersections	Union with Lower Limit	1	{N⋃n1|;}
+S	Large Operator	Unions and Intersections	Union with Subscript Lower Limit	1	{N⋃01|;}
+S	Large Operator	Unions and Intersections	Intersection	1	{N⋂n0|}
+S	Large Operator	Unions and Intersections	Intersection with Limits	1	{N⋂n3|;;}
+S	Large Operator	Unions and Intersections	Intersection with Subscript/Superscript Limits	1	{N⋂03|;;}
+S	Large Operator	Unions and Intersections	Intersection with Lower Limit	1	{N⋂n1|;}
+S	Large Operator	Unions and Intersections	Intersection with Subscript Lower Limit	1	{N⋂01|;}
+S	Large Operator	Other Large Operators	Logical Or	1	{N⋁n0|}
+S	Large Operator	Other Large Operators	Logical Or with Limits	1	{N⋁n3|;;}
+S	Large Operator	Other Large Operators	Logical Or with Subscript/Superscript Limits	1	{N⋁03|;;}
+S	Large Operator	Other Large Operators	Logical Or with Lower Limit	1	{N⋁n1|;}
+S	Large Operator	Other Large Operators	Logical Or with Subscript Lower Limit	1	{N⋁01|;}
+S	Large Operator	Other Large Operators	Logical And	1	{N⋀n0|}
+S	Large Operator	Other Large Operators	Logical And with Limits	1	{N⋀n3|;;}
+S	Large Operator	Other Large Operators	Logical And with Subscript/Superscript Limits	1	{N⋀03|;;}
+S	Large Operator	Other Large Operators	Logical And with Lower Limit	1	{N⋀n1|;}
+S	Large Operator	Other Large Operators	Logical And with Subscript Lower Limit	1	{N⋀01|;}
+S	Large Operator	Common Large Operators	Summation over k of n choose k	1	{N∑n1|𝑘;{D()~||{F3|𝑛;𝑘}}}
+S	Large Operator	Common Large Operators	Summation from i equal zero to n	1	{N∑n3|𝑖=0;𝑛;}
+S	Large Operator	Common Large Operators	Summation example using two indices	2	{N∑n1|{E|0≤𝑖≤𝑚;0<𝑗<𝑛};𝑃{D()~||𝑖,𝑗}}
+S	Large Operator	Common Large Operators	Product example	1	{N∏n3|𝑘=1;𝑛;{S1|𝐴;𝑘}}
+S	Large Operator	Common Large Operators	Union example	2	{N⋃n3|𝑛=1;𝑚;{D()~||{S1|𝑋;𝑛}∩{S1|𝑌;𝑛}}}
+S	Bracket	Brackets	Parentheses	1	{D()~||}
+S	Bracket	Brackets	Square Brackets	1	{D[]~||}
+S	Bracket	Brackets	Curly Braces	1	{D~{~}~||}
+S	Bracket	Brackets	Angle Brackets	1	{D⟨⟩~||}
+S	Bracket	Brackets	Floor Brackets (Half Brackets)	1	{D⌊⌋~||}
+S	Bracket	Brackets	Ceiling Brackets (Quine Corners)	1	{D⌈⌉~||}
+S	Bracket	Brackets	Vertical Bars	1	{D~|~|~||}
+S	Bracket	Brackets	Double Vertical Bars	1	{D‖‖~||}
+S	Bracket	Brackets	Placeholder between two Left Brackets	1	{D[[~||}
+S	Bracket	Brackets	Placeholder between two Right Brackets	1	{D]]~||}
+S	Bracket	Brackets	Inverted Brackets	1	{D][~||}
+S	Bracket	Brackets	Double Brackets	1	{D⟦⟧~||}
+S	Bracket	Brackets with Separators	Brackets with Separators	1	{D()~||;}
+S	Bracket	Brackets with Separators	Braces with Separator	1	{D~{~}~||;}
+S	Bracket	Brackets with Separators	Angle Brackets with Separator	1	{D⟨⟩~||;}
+S	Bracket	Brackets with Separators	Angle Brackets with two Separators	1	{D⟨⟩~||;;}
+S	Bracket	Single Brackets	Left Parenthesis Only	1	{D(~0~||}
+S	Bracket	Single Brackets	Right Parenthesis Only	1	{D~0)~||}
+S	Bracket	Single Brackets	Left Bracket Only	1	{D[~0~||}
+S	Bracket	Single Brackets	Right Bracket Only	1	{D~0]~||}
+S	Bracket	Single Brackets	Left Brace Only	1	{D~{~0~||}
+S	Bracket	Single Brackets	Right Brace Only	1	{D~0~}~||}
+S	Bracket	Single Brackets	Left Angle Bracket Only	1	{D⟨~0~||}
+S	Bracket	Single Brackets	Right Angle Bracket Only	1	{D~0⟩~||}
+S	Bracket	Single Brackets	Left Floor Bracket Only	1	{D⌊~0~||}
+S	Bracket	Single Brackets	Right Floor Bracket Only	1	{D~0⌋~||}
+S	Bracket	Single Brackets	Left Ceiling Bracket Only	1	{D⌈~0~||}
+S	Bracket	Single Brackets	Right Ceiling Bracket Only	1	{D~0⌉~||}
+S	Bracket	Single Brackets	Left Vertical Bar Only	1	{D~|~0~||}
+S	Bracket	Single Brackets	Right Vertical Bar Only	1	{D~0~|~||}
+S	Bracket	Single Brackets	Left Double Vertical Bar Only	1	{D‖~0~||}
+S	Bracket	Single Brackets	Right Double Vertical Bar Only	1	{D~0‖~||}
+S	Bracket	Single Brackets	Left Double Bracket Only	1	{D⟦~0~||}
+S	Bracket	Single Brackets	Right Double Bracket Only	1	{D~0⟧~||}
+S	Bracket	Cases and Stacks	Cases (Two Conditions)	1	{D~{~0~||{E|;}}
+S	Bracket	Cases and Stacks	Cases (Three Conditions)	1	{D~{~0~||{E|;;}}
+S	Bracket	Cases and Stacks	Stack Object	1	{F3|;}
+S	Bracket	Cases and Stacks	Stack Object in Parentheses	1	{D()~||{F3|;}}
+S	Bracket	Common Brackets	Example equation using Cases	2	𝑓{D()~||𝑥}={D~{~0~||{E|−&𝑥,  𝑥<0;&𝑥,  𝑥≥0}}
+S	Bracket	Common Brackets	Binomial Coefficient	1	{D()~||{F3|𝑛;𝑘}}
+S	Bracket	Common Brackets	Binomial Coefficient in Angle Brackets	1	{D⟨⟩~||{F3|𝑛;𝑘}}
+S	Function	Trigonometric Functions	Sine Function	1	{f|{T~s0.|sin};}
+S	Function	Trigonometric Functions	Cosine Function	1	{f|{T~s0.|cos};}
+S	Function	Trigonometric Functions	Tangent Function	1	{f|{T~s0.|tan};}
+S	Function	Trigonometric Functions	Cosecant Function	1	{f|{T~s0.|csc};}
+S	Function	Trigonometric Functions	Secant Function	1	{f|{T~s0.|sec};}
+S	Function	Trigonometric Functions	Cotangent Function	1	{f|{T~s0.|cot};}
+S	Function	Inverse Functions	Inverse Sine Function	1	{f|{S2|{T~s0.|sin};−1};}
+S	Function	Inverse Functions	Inverse Cosine Function	1	{f|{S2|{T~s0.|cos};−1};}
+S	Function	Inverse Functions	Inverse Tangent Function	1	{f|{S2|{T~s0.|tan};−1};}
+S	Function	Inverse Functions	Inverse Cosecant Function	1	{f|{S2|{T~s0.|csc};−1};}
+S	Function	Inverse Functions	Inverse Secant Function	1	{f|{S2|{T~s0.|sec};−1};}
+S	Function	Inverse Functions	Inverse Cotangent Function	1	{f|{S2|{T~s0.|cot};−1};}
+S	Function	Hyperbolic Functions	Hyperbolic Sine Function	1	{f|{T~s0.|sinh};}
+S	Function	Hyperbolic Functions	Hyperbolic Cosine Function	1	{f|{T~s0.|cosh};}
+S	Function	Hyperbolic Functions	Hyperbolic Tangent Function	1	{f|{T~s0.|tanh};}
+S	Function	Hyperbolic Functions	Hyperbolic Cosecant Function	1	{f|{T~s0.|csch};}
+S	Function	Hyperbolic Functions	Hyperbolic Secant Function	1	{f|{T~s0.|sech};}
+S	Function	Hyperbolic Functions	Hyperbolic Cotangent Function	1	{f|{T~s0.|coth};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Sine Function	1	{f|{S2|{T~s0.|sinh};−1};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Cosine Function	1	{f|{S2|{T~s0.|cosh};−1};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Tangent Function	1	{f|{S2|{T~s0.|tanh};−1};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Cosecant Function	1	{f|{S2|{T~s0.|csch};−1};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Secant Function	1	{f|{S2|{T~s0.|sech};−1};}
+S	Function	Inverse Hyperbolic Functions	Inverse Hyperbolic Cotangent Function	1	{f|{S2|{T~s0.|coth};−1};}
+S	Function	Common Functions	Sin θ	1	{f|{T~s0.|sin};𝜃}
+S	Function	Common Functions	Cos 2x	1	{f|{T~s0.|cos};2𝑥}
+S	Function	Common Functions	Tangent formula	2	{f|{T~s0.|tan};𝜃}={F0|{f|{T~s0.|sin};𝜃};{f|{T~s0.|cos};𝜃}}
+S	Accent	Accents	Dot	1	{Ȧ|}
+S	Accent	Accents	Double Dot	1	{Ä|}
+S	Accent	Accents	Triple Dot	1	{A⃛|}
+S	Accent	Accents	Hat	1	{Â|}
+S	Accent	Accents	Check	1	{Ǎ|}
+S	Accent	Accents	Acute	1	{Á|}
+S	Accent	Accents	Grave	1	{À|}
+S	Accent	Accents	Breve	1	{Ă|}
+S	Accent	Accents	Tilde	1	{Ã|}
+S	Accent	Accents	Bar	1	{A̅|}
+S	Accent	Accents	Double Overbar	1	{A̿|}
+S	Accent	Accents	Overbrace	1	{G⏞1|}
+S	Accent	Accents	Underbrace	1	{G⏟0|}
+S	Accent	Accents	Grouping Character Above	1	{L1|{G⏞1|};}
+S	Accent	Accents	Grouping Character Below	1	{L0|{G⏟0|};}
+S	Accent	Accents	Leftwards Arrow Above	1	{A⃖|}
+S	Accent	Accents	Rightwards Arrow Above	1	{A⃗|}
+S	Accent	Accents	Left-Right Arrow Above	1	{A⃡|}
+S	Accent	Accents	Leftwards Harpoon Above	1	{A⃐|}
+S	Accent	Accents	Rightwards Harpoon Above	1	{A⃑|}
+S	Accent	Boxed Formulas	Boxed Formula (With Placeholder)	1	{O00000000|}
+S	Accent	Boxed Formulas	Boxed Formula (Example)	2	{O00000000|{S2|𝑎;2}={S2|𝑏;2}+{S2|𝑐;2}}
+S	Accent	Overbars and Underbars	Overbar	1	{B1|}
+S	Accent	Overbars and Underbars	Underbar	1	{B0|}
+S	Accent	Common Accent Objects	Vector A	1	{B1|𝐴}
+S	Accent	Common Accent Objects	ABC With Overbar	1	{B1|𝐴𝐵𝐶}
+S	Accent	Common Accent Objects	x XOR y With Overbar	2	{B1|𝑥⊕𝑦}
+S	Limit and Log	Functions	Logarithm with Empty Base	1	{f|{S1|{T~s0.|log};};}
+S	Limit and Log	Functions	Logarithm with No Base	1	{f|{T~s0.|log};}
+S	Limit and Log	Functions	Limit	1	{f|{L0|{T~s0.|lim};};}
+S	Limit and Log	Functions	Minimum	1	{f|{L0|{T~s0.|min};};}
+S	Limit and Log	Functions	Maximum	1	{f|{L0|{T~s0.|max};};}
+S	Limit and Log	Functions	Natural Logarithm	1	{f|{T~s0.|ln};}
+S	Limit and Log	Common Functions	Limit Example	2	{f|{L0|{T~s0.|lim};𝑛→∞};{S2|{D()~||1+{F0|1;𝑛}};𝑛}}
+S	Limit and Log	Common Functions	Maximum Example	1	{f|{L0|{T~s0.|max};0≤𝑥≤1};𝑥{S2|𝑒;−{S2|𝑥;2}}}
+S	Operator	Basic Operators	Colon Equal	1	{X|≔}
+S	Operator	Basic Operators	Equal Equal	1	{X|==}
+S	Operator	Basic Operators	Plus Equal	1	{X|+=}
+S	Operator	Basic Operators	Minus Equal	1	{X|−=}
+S	Operator	Basic Operators	Equal To By Definition	1	≝
+S	Operator	Basic Operators	Measured By	1	≞
+S	Operator	Basic Operators	Delta Equal To	1	≜
+S	Operator	Operator Structures	Leftwards Arrow Above	1	{G←1|}
+S	Operator	Operator Structures	Rightwards Arrow Above	1	{G→1|}
+S	Operator	Operator Structures	Leftwards Arrow Below	1	{G←0|}
+S	Operator	Operator Structures	Rightwards Arrow Below	1	{G→0|}
+S	Operator	Operator Structures	Leftwards Double Arrow Above	1	{G⇐1|}
+S	Operator	Operator Structures	Rightwards Double Arrow Above	1	{G⇒1|}
+S	Operator	Operator Structures	Leftwards Double Arrow Below	1	{G⇐0|}
+S	Operator	Operator Structures	Rightwards Double Arrow Below	1	{G⇒0|}
+S	Operator	Operator Structures	Left-Right Arrow Above	1	{G↔1|}
+S	Operator	Operator Structures	Left-Right Arrow Below	1	{G↔0|}
+S	Operator	Operator Structures	Left-Right Double Arrow Above	1	{G⇔1|}
+S	Operator	Operator Structures	Left-Right Double Arrow Below	1	{G⇔0|}
+S	Operator	Common Operator Structures	Yields	2	{G→0|{T~s5.|yields}}
+S	Operator	Common Operator Structures	Delta Yields	1	{G→0|{T~s0.|Δ}}
+S	Matrix	Empty Matrices	1x2 Empty Matrix	1	{Mp2|;}
+S	Matrix	Empty Matrices	2x1 Empty Matrix	1	{Mp1|;}
+S	Matrix	Empty Matrices	1x3 Empty Matrix	1	{Mp3|;;}
+S	Matrix	Empty Matrices	3x1 Empty Matrix	1	{Mp1|;;}
+S	Matrix	Empty Matrices	2x2 Empty Matrix	1	{Mp2|;;;}
+S	Matrix	Empty Matrices	2x3 Empty Matrix	1	{Mp3|;;;;;}
+S	Matrix	Empty Matrices	3x2 Empty Matrix	1	{Mp2|;;;;;}
+S	Matrix	Empty Matrices	3x3 Empty Matrix	1	{Mp3|;;;;;;;;}
+S	Matrix	Dots	Midline Dots	1	⋯
+S	Matrix	Dots	Baseline Dots	1	…
+S	Matrix	Dots	Vertical Dots	1	⋮
+S	Matrix	Dots	Diagonal Dots	1	⋱
+S	Matrix	Identity Matrices	2x2 Identity Matrix with Zeros	1	{M2|1;0;0;1}
+S	Matrix	Identity Matrices	2x2 Identity Matrix with blank off-diagonal cells	1	{M2|1;;;1}
+S	Matrix	Identity Matrices	3x3 Identity Matrix with Zeros	1	{M3|1;0;0;0;1;0;0;0;1}
+S	Matrix	Identity Matrices	3x3 Identity Matrix with blank off-diagonal cells	1	{M3|1;;;;1;;;;1}
+S	Matrix	Matrices with Brackets	Empty 2 by 2 Matrix in Parentheses	1	{D()~||{Mp2|;;;}}
+S	Matrix	Matrices with Brackets	Empty 2 by 2 Matrix in Brackets	1	{D[]~||{Mp2|;;;}}
+S	Matrix	Matrices with Brackets	Empty 2 by 2 Determinant	1	{D~|~|~||{Mp2|;;;}}
+S	Matrix	Matrices with Brackets	Empty 2 by 2 Matrix in Double Vertical Bars	1	{D‖‖~||{Mp2|;;;}}
+S	Matrix	Sparse Matrices	Sparse Matrix in Parentheses	2	{D()~||{Mp3|;⋯;;⋮;⋱;⋮;;⋯;}}
+S	Matrix	Sparse Matrices	Sparse Matrix in Brackets	2	{D[]~||{Mp3|;⋯;;⋮;⋱;⋮;;⋯;}}
+B	Area of Circle	𝐴=𝜋{S2|𝑟;2}
+B	Binomial Theorem	{S2|{D()~||𝑥+𝑎};𝑛}={N∑n3|𝑘=0;𝑛;{D()~||{F3|𝑛;𝑘}}{S2|𝑥;𝑘}{S2|𝑎;𝑛−𝑘}}
+B	Expansion of a Sum	{S2|{D()~||1+𝑥};𝑛}=1+{F0|𝑛𝑥;1!}+{F0|𝑛{D()~||𝑛−1}{S2|𝑥;2};2!}+…
+B	Fourier Series	𝑓{D()~||𝑥}={S1|𝑎;0}+{N∑n3|𝑛=1;∞;{D()~||{S1|𝑎;𝑛}{f|{T~s0.|cos};{F0|𝑛𝜋𝑥;𝐿}}+{S1|𝑏;𝑛}{f|{T~s0.|sin};{F0|𝑛𝜋𝑥;𝐿}}}}
+B	Pythagorean Theorem	{S2|𝑎;2}+{S2|𝑏;2}={S2|𝑐;2}
+B	Quadratic Formula	𝑥={F0|−𝑏±{R0|{S2|𝑏;2}−4𝑎𝑐};2𝑎}
+B	Taylor Expansion	{S2|𝑒;𝑥}=1+{F0|𝑥;1!}+{F0|{S2|𝑥;2};2!}+{F0|{S2|𝑥;3};3!}+…,  −∞<𝑥<∞
+B	Trig Identity 1	{f|{T~s0.|sin};𝛼}±{f|{T~s0.|sin};𝛽}=2{f|{T~s0.|sin};{F0|1;2}{D()~||𝛼±𝛽}}{f|{T~s0.|cos};{F0|1;2}{D()~||𝛼∓𝛽}}
+B	Trig Identity 2	{f|{T~s0.|cos};𝛼}+{f|{T~s0.|cos};𝛽}=2{f|{T~s0.|cos};{F0|1;2}{D()~||𝛼+𝛽}}{f|{T~s0.|cos};{F0|1;2}{D()~||𝛼−𝛽}}
+Y	Basic Math	Basic Math	Plus Minus	±
+Y	Basic Math	Basic Math	Infinity	∞
+Y	Basic Math	Basic Math	Equal	=
+Y	Basic Math	Basic Math	Not Equal To	≠
+Y	Basic Math	Basic Math	Approximately	~
+Y	Basic Math	Basic Math	Multiplication Sign	×
+Y	Basic Math	Basic Math	Division Sign	÷
+Y	Basic Math	Basic Math	Factorial	!
+Y	Basic Math	Basic Math	Proportional To	∝
+Y	Basic Math	Basic Math	Less Than	<
+Y	Basic Math	Basic Math	Much Less Than	≪
+Y	Basic Math	Basic Math	Greater Than	>
+Y	Basic Math	Basic Math	Much Greater Than	≫
+Y	Basic Math	Basic Math	Less Than or Equal To	≤
+Y	Basic Math	Basic Math	Greater Than or Equal To	≥
+Y	Basic Math	Basic Math	Minus Plus	∓
+Y	Basic Math	Basic Math	Approximately Equal To	≅
+Y	Basic Math	Basic Math	Almost Equal To (Asymptotic To)	≈
+Y	Basic Math	Basic Math	Identical To	≡
+Y	Basic Math	Basic Math	For All	∀
+Y	Basic Math	Basic Math	Complement	∁
+Y	Basic Math	Basic Math	Partial Differential	𝜕
+Y	Basic Math	Basic Math	Radical Sign	√
+Y	Basic Math	Basic Math	Cube Root	∛
+Y	Basic Math	Basic Math	Fourth Root	∜
+Y	Basic Math	Basic Math	Union	∪
+Y	Basic Math	Basic Math	Intersection	∩
+Y	Basic Math	Basic Math	Empty Set	∅
+Y	Basic Math	Basic Math	Percentage	%
+Y	Basic Math	Basic Math	Degrees	°
+Y	Basic Math	Basic Math	Degrees Fahrenheit	℉
+Y	Basic Math	Basic Math	Degrees Celsius	℃
+Y	Basic Math	Basic Math	Increment	∆
+Y	Basic Math	Basic Math	Nabla	∇
+Y	Basic Math	Basic Math	There Exists	∃
+Y	Basic Math	Basic Math	There Does Not Exist	∄
+Y	Basic Math	Basic Math	Element Of	∈
+Y	Basic Math	Basic Math	Contains as Member	∋
+Y	Basic Math	Basic Math	Left Arrow	←
+Y	Basic Math	Basic Math	Up Arrow	↑
+Y	Basic Math	Basic Math	Right Arrow	→
+Y	Basic Math	Basic Math	Down Arrow	↓
+Y	Basic Math	Basic Math	Left-Right Arrow	↔
+Y	Basic Math	Basic Math	Therefore	∴
+Y	Basic Math	Basic Math	Plus	+
+Y	Basic Math	Basic Math	Minus	−
+Y	Basic Math	Basic Math	Not Sign	¬
+Y	Basic Math	Basic Math	Alpha	𝛼
+Y	Basic Math	Basic Math	Beta	𝛽
+Y	Basic Math	Basic Math	Gamma	𝛾
+Y	Basic Math	Basic Math	Delta	𝛿
+Y	Basic Math	Basic Math	Epsilon	𝜀
+Y	Basic Math	Basic Math	Epsilon Variant	𝜖
+Y	Basic Math	Basic Math	Theta	𝜃
+Y	Basic Math	Basic Math	Theta Variant	𝜗
+Y	Basic Math	Basic Math	Mu	𝜇
+Y	Basic Math	Basic Math	Pi	𝜋
+Y	Basic Math	Basic Math	Rho	𝜌
+Y	Basic Math	Basic Math	Sigma	𝜎
+Y	Basic Math	Basic Math	Tau	𝜏
+Y	Basic Math	Basic Math	Phi	𝜑
+Y	Basic Math	Basic Math	Omega	𝜔
+Y	Basic Math	Basic Math	Asterisk Operator	∗
+Y	Basic Math	Basic Math	Bullet Operator	∙
+Y	Basic Math	Basic Math	Vertical Ellipsis	⋮
+Y	Basic Math	Basic Math	Midline Horizontal Ellipsis	⋯
+Y	Basic Math	Basic Math	Up Right Diagonal Ellipsis	⋰
+Y	Basic Math	Basic Math	Down Right Diagonal Ellipsis	⋱
+Y	Basic Math	Basic Math	Alef	ℵ
+Y	Basic Math	Basic Math	Bet	ℶ
+Y	Basic Math	Basic Math	End of Proof (Q.E.D.)	∎
+Y	Greek Letters	Lowercase	Alpha	𝛼
+Y	Greek Letters	Lowercase	Beta	𝛽
+Y	Greek Letters	Lowercase	Gamma	𝛾
+Y	Greek Letters	Lowercase	Delta	𝛿
+Y	Greek Letters	Lowercase	Epsilon	𝜀
+Y	Greek Letters	Lowercase	Epsilon Variant	𝜖
+Y	Greek Letters	Lowercase	Zeta	𝜁
+Y	Greek Letters	Lowercase	Eta	𝜂
+Y	Greek Letters	Lowercase	Theta	𝜃
+Y	Greek Letters	Lowercase	Theta Variant	𝜗
+Y	Greek Letters	Lowercase	Iota	𝜄
+Y	Greek Letters	Lowercase	Kappa	𝜅
+Y	Greek Letters	Lowercase	Lambda	𝜆
+Y	Greek Letters	Lowercase	Mu	𝜇
+Y	Greek Letters	Lowercase	Nu	𝜈
+Y	Greek Letters	Lowercase	Xi	𝜉
+Y	Greek Letters	Lowercase	Omicron	𝜊
+Y	Greek Letters	Lowercase	Pi	𝜋
+Y	Greek Letters	Lowercase	Pi Variant	𝜛
+Y	Greek Letters	Lowercase	Rho	𝜌
+Y	Greek Letters	Lowercase	Rho Variant	𝜚
+Y	Greek Letters	Lowercase	Sigma	𝜎
+Y	Greek Letters	Lowercase	Sigma Variant	𝜍
+Y	Greek Letters	Lowercase	Tau	𝜏
+Y	Greek Letters	Lowercase	Upsilon	𝜐
+Y	Greek Letters	Lowercase	Phi	𝜑
+Y	Greek Letters	Lowercase	Phi Variant	𝜙
+Y	Greek Letters	Lowercase	Chi	𝜒
+Y	Greek Letters	Lowercase	Psi	𝜓
+Y	Greek Letters	Lowercase	Omega	𝜔
+Y	Greek Letters	Uppercase	Alpha	Α
+Y	Greek Letters	Uppercase	Beta	Β
+Y	Greek Letters	Uppercase	Gamma	Γ
+Y	Greek Letters	Uppercase	Delta	Δ
+Y	Greek Letters	Uppercase	Epsilon	Ε
+Y	Greek Letters	Uppercase	Zeta	Ζ
+Y	Greek Letters	Uppercase	Eta	Η
+Y	Greek Letters	Uppercase	Theta	Θ
+Y	Greek Letters	Uppercase	Iota	Ι
+Y	Greek Letters	Uppercase	Kappa	Κ
+Y	Greek Letters	Uppercase	Lambda	Λ
+Y	Greek Letters	Uppercase	Mu	Μ
+Y	Greek Letters	Uppercase	Nu	Ν
+Y	Greek Letters	Uppercase	Xi	Ξ
+Y	Greek Letters	Uppercase	Omicron	Ο
+Y	Greek Letters	Uppercase	Pi	Π
+Y	Greek Letters	Uppercase	Rho	Ρ
+Y	Greek Letters	Uppercase	Sigma	Σ
+Y	Greek Letters	Uppercase	Tau	Τ
+Y	Greek Letters	Uppercase	Upsilon	Υ
+Y	Greek Letters	Uppercase	Phi	Φ
+Y	Greek Letters	Uppercase	Chi	Χ
+Y	Greek Letters	Uppercase	Psi	Ψ
+Y	Greek Letters	Uppercase	Omega	Ω
+Y	Letter-Like Symbols	Letter-Like Symbols	For All	∀
+Y	Letter-Like Symbols	Letter-Like Symbols	Complement	∁
+Y	Letter-Like Symbols	Letter-Like Symbols	Double-Struck Capital C	ℂ
+Y	Letter-Like Symbols	Letter-Like Symbols	Partial Differential	𝜕
+Y	Letter-Like Symbols	Letter-Like Symbols	Latin Small Letter Eth	ð
+Y	Letter-Like Symbols	Letter-Like Symbols	Euler Constant	ℇ
+Y	Letter-Like Symbols	Letter-Like Symbols	Greek Letter Digamma	Ϝ
+Y	Letter-Like Symbols	Letter-Like Symbols	Turned Capital F	Ⅎ
+Y	Letter-Like Symbols	Letter-Like Symbols	Script Small G	ℊ
+Y	Letter-Like Symbols	Letter-Like Symbols	Script Capital H	ℋ
+Y	Letter-Like Symbols	Letter-Like Symbols	Hilbert Space	ℌ
+Y	Letter-Like Symbols	Letter-Like Symbols	Planck Constant	ℎ
+Y	Letter-Like Symbols	Letter-Like Symbols	Planck Constant Over Two Pi	ℏ
+Y	Letter-Like Symbols	Letter-Like Symbols	Turned Greek Small Letter Iota	℩
+Y	Letter-Like Symbols	Letter-Like Symbols	Latin Small Letter Dotless I	𝚤
+Y	Letter-Like Symbols	Letter-Like Symbols	Imaginary Part	ℑ
+Y	Letter-Like Symbols	Letter-Like Symbols	Latin Small Letter J	𝑗
+Y	Letter-Like Symbols	Letter-Like Symbols	Greek Kappa Symbol	𝜘
+Y	Letter-Like Symbols	Letter-Like Symbols	Laplace Transform	ℒ
+Y	Letter-Like Symbols	Letter-Like Symbols	Script Small L	ℓ
+Y	Letter-Like Symbols	Letter-Like Symbols	Natural Number	ℕ
+Y	Letter-Like Symbols	Letter-Like Symbols	Weierstrass Elliptic Function	℘
+Y	Letter-Like Symbols	Letter-Like Symbols	The Set of Rational Numbers	ℚ
+Y	Letter-Like Symbols	Letter-Like Symbols	Riemann Integral	ℛ
+Y	Letter-Like Symbols	Letter-Like Symbols	Real Part	ℜ
+Y	Letter-Like Symbols	Letter-Like Symbols	The Set of Real Numbers	ℝ
+Y	Letter-Like Symbols	Letter-Like Symbols	The Set of Integers	ℤ
+Y	Letter-Like Symbols	Letter-Like Symbols	Inverted Ohm Sign	℧
+Y	Letter-Like Symbols	Letter-Like Symbols	Angstrom Sign	Å
+Y	Letter-Like Symbols	Letter-Like Symbols	Bernoulli Function	ℬ
+Y	Letter-Like Symbols	Letter-Like Symbols	Estimated Symbol	℮
+Y	Letter-Like Symbols	Letter-Like Symbols	Electromotive Force	ℰ
+Y	Letter-Like Symbols	Letter-Like Symbols	There Exists	∃
+Y	Letter-Like Symbols	Letter-Like Symbols	There Does Not Exist	∄
+Y	Letter-Like Symbols	Letter-Like Symbols	Fourier Transform	ℱ
+Y	Letter-Like Symbols	Letter-Like Symbols	M-Matrix	ℳ
+Y	Letter-Like Symbols	Letter-Like Symbols	Order (Of Inferior Order To)	ℴ
+Y	Letter-Like Symbols	Letter-Like Symbols	Alef	ℵ
+Y	Letter-Like Symbols	Letter-Like Symbols	Bet	ℶ
+Y	Letter-Like Symbols	Letter-Like Symbols	Gimel Symbol (Third Transfinite Cardinal)	ℷ
+Y	Letter-Like Symbols	Letter-Like Symbols	Dalet Symbol (Fourth Transfinite Cardinal)	ℸ
+Y	Operators	Common Binary Operators	Plus	+
+Y	Operators	Common Binary Operators	Minus	−
+Y	Operators	Common Binary Operators	Division Sign	÷
+Y	Operators	Common Binary Operators	Multiplication Sign	×
+Y	Operators	Common Binary Operators	Plus Minus	±
+Y	Operators	Common Binary Operators	Minus Plus	∓
+Y	Operators	Common Binary Operators	Proportional To	∝
+Y	Operators	Common Binary Operators	Division Slash	∕
+Y	Operators	Common Binary Operators	Asterisk Operator	∗
+Y	Operators	Common Binary Operators	Composite Function	∘
+Y	Operators	Common Binary Operators	Bullet Operator	∙
+Y	Operators	Common Binary Operators	Dot Operator	⋅
+Y	Operators	Common Binary Operators	Intersection	∩
+Y	Operators	Common Binary Operators	Union	∪
+Y	Operators	Common Binary Operators	Multiset Union	⊎
+Y	Operators	Common Binary Operators	Square Cap	⊓
+Y	Operators	Common Binary Operators	Square Cup	⊔
+Y	Operators	Common Binary Operators	Logical And	∧
+Y	Operators	Common Binary Operators	Logical Or	∨
+Y	Operators	Common Relational Operators	Equal	=
+Y	Operators	Common Relational Operators	Not Equal To	≠
+Y	Operators	Common Relational Operators	Less Than	<
+Y	Operators	Common Relational Operators	Greater Than	>
+Y	Operators	Common Relational Operators	Less Than or Equal To	≤
+Y	Operators	Common Relational Operators	Greater Than or Equal To	≥
+Y	Operators	Common Relational Operators	Not Less Than	≮
+Y	Operators	Common Relational Operators	Neither Less Than nor Equal To	≰
+Y	Operators	Common Relational Operators	Not Greater Than	≯
+Y	Operators	Common Relational Operators	Neither Greater Than nor Equal To	≱
+Y	Operators	Common Relational Operators	Identical To	≡
+Y	Operators	Common Relational Operators	Similar To	∼
+Y	Operators	Common Relational Operators	Asymptotically Equal To	≃
+Y	Operators	Common Relational Operators	Almost Equal To (Asymptotic To)	≈
+Y	Operators	Common Relational Operators	Approximately Equal To	≅
+Y	Operators	Common Relational Operators	Not Identical To	≢
+Y	Operators	Common Relational Operators	Not Asymptotically Equal To	≄
+Y	Operators	Common Relational Operators	Not Almost Equal To	≉
+Y	Operators	Common Relational Operators	Neither Approximately nor Actually Equal To	≇
+Y	Operators	Common Relational Operators	Proportional To	∝
+Y	Operators	Common Relational Operators	Much Less Than	≪
+Y	Operators	Common Relational Operators	Much Greater Than	≫
+Y	Operators	Common Relational Operators	Element Of	∈
+Y	Operators	Common Relational Operators	Contains as Member	∋
+Y	Operators	Common Relational Operators	Not an Element Of	∉
+Y	Operators	Common Relational Operators	Subset Of	⊂
+Y	Operators	Common Relational Operators	Superset Of	⊃
+Y	Operators	Common Relational Operators	Subset of or Equal To	⊆
+Y	Operators	Common Relational Operators	Superset of or Equal To	⊇
+Y	Operators	Common Relational Operators	Precedes	≺
+Y	Operators	Common Relational Operators	Succeeds	≻
+Y	Operators	Common Relational Operators	Precedes or Equal To	≼
+Y	Operators	Common Relational Operators	Succeeds or Equal To	≽
+Y	Operators	Common Relational Operators	Square Image Of	⊏
+Y	Operators	Common Relational Operators	Square Original Of	⊐
+Y	Operators	Common Relational Operators	Square Image Of or Equal To	⊑
+Y	Operators	Common Relational Operators	Square Original Of or Equal To	⊒
+Y	Operators	Common Relational Operators	Parallel To	∥
+Y	Operators	Common Relational Operators	Perpendicular To (Orthogonal To)	⊥
+Y	Operators	Common Relational Operators	Proves (Implies, Yields)	⊢
+Y	Operators	Common Relational Operators	Does not Yield	⊣
+Y	Operators	Common Relational Operators	Join	⋈
+Y	Operators	Common Relational Operators	Equivalent To	≍
+Y	Operators	Basic N-ary Operators	Summation Sign	∑
+Y	Operators	Basic N-ary Operators	Integral	∫
+Y	Operators	Basic N-ary Operators	Double Integral	∬
+Y	Operators	Basic N-ary Operators	Triple Integral	∭
+Y	Operators	Basic N-ary Operators	Contour Integral	∮
+Y	Operators	Basic N-ary Operators	Surface Integral	∯
+Y	Operators	Basic N-ary Operators	Volume Integral	∰
+Y	Operators	Basic N-ary Operators	Clockwise Integral	∱
+Y	Operators	Basic N-ary Operators	Clockwise Contour Integral	∲
+Y	Operators	Basic N-ary Operators	Counterclockwise Contour Integral	∳
+Y	Operators	Basic N-ary Operators	Product Sign	∏
+Y	Operators	Basic N-ary Operators	Coproduct Sign	∐
+Y	Operators	Basic N-ary Operators	N-ary Intersection	⋂
+Y	Operators	Basic N-ary Operators	N-ary Union	⋃
+Y	Operators	Basic N-ary Operators	N-ary Logical And	⋀
+Y	Operators	Basic N-ary Operators	N-ary Logical Or	⋁
+Y	Operators	Basic N-ary Operators	N-ary Circled Dot Operator	⨀
+Y	Operators	Basic N-ary Operators	N-ary Circled Times Operator	⨂
+Y	Operators	Basic N-ary Operators	N-ary Circled Plus Operator	⨁
+Y	Operators	Basic N-ary Operators	N-ary Union Operator with Plus	⨄
+Y	Operators	Basic N-ary Operators	N-ary Union Operator with Dot	⨃
+Y	Operators	Advanced Binary Operators	Dot Plus	∔
+Y	Operators	Advanced Binary Operators	Dot Minus (Symmetric Difference)	∸
+Y	Operators	Advanced Binary Operators	Set Minus	∖
+Y	Operators	Advanced Binary Operators	Double Intersection	⋒
+Y	Operators	Advanced Binary Operators	Double Union	⋓
+Y	Operators	Advanced Binary Operators	Squared Minus	⊟
+Y	Operators	Advanced Binary Operators	Squared Times	⊠
+Y	Operators	Advanced Binary Operators	Squared Dot Operator	⊡
+Y	Operators	Advanced Binary Operators	Squared Plus	⊞
+Y	Operators	Advanced Binary Operators	Division Times	⋇
+Y	Operators	Advanced Binary Operators	Left Normal Factor Semidirect Product	⋉
+Y	Operators	Advanced Binary Operators	Right Normal Factor Semidirect Product	⋊
+Y	Operators	Advanced Binary Operators	Left Semidirect Product	⋋
+Y	Operators	Advanced Binary Operators	Right Semidirect Product	⋌
+Y	Operators	Advanced Binary Operators	Curly Logical And	⋏
+Y	Operators	Advanced Binary Operators	Curly Logical Or	⋎
+Y	Operators	Advanced Binary Operators	Circled Dash	⊝
+Y	Operators	Advanced Binary Operators	Intercalate	⊺
+Y	Operators	Advanced Binary Operators	Circled Plus	⊕
+Y	Operators	Advanced Binary Operators	Circled Minus	⊖
+Y	Operators	Advanced Binary Operators	Circled Times	⊗
+Y	Operators	Advanced Binary Operators	Circled Division Slash	⊘
+Y	Operators	Advanced Binary Operators	Circled Dot Operator	⊙
+Y	Operators	Advanced Binary Operators	Circled Asterisk Operator	⊛
+Y	Operators	Advanced Binary Operators	Circled Ring Operator	⊚
+Y	Operators	Advanced Binary Operators	Dagger	†
+Y	Operators	Advanced Binary Operators	Double Dagger	‡
+Y	Operators	Advanced Binary Operators	Star Operator	⋆
+Y	Operators	Advanced Binary Operators	Diamond Operator	⋄
+Y	Operators	Advanced Binary Operators	Wreath Product	≀
+Y	Operators	Advanced Binary Operators	White Up-Pointing Triangle	△
+Y	Operators	Advanced Binary Operators	N-ary Logical And	⋀
+Y	Operators	Advanced Binary Operators	N-ary Logical Or	⋁
+Y	Operators	Advanced Binary Operators	N-ary Circled Dot Operator	⨀
+Y	Operators	Advanced Binary Operators	N-ary Circled Times Operator	⨂
+Y	Operators	Advanced Binary Operators	N-ary Circled Plus Operator	⨁
+Y	Operators	Advanced Binary Operators	N-ary Square Intersection Operator	⨅
+Y	Operators	Advanced Binary Operators	N-ary Square Union Operator	⨆
+Y	Operators	Advanced Binary Operators	N-ary Union Operator with Plus	⨄
+Y	Operators	Advanced Binary Operators	N-ary Union Operator with Dot	⨃
+Y	Operators	Advanced Relational Operators	Therefore	∴
+Y	Operators	Advanced Relational Operators	Because	∵
+Y	Operators	Advanced Relational Operators	Very Much Less Than	⋘
+Y	Operators	Advanced Relational Operators	Very Much Greater Than	⋙
+Y	Operators	Advanced Relational Operators	Less Than Over Equal To	≦
+Y	Operators	Advanced Relational Operators	Greater Than Over Equal To	≧
+Y	Operators	Advanced Relational Operators	Less Than or Equivalent To	≲
+Y	Operators	Advanced Relational Operators	Greater Than or Equivalent To	≳
+Y	Operators	Advanced Relational Operators	Less Than with Dot	⋖
+Y	Operators	Advanced Relational Operators	Greater Than with Dot	⋗
+Y	Operators	Advanced Relational Operators	Less Than or Greater Than	≶
+Y	Operators	Advanced Relational Operators	Less Than, Equal to or Greater Than	⋚
+Y	Operators	Advanced Relational Operators	Greater Than or Less Than	≷
+Y	Operators	Advanced Relational Operators	Greater Than, Equal to or Less Than	⋛
+Y	Operators	Advanced Relational Operators	Geometrically Equal To	≑
+Y	Operators	Advanced Relational Operators	Approximately Equal to or The Image Of	≒
+Y	Operators	Advanced Relational Operators	Image of or Approximately Equal To	≓
+Y	Operators	Advanced Relational Operators	Reversed Tilde	∽
+Y	Operators	Advanced Relational Operators	Almost Equal or Equal To	≊
+Y	Operators	Advanced Relational Operators	Reversed Tilde Equals	⋍
+Y	Operators	Advanced Relational Operators	Precedes or Equal To	≼
+Y	Operators	Advanced Relational Operators	Succeeds or Equal To	≽
+Y	Operators	Advanced Relational Operators	Equal to or Precedes	⋞
+Y	Operators	Advanced Relational Operators	Equal to or Succeeds	⋟
+Y	Operators	Advanced Relational Operators	Precedes or Equivalent To	≾
+Y	Operators	Advanced Relational Operators	Succeeds or Equivalent To	≿
+Y	Operators	Advanced Relational Operators	Equal to or Less Than	⋜
+Y	Operators	Advanced Relational Operators	Equal to or Greater Than	⋝
+Y	Operators	Advanced Relational Operators	Subset of or Equal To	⊆
+Y	Operators	Advanced Relational Operators	Superset of or Equal To	⊇
+Y	Operators	Advanced Relational Operators	Normal Subgroup Of	⊲
+Y	Operators	Advanced Relational Operators	Contains as Normal Subgroup	⊳
+Y	Operators	Advanced Relational Operators	Normal Subgroup of or Equal To	⊴
+Y	Operators	Advanced Relational Operators	Contains as Normal Subgroup or Equal To	⊵
+Y	Operators	Advanced Relational Operators	True	⊨
+Y	Operators	Advanced Relational Operators	Double Subset	⋐
+Y	Operators	Advanced Relational Operators	Double Superset	⋑
+Y	Operators	Advanced Relational Operators	Square Image Of	⊏
+Y	Operators	Advanced Relational Operators	Square Original Of	⊐
+Y	Operators	Advanced Relational Operators	Forces	⊩
+Y	Operators	Advanced Relational Operators	Triple Vertical Bar Right Turnstile	⊪
+Y	Operators	Advanced Relational Operators	Ring in Equal To	≖
+Y	Operators	Advanced Relational Operators	Ring Equal To	≗
+Y	Operators	Advanced Relational Operators	Delta Equal To	≜
+Y	Operators	Advanced Relational Operators	Difference between	≏
+Y	Operators	Advanced Relational Operators	Geometrically Equivalent To	≎
+Y	Operators	Advanced Relational Operators	Proportional To	∝
+Y	Operators	Advanced Relational Operators	Between	≬
+Y	Operators	Advanced Relational Operators	Pitchfork	⋔
+Y	Operators	Advanced Relational Operators	Approaches The Limit	≐
+Y	Operators	Advanced Relational Operators	Join	⋈
+Y	Arrows	Arrows	Left Arrow	←
+Y	Arrows	Arrows	Right Arrow	→
+Y	Arrows	Arrows	Up Arrow	↑
+Y	Arrows	Arrows	Down Arrow	↓
+Y	Arrows	Arrows	Left-Right Arrow	↔
+Y	Arrows	Arrows	Up-Down Arrow	↕
+Y	Arrows	Arrows	Left Double Arrow	⇐
+Y	Arrows	Arrows	Right Double Arrow	⇒
+Y	Arrows	Arrows	Up Double Arrow	⇑
+Y	Arrows	Arrows	Down Double Arrow	⇓
+Y	Arrows	Arrows	Left-Right Double Arrow	⇔
+Y	Arrows	Arrows	Up-Down Double Arrow	⇕
+Y	Arrows	Arrows	Long Left Arrow	⟵
+Y	Arrows	Arrows	Long Right Arrow	⟶
+Y	Arrows	Arrows	Long Left-Right Arrow	⟷
+Y	Arrows	Arrows	Long Left Double Arrow	⟸
+Y	Arrows	Arrows	Long Right Double Arrow	⟹
+Y	Arrows	Arrows	Long Left-Right Double Arrow	⟺
+Y	Arrows	Arrows	Diagonal Upward Right Arrow	↗
+Y	Arrows	Arrows	Diagonal Upward Left Arrow	↖
+Y	Arrows	Arrows	Diagonal Downward Right Arrow	↘
+Y	Arrows	Arrows	Diagonal Downward Left Arrow	↙
+Y	Arrows	Arrows	Left Arrow with Stroke	↚
+Y	Arrows	Arrows	Right Arrow with Stroke	↛
+Y	Arrows	Arrows	Left-Right Arrow with Stroke	↮
+Y	Arrows	Arrows	Left Double Arrow with Stroke	⇍
+Y	Arrows	Arrows	Right Double Arrow with Stroke	⇏
+Y	Arrows	Arrows	Left-Right Double Arrow with Stroke	⇎
+Y	Arrows	Arrows	Left Dashed Arrow	⇠
+Y	Arrows	Arrows	Right Dashed Arrow	⇢
+Y	Arrows	Arrows	Left Arrow From Bar	↤
+Y	Arrows	Arrows	Right Arrow From Bar	↦
+Y	Arrows	Arrows	Long Left Arrow From Bar	⟻
+Y	Arrows	Arrows	Long Right Arrow From Bar	⟼
+Y	Arrows	Arrows	Left Arrow with Hook	↩
+Y	Arrows	Arrows	Right Arrow with Hook	↪
+Y	Arrows	Arrows	Left Harpoon with Barb Up	↼
+Y	Arrows	Arrows	Left Harpoon with Barb Down	↽
+Y	Arrows	Arrows	Right Harpoon with Barb Up	⇀
+Y	Arrows	Arrows	Right Harpoon with Barb Down	⇁
+Y	Arrows	Arrows	Up Harpoon with Barb Left	↿
+Y	Arrows	Arrows	Up Harpoon with Barb Right	↾
+Y	Arrows	Arrows	Down Harpoon with Barb Left	⇃
+Y	Arrows	Arrows	Down Harpoon with Barb Right	⇂
+Y	Arrows	Arrows	Left Harpoon Over Right Harpoon	⇋
+Y	Arrows	Arrows	Right Harpoon Over Left Harpoon	⇌
+Y	Arrows	Arrows	Left Paired Arrows	⇇
+Y	Arrows	Arrows	Right Paired Arrows	⇉
+Y	Arrows	Arrows	Up Paired Arrows	⇈
+Y	Arrows	Arrows	Down Paired Arrows	⇊
+Y	Arrows	Arrows	Left Arrow Over Right Arrow	⇆
+Y	Arrows	Arrows	Right Arrow Over Left Arrow	⇄
+Y	Arrows	Arrows	Left Arrow with Loop	↫
+Y	Arrows	Arrows	Right Arrow with Loop	↬
+Y	Arrows	Arrows	Left Arrow with Tail	↢
+Y	Arrows	Arrows	Right Arrow with Tail	↣
+Y	Arrows	Arrows	Up Arrow with Tip Left	↰
+Y	Arrows	Arrows	Up Arrow with Tip Right	↱
+Y	Arrows	Arrows	Down Arrow with Tip Left	↲
+Y	Arrows	Arrows	Down Arrow with Tip Right	↳
+Y	Arrows	Arrows	Left Triple Arrow	⇚
+Y	Arrows	Arrows	Right Triple Arrow	⇛
+Y	Arrows	Arrows	Left Two-Headed Arrow	↞
+Y	Arrows	Arrows	Right Two-Headed Arrow	↠
+Y	Arrows	Arrows	Counterclockwise Top Semicircle Arrow	↶
+Y	Arrows	Arrows	Clockwise Top Semicircle Arrow	↷
+Y	Arrows	Arrows	Counterclockwise Open Semicircle Arrow	↺
+Y	Arrows	Arrows	Clockwise Open Semicircle Arrow	↻
+Y	Arrows	Arrows	Multimap	⊸
+Y	Arrows	Arrows	Left-Right Wave Arrow	↭
+Y	Arrows	Arrows	Left Wave Arrow	↜
+Y	Arrows	Arrows	Right Wave Arrow	↝
+Y	Arrows	Arrows	Left Squiggle Arrow	⇜
+Y	Arrows	Arrows	Right Squiggle Arrow	⇝
+Y	Negated Relations	Negated Relations	Not Equal To	≠
+Y	Negated Relations	Negated Relations	Not Less Than	≮
+Y	Negated Relations	Negated Relations	Not Greater Than	≯
+Y	Negated Relations	Negated Relations	Neither Less Than nor Equal To	≰
+Y	Negated Relations	Negated Relations	Neither Greater Than nor Equal To	≱
+Y	Negated Relations	Negated Relations	Not Identical To	≢
+Y	Negated Relations	Negated Relations	Not Tilde	≁
+Y	Negated Relations	Negated Relations	Not Asymptotically Equal To	≄
+Y	Negated Relations	Negated Relations	Not Almost Equal To	≉
+Y	Negated Relations	Negated Relations	Neither Approximately nor Actually Equal To	≇
+Y	Negated Relations	Negated Relations	Not Equivalent To	≭
+Y	Negated Relations	Negated Relations	Less Than but Not Equal To	≨
+Y	Negated Relations	Negated Relations	Greater Than but Not Equal To	≩
+Y	Negated Relations	Negated Relations	Does Not Precede	⊀
+Y	Negated Relations	Negated Relations	Does Not Succeed	⊁
+Y	Negated Relations	Negated Relations	Does Not Precede or Equal	⋠
+Y	Negated Relations	Negated Relations	Does Not Succeed or Equal	⋡
+Y	Negated Relations	Negated Relations	Not an Element Of	∉
+Y	Negated Relations	Negated Relations	Does Not Contain as Member	∌
+Y	Negated Relations	Negated Relations	Not a Subset Of	⊄
+Y	Negated Relations	Negated Relations	Not a Superset Of	⊅
+Y	Negated Relations	Negated Relations	Neither a Subset of nor Equal To	⊈
+Y	Negated Relations	Negated Relations	Neither a Superset of nor Equal To	⊉
+Y	Negated Relations	Negated Relations	Subset Of with Not Equal To	⊊
+Y	Negated Relations	Negated Relations	Superset Of with Not Equal To	⊋
+Y	Negated Relations	Negated Relations	Not Square Image Of or Equal To	⋢
+Y	Negated Relations	Negated Relations	Not Square Original Of or Equal To	⋣
+Y	Negated Relations	Negated Relations	Less Than but Not Equivalent To	⋦
+Y	Negated Relations	Negated Relations	Greater Than but Not Equivalent To	⋧
+Y	Negated Relations	Negated Relations	Precedes but Not Equivalent To	⋨
+Y	Negated Relations	Negated Relations	Succeeds but Not Equivalent To	⋩
+Y	Negated Relations	Negated Relations	Not Normal Subgroup Of	⋪
+Y	Negated Relations	Negated Relations	Does Not Contain as Normal Subgroup Of	⋫
+Y	Negated Relations	Negated Relations	Not Normal Subgroup Of or Equal To	⋬
+Y	Negated Relations	Negated Relations	Does Not Contain as Normal Subgroup Of or Equal To	⋭
+Y	Negated Relations	Negated Relations	Does Not Divide	∤
+Y	Negated Relations	Negated Relations	Not Parallel To	∦
+Y	Negated Relations	Negated Relations	Does Not Prove	⊬
+Y	Negated Relations	Negated Relations	Not True	⊭
+Y	Negated Relations	Negated Relations	Does Not Force	⊮
+Y	Negated Relations	Negated Relations	Negated Double Vertical Bar Double Right Turnstile	⊯
+Y	Negated Relations	Negated Relations	There Does Not Exist	∄
+Y	Scripts	Scripts	Script Capital A	𝒜
+Y	Scripts	Scripts	Script Capital B	ℬ
+Y	Scripts	Scripts	Script Capital C	𝒞
+Y	Scripts	Scripts	Script Capital D	𝒟
+Y	Scripts	Scripts	Script Capital E	ℰ
+Y	Scripts	Scripts	Script Capital F	ℱ
+Y	Scripts	Scripts	Script Capital G	𝒢
+Y	Scripts	Scripts	Script Capital H	ℋ
+Y	Scripts	Scripts	Script Capital I	ℐ
+Y	Scripts	Scripts	Script Capital J	𝒥
+Y	Scripts	Scripts	Script Capital K	𝒦
+Y	Scripts	Scripts	Script Capital L	ℒ
+Y	Scripts	Scripts	Script Capital M	ℳ
+Y	Scripts	Scripts	Script Capital N	𝒩
+Y	Scripts	Scripts	Script Capital O	𝒪
+Y	Scripts	Scripts	Script Capital P	𝒫
+Y	Scripts	Scripts	Script Capital Q	𝒬
+Y	Scripts	Scripts	Script Capital R	ℛ
+Y	Scripts	Scripts	Script Capital S	𝒮
+Y	Scripts	Scripts	Script Capital T	𝒯
+Y	Scripts	Scripts	Script Capital U	𝒰
+Y	Scripts	Scripts	Script Capital V	𝒱
+Y	Scripts	Scripts	Script Capital W	𝒲
+Y	Scripts	Scripts	Script Capital X	𝒳
+Y	Scripts	Scripts	Script Capital Y	𝒴
+Y	Scripts	Scripts	Script Capital Z	𝒵
+Y	Scripts	Scripts	Script Lowercase A	𝒶
+Y	Scripts	Scripts	Script Lowercase B	𝒷
+Y	Scripts	Scripts	Script Lowercase C	𝒸
+Y	Scripts	Scripts	Script Lowercase D	𝒹
+Y	Scripts	Scripts	Script Lowercase E	ℯ
+Y	Scripts	Scripts	Script Lowercase F	𝒻
+Y	Scripts	Scripts	Script Lowercase G	ℊ
+Y	Scripts	Scripts	Script Lowercase H	𝒽
+Y	Scripts	Scripts	Script Lowercase I	𝒾
+Y	Scripts	Scripts	Script Lowercase J	𝒿
+Y	Scripts	Scripts	Script Lowercase K	𝓀
+Y	Scripts	Scripts	Script Lowercase L	ℓ
+Y	Scripts	Scripts	Script Lowercase M	𝓂
+Y	Scripts	Scripts	Script Lowercase N	𝓃
+Y	Scripts	Scripts	Script Lowercase O	ℴ
+Y	Scripts	Scripts	Script Lowercase P	𝓅
+Y	Scripts	Scripts	Script Lowercase Q	𝓆
+Y	Scripts	Scripts	Script Lowercase R	𝓇
+Y	Scripts	Scripts	Script Lowercase S	𝓈
+Y	Scripts	Scripts	Script Lowercase T	𝓉
+Y	Scripts	Scripts	Script Lowercase U	𝓊
+Y	Scripts	Scripts	Script Lowercase V	𝓋
+Y	Scripts	Scripts	Script Lowercase W	𝓌
+Y	Scripts	Scripts	Script Lowercase X	𝓍
+Y	Scripts	Scripts	Script Lowercase Y	𝓎
+Y	Scripts	Scripts	Script Lowercase Z	𝓏
+Y	Scripts	Frakturs	Fraktur Capital A	𝔄
+Y	Scripts	Frakturs	Fraktur Capital B	𝔅
+Y	Scripts	Frakturs	Fraktur Capital C	ℭ
+Y	Scripts	Frakturs	Fraktur Capital D	𝔇
+Y	Scripts	Frakturs	Fraktur Capital E	𝔈
+Y	Scripts	Frakturs	Fraktur Capital F	𝔉
+Y	Scripts	Frakturs	Fraktur Capital G	𝔊
+Y	Scripts	Frakturs	Fraktur Capital H	ℌ
+Y	Scripts	Frakturs	Fraktur Capital I	ℑ
+Y	Scripts	Frakturs	Fraktur Capital J	𝔍
+Y	Scripts	Frakturs	Fraktur Capital K	𝔎
+Y	Scripts	Frakturs	Fraktur Capital L	𝔏
+Y	Scripts	Frakturs	Fraktur Capital M	𝔐
+Y	Scripts	Frakturs	Fraktur Capital N	𝔑
+Y	Scripts	Frakturs	Fraktur Capital O	𝔒
+Y	Scripts	Frakturs	Fraktur Capital P	𝔓
+Y	Scripts	Frakturs	Fraktur Capital Q	𝔔
+Y	Scripts	Frakturs	Fraktur Capital R	ℜ
+Y	Scripts	Frakturs	Fraktur Capital S	𝔖
+Y	Scripts	Frakturs	Fraktur Capital T	𝔗
+Y	Scripts	Frakturs	Fraktur Capital U	𝔘
+Y	Scripts	Frakturs	Fraktur Capital V	𝔙
+Y	Scripts	Frakturs	Fraktur Capital W	𝔚
+Y	Scripts	Frakturs	Fraktur Capital X	𝔛
+Y	Scripts	Frakturs	Fraktur Capital Y	𝔜
+Y	Scripts	Frakturs	Fraktur Capital Z	ℨ
+Y	Scripts	Frakturs	Fraktur Lowercase A	𝔞
+Y	Scripts	Frakturs	Fraktur Lowercase B	𝔟
+Y	Scripts	Frakturs	Fraktur Lowercase C	𝔠
+Y	Scripts	Frakturs	Fraktur Lowercase D	𝔡
+Y	Scripts	Frakturs	Fraktur Lowercase E	𝔢
+Y	Scripts	Frakturs	Fraktur Lowercase F	𝔣
+Y	Scripts	Frakturs	Fraktur Lowercase G	𝔤
+Y	Scripts	Frakturs	Fraktur Lowercase H	𝔥
+Y	Scripts	Frakturs	Fraktur Lowercase I	𝔦
+Y	Scripts	Frakturs	Fraktur Lowercase J	𝔧
+Y	Scripts	Frakturs	Fraktur Lowercase K	𝔨
+Y	Scripts	Frakturs	Fraktur Lowercase L	𝔩
+Y	Scripts	Frakturs	Fraktur Lowercase M	𝔪
+Y	Scripts	Frakturs	Fraktur Lowercase N	𝔫
+Y	Scripts	Frakturs	Fraktur Lowercase O	𝔬
+Y	Scripts	Frakturs	Fraktur Lowercase P	𝔭
+Y	Scripts	Frakturs	Fraktur Lowercase Q	𝔮
+Y	Scripts	Frakturs	Fraktur Lowercase R	𝔯
+Y	Scripts	Frakturs	Fraktur Lowercase S	𝔰
+Y	Scripts	Frakturs	Fraktur Lowercase T	𝔱
+Y	Scripts	Frakturs	Fraktur Lowercase U	𝔲
+Y	Scripts	Frakturs	Fraktur Lowercase V	𝔳
+Y	Scripts	Frakturs	Fraktur Lowercase W	𝔴
+Y	Scripts	Frakturs	Fraktur Lowercase X	𝔵
+Y	Scripts	Frakturs	Fraktur Lowercase Y	𝔶
+Y	Scripts	Frakturs	Fraktur Lowercase Z	𝔷
+Y	Scripts	Double-Struck	Double-Struck Capital A	𝔸
+Y	Scripts	Double-Struck	Double-Struck Capital B	𝔹
+Y	Scripts	Double-Struck	Double-Struck Capital C	ℂ
+Y	Scripts	Double-Struck	Double-Struck Capital D	𝔻
+Y	Scripts	Double-Struck	Double-Struck Capital E	𝔼
+Y	Scripts	Double-Struck	Double-Struck Capital F	𝔽
+Y	Scripts	Double-Struck	Double-Struck Capital G	𝔾
+Y	Scripts	Double-Struck	Double-Struck Capital H	ℍ
+Y	Scripts	Double-Struck	Double-Struck Capital I	𝕀
+Y	Scripts	Double-Struck	Double-Struck Capital J	𝕁
+Y	Scripts	Double-Struck	Double-Struck Capital K	𝕂
+Y	Scripts	Double-Struck	Double-Struck Capital L	𝕃
+Y	Scripts	Double-Struck	Double-Struck Capital M	𝕄
+Y	Scripts	Double-Struck	Double-Struck Capital N	ℕ
+Y	Scripts	Double-Struck	Double-Struck Capital O	𝕆
+Y	Scripts	Double-Struck	Double-Struck Capital P	ℙ
+Y	Scripts	Double-Struck	Double-Struck Capital Q	ℚ
+Y	Scripts	Double-Struck	Double-Struck Capital R	ℝ
+Y	Scripts	Double-Struck	Double-Struck Capital S	𝕊
+Y	Scripts	Double-Struck	Double-Struck Capital T	𝕋
+Y	Scripts	Double-Struck	Double-Struck Capital U	𝕌
+Y	Scripts	Double-Struck	Double-Struck Capital V	𝕍
+Y	Scripts	Double-Struck	Double-Struck Capital W	𝕎
+Y	Scripts	Double-Struck	Double-Struck Capital X	𝕏
+Y	Scripts	Double-Struck	Double-Struck Capital Y	𝕐
+Y	Scripts	Double-Struck	Double-Struck Capital Z	ℤ
+Y	Scripts	Double-Struck	Double-Struck Lowercase A	𝕒
+Y	Scripts	Double-Struck	Double-Struck Lowercase B	𝕓
+Y	Scripts	Double-Struck	Double-Struck Lowercase C	𝕔
+Y	Scripts	Double-Struck	Double-Struck Lowercase D	𝕕
+Y	Scripts	Double-Struck	Double-Struck Lowercase E	𝕖
+Y	Scripts	Double-Struck	Double-Struck Lowercase F	𝕗
+Y	Scripts	Double-Struck	Double-Struck Lowercase G	𝕘
+Y	Scripts	Double-Struck	Double-Struck Lowercase H	𝕙
+Y	Scripts	Double-Struck	Double-Struck Lowercase I	𝕚
+Y	Scripts	Double-Struck	Double-Struck Lowercase J	𝕛
+Y	Scripts	Double-Struck	Double-Struck Lowercase K	𝕜
+Y	Scripts	Double-Struck	Double-Struck Lowercase L	𝕝
+Y	Scripts	Double-Struck	Double-Struck Lowercase M	𝕞
+Y	Scripts	Double-Struck	Double-Struck Lowercase N	𝕟
+Y	Scripts	Double-Struck	Double-Struck Lowercase O	𝕠
+Y	Scripts	Double-Struck	Double-Struck Lowercase P	𝕡
+Y	Scripts	Double-Struck	Double-Struck Lowercase Q	𝕢
+Y	Scripts	Double-Struck	Double-Struck Lowercase R	𝕣
+Y	Scripts	Double-Struck	Double-Struck Lowercase S	𝕤
+Y	Scripts	Double-Struck	Double-Struck Lowercase T	𝕥
+Y	Scripts	Double-Struck	Double-Struck Lowercase U	𝕦
+Y	Scripts	Double-Struck	Double-Struck Lowercase V	𝕧
+Y	Scripts	Double-Struck	Double-Struck Lowercase W	𝕨
+Y	Scripts	Double-Struck	Double-Struck Lowercase X	𝕩
+Y	Scripts	Double-Struck	Double-Struck Lowercase Y	𝕪
+Y	Scripts	Double-Struck	Double-Struck Lowercase Z	𝕫
+Y	Geometry	Geometry	Right Angle	∟
+Y	Geometry	Geometry	Angle	∠
+Y	Geometry	Geometry	Measured Angle	∡
+Y	Geometry	Geometry	Spherical Angle	∢
+Y	Geometry	Geometry	Right Angle with Arc	⊾
+Y	Geometry	Geometry	Right Triangle	⊿
+Y	Geometry	Geometry	Equal and Parallel To	⋕
+Y	Geometry	Geometry	Perpendicular To (Orthogonal To)	⊥
+Y	Geometry	Geometry	Does Not Divide	∤
+Y	Geometry	Geometry	Parallel To	∥
+Y	Geometry	Geometry	Not Parallel To	∦
+Y	Geometry	Geometry	Ratio	∶
+Y	Geometry	Geometry	Proportion	∷
+Y	Geometry	Geometry	Therefore	∴
+Y	Geometry	Geometry	Because	∵
+Y	Geometry	Geometry	End of Proof (Q.E.D.)	∎
