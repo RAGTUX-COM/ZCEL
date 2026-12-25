@@ -1542,7 +1542,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A legend entry and a single data label can be selected and not deleted.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. Format Selection is
-  disabled: there is no Format pane for charts yet.
+  disabled: there is no Format pane for charts yet. A part takes a solid
+  fill or none, an outline's colour, weight and dashes, and for its text
+  bold, a size and a colour: no gradients, pictures, effects, italics,
+  underline or another font. A chart title and an axis title take text
+  formats only, a single point a fill only, and trendlines, error bars,
+  a data table, a legend entry and a single data label none. A colour
+  picked from the theme is saved as the colour it shows, so it no longer
+  follows a change of theme. Parts cannot be moved or sized by dragging.
+  A dark fill given to the chart area does not turn the text of parts
+  the chart has not got yet light, as Excel does when it adds them.
 - **Chart elements.** There are no data callouts and no Format pane; the
   sizes and looks Excel sets there are kept from a file and cannot be
   changed. Data tables are drawn in the default look and leave out text

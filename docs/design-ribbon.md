@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 363 run a zcel command, 55 are missing
-(23 shown disabled, 32 left out with their groups), and 28 are out of
+Counts over the 446 controls: 366 run a zcel command, 52 are missing
+(22 shown disabled, 30 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2002,12 +2002,12 @@ KeyTip J A. Shown while the selection is a chart.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Current Selection | Chart Elements | combo | small | J A, E | `chart_parts::SelectChartPart` for each part the chart has, by Excel's names; shows the part selected | yes | none (field) |
 | 2 |  | Format Selection | button | small | J A, M | missing | disabled | compose: select_object + paint_brush |
-| 3 |  | Reset to Match Style | button | small | J A, V | missing | disabled | `arrow_reset` 20→16 |
+| 3 |  | Reset to Match Style | button | small | J A, V | `chart_parts::ResetChartPart`: the selected part as the chart's style has it | yes | `arrow_reset` 20→16 |
 | 4 | Insert Shapes | Shapes | gallery | inline | J A, S H | missing | left out | none (gallery of previews) |
 | 5 |  | Change Shape | dropdown | large | J A, I | missing | left out | `shapes` 32/16 |
 | 6 | Shape Styles | Quick Styles | gallery | inline | J A, S S | missing | left out | none (gallery of previews) |
-| 7 |  | Shape Fill | split | small | J A, S F | missing | left out | `color_fill` 16; accent: `color_fill_accent` |
-| 8 |  | Shape Outline | split | small | J A, S O | missing | left out | `color_line` 16; accent: `color_line_accent` |
+| 7 |  | Shape Fill | split | small | J A, S F | `shape_tools::ApplyShapeFill` on the selected part of the chart (the chart area when none is); menu: Fill Colors (`shape_tools::ShapeFillGallery`, with No Fill) | yes | `color_fill` 16; accent: `color_fill_accent` |
+| 8 |  | Shape Outline | split | small | J A, S O | `shape_tools::ApplyShapeOutline` on the selected part; menu: Outline Colors, Weight, Dashes (`shape_tools::SetShapeLine`); Sketched disabled | yes | `color_line` 16; accent: `color_line_accent` |
 | 9 |  | Shape Effects | dropdown | small | J A, S E | missing | left out | compose: shapes + sparkle |
 | 10 |  | Format Object... | launcher | small | J A, O | missing | left out | `launcher` (ours, 16) |
 | 11 | WordArt Styles | Quick Styles | gallery | inline | J A, Q | missing | left out | none (gallery of previews) |

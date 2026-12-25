@@ -279,6 +279,11 @@ pub struct ChartFacts {
     pub parts: Vec<SharedString>,
     pub part: Option<usize>,
     pub part_name: SharedString,
+    /// The part that is selected (the chart's area when none is) takes a
+    /// fill, an outline, and can be put back as the chart's style has it.
+    pub fills: bool,
+    pub outlines: bool,
+    pub resets: bool,
 }
 
 impl ChartFacts {
@@ -530,6 +535,16 @@ impl Facts {
             }
             None => (font.to_string(), size),
         };
+        // And the text of a selected part of a chart.
+        let size = match state.chart_part_text() {
+            Some(text) => {
+                style.bold = text.bold;
+                style.italic = false;
+                style.underline = Underline::None;
+                text.size * 72. / 96.
+            }
+            None => size,
+        };
         if let Some((across, down)) = state.shape_lay() {
             use zcel_core::shape::text::{TextAlign, TextAnchor};
             style.h_align = match across {
@@ -673,6 +688,11 @@ impl Facts {
                     facts.parts = parts.into_iter().map(Into::into).collect();
                     facts.part = part;
                     facts.part_name = state.chart_part_name().unwrap_or_default().into();
+                    let takes = state.chart_part_takes();
+                    facts.fills = takes.fill;
+                    facts.outlines = takes.line;
+                    let any = takes.fill || takes.line || takes.text;
+                    facts.resets = any && facts.styled && chart.style.is_some();
                     Some(facts)
                 }
                 _ => None,
@@ -1389,6 +1409,20 @@ pub fn chart(f: &Facts) -> ControlState {
 pub fn chart_part(f: &Facts) -> ControlState {
     let name = f.chart.as_ref().map(|c| c.part_name.clone());
     chart(f).value(name.unwrap_or_default())
+}
+
+/// Shape Fill, Shape Outline and Reset to Match Style on a chart: for a
+/// part that takes them.
+pub fn chart_fill(f: &Facts) -> ControlState {
+    ControlState::enabled(chart(f).enabled && f.chart.as_ref().is_some_and(|c| c.fills))
+}
+
+pub fn chart_line(f: &Facts) -> ControlState {
+    ControlState::enabled(chart(f).enabled && f.chart.as_ref().is_some_and(|c| c.outlines))
+}
+
+pub fn chart_reset(f: &Facts) -> ControlState {
+    ControlState::enabled(chart(f).enabled && f.chart.as_ref().is_some_and(|c| c.resets))
 }
 
 /// Quick Layout, for the kinds that have layouts.

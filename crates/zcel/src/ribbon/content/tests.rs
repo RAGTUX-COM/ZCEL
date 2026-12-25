@@ -60,6 +60,14 @@ fn full_facts() -> Facts {
         pivot_value: true,
         pivot_collapses: true,
         chart_levels: true,
+        chart: Some(crate::ribbon::facts::ChartFacts {
+            fills: true,
+            outlines: true,
+            resets: true,
+            styled: true,
+            layouts: vec!["Legend".into()],
+            ..Default::default()
+        }),
         pivot_filters: true,
         table: Some(Default::default()),
         slicer: Some(crate::ribbon::facts::SlicerFacts {

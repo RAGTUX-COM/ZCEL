@@ -11,7 +11,8 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::{
-    Action, AnyElement, Context, Div, MenuItem, MouseDownEvent, Window, canvas, div, prelude::*, px,
+    Action, AnyElement, Context, Div, MenuItem, MouseDownEvent, Window, actions, canvas, div,
+    prelude::*, px,
 };
 use zcel_core::DrawingId;
 use zcel_core::chart::{Chart, Part, Parts};
@@ -28,6 +29,8 @@ use crate::ribbon::facts::ChartFacts;
 pub struct SelectChartPart {
     pub n: usize,
 }
+
+actions!(zcel, [ResetChartPart]);
 
 /// The list of the Chart Elements box for a chart of `facts`: its parts
 /// by name, the one selected ticked.
@@ -56,6 +59,11 @@ impl Workbook {
         root.on_action(cx.listener(|this, action: &SelectChartPart, _, cx| {
             let n = action.n;
             this.update(cx, |s| s.pick_chart_part(n));
+        }))
+        .on_action(cx.listener(|this, _: &ResetChartPart, _, cx| {
+            this.update(cx, |s| {
+                s.reset_chart_part();
+            });
         }))
     }
 
@@ -367,5 +375,43 @@ mod tests {
                 .iter()
                 .any(|a| a.label.as_ref() == "Series \"N\" Point \"Feb\"")
         );
+    }
+
+    #[gpui::test]
+    fn the_ribbon_fills_the_part_selected_and_resets_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        let plot = |wb: &gpui::Entity<Workbook>, vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let (_, chart) = wb.state.selected_chart().unwrap();
+                chart.look().plot.fill.color(0)
+            })
+        };
+        assert_eq!(plot(&wb, vcx), None);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.select_chart_part(Some(Part::PlotArea)));
+        });
+        let facts = wb.read_with(vcx, |wb, _| crate::ribbon::facts::Facts::read(&wb.state));
+        let chart = facts.chart.unwrap();
+        assert_eq!(chart.part_name.as_ref(), "Plot Area");
+        assert!(chart.fills && chart.outlines && chart.resets);
+        // Shape Fill gives it the colour the button shows.
+        vcx.dispatch_action(super::super::shape_tools::ApplyShapeFill);
+        vcx.run_until_parked();
+        assert!(plot(&wb, vcx).is_some());
+        vcx.dispatch_action(ResetChartPart);
+        vcx.run_until_parked();
+        assert_eq!(plot(&wb, vcx), None);
+        // Gridlines have no fill to give.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.select_chart_part(Some(Part::Gridlines {
+                    axis: 1,
+                    minor: false,
+                }));
+            });
+        });
+        let facts = wb.read_with(vcx, |wb, _| crate::ribbon::facts::Facts::read(&wb.state));
+        let chart = facts.chart.unwrap();
+        assert!(!chart.fills && chart.outlines);
     }
 }

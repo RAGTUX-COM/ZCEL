@@ -7431,11 +7431,43 @@ and every chart element Excel can add can be added.
   of a series, the labels and the legend's entries, the group itself
   between the last and the first; Esc's order was watched once (point,
   series, plot area, chart area). With a chart selected the arrow keys
-  now walk its parts, as Excel's do, and no longer nudge it. Left: 3-D
-  charts, surface charts and the kinds Excel 2016 brought have only
-  their chart area, title, legend and labels as parts; tick marks, a
+  now walk its parts, as Excel's do, and no longer nudge it. Formats:
+  Shape Fill and Shape Outline on Chart Format (a colour, no fill, no
+  outline, weight, dashes) and Home's Bold, font size and Font Color
+  format the selected part, the chart's area when none is, and Reset to
+  Match Style puts it back as the chart's style has it; each is one undo
+  step (`chart/format.rs`: `Chart::format_part`, `Chart::formats`;
+  `state/chart_parts.rs`). What was set is drawn at once and written
+  into that part's own `c:spPr` and `c:txPr` and nowhere else
+  (`zcel_io/src/package/chart_parts/formats.rs`).
+  `zcel_io/tests/chart_part_formats.rs` holds 22 formats against charts
+  Excel made and formatted through its object model
+  (`chart-part-formats.xlsx`, `make-chart-part-formats.ps1`): the chart
+  area, plot area, legend, axes, gridlines, series, a point and data
+  labels are written as Excel writes them but for the extension in which
+  Excel keeps the fill or line a part had before it was given none, the
+  parts read back draw as Excel's, and Reset to Match Style gives the
+  part Excel's chart had before. Excel 365, hidden, opened the file zcel
+  wrote (`ZCEL_ORACLE_DIR`, then the script's `-Check`) without repair
+  and read fill, line colour, weight, dashes, bold, size and text colour
+  of all 22 as of its own. Decisions: the fill of a series and of a
+  point and the colour and weight of a line stay the chart's own
+  (`Series::fill`, `point_fills`, `line`, `line_width`), as Edit Chart
+  sets them, and the rest is kept beside (`Chart::formats`) until it is
+  saved; a style picked from the gallery clears what was set by hand, as
+  Excel's does; Format Selection stays disabled, the Format pane for
+  charts being another engineer's. Left: 3-D charts, surface charts and
+  the kinds Excel 2016 brought have only their chart area, title, legend
+  and labels as parts, and those kinds take no formats; tick marks, a
   radar chart's category labels, walls and floors are not parts; a
-  legend entry and a single label are selected and cannot be deleted.
+  legend entry and a single label are selected and cannot be deleted or
+  formatted; a title and an axis title take text formats and no fill or
+  outline (their box is not drawn), a point takes a fill and no outline,
+  a filled series of lines no fill for its markers, trendlines, error
+  bars and the data table none; italics, underline and the font's name
+  on a part; theme colours are written as the colours they show
+  (`srgbClr`); moving and sizing the title, the legend, the plot area
+  and a label by dragging (`c:layout`), which was not started.
 
 ### 0.4-I. PivotTables and slicers
 

@@ -26,7 +26,7 @@ pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_pictures::{PlaceInCell, insert_menu as insert_picture_menu};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
-pub use super::chart_parts::part_menu as chart_part_menu;
+pub use super::chart_parts::{ResetChartPart, part_menu as chart_part_menu};
 pub use super::chart_styles::ChartStylesGallery;
 pub use super::charts::EditChart;
 pub use super::checkboxes::InsertCheckbox;

@@ -1,8 +1,10 @@
 //! The Chart Design and Format tabs, shown while a chart is selected.
 //! zcel's chart dialog (`EditChart`) holds what several of Excel's
 //! controls do, so they open it. Format acts on the part of the chart
-//! that is selected (`workbook/chart_parts.rs`). Left out of it: Insert
-//! Shapes, the galleries of styles and the effects.
+//! that is selected (`workbook/chart_parts.rs`): Shape Fill and Shape
+//! Outline are the shapes' commands, which a chart takes for its part.
+//! Left out of it: Insert Shapes, the galleries of styles, the effects
+//! and WordArt Styles (the colour of a part's text is Home's Font Color).
 
 use super::*;
 
@@ -199,9 +201,10 @@ pub const CHART_FORMAT: Tab = Tab {
                     "Reset to Match Style",
                     "V",
                     fluent("arrow_reset"),
-                    Run::Missing,
+                    act!(ra::ResetChartPart),
                 )
-                .missing(),
+                .with(st::chart_reset)
+                .says("Put the selected part back as the chart's style has it."),
             ],
             launcher: None,
             templates: &[Template(&[Stack(
@@ -212,6 +215,51 @@ pub const CHART_FORMAT: Tab = Tab {
                     Lab("reset_to_match_style"),
                 ],
             )])],
+        },
+        Group {
+            id: "chart_format.shape_styles",
+            label: "Shape Styles",
+            keytip: "ZY",
+            icon: fluent("color_fill"),
+            controls: &[
+                split(
+                    "chart_format.shape_styles.shape_fill",
+                    "Shape Fill",
+                    "SF",
+                    Icon::Accent {
+                        base: "color_fill",
+                        accent: "color_fill_accent",
+                    },
+                    act!(ra::ApplyShapeFill),
+                    |_| {
+                        vec![MenuItem::action(
+                            "Fill Colors\u{2026}",
+                            ra::ShapeFillGallery,
+                        )]
+                    },
+                )
+                .with(st::chart_fill)
+                .says("Fill the selected part of the chart with a colour, or with nothing."),
+                split(
+                    "chart_format.shape_styles.shape_outline",
+                    "Shape Outline",
+                    "SO",
+                    Icon::Accent {
+                        base: "color_line",
+                        accent: "color_line_accent",
+                    },
+                    act!(ra::ApplyShapeOutline),
+                    |_| ra::border_menu(),
+                )
+                .with(st::chart_line)
+                .says("Choose the colour, the weight and the dashes of the part's line."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Stack(3, &[Lab("shape_fill"), Lab("shape_outline")])]),
+                Template(&[Stack(3, &[Lab("shape_fill"), Lab("shape_outline")])]),
+                Template(&[Stack(3, &[Ico("shape_fill"), Ico("shape_outline")])]),
+            ],
         },
         alt_text!("chart_format"),
         arrange!("chart_format"),

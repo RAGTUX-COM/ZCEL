@@ -527,13 +527,14 @@ impl<'a> Drawn<'a> {
             .and_then(super::styling::applied_color)
             .unwrap_or(match control.id {
                 "home.font.fill_color" => zcel_core::Color::rgb(0xFFFF00),
-                "shape_format.shape_styles.shape_fill" => {
+                "shape_format.shape_styles.shape_fill" | "chart_format.shape_styles.shape_fill" => {
                     wb.last_shape_color(super::shape_tools::Paint::Fill)
                 }
                 "shape_format.wordart_styles.text_fill" => {
                     wb.last_shape_color(super::shape_tools::Paint::Text)
                 }
                 "shape_format.shape_styles.shape_outline"
+                | "chart_format.shape_styles.shape_outline"
                 | "picture_format.picture_styles.picture_border" => {
                     wb.last_shape_color(super::shape_tools::Paint::Line)
                 }

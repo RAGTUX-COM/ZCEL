@@ -10,7 +10,9 @@
 use std::sync::Arc;
 
 use zcel_core::DrawingId;
-use zcel_core::chart::{self, Chart, Part, Parts, Step};
+use zcel_core::chart::look::Lettering;
+use zcel_core::chart::{self, Chart, Dash, FormatEdit, Part, Parts, Step, Takes};
+use zcel_io::shapes::{LetterEdit, ShapeEdit};
 
 use super::{Direction, GridState};
 
@@ -150,6 +152,104 @@ impl GridState {
     /// one undoable step, and leaves the chart selected as a whole. Says
     /// whether a part took the key; a point, a legend entry and the plot
     /// area take it and stay.
+    /// The part of the selected chart that commands format: the one
+    /// selected, or the chart's area.
+    fn part_to_format(&self) -> Option<(DrawingId, Arc<Chart>, Part)> {
+        let (id, chart) = self.chart_alone()?;
+        Some((id, chart, self.chart_part().unwrap_or(Part::ChartArea)))
+    }
+
+    /// What Shape Fill, Shape Outline and the font commands can set on
+    /// the part of the selected chart they format.
+    pub fn chart_part_takes(&self) -> Takes {
+        self.part_to_format()
+            .map(|(_, chart, part)| chart.part_takes(part))
+            .unwrap_or_default()
+    }
+
+    /// The text of the selected part of the chart, if it has text.
+    pub fn chart_part_text(&self) -> Option<Lettering> {
+        let (_, chart, part) = self.part_to_format()?;
+        chart
+            .part_takes(part)
+            .text
+            .then(|| chart.part_text(part))
+            .flatten()
+    }
+
+    /// Formats the selected part of the chart as `edits` say, as one
+    /// undoable step. Says whether any was made.
+    pub fn format_chart_part(&mut self, edits: &[FormatEdit]) -> bool {
+        let Some((id, chart, part)) = self.part_to_format() else {
+            return false;
+        };
+        if self.editor.is_some() || self.refuse_final() {
+            return false;
+        }
+        let mut chart = (*chart).clone();
+        let mut any = false;
+        for edit in edits {
+            any |= chart.format_part(part, *edit);
+        }
+        any && self.edit_chart(id, chart)
+    }
+
+    /// What a command on a shape's look is on a part of a chart, colours
+    /// as this book's theme shows them. `None` for what a part has not
+    /// got (arrow heads, italics).
+    fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
+        let rgb = |color: &zcel_core::shape::color::ShapeColor| {
+            let theme = self.book.theme().colors.colors;
+            color
+                .resolve(&theme, zcel_core::shape::color::Rgba::BLACK)
+                .rgb
+        };
+        Some(match edit {
+            ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(rgb)),
+            ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(rgb)),
+            ShapeEdit::LineWidth(points) => FormatEdit::Weight(*points as f32),
+            ShapeEdit::LineDash(name) => FormatEdit::Dash(Dash::named(name)?),
+            ShapeEdit::Letters(LetterEdit::Bold(on)) => FormatEdit::Bold(*on),
+            ShapeEdit::Letters(LetterEdit::Size(points)) => FormatEdit::Size(*points as f32),
+            ShapeEdit::Letters(LetterEdit::Color(Some(color))) => FormatEdit::Color(rgb(color)),
+            _ => return None,
+        })
+    }
+
+    /// Makes commands on a shape's look (Shape Fill, Shape Outline, the
+    /// font commands) to the part of the selected chart. `None` when no
+    /// chart is selected alone, and they are for something else; else
+    /// whether anything changed.
+    pub(super) fn restyle_chart_part(&mut self, edits: &[ShapeEdit]) -> Option<bool> {
+        let (_, chart, part) = self.part_to_format()?;
+        let edits: Vec<FormatEdit> = edits.iter().filter_map(|e| self.part_edit(e)).collect();
+        let takes = edits.iter().any(|e| {
+            let mut tried = (*chart).clone();
+            tried.format_part(part, *e)
+        });
+        // With no part selected, what the chart's area does not take is
+        // for the cells, as before.
+        if !takes && self.chart_part().is_none() {
+            return None;
+        }
+        Some(takes && self.format_chart_part(&edits))
+    }
+
+    /// Puts the selected part of the chart back as the chart's style has
+    /// it, as one undoable step.
+    pub fn reset_chart_part(&mut self) -> bool {
+        let Some((id, chart, part)) = self.part_to_format() else {
+            return false;
+        };
+        if self.editor.is_some() || self.refuse_final() {
+            return false;
+        }
+        match zcel_io::chart_part_reset(&chart, part, &self.book, self.sheet) {
+            Some(reset) if reset != *chart => self.edit_chart(id, reset),
+            _ => false,
+        }
+    }
+
     pub fn delete_chart_part(&mut self) -> bool {
         let (Some(part), Some((id, chart))) = (self.chart_part(), self.chart_alone()) else {
             return false;
@@ -187,6 +287,11 @@ mod tests {
         }
         s.insert_chart(ChartType::Column).unwrap();
         s
+    }
+
+    fn reselect(s: &mut GridState) {
+        let id = s.book.drawings(s.sheet()).next().map(|d| d.id);
+        s.select_drawing(id);
     }
 
     fn chart(s: &GridState) -> Chart {
@@ -308,5 +413,107 @@ mod tests {
         s.select_chart_part(None);
         s.clear_contents();
         assert_eq!(s.book.drawings(s.sheet()).count(), 0);
+    }
+
+    #[test]
+    fn shape_fill_and_outline_format_the_part_selected_as_one_step() {
+        use zcel_core::chart::look::Paint;
+        use zcel_core::shape::color::ShapeColor;
+        let mut s = charted();
+        // With no part selected they are for the chart's area.
+        assert!(s.chart_part_takes().fill);
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(ShapeColor::rgb(0xFF_0000)))]));
+        assert_eq!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
+        s.undo();
+        assert_ne!(chart(&s).look().area.fill.color(0), Some(0xFF_0000));
+        // Undo leaves no drawing selected.
+        reselect(&mut s);
+        // A series takes a fill and an outline, its bars drawn so.
+        s.select_chart_part(Some(Part::Series(1)));
+        let edits = [
+            ShapeEdit::Fill(Some(ShapeColor::rgb(0x00_B050))),
+            ShapeEdit::Line(Some(ShapeColor::rgb(0x00_00FF))),
+            ShapeEdit::LineWidth(3.),
+            ShapeEdit::LineDash("sysDash"),
+        ];
+        assert!(s.edit_shapes(&edits));
+        let made = chart(&s);
+        let (plot, at) = made.series_at(1).unwrap();
+        assert_eq!(made.plots[plot].series[at].fill, Some(0x00_B050));
+        let body = &made
+            .look()
+            .series
+            .iter()
+            .find(|l| l.index == 1 && l.point.is_none())
+            .unwrap()
+            .body;
+        assert!(matches!(body.fill, Paint::Solid(shade) if shade.rgb == 0x00_B050));
+        let line = body.line.unwrap();
+        assert_eq!(
+            (line.shade.rgb, line.width, line.dash),
+            (0xFF, 4., Some((3., 1.)))
+        );
+        // The part stays selected, and all of it was one step.
+        assert_eq!(s.chart_part(), Some(Part::Series(1)));
+        s.undo();
+        assert_eq!(chart(&s).formats, Vec::new());
+        reselect(&mut s);
+        // Gridlines take a line and no fill; nothing is done to the cells
+        // under the chart for it.
+        s.select_chart_part(Some(Part::Gridlines {
+            axis: 1,
+            minor: false,
+        }));
+        let takes = s.chart_part_takes();
+        assert!(takes.line && !takes.fill && !takes.text);
+        assert!(!s.edit_shapes(&[ShapeEdit::Fill(None)]));
+        assert_eq!(chart(&s).formats, Vec::new());
+    }
+
+    #[test]
+    fn the_font_commands_format_the_text_of_the_part_selected() {
+        use crate::state::FontToggle;
+        let mut s = charted();
+        s.select_chart_part(Some(Part::Legend));
+        let was = s.chart_part_text().unwrap();
+        assert!(!was.bold);
+        s.toggle_font(FontToggle::Bold);
+        assert!(chart(&s).look().legend.bold);
+        s.toggle_font(FontToggle::Bold);
+        assert!(!chart(&s).look().legend.bold);
+        // Larger, from the nine points Excel gives a legend.
+        assert_eq!(s.active_font_points(), 9.);
+        s.change_font_size(true);
+        assert_eq!(s.active_font_points(), 10.);
+        s.set_font_color(Some(zcel_core::Color::rgb(0xFF_0000)));
+        assert_eq!(chart(&s).look().legend.color, 0xFF_0000);
+        // The cell under the chart keeps its own.
+        let style = s.own_style(s.active);
+        assert!(!style.bold && style.font_color.is_none());
+        // A part with no text takes none of it, and neither do the cells.
+        s.select_chart_part(Some(Part::PlotArea));
+        assert!(s.chart_part_text().is_none());
+        let before = chart(&s);
+        s.toggle_font(FontToggle::Bold);
+        assert_eq!(chart(&s), before);
+        assert!(!s.own_style(s.active).bold);
+    }
+
+    #[test]
+    fn reset_to_match_style_takes_back_what_was_set_on_the_part() {
+        use zcel_core::shape::color::ShapeColor;
+        let mut s = charted();
+        let plain = chart(&s);
+        s.select_chart_part(Some(Part::PlotArea));
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(ShapeColor::rgb(0xFF_0000)))]));
+        s.select_chart_part(Some(Part::Legend));
+        assert!(s.edit_shapes(&[ShapeEdit::Fill(Some(ShapeColor::rgb(0x00_B050)))]));
+        // Only the part selected goes back.
+        assert!(s.reset_chart_part());
+        let now = chart(&s);
+        assert_eq!(now.look().legend_box, plain.look().legend_box);
+        assert_eq!(now.look().plot.fill.color(0), Some(0xFF_0000));
+        s.undo();
+        assert_eq!(chart(&s).look().legend_box.fill.color(0), Some(0x00_B050));
     }
 }
