@@ -1217,6 +1217,9 @@ ordinary code changes meet the optimised build before a tag.
   one step to undo where they can be undone. Reset All Page Breaks is
   greyed, as in Excel. An entry that would change part of an array on
   another sheet of the group is refused.
+- Ctrl+Enter over part of an array entered with Ctrl+Shift+Enter is
+  refused, as Enter is, and so is entering another array over part of
+  one. It broke the array up.
 - Page Break Preview, View > Page Breaks and Page Layout view are quick on
   a sheet used down to its last cell, where they made each of its 38
   million pages.

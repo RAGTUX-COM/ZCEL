@@ -210,6 +210,8 @@ pub const UNWRAPPED_WIDTH: f32 = 1e6;
 /// Pastes that would write more cells than this paste once instead of tiling.
 const MAX_TILED_EDITS: u64 = 1_000_000;
 
+const PART_OF_ARRAY: &str = "You can't change part of an array";
+
 /// One undoable step.
 #[derive(Debug, Clone)]
 struct Change {
@@ -1491,6 +1493,32 @@ impl GridState {
         })
     }
 
+    /// Whether an entry over all of `areas` would change some cells of a
+    /// Ctrl+Shift+Enter block and not others, on the sheet shown or on one
+    /// grouped with it.
+    fn splits_arrays(&self, areas: &[CellRange]) -> bool {
+        let mut sheets = self.group_others();
+        sheets.push(self.sheet);
+        let covered =
+            |block: &CellRange, by: &CellRange| by.contains(block.start) && by.contains(block.end);
+        sheets.into_iter().any(|sheet| {
+            areas.iter().any(|area| {
+                let blocks = self.book.fixed_arrays_in(sheet, *area);
+                blocks.iter().any(|b| !areas.iter().any(|a| covered(b, a)))
+            })
+        })
+    }
+
+    /// Turns down the entry in progress with `why`, leaving it open to be
+    /// changed.
+    fn refuse_typed(&mut self, why: &str) {
+        if let Some(editor) = &mut self.editor {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+        }
+        self.error = Some(why.to_owned());
+    }
+
     /// Ctrl+Shift+Enter: enters the formula being edited over the whole
     /// selection as one array, the way older spreadsheets entered array
     /// formulas; its result fills the block whatever its size. Without an
@@ -1511,6 +1539,10 @@ impl GridState {
             return;
         }
         let view = self.view();
+        if self.splits_arrays(&[range]) {
+            self.refuse_typed(PART_OF_ARRAY);
+            return;
+        }
         if let Err(e) = self.type_links(&text) {
             self.error = Some(e);
             return;
@@ -1526,13 +1558,7 @@ impl GridState {
                     ..Change::at(view)
                 });
             }
-            Err(e) => {
-                if let Some(editor) = &mut self.editor {
-                    editor.kind = EditKind::Edit;
-                    editor.point = None;
-                }
-                self.error = Some(e.to_string());
-            }
+            Err(e) => self.refuse_typed(&e.to_string()),
         }
     }
 
@@ -3039,7 +3065,7 @@ impl GridState {
         if breaks_array && let Some(editor) = &mut self.editor {
             editor.kind = EditKind::Edit;
             editor.point = None;
-            self.error = Some("You can't change part of an array".into());
+            self.error = Some(PART_OF_ARRAY.into());
             return false;
         }
         // Nor does one result of a data table.
@@ -3758,7 +3784,7 @@ impl GridState {
             .iter()
             .any(|b| !whole(b))
         {
-            self.error = Some("You can't change part of an array".into());
+            self.error = Some(PART_OF_ARRAY.into());
             return;
         }
         let edits = self
