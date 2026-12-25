@@ -1066,6 +1066,30 @@ mod tests {
         assert!(wb.read_with(vcx, |wb, _| wb.equation.is_modal()));
     }
 
+    /// The KeyTips of the groups folded and what is large while there is
+    /// room, as Excel has them.
+    #[test]
+    fn the_groups_have_excels_keytips_and_sizes() {
+        use crate::ribbon::model::Part;
+
+        let tab = crate::ribbon::content::TABS
+            .iter()
+            .find(|t| t.id == "equation")
+            .unwrap();
+        let of = |id: &str| tab.groups.iter().find(|g| g.id == id).unwrap();
+        let tips = ["tools", "conversions", "structures"]
+            .map(|name| of(&format!("equation.{name}")).keytip);
+        assert_eq!(tips, ["ZT", "Z1", "ZU"]);
+        let large = |id: &str, at: usize| {
+            let columns = of(id).templates[at].0.iter();
+            columns.filter(|c| matches!(c, Part::Large(_))).count()
+        };
+        assert_eq!(large("equation.tools", 0), 0);
+        assert_eq!([0, 1].map(|at| large("equation.conversions", at)), [2, 2]);
+        let structures = [0, 1, 2].map(|at| large("equation.structures", at));
+        assert_eq!(structures, [11, 5, 2]);
+    }
+
     #[test]
     fn every_gallery_of_the_tab_has_its_entries() {
         // Each control of Structures opens the gallery of its name.

@@ -2193,21 +2193,22 @@ KeyTip J E. Shown while the caret is in an equation of a shape's text;
 Excel selects it when an equation is put in. Read from Excel's window
 with UI Automation on 2026-12-25, in a process of its own on a desktop
 of its own (names, kinds, KeyTips, and every entry of every gallery with
-what it puts in: `tools/excel_equation/`). The KeyTips of the groups
-were not read. The galleries hold Excel's entries under Excel's names,
+what it puts in: `tools/excel_equation/`). Folded, the groups' KeyTips
+are Z T, Z 1 and Z U, read the same way. The galleries hold Excel's entries under Excel's names,
 each drawn by zcel's own layout of the equation it puts in
 (`zcel_core::math::gallery`); an entry is put in where the caret is, and
 what is selected goes into its first empty place. How the tab folds is
-the ribbon sweep's table of the Equation tab; which controls of
-Conversions and Structures become small first was not read and is
-guessed (the last ones).
+the ribbon sweep's table of the Equation tab, and which controls are
+large at which width was read at 24 widths: in Conversions the two of
+LaTeX always, in Structures all, then the first five, then the first two.
+Excel has every control of the tab enabled.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Tools | Equation | dropdown | large | J E, E | `equation::EquationGallery { BuiltIn }`: the nine built-in equations, each drawn by zcel | yes | `math_formula` 32/16 |
-| 2 |  | Ink Equation | button | large | J E, K | missing (no ink) | disabled | `math_symbols` 32/16 |
-| 3 | Conversions | LaTeX to Math | button | small | J E, J | missing | disabled | `arrow_swap` 16 |
-| 4 |  | Math to LaTeX | button | small | J E, H | missing | disabled | `arrow_swap` 16 |
+| 1 | Tools | Equation | dropdown | small | J E, E | `equation::EquationGallery { BuiltIn }`: the nine built-in equations, each drawn by zcel | yes | `math_formula` 32/16 |
+| 2 |  | Ink Equation | button | small | J E, K | missing (no ink) | disabled | `math_symbols` 32/16 |
+| 3 | Conversions | LaTeX to Math | button | large | J E, J | missing | disabled | `arrow_swap` 32/16 |
+| 4 |  | Math to LaTeX | button | large | J E, H | missing | disabled | `arrow_swap` 32/16 |
 | 5 |  | Professional | button | small | J E, P | `equation::EquationProfessional`: builds the whole equation up | yes | drawn: `zcel_equation_professional` |
 | 6 |  | Linear | button | small | J E, L | `equation::EquationLinear`: the whole equation on one line | yes | drawn: `zcel_equation_linear` |
 | 7 |  | Normal Text | toggle | small | J E, N | `equation::EquationNormalText`: the selected letters; with nothing selected it is disabled, where Excel's sets what is typed next | yes | drawn: `zcel_equation_normal_text` |
