@@ -1142,6 +1142,20 @@ ordinary code changes meet the optimised build before a tag.
   refused, as in Excel. zcel took it for a sheet of blank cells and saved
   a workbook Excel could not open.
 - A chart title typed over keeps the size, colour and font it had.
+- A chart's secondary axes cross, run and have their labels where the file
+  says, on the grid and when saved again; they were put back to the usual
+  places. Columns on the secondary axes stand on their own horizontal axis,
+  and with one of the two value axes deleted all series are on the scale
+  of the other, as in Excel.
+- The value axis of a 100% stacked chart starts, ends and steps as Excel's,
+  and can be logarithmic.
+- Stacked columns and bars of tens of thousands of pieces, in three
+  dimensions above all, no longer hold the window up, nor does a chart with
+  a look of its own for each of very many points.
+- A chart in a file made to do harm no longer takes memory for points it
+  only claims to have, and a chart of any size is laid out.
+- A PivotChart whose table or file has a bracket in its name finds its
+  table.
 - Waterfalls, treemaps and the other kinds of 2016 keep the chart style
   Excel gave them when the workbook is saved, and an edit in zcel leaves
   what it did not touch as it was in the file.
