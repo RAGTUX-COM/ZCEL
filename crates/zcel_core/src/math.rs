@@ -5,6 +5,8 @@
 
 pub mod edit;
 pub mod gallery;
+#[cfg(test)]
+mod hostile;
 pub mod layout;
 pub mod linear;
 

@@ -457,6 +457,7 @@ fn every_row_of_every_structure_has_its_places() {
         "□(a)+▭(b)+⟡(c)",
         "⏞(a+b)+a┴b",
         "x′+a∕b+a⁄b+a¦b",
+        "█(a/b&=√c@x&=■(p&q))",
     ];
     for display in [true, false] {
         for case in cases {

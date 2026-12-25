@@ -77,6 +77,13 @@ fn key(row: &Row) -> usize {
 
 /// Sets `equation`.
 pub fn lay_out(equation: &Equation, setting: &Setting<'_>) -> Laid {
+    // A size of no sense in a file is none, or as large as any.
+    let size = if setting.size.is_nan() {
+        0.
+    } else {
+        setting.size.clamp(0., MOST_SIZE)
+    };
+    let setting = &Setting { size, ..*setting };
     let level = if equation.display { DISPLAY } else { TEXT };
     let at = At {
         level,
@@ -93,7 +100,7 @@ pub fn lay_out(equation: &Equation, setting: &Setting<'_>) -> Laid {
             row.descent = row.descent.max(laid.descent);
         }
     }
-    // The rows by their numbers; one laid out as a copy has none.
+    // The rows by their numbers.
     let numbers: std::collections::HashMap<usize, usize> = equation
         .rows()
         .into_iter()
@@ -111,6 +118,13 @@ pub fn lay_out(equation: &Equation, setting: &Setting<'_>) -> Laid {
         .collect();
     laid
 }
+
+/// The largest letters an equation is set in, in pixels: more than the
+/// largest text of a shape, on any screen.
+const MOST_SIZE: f64 = 1e5;
+/// How many letters are one piece of text at most. How far along each
+/// letter is, is measured from the start of its piece.
+const PIECE_LETTERS: usize = 64;
 
 // ---- Sizes ---------------------------------------------------------------
 
@@ -501,7 +515,9 @@ fn run_with_stops(
         stops.push(out.width + pending);
         let high = reach(plain);
         match &mut piece {
-            Some((letters, of, most)) if *of == font && class == Class::Ordinary => {
+            Some((letters, of, most))
+                if *of == font && class == Class::Ordinary && i % PIECE_LETTERS != 0 =>
+            {
                 letters.push(drawn);
                 *most = (most.0.max(high.0), most.1.max(high.1));
             }
@@ -578,11 +594,19 @@ fn argument(of: &Row, at: At, setting: &Setting<'_>) -> Laid {
 }
 
 fn row(of: &Row, at: At, setting: &Setting<'_>) -> Laid {
-    row_after(Class::Start, of, at, setting)
+    let all: Vec<&Element> = of.iter().collect();
+    row_after(Class::Start, &all, key(of), at, setting)
 }
 
-/// A row that goes on after something of the class `before`.
-fn row_after(mut before: Class, of: &Row, at: At, setting: &Setting<'_>) -> Laid {
+/// A row, or a part of one, that goes on after something of the class
+/// `before`; `key` is what stands for it.
+fn row_after(
+    mut before: Class,
+    of: &[&Element],
+    key: usize,
+    at: At,
+    setting: &Setting<'_>,
+) -> Laid {
     let mut out = Laid::empty();
     if at.depth > MAX_DEPTH + 1 {
         return out;
@@ -590,7 +614,7 @@ fn row_after(mut before: Class, of: &Row, at: At, setting: &Setting<'_>) -> Laid
     let em = at.em(setting);
     let mut after_large = false;
     let mut stops = Vec::new();
-    for element in of {
+    for &element in of {
         let large = matches!(element, Element::Nary { .. } | Element::Function { .. });
         // A sum or a function stands a little off what is before it, and
         // what comes after off it: the dx of an integral.
@@ -616,7 +640,7 @@ fn row_after(mut before: Class, of: &Row, at: At, setting: &Setting<'_>) -> Laid
     // A caret is as tall as a letter at least.
     let (ascent, descent) = (out.ascent.max(TALL * em), out.descent.max(0.2 * em));
     out.rows.push(RowBox {
-        row: key(of),
+        row: key,
         x: 0.,
         y: 0.,
         stops,
@@ -1171,27 +1195,36 @@ fn array(rows: &[Row], at: At, setting: &Setting<'_>) -> Laid {
     let pieces: Vec<Vec<Laid>> = rows
         .iter()
         .map(|of| {
-            let mut pieces: Vec<Row> = vec![Vec::new()];
-            for element in of {
-                match element {
+            // The runs cut at their marks, which stand while the pieces
+            // are laid out; the structures are the row's own.
+            let cut: Vec<Vec<Element>> = of
+                .iter()
+                .map(|element| match element {
                     Element::Run(run) if run.text.contains('&') && !run.style.literal => {
-                        for (i, part) in run.text.split('&').enumerate() {
-                            if i > 0 {
-                                pieces.push(Vec::new());
-                            }
-                            if let (Some(piece), false) = (pieces.last_mut(), part.is_empty()) {
-                                piece.push(Element::Run(Run {
-                                    text: part.to_owned(),
-                                    style: run.style,
-                                }));
-                            }
-                        }
+                        let parts = run.text.split('&').map(|part| {
+                            Element::Run(Run {
+                                text: part.to_owned(),
+                                style: run.style,
+                            })
+                        });
+                        parts.collect()
                     }
-                    other => {
-                        if let Some(piece) = pieces.last_mut() {
-                            piece.push(other.clone());
-                        }
+                    _ => Vec::new(),
+                })
+                .collect();
+            let mut pieces: Vec<Vec<&Element>> = vec![Vec::new()];
+            for (element, parts) in of.iter().zip(&cut) {
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        pieces.push(Vec::new());
                     }
+                    let empty = matches!(part, Element::Run(run) if run.text.is_empty());
+                    if let (Some(piece), false) = (pieces.last_mut(), empty) {
+                        piece.push(part);
+                    }
+                }
+                if let (Some(piece), true) = (pieces.last_mut(), parts.is_empty()) {
+                    piece.push(element);
                 }
             }
             // What follows a mark goes on from what was before it: the
@@ -1206,17 +1239,9 @@ fn array(rows: &[Row], at: At, setting: &Setting<'_>) -> Laid {
             pieces
                 .iter()
                 .enumerate()
-                .map(|(i, p)| {
-                    // The piece is a copy: its row stands for the part of
-                    // the row it was cut from, and is put together below.
-                    let mut laid = row_after(after(i), p, at.inside(), setting);
-                    for row in &mut laid.rows {
-                        if row.row == key(p) {
-                            row.row = PIECE;
-                        }
-                    }
-                    laid
-                })
+                // A piece stands for the part of the row it was cut from,
+                // which is put together below.
+                .map(|(i, p)| row_after(after(i), p, PIECE, at.inside(), setting))
                 .collect()
         })
         .collect();
