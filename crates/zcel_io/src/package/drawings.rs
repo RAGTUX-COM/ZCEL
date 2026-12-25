@@ -16,7 +16,7 @@ use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
 use zcel_core::{
     Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
-    LoadedDrawing, Marker, Picture, SheetId, SlicerSource,
+    LoadedDrawing, Marker, Picture, Rules, SheetId, SlicerSource,
 };
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
@@ -2204,6 +2204,7 @@ fn names(drawing: &Drawing) -> String {
 /// `drawing` has them: the outermost object, in the choice and in the
 /// fallback of a wrapped anchor.
 fn with_props(xml: &str, drawing: &Drawing) -> String {
+    let xml = &with_rules(xml, drawing);
     let mut own: Option<Tag> = None;
     copies::each_tag(xml, "cNvPr", |tag| {
         own.get_or_insert_with(|| tag.clone());
@@ -2245,6 +2246,20 @@ fn with_props(xml: &str, drawing: &Drawing) -> String {
     })
 }
 
+/// An anchor element saying what may be done with its drawing now.
+fn with_rules(xml: &str, drawing: &Drawing) -> String {
+    let rules = drawing.rules;
+    // Whether a control prints is the control's own.
+    if Rules::of(xml) == rules || matches!(drawing.kind, DrawingKind::Control(_)) {
+        return xml.to_owned();
+    }
+    let Some(mut root) = tree::Element::parse(xml) else {
+        return xml.to_owned();
+    };
+    edits::set_rules(&mut root, rules);
+    root.to_xml()
+}
+
 /// The anchor element of a chart made in zcel: a frame showing the
 /// chart part that `rid` names.
 fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
@@ -2257,11 +2272,12 @@ fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
         }
         _ => "<xdr:cNvGraphicFramePr/>",
     };
-    format!(
+    let xml = format!(
         r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}{locks}</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
-    )
+    );
+    with_rules(&xml, drawing)
 }
 
 /// The anchor element of a chart of the newer kinds: for readers that do
@@ -2284,13 +2300,14 @@ fn frame_ex_xml(
         true => ("cx2", "2015/10/21"),
         false => ("cx1", "2015/9/8"),
     };
-    format!(
+    let xml = format!(
         r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="http://schemas.microsoft.com/office/drawing/{needs}/chartex" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{CHART_EX_NS}"><cx:chart xmlns:cx="{CHART_EX_NS}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>This program cannot show this kind of chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
         cx = size.0,
         cy = size.1,
-    )
+    );
+    with_rules(&xml, drawing)
 }
 
 /// The anchor element of a slicer made in zcel: for readers that do not
@@ -2336,25 +2353,27 @@ fn filter_frame_xml(
     shape_id: u32,
 ) -> String {
     let (open, corners, close, size) = anchor_parts(drawing);
-    format!(
+    let xml = format!(
         r#"{open}{corners}<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:{prefix}="{needs}" Requires="{prefix}"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic>{graphic}</a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="0" name=""/><xdr:cNvSpPr><a:spLocks noTextEdit="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val="white"/></a:solidFill><a:ln w="9525"><a:solidFill><a:prstClr val="gray"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>{says}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
         cx = size.0,
         cy = size.1,
-    )
+    );
+    with_rules(&xml, drawing)
 }
 
 /// The anchor element of a picture made in zcel.
 fn picture_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
     let (open, corners, close, size) = anchor_parts(drawing);
-    format!(
+    let xml = format!(
         r#"{open}{corners}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{shape_id}" {names}{end}<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="{R_NS}" r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>{close}"#,
         names = names(drawing),
         end = properties_end(drawing),
         cx = size.0,
         cy = size.1,
-    )
+    );
+    with_rules(&xml, drawing)
 }
 
 #[cfg(test)]

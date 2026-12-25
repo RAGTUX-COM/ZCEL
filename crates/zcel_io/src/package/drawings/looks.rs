@@ -55,6 +55,11 @@ pub fn soft_edges() -> &'static [Look] {
     section("Soft Edges")
 }
 
+/// The effects a look sets.
+pub fn effects_of(look: &Look) -> zcel_core::shape::effect::Effects {
+    super::super::shapes::effects_in(look.xml)
+}
+
 /// The look called `name`, of any of the galleries.
 pub fn look(name: &str) -> Option<Look> {
     let mut looks = SECTIONS.iter().flat_map(|(_, looks)| looks);

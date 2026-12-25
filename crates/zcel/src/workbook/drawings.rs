@@ -23,6 +23,7 @@ use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
 use super::theme::colors;
 use super::{Drag, Workbook};
+use crate::state::format_object::FormatPage;
 use crate::state::{GridState, Handle, Rect};
 use crate::workbook::tokens::TokenStyle;
 
@@ -630,6 +631,22 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let kinds = self.state.format_pages(false);
+        let object = kinds.contains(&FormatPage::FillLine).then(|| {
+            let page = |name: &'static str, page| {
+                MenuItem::action(name, super::format_pane::FormatObjectOn { page })
+            };
+            let name = match kinds.contains(&FormatPage::Picture) {
+                true => "Format Picture\u{2026}",
+                false => "Format Shape\u{2026}",
+            };
+            [
+                MenuItem::separator(),
+                page("Size and Properties\u{2026}", FormatPage::Size),
+                page(name, FormatPage::FillLine),
+            ]
+        });
+        let object = object.into_iter().flatten();
         self.open_menu(
             edit.into_iter()
                 .chain(format)
@@ -648,6 +665,7 @@ impl Workbook {
                     MenuItem::separator(),
                     MenuItem::action("Delete", DeleteDrawing),
                 ])
+                .chain(object)
                 .collect(),
             position,
             cx,
@@ -799,12 +817,13 @@ impl Workbook {
             f32::from(position.y) - grab.1,
         );
         let now = match handle {
-            // A picture keeps its proportions from a corner unless Shift
-            // is held; anything else keeps them only while it is.
+            // What has its aspect ratio locked, as a picture has at first,
+            // keeps its proportions from a corner unless Shift is held;
+            // anything else keeps them only while it is.
             Some(handle) => {
                 let drawing = self.state.book.drawing(self.state.sheet(), id);
                 let kind = drawing.map(|d| &d.kind);
-                let picture = matches!(kind, Some(DrawingKind::Picture(_)));
+                let locked = drawing.is_some_and(|d| d.rules.keeps_ratio);
                 // A line across or down has no height or no width.
                 let least = match kind {
                     Some(DrawingKind::Shape(_)) => 0.,
@@ -812,7 +831,7 @@ impl Workbook {
                 };
                 match kind {
                     Some(DrawingKind::Shape(object) | DrawingKind::Picture(object)) => {
-                        let (place, keep) = (&object.place, picture != shift);
+                        let (place, keep) = (&object.place, locked != shift);
                         super::shape_tools::pull_turned(handle, from, place, delta, keep, least)
                     }
                     _ => handle.pull(from, delta, shift, least),

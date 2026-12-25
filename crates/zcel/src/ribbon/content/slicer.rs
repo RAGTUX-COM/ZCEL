@@ -1,6 +1,6 @@
 //! The Slicer tab, shown while a slicer is selected: its caption and
 //! dialogs, its style, its place among the drawings, its buttons and its
-//! size. Left out: Size and Properties, a pane zcel has not got.
+//! size, whose launcher opens the Format Slicer pane.
 
 use super::*;
 
@@ -181,7 +181,18 @@ pub const SLICER: Tab = Tab {
                 .drawn("Width")
                 .says("The width of the slicer, in inches."),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "slicer.size.launcher",
+                    "Size and Properties...",
+                    "SZ",
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::Size
+                    }),
+                )
+                .with(st::drawing)
+                .says("Set the size, the turn and the place of the object by numbers."),
+            ),
             templates: &[Template(&[Stack(
                 2,
                 &[Lab("shape_height"), Lab("shape_width")],

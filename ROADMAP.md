@@ -7077,7 +7077,7 @@ dashed outline.
   and every picture style from a file zcel wrote. Decided: Corrections
   write `a:lum`, where Excel's menu writes the image again. Left: Remove
   Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, the Format Picture pane.
+  bevels and depth, ~~the Format Picture pane~~ (done 2026-12-25).
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7098,6 +7098,26 @@ dashed outline.
   chart holds its values, where Excel links it to the first book. Left:
   form controls, slicers and timelines, and Excel's own drawings off the
   clipboard, which come as images.
+- **L** ~~The Format Shape and Format Picture pane: its tabs, pages and
+  sections, size and properties, fill and line, effects, text options, the
+  picture page, and the launchers and menu items that open it.~~ Done
+  2026-12-25: what a page shows and what a control does is
+  `state/format_object.rs` (tests in its `tests.rs`), drawn by
+  `workbook/format_pane.rs`; the settings are written by
+  `zcel_io/src/package/drawings/edits.rs`. `zcel_io/tests/format_pane.rs`
+  reads each setting from a file Excel made
+  (`make-format-pane.ps1`) and keeps each through a save; a hidden Excel
+  read them back from zcel's file (`check-format-pane.ps1`), but for a
+  line's cap and join, which its object model does not say. Text
+  Outline of the ribbon runs too. Decided: what zcel lacks is shown and
+  off; Undo keeps the drawing selected, so the pane goes on showing it
+  (`docs/design.md`, 3.19). Left: a picture or texture put in as a fill
+  and its tiling, Sketched style, Columns, stops dragged on their bar,
+  text effects, the line around letters drawn on the sheet, 3-D format and
+  rotation, sharpness, saturation, tone and recolour in the Picture page,
+  Alt with a letter for the pane's controls, unlocked objects on a
+  protected sheet, and the names in the menus of Direction, Compound type,
+  Dash type, Preset gradients and Vertical alignment read from Excel.
 - **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
   and adjustments, text typed in a shape, the Shape Format tab (styles,
@@ -7116,7 +7136,8 @@ dashed outline.
   (`write_files_for_excel`). Decided: typing is one step to undo, and the
   Font group changes all the text of a shape. Left: ~~effects~~ (done
   2026-12-25 but for presets, bevels and rotation in depth), WordArt
-  styles, gradient and picture fills, the Format Shape pane, Edit Points,
+  styles, ~~gradient~~ (done 2026-12-25) and picture fills, ~~the Format Shape
+  pane~~ (done 2026-12-25), Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
   of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
   rest of 0.4-G, by reading and with files made to do harm. Fixed, each

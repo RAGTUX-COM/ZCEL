@@ -1579,10 +1579,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   line, theme style, form, size and turn. The Font and Alignment
   groups change the whole text of a shape, not the letters selected.
   There are no
-  gradient, picture or texture fills to choose, no presets, bevels or
-  3-D rotation among the effects, no WordArt styles, text outline or
-  text effects, no letters without a fill, no Format Shape pane, no Edit Points and no scribble or
-  curve drawn by hand. A connector is not joined to the shapes at its ends.
+  picture or texture fills to choose, no presets, bevels or
+  3-D rotation among the effects, no WordArt styles or
+  text effects, no Edit Points and no scribble or
+  curve drawn by hand. In the Format Shape pane those are shown and off,
+  as are Sketched style, Columns and the tiling of a picture fill; the
+  stops of a gradient are moved by their Position, not dragged. The line
+  around letters is saved and not drawn. An object that is not Locked is
+  kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
   The shadow the theme gives a shape of an intense style is not drawn;
   when such a shape is given another effect, Excel writes the theme's
   shadow beside it and zcel does not, so the shadow goes.
@@ -1661,9 +1665,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   so taking it out again gives the image as it looked. A picture saved to a
   delimited file is an empty field.
 - **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
-  Preset, Bevel and 3-D Rotation effects, Sketched borders and the Format
-  Picture pane are not there, nor are sharpen and soften, saturation and
-  tone; what a file has of them is kept. Bevels and pictures turned in
+  Preset, Bevel and 3-D Rotation effects and Sketched borders
+  are not there, nor are sharpen and soften, saturation and
+  tone, which the Format Picture pane shows off; what a file has of them is kept. Bevels and pictures turned in
   depth are drawn flat, so five of the picture styles look plainer than in
   Excel. Corrections are written as the brightness and contrast of the
   picture (`a:lum`), which Excel shows and changes in its Format Picture
@@ -1780,7 +1784,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   timeline is scrolled to is each window's and is not saved. Timelines are
   not copied with their sheet, whose PivotTables are not either. Pasted in
   another workbook a timeline is a picture, where Excel puts one there
-  that filters nothing. Size and Properties has no pane. With the cursor
+  that filters nothing. With the cursor
   in no table or PivotTable, Insert Timeline and Insert Slicer ask for one,
   where Excel lists the connections and the data model.
 - Slicers: those of tables and PivotTables are drawn, filter and are

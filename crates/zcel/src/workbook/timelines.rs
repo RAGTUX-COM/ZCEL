@@ -250,6 +250,13 @@ impl Workbook {
             MenuItem::separator(),
             MenuItem::action("Bring to Front", BringToFront),
             MenuItem::action("Send to Back", SendToBack),
+            MenuItem::separator(),
+            MenuItem::action(
+                "Size and Properties\u{2026}",
+                super::format_pane::FormatObjectOn {
+                    page: crate::state::format_object::FormatPage::Size,
+                },
+            ),
         ]
     }
 

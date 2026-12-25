@@ -329,9 +329,27 @@ macro_rules! size_box {
     };
 }
 
-/// The Size group of the same tabs.
+/// The Size group of the same tabs. Its launcher opens the Format Shape
+/// pane, but where another is given.
 macro_rules! size {
     ($tab:literal) => {
+        size!(
+            $tab,
+            Some(
+                launcher(
+                    concat!($tab, ".size.launcher"),
+                    "Size and Properties...",
+                    "SZ",
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::Size
+                    }),
+                )
+                .with(st::drawing)
+                .says("Set the size, the turn and the place of the object by numbers."),
+            )
+        )
+    };
+    ($tab:literal, $launcher:expr) => {
         Group {
             id: concat!($tab, ".size"),
             label: "Size",
@@ -359,7 +377,7 @@ macro_rules! size {
                     "Make the object as wide as you type: in inches, or with cm or pt."
                 ),
             ],
-            launcher: None,
+            launcher: $launcher,
             templates: &[
                 Template(&[Stack(2, &[Lab("shape_height"), Lab("shape_width")])]),
                 Template(&[Stack(
