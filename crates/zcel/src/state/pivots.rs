@@ -954,6 +954,11 @@ impl GridState {
                 "Another PivotTable on this sheet already sets its print titles.".to_owned(),
             );
         }
+        // Whether the data is saved with the file is not changed while a
+        // table of it is on a protected sheet, as in Excel.
+        if options.more.save_data != pivot.options.save_data {
+            self.pivot_cache_open(index)?;
+        }
         self.change_pivot(index, |book| {
             // When its cache is refreshed, and what it keeps, is every
             // table's reading it.
@@ -1903,6 +1908,19 @@ mod tests {
             .arrange_pivot(0, |p| p.col_grand_totals = false)
             .unwrap();
         assert_eq!(state.undo.len(), steps + 2);
+        // So are its options, but for whether its data is saved with the
+        // file, which Excel 365 refuses there (`PivotTable.SaveData`).
+        let plain = PivotChoices::of(&state.book.pivot_tables()[0]);
+        let mut choices = plain.clone();
+        choices.more.save_data = false;
+        let refused = state.set_pivot_options(0, "PivotTable1", choices.clone());
+        assert!(refused.unwrap_err().contains("protected sheet"));
+        assert_eq!(PivotChoices::of(&state.book.pivot_tables()[0]), plain);
+        choices.more.save_data = true;
+        choices.more.merge_labels = true;
+        choices.more.retain_items = Some(0);
+        state.set_pivot_options(0, "PivotTable1", choices).unwrap();
+        assert_eq!(state.undo.len(), steps + 3);
     }
 
     #[test]
