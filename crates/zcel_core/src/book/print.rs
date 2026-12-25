@@ -22,7 +22,17 @@ impl Book {
     }
 
     /// Sets how `sheet` prints. Not undoable, as in Excel.
-    pub fn set_page_setup(&mut self, sheet: SheetId, setup: PageSetup) {
+    pub fn set_page_setup(&mut self, sheet: SheetId, mut setup: PageSetup) {
+        // The mark of a break goes with the break.
+        let PageSetup {
+            row_breaks,
+            col_breaks,
+            pivot_row_breaks,
+            pivot_col_breaks,
+            ..
+        } = &mut setup;
+        pivot_row_breaks.retain(|b| row_breaks.contains(b));
+        pivot_col_breaks.retain(|b| col_breaks.contains(b));
         if let Some(grid) = self.grid_mut(sheet) {
             grid.page = (!setup.is_default()).then(|| Box::new(setup));
         }

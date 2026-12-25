@@ -194,33 +194,38 @@ fn printer_settings_stay_bound_to_the_page_setup() {
     assert_eq!(bin, [1, 2, 3, 4]);
 }
 
+/// print.xlsx at `path` with the text of one part changed.
+fn with_part(path: &Path, part: &str, change: impl Fn(&str) -> String) {
+    let mut from = zip::ZipArchive::new(std::fs::File::open(print_xlsx()).unwrap()).unwrap();
+    let mut to = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        if name == part {
+            bytes = change(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+        }
+        to.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        to.write_all(&bytes).unwrap();
+    }
+    to.finish().unwrap();
+}
+
 /// print.xlsx with its print area and titles made of formulas, as a print
 /// area that grows with its data is.
 fn growing(dir: &Path) -> PathBuf {
     let path = dir.join("growing.xlsx");
-    let mut from = zip::ZipArchive::new(std::fs::File::open(print_xlsx()).unwrap()).unwrap();
-    let mut to = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    let options = zip::write::SimpleFileOptions::default();
-    for i in 0..from.len() {
-        let mut part = from.by_index(i).unwrap();
-        let mut bytes = Vec::new();
-        part.read_to_end(&mut bytes).unwrap();
-        let name = part.name().unwrap().into_owned();
-        if name == "xl/workbook.xml" {
-            let xml = String::from_utf8(bytes).unwrap();
-            let start = xml.find("<definedNames>").unwrap();
-            let end = xml.find("</definedNames>").unwrap();
-            bytes = format!(
-                r#"{}<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">{AREA}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">{TITLES}</definedName>{}"#,
-                &xml[..start],
-                &xml[end..]
-            )
-            .into_bytes();
-        }
-        to.start_file(name, options).unwrap();
-        to.write_all(&bytes).unwrap();
-    }
-    to.finish().unwrap();
+    with_part(&path, "xl/workbook.xml", |xml| {
+        let start = xml.find("<definedNames>").unwrap();
+        let end = xml.find("</definedNames>").unwrap();
+        format!(
+            r#"{}<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">{AREA}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">{TITLES}</definedName>{}"#,
+            &xml[..start],
+            &xml[end..]
+        )
+    });
     path
 }
 
@@ -257,4 +262,54 @@ fn a_print_area_made_of_a_formula_is_kept() {
     assert_eq!(chosen.matches("_xlnm.Print_Area").count(), 1, "{chosen}");
     assert!(!chosen.contains("COUNTA"), "{chosen}");
     assert!(chosen.contains(TITLES), "{chosen}");
+}
+
+/// print.xlsx at `path` with `breaks` as the row breaks of its sheet.
+fn with_row_breaks(path: &Path, breaks: &str) {
+    with_part(path, "xl/worksheets/sheet1.xml", |xml| {
+        assert!(!xml.contains("<rowBreaks"));
+        let end = "</headerFooter>";
+        xml.replace(end, &format!("{end}<rowBreaks>{breaks}</rowBreaks>"))
+    });
+}
+
+/// Excel 365 opens the breaks a file says a PivotTable made as manual
+/// ones, which rows inserted move and Remove Page Break takes away, and
+/// writes the mark back. One that is not manual it does not write.
+#[test]
+fn the_mark_of_a_pivot_tables_page_break_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("marked.xlsx");
+    with_row_breaks(
+        &from,
+        r#"<brk id="3" max="16383" man="1" pt="1"/><brk id="6" max="16383" man="1"/><brk id="9" max="16383" pt="1"/><brk id="12" max="16383" man="1" pt="1"/>"#,
+    );
+    let mut book = zcel_io::load(&from).unwrap().book;
+    let sheet = book.first_sheet();
+    assert_eq!(book.page_setup(sheet).row_breaks, [3, 6, 12].into());
+    book.edit_lines(
+        sheet,
+        zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 5, 2),
+    )
+    .unwrap();
+    let mut setup = book.page_setup(sheet).clone();
+    setup.row_breaks.remove(&14);
+    book.set_page_setup(sheet, setup.clone());
+    // A break put there since is the user's own.
+    setup.row_breaks.insert(14);
+    setup.pivot_row_breaks = book.page_setup(sheet).pivot_row_breaks.clone();
+    book.set_page_setup(sheet, setup);
+    for ext in ["xlsx", "xlsb"] {
+        let to = dir.path().join(format!("saved.{ext}"));
+        zcel_io::save_as(&book, sheet, &to, Some(&from)).unwrap();
+        let again = zcel_io::load(&to).unwrap().book;
+        let setup = again.page_setup(again.first_sheet());
+        assert_eq!(setup.row_breaks, [3, 8, 14].into(), "{ext}");
+        assert_eq!(setup.pivot_row_breaks, [3].into(), "{ext}");
+    }
+    let sheet = entry(&dir.path().join("saved.xlsx"), "xl/worksheets/sheet1.xml").unwrap();
+    assert!(
+        sheet.contains(r#"<rowBreaks count="3" manualBreakCount="3"><brk id="3" max="16383" man="1" pt="1"/><brk id="8" max="16383" man="1"/>"#),
+        "{sheet}"
+    );
 }

@@ -185,7 +185,8 @@ pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
         }
         setup.header_footer = h;
     }
-    let breaks = |name: &str, last: u32| -> std::collections::BTreeSet<u32> {
+    // All the breaks, or those marked as a PivotTable's.
+    let breaks = |name: &str, last: u32, marked: bool| -> std::collections::BTreeSet<u32> {
         doc.child(name)
             .map(|b| children(&b.xml))
             .unwrap_or_default()
@@ -193,14 +194,16 @@ pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
             .filter_map(|brk| Tag::parse(&brk.xml))
             // Automatic breaks are where the file's printer broke pages;
             // only the ones someone put in are the sheet's.
-            .filter(|t| truthy(t.get("man")))
+            .filter(|t| truthy(t.get("man")) && (!marked || truthy(t.get("pt"))))
             .filter_map(|t| t.get("id")?.parse::<u32>().ok())
             // One past the last line starts no page.
             .filter(|&id| id > 0 && id <= last)
             .collect()
     };
-    setup.row_breaks = breaks("rowBreaks", LAST_ROW);
-    setup.col_breaks = breaks("colBreaks", LAST_COL);
+    setup.row_breaks = breaks("rowBreaks", LAST_ROW, false);
+    setup.col_breaks = breaks("colBreaks", LAST_COL, false);
+    setup.pivot_row_breaks = breaks("rowBreaks", LAST_ROW, true);
+    setup.pivot_col_breaks = breaks("colBreaks", LAST_COL, true);
     setup
 }
 
@@ -398,9 +401,19 @@ pub(crate) fn sheet_elements(setup: &PageSetup) -> Vec<(&'static str, Vec<String
             }]
         },
     ));
-    for (name, breaks, max) in [
-        ("rowBreaks", &setup.row_breaks, LAST_COL),
-        ("colBreaks", &setup.col_breaks, LAST_ROW),
+    for (name, breaks, marked, max) in [
+        (
+            "rowBreaks",
+            &setup.row_breaks,
+            &setup.pivot_row_breaks,
+            LAST_COL,
+        ),
+        (
+            "colBreaks",
+            &setup.col_breaks,
+            &setup.pivot_col_breaks,
+            LAST_ROW,
+        ),
     ] {
         out.push((
             name,
@@ -409,7 +422,14 @@ pub(crate) fn sheet_elements(setup: &PageSetup) -> Vec<(&'static str, Vec<String
             } else {
                 let brks: String = breaks
                     .iter()
-                    .map(|id| format!(r#"<brk id="{id}" max="{max}" man="1"/>"#))
+                    .map(|id| {
+                        let pivot = if marked.contains(id) {
+                            r#" pt="1""#
+                        } else {
+                            ""
+                        };
+                        format!(r#"<brk id="{id}" max="{max}" man="1"{pivot}/>"#)
+                    })
                     .collect();
                 vec![format!(
                     r#"<{name} count="{n}" manualBreakCount="{n}">{brks}</{name}>"#,

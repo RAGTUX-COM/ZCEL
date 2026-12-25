@@ -6689,7 +6689,12 @@ right to left, zeros and headings) shows as the file has it.
   makes only the pages on screen (`page_bands`,
   `BreakPreview::pages_among`), where a sheet used to its last cell had
   38 million. A sheet has at most 1,024 manual breaks each way, the most
-  Excel 365 opens.
+  Excel 365 opens. Done 2026-12-25: a break marked `pt="1"` keeps its mark
+  (`PageSetup::pivot_row_breaks`). Excel 365 treats a manual one as any
+  other: Remove Page Break and Reset All take it, rows inserted move it,
+  refreshing the PivotTable or turning off its breaks between items does
+  not touch it, and it is written back with the mark. The breaks Excel's
+  own PivotTables make are automatic and are not written to the file.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done

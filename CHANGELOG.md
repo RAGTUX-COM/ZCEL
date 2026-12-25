@@ -1224,6 +1224,8 @@ ordinary code changes meet the optimised build before a tag.
   every sheet of the group, as one step to undo.
 - Deleting a comment thread while sheets are grouped takes the thread or
   the note of the same cell on every sheet of the group.
+- The mark a file gives a page break that a PivotTable made (`pt`) is kept
+  when it is saved.
 - Page Break Preview, View > Page Breaks and Page Layout view are quick on
   a sheet used down to its last cell, where they made each of its 38
   million pages.

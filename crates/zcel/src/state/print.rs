@@ -60,6 +60,8 @@ impl GridState {
         {
             self.refuse(reason);
             return;
+                pivot_row_breaks: own.pivot_row_breaks,
+                pivot_col_breaks: own.pivot_col_breaks,
         }
         for (sheet, setup) in setups {
             self.book.set_page_setup(sheet, setup);
