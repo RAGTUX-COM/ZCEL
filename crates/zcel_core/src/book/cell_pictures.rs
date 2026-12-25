@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::{Addr, Book, Content, rich::text_input};
-use crate::{CellInput, CellPicture, CellRef, CellStyle, CellValue, HAlign, SheetId, VAlign};
+use crate::{
+    CellError, CellInput, CellPicture, CellRef, CellStyle, CellValue, HAlign, SheetId, VAlign,
+};
 
 impl Book {
     /// The picture a cell shows, its own or a formula's result.
@@ -18,6 +20,28 @@ impl Book {
     /// Every cell of `sheet` that shows a picture, and whether a formula
     /// gives it.
     pub fn cell_pictures(&self, sheet: SheetId) -> Vec<(CellRef, Arc<CellPicture>, bool)> {
+        self.cells_showing(sheet, |value| match value {
+            CellValue::Picture(p) => Some(p.clone()),
+            _ => None,
+        })
+    }
+
+    /// Every cell of `sheet` that shows an error.
+    pub fn error_cells(&self, sheet: SheetId) -> Vec<(CellRef, CellError)> {
+        let errors = self.cells_showing(sheet, |value| match value {
+            CellValue::Error(e) => Some(*e),
+            _ => None,
+        });
+        errors.into_iter().map(|(at, e, _)| (at, e)).collect()
+    }
+
+    /// The cells of `sheet`, in order, whose value `of` takes, with what it
+    /// makes of it and whether a formula gives the value.
+    fn cells_showing<T>(
+        &self,
+        sheet: SheetId,
+        of: impl Fn(&CellValue) -> Option<T>,
+    ) -> Vec<(CellRef, T, bool)> {
         let Some(grid) = self.grid(sheet) else {
             return Vec::new();
         };
@@ -28,18 +52,15 @@ impl Book {
         let mut out: Vec<_> = grid
             .cells
             .range(all)
-            .filter_map(|(at, cell)| match cell.value() {
-                CellValue::Picture(p) => {
-                    let own = matches!(cell.content, Content::Value(_));
-                    Some((at, p.clone(), !own))
-                }
-                _ => None,
+            .filter_map(|(at, cell)| {
+                let own = matches!(cell.content, Content::Value(_));
+                Some((at, of(cell.value())?, !own))
             })
             .collect();
         for area in self.spilled_blocks(sheet) {
             for at in super::cells_of(&area) {
-                if let Some(CellValue::Picture(p)) = self.spilled_value(sheet, at) {
-                    out.push((at, p.clone(), true));
+                if let Some(shown) = self.spilled_value(sheet, at).and_then(&of) {
+                    out.push((at, shown, true));
                 }
             }
         }

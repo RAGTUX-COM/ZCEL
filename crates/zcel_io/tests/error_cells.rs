@@ -1,0 +1,138 @@
+//! Errors in cells are errors in the file, whether a constant, a value an
+//! array spills or the result of a formula: Excel reads each back as an
+//! error (`ISERROR`), where text of the same letters is none.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use zcel_core::{Book, CellError, CellRef, CellValue, SheetId};
+
+fn at(cell: &str) -> CellRef {
+    cell.parse().unwrap()
+}
+
+/// Every error Excel has.
+fn errors() -> Vec<CellError> {
+    let all = CellError::ALL.into_iter();
+    all.filter(|e| *e != CellError::Circular).collect()
+}
+
+/// `book` saved over a copy of `from`, or as a new file.
+fn saved(book: &Book, from: Option<&Path>, name: &str) -> PathBuf {
+    let dir = std::env::var_os("ZCEL_ORACLE_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).to_owned(),
+        PathBuf::from,
+    );
+    let out = dir.join(name);
+    std::fs::remove_file(&out).ok();
+    if let Some(from) = from {
+        std::fs::copy(from, &out).unwrap();
+    }
+    zcel_io::save(book, book.first_sheet(), &out).unwrap();
+    out
+}
+
+fn part(path: &Path, name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut out = String::new();
+    zip.by_name(name).unwrap().read_to_string(&mut out).unwrap();
+    out
+}
+
+/// The tag of a cell in the part of a sheet.
+fn tag(xml: &str, cell: &str) -> String {
+    let start = xml.find(&format!("<c r=\"{cell}\"")).expect(cell);
+    xml[start..].split('>').next().unwrap().to_owned()
+}
+
+/// The errors down column A, and formulas that give some.
+fn filled(mut book: Book, sheet: SheetId) -> Book {
+    for (row, e) in errors().into_iter().enumerate() {
+        let cell = CellRef::new(row as u32, 0);
+        book.set_input(sheet, cell, e.as_str()).unwrap();
+        assert_eq!(book.get(sheet, cell), Some(&CellValue::Error(e)));
+    }
+    for (cell, input) in [
+        ("C1", "=FILTER({1,2},{0,0})"),
+        ("D1", "=IF({1;0;0},1,NA())"),
+        ("E1", "=1/0"),
+        ("F1", "'#N/A"),
+    ] {
+        book.set_input(sheet, at(cell), input).unwrap();
+    }
+    book
+}
+
+fn check(path: &Path, sheet_part: &str, index: usize) {
+    let xml = part(path, sheet_part);
+    let read = zcel_io::load(path).unwrap().book;
+    let sheet = read.sheet_ids()[index];
+    for (row, e) in errors().into_iter().enumerate() {
+        let cell = CellRef::new(row as u32, 0);
+        let tag = tag(&xml, &cell.to_string());
+        assert!(tag.contains(" t=\"e\""), "{e}: {tag}");
+        assert_eq!(read.get(sheet, cell), Some(&CellValue::Error(e)));
+        assert!(!read.is_formula(sheet, cell));
+    }
+    for cell in ["C1", "D2", "D3", "E1"] {
+        let tag = tag(&xml, cell);
+        assert!(tag.contains(" t=\"e\""), "{cell}: {tag}");
+    }
+    assert!(tag(&xml, "F1").contains(" t=\"s\""));
+    assert_eq!(
+        read.get(sheet, at("F1")),
+        Some(&CellValue::Text("#N/A".into()))
+    );
+}
+
+#[test]
+fn every_error_is_saved_as_an_error() {
+    let book = Book::new();
+    let sheet = book.first_sheet();
+    let book = filled(book, sheet);
+    let sheet_part = "xl/worksheets/sheet1.xml";
+    let path = saved(&book, None, "errors-new.xlsx");
+    check(&path, sheet_part, 0);
+
+    // Over the file, twice.
+    let again = zcel_io::load(&path).unwrap().book;
+    let over = saved(&again, Some(&path), "errors-over.xlsx");
+    check(&over, sheet_part, 0);
+    let again = zcel_io::load(&over).unwrap().book;
+    let twice = saved(&again, Some(&over), "errors-twice.xlsx");
+    check(&twice, sheet_part, 0);
+
+    // With no newer error left, no cell leads to one.
+    let mut plain = zcel_io::load(&twice).unwrap().book;
+    let sheet = plain.first_sheet();
+    for row in 0..errors().len() as u32 {
+        plain
+            .set_input(sheet, CellRef::new(row, 0), "#N/A")
+            .unwrap();
+    }
+    plain.set_input(sheet, at("C1"), "").unwrap();
+    let path = saved(&plain, Some(&twice), "errors-plain.xlsx");
+    let xml = part(&path, sheet_part);
+    assert!(!xml.contains(" vm=\""), "{xml}");
+    assert_eq!(xml.matches("<v>#N/A</v>").count(), errors().len() + 2);
+}
+
+#[test]
+fn errors_go_into_a_workbook_excel_made() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/excel-oracle/form-controls.xlsx");
+    let book = zcel_io::load(&fixture).unwrap().book;
+    let index = book
+        .sheet_ids()
+        .iter()
+        .position(|s| book.sheet_name(*s) == "Controls")
+        .unwrap();
+    let sheet = book.sheet_ids()[index];
+    let error = Some(CellValue::Error(CellError::NA));
+    assert_eq!(book.get(sheet, at("K3")).cloned(), error);
+    let path = saved(&book, Some(&fixture), "errors-controls.xlsx");
+    let read = zcel_io::load(&path).unwrap().book;
+    assert_eq!(read.get(read.sheet_ids()[index], at("K3")).cloned(), error);
+    let xml = part(&path, &format!("xl/worksheets/sheet{}.xml", index + 1));
+    assert!(tag(&xml, "K3").contains(" t=\"e\""));
+}

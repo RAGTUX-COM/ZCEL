@@ -186,6 +186,12 @@ fn error_code(code: u32) -> Option<CellError> {
     })
 }
 
+/// The `errorType` of an error older versions do not know, which a cell
+/// has as a rich value; `None` for the others.
+pub(crate) fn rich_error_code(e: CellError) -> Option<u32> {
+    (8..14).find(|code| error_code(*code) == Some(e))
+}
+
 /// What `xl/metadata.xml` says: the metadata types in order, the rich
 /// value index of each `XLRICHVALUE` block, and each value metadata
 /// record as `(type, block)`.

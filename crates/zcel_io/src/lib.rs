@@ -1841,11 +1841,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                             worksheet.write_string_with_format(row, col, s, &format)?;
                         }
                     },
-                    // Error constants are rare; keep them readable as text.
-                    Some(CellValue::Error(e)) => {
-                        worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
-                    }
-                    value @ Some(CellValue::Picture(_)) => {
+                    value @ Some(CellValue::Picture(_) | CellValue::Error(_)) => {
                         arrays::write_value(worksheet, at, value, &format)?;
                     }
                     None => {}

@@ -1187,6 +1187,10 @@ ordinary code changes meet the optimised build before a tag.
   taken.
 - Page Layout view is quick on a sheet whose rows are hidden to the end:
   it went through each of the million.
+- An error in a cell that no formula gives, such as `#N/A` typed or pasted
+  as a value or spilled by an array, is saved as an error and not as text
+  that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
+  other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
 
 ## [0.2.0] - 2026-12-15
 
