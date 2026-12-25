@@ -238,7 +238,8 @@ fn check(file: &str, name: &str, what: &str, damage: &dyn Fn(&mut Vec<u8>)) {
         if WRITTEN_ANEW.contains(&name) {
             assert!(told || kept, "{at}: lost, and nothing said");
         } else if OF_THE_PACKAGE.contains(&name) {
-            assert!(!told, "{at}");
+            // Damaged still, it would keep Excel from opening the file.
+            assert!(!told && !kept, "{at}");
         } else {
             // A workbook that names each part again names it by what it is.
             assert!(kept, "{at}: not kept (changed: {changed})");

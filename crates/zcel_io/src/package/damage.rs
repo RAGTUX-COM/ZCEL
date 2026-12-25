@@ -271,7 +271,10 @@ impl Damage {
             ZipArchive::new(Cursor::new(&package[..])).map_err(crate::archive::zip_error)?;
         let names: HashSet<String> = entry_names(&mut zip)?.into_iter().collect();
         let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
-        for part in &self.0 {
+        // Those that say what is there are written whole: without them Excel
+        // opens nothing.
+        let of_package = |part: &&Damaged| OF_THE_PACKAGE.contains(&&*part.name);
+        for part in self.0.iter().filter(|part| !of_package(part)) {
             let there = names.contains(&part.name);
             // Relationships a save found none of are dropped with their
             // part; what they are of is there still.
@@ -300,11 +303,13 @@ impl Damage {
     }
 }
 
+/// The parts that say what is in the package.
+const OF_THE_PACKAGE: &[&str] = &[CONTENT_TYPES, "_rels/.rels", "META-INF/manifest.xml"];
+
 /// Adds what is lost of the damaged `parts` to `lost`, as the question
 /// before a save has it: nothing of those that only say what is there,
 /// which are written anew whole.
 pub(crate) fn add_lost<'a>(parts: impl IntoIterator<Item = &'a String>, lost: &mut Vec<String>) {
-    const OF_THE_PACKAGE: &[&str] = &[CONTENT_TYPES, "_rels/.rels", "META-INF/manifest.xml"];
     for name in parts {
         let held = format!("what could not be read in {name}, which is damaged");
         if !OF_THE_PACKAGE.contains(&&**name) && !lost.contains(&held) {
