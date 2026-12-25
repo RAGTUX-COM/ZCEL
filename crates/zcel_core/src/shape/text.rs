@@ -465,14 +465,15 @@ pub(super) fn needed(body: &TextBody, width: f64, look: &Look<'_>) -> (f64, f64)
         true => &empty[..],
         false => &body.paragraphs[..],
     };
-    let (mut faces, mut numbers, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut faces, mut maths) = (Vec::new(), Vec::new());
+    let (mut numbers, mut lines) = (Vec::new(), Vec::new());
     for paragraph in paragraphs {
         lay_out_paragraph(
             body,
             paragraph,
             column,
             look,
-            &mut faces,
+            (&mut faces, &mut maths),
             &mut numbers,
             &mut lines,
         );
