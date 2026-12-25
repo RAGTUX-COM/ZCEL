@@ -43,6 +43,8 @@ pub(super) fn level(percent: f64) -> String {
 }
 
 pub(super) fn describe(page: &mut Page, asked: &Describe) -> Result<(), ToolError> {
+    let (count, _) = page.size(asked.input, asked.by, asked.labels);
+    page.room(1, 2 * count)?;
     let variables = page.variables(asked.input, asked.by, asked.labels)?;
     if !asked.summary
         && asked.largest.is_none()
@@ -71,6 +73,7 @@ pub(super) fn describe(page: &mut Page, asked: &Describe) -> Result<(), ToolErro
         }
     }
     for (i, (variable, values)) in variables.iter().zip(&numbers).enumerate() {
+        page.stage(i, variables.len())?;
         let col = 2 * i as u32;
         let name = || format!("{}{}", asked.by.word(), i + 1);
         page.put_some(0, col, variable.name(asked.labels, name));
@@ -174,13 +177,17 @@ pub(super) fn histogram(page: &mut Page, asked: &Histogram) -> Result<(), ToolEr
         }
         None => {
             // As many as the square root of the input's longer side.
-            let long = variables[0].values.len().max(variables.len());
+            let long = variables[0].count.max(variables.len());
             (None, own_bins(&values, long))
         }
     };
     if bins.is_empty() {
         return refuse("Bin range cannot be empty.");
     }
+    let width = 2 + u32::from(asked.cumulative);
+    let across = width * (1 + u32::from(asked.pareto));
+    page.room(bins.len() as u64 + 2, across.into())?;
+    page.stage(0, 1)?;
     bins.sort_by(f64::total_cmp);
     // Counted from the values in order, for many bins of many values not
     // to take the square of their number.
@@ -196,7 +203,6 @@ pub(super) fn histogram(page: &mut Page, asked: &Histogram) -> Result<(), ToolEr
     rows.push((None, sorted.len() - below));
     let label = label.unwrap_or_else(|| "Bin".into());
     frequencies(page, 0, &label, &rows, values.len(), asked.cumulative);
-    let width = 2 + u32::from(asked.cumulative);
     let mut from = 0;
     if asked.pareto {
         rows.sort_by_key(|row| std::cmp::Reverse(row.1));
@@ -291,10 +297,13 @@ pub(super) fn rank(
     by: GroupedBy,
     labels: bool,
 ) -> Result<(), ToolError> {
+    let (count, cells) = page.size(input, by, labels);
+    page.room(1 + cells, 4 * count)?;
     let variables = page.variables(input, by, labels)?;
     if variables.iter().all(|v| v.numbers().is_empty()) {
         return refuse(NO_POINTS);
     }
+    let of = (count * cells) as usize;
     for (i, variable) in variables.iter().enumerate() {
         let col = 4 * i as u32;
         page.put(0, col, "Point");
@@ -303,14 +312,21 @@ pub(super) fn rank(
         page.put_row(0, col + 2, &["Rank", "Percent"]);
         let mut sorted = variable.numbers();
         sorted.sort_by(f64::total_cmp);
-        let mut points: Vec<(usize, Option<f64>)> =
-            variable.values.iter().copied().enumerate().collect();
+        let mut points: Vec<(usize, Option<f64>)> = (variable
+            .values
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(None)))
+        .take(variable.count)
+        .enumerate()
+        .collect();
         // The blank cells after the rest.
         points.sort_by(|a, b| match (a.1, b.1) {
             (Some(a), Some(b)) => b.total_cmp(&a),
             (a, b) => b.is_some().cmp(&a.is_some()),
         });
         for (j, (point, value)) in points.iter().enumerate() {
+            page.step(i * variable.count + j, of)?;
             let row = 1 + j as u32;
             page.put(row, col, point + 1);
             match value {

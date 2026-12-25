@@ -24,6 +24,7 @@ use zcel_io::{FontBook, raster};
 use super::document::Notice;
 use super::shape_tools::{ChangeShapeGallery, line_menus, placed, turned_cursor};
 use super::{Cancel, Drag, Workbook, colors, dialog, widgets};
+use crate::state::format_object::{Value, What, format_effects};
 use crate::state::pictures::{Compression, Crop, CropGrab, CropTo, MadePictures};
 use crate::state::{Handle, Rect};
 
@@ -359,6 +360,8 @@ struct PictureOrder {
 
 pub(super) enum PictureChange {
     Effects(Vec<PictureEffect>),
+    /// What a control of the Format Picture pane was set to.
+    Format(What, Value),
     /// Reset Picture, with `true` its size too.
     Reset(bool),
 }
@@ -560,8 +563,8 @@ impl Workbook {
                 let how = Compression { selected: true, cut: true, per_inch: None };
                 t.open_picture_popup(Popup::Compress(how), w, cx);
             },
-            ResetPicture => |t, _, w, cx| t.change_images(PictureChange::Reset(false), w, cx),
-            ResetPictureAndSize => |t, _, w, cx| t.change_images(PictureChange::Reset(true), w, cx),
+            ResetPicture => |t, _, _, cx| t.change_images(PictureChange::Reset(false), cx),
+            ResetPictureAndSize => |t, _, _, cx| t.change_images(PictureChange::Reset(true), cx),
             ChangePictureFromFile => |t, _, w, cx| t.choose_other_picture(w, cx),
             ChangePictureFromClipboard => |t, _, _, cx| t.paste_other_picture(cx),
             CropPicture => |t, _, w, cx| t.toggle_crop(w, cx),
@@ -617,7 +620,7 @@ impl Workbook {
         self.close_picture_popup(window, cx);
         if !choice.effects.is_empty() {
             let effects = PictureChange::Effects(choice.effects.clone());
-            self.change_images(effects, window, cx);
+            self.change_images(effects, cx);
             return;
         }
         self.update(cx, |s| {
@@ -626,12 +629,7 @@ impl Workbook {
     }
 
     /// Changes what the images of the selected pictures are made with.
-    pub(super) fn change_images(
-        &mut self,
-        what: PictureChange,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn change_images(&mut self, what: PictureChange, cx: &mut Context<Self>) {
         if self.is_modal() {
             return;
         }
@@ -640,18 +638,32 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         }
+        let (sheet, ids) = (self.state.sheet(), self.state.selected_drawings());
+        // A slider pulled on while an image is made leaves its last place
+        // to be made, not each it went over.
+        if let PictureChange::Format(what, _) = &what {
+            let over = self.pictures.waiting.back().is_some_and(|last| {
+                last.sheet == sheet
+                    && last.ids == ids
+                    && matches!(&last.what, PictureChange::Format(of, _) if of == what)
+            });
+            if over {
+                self.pictures.waiting.pop_back();
+            }
+        }
+        let package = self.package();
         self.pictures.waiting.push_back(PictureOrder {
-            sheet: self.state.sheet(),
-            ids: self.state.selected_drawings(),
-            package: self.package(),
+            sheet,
+            ids,
+            package,
             what,
         });
-        self.make_images(window, cx);
+        self.make_images(cx);
     }
 
     /// Makes what is waited for, one order after another: each is made of
     /// what the one before left.
-    fn make_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn make_images(&mut self, cx: &mut Context<Self>) {
         while !self.pictures.making {
             let Some(order) = self.pictures.waiting.pop_front() else {
                 return;
@@ -661,6 +673,17 @@ impl Workbook {
                 PictureChange::Effects(effects) => {
                     self.state
                         .begin_effects((order.sheet, &order.ids), package, effects)
+                }
+                // Of what the pictures have by now.
+                PictureChange::Format(what, value) => {
+                    let first = order.ids.first();
+                    let effects = first.and_then(|id| {
+                        let drawing = self.state.book.drawing(order.sheet, *id)?;
+                        format_effects(drawing.kind.object()?.picture()?, *what, value)
+                    });
+                    let effects = effects.unwrap_or_default();
+                    self.state
+                        .begin_effects((order.sheet, &order.ids), package, &effects)
                 }
                 // Where its box is on a sheet not shown is not known.
                 PictureChange::Reset(_) if order.sheet != self.state.sheet() => continue,
@@ -675,12 +698,12 @@ impl Workbook {
             }
             self.pictures.making = true;
             let made = cx.background_executor().spawn(async move { work.make() });
-            cx.spawn_in(window, async move |this, cx| {
+            cx.spawn(async move |this, cx| {
                 let made = made.await;
-                let _ = this.update_in(cx, |wb, window, cx| {
+                let _ = this.update(cx, |wb, cx| {
                     wb.pictures.making = false;
                     wb.show_made(made, cx);
-                    wb.make_images(window, cx);
+                    wb.make_images(cx);
                 });
             })
             .detach();
@@ -1801,8 +1824,8 @@ mod tests {
         });
     }
 
-    /// Two changes to a large picture asked for one after the other are
-    /// both made, on another thread, each a step of its own.
+    /// Changes to a large picture asked for one after the other are all
+    /// made, on another thread, each a step of its own.
     #[gpui::test]
     fn a_large_picture_is_changed_off_the_windows_thread(cx: &mut TestAppContext) {
         let (wb, vcx) = window(cx);
@@ -1818,24 +1841,35 @@ mod tests {
             let fill = drawing.kind.object().unwrap().picture().unwrap();
             fill.effects.clone()
         };
-        let steps = wb.update_in(vcx, |wb, window, cx| {
+        let steps = wb.update_in(vcx, |wb, _, cx| {
             wb.show_other_picture(image, cx);
             let steps = wb.state.undo_len();
             let grey = PictureChange::Effects(vec![PictureEffect::Saturation(0.)]);
-            wb.change_images(grey, window, cx);
+            wb.change_images(grey, cx);
             let warm = PictureChange::Effects(vec![PictureEffect::Temperature(4700.)]);
-            wb.change_images(warm, window, cx);
+            wb.change_images(warm, cx);
+            // Of a slider only the last place is made.
+            for bright in [10., 20., 30.] {
+                let light = PictureChange::Format(What::Brightness, Value::Number(bright));
+                wb.change_images(light, cx);
+            }
+            let contrast = PictureChange::Format(What::Contrast, Value::Number(-20.));
+            wb.change_images(contrast, cx);
             assert_eq!(effects(wb), [], "not yet");
             steps
         });
         vcx.run_until_parked();
         wb.read_with(vcx, |wb, _| {
-            let both = [
+            let all = [
                 PictureEffect::Temperature(4700.),
                 PictureEffect::Saturation(0.),
+                PictureEffect::Light {
+                    bright: 0.3,
+                    contrast: -0.2,
+                },
             ];
-            assert_eq!(effects(wb), both);
-            assert_eq!(wb.state.undo_len(), steps + 2);
+            assert_eq!(effects(wb), all);
+            assert_eq!(wb.state.undo_len(), steps + 4);
         });
     }
 

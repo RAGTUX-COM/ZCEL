@@ -398,6 +398,47 @@ fn a_column_of_forecasts_fits_its_series_once() {
     assert_ne!(book.get(s, CellRef::new(0, 25)).cloned(), before);
 }
 
+/// A series is known by where it is, until a cell of it changes or it is
+/// somewhere else.
+#[test]
+fn a_changed_or_moved_series_is_fitted_again() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for row in 1..=24 {
+        let value = f64::from(row % 4) * 3. + f64::from(row);
+        book.set_input(s, at(&format!("A{row}")), &row.to_string())
+            .unwrap();
+        book.set_input(s, at(&format!("B{row}")), &value.to_string())
+            .unwrap();
+    }
+    let forecast = "=FORECAST.ETS(30,B1:B24,A1:A24,4)";
+    let alone = |book: &Book| {
+        let mut other = Book::new();
+        let t = other.first_sheet();
+        for row in 0..30 {
+            for col in 0..2 {
+                if let Some(CellValue::Number(n)) = book.get(s, CellRef::new(row, col)) {
+                    other
+                        .set_input(t, CellRef::new(row, col), &n.to_string())
+                        .unwrap();
+                }
+            }
+        }
+        other.set_input(t, at("Z1"), forecast).unwrap();
+        shown(&other, t)
+    };
+    book.set_input(s, at("Z1"), forecast).unwrap();
+    let mut seen = vec![shown(&book, s)];
+    assert_eq!(seen[0], alone(&book));
+    for (cell, input) in [("B24", "99"), ("A24", "25"), ("B3", "")] {
+        book.set_input(s, at(cell), input).unwrap();
+        let now = shown(&book, s);
+        assert_eq!(now, alone(&book), "{cell}");
+        assert!(!seen.contains(&now), "{cell}");
+        seen.push(now);
+    }
+}
+
 /// Where zcel does not know what Excel does, a season to be found or a
 /// timeline without a constant step, it gives `#N/A`: never a number
 /// other than Excel's.
@@ -465,6 +506,12 @@ fn seasons_are_excels_where_it_answers() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(answered >= 95, "{answered} answered, {open} not");
+}
+
+#[test]
+fn squares_out_of_reach_agree_with_excel() {
+    let n = run(include_str!("oracle/squares-reach.txt"), Close::DIGITS, &[]);
+    assert!(n >= 900, "{n} cases");
 }
 
 #[test]

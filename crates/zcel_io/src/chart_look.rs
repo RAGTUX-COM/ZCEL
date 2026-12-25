@@ -1,11 +1,13 @@
 //! How a chart part paints its chart: the fills, lines, shadows and text
 //! of its elements, for `zcel_core` to draw them ([`Look`]).
 
+use std::collections::{BTreeMap, HashSet};
+
 use zcel_core::chart::look::{
     AxisLook, Hatch, Lettering, Look, Paint, SeriesLook, Shade, Shadow, Stroke, Surface, Symbol,
 };
 use zcel_core::chart::palette::{Change, changed_by};
-use zcel_core::chart::{Chart, PlotKind};
+use zcel_core::chart::{Chart, PlotKind, of_point};
 
 use crate::charts::Node;
 
@@ -388,7 +390,7 @@ pub(crate) fn read_extended(
         for point in node.all("dataPt") {
             let index = point.attr("idx").and_then(|i| i.parse().ok());
             let Some((index, color)) =
-                index.and_then(|i| series.point_fills.iter().find(|(p, _)| *p == i).copied())
+                index.and_then(|i| Some((i, *of_point(&series.point_fills, i)?)))
             else {
                 continue;
             };
@@ -527,11 +529,16 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
                 labels: labels.clone(),
             });
             // A point's label can have a look of its own.
+            let mut own: BTreeMap<u32, &Node> = BTreeMap::new();
+            for label in ser.child("dLbls").into_iter().flat_map(|l| l.all("dLbl")) {
+                if let Some(point) = label.val("idx").and_then(|i| i.parse().ok())
+                    && (label.child("txPr").is_some() || label.child("spPr").is_some())
+                {
+                    own.entry(point).or_insert(label);
+                }
+            }
             let labelled = |point: u32| {
-                let label = ser.child("dLbls")?.all("dLbl").find(|l| {
-                    l.val("idx").and_then(|i| i.parse().ok()) == Some(point)
-                        && (l.child("txPr").is_some() || l.child("spPr").is_some())
-                })?;
+                let label = own.get(&point)?;
                 let (text, frame) = labels.clone()?;
                 Some((
                     lettering(label, accents, text),
@@ -541,6 +548,7 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
             let varies = matches!(plot.kind, PlotKind::Pie { .. })
                 || (plot.vary_colors && plot.series.len() == 1);
             let count = series.values.as_ref().map_or(0, |v| v.cached.len());
+            let from = look.series.len();
             for point in ser.all("dPt").filter(|p| p.child("spPr").is_some()) {
                 let Some(index) = point.val("idx").and_then(|i| i.parse().ok()) else {
                     continue;
@@ -555,11 +563,9 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
                     labels: labelled(index),
                 });
             }
-            let known = look.series.clone();
-            let own = ser.child("dLbls").into_iter().flat_map(|l| l.all("dLbl"));
-            for index in own.filter_map(|l| l.val("idx")?.parse().ok()) {
-                let alike = |l: &SeriesLook| l.index == series.index && l.point == Some(index);
-                if let (Some(labels), false) = (labelled(index), known.iter().any(alike)) {
+            let known: HashSet<u32> = look.series[from..].iter().filter_map(|l| l.point).collect();
+            for &index in own.keys() {
+                if let (Some(labels), false) = (labelled(index), known.contains(&index)) {
                     look.series.push(SeriesLook {
                         index: series.index,
                         point: Some(index),

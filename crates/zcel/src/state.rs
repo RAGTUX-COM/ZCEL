@@ -154,6 +154,7 @@ mod entry_width;
 mod error_checks;
 mod flash_fill;
 mod forecast_sheet;
+pub mod format_object;
 pub mod page_layout;
 pub mod pictures;
 mod shapes;
@@ -175,7 +176,7 @@ pub use error_checks::ErrorFix;
 pub use forecast_sheet::ForecastRanges;
 pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
-pub use toolpak::{ToolEnd, ToolOutput};
+pub use toolpak::{ToolEnd, ToolJob, ToolMade, ToolOutput};
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
@@ -3522,7 +3523,7 @@ impl GridState {
             return;
         }
         if let Some(change) = self.undo.pop() {
-            let change = self.revert(change);
+            let change = self.keeping_drawings(change);
             // A step from before a sheet was deleted can bring back a cache
             // of a slicer that went with it.
             self.book.settle_slicers();
@@ -3537,11 +3538,29 @@ impl GridState {
         }
         self.entered.clear();
         if let Some(change) = self.redo.pop() {
-            let change = self.revert(change);
+            let change = self.keeping_drawings(change);
             self.book.settle_slicers();
             self.settle_arrows(&change);
             self.undo.push(change);
         }
+    }
+
+    /// [`Self::revert`], after which the drawings selected still are when
+    /// it is they that are changed back, as in Excel: a pane that shows
+    /// one goes on showing it.
+    fn keeping_drawings(&mut self, change: Change) -> Change {
+        let held = change
+            .drawings
+            .is_some()
+            .then(|| (self.sheet, self.drawing, self.also_drawings.clone()));
+        let change = self.revert(change);
+        if let Some((sheet, Some(first), also)) = held
+            && sheet == self.sheet
+            && self.book.drawing(sheet, first).is_some()
+        {
+            (self.drawing, self.also_drawings) = (Some(first), also);
+        }
+        change
     }
 
     /// Applies a change's edits and returns the change that reverses it.

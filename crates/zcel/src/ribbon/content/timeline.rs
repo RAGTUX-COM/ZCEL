@@ -1,6 +1,6 @@
 //! The Timeline tab, shown while a timeline is selected: its caption and
 //! connections, its style, its place among the drawings, its size and the
-//! parts it shows. Left out: Size and Properties, a pane zcel has not got.
+//! parts it shows. The launcher of Size opens the Format Timeline pane.
 
 use super::*;
 
@@ -125,7 +125,18 @@ pub const TIMELINE: Tab = Tab {
                 .drawn("Width")
                 .says("The width of the timeline, in inches."),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "timeline.size.launcher",
+                    "Size and Properties...",
+                    "SZ",
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::Size
+                    }),
+                )
+                .with(st::drawing)
+                .says("Set the size, the turn and the place of the object by numbers."),
+            ),
             templates: &[Template(&[Stack(
                 2,
                 &[Lab("shape_height"), Lab("shape_width")],

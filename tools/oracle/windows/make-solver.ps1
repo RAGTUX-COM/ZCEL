@@ -3,7 +3,7 @@
 # crates/zcel_core/tests/excel-oracle/solver.txt, which the tests of
 # crates/zcel_core/tests/solver_oracle.rs replay.
 #
-#     pwsh tools/oracle/windows/make-solver.ps1 [-Only name]
+#     pwsh tools/oracle/windows/make-solver.ps1 [-Only name] [-Cases file -Out file]
 #
 # To each case are added `result N` (what SolverSolve returned), `report`
 # (the first report it then offers), `after` lines
@@ -11,12 +11,15 @@
 # `name` lines with the hidden names the model was kept in.
 #
 # The add-in is opened as a workbook in an Excel of the script's own, for
-# that session only: its Installed setting is never touched. No case uses
-# the Evolutionary engine: it comes to its limit of feasible solutions, and
-# Solver then asks in a dialog, on the desktop even from a hidden Excel.
+# that session only: its Installed setting is never touched. No case lets
+# the Evolutionary engine run: it comes to its limit of feasible solutions,
+# and Solver then asks in a dialog, on the desktop even from a hidden Excel.
+# window-guard.ps1 ends that Excel the moment it shows any window.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_core\tests\excel-oracle\solver.txt",
-    [string] $Only = ''
+    [string] $Only = '',
+    [string] $Cases = "$PSScriptRoot\solver-cases.txt",
+    [int] $Seconds = 1500
 )
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
@@ -28,16 +31,30 @@ $optionNames = 'MaxTime', 'Iterations', 'Precision', 'AssumeLinear', 'StepThru',
     'SearchOption', 'IntTolerance', 'Scaling', 'Convergence', 'AssumeNonNeg', 'PopulationSize', 'RandomSeed',
     'MultiStart', 'RequireBounds', 'MutationRate', 'MaxSubproblems', 'MaxIntegerSols', 'SolveWithout', 'MaxTimeNoImp'
 
-$cases = [Collections.Generic.List[object]]::new()
-foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot\solver-cases.txt")) {
+$models = [Collections.Generic.List[object]]::new()
+foreach ($line in [IO.File]::ReadAllLines([IO.Path]::GetFullPath($Cases))) {
     if ($line -eq '' -or $line.StartsWith('#')) { continue }
-    if ($line.StartsWith('case ')) { $cases.Add([Collections.Generic.List[string]]::new()) }
-    if ($line -eq 'engine evolutionary') { throw "$($cases[$cases.Count - 1][0]): the Evolutionary engine ends in a dialog on the desktop" }
-    $cases[$cases.Count - 1].Add($line)
+    if ($line.StartsWith('case ')) { $models.Add([Collections.Generic.List[string]]::new()) }
+    $models[$models.Count - 1].Add($line)
 }
 
-$x = Start-OwnExcel -Seconds 1500
+# The Evolutionary engine ends in a dialog on the desktop. Only a model it
+# turns down at once is let through: one that requires bounds and has a
+# variable cell without an upper one, or without a lower one.
+foreach ($case in $models) {
+    if ($case -notcontains 'engine evolutionary') { continue }
+    $by = @($case -like 'by *')[0].Substring(3)
+    $open = $by -match '^[A-Z]+\d+$' -and (-not ($case -like "st $by <=*") -or
+        ($case -contains 'option AssumeNonNeg FALSE' -and -not ($case -like "st $by >=*")))
+    if (-not $open -or $case -notcontains 'option RequireBounds TRUE' -or $case -like "st $by =*") {
+        throw "$($case[0]): the Evolutionary engine ends in a dialog on the desktop"
+    }
+}
+
+$x = Start-OwnExcel -Seconds $Seconds
 Write-Host "excel $OwnExcelPid"
+$seen = [IO.Path]::GetTempFileName()
+$guard = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-File', "$PSScriptRoot\window-guard.ps1", $OwnExcelPid, $OwnExcelStarted, $seen, $Seconds
 $lines = [Collections.Generic.List[string]]::new()
 function Invoke-Solver([string] $macro, [object[]] $with = @()) {
     $x.Run.Invoke([object[]] (@("SOLVER.XLAM!$macro") + $with))
@@ -45,7 +62,7 @@ function Invoke-Solver([string] $macro, [object[]] $with = @()) {
 try {
     $lines.Add("# Excel $($x.Version) build $($x.Build); written by tools/oracle/windows/make-solver.ps1")
     [void] $x.Workbooks.Open("$($x.LibraryPath)\SOLVER\SOLVER.XLAM")
-    foreach ($case in $cases) {
+    foreach ($case in $models) {
         $name = $case[0].Substring(5)
         if ($Only -and $name -notlike $Only) { continue }
         $wb = $x.Workbooks.Add()
@@ -93,7 +110,14 @@ try {
         foreach ($n in $wb.Names) { $lines.Add("name $($n.Name -replace '^.*!', '') $($n.RefersTo)") }
         $wb.Close($false)
         Write-Host "$name $result"
+        # What is known so far, should the run be cut short.
+        [IO.File]::WriteAllLines($Out, $lines, [Text.UTF8Encoding]::new($false))
     }
-} finally { Stop-OwnExcel $x }
+} finally {
+    Stop-OwnExcel $x
+    try { Stop-Process -Id $guard.Id -Force -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+    Get-Content $seen
+    Remove-Item $seen -Confirm:$false
+}
 [IO.File]::WriteAllLines($Out, $lines, [Text.UTF8Encoding]::new($false))
 "wrote $Out ($($lines.Count) lines)"

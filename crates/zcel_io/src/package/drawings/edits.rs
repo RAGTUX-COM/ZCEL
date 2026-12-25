@@ -4,8 +4,10 @@
 //! as the file had it, and what is drawn is what is saved.
 
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
-use zcel_core::shape::text::{TextAlign, TextAnchor};
-use zcel_core::shape::{Fill, Object, ObjectKind, Place};
+use zcel_core::shape::line::{Compound, Head, HeadKind};
+use zcel_core::shape::mark::{Cap, Join};
+use zcel_core::shape::text::{TextAlign, TextAnchor, TextWay};
+use zcel_core::shape::{Fill, Gradient, GradientWay, Object, ObjectKind, Place};
 
 use super::adjust::LAYER_ID;
 use super::tree::{Element, Item};
@@ -13,7 +15,7 @@ use super::*;
 
 pub use super::adjust::{Adjusting, ImageBefore, adjusting, image_before, restoring};
 pub use super::looks::{
-    Look, glows, look as look_called, picture_styles, reflections, shadows, soft_edges,
+    Look, effects_of, glows, look as look_called, picture_styles, reflections, shadows, soft_edges,
 };
 
 /// A change to a shape. The looks are given to every shape of a group.
@@ -23,8 +25,21 @@ pub enum ShapeEdit {
     Fill(Option<ShapeColor>),
     /// The colour of its line, or no line.
     Line(Option<ShapeColor>),
+    /// What is inside it, in any of the ways [`Fill`] has but a picture
+    /// and the fill of its group, which leave it as it is.
+    FillWith(Fill),
+    /// What its line is painted with, as [`Self::FillWith`].
+    LineWith(Fill),
     /// In points.
     LineWidth(f64),
+    LineCompound(Compound),
+    LineCap(Cap),
+    LineJoin(Join),
+    /// What the line has at its start or (`end`) at its end.
+    LineHead {
+        end: bool,
+        head: Option<Head>,
+    },
     /// By DrawingML's name (`sysDash`).
     LineDash(&'static str),
     /// By DrawingML's names (`triangle`), `None` for no head: at the line's
@@ -49,6 +64,8 @@ pub enum ShapeEdit {
     Letters(LetterEdit),
     Align(TextAlign),
     Anchor(TextAnchor),
+    /// How the text lies in the shape.
+    Body(BodyEdit),
     /// How much is cut off a picture on the left, at the top, on the right
     /// and at the bottom, as shares of the image; below 0 it is given room.
     Crop([f64; 4]),
@@ -66,6 +83,10 @@ pub enum ShapeEdit {
     Transparency(f64),
     /// A picture style, or an effect in the place of one of its kind.
     Look(Look),
+    /// One of the numbers of an effect, which is made as Excel makes it
+    /// when there is none of its kind.
+    Effect(EffectKind, EffectPart, f64),
+    EffectColor(EffectKind, ShapeColor),
     /// None of a kind of effect.
     NoEffect(EffectKind),
     /// Takes off a picture what was done to it, but for its size, its crop
@@ -88,12 +109,43 @@ pub enum Recolor {
     Light(u8),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     Shadow,
     Reflection,
     Glow,
     SoftEdges,
+}
+
+/// A number of an effect. An effect without one stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EffectPart {
+    /// A share.
+    Transparency,
+    /// A share of the shape for a shadow and a reflection, points for a
+    /// glow and soft edges.
+    Size,
+    /// In points.
+    Blur,
+    /// In degrees, clockwise from the right.
+    Angle,
+    /// In points.
+    Distance,
+}
+
+/// A change to how a shape's text lies in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BodyEdit {
+    /// Where it is, and whether it is centred across as one block.
+    Place(TextAnchor, bool),
+    Way(TextWay),
+    /// Whether the shape is made as high as its text.
+    Grow(bool),
+    /// Whether text that does not fit shows outside the shape.
+    Overflow(bool),
+    /// Between a side (left, top, right, bottom) and the text, in EMU.
+    Margin(usize, i64),
+    Wrap(bool),
 }
 
 /// A change to the look of a shape's text.
@@ -106,6 +158,14 @@ pub enum LetterEdit {
     Size(f64),
     /// `None` for the colour the shape's style gives.
     Color(Option<ShapeColor>),
+    /// What the letters are painted with, as [`ShapeEdit::FillWith`].
+    Fill(Fill),
+    /// What their outline is painted with.
+    Line(Fill),
+    /// The width of the outline, in points.
+    LineWidth(f64),
+    /// By DrawingML's name.
+    LineDash(&'static str),
     Family(String),
 }
 
@@ -219,6 +279,7 @@ pub fn new_shape(new: &NewShape<'_>) -> Drawing {
         description: None,
         hidden: false,
         decorative: false,
+        rules: Rules::default(),
         anchor: new.anchor,
         kind: DrawingKind::Other("sp".into()),
         source: None,
@@ -482,6 +543,72 @@ fn image_of(object: &Object, id: &str) -> Option<Arc<Picture>> {
     found
 }
 
+/// Makes an anchor say what may be done with its object, as Excel does:
+/// what is not said is as [`Rules::default`] has it.
+pub(super) fn set_rules(anchor: &mut Element, rules: Rules) {
+    fn client(element: &mut Element, rules: Rules) {
+        for child in element.items.iter_mut().filter_map(Item::element_mut) {
+            match child.name() {
+                "clientData" => {
+                    for (key, on) in [
+                        ("fLocksWithSheet", rules.locked),
+                        ("fPrintsWithSheet", rules.prints),
+                    ] {
+                        match on {
+                            true => child.tag.remove(key),
+                            false => child.tag.set(key, "0"),
+                        }
+                    }
+                }
+                name if OBJECTS.contains(&name) => {}
+                _ => client(child, rules),
+            }
+        }
+    }
+    client(anchor, rules);
+    for object in objects(anchor) {
+        if object.name() == "sp" {
+            match rules.text_locked {
+                true => object.tag.remove("fLocksText"),
+                false => object.tag.set("fLocksText", "0"),
+            }
+        }
+        let (own, part, locks) = match object.name() {
+            "sp" => ("nvSpPr", "xdr:cNvSpPr", "a:spLocks"),
+            "pic" => ("nvPicPr", "xdr:cNvPicPr", "a:picLocks"),
+            "cxnSp" => ("nvCxnSpPr", "xdr:cNvCxnSpPr", "a:cxnSpLocks"),
+            "grpSp" => ("nvGrpSpPr", "xdr:cNvGrpSpPr", "a:grpSpLocks"),
+            "graphicFrame" => (
+                "nvGraphicFramePr",
+                "xdr:cNvGraphicFramePr",
+                "a:graphicFrameLocks",
+            ),
+            _ => continue,
+        };
+        let Some(own) = object.child_mut(own) else {
+            continue;
+        };
+        let part = own.child_or(part, &[&["cNvPr"], &[local(part)]]);
+        let said = part
+            .child(local(locks))
+            .and_then(|l| l.tag.get("noChangeAspect"))
+            .is_some_and(|v| v == "1" || v == "true");
+        if said == rules.keeps_ratio {
+            continue;
+        }
+        let order: &[&[&str]] = &[&[local(locks)]];
+        let element = part.child_or(locks, order);
+        if rules.keeps_ratio {
+            element.tag.set("noChangeAspect", "1");
+        } else {
+            element.tag.remove("noChangeAspect");
+            if element.tag.attrs.is_empty() && element.items.is_empty() {
+                part.remove(&[local(locks)]);
+            }
+        }
+    }
+}
+
 const OBJECTS: [&str; 6] = ["sp", "cxnSp", "pic", "grpSp", "graphicFrame", "contentPart"];
 
 /// The objects an anchor holds: one, or one in each way a wrapped one is
@@ -544,8 +671,22 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
         ShapeEdit::Line(color) => {
             line(object).put(paint(color.as_ref()), LINE);
         }
+        ShapeEdit::FillWith(fill) if is_shape || is_picture => {
+            if let Some(fill) = fill_xml(fill) {
+                look(object).put(fill, LOOK);
+            }
+        }
+        ShapeEdit::LineWith(fill) => {
+            if let Some(fill) = fill_xml(fill) {
+                line(object).put(fill, LINE);
+            }
+        }
         // A picture has no style its line could take a colour from.
-        ShapeEdit::LineWidth(_) | ShapeEdit::LineDash(_)
+        ShapeEdit::LineWidth(_)
+        | ShapeEdit::LineDash(_)
+        | ShapeEdit::LineCompound(_)
+        | ShapeEdit::LineCap(_)
+        | ShapeEdit::LineJoin(_)
             if is_picture
                 && !line(object).items.iter().any(|item| {
                     let paint = item.element().map(Element::name);
@@ -555,12 +696,39 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
             line(object).put(paint(Some(&ShapeColor::theme(1))), LINE);
             change(object, edit);
         }
-        ShapeEdit::LineWidth(points) => {
-            let width = (points * EMU_PER_POINT).round() as i64;
-            line(object).tag.set("w", width.to_string());
-        }
+        ShapeEdit::LineWidth(points) => set_width(line(object), *points),
         ShapeEdit::LineDash(name) => {
             line(object).put(Element::new("a:prstDash").with("val", *name), LINE);
+        }
+        ShapeEdit::LineCompound(compound) => {
+            let word = match compound {
+                Compound::Single => "sng",
+                Compound::Double => "dbl",
+                Compound::ThickThin => "thickThin",
+                Compound::ThinThick => "thinThick",
+                Compound::Triple => "tri",
+            };
+            line(object).tag.set("cmpd", word);
+        }
+        ShapeEdit::LineCap(cap) => {
+            let word = match cap {
+                Cap::Flat => "flat",
+                Cap::Round => "rnd",
+                Cap::Square => "sq",
+            };
+            line(object).tag.set("cap", word);
+        }
+        ShapeEdit::LineJoin(join) => {
+            let join = match join {
+                Join::Round => Element::new("a:round"),
+                Join::Bevel => Element::new("a:bevel"),
+                Join::Miter => Element::new("a:miter").with("lim", "800000"),
+            };
+            line(object).put(join, LINE);
+        }
+        ShapeEdit::LineHead { end, head } => {
+            let tag = if *end { "a:tailEnd" } else { "a:headEnd" };
+            line(object).put(head_xml(tag, *head), LINE);
         }
         ShapeEdit::Heads(start, end) => {
             for (tag, head) in [("a:headEnd", start), ("a:tailEnd", end)] {
@@ -633,15 +801,32 @@ fn change(object: &mut Element, edit: &ShapeEdit) {
             }
         }
         ShapeEdit::Anchor(anchor) if is_shape => {
-            let word = match anchor {
-                TextAnchor::Top => "t",
-                TextAnchor::Middle => "ctr",
-                TextAnchor::Bottom => "b",
-            };
             body(object)
                 .child_or("a:bodyPr", super::retype::BODY)
                 .tag
-                .set("anchor", word);
+                .set("anchor", anchor_word(*anchor));
+        }
+        // How much shows through the picture a shape is filled with.
+        ShapeEdit::Transparency(by) if is_shape => {
+            if let Some(blip) = look(object)
+                .child_mut("blipFill")
+                .and_then(|fill| fill.child_mut("blip"))
+            {
+                set_transparency(blip, *by);
+            }
+        }
+        ShapeEdit::Body(edit) if is_shape => {
+            let props = body(object).child_or("a:bodyPr", super::retype::BODY);
+            change_body(props, *edit);
+        }
+        ShapeEdit::Effect(kind, part, value) => {
+            change_effect(effect(object, *kind), *part, *value);
+        }
+        ShapeEdit::EffectColor(kind, color) => {
+            let effect = effect(object, *kind);
+            if !matches!(effect.name(), "reflection" | "softEdge") {
+                effect.items = vec![Item::Element(color_xml(color))];
+            }
         }
         ShapeEdit::Look(look) => put_look(object, look),
         ShapeEdit::NoEffect(kind) => {
@@ -756,16 +941,7 @@ fn change_picture(object: &mut Element, edit: &ShapeEdit) {
                 blip.put(change, BLIP);
             }
         }
-        ShapeEdit::Transparency(by) => {
-            let blip = blip(object);
-            blip.remove(&["alphaModFix"]);
-            if *by > 0. {
-                blip.put(
-                    Element::new("a:alphaModFix").with("amt", share(1. - by)),
-                    BLIP,
-                );
-            }
-        }
+        ShapeEdit::Transparency(by) => set_transparency(blip(object), *by),
         ShapeEdit::Reset => {
             object.remove(&["style"]);
             let image = blip(object);
@@ -782,6 +958,157 @@ fn change_picture(object: &mut Element, edit: &ShapeEdit) {
             props.put(geometry, LOOK);
         }
         _ => {}
+    }
+}
+
+/// The effect of a kind an object has, put in as Excel first makes it when
+/// there is none.
+fn effect(object: &mut Element, kind: EffectKind) -> &mut Element {
+    let black = || {
+        Element::new("a:srgbClr")
+            .with("val", "000000")
+            .holding(Element::new("a:alpha").with("val", "43137"))
+    };
+    let (names, new): (&[&str], Element) = match kind {
+        EffectKind::Shadow => (
+            &["outerShdw", "innerShdw"],
+            Element::new("a:outerShdw")
+                .with("blurRad", "50800")
+                .with("dist", "50800")
+                .with("dir", "5400000")
+                .with("algn", "ctr")
+                .with("rotWithShape", "0")
+                .holding(black()),
+        ),
+        EffectKind::Reflection => (
+            &["reflection"],
+            Element::new("a:reflection")
+                .with("stA", "45000")
+                .with("endPos", "65000")
+                .with("dist", "50800")
+                .with("dir", "5400000")
+                .with("sy", "-100000")
+                .with("algn", "bl")
+                .with("rotWithShape", "0"),
+        ),
+        EffectKind::Glow => (
+            &["glow"],
+            Element::new("a:glow").with("rad", "127000").holding(
+                Element::new("a:schemeClr")
+                    .with("val", "accent1")
+                    .holding(Element::new("a:alpha").with("val", "40000")),
+            ),
+        ),
+        EffectKind::SoftEdges => (&["softEdge"], Element::new("a:softEdge").with("rad", "0")),
+    };
+    let props = look(object);
+    props.remove(&["effectDag"]);
+    let list = props.child_or("a:effectLst", LOOK);
+    let held = names
+        .iter()
+        .copied()
+        .find(|name| list.child(name).is_some());
+    let name = held.unwrap_or(names[0]);
+    if held.is_none() {
+        list.put(new, EFFECTS);
+    }
+    list.child_mut(name).expect("it was just put in")
+}
+
+fn change_effect(effect: &mut Element, part: EffectPart, value: f64) {
+    let share = ((value * 100_000.).round() as i64).to_string();
+    let length = ((value * EMU_PER_POINT).round() as i64).to_string();
+    let kind = effect.name().to_owned();
+    let is_shadow = matches!(kind.as_str(), "outerShdw" | "innerShdw");
+    match part {
+        EffectPart::Transparency if kind == "reflection" => {
+            let opaque = ((1. - value) * 100_000.).round() as i64;
+            effect.tag.set("stA", opaque.to_string());
+        }
+        EffectPart::Transparency => {
+            if let Some(color) = effect.items.iter_mut().find_map(Item::element_mut) {
+                color.remove(&["alpha", "alphaMod", "alphaOff"]);
+                if value > 0. {
+                    let opaque = ((1. - value) * 100_000.).round() as i64;
+                    let alpha = Element::new("a:alpha").with("val", opaque.to_string());
+                    color.items.push(Item::Element(alpha));
+                }
+            }
+        }
+        EffectPart::Size => match kind.as_str() {
+            "outerShdw" => {
+                for key in ["sx", "sy"] {
+                    match share == "100000" {
+                        true => effect.tag.remove(key),
+                        false => effect.tag.set(key, share.clone()),
+                    }
+                }
+            }
+            "reflection" => effect.tag.set("endPos", share),
+            "glow" | "softEdge" => effect.tag.set("rad", length),
+            _ => {}
+        },
+        EffectPart::Blur if is_shadow || kind == "reflection" => effect.tag.set("blurRad", length),
+        EffectPart::Distance if is_shadow || kind == "reflection" => effect.tag.set("dist", length),
+        EffectPart::Angle if is_shadow => {
+            let angle = (value.rem_euclid(360.) * 60_000.).round() as i64;
+            effect.tag.set("dir", angle.to_string());
+        }
+        _ => {}
+    }
+}
+
+/// What a `bodyPr` holds.
+const BODY_PROPS: &[&[&str]] = &[
+    &["prstTxWarp"],
+    &["noAutofit", "normAutofit", "spAutoFit"],
+    &["scene3d"],
+    &["sp3d", "flatTx"],
+    &["extLst"],
+];
+
+fn change_body(props: &mut Element, edit: BodyEdit) {
+    match edit {
+        BodyEdit::Place(anchor, centered) => {
+            props.tag.set("anchor", anchor_word(anchor));
+            match centered {
+                true => props.tag.set("anchorCtr", "1"),
+                false => props.tag.remove("anchorCtr"),
+            }
+        }
+        BodyEdit::Way(way) => match way {
+            TextWay::Across => props.tag.remove("vert"),
+            TextWay::Down => props.tag.set("vert", "vert"),
+            TextWay::Up => props.tag.set("vert", "vert270"),
+            TextWay::Stacked => props.tag.set("vert", "wordArtVert"),
+        },
+        BodyEdit::Grow(on) => {
+            props.remove(BODY_PROPS[1]);
+            if on {
+                props.put(Element::new("a:spAutoFit"), BODY_PROPS);
+            }
+        }
+        BodyEdit::Overflow(on) => {
+            let word = if on { "overflow" } else { "clip" };
+            props.tag.set("vertOverflow", word);
+            props.tag.set("horzOverflow", word);
+        }
+        BodyEdit::Margin(side, emu) => {
+            if let Some(key) = ["lIns", "tIns", "rIns", "bIns"].get(side) {
+                props.tag.set(key, emu.to_string());
+            }
+        }
+        BodyEdit::Wrap(on) => props.tag.set("wrap", if on { "square" } else { "none" }),
+    }
+}
+
+/// Makes a share of an image show what is behind it.
+fn set_transparency(blip: &mut Element, by: f64) {
+    blip.remove(&["alphaModFix"]);
+    if by > 0. {
+        let amount = ((1. - by) * 100_000.).round() as i64;
+        let fix = Element::new("a:alphaModFix").with("amt", amount.to_string());
+        blip.put(fix, BLIP);
     }
 }
 
@@ -872,6 +1199,113 @@ fn body(shape: &mut Element) -> &mut Element {
     shape.child_or("xdr:txBody", SHAPE)
 }
 
+fn anchor_word(anchor: TextAnchor) -> &'static str {
+    match anchor {
+        TextAnchor::Top => "t",
+        TextAnchor::Middle => "ctr",
+        TextAnchor::Bottom => "b",
+    }
+}
+
+/// Sets the width of a line in points.
+fn set_width(line: &mut Element, points: f64) {
+    let width = (points * EMU_PER_POINT).round() as i64;
+    line.tag.set("w", width.to_string());
+}
+
+/// An end of a line, saying its size where that is not the middle one, as
+/// Excel does.
+fn head_xml(tag: &str, head: Option<Head>) -> Element {
+    let Some(head) = head else {
+        return Element::new(tag).with("type", "none");
+    };
+    let mut out = Element::new(tag).with(
+        "type",
+        match head.kind {
+            HeadKind::Triangle => "triangle",
+            HeadKind::Stealth => "stealth",
+            HeadKind::Diamond => "diamond",
+            HeadKind::Oval => "oval",
+            HeadKind::Open => "arrow",
+        },
+    );
+    for (key, size) in [("w", head.width), ("len", head.length)] {
+        if size != 1 {
+            out.tag.set(key, if size == 0 { "sm" } else { "lg" });
+        }
+    }
+    out
+}
+
+/// The element that paints as `fill`; none for a picture, which needs its
+/// part, and for the fill of a group.
+fn fill_xml(fill: &Fill) -> Option<Element> {
+    Some(match fill {
+        Fill::None => paint(None),
+        Fill::Solid(color) => paint(Some(color)),
+        Fill::Gradient(gradient) => gradient_xml(gradient),
+        Fill::Pattern { name, ink, ground } => Element::new("a:pattFill")
+            .with("prst", escape(name))
+            .holding(Element::new("a:fgClr").holding(color_xml(ink)))
+            .holding(Element::new("a:bgClr").holding(color_xml(ground))),
+        Fill::Picture(_) | Fill::Group => return None,
+    })
+}
+
+fn gradient_xml(gradient: &Gradient) -> Element {
+    let share = |v: f64| ((v * 100_000.).round() as i64).to_string();
+    let mut stops = Element::new("a:gsLst");
+    for (at, color) in &gradient.stops {
+        let stop = Element::new("a:gs").with("pos", share(*at));
+        stops = stops.holding(stop.holding(color_xml(color)));
+    }
+    let out = Element::new("a:gradFill")
+        .with("flip", "none")
+        .with("rotWithShape", if gradient.turns { "1" } else { "0" })
+        .holding(stops);
+    let sides = |mut to: Element, sides: [f64; 4]| {
+        for (key, side) in ["l", "t", "r", "b"].iter().zip(sides) {
+            if share(side) != "0" {
+                to.tag.set(key, share(side));
+            }
+        }
+        to
+    };
+    let (word, focus) = match gradient.way {
+        GradientWay::Linear { angle, scaled } => {
+            let angle = (angle.rem_euclid(360.) * 60_000.).round() as i64;
+            return out
+                .holding(
+                    Element::new("a:lin")
+                        .with("ang", angle.to_string())
+                        .with("scaled", if scaled { "1" } else { "0" }),
+                )
+                .holding(Element::new("a:tileRect"));
+        }
+        GradientWay::Circle(focus) => ("circle", focus),
+        GradientWay::Rect(focus) => ("rect", focus),
+        GradientWay::Outline(focus) => ("shape", focus),
+    };
+    let [l, t, r, b] = focus;
+    // One from a corner is a quarter of a whole one, which reaches as far
+    // again past the other sides.
+    let beyond = |near: f64, far: f64| match (near == far, near) {
+        (true, 1.) => (0., -1.),
+        (true, 0.) => (-1., 0.),
+        _ => (0., 0.),
+    };
+    let ((left, right), (top, bottom)) = (beyond(l, r), beyond(t, b));
+    out.holding(
+        Element::new("a:path")
+            .with("path", word)
+            .holding(sides(Element::new("a:fillToRect"), [l, t, 1. - r, 1. - b])),
+    )
+    .holding(sides(
+        Element::new("a:tileRect"),
+        [left, top, right, bottom],
+    ))
+}
+
 fn letters(props: &mut Element, edit: &LetterEdit) {
     let flag = |on: bool| if on { "1" } else { "0" };
     match edit {
@@ -883,6 +1317,21 @@ fn letters(props: &mut Element, edit: &LetterEdit) {
             .set("sz", ((points * 100.).round() as i64).to_string()),
         LetterEdit::Color(Some(color)) => props.put(paint(Some(color)), LETTERS),
         LetterEdit::Color(None) => props.remove(FILLS),
+        LetterEdit::Fill(fill) => {
+            if let Some(fill) = fill_xml(fill) {
+                props.put(fill, LETTERS);
+            }
+        }
+        LetterEdit::Line(fill) => {
+            if let Some(fill) = fill_xml(fill) {
+                props.child_or("a:ln", LETTERS).put(fill, LINE);
+            }
+        }
+        LetterEdit::LineWidth(points) => set_width(props.child_or("a:ln", LETTERS), *points),
+        LetterEdit::LineDash(name) => {
+            let dash = Element::new("a:prstDash").with("val", *name);
+            props.child_or("a:ln", LETTERS).put(dash, LINE);
+        }
         LetterEdit::Family(name) => {
             for tag in ["a:latin", "a:cs"] {
                 props.put(Element::new(tag).with("typeface", escape(name)), LETTERS);
@@ -1007,6 +1456,7 @@ pub fn grouped(
         description: None,
         hidden: false,
         decorative: false,
+        rules: Rules::default(),
         anchor,
         kind: DrawingKind::Other("grpSp".into()),
         source: None,
@@ -1368,6 +1818,11 @@ pub fn ungrouped(
             description,
             hidden: member.hidden,
             decorative: zcel_core::marked_decorative(&xml),
+            rules: Rules {
+                prints: drawing.rules.prints,
+                locked: drawing.rules.locked,
+                ..Rules::of(&xml)
+            },
             anchor: read,
             kind,
             source: Some((xml.into(), read)),

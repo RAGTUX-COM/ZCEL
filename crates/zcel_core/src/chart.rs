@@ -253,7 +253,8 @@ pub struct Series {
     pub markers: Option<bool>,
     /// A line or scatter series' line is smoothed.
     pub smooth: bool,
-    /// Fills of single points, by index (pie slices, mostly).
+    /// Fills of single points, by index (pie slices, mostly) and in its
+    /// order.
     pub point_fills: Vec<(u32, u32)>,
     /// What the file gives the series that zcel keeps without drawing.
     pub extras: SeriesExtras,
@@ -271,16 +272,31 @@ pub struct SeriesDetail {
     pub trendlines: Vec<Trendline>,
     pub error_bars: Vec<ErrorBars>,
     /// How far each slice of a pie is pulled out, in percent of its
-    /// radius, and the slices with a distance of their own.
+    /// radius, and the slices with a distance of their own, in order.
     pub explosion: u32,
     pub exploded: Vec<(u32, u32)>,
+}
+
+/// `of` with what it says of each point in the order of the points, as
+/// [`of_point`] has it: of one said twice, the first.
+pub fn by_point<T>(mut of: Vec<(u32, T)>) -> Vec<(u32, T)> {
+    of.sort_by_key(|(i, _)| *i);
+    of.dedup_by_key(|(i, _)| *i);
+    of
+}
+
+/// What `of`, in the order of the points, says of `point`. A file can say
+/// something of each of very many points.
+pub fn of_point<T>(of: &[(u32, T)], point: u32) -> Option<&T> {
+    let at = of.binary_search_by_key(&point, |(i, _)| *i).ok()?;
+    Some(&of[at].1)
 }
 
 impl SeriesDetail {
     /// How far slice `point` is pulled out, in percent of its radius.
     pub fn pulled(&self, point: u32) -> u32 {
-        let own = self.exploded.iter().find(|(i, _)| *i == point);
-        own.map_or(self.explosion, |(_, by)| *by).min(400)
+        let own = of_point(&self.exploded, point);
+        own.map_or(self.explosion, |by| *by).min(400)
     }
 }
 
@@ -299,7 +315,7 @@ pub struct DataLabels {
     pub separator: Option<String>,
     /// The number format, unless the labels follow the data's.
     pub format: Option<String>,
-    /// Points whose own label is deleted.
+    /// Points whose own label is deleted, in order.
     pub hidden: Vec<u32>,
 }
 
@@ -543,6 +559,15 @@ impl AxisOptions {
         }
     }
 
+    /// A secondary value axis as Excel makes one: at the far end of its
+    /// categories, facing the primary one.
+    pub fn facing() -> Self {
+        Self {
+            crosses: Crossing::Max,
+            ..Self::default()
+        }
+    }
+
     /// Whether two axes say the same, tick marks one of them leaves to the
     /// style being as the other has them, and a title read from a cell being the
     /// same whatever its place in the file and its cache.
@@ -733,7 +758,7 @@ impl Default for Chart {
             legend: None,
             category_axis: AxisOptions::default(),
             value_axis: AxisOptions::default(),
-            secondary_value_axis: AxisOptions::default(),
+            secondary_value_axis: AxisOptions::facing(),
             secondary_category_axis: AxisOptions::hidden(),
             accents: OFFICE_ACCENTS,
             palette: palette::DEFAULT_PALETTE,
@@ -1044,7 +1069,9 @@ impl Book {
                                 .as_ref()
                                 .map(text)
                                 .filter(|n| !n.is_empty())
-                                .unwrap_or_else(|| format!("Series{}", series.index + 1)),
+                                .unwrap_or_else(|| {
+                                    format!("Series{}", u64::from(series.index) + 1)
+                                }),
                             // With a word among them the points are
                             // numbered, as Excel does.
                             xs: if cats.iter().any(|(n, t)| n.is_none() && !t.is_empty()) {
@@ -1507,11 +1534,8 @@ fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
 /// The colour of one point of `count` in a series whose points vary
 /// (`vary`), or that sets a fill for this point.
 fn point_color(chart: &Chart, series: &Series, point: u32, count: usize, vary: bool) -> u32 {
-    series
-        .point_fills
-        .iter()
-        .find(|(i, _)| *i == point)
-        .map(|(_, c)| *c)
+    of_point(&series.point_fills, point)
+        .copied()
         .or(if vary {
             Some(
                 chart
@@ -1730,6 +1754,9 @@ fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> 
                 .sum()
         })
         .collect();
+    // Bars go up and down from where they stand; lines and areas go on from
+    // the one before, whichever way.
+    let parted = matches!(plot.kind, PlotKind::Bar { .. });
     let mut span = |s: &SeriesData, i: usize| {
         let v = s.values.get(i).copied().flatten();
         if grouping == Grouping::Standard {
@@ -1740,7 +1767,11 @@ fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> 
         if grouping == Grouping::PercentStacked {
             v = if totals[i] > 0. { v / totals[i] } else { 0. };
         }
-        let base = if v >= 0. { &mut up[i] } else { &mut down[i] };
+        let base = if v >= 0. || !parted {
+            &mut up[i]
+        } else {
+            &mut down[i]
+        };
         let from = *base;
         *base += v;
         Some((from, *base))
@@ -1774,9 +1805,18 @@ fn cartesian(
     let two_axes =
         chart.plots.iter().any(|p| p.secondary) && chart.plots.iter().any(|p| !p.secondary);
     let group_of = |p: usize| usize::from(two_axes && chart.plots[p].secondary);
+    let values = [&chart.value_axis, &chart.secondary_value_axis];
+    let named = [&chart.category_axis, &chart.secondary_category_axis];
+    // With one of the value axes taken away every plot is on the scale of
+    // the other, and on the primary one's with both.
+    let one_scale = two_axes && values.iter().any(|a| a.deleted);
+    let axes = match one_scale {
+        true => [values[usize::from(values[0].deleted && !values[1].deleted)]; 2],
+        false => values,
+    };
     let percent = [0, 1].map(|group| {
         chart.plots.iter().enumerate().any(|(p, plot)| {
-            group_of(p) == group && plot.kind.grouping() == Grouping::PercentStacked
+            (one_scale || group_of(p) == group) && plot.kind.grouping() == Grouping::PercentStacked
         })
     });
     let categories: Vec<String> = data
@@ -1807,9 +1847,8 @@ fn cartesian(
         .zip(&data.plots)
         .map(|(plot, series)| spans_of(chart, plot, series, count))
         .collect();
-    let axes = [&chart.value_axis, &chart.secondary_value_axis];
     // A logarithmic axis has no place for what is not above zero.
-    let logs = [0, 1].map(|group: usize| log_base(axes[group]).filter(|_| !percent[group]));
+    let logs = axes.map(log_base);
     let x_log = log_base(&chart.category_axis).filter(|_| scatter);
     for (p, plot_spans) in spans.iter_mut().enumerate() {
         if logs[group_of(p)].is_some() {
@@ -1826,8 +1865,11 @@ fn cartesian(
     let mut extent = [(f64::INFINITY, f64::NEG_INFINITY); 2];
     let mut widen = |group: usize, v: f64| {
         if v.is_finite() && (v > 0. || logs[group].is_none()) {
-            let e: &mut (f64, f64) = &mut extent[group];
-            *e = (e.0.min(v), e.1.max(v));
+            for (n, e) in extent.iter_mut().enumerate() {
+                if one_scale || n == group {
+                    *e = (e.0.min(v), e.1.max(v));
+                }
+            }
         }
     };
     for (p, plot_spans) in spans.iter().enumerate() {
@@ -1906,55 +1948,62 @@ fn cartesian(
     // plot comes first: how high it is decides how many steps a value axis
     // up it has.
     let foot_line = |n: usize| looks[n].text.line();
-    let value_title = axis_title(chart, data, 1);
-    let category_title = axis_title(chart, data, 0);
-    let (side_title, foot_title) = if horizontal {
-        ((category_title, 0), (value_title, 1))
-    } else {
-        ((value_title, 1), (category_title, 0))
-    };
-    let mut plot_top = t;
     // The titles beside the plot, each with where its middle is across and
     // how it is turned: upwards unless the file has it otherwise. They and
     // those above and below are set once the plot has its place, being in
-    // the middle of it.
+    // the middle of it. A title is on the side its axis crosses the other
+    // of its pair on, wherever its labels are, and the secondary axis'
+    // outside the primary one's.
     let mut beside_titles: Vec<(String, usize, f32, f32)> = Vec::new();
     let mut level_titles: Vec<(String, usize, f32)> = Vec::new();
-    let turned = |title: &str, n: usize| {
-        let look = &looks[n].title;
-        let turn = look.turn.unwrap_or(-90.);
-        let flat = (look.width(title, measure), look.size * 1.22);
-        (look::Lettering::turned_box(flat, turn).0 + 4., turn)
-    };
-    if let (Some(title), n) = side_title {
-        let (wide, turn) = turned(&title, n);
-        beside_titles.push((title, n, l + MARGIN - SIDE + wide / 2., turn));
-        l += wide + SIDE;
-    }
-    let secondary_shown = two_axes && !chart.secondary_value_axis.deleted;
-    // The secondary category axis, facing the primary one.
-    let far_categories = two_axes && !scatter && !chart.secondary_category_axis.deleted;
-    let far_values = axis_title(chart, data, 2).filter(|_| two_axes);
-    let far_names = axis_title(chart, data, 3).filter(|_| far_categories);
-    let (far_title, top_title) = if horizontal {
-        ((far_names, 3), (far_values, 2))
-    } else {
-        ((far_values, 2), (far_names, 3))
-    };
-    if let (Some(title), n) = far_title {
-        let (wide, turn) = turned(&title, n);
-        beside_titles.push((title, n, r - wide / 2., turn));
-        r -= wide + SIDE;
-    }
-    if let (Some(title), n) = top_title {
-        let line = looks[n].title.line();
-        level_titles.push((title, n, t));
-        plot_top += line + 4.;
-    }
-    if let (Some(title), n) = foot_title {
-        let look = &looks[n].title;
-        level_titles.push((title, n, b - look.line()));
-        b -= look.size * 1.24 + 12.;
+    // The secondary category axis, which a scatter chart draws none of.
+    let far_categories = two_axes && !scatter && !named[1].deleted;
+    // Whether the categories of a group run the other way.
+    let back = |group: usize| named[group].reversed && !scatter;
+    let mut plot_top = t;
+    for group in [1, 0] {
+        if group == 1 && !two_axes {
+            continue;
+        }
+        let beyond = |axis: &AxisOptions, back: bool| (axis.crosses == Crossing::Max) != back;
+        let (value, name) = ([1, 2][group], [0, 3][group]);
+        let value_far = beyond(values[group], back(group));
+        let name_far = beyond(named[group], axes[group].reversed);
+        let value = (axis_title(chart, data, value), value, value_far);
+        let name = (
+            axis_title(chart, data, name).filter(|_| group == 0 || far_categories),
+            name,
+            name_far,
+        );
+        let (upright, level) = if horizontal {
+            (name, value)
+        } else {
+            (value, name)
+        };
+        if let (Some(title), n, far) = upright {
+            let look = &looks[n].title;
+            let turn = look.turn.unwrap_or(-90.);
+            let flat = (look.width(&title, measure), look.size * 1.22);
+            let wide = look::Lettering::turned_box(flat, turn).0 + 4.;
+            if far {
+                beside_titles.push((title, n, r - wide / 2., turn));
+                r -= wide + SIDE;
+            } else {
+                beside_titles.push((title, n, l + MARGIN - SIDE + wide / 2., turn));
+                l += wide + SIDE;
+            }
+        }
+        if let (Some(title), n, far) = level {
+            let look = &looks[n].title;
+            let room = look.size * 1.24 + 12.;
+            if far {
+                level_titles.push((title, n, plot_top));
+                plot_top += room;
+            } else {
+                level_titles.push((title, n, b - look.line()));
+                b -= room;
+            }
+        }
     }
     let unlabelled = |axis: &AxisOptions| axis.deleted || axis.labels == LabelSide::None;
     let (foot_deleted, side_deleted) = if horizontal {
@@ -1977,50 +2026,40 @@ fn cartesian(
         .flatten()
         .map(|s| s.name.clone())
         .collect();
-    if secondary_shown && horizontal {
-        plot_top += foot_line(2) + 6.;
-    }
-    if far_categories && !horizontal {
-        plot_top += foot_line(3);
-    }
     let table_text = chart.look().table.0;
     let row = table_text.size * 1.58;
     if table.is_some() {
         b -= row * (names.len() + 1) as f32;
     }
     let edge = l;
-    let mut far = 0.;
-    if far_categories && horizontal {
-        far = looks[3].text.widest(&categories, measure) + BESIDE;
-    }
     let steps_for = |length: f32| match horizontal {
         true => steps_along(length),
         false => steps_up(length),
     };
     let scales_for = |length: f32| -> [(f64, f64, f64); 2] {
         [0, 1].map(|group| {
-            if percent[group] {
-                // Every tenth, or every fifth where there is no room.
-                let step = if steps_for(length) >= 10 { 0.1 } else { 0.2 };
-                return (0., 1., step);
-            }
             let (lo, hi) = extent[group];
+            // Shares have as good as none beyond them, but a narrow band of
+            // them has its room towards zero.
+            let room = if percent[group] { 1e-12 } else { 0.05 };
             match logs[group] {
                 Some(base) => log_scale(lo, hi, axes[group], base, length),
-                None => axis_scale(lo, hi, axes[group], 0.05, steps_for(length)),
+                None => axis_scale(lo, hi, axes[group], room, steps_for(length)),
             }
         })
     };
+    let share = NumberFormat::new(SHARE);
     let labels_for = |scales: &[(f64, f64, f64); 2]| -> Vec<Vec<String>> {
         let label = |group: usize, v: f64| -> String {
-            if percent[group] {
-                return format!("{}%", (v * 100.).round());
-            }
             let (v, step) = match logs[group] {
                 Some(base) => (base.powf(v), base.powf(v)),
                 None => (v, scales[group].2),
             };
-            axis_label(axes[group], formats[group].as_ref(), step, v)
+            let format = match percent[group] {
+                true => Some(&share),
+                false => formats[group].as_ref(),
+            };
+            axis_label(axes[group], format, step, v)
         };
         (0..2)
             .map(|g| steps(scales[g]).into_iter().map(|v| label(g, v)).collect())
@@ -2053,12 +2092,13 @@ fn cartesian(
             .all(|p| matches!(p.kind, PlotKind::Area { .. }));
     // Where the category axis crosses the values, and the value axis the
     // categories, and so where their labels are.
-    let across_values = |scale: (f64, f64, f64)| {
-        let at = crossing(chart.category_axis.crosses, scale, logs[0]);
-        Beside::new(&chart.category_axis, at, chart.value_axis.reversed)
+    let across_values = |group: usize, scale: (f64, f64, f64)| {
+        let axis = named[group];
+        let at = crossing(axis.crosses, scale, logs[group]);
+        Beside::new(axis, at, axes[group].reversed)
     };
-    let along_categories = |length: f32| {
-        let crosses = chart.value_axis.crosses;
+    let along_categories = |group: usize, length: f32| {
+        let crosses = values[group].crosses;
         let at = if scatter {
             crossing(crosses, x_scale_for(length), x_log)
         } else {
@@ -2070,25 +2110,49 @@ fn cartesian(
                 Crossing::At(n) => ((n - 1.) / last).clamp(0., 1.),
             }
         };
-        let reversed = chart.category_axis.reversed && !scatter;
-        Beside::new(&chart.value_axis, at, reversed)
+        Beside::new(values[group], at, back(group))
+    };
+    // The secondary axes with labels: of the values, and of the categories.
+    let far_valued = two_axes && !unlabelled(values[1]);
+    let far_named = far_categories && !unlabelled(named[1]);
+    let far_level = if horizontal { far_valued } else { far_named };
+    // How far the secondary labels of a pair of axes are beyond the
+    // primary ones along the same edge of the plot, above or below it and
+    // beside it.
+    let under = match horizontal {
+        true => SECOND_ROW,
+        false => SECOND_ROW + outer.len() as f32 * LEVEL,
     };
     // Labels above or below the plot, as far as they are not over it.
     // Under bars the values keep theirs, above the table.
+    let mut rooms = (0., 0.);
+    let mut taken = None;
+    let level_place = |group: usize| match horizontal {
+        true => along_categories(group, r - l),
+        false => across_values(group, scales_for(b - plot_top)[group]),
+    };
     if (table.is_none() || horizontal) && !foot_deleted {
-        let place = match horizontal {
-            true => along_categories(r - l),
-            false => across_values(scales_for(b - plot_top)[0]),
-        };
+        let place = level_place(0);
         let mut room = looks[usize::from(horizontal)].text.size * 1.24;
         if !horizontal {
             room += outer.len() as f32 * LEVEL;
         }
-        match place.room(room, b - plot_top) {
-            (below, 0.) => b -= below,
-            (_, above) => plot_top += above,
-        }
+        rooms = place.room(room, b - plot_top);
+        taken = place.edge();
     }
+    if far_level {
+        let place = level_place(1);
+        let room = looks[if horizontal { 2 } else { 3 }].text.size * 1.24;
+        rooms = match place.edge() {
+            Some(true) if taken == Some(true) => (rooms.0, rooms.1 + SECOND_ROW),
+            Some(false) if taken == Some(false) => (rooms.0 + SECOND_ROW, rooms.1),
+            _ => {
+                let own = place.room(room, b - plot_top);
+                (f32::max(rooms.0, own.0), f32::max(rooms.1, own.1))
+            }
+        };
+    }
+    (b, plot_top) = (b - rooms.0, plot_top + rooms.1);
     let beside = |labels: &[String], n: usize| {
         let mut room = if side_deleted {
             MARGIN - SIDE
@@ -2104,14 +2168,29 @@ fn cartesian(
         }
         room
     };
+    // The room at the left and at the right for the labels of the primary
+    // axis up the plot, which take `need`, and those of the secondary one.
+    let both = |first: Beside, need: f32, second: Option<(Beside, f32)>, length: f32| {
+        let (mut left, mut right) = first.room(need, length);
+        if table.is_some() {
+            (left, right) = (need, 0.);
+        }
+        if let Some((place, need)) = second {
+            let own = place.room(need, length);
+            let one_edge = !side_deleted && first.edge() == place.edge();
+            let with = |a: f32, b: f32| if one_edge { a + b } else { a.max(b) };
+            (left, right) = (with(left, own.0), with(right, own.1));
+        }
+        (left, right)
+    };
     let scales = if horizontal {
-        r -= far.min((r - l) * 0.3);
         let room = beside(&categories, 0).min((r - l) * 0.4);
-        let place = across_values(scales_for(r - l - room)[0]);
-        let (left, right) = match table {
-            Some(_) => (room, 0.),
-            None => place.room(room, r - l),
-        };
+        let likely = scales_for(r - l - room);
+        let second = far_named.then(|| {
+            let room = looks[3].text.widest(&categories, measure) + BESIDE;
+            (across_values(1, likely[1]), room.min((r - l) * 0.3))
+        });
+        let (left, right) = both(across_values(0, likely[0]), room, second, r - l);
         (l, r) = (l + left, r - right);
         scales_for(r - l)
     } else {
@@ -2121,16 +2200,14 @@ fn cartesian(
     let value_labels = labels_for(&scales);
     if !horizontal {
         let room = beside(&value_labels[0], 1).min((r - l) * 0.4);
-        let mut sides = along_categories(r - l - room).room(room, r - l);
-        if table.is_some() {
-            sides.0 = room;
-        }
+        let second = far_valued.then(|| {
+            let room = looks[2].text.widest(&value_labels[1], measure) + BESIDE;
+            (along_categories(1, r - l), room.min((r - l) * 0.3))
+        });
+        let place = along_categories(0, r - l - room);
+        let (left, right) = both(place, room, second, r - l);
         // At the right they have the margin there is.
-        (l, r) = (l + sides.0, r - (sides.1 - MARGIN * 0.4).max(0.));
-        if secondary_shown {
-            let room = looks[2].text.widest(&value_labels[1], measure) + BESIDE - 6.6;
-            r -= room.min((r - l) * 0.3);
-        }
+        (l, r) = (l + left, r - (right - MARGIN * 0.4).max(0.));
     }
     if r - l < 8. || b - plot_top < 8. {
         return;
@@ -2157,7 +2234,7 @@ fn cartesian(
         x_scale: x_scale.map(|(x0, x1, _)| (x0, x1)),
         x_log,
         count,
-        category_reversed: chart.category_axis.reversed != horizontal,
+        category_reversed: named.map(|a| a.reversed != horizontal),
         edges,
     };
     let plot_box = (l, plot_top, r - l, b - plot_top);
@@ -2181,7 +2258,7 @@ fn cartesian(
     let groups = if two_axes { 2 } else { 1 };
     let axes_from = marks.len();
     // Minor gridlines lie under everything, five to a step as Excel has it.
-    for group in (0..groups).filter(|g| axes[*g].minor_gridlines) {
+    for group in (0..groups).filter(|g| values[*g].minor_gridlines) {
         for v in minor_steps_of(scales[group], logs[group]) {
             let at = frame.scaled_at(group, v);
             rule(along(at), &looks[1 + group].minor_gridlines, marks);
@@ -2198,9 +2275,9 @@ fn cartesian(
             );
         }
     }
-    // The primary axes, each by how far along the other it is.
-    let value_place = along_categories(r - l);
-    let category_place = across_values(scales[0]);
+    // The axes, each by how far along the other of its pair it is.
+    let value_place = [0, 1].map(|g| along_categories(g, r - l));
+    let category_place = [0, 1].map(|g| across_values(g, scales[g]));
     let across_at = |share: f32| match horizontal {
         true => b - share * (b - plot_top),
         false => l + share * (r - l),
@@ -2208,6 +2285,36 @@ fn cartesian(
     let along_at = |share: f32| match horizontal {
         true => l + share * (r - l),
         false => b - share * (b - plot_top),
+    };
+    // A secondary axis along an edge of the plot that has the primary one's
+    // labels is out beyond them, with its own.
+    let aside = match horizontal {
+        true => looks[0].text.widest(&categories, measure) + 11.,
+        false => looks[1].text.widest(&value_labels[0], measure) + 11.,
+    };
+    let pushed = |first: &Beside, labelled: bool, by: f32, share: f32| {
+        let edge = first.edge().filter(|_| two_axes && labelled);
+        match edge {
+            Some(true) if share >= 1. => by,
+            Some(false) if share <= 0. => -by,
+            _ => 0.,
+        }
+    };
+    let value_at = |group: usize, share: f32| {
+        let by = match (group, horizontal) {
+            (0, _) => 0.,
+            (_, true) => -pushed(&value_place[0], !foot_deleted, under, share),
+            (_, false) => pushed(&value_place[0], !side_deleted, aside, share),
+        };
+        across_at(share) + by
+    };
+    let names_at = |group: usize, share: f32| {
+        let by = match (group, horizontal) {
+            (0, _) => 0.,
+            (_, true) => pushed(&category_place[0], !side_deleted, aside, share),
+            (_, false) => -pushed(&category_place[0], !foot_deleted, under, share),
+        };
+        along_at(share) + by
     };
     // How far an axis' tick marks reach from it, towards where the other
     // axis starts and away.
@@ -2217,9 +2324,10 @@ fn cartesian(
         Some(TickMark::Outside) => Some((0., TICK)),
         Some(TickMark::Cross) => Some((-TICK, TICK)),
     };
-    // Gridlines and value labels, the secondary axis' on the far side.
+    // Gridlines and value labels.
     for group in 0..groups {
-        let (axis, look) = (axes[group], &looks[1 + group]);
+        let (axis, look) = (values[group], &looks[1 + group]);
+        let place = value_place[group];
         let text = &look.text;
         let line = text.line();
         for (v, label) in value_ticks[group].iter().zip(&value_labels[group]) {
@@ -2227,37 +2335,24 @@ fn cartesian(
             if axis.gridlines {
                 rule(along(at), &look.gridlines, marks);
             }
-            if axis.deleted {
+            if unlabelled(axis) {
                 continue;
             }
-            let far = group == 1;
-            if !far && axis.labels == LabelSide::None {
-                continue;
-            }
-            let from = across_at(value_place.labels);
-            let (x, y, align) = match (horizontal, far) {
-                (true, false) if value_place.beyond => (at, from - 15.9 - line / 2., Align::Center),
+            let from = value_at(group, place.labels);
+            let (x, y, align) = match (horizontal, place.beyond) {
+                (true, true) => (at, from - 15.9 - line / 2., Align::Center),
                 (true, false) => (at, from + 15.9 - line / 2., Align::Center),
-                (true, true) => (at, plot_top - 6. - line, Align::Center),
-                (false, false) if value_place.beyond => {
-                    (from + BESIDE, at - line / 2., Align::Start)
-                }
+                (false, true) => (from + BESIDE, at - line / 2., Align::Start),
                 (false, false) => (from - BESIDE, at - line / 2., Align::End),
-                (false, true) => (r + BESIDE, at - line / 2., Align::Start),
             };
             marks.push(text.mark(x, y, label, align));
         }
         if let Some(line) = look.line.filter(|_| !axis.deleted) {
-            let at = match (horizontal, group == 1) {
-                (_, false) => across_at(value_place.line),
-                (false, true) => r,
-                (true, true) => plot_top,
-            };
+            let at = value_at(group, place.line);
             rule(across(at), &line, marks);
             // Its tick marks, away from the plot or from the axis' labels.
             if let Some((from, to)) = reach(axis) {
-                let beyond = group == 1 || value_place.beyond;
-                let out = if beyond == horizontal { -1. } else { 1. };
+                let out = if place.beyond == horizontal { -1. } else { 1. };
                 for v in &value_ticks[group] {
                     let v = frame.scaled_at(group, *v);
                     let ends = [at + from * out, at + to * out];
@@ -2274,7 +2369,7 @@ fn cartesian(
         // At the edges of the categories, or on them where the plot starts
         // at the first.
         if frame.edges {
-            return (i < count).then(|| frame.band_start(i) + band / 2.);
+            return (i < count).then(|| frame.band_start(0, i) + band / 2.);
         }
         let start = if horizontal { plot_top } else { l };
         Some(start + band * i as f32)
@@ -2351,35 +2446,41 @@ fn cartesian(
         };
         ((room / band).ceil() as usize).max(1)
     };
-    // The secondary category axis is along the far side of the plot.
+    // The category axis sits where the values cross zero, or where it is
+    // told to, and bars and areas stand on it.
+    let bases = [0, 1].map(|g| along_at(category_place[g].line));
+    let outward = |group: usize| match horizontal == category_place[group].beyond {
+        true => 1.,
+        false => -1.,
+    };
     if far_categories {
-        let far = if horizontal { r } else { plot_top };
-        if let Some(line) = &looks[3].line {
-            rule(along(far), line, marks);
-            let out = if horizontal { 1. } else { -1. };
-            ticks(&chart.secondary_category_axis, line, far, out, marks);
+        let (axis, look, place, outward) = (named[1], &looks[3], category_place[1], outward(1));
+        if let Some(line) = &look.line {
+            let at = names_at(1, place.line);
+            rule(along(at), line, marks);
+            ticks(axis, line, at, outward, marks);
         }
-        let text = &looks[3].text;
-        for (i, name) in categories.iter().enumerate().step_by(every(3)) {
-            let middle = frame.band_start(i) + band / 2.;
-            let (x, y, align) = if horizontal {
-                (far + BESIDE, middle - text.line() / 2., Align::Start)
-            } else {
-                (middle, far - 8. - text.line(), Align::Center)
+        let text = &look.text;
+        let from = names_at(1, place.labels);
+        let step = if far_named { every(3) } else { count.max(1) };
+        for (i, name) in categories.iter().enumerate().step_by(step) {
+            if !far_named || name.is_empty() {
+                continue;
+            }
+            let middle = frame.band_start(1, i) + band / 2.;
+            let up = middle - text.line() / 2.;
+            let (x, y, align) = match (horizontal, place.beyond) {
+                (true, false) => (from - BESIDE, up, Align::End),
+                (true, true) => (from + BESIDE, up, Align::Start),
+                (false, _) => {
+                    let y = from + 15.9 * outward - text.line() / 2.;
+                    (middle, y, Align::Center)
+                }
             };
             marks.push(text.mark(x, y, name, align));
         }
     }
-    // The category axis sits where the values cross zero, or where it is
-    // told to, and bars and areas stand on it.
-    let zero = along_at(category_place.line);
-    let (v0, v1, _) = scales[1];
-    let bases = [zero, frame.scaled_at(1, 0f64.clamp(v0.min(v1), v0.max(v1)))];
-    let outward = if horizontal == category_place.beyond {
-        1.
-    } else {
-        -1.
-    };
+    let (zero, outward, category_place) = (bases[0], outward(0), category_place[0]);
     if !chart.category_axis.deleted {
         if let Some(line) = &looks[0].line {
             rule(along(zero), line, marks);
@@ -2411,7 +2512,7 @@ fn cartesian(
                 if name.is_empty() {
                     continue;
                 }
-                let middle = frame.band_start(i) + band / 2.;
+                let middle = frame.band_start(0, i) + band / 2.;
                 let up = middle - text.line() / 2.;
                 let (x, y, align) = match (horizontal, category_place.beyond) {
                     (true, false) => (from - BESIDE, up, Align::End),
@@ -2432,7 +2533,7 @@ fn cartesian(
                 let middle_line = far - LEVEL / 2. * outward;
                 for (n, &i) in starts.iter().enumerate() {
                     let last = starts.get(n + 1).copied().unwrap_or(count) - 1;
-                    let (a, z) = (frame.band_start(i), frame.band_start(last));
+                    let (a, z) = (frame.band_start(0, i), frame.band_start(0, last));
                     let (a, z) = (a.min(z), a.max(z) + band);
                     for edge in [a, z] {
                         let ends = match horizontal {
@@ -2478,15 +2579,30 @@ fn cartesian(
         let (plot, series, plot_spans) = (&chart.plots[p], &data.plots[p], &spans[p]);
         let group = group_of(p);
         let value_at = |v: f64| frame.value_at(group, frame.clamp(group, v));
-        // Where a span starts: on the axis, or on the span under it.
-        let base_at = |v: f64| if v == 0. { bases[group] } else { value_at(v) };
+        // Where a span starts: on the axis, or on the span under it. The
+        // foot of a pile of bars is no value a logarithmic axis has: they
+        // stand on its end, wherever it is crossed.
+        let piled =
+            matches!(plot.kind, PlotKind::Bar { .. }) && plot.kind.grouping() != Grouping::Standard;
+        let stand = match logs[group] {
+            Some(_) if piled => frame.scaled_at(group, scales[group].0),
+            _ => bases[group],
+        };
+        let base_at = |v: f64| if v == 0. { stand } else { value_at(v) };
         let joined = chart.blanks == Blanks::Joined;
         match &plot.kind {
             PlotKind::Bar { gap, overlap, .. } => {
-                let bars = frame.bars(series.len(), *gap, *overlap);
+                let bars = frame.bars(group, series.len(), *gap, *overlap);
                 let vary = plot.vary_colors && series.len() == 1;
                 // Bars too many to see how each is shaded are of one colour.
                 let many = count * series.len() > 400;
+                let drawn = match piled {
+                    true => thin::piles(plot_spans, band, |v| match v == 0. {
+                        true => stand,
+                        false => value_at(v),
+                    }),
+                    false => Vec::new(),
+                };
                 // Every shadow lies under every bar.
                 let mut boxes = Vec::new();
                 for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
@@ -2497,6 +2613,21 @@ fn cartesian(
                         };
                         let (a, z) = (base_at(*from), value_at(*to));
                         let (across, bar) = bars(i, n);
+                        placed.push(decor::Placed {
+                            plot: p,
+                            series: n,
+                            point: i,
+                            anchor: decor::Anchor::Bar {
+                                base: a,
+                                end: z,
+                                across: across + bar / 2.,
+                            },
+                        });
+                        let (a, z) = match drawn.get(n).map(|s| s[i]) {
+                            Some(None) => continue,
+                            Some(Some((from, to))) => (base_at(from), value_at(to)),
+                            None => (a, z),
+                        };
                         let mut body = chart.point_body(plot, s, i, points, vary);
                         if many {
                             body = body.flat(ground);
@@ -2508,16 +2639,6 @@ fn cartesian(
                         };
                         look::cast_rect(place, &body, ground, marks);
                         look::paint_box(place, &body, ground, &mut boxes);
-                        placed.push(decor::Placed {
-                            plot: p,
-                            series: n,
-                            point: i,
-                            anchor: decor::Anchor::Bar {
-                                base: a,
-                                end: z,
-                                across: across + bar / 2.,
-                            },
-                        });
                     }
                 }
                 marks.append(&mut boxes);
@@ -2526,7 +2647,7 @@ fn cartesian(
                 for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
                     // Runs of points, broken where a value is missing.
                     for run in runs(span) {
-                        let x = |i: usize| frame.band_start(i) + band / 2.;
+                        let x = |i: usize| frame.band_start(group, i) + band / 2.;
                         let mut points: Vec<(f32, f32)> = run
                             .iter()
                             .map(|&(i, (_, to))| (x(i), value_at(to)))
@@ -2558,7 +2679,7 @@ fn cartesian(
                     let body = chart.body(plot, s);
                     let marker = chart.marker(plot, s, marked);
                     let point = |&(i, (_, to)): &(usize, (f64, f64))| {
-                        (frame.band_start(i) + band / 2., value_at(to))
+                        (frame.band_start(group, i) + band / 2., value_at(to))
                     };
                     for run in runs_joined(span, joined) {
                         let points: Vec<(f32, f32)> = run.iter().map(point).collect();
@@ -2719,8 +2840,14 @@ fn cartesian(
     decor::draw_labels(frame.horizontal, chart, data, &placed, measure, marks);
 }
 
+/// The number format of a 100% stacked plot's axis, unless it has its own.
+const SHARE: &str = "0%";
+
 /// How long tick marks are.
 const TICK: f32 = 5.;
+
+/// How far apart the labels of two axes along one edge of the plot are.
+const SECOND_ROW: f32 = 24.;
 
 /// How much each outer level of a category axis takes beside the inner.
 const LEVEL: f32 = 22.8;
@@ -2823,6 +2950,15 @@ impl Beside {
             line,
             labels,
             beyond: high != reversed,
+        }
+    }
+
+    /// Whether the labels are beyond the far edge of the plot (`true`) or
+    /// before the near one, or neither, being over it.
+    fn edge(&self) -> Option<bool> {
+        match self.beyond {
+            true => (self.labels >= 1.).then_some(true),
+            false => (self.labels <= 0.).then_some(false),
         }
     }
 

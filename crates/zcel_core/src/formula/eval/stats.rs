@@ -31,6 +31,76 @@ fn percentile(values: &[f64], k: f64, exclusive: bool) -> Result<f64> {
     Ok(values[low] + fraction * (values[high] - values[low]))
 }
 
+/// Excel's arithmetic at the ends of a number's reach, in the functions
+/// that sum squares: a result too large is taken for nothing and the
+/// calculation goes on, the passing remembered; one too small for a full
+/// number is nothing.
+#[derive(Default)]
+struct Reach {
+    passed: bool,
+}
+
+impl Reach {
+    fn keep(&mut self, x: f64) -> f64 {
+        if !x.is_finite() {
+            self.passed = true;
+            0.
+        } else if x.abs() < f64::MIN_POSITIVE {
+            0.
+        } else {
+            x
+        }
+    }
+
+    fn sum(&mut self, all: impl Iterator<Item = f64>) -> f64 {
+        all.fold(0., |sum, x| {
+            let x = self.keep(x);
+            self.keep(sum + x)
+        })
+    }
+}
+
+/// The sum of the numbers and that of the squares of their deviations.
+fn squares(all: &[f64], reach: &mut Reach) -> (f64, f64) {
+    let sum = reach.sum(all.iter().copied());
+    let mean = reach.keep(sum / all.len() as f64);
+    let squares = reach.sum(all.iter().map(|x| (x - mean) * (x - mean)));
+    (sum, squares)
+}
+
+/// The deviation KURT and SKEW divide by, from the sum of squares divided
+/// by `of`. A sum that comes to nothing, also by having passed the reach,
+/// is `#DIV/0!` before the passing is `#NUM!`.
+fn deviation(all: &[f64], of: f64) -> Result<f64> {
+    let mut reach = Reach::default();
+    let (_, squares) = squares(all, &mut reach);
+    let s = reach.keep(squares / of).sqrt();
+    if s == 0. {
+        Err(CellError::Div0)
+    } else if reach.passed {
+        Err(CellError::Num)
+    } else {
+        Ok(s)
+    }
+}
+
+/// `#NUM!` where the sum of the squares of the numbers or the square of
+/// their sum is out of reach, though the variance itself is not.
+fn variance(all: &[f64], population: bool) -> Result<f64> {
+    let mut reach = Reach::default();
+    let n = all.len() as f64;
+    let (sum, squares) = squares(all, &mut reach);
+    let whole = reach.sum(all.iter().map(|x| x * x));
+    reach.keep(sum * sum);
+    if population {
+        reach.keep(n * whole);
+    }
+    if reach.passed {
+        return Err(CellError::Num);
+    }
+    Ok(reach.keep(squares / if population { n } else { n - 1. }))
+}
+
 impl Eval<'_> {
     /// Every value AVERAGEA, MAXA and MINA see: in ranges, text counts as 0
     /// and booleans as 0 or 1; literal arguments are coerced to numbers.
@@ -128,13 +198,10 @@ impl Eval<'_> {
                 let mut all = Vec::new();
                 self.numbers(args, |n| all.push(n))?;
                 let population = name.ends_with('P');
-                let n = all.len() as f64;
                 if all.is_empty() || (!population && all.len() < 2) {
                     return Err(CellError::Div0);
                 }
-                let mean = all.iter().sum::<f64>() / n;
-                let squares: f64 = all.iter().map(|x| (x - mean).powi(2)).sum();
-                let variance = squares / if population { n } else { n - 1. };
+                let variance = variance(&all, population)?;
                 if name.starts_with("STDEV") {
                     variance.sqrt()
                 } else {
@@ -261,38 +328,34 @@ impl Eval<'_> {
                     return Err(CellError::Num);
                 }
                 let mean = all.iter().sum::<f64>() / n;
-                let moment = |p: i32| all.iter().map(|x| (x - mean).powi(p)).sum::<f64>();
+                // The sum of the deviations, each divided by the standard
+                // deviation, to a power.
+                let moment = |of: f64, p: i32| -> Result<f64> {
+                    let s = deviation(&all, of)?;
+                    Ok(all.iter().map(|x| ((x - mean) / s).powi(p)).sum())
+                };
                 match name {
                     "AVEDEV" => all.iter().map(|x| (x - mean).abs()).sum::<f64>() / n,
-                    "DEVSQ" => moment(2),
+                    "DEVSQ" => {
+                        let mut reach = Reach::default();
+                        let (_, squares) = squares(&all, &mut reach);
+                        if reach.passed {
+                            return Err(CellError::Num);
+                        }
+                        squares
+                    }
                     "SKEW" => {
                         if all.len() < 3 {
                             return Err(CellError::Div0);
                         }
-                        let s = (moment(2) / (n - 1.)).sqrt();
-                        if s == 0. {
-                            return Err(CellError::Div0);
-                        }
-                        n / ((n - 1.) * (n - 2.))
-                            * all.iter().map(|x| ((x - mean) / s).powi(3)).sum::<f64>()
+                        n / ((n - 1.) * (n - 2.)) * moment(n - 1., 3)?
                     }
-                    "SKEW.P" => {
-                        let s = (moment(2) / n).sqrt();
-                        if s == 0. {
-                            return Err(CellError::Div0);
-                        }
-                        moment(3) / n / s.powi(3)
-                    }
+                    "SKEW.P" => moment(n, 3)? / n,
                     _ => {
                         if all.len() < 4 {
                             return Err(CellError::Div0);
                         }
-                        let s = (moment(2) / (n - 1.)).sqrt();
-                        if s == 0. {
-                            return Err(CellError::Div0);
-                        }
-                        let sum4 = all.iter().map(|x| ((x - mean) / s).powi(4)).sum::<f64>();
-                        n * (n + 1.) / ((n - 1.) * (n - 2.) * (n - 3.)) * sum4
+                        n * (n + 1.) / ((n - 1.) * (n - 2.) * (n - 3.)) * moment(n - 1., 4)?
                             - 3. * (n - 1.).powi(2) / ((n - 2.) * (n - 3.))
                     }
                 }
@@ -301,13 +364,10 @@ impl Eval<'_> {
                 let mut all = Vec::new();
                 self.numbers_a(args, |n| all.push(n))?;
                 let population = name.ends_with("PA");
-                let n = all.len() as f64;
                 if all.is_empty() || (!population && all.len() < 2) {
                     return Err(CellError::Div0);
                 }
-                let mean = all.iter().sum::<f64>() / n;
-                let squares: f64 = all.iter().map(|x| (x - mean).powi(2)).sum();
-                let variance = squares / if population { n } else { n - 1. };
+                let variance = variance(&all, population)?;
                 if name.starts_with("STDEV") {
                     variance.sqrt()
                 } else {

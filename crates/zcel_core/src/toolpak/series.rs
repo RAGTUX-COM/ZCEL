@@ -32,9 +32,15 @@ impl Forecasts {
             input,
             by: lies(input.range).unwrap_or_default(),
             range: variable.range,
-            count: variable.values.len() as u32,
+            count: variable.count as u32,
             variable,
         })
+    }
+
+    /// Refuses the forecasts, and their errors, where they do not fit.
+    fn room(&self, page: &Page, errors: bool) -> Result<(), ToolError> {
+        let (rows, cols) = self.place(u32::from(errors), self.count - 1);
+        page.room(u64::from(rows) + 1, u64::from(cols) + 1)
     }
 
     /// The cell of value `i`.
@@ -112,7 +118,9 @@ pub(super) fn moving_average(
         return refuse("Interval cannot be greater than the data points.");
     }
     let over = interval as u32;
+    line.room(page, errors)?;
     for i in 0..line.count {
+        page.step(i as usize, line.count as usize)?;
         let average = match i + 1 < over {
             true => Written::Error(CellError::NA),
             false => {
@@ -164,7 +172,9 @@ pub(super) fn smoothing(
         crate::value::format_general((n * scale).round() / scale)
     };
     let (rest, damping) = (shown(1. - damping), shown(damping));
+    line.room(page, errors)?;
     for i in 0..line.count {
+        page.step(i as usize, line.count as usize)?;
         let before = |i: u32| page.relative(input, line.actual(i - 1), line.actual(i - 1));
         let smoothed = match i {
             0 => Written::Error(CellError::NA),
@@ -350,7 +360,8 @@ pub(super) fn sampling(
     method: SamplingMethod,
 ) -> Result<(), ToolError> {
     let variables = page.variables(input, GroupedBy::Columns, labels)?;
-    let values: Option<Vec<f64>> = variables.iter().flat_map(|v| v.values.clone()).collect();
+    let values: Option<Vec<Vec<f64>>> = variables.iter().map(Variable::full).collect();
+    let values = values.map(|columns| columns.concat());
     let Some(values) = values.filter(|v| !v.is_empty()) else {
         return refuse("Input range cannot contain blank cells.");
     };
@@ -366,6 +377,7 @@ pub(super) fn sampling(
                 );
             }
             let every = period as usize;
+            page.room((values.len() / every) as u64, 1)?;
             values
                 .iter()
                 .skip(every - 1)
@@ -377,9 +389,7 @@ pub(super) fn sampling(
             if !whole(count) {
                 return refuse("Number of samples must be an integer greater than zero.");
             }
-            if count > f64::from(crate::MAX_ROWS) {
-                return refuse(OFF_THE_SHEET);
-            }
+            page.room(count.min(1e9) as u64, 1)?;
             let mut rand = Rand::seeded(seed);
             (0..count as u32)
                 .map(|_| values[rand.below(values.len())])

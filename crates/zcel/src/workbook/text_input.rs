@@ -101,6 +101,8 @@ pub(super) enum TextTarget {
     Shape,
     /// The name typed in a row of the Selection pane.
     ObjectName,
+    /// A number of the Format Shape pane.
+    FormatPane,
     /// The section of a header or footer typed in place in Page Layout
     /// view.
     HeaderFooter,
@@ -236,6 +238,7 @@ impl Workbook {
             match self.task_panes.dock.shown() {
                 Some(PaneId::AltText | PaneId::Accessibility) => TextTarget::AltText,
                 Some(PaneId::Selection) => TextTarget::ObjectName,
+                Some(PaneId::FormatShape) => TextTarget::FormatPane,
                 _ => TextTarget::CommentReply,
             },
             TextTarget::ThemeSet,
@@ -289,7 +292,7 @@ impl Workbook {
             TextTarget::PivotSearch => &self.pivots.pane.focus,
             TextTarget::Navigation => &self.task_panes.nav.focus,
             TextTarget::Shape => &self.shape_tools.text_focus,
-            TextTarget::ObjectName => &self.task_panes.focus,
+            TextTarget::ObjectName | TextTarget::FormatPane => &self.task_panes.focus,
             TextTarget::HeaderFooter => &self.page_layout.focus,
         }
     }
@@ -345,6 +348,7 @@ impl Workbook {
             TextTarget::Navigation => Some(&self.task_panes.nav.search),
             TextTarget::Shape => self.shape_tools.typing.as_ref().map(|t| &t.text),
             TextTarget::ObjectName => self.task_panes.objects.naming.as_ref().map(|(_, n)| n),
+            TextTarget::FormatPane => self.task_panes.format.buffer_ref(),
             TextTarget::HeaderFooter => self.page_layout.buffer_ref(),
         }
     }
@@ -517,6 +521,11 @@ impl Workbook {
             TextTarget::Shape => self.edit_shape_text(cx, f),
             TextTarget::ObjectName => {
                 if let Some((_, b)) = &mut self.task_panes.objects.naming {
+                    f(b);
+                }
+            }
+            TextTarget::FormatPane => {
+                if let Some(b) = self.task_panes.format.buffer() {
                     f(b);
                 }
             }

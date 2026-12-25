@@ -1547,7 +1547,25 @@ pub(super) fn checkbox(
     toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    checkbox_of(controls::access_label(&label), checked, cx, Rc::new(toggle))
+    checkbox_of(
+        controls::access_label(&label),
+        Some(checked),
+        cx,
+        Rc::new(toggle),
+    )
+}
+
+/// A [`checkbox`] that may be neither ticked nor clear (`None`): of what
+/// it stands for the selection has some.
+#[track_caller]
+pub(super) fn tri_checkbox(
+    label: impl Into<SharedString>,
+    state: Option<bool>,
+    cx: &mut Context<Workbook>,
+    toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    checkbox_of(controls::access_label(&label), state, cx, Rc::new(toggle))
 }
 
 /// A checkbox whose label is the document's own words, a column's
@@ -1560,16 +1578,22 @@ pub(super) fn plain_checkbox(
     toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    checkbox_of((label.to_string(), None), checked, cx, Rc::new(toggle))
+    checkbox_of(
+        (label.to_string(), None),
+        Some(checked),
+        cx,
+        Rc::new(toggle),
+    )
 }
 
 #[track_caller]
 fn checkbox_of(
     (text, key): (String, Option<usize>),
-    checked: bool,
+    state: Option<bool>,
     cx: &mut Context<Workbook>,
     toggle: Press,
 ) -> Stateful<Div> {
+    let checked = state == Some(true);
     let access = controls::access_key(&text, key);
     let id = widget_id(std::panic::Location::caller(), text.clone());
     let extra = Extra {
@@ -1577,15 +1601,20 @@ fn checkbox_of(
         adjust: None,
     };
     let (focused, stop_id) = stop_with(&id, Kind::Check, false, toggle.clone(), extra);
-    let el = Access::new(Role::CheckBox, text.clone())
+    let mut says = Access::new(Role::CheckBox, text.clone())
         .toggled(checked)
         .shortcut(access_shortcut(access))
-        .current(focused)
-        .apply(div().id(id));
+        .current(focused);
+    if state.is_none() {
+        says.toggled = Some(gpui::accesskit::Toggled::Mixed);
+    }
+    let el = says.apply(div().id(id));
     let el = revealed(pressed(el, &stop_id, cx, toggle), focused);
     controls::marked(
         el,
-        controls::check_mark(checked, false),
+        controls::check_mark(checked, false).when(state.is_none(), |d| {
+            d.child(div().size(px(6.)).bg(colors::fg2()))
+        }),
         controls::underlined(&text, key),
         focused,
         false,

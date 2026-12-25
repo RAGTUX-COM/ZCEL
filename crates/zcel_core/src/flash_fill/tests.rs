@@ -16,8 +16,9 @@ const EXCEL_ODD: [&str; 9] = [
     "ip last",
 ];
 
-/// Long cells in many columns have more ways to be cut than there is time
-/// to try: the search gives up, and the window is not held for minutes.
+/// Long cells in many columns have more ways to be cut than are tried: the
+/// search gives up once it has done its share of work, wherever it is
+/// then, and is as soon over on a fast computer as its work is.
 #[test]
 fn a_search_without_end_is_given_up() {
     let word = "ab cd-ef, gh.ij/kl:mn;op_qr ";
@@ -28,13 +29,34 @@ fn a_search_without_end_is_given_up() {
     let mut examples = vec![None; 300];
     examples[0] = Some(cell[..250].to_owned());
     examples[1] = Some(cell[..250].to_owned());
-    let started = std::time::Instant::now();
-    let _ = flash_fill(&rows, &examples);
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(40),
-        "{:?}",
-        started.elapsed()
-    );
+    let work = Work::new(PATIENCE / 50);
+    assert_eq!(fill(&rows, &examples, &work), None);
+    assert!(work.is_out());
+}
+
+/// Work left undone never changes what is filled: with less of it a column
+/// is filled the same or not at all, and with as much, always the same.
+#[test]
+fn less_work_fills_the_same_or_nothing() {
+    let rows = [
+        cells(&["Ada Lovelace", "ada@example.com"]),
+        cells(&["Grace Brewster Hopper", "grace@example.org"]),
+        cells(&["Alan Turing", "alan@example.net"]),
+        cells(&["Edsger W. Dijkstra", "ed@example.com"]),
+    ];
+    let examples = [Some("Lovelace"), Some("Hopper"), None, None];
+    let examples = examples.map(|e| e.map(str::to_owned));
+    let whole = Work::new(PATIENCE);
+    let full = fill(&rows, &examples, &whole).unwrap();
+    assert_eq!(full[2].as_deref(), Some("Turing"));
+    let used = PATIENCE - whole.left.get();
+    for hundredth in 0..=101 {
+        let made = fill(&rows, &examples, &Work::new(used * hundredth / 100));
+        match made {
+            None => assert!(hundredth <= 100, "{hundredth}"),
+            Some(made) => assert_eq!(made, full, "{hundredth}"),
+        }
+    }
 }
 
 fn cells(texts: &[&str]) -> Vec<String> {
@@ -55,6 +77,7 @@ fn same(made: &str, excel: &str) -> bool {
 /// The columns of a file: how many are filled as Excel fills them, how
 /// many are left alone, and what is filled differently.
 fn against(file: &str) -> (usize, Vec<String>, Vec<String>) {
+    let mut most = (0, "");
     let (mut right, mut left, mut wrong) = (0, Vec::new(), Vec::new());
     for case in file.split("=== ").skip(1) {
         let mut lines = case.lines();
@@ -71,7 +94,10 @@ fn against(file: &str) -> (usize, Vec<String>, Vec<String>) {
             examples.push((!example.is_empty()).then(|| example.to_owned()));
             rows.push(cells(&parts));
         }
-        let Some(made) = flash_fill(&rows, &examples) else {
+        let work = Work::new(PATIENCE);
+        let made = fill(&rows, &examples, &work);
+        most = most.max((PATIENCE - work.left.get(), name));
+        let Some(made) = made else {
             if refused {
                 right += 1;
             } else {
@@ -91,6 +117,8 @@ fn against(file: &str) -> (usize, Vec<String>, Vec<String>) {
             }
         }
     }
+    // The hardest of these columns is far from being given up.
+    assert!(most.0 < PATIENCE / 1_000, "{most:?}");
     (right, left, wrong)
 }
 

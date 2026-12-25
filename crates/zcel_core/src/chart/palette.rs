@@ -283,8 +283,8 @@ fn linear(scheme: Scheme, place: u32, count: u32) -> Tone {
     // Distance from the middle, in steps of 1 / (count + 1) of the way
     // to either end.
     let (from_middle, steps) = (
-        2 * (place + 1) as i64 - (count + 1) as i64,
-        (count + 1) as i64,
+        2 * (i64::from(place) + 1) - (i64::from(count) + 1),
+        i64::from(count) + 1,
     );
     let dark = from_middle < 0;
     let away = 70 * from_middle.abs();
@@ -293,7 +293,8 @@ fn linear(scheme: Scheme, place: u32, count: u32) -> Tone {
     } else {
         100 - away / steps
     };
-    let value = (percent * 1000) as u32;
+    // A point past the last a file counts is as dark as any gets.
+    let value = percent.clamp(0, 100) as u32 * 1000;
     let mut tone = Tone::plain(scheme);
     if from_middle == 0 {
         return tone;

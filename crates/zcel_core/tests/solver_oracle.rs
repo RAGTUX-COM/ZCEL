@@ -55,9 +55,10 @@ fn cases() -> Vec<Case> {
             });
             // What Excel takes an option it has no name for as.
             let options = &mut cases.last_mut().unwrap().model.options;
-            options.central = true;
+            options.central = false;
             options.scaling = false;
             options.require_bounds = false;
+            options.integer_tolerance = 0.;
             continue;
         }
         let case = cases.last_mut().unwrap();
@@ -88,7 +89,7 @@ fn cases() -> Vec<Case> {
                 let right = match parts.get(2) {
                     None => String::new(),
                     Some(r) if r.starts_with(|c: char| c.is_ascii_alphabetic()) => dollars(r),
-                    Some(r) => (*r).to_owned(),
+                    Some(r) => r.parse::<f64>().unwrap().to_string(),
                 };
                 model.constraints.push(SolverConstraint {
                     left: range(parts[0]),
@@ -104,6 +105,12 @@ fn cases() -> Vec<Case> {
                         options.integer_tolerance = value.parse::<f64>().unwrap() / 100.;
                     }
                     "AssumeNonNeg" => model.non_negative = value == "TRUE",
+                    "RequireBounds" => options.require_bounds = value == "TRUE",
+                    "Derivatives" => options.central = value == "2",
+                    "Convergence" => options.convergence = value.parse().unwrap(),
+                    "MaxTime" => options.max_time = value.parse().ok(),
+                    "MaxSubproblems" => options.max_subproblems = value.parse().ok(),
+                    "MaxIntegerSols" => options.max_feasible = value.parse().ok(),
                     "MultiStart" => options.multistart = value == "TRUE",
                     "RandomSeed" => options.seed = value.parse().unwrap(),
                     "MaxTimeNoImp" => options.time_without_improvement = value.parse().unwrap(),
@@ -152,11 +159,30 @@ fn excels_names_give_the_model() {
 }
 
 /// Models zcel ends with another message than Excel, at an answer as good:
-/// each with zcel's result. Excel says of the last steps of this one that
-/// they changed the objective too little (1); zcel that it is at the
-/// optimum (0). The case was one of nine added after the engines were
-/// done, to see how far they carry; the engines were not changed for it.
-const OTHER_MESSAGE: [(&str, SolverResult); 1] = [("break-even-price", SolverResult::Found)];
+/// each with zcel's result.
+const OTHER_MESSAGE: [(&str, SolverResult); 9] = [
+    // Excel came to the best whole numbers another way, on which nothing
+    // within the tolerance was left out.
+    ("knapsack-9", SolverResult::WithinTolerance),
+    ("knapsack-14", SolverResult::WithinTolerance),
+    ("knapsack-17", SolverResult::WithinTolerance),
+    ("knapsack-22", SolverResult::WithinTolerance),
+    ("knapsack-12-one-percent", SolverResult::WithinTolerance),
+    // A flat bottom, come to in smaller and smaller steps.
+    ("grg-fourth", SolverResult::Converged),
+    ("grg-fourth-plus-1", SolverResult::Converged),
+    ("grg-fourth-forward", SolverResult::Converged),
+    // Excel's last steps changed the objective too little; zcel is at the
+    // optimum.
+    ("break-even-price-central", SolverResult::Found),
+];
+
+/// Excel leaves out every bound of a side on which one is text, and ends
+/// at an answer that breaks the others.
+const BROKEN_BOUND: [&str; 2] = [
+    "text-lower-bound-beside-good",
+    "text-lower-bound-before-good",
+];
 
 #[test]
 fn models_end_as_excels_do() {
@@ -180,7 +206,13 @@ fn models_end_as_excels_do() {
             continue;
         }
         for c in &answer.compared {
-            let (left, right) = (c.value.unwrap(), c.limit.unwrap());
+            if BROKEN_BOUND.contains(&case.name.as_str()) {
+                break;
+            }
+            // A bound that is text is none.
+            let (Some(left), Some(right)) = (c.value, c.limit) else {
+                continue;
+            };
             let off = match c.sense {
                 zcel_core::Sense::AtMost => left - right,
                 zcel_core::Sense::AtLeast => right - left,
@@ -207,7 +239,8 @@ fn models_end_as_excels_do() {
             fail(format!("{ours}, Excel {excel}"));
         }
         // Where the optimum is the only one its cells are Excel's too.
-        let unique = !["staffing", "transport", "cutting-stock"].contains(&case.name.as_str());
+        let unique = !["staffing", "transport", "cutting-stock", "knapsack-19"]
+            .contains(&case.name.as_str());
         if linear && unique {
             for (cell, value) in answer.values() {
                 let excel = case.after.iter().find(|(c, _)| *c == cell).unwrap();

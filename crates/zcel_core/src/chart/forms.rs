@@ -1109,6 +1109,7 @@ impl Chart {
         let apart =
             form.has_secondary_axes() && !self.plots.iter().any(|p| p.kind == PlotKind::Stock);
         let had_volume = self.form().is_some_and(ChartForm::has_volume);
+        let was_extended = self.form().is_some_and(ChartForm::is_extended);
         let (mut primary, mut secondary) = (Vec::new(), Vec::new());
         for plot in self.plots.drain(..) {
             let same_kind = ChartType::of(&plot.kind) == Some(kind);
@@ -1157,10 +1158,10 @@ impl Chart {
         }
         // The prices beside a stock chart's volume have gridlines, which go
         // with their axis.
-        if form.has_volume() != had_volume {
+        if form.has_volume() != had_volume || (was_extended && !form.is_extended()) {
             self.secondary_value_axis = AxisOptions {
                 gridlines: form.has_volume(),
-                ..AxisOptions::default()
+                ..AxisOptions::facing()
             };
         }
         if !secondary.is_empty() {

@@ -51,6 +51,7 @@ pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
 pub use super::forecast_sheet::ForecastSheetDialog;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
+pub use super::format_pane::FormatObjectOn;
 pub use super::function_dialogs::InsertFunction;
 pub use super::insert_chart::{
     InsertChartDialog, InsertChartOn, Page as ChartPage, combo_items, form_items,
@@ -105,10 +106,10 @@ pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, Unpro
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::shape_tools::{
-    ApplyShapeFill, ApplyShapeOutline, ApplyShapeText, BringForward, ChangeShapeGallery,
-    DrawTextBox, SendBackward, ShapeFillGallery, ShapeStylesGallery, ShapeTextGallery,
-    ShapesGallery, TypeShapeHeight, TypeShapeWidth, align_menu, group_menu, inches, outline_menu,
-    rotate_menu,
+    ApplyShapeFill, ApplyShapeOutline, ApplyShapeText, ApplyTextOutline, BringForward,
+    ChangeShapeGallery, DrawTextBox, SendBackward, ShapeFillGallery, ShapeStylesGallery,
+    ShapeTextGallery, ShapesGallery, TextOutlineGallery, TypeShapeHeight, TypeShapeWidth,
+    align_menu, group_menu, inches, outline_menu, rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
@@ -158,6 +159,7 @@ pub use super::watch_window::WatchWindow;
 pub use super::windows::NewWindowOnBook;
 pub use super::workbook_links::WorkbookLinks;
 pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
+pub use crate::state::format_object::FormatPage;
 
 /// The items of the submenu called `name` among `items`.
 fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {

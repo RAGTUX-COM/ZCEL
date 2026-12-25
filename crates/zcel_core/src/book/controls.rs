@@ -377,6 +377,21 @@ impl Book {
         }
     }
 
+    /// The size in pixels at 100% the shape `drawing` of `size` has when it
+    /// is made to fit its text, if it is to be (see [`Object::grown`]).
+    pub fn grown_shape(
+        &self,
+        sheet: SheetId,
+        drawing: &Drawing,
+        size: (f64, f64),
+        measure: &dyn Measure,
+    ) -> Option<(f64, f64)> {
+        let DrawingKind::Shape(object) = &drawing.kind else {
+            return None;
+        };
+        self.with_scene(sheet, measure, |scene| object.grown(size, scene))
+    }
+
     /// What draws the shape or the control `drawing` is, `size` pixels big
     /// at 100%; `None` for any other drawing.
     pub fn drawing_marks(

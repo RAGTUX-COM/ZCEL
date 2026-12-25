@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 446 controls: 364 run a zcel command, 54 are missing
-(19 shown disabled, 35 left out with their groups), and 28 are out of
+Counts over the 446 controls: 372 run a zcel command, 46 are missing
+(17 shown disabled, 29 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2045,7 +2045,7 @@ KeyTip J P. Shown while the selection is a picture.
 | 11 |  | Picture Border | split | small | J P, S O | `shape_tools::ApplyShapeOutline`; menu: Outline Colors (`ShapeOutlineGallery`), Weight and Dashes (`SetShapeLine`); Sketched missing | yes | `image_border` 16 |
 | 12 |  | Picture Effects | dropdown | small | J P, F | menu: Shadow, Reflection, Glow, Soft Edges (galleries of `picture_tools`); Preset, Bevel, 3-D Rotation missing | yes | `image_shadow` 20→16 |
 | 13 |  | Picture Layout | dropdown | small | J P, C | missing | disabled | draw our own |
-| 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
+| 14 |  | Picture... | launcher | small | J P, O | `format_pane::FormatObjectOn`, the Format pane on Fill & Line | yes | `launcher` (ours, 16) |
 | 15 | Accessibility | Alt Text | toggle | large | J P, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 16 | Arrange | Bring Forward | split | large | J P, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 17 |  | Send Backward | split | large | J P, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
@@ -2056,7 +2056,7 @@ KeyTip J P. Shown while the selection is a picture.
 | 22 | Size | Crop | split | large | J P, V | `picture_tools::CropPicture`, on while a picture is cropped by hand; menu: Crop, Crop to Shape (`shape_tools::ChangeShapeGallery`), Aspect Ratio (`CropRatio`), Fill (`CropFill`), Fit (`CropFit`) | yes | `crop` 32/16 |
 | 23 |  | Shape Height | spin | small | J P, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 24 |  | Shape Width | spin | small | J P, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
-| 25 |  | Size and Properties... | launcher | small | J P, S Z | missing | left out | `launcher` (ours, 16) |
+| 25 |  | Size and Properties... | launcher | small | J P, S Z | `format_pane::FormatObjectOn`, the Format pane on Size & Properties | yes | `launcher` (ours, 16) |
 
 ### Shape Format (contextual)
 
@@ -2072,12 +2072,12 @@ group.
 | 5 |  | Shape Fill | split | small | J D, S F | `shape_tools::ApplyShapeFill` with the last colour; its arrow opens `ShapeFillGallery`; Picture, Gradient, Texture missing | yes | `color_fill` 16; accent: `color_fill_accent` |
 | 6 |  | Shape Outline | split | small | J D, S O | `shape_tools::ApplyShapeOutline` with the last colour; menu: Outline Colors (`ShapeOutlineGallery`), Weight, Dashes, Arrows (`SetShapeLine`) | yes | `color_line` 16; accent: `color_line_accent` |
 | 7 |  | Shape Effects | dropdown | small | J D, S E | menu: Shadow, Reflection, Glow, Soft Edges (the galleries of `picture_tools`); Preset, Bevel, 3-D Rotation missing | yes | `image_shadow` 20→16 |
-| 8 |  | Format Object... | launcher | small | J D, O | missing | left out | `launcher` (ours, 16) |
+| 8 |  | Format Object... | launcher | small | J D, O | `format_pane::FormatObjectOn`, the Format pane on Fill & Line | yes | `launcher` (ours, 16) |
 | 9 | WordArt Styles | Quick Styles | gallery | inline | J D, Q | missing | disabled | none (gallery of previews) |
 | 10 |  | Text Fill | split | small | J D, T I | `shape_tools::ApplyShapeText` with the last colour; its arrow opens `ShapeTextGallery`; No Fill, Picture, Gradient, Texture missing | yes | `text_color` 16; accent: `text_color_accent` |
-| 11 |  | Text Outline | split | small | J D, T O | missing | disabled | draw our own |
+| 11 |  | Text Outline | split | small | J D, T O | `shape_tools::ApplyTextOutline` with the last colour; its arrow opens `TextOutlineGallery`; Weight, Dashes and Sketched missing (the first two are in the Format pane) | yes | `color_line` 16; accent: `color_line_accent` |
 | 12 |  | Text Effects | dropdown | small | J D, T X | missing | disabled | `text_effects` 20→16 |
-| 13 |  | Format Text Effects... | launcher | small | J D, G | missing | disabled | `launcher` (ours, 16) |
+| 13 |  | Format Text Effects... | launcher | small | J D, G | `format_pane::FormatObjectOn`, the Format pane on Text Fill & Outline | yes | `launcher` (ours, 16) |
 | 14 | Accessibility | Alt Text | toggle | large | J D, A T | `access_pane::AltText` | yes | `image_alt_text` 24→32/16, filled |
 | 15 | Arrange | Bring Forward | split | large | J D, A F | `shape_tools::BringForward`; menu: Bring Forward, Bring to Front (`drawings::BringToFront`) | yes | `arrow_up` 32/16 |
 | 16 |  | Send Backward | split | large | J D, A E | `shape_tools::SendBackward`; menu: Send Backward, Send to Back (`drawings::SendToBack`) | yes | `arrow_down` 32/16 |
@@ -2087,7 +2087,7 @@ group.
 | 20 |  | Rotate | dropdown | large | J D, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes and pictures | yes | `arrow_rotate_clockwise` 32/16 |
 | 21 | Size | Shape Height | spin | small | J D, H | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
-| 23 |  | Size and Properties... | launcher | small | J D, S Z | missing | left out | `launcher` (ours, 16) |
+| 23 |  | Size and Properties... | launcher | small | J D, S Z | `format_pane::FormatObjectOn`, the Format pane on Size & Properties | yes | `launcher` (ours, 16) |
 
 ### Slicer (contextual)
 
@@ -2111,7 +2111,7 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 13 |  | Width | spin | small | J O, D | typed in or stepped; widens the slicer | yes | none (field) |
 | 14 | Size | Shape Height | spin | small | J O, H | typed in or stepped | yes | none (field) |
 | 15 |  | Shape Width | spin | small | J O, W | typed in or stepped | yes | none (field) |
-| 16 |  | Size and Properties... | launcher | small | J O, S Z | missing | left out | `launcher` (ours, 16) |
+| 16 |  | Size and Properties... | launcher | small | J O, S Z | `format_pane::FormatObjectOn`, the Format pane on Size & Properties | yes | `launcher` (ours, 16) |
 
 ### Timeline (contextual)
 
@@ -2131,7 +2131,7 @@ Automation from Excel's tab, narrowed 20 points at a time.
 | 9 |  | Rotate | dropdown | large | J L, A Y | menu: Rotate Right 90°, Left 90° (`shape_tools::TurnShapes`), Flip Vertical, Flip Horizontal; for shapes only | yes | `arrow_rotate_clockwise` 32/16 |
 | 10 | Size | Shape Height | spin | small | J L, H | typed in or stepped | yes | none (field) |
 | 11 |  | Shape Width | spin | small | J L, W | typed in or stepped | yes | none (field) |
-| 12 |  | Size and Properties... | launcher | small | J L, S Z | missing | left out | `launcher` (ours, 16) |
+| 12 |  | Size and Properties... | launcher | small | J L, S Z | `format_pane::FormatObjectOn`, the Format pane on Size & Properties | yes | `launcher` (ours, 16) |
 | 13 | Show | Header | checkbox | small | J L, S H | `timelines::ToggleTimelineHeader` | yes | none (check box) |
 | 14 |  | Selection Label | checkbox | small | J L, S S | `timelines::ToggleTimelineLabel` | yes | none (check box) |
 | 15 |  | Scrollbar | checkbox | small | J L, S B | `timelines::ToggleTimelineScrollbar` | yes | none (check box) |

@@ -668,3 +668,1557 @@ st B2 >= 61
 st B3 >= 30
 st A1:A4 int
 option IntTolerance 0
+
+case evo-bounds-required
+A1 = 1
+B1 = =(A1-3)^2
+min B1
+by A1
+engine evolutionary
+option RequireBounds TRUE
+option MaxTime 6
+option MaxTimeNoImp 2
+option MaxSubproblems 100000
+option MaxIntegerSols 100000
+
+case grg-bounds-required
+A1 = 1
+B1 = =2*A1
+max B1
+by A1
+engine grg
+st A1 <= 4
+option RequireBounds TRUE
+option AssumeNonNeg FALSE
+
+case multistart-bounds-required
+A1 = 1
+B1 = =2*A1
+min B1
+by A1
+engine grg
+st A1 >= 1
+option RequireBounds TRUE
+option MultiStart TRUE
+
+case evolutionary-no-upper
+A1 = 1
+B1 = =2*A1
+min B1
+by A1
+engine evolutionary
+st A1 >= 1
+option RequireBounds TRUE
+option MaxTimeNoImp 2
+
+case evolutionary-no-lower
+A1 = 1
+B1 = =2*A1
+max B1
+by A1
+engine evolutionary
+st A1 <= 4
+option RequireBounds TRUE
+option AssumeNonNeg FALSE
+option MaxTimeNoImp 2
+
+case evolutionary-whole-no-upper
+A1 = 1
+B1 = =2*A1
+min B1
+by A1
+engine evolutionary
+st A1 int
+option RequireBounds TRUE
+option MaxTimeNoImp 2
+
+case text-bound-beside-good
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st A1 <= 5
+st A1 <= C1
+
+case text-lower-bound
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st A1 >= C1
+
+case text-lower-bound-free
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st A1 >= C1
+option AssumeNonNeg FALSE
+
+case true-bound
+A1 = 1
+B1 = =2*A1
+C1 = TRUE
+max B1
+by A1
+engine simplex
+st A1 <= C1
+
+case numeric-text-bound
+A1 = 1
+B1 = =2*A1
+C1 = '4
+max B1
+by A1
+engine simplex
+st A1 <= C1
+
+case bounds-tighter-first
+A1 = 1
+B1 = =2*A1
+max B1
+by A1
+engine simplex
+st A1 <= 3
+st A1 <= 5
+
+case lower-bounds-tighter-first
+A1 = 1
+B1 = =2*A1
+min B1
+by A1
+engine simplex
+st A1 >= 2
+st A1 >= 1
+
+case text-bound-before-good
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st A1 <= C1
+st A1 <= 5
+
+case text-lower-bound-beside-good
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st A1 >= 2
+st A1 >= C1
+
+case text-lower-bound-before-good
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st A1 >= C1
+st A1 >= 2
+
+case text-lower-bound-beside-good-free
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st A1 >= 2
+st A1 >= C1
+option AssumeNonNeg FALSE
+
+case text-lower-bound-with-upper
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st A1 >= C1
+st A1 <= 5
+
+case text-formula-bound
+A1 = 1
+B1 = =2*A1
+C1 = ="abc"
+max B1
+by A1
+engine simplex
+st A1 <= C1
+
+case number-formula-bound
+A1 = 1
+B1 = =2*A1
+C1 = =2+2
+max B1
+by A1
+engine simplex
+st A1 <= C1
+
+case two-formula-bounds
+A1 = 1
+B1 = =2*A1
+C1 = =2+2
+C2 = =1+2
+max B1
+by A1
+engine simplex
+st A1 <= C2
+st A1 <= C1
+
+case constant-and-formula-bound
+A1 = 1
+B1 = =2*A1
+C1 = =2+2
+max B1
+by A1
+engine simplex
+st A1 <= 3
+st A1 <= C1
+
+case formula-and-constant-bound
+A1 = 1
+B1 = =2*A1
+C1 = =2+2
+max B1
+by A1
+engine simplex
+st A1 <= C1
+st A1 <= 3
+
+case negative-lower-bound
+A1 = 1
+B1 = =2*A1
+min B1
+by A1
+engine simplex
+st A1 >= -3
+
+case knapsack-1
+A1 = 0
+A2 = 0
+B1 = =17*A1+16*A2
+B2 = =2.7*A1+6.6*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 39.0
+st A1:A2 int
+option IntTolerance 1
+
+case knapsack-2
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =8.8*A1+8.2*A2+18.0*A3+11.1*A4
+B2 = =3.2*A1+7.0*A2+4.4*A3+6.2*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 39.1
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-3
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =10*A1+11*A2+18*A3+10*A4
+B2 = =6.3*A1+4.6*A2+5.7*A3+5.4*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 22.6
+st A1:A4 int
+
+case knapsack-4
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =8.5*A1+17.4*A2+17.9*A3+11.2*A4
+B2 = =5.0*A1+6.6*A2+3.9*A3+5.9*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 37.1
+st A1:A4 int
+
+case knapsack-5
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =20*A1+17*A2+15*A3+10*A4
+B2 = =6.4*A1+2.5*A2+2.7*A3+3.1*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 58.6
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-6
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17.3*A1+18.3*A2+13.1*A3
+B2 = =6.2*A1+4.9*A2+4.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 36.3
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-7
+A1 = 0
+A2 = 0
+B1 = =13*A1+18*A2
+B2 = =6.6*A1+2.1*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 31.2
+st A1:A2 int
+
+case knapsack-8
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =16.1*A1+10.0*A2+18.3*A3+19.6*A4
+B2 = =6.5*A1+4.8*A2+5.6*A3+3.1*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 53.3
+st A1:A4 int
+
+case knapsack-9
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =12*A1+12*A2+9*A3+9*A4
+B2 = =4.4*A1+5.2*A2+4.4*A3+3.7*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 22.7
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-10
+A1 = 0
+A2 = 0
+B1 = =8.2*A1+13.1*A2
+B2 = =4.1*A1+2.6*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 44.2
+st A1:A2 int
+option IntTolerance 1
+
+case knapsack-11
+A1 = 0
+A2 = 0
+B1 = =14*A1+19*A2
+B2 = =4.9*A1+4.8*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 56.9
+st A1:A2 int
+
+case knapsack-12
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =14.1*A1+20.0*A2+11.7*A3
+B2 = =2.4*A1+5.0*A2+2.2*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 27.9
+st A1:A3 int
+
+case knapsack-13
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =12*A1+17*A2+12*A3
+B2 = =2.8*A1+2.2*A2+6.3*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 32.6
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-14
+A1 = 0
+A2 = 0
+B1 = =18.8*A1+12.5*A2
+B2 = =4.3*A1+4.6*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 45.8
+st A1:A2 int
+option IntTolerance 1
+
+case knapsack-15
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =18*A1+16*A2+9*A3+17*A4
+B2 = =6.9*A1+6.1*A2+3.4*A3+5.2*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 48.6
+st A1:A4 int
+
+case knapsack-16
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =13.2*A1+11.1*A2+11.6*A3
+B2 = =3.7*A1+5.9*A2+6.9*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 32.6
+st A1:A3 int
+
+case knapsack-17
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17*A1+17*A2+18*A3
+B2 = =2.7*A1+5.2*A2+3.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 34.1
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-18
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =15.3*A1+11.3*A2+13.9*A3
+B2 = =4.9*A1+6.8*A2+2.1*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 34.8
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-19
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =15*A1+12*A2+17*A3+17*A4
+B2 = =3.6*A1+3.8*A2+3.6*A3+3.8*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 43.8
+st A1:A4 int
+
+case knapsack-20
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17.4*A1+9.3*A2+17.8*A3
+B2 = =6.9*A1+5.4*A2+2.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 40.0
+st A1:A3 int
+
+case knapsack-21
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =20*A1+12*A2+11*A3+13*A4
+B2 = =2.9*A1+4.2*A2+5.5*A3+2.5*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 32.9
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-22
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =16.1*A1+10.7*A2+17.7*A3
+B2 = =6.8*A1+2.4*A2+5.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 28.7
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-23
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =15*A1+12*A2+11*A3+20*A4
+B2 = =2.6*A1+4.6*A2+3.0*A3+6.0*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 53.5
+st A1:A4 int
+
+case knapsack-24
+A1 = 0
+A2 = 0
+B1 = =18.4*A1+12.1*A2
+B2 = =6.1*A1+2.4*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 44.8
+st A1:A2 int
+
+case knapsack-2-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =8.8*A1+8.2*A2+18.0*A3+11.1*A4
+B2 = =3.2*A1+7.0*A2+4.4*A3+6.2*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 39.1
+st A1:A4 int
+
+case knapsack-3-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =10*A1+11*A2+18*A3+10*A4
+B2 = =6.3*A1+4.6*A2+5.7*A3+5.4*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 22.6
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-3-five-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =10*A1+11*A2+18*A3+10*A4
+B2 = =6.3*A1+4.6*A2+5.7*A3+5.4*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 22.6
+st A1:A4 int
+option IntTolerance 5
+
+case knapsack-4-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =8.5*A1+17.4*A2+17.9*A3+11.2*A4
+B2 = =5.0*A1+6.6*A2+3.9*A3+5.9*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 37.1
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-5-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =20*A1+17*A2+15*A3+10*A4
+B2 = =6.4*A1+2.5*A2+2.7*A3+3.1*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 58.6
+st A1:A4 int
+
+case knapsack-6-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17.3*A1+18.3*A2+13.1*A3
+B2 = =6.2*A1+4.9*A2+4.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 36.3
+st A1:A3 int
+
+case knapsack-7-one-percent
+A1 = 0
+A2 = 0
+B1 = =13*A1+18*A2
+B2 = =6.6*A1+2.1*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 31.2
+st A1:A2 int
+option IntTolerance 1
+
+case knapsack-8-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =16.1*A1+10.0*A2+18.3*A3+19.6*A4
+B2 = =6.5*A1+4.8*A2+5.6*A3+3.1*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 53.3
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-9-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =12*A1+12*A2+9*A3+9*A4
+B2 = =4.4*A1+5.2*A2+4.4*A3+3.7*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 22.7
+st A1:A4 int
+
+case knapsack-11-one-percent
+A1 = 0
+A2 = 0
+B1 = =14*A1+19*A2
+B2 = =4.9*A1+4.8*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 56.9
+st A1:A2 int
+option IntTolerance 1
+
+case knapsack-12-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =14.1*A1+20.0*A2+11.7*A3
+B2 = =2.4*A1+5.0*A2+2.2*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 27.9
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-12-five-percent
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =14.1*A1+20.0*A2+11.7*A3
+B2 = =2.4*A1+5.0*A2+2.2*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 27.9
+st A1:A3 int
+option IntTolerance 5
+
+case knapsack-13-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =12*A1+17*A2+12*A3
+B2 = =2.8*A1+2.2*A2+6.3*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 32.6
+st A1:A3 int
+
+case knapsack-15-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =18*A1+16*A2+9*A3+17*A4
+B2 = =6.9*A1+6.1*A2+3.4*A3+5.2*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 48.6
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-16-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =13.2*A1+11.1*A2+11.6*A3
+B2 = =3.7*A1+5.9*A2+6.9*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 32.6
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-19-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =15*A1+12*A2+17*A3+17*A4
+B2 = =3.6*A1+3.8*A2+3.6*A3+3.8*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 43.8
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-20-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17.4*A1+9.3*A2+17.8*A3
+B2 = =6.9*A1+5.4*A2+2.7*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 40.0
+st A1:A3 int
+option IntTolerance 1
+
+case knapsack-21-no-tolerance
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =20*A1+12*A2+11*A3+13*A4
+B2 = =2.9*A1+4.2*A2+5.5*A3+2.5*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 32.9
+st A1:A4 int
+
+case knapsack-23-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+A4 = 0
+B1 = =15*A1+12*A2+11*A3+20*A4
+B2 = =2.6*A1+4.6*A2+3.0*A3+6.0*A4
+max B1
+by A1:A4
+engine simplex
+st B2 <= 53.5
+st A1:A4 int
+option IntTolerance 1
+
+case knapsack-24-one-percent
+A1 = 0
+A2 = 0
+B1 = =18.4*A1+12.1*A2
+B2 = =6.1*A1+2.4*A2
+max B1
+by A1:A2
+engine simplex
+st B2 <= 44.8
+st A1:A2 int
+option IntTolerance 1
+
+case integer-tolerance-one-percent
+A1 = 0
+A2 = 0
+A3 = 0
+B1 = =17*A1+13*A2+11*A3
+B2 = =5*A1+4*A2+3.5*A3
+max B1
+by A1:A3
+engine simplex
+st B2 <= 23.7
+st A1:A3 int
+option IntTolerance 1
+
+case grg-square-plus-0
+A1 = 4
+B1 = =(A1-5)^2+0
+min B1
+by A1
+engine grg
+
+case grg-square-plus-0.001
+A1 = 4
+B1 = =(A1-5)^2+0.001
+min B1
+by A1
+engine grg
+
+case grg-square-plus-1
+A1 = 4
+B1 = =(A1-5)^2+1
+min B1
+by A1
+engine grg
+
+case grg-square-plus-25
+A1 = 4
+B1 = =(A1-5)^2+25
+min B1
+by A1
+engine grg
+
+case grg-square-plus-1000
+A1 = 4
+B1 = =(A1-5)^2+1000
+min B1
+by A1
+engine grg
+
+case grg-square-from-0
+A1 = 0
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-1
+A1 = 1
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-4.9
+A1 = 4.9
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-5
+A1 = 5
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-6
+A1 = 6
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-20
+A1 = 20
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-from-1000
+A1 = 1000
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+
+case grg-square-max
+A1 = 1
+B1 = =10-(A1-5)^2
+max B1
+by A1
+engine grg
+
+case grg-square-max-0
+A1 = 1
+B1 = =-((A1-5)^2)
+max B1
+by A1
+engine grg
+
+case grg-fourth
+A1 = 1
+B1 = =(A1-5)^4
+min B1
+by A1
+engine grg
+
+case grg-fourth-plus-1
+A1 = 1
+B1 = =(A1-5)^4+1
+min B1
+by A1
+engine grg
+
+case grg-exp
+A1 = 0
+B1 = =EXP(A1)-3*A1
+min B1
+by A1
+engine grg
+
+case grg-square-beside-a-loose-row
+A1 = 1
+B1 = =(A1-5)^2
+B2 = =2*A1
+min B1
+by A1
+engine grg
+st B2 <= 100
+
+case grg-square-beside-a-loose-bound
+A1 = 1
+B1 = =(A1-5)^2
+B2 = =2*A1
+min B1
+by A1
+engine grg
+st A1 <= 100
+
+case grg-square-on-a-row
+A1 = 1
+B1 = =(A1-5)^2
+B2 = =2*A1
+min B1
+by A1
+engine grg
+st B2 <= 6
+
+case grg-square-touching-a-row
+A1 = 1
+B1 = =(A1-5)^2
+B2 = =2*A1
+min B1
+by A1
+engine grg
+st B2 <= 10
+
+case grg-two-one-row-held
+A1 = 1
+A2 = 1
+B1 = =(A1-5)^2+(A2-3)^2
+B2 = =2*A1
+B3 = =A1+A2
+min B1
+by A1:A2
+engine grg
+st B2 <= 6
+
+case grg-two-one-bound-held
+A1 = 1
+A2 = 1
+B1 = =(A1-5)^2+(A2-3)^2
+B2 = =2*A1
+B3 = =A1+A2
+min B1
+by A1:A2
+engine grg
+st A1 <= 3
+
+case grg-two-equality
+A1 = 1
+A2 = 1
+B1 = =(A1-5)^2+(A2-3)^2
+B2 = =2*A1
+B3 = =A1+A2
+min B1
+by A1:A2
+engine grg
+st B3 = 4
+
+case grg-two-loose-row
+A1 = 1
+A2 = 1
+B1 = =(A1-5)^2+(A2-3)^2
+B2 = =2*A1
+B3 = =A1+A2
+min B1
+by A1:A2
+engine grg
+st B3 <= 40
+
+case grg-three-equality
+A1 = 1
+A2 = 1
+A3 = 1
+B1 = =(A1-5)^2+(A2-3)^2+(A3-2)^2
+B2 = =A1+A2+A3
+min B1
+by A1:A3
+engine grg
+st B2 = 4
+
+case grg-three-one-bound-held
+A1 = 1
+A2 = 1
+A3 = 1
+B1 = =(A1-5)^2+(A2-3)^2+(A3-2)^2
+B2 = =A1+A2+A3
+min B1
+by A1:A3
+engine grg
+st A1 <= 3
+
+case grg-exp-on-a-row
+A1 = 1
+A2 = 1
+B1 = =EXP(A1)+EXP(A2)
+B2 = =A1+2*A2
+min B1
+by A1:A2
+engine grg
+st B2 >= 4
+
+case evolutionary-error-no-bounds
+A1 = 0
+B1 = =LN(A1)
+max B1
+by A1
+engine evolutionary
+option RequireBounds TRUE
+option MaxTimeNoImp 2
+
+case grg-ridge-plus-1
+A1 = 1
+A2 = 1
+B1 = =(A1+A2-4)^2+1
+min B1
+by A1:A2
+engine grg
+
+case grg-bowl
+A1 = 0
+A2 = 0
+B1 = =(A1-3)^2+(A2-1)^2
+min B1
+by A1:A2
+engine grg
+
+case grg-bowl-plus-1
+A1 = 0
+A2 = 0
+B1 = =(A1-3)^2+(A2-1)^2+1
+min B1
+by A1:A2
+engine grg
+
+case grg-ellipse
+A1 = 0
+A2 = 0
+B1 = =(A1-3)^2+10*(A2-1)^2+A1*A2
+min B1
+by A1:A2
+engine grg
+
+case grg-scale-25
+A1 = 0
+A2 = 0
+B1 = =(A1-2)^2+(0.001*A2-5)^2
+min B1
+by A1:A2
+engine grg
+
+case grg-steep
+A1 = 0
+B1 = =(1000000*A1-2)^2+3
+min B1
+by A1
+engine grg
+
+case grg-square-convergence
+A1 = 4
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+option Convergence 0.0000001
+
+case grg-ridge-convergence
+A1 = 1
+A2 = 1
+B1 = =(A1+A2-4)^2
+min B1
+by A1:A2
+engine grg
+option Convergence 0.0000001
+
+case grg-square-forward
+A1 = 4
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+option Derivatives 1
+
+case grg-square-central
+A1 = 4
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-rosenbrock
+A1 = 0
+A2 = 0
+B1 = =100*(A2-A1^2)^2+(1-A1)^2
+min B1
+by A1:A2
+engine grg
+
+case grg-log
+A1 = 1
+B1 = =A1-2*LN(A1)
+min B1
+by A1
+engine grg
+
+case grg-bounded
+A1 = 1
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+st A1 <= 3
+
+case grg-ratio
+A1 = 1
+B1 = =(A1+4/A1)
+min B1
+by A1
+engine grg
+
+case text-right-grg
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine grg
+st B1 <= C1
+
+case text-right-min
+A1 = 1
+B1 = =2*A1
+C1 = abc
+min B1
+by A1
+engine simplex
+st B1 >= C1
+
+case text-right-equal
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st B1 = C1
+
+case text-right-beside-good
+A1 = 1
+B1 = =2*A1
+C1 = abc
+B2 = =A1+1
+max B1
+by A1
+engine simplex
+st B2 <= 5
+st B1 <= C1
+
+case text-right-formula
+A1 = 1
+B1 = =2*A1
+C1 = ="abc"
+max B1
+by A1
+engine simplex
+st B1 <= C1
+
+case true-right-formula
+A1 = 1
+B1 = =2*A1
+C1 = =TRUE
+max B1
+by A1
+engine simplex
+st B1 <= C1
+
+case numeric-text-right
+A1 = 1
+B1 = =2*A1
+C1 = '4
+max B1
+by A1
+engine simplex
+st B1 <= C1
+
+case empty-text-right
+A1 = 1
+B1 = =2*A1
+C1 = =""
+max B1
+by A1
+engine simplex
+st B1 <= C1
+
+case text-left
+A1 = 1
+B1 = =2*A1
+B2 = ="abc"
+max B1
+by A1
+engine simplex
+st B2 <= 5
+
+case true-left
+A1 = 1
+B1 = =2*A1
+B2 = =TRUE
+max B1
+by A1
+engine simplex
+st B2 <= 5
+
+case constant-text-left
+A1 = 1
+B1 = =2*A1
+B2 = abc
+max B1
+by A1
+engine simplex
+st B2 <= 5
+
+case text-right-of-two
+A1 = 1
+B1 = =2*A1
+C1 = 4
+C2 = abc
+B2 = =A1
+max B1
+by A1
+engine simplex
+st B1:B2 <= C1:C2
+
+case text-bound-grg
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine grg
+st A1 <= C1
+
+case text-equal-bound
+A1 = 1
+B1 = =2*A1
+C1 = abc
+max B1
+by A1
+engine simplex
+st A1 = C1
+
+case text-objective
+A1 = 1
+B1 = =2*A1
+B2 = ="abc"
+max B2
+by A1
+engine simplex
+st A1 <= 4
+
+case grg-square-from-0-central
+A1 = 0
+B1 = =(A1-5)^2
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-square-plus-1-central
+A1 = 4
+B1 = =(A1-5)^2+1
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-exp-central
+A1 = 0
+B1 = =EXP(A1)-3*A1
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-bowl-central
+A1 = 0
+A2 = 0
+B1 = =(A1-3)^2+(A2-1)^2
+min B1
+by A1:A2
+engine grg
+option Derivatives 2
+
+case grg-ellipse-central
+A1 = 0
+A2 = 0
+B1 = =(A1-3)^2+10*(A2-1)^2+A1*A2
+min B1
+by A1:A2
+engine grg
+option Derivatives 2
+
+case grg-ridge-plus-1-central
+A1 = 1
+A2 = 1
+B1 = =(A1+A2-4)^2+1
+min B1
+by A1:A2
+engine grg
+option Derivatives 2
+
+case grg-rosenbrock-central
+A1 = 0
+A2 = 0
+B1 = =100*(A2-A1^2)^2+(1-A1)^2
+min B1
+by A1:A2
+engine grg
+option Derivatives 2
+
+case grg-log-central
+A1 = 1
+B1 = =A1-2*LN(A1)
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-ratio-central
+A1 = 1
+B1 = =(A1+4/A1)
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case grg-scale-25-central
+A1 = 0
+A2 = 0
+B1 = =(A1-2)^2+(0.001*A2-5)^2
+min B1
+by A1:A2
+engine grg
+option Derivatives 2
+
+case grg-steep-central
+A1 = 0
+B1 = =(1000000*A1-2)^2+3
+min B1
+by A1
+engine grg
+option Derivatives 2
+
+case rosenbrock-central
+A1 = -1.2
+A2 = 1
+B1 = =100*(A2-A1^2)^2+(1-A1)^2
+min B1
+by A1:A2
+engine grg
+option AssumeNonNeg FALSE
+option Derivatives 2
+
+case break-even-price-central
+A1 = 10
+B1 = =5000*EXP(-0.08*A1)
+B2 = =(A1-4.5)*B1-3000
+max B2
+by A1
+engine grg
+st A1 <= 40
+option Derivatives 2
+
+case curve-fit-central
+A1 = 1
+A2 = 0.1
+A3 = 0
+B1 = 0
+B2 = 1
+B3 = 2
+B4 = 3
+B5 = 4
+B6 = 6
+B7 = 8
+B8 = 10
+C1 = 10.1
+C2 = 7.42
+C3 = 5.69
+C4 = 4.55
+C5 = 3.66
+C6 = 2.81
+C7 = 2.36
+C8 = 2.19
+D1 = =$A$1*EXP(-$A$2*B1)+$A$3
+D2 = =$A$1*EXP(-$A$2*B2)+$A$3
+D3 = =$A$1*EXP(-$A$2*B3)+$A$3
+D4 = =$A$1*EXP(-$A$2*B4)+$A$3
+D5 = =$A$1*EXP(-$A$2*B5)+$A$3
+D6 = =$A$1*EXP(-$A$2*B6)+$A$3
+D7 = =$A$1*EXP(-$A$2*B7)+$A$3
+D8 = =$A$1*EXP(-$A$2*B8)+$A$3
+E1 = =SUMXMY2(C1:C8,D1:D8)
+min E1
+by A1:A3
+engine grg
+option Derivatives 2
+
+case logistic-fit-central
+A1 = 50
+A2 = 0.5
+A3 = 5
+B1 = 1
+B2 = 3
+B3 = 5
+B4 = 7
+B5 = 9
+B6 = 11
+C1 = 6.1
+C2 = 17.8
+C3 = 41.5
+C4 = 68.9
+C5 = 86.2
+C6 = 93.8
+D1 = =SUMPRODUCT((C1:C6-A1/(1+EXP(-A2*(B1:B6-A3))))^2)
+min D1
+by A1:A3
+engine grg
+option Derivatives 2
+
+case grg-square-on-a-row-central
+A1 = 1
+B1 = =(A1-5)^2
+B2 = =2*A1
+min B1
+by A1
+engine grg
+st B2 <= 6
+option Derivatives 2
+
+case portfolio-forward
+A1 = 0.25
+A2 = 0.25
+A3 = 0.25
+A4 = 0.25
+B1 = 0.08
+B2 = 0.12
+B3 = 0.10
+B4 = 0.17
+D1 = 0.0100
+E1 = 0.0018
+F1 = 0.0011
+G1 = 0.0020
+D2 = 0.0018
+E2 = 0.0400
+F2 = 0.0060
+G2 = 0.0110
+D3 = 0.0011
+E3 = 0.0060
+F3 = 0.0225
+G3 = 0.0090
+D4 = 0.0020
+E4 = 0.0110
+F4 = 0.0090
+G4 = 0.0900
+H1 = =SUMPRODUCT(MMULT(D1:G4,A1:A4),A1:A4)
+H2 = =SUM(A1:A4)
+H3 = =SUMPRODUCT(A1:A4,B1:B4)
+min H1
+by A1:A4
+engine grg
+st H2 = 1
+st H3 >= 0.12
+option Derivatives 1
+
+case grg-fourth-forward
+A1 = 1
+B1 = =(A1-5)^4
+min B1
+by A1
+engine grg
+option Derivatives 1
+
+case grg-two-equality-forward
+A1 = 1
+A2 = 1
+B1 = =(A1-5)^2+(A2-3)^2
+B2 = =2*A1
+B3 = =A1+A2
+min B1
+by A1:A2
+engine grg
+st B3 = 4
+option Derivatives 1
+
+case grg-kink-forward
+A1 = 5
+B1 = =MAX(A1^2,(A1-2)^2)
+min B1
+by A1
+engine grg
+option Derivatives 1
+
+case grg-kink-central
+A1 = 5
+B1 = =MAX(A1^2,(A1-2)^2)
+min B1
+by A1
+engine grg
+option Derivatives 2

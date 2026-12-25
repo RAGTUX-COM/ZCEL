@@ -13,8 +13,8 @@ use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, 
 use zcel_core::shape::line::{Compound, Head, HeadKind};
 use zcel_core::shape::mark::{Cap, Join};
 use zcel_core::shape::text::{
-    Bullet, Paragraph, RunLook, Spacing, TextAlign, TextAnchor, TextBody, TextRun, TextWay,
-    Underline,
+    Bullet, Paragraph, RunLook, Spacing, TextAlign, TextAnchor, TextBody, TextFit, TextRun,
+    TextWay, Underline,
 };
 use zcel_core::shape::{
     Dash, Fill, Gradient, GradientWay, LineLook, Object, ObjectKind, PictureFill, PictureLay,
@@ -331,6 +331,15 @@ fn tilt(look: &Node) -> Option<f64> {
         .flatten()
 }
 
+/// The effects in `xml`, the elements an `effectLst` holds.
+pub(super) fn effects_in(xml: &str) -> Effects {
+    Node::parse(&format!("<effectLst>{xml}</effectLst>"))
+        .as_ref()
+        .and_then(|root| root.child("effectLst"))
+        .map(effects)
+        .unwrap_or_default()
+}
+
 /// The effects drawn; the others are only kept in the file.
 fn effects(list: &Node) -> Effects {
     let length = |of: &Node, key: &str| number(of, key).unwrap_or(0.);
@@ -599,10 +608,10 @@ fn gradient(node: &Node) -> Option<Gradient> {
         let to = path.child("fillToRect");
         let side = |key: &str| to.and_then(|r| share_of(r, key)).unwrap_or(0.);
         let focus = [side("l"), side("t"), 1. - side("r"), 1. - side("b")];
-        if path.attr("path") == Some("circle") {
-            GradientWay::Circle(focus)
-        } else {
-            GradientWay::Rect(focus)
+        match path.attr("path") {
+            Some("circle") => GradientWay::Circle(focus),
+            Some("shape") => GradientWay::Outline(focus),
+            _ => GradientWay::Rect(focus),
         }
     } else {
         let lin = node.child("lin");
@@ -854,6 +863,11 @@ fn body(node: &Node) -> TextBody {
             _ => TextWay::Across,
         },
         wrap: props.attr("wrap") != Some("none"),
+        fit: match (fit, props.child("spAutoFit")) {
+            (Some(_), _) => TextFit::Shrink,
+            (None, Some(_)) => TextFit::Grow,
+            (None, None) => TextFit::None,
+        },
         font_scale: fit.and_then(|f| share_of(f, "fontScale")).unwrap_or(1.),
         line_scale: 1.
             - fit
@@ -1008,7 +1022,14 @@ fn run_look(props: &Node, look: &mut RunLook) {
     }
     // Text in many colours is drawn in the first of them.
     let mut none = |_: &str| None;
-    match props.children.iter().find_map(|c| fill(c, &mut none)) {
+    let painted = props.children.iter().find_map(|c| fill(c, &mut none));
+    if painted.is_some() {
+        look.fill.clone_from(&painted);
+    }
+    if let Some(outline) = props.child("ln").map(line) {
+        look.outline = Some(outline);
+    }
+    match painted {
         Some(Fill::Solid(color)) => look.color = Some(color),
         Some(Fill::Gradient(gradient)) => {
             look.color = gradient.stops.into_iter().next().map(|(_, c)| c);

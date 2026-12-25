@@ -80,7 +80,22 @@ ordinary code changes meet the optimised build before a tag.
   Saturation and Color Tone; Artistic Effects has Blur. They look as they
   do in Excel, are saved as Excel saves them with the original image kept,
   and can be changed or taken off again, also on pictures adjusted in
-  Excel. Large pictures are worked on while you go on.
+  Excel. The Format Picture pane sets the same by numbers. Large pictures
+  are worked on while you go on.
+- The Format Shape pane, called Format Picture, Format Slicer or Format
+  Timeline after what is selected. It opens from the launchers of Shape
+  Styles, WordArt Styles, Picture Styles and Size, and from Format Shape
+  or Format Picture and Size and Properties in an object's menu. Shapes
+  can be filled with gradients and patterns and made partly clear; lines
+  can be double or triple, with their caps, joins and arrowheads chosen;
+  shadows, reflections, glows and soft edges are set by numbers. Size,
+  rotation and scale are typed, and an object can keep its proportions,
+  stay where it is when cells change, or be left out of print. Text in a
+  shape can be turned, centred, given margins or left unwrapped, and a
+  shape can grow with its text. Each change is one undo step and is saved
+  as Excel saves it.
+- Shape Format > Text Outline draws a line around the letters of a shape.
+  It is saved for Excel; zcel does not show it yet.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and
@@ -129,7 +144,9 @@ ordinary code changes meet the optimised build before a tag.
   Sampling, the three t-Tests and the z-Test. Each writes the table
   Excel writes, with its charts, to a range, a new sheet or a new
   workbook. It asks before it writes over anything, and one undo takes it
-  back.
+  back. The window stays responsive while a tool works, says how far it
+  is and offers to stop it; results that would not fit the sheet, or
+  would fill more than 4,194,304 cells, are refused at once.
 - Solver (Data > Analyze > Solver) finds the values of some cells that
   make a formula largest, smallest or a given number while constraints
   hold, integer, binary and all-different ones among them. It has
@@ -137,7 +154,9 @@ ordinary code changes meet the optimised build before a tag.
   their options, works while the window stays responsive and can be
   stopped. The solution is kept or the values put back, saved as a
   scenario, and told in an Answer report or, for a linear model, a
-  Sensitivity report. The model is kept in the file as Excel keeps it,
+  Sensitivity report. It ends with Excel's message, also for text where a
+  number is asked for and for variables without the bounds that the
+  Evolutionary method needs. The model is kept in the file as Excel keeps it,
   so each opens the other's, and can be saved to cells and loaded.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
@@ -485,7 +504,8 @@ ordinary code changes meet the optimised build before a tag.
   forecast, the bounds of a confidence interval and a line or column
   chart, by Excel's formulas. Its dialog asks for the end and start, the
   confidence level, the seasonality, the ranges, how missing and repeated
-  dates count, and whether to add the statistics.
+  dates count, and whether to add the statistics. The window stays
+  responsive while the sheet is made, and that can be stopped.
 - Flash Fill (Ctrl+E, Data > Flash Fill and Home > Fill) fills a column
   from an example or two typed in it: parts of the cells beside it,
   joined, reordered or in another case. Where the examples could mean
@@ -858,6 +878,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
+  `#NUM!` as in Excel, where they were a number that meant nothing. VAR
+  and STDEV are `#NUM!` as soon as the squares of the numbers are too
+  large, and squares too small for a full number count as 0, both as in
+  Excel.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
@@ -1230,6 +1255,20 @@ ordinary code changes meet the optimised build before a tag.
   refused, as in Excel. zcel took it for a sheet of blank cells and saved
   a workbook Excel could not open.
 - A chart title typed over keeps the size, colour and font it had.
+- A chart's secondary axes cross, run and have their labels where the file
+  says, on the grid and when saved again; they were put back to the usual
+  places. Columns on the secondary axes stand on their own horizontal axis,
+  and with one of the two value axes deleted all series are on the scale
+  of the other, as in Excel.
+- The value axis of a 100% stacked chart starts, ends and steps as Excel's,
+  and can be logarithmic.
+- Stacked columns and bars of tens of thousands of pieces, in three
+  dimensions above all, no longer hold the window up, nor does a chart with
+  a look of its own for each of very many points.
+- A chart in a file made to do harm no longer takes memory for points it
+  only claims to have, and a chart of any size is laid out.
+- A PivotChart whose table or file has a bracket in its name finds its
+  table.
 - Waterfalls, treemaps and the other kinds of 2016 keep the chart style
   Excel gave them when the workbook is saved, and an edit in zcel leaves
   what it did not touch as it was in the file.

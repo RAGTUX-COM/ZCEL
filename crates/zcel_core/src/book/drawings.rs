@@ -406,6 +406,65 @@ impl DrawingKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DrawingId(pub u32);
 
+/// What may be done with a drawing: Properties of the Format Shape pane,
+/// and Lock aspect ratio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rules {
+    /// Printed with the sheet.
+    pub prints: bool,
+    /// Kept from being moved and changed while the sheet is protected.
+    pub locked: bool,
+    /// Its text kept from being changed then.
+    pub text_locked: bool,
+    /// Width and height change together.
+    pub keeps_ratio: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            prints: true,
+            locked: true,
+            text_locked: true,
+            keeps_ratio: false,
+        }
+    }
+}
+
+impl Rules {
+    /// What an anchor element says of its object.
+    pub fn of(xml: &str) -> Self {
+        let mut out = Self::default();
+        let says = |tag: &str, key: &str, yes: bool| {
+            let Some((_, rest)) = tag.split_once(&format!(" {key}=\"")) else {
+                return false;
+            };
+            let value = rest.split('"').next().unwrap_or_default();
+            matches!(value, "1" | "true") == yes
+        };
+        // The object's own properties come before its look.
+        let mut own = true;
+        for tag in xml.split('<').skip(1) {
+            let tag = tag.split('>').next().unwrap_or_default();
+            let name = tag.split([' ', '/', '\r', '\n', '\t']).next();
+            let name = name.unwrap_or_default();
+            match name.rsplit(':').next().unwrap_or_default() {
+                "sp" if own => out.text_locked = !says(tag, "fLocksText", false),
+                "clientData" => {
+                    out.prints = !says(tag, "fPrintsWithSheet", false);
+                    out.locked = !says(tag, "fLocksWithSheet", false);
+                }
+                "spPr" | "grpSpPr" | "blipFill" | "xfrm" => own = false,
+                name if own && name.ends_with("Locks") => {
+                    out.keeps_ratio = says(tag, "noChangeAspect", true);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
 /// One object floating over a sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawing {
@@ -417,6 +476,7 @@ pub struct Drawing {
     pub hidden: bool,
     /// Marked as decorative: there is nothing in it to describe.
     pub decorative: bool,
+    pub rules: Rules,
     pub anchor: Anchor,
     pub kind: DrawingKind,
     /// The anchor element this was read from, as the file wrote it, and
@@ -608,6 +668,7 @@ impl Book {
                     description,
                     hidden: hides(&xml),
                     decorative: marked_decorative(&xml),
+                    rules: Rules::of(&xml),
                     anchor,
                     kind,
                     source: Some((xml, anchor)),
@@ -649,6 +710,10 @@ impl Book {
                 description,
                 hidden: false,
                 decorative: false,
+                rules: Rules {
+                    keeps_ratio: matches!(kind, DrawingKind::Picture(_)),
+                    ..Rules::default()
+                },
                 anchor,
                 kind,
                 source: None,
@@ -791,6 +856,7 @@ impl Book {
         if let Some(new) = self.drawing_mut(to.0, to.1) {
             new.description = old.description;
             new.decorative = old.decorative;
+            new.rules = old.rules;
             new.moved_from = moved_from;
             new.hidden = old.hidden;
             if copy.is_some() {

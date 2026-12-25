@@ -65,6 +65,8 @@ pub enum GradientWay {
     },
     Rect([f64; 4]),
     Circle([f64; 4]),
+    /// Along the shape's own outline, which is drawn as a rectangle's.
+    Outline([f64; 4]),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -566,6 +568,41 @@ impl Object {
     }
 }
 
+impl Object {
+    /// The size in pixels a shape of `size` has when it is made to fit its
+    /// text (Resize shape to fit text): as high as its lines, or as wide
+    /// where they run down; as wide too where they do not wrap. `None` for
+    /// anything whose text does not make its size.
+    pub fn grown(&self, (w, h): (f64, f64), scene: &Scene<'_>) -> Option<(f64, f64)> {
+        let ObjectKind::Shape(shape) = &self.kind else {
+            return None;
+        };
+        let body = shape
+            .text
+            .as_ref()
+            .filter(|b| b.fit == text::TextFit::Grow)?;
+        let outline = shape.geometry.outline(w * EMU, h * EMU);
+        let [l, t, r, b] = outline.text.map(|v| v / EMU);
+        let (room_w, room_h) = ((r - l).max(1.), (b - t).max(1.));
+        let look = shape.look(scene);
+        let down = matches!(body.way, text::TextWay::Down | text::TextWay::Up);
+        let (need_w, need_h) = match down {
+            false => text::needed(body, room_w, &look),
+            true => {
+                let (along, across) = text::needed(body, room_h, &look);
+                (across, along)
+            }
+        };
+        // Text has the same share of a form at any size.
+        let (all_w, all_h) = (need_w * w / room_w, need_h * h / room_h);
+        Some(match (down, body.wrap) {
+            (false, true) => (w, all_h),
+            (true, true) => (all_w, h),
+            (_, false) => (all_w, all_h),
+        })
+    }
+}
+
 impl Shape {
     /// The marks of a shape `size` pixels large that is in no group.
     pub(crate) fn marks(
@@ -855,7 +892,7 @@ fn paint(
                         down: down / whole,
                     }
                 }
-                GradientWay::Rect(focus) => Spread::Rect(focus),
+                GradientWay::Rect(focus) | GradientWay::Outline(focus) => Spread::Rect(focus),
                 GradientWay::Circle(focus) => Spread::Circle(focus),
             };
             Some(Paint::Gradient {

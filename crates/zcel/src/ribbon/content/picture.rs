@@ -1,6 +1,6 @@
 //! The Picture Format tab, shown while a picture is selected. Its commands
-//! are in `workbook/picture_tools.rs`. Left out: the launchers of the
-//! Format Picture pane, which zcel has not.
+//! are in `workbook/picture_tools.rs`; its launchers open the Format Picture
+//! pane (`workbook/format_pane.rs`).
 
 use super::*;
 
@@ -201,7 +201,16 @@ pub const PICTURE_FORMAT: Tab = Tab {
                 )
                 .missing(),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "picture_format.picture_styles.launcher",
+                    "Picture...",
+                    "O",
+                    act!(ra::FormatObjectOn { page: ra::FormatPage::FillLine }),
+                )
+                .with(st::picture)
+                .says("Set everything about how the picture looks by numbers."),
+            ),
             templates: &[
                 Template(&[
                     Gallery("quick_styles", 0),
@@ -369,7 +378,16 @@ pub const PICTURE_FORMAT: Tab = Tab {
                 size_box!("picture_format", "shape_height", "Shape Height", "H", "Height", ra::TypeShapeHeight, st::object_height, "Make the object as high as you type: in inches, or with cm or pt."),
                 size_box!("picture_format", "shape_width", "Shape Width", "W", "Width", ra::TypeShapeWidth, st::object_width, "Make the object as wide as you type: in inches, or with cm or pt."),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "picture_format.size.launcher",
+                    "Size and Properties...",
+                    "SZ",
+                    act!(ra::FormatObjectOn { page: ra::FormatPage::Size }),
+                )
+                .with(st::drawing)
+                .says("Set the size, the turn and the place of the object by numbers."),
+            ),
             templates: &[
                 Template(&[
                     Large("crop"),

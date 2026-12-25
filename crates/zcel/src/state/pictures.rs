@@ -333,7 +333,7 @@ impl GridState {
         self.put_pictures(new.into_iter().collect())
     }
 
-    fn put_pictures(&mut self, new: Vec<Drawing>) -> bool {
+    pub(super) fn put_pictures(&mut self, new: Vec<Drawing>) -> bool {
         !new.is_empty()
             && self.drawing_step(|s| {
                 for drawing in new {
