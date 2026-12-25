@@ -286,7 +286,7 @@ fn a_selection_takes_whole_structures() {
     );
     assert_eq!(structure_of(&line, 0), None);
     // Part of letters set by hand and what is after them: all of them.
-    let hand = all[7].at - "T".len() - 2 * OPEN.len_utf8() - HEAD_END.len_utf8()..all[11].at;
+    let hand = all[6].at..all[11].at;
     assert_eq!(structure_of(&line, hand.start), Some(hand.clone()));
     assert_eq!(
         balanced(&line, all[9].at..line.len()),
@@ -703,4 +703,225 @@ fn letters_are_made_ordinary_text_and_mathematics_again() {
             },
         ]
     );
+}
+
+/// The rows of the buffer's equation, and how it reads.
+fn line_of(buffer: &TextBuffer) -> String {
+    buffer.text()[zones(buffer.text())[0].clone()].to_owned()
+}
+
+#[test]
+fn of_two_marks_side_by_side_the_one_at_the_caret_goes() {
+    // a over (b over c): between the ends of the two fractions Backspace
+    // is after the inner one, and Delete before the end of the outer.
+    let mut buffer = typing();
+    keys(&mut buffer, "a/(b/c) ");
+    press(&mut buffer, TextBuffer::move_left);
+    assert_eq!(seen(&buffer), "a/(b/c¦)");
+    press(&mut buffer, TextBuffer::backspace);
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "b/c");
+    press(&mut buffer, TextBuffer::move_right);
+    press(&mut buffer, TextBuffer::delete);
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "a/(b/c)");
+}
+
+#[test]
+fn a_word_taken_out_takes_no_mark_with_it() {
+    // Ctrl+Backspace at the end of a structure and in it: the structure
+    // is selected, and what is after it does not end up in it.
+    let mut buffer = typing();
+    keys(&mut buffer, "x+a/(b/c) ");
+    keys(&mut buffer, "+y");
+    let whole = buffer.text().to_owned();
+    for _ in 0..2 {
+        press(&mut buffer, TextBuffer::move_left);
+    }
+    press(&mut buffer, TextBuffer::delete_word_back);
+    assert_eq!(buffer.text(), whole);
+    assert_eq!(plain(&whole, buffer.selection().unwrap()), "a/(b/c)");
+    // A word of letters goes, and no more.
+    press(&mut buffer, |b| b.move_right());
+    press(&mut buffer, TextBuffer::move_left);
+    press(&mut buffer, TextBuffer::move_left);
+    press(&mut buffer, TextBuffer::delete_word_back);
+    assert_eq!(seen(&buffer), "x+a/(b/(¦))+y");
+}
+
+#[test]
+fn delete_before_letters_set_by_hand_takes_the_letter() {
+    let hand = |text: &str| {
+        Element::Run(Run {
+            text: text.to_owned(),
+            style: Style::plain(),
+        })
+    };
+    let line = encode(&vec![r("a"), hand("sin"), r("b")]);
+    let mut buffer = TextBuffer::new(format!("{ZONE_TREE}{line}{ZONE_END}"));
+    let start = ZONE_TREE.len_utf8();
+    buffer.move_to(start + 1, false);
+    press(&mut buffer, TextBuffer::delete);
+    assert_eq!(decode(&line_of(&buffer)), [r("a"), hand("in"), r("b")]);
+    for _ in 0..2 {
+        press(&mut buffer, TextBuffer::move_right);
+    }
+    press(&mut buffer, TextBuffer::delete);
+    assert_eq!(decode(&line_of(&buffer)), [r("a"), hand("in")]);
+    assert_eq!(buffer.selection(), None);
+}
+
+#[test]
+fn a_selection_can_be_made_smaller_again() {
+    let mut buffer = typing();
+    keys(&mut buffer, "1+a/b ");
+    keys(&mut buffer, "+2");
+    // From the end over the fraction, and back.
+    for _ in 0..3 {
+        press(&mut buffer, TextBuffer::select_left);
+    }
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "a/b+2");
+    press(&mut buffer, TextBuffer::select_right);
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "+2");
+    for _ in 0..2 {
+        press(&mut buffer, TextBuffer::select_right);
+    }
+    assert_eq!(buffer.selection(), None);
+    // The other way about, with all of the equation.
+    press(&mut buffer, TextBuffer::move_end);
+    let end = buffer.cursor();
+    buffer.move_to(zones(buffer.text())[0].end + ZONE_END.len_utf8(), false);
+    press(&mut buffer, TextBuffer::select_left);
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "1+a/b+2");
+    press(&mut buffer, TextBuffer::select_right);
+    assert_eq!(buffer.selection(), None);
+    assert!(buffer.cursor() < end);
+    buffer.move_to(0, false);
+    for _ in 0..4 {
+        press(&mut buffer, TextBuffer::select_right);
+    }
+    assert_eq!(
+        plain(buffer.text(), buffer.selection().unwrap()),
+        "So 1+a/b+2"
+    );
+    press(&mut buffer, TextBuffer::select_left);
+    assert_eq!(plain(buffer.text(), buffer.selection().unwrap()), "So ");
+}
+
+#[test]
+fn a_structure_put_among_letters_set_by_hand_stands_between_them() {
+    let ordinary = Style {
+        normal: true,
+        ..Style::plain()
+    };
+    let text = |text: &str| {
+        Element::Run(Run {
+            text: text.to_owned(),
+            style: ordinary,
+        })
+    };
+    let root = Element::Radical {
+        degree: None,
+        body: vec![r("x")],
+    };
+    let line = encode(&vec![text("abcd")]);
+    let at = line.find('c').unwrap();
+    let put = format!(
+        "{}{}{}",
+        &line[..at],
+        encode(&vec![root.clone()]),
+        &line[at..]
+    );
+    assert_eq!(decode(&put), [text("ab"), root, text("cd")]);
+}
+
+#[test]
+fn a_space_before_a_space_builds_up_too() {
+    let mut buffer = typing();
+    press(&mut buffer, |b| b.insert("a/b c"));
+    for _ in 0..2 {
+        press(&mut buffer, TextBuffer::move_left);
+    }
+    press(&mut buffer, |b| b.insert(" "));
+    assert!(matches!(
+        decode(&line_of(&buffer))[0],
+        Element::Fraction { .. }
+    ));
+}
+
+#[test]
+fn text_from_outside_has_no_marks() {
+    let marked = format!(
+        "a{ZONE_TREE}{}{ZONE_END}{ZONE_START}\u{1}\u{0}\n",
+        fraction_in_text()
+    );
+    let clean = cleaned(&marked);
+    assert!(!clean.contains(|c| is_zone_mark(c) || is_structure_mark(c)));
+    assert!(clean.starts_with('a') && clean.ends_with('\n') && !clean.contains('\u{1}'));
+    // An icon of a font that has its signs in a private plane is text.
+    assert_eq!(cleaned("\u{F0001}\u{F0003}"), "\u{F0001}\u{F0003}");
+    assert_eq!(encode(&vec![r("\u{F0001}")]), "\u{F0001}");
+}
+
+/// Every key at every place, over and over, leaves a tree and the caret
+/// in a place of it.
+#[test]
+fn no_keys_leave_a_broken_tree() {
+    // A small generator of its own: the same keys each run.
+    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let typed = [
+        "a", "/", "^", "_", "(", ")", " ", "√", "∑", "&", "\n", "x+1", "\\alpha",
+    ];
+    for _ in 0..60 {
+        let line = encode(&every());
+        let mut buffer = TextBuffer::new(format!("So {ZONE_TREE}{line}{ZONE_END} it\nis"));
+        let start = next(buffer.text().len());
+        press(&mut buffer, |b| b.move_to(start, false));
+        for _ in 0..80 {
+            let at = next(buffer.text().len() + 1);
+            let key: &dyn Fn(&mut TextBuffer) = match next(18) {
+                0 => &TextBuffer::move_left,
+                1 => &TextBuffer::move_right,
+                2 => &TextBuffer::select_left,
+                3 => &TextBuffer::select_right,
+                4 => &TextBuffer::backspace,
+                5 => &TextBuffer::delete,
+                6 => &TextBuffer::delete_word_back,
+                7 => &|b| b.move_word(true, true),
+                8 => &|b| b.move_word(false, false),
+                9 => &TextBuffer::move_home,
+                10 => &TextBuffer::select_end,
+                11 => &|b| b.move_to(at, true),
+                12 => &|b| b.move_to(at, false),
+                13 => &|b| b.select_word_at(at),
+                _ => &|b| b.insert(typed[at % typed.len()]),
+            };
+            press(&mut buffer, key);
+            let text = buffer.text().to_owned();
+            // Marks of equations come in pairs, and each holds a tree.
+            let (opens, ends) = (
+                text.matches(ZONE_TREE).count(),
+                text.matches(ZONE_END).count(),
+            );
+            assert_eq!((opens, ends), (zones(&text).len(), zones(&text).len()));
+            for zone in zones(&text) {
+                assert_eq!(normal(&text[zone.clone()]), &text[zone]);
+            }
+            let outside = cleaned(&text).len();
+            assert!(outside <= text.len());
+            for end in [buffer.cursor(), buffer.anchor()] {
+                let Some(zone) = zone_at(&text, end) else {
+                    continue;
+                };
+                let (all, _) = places(&text[zone.clone()]);
+                let place = all.iter().find(|p| p.at == end - zone.start);
+                let place = place.unwrap_or_else(|| panic!("{end} is no place"));
+                assert!(place.rests || buffer.selection().is_some());
+            }
+        }
+    }
 }

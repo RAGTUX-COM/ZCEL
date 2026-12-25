@@ -912,7 +912,8 @@ fn paragraph(node: &Node, list: &Node) -> Paragraph {
         .filter_map(|run| {
             let mut look = look.clone();
             let text = match run.name.as_str() {
-                "r" | "fld" => run.child("t")?.text.clone(),
+                // A mark of an equation would be taken for one.
+                "r" | "fld" => zcel_core::math::edit::cleaned(&run.child("t")?.text),
                 "br" => "\n".to_owned(),
                 // An equation (`a14:m`), in the look of its first run.
                 "m" => {

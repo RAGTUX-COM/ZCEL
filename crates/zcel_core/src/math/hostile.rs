@@ -6,10 +6,11 @@ use std::cell::Cell;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use super::edit;
+use super::edit::{self, ZONE_TREE};
 use super::layout::{Setting, lay_out};
-use super::linear::{self, build};
-use super::{Element, Equation, MAX_DEPTH, Row, Run, taller};
+use super::linear::{self, ZONE_END, build};
+use super::{Element, Equation, FractionKind, MAX_DEPTH, MAX_ELEMENTS, Row, Run, taller};
+use crate::TextBuffer;
 use crate::print::{ApproxMeasure, Font, Measure};
 use crate::shape::color::Rgba;
 
@@ -97,6 +98,18 @@ fn what_is_built_is_no_deeper_than_an_equation() {
         typed = format!("[{typed}]{}", "\u{302}′".repeat(4));
     }
     soon("accents", move || used(build(&typed)));
+    // Built up a little at a time, as it is typed.
+    soon("typed", || {
+        let mut line = "x".to_owned();
+        for _ in 0..3 * MAX_DEPTH {
+            line.push_str("/2 ");
+            if let Some((built, _)) = edit::built_up(&line, line.len()) {
+                line = built;
+            }
+            assert_eq!(edit::normal(&line), line, "something was dropped");
+        }
+        assert_eq!(line.matches('2').count(), 3 * MAX_DEPTH);
+    });
 }
 
 #[test]
@@ -164,4 +177,41 @@ fn no_size_breaks_the_layout() {
             "{size}"
         );
     }
+}
+
+#[test]
+fn deep_and_wide_lines_are_read_and_placed() {
+    let fraction = |num: Row| Element::Fraction {
+        kind: FractionKind::Bar,
+        num,
+        den: vec![r("y")],
+    };
+    // The deepest an equation may be comes back whole.
+    let mut deep = vec![r("x")];
+    for _ in 0..MAX_DEPTH {
+        deep = vec![fraction(deep)];
+    }
+    let kept = deep.clone();
+    soon("the deepest", move || used(kept));
+    // One deeper than that keeps its letters, and what is after it stays
+    // where it was.
+    let deeper = vec![fraction(deep), r("z")];
+    let line = edit::encode(&deeper);
+    let read = edit::decode(&line);
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[1], r("z"));
+    let letters = |line: &str| line.matches(['x', 'y', 'z']).count();
+    assert_eq!(letters(&edit::encode(&read)), letters(&line));
+
+    // Many structures side by side.
+    let wide: Row = (0..MAX_ELEMENTS / 2).map(|_| fraction(vec![])).collect();
+    let line = edit::encode(&wide);
+    soon("many fractions", move || {
+        let mut buffer = TextBuffer::new(format!("{ZONE_TREE}{line}{ZONE_END}"));
+        buffer.move_to(ZONE_TREE.len_utf8(), false);
+        let was = buffer.clone();
+        buffer.insert("x");
+        edit::settle(&was, &mut buffer);
+        assert!(buffer.text().contains('x'));
+    });
 }
