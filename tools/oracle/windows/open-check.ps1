@@ -33,8 +33,9 @@ function Check([string] $f) {
         $p = [uint32]0
         [OpenCheck.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$p) | Out-Null
         # The pid comes first, so only this Excel is watched and stopped:
-        # another may be the user's, or another script's.
-        "PID $p"
+        # another may be the user's, or another script's. Its start time
+        # tells it from a later process given the same id.
+        "PID $p $((Get-Process -Id $p).StartTime.Ticks)"
         $x.DisplayAlerts = $true
         try {
             $wb = $x.Workbooks.Open($f, 0, $true)
@@ -44,14 +45,21 @@ function Check([string] $f) {
         } catch { "ERROR " + $_.Exception.Message }
         $x.Quit()
     }
-    $verdict = $null; $texts = @(); $printer = $false; $waiting = $false; $out = @(); $excel = $null
+    $verdict = $null; $texts = @(); $printer = $false; $waiting = $false; $out = @(); $excel = $null; $started = $null
+    # The Excel the job started, if it still runs: never another process
+    # that has its id by now.
+    $own = {
+        if (-not $excel) { return }
+        $p = Get-Process -Id $excel -ErrorAction SilentlyContinue
+        if ($p -and $p.ProcessName -eq 'EXCEL' -and "$($p.StartTime.Ticks)" -eq $started) { $p }
+    }
     $deadline = (Get-Date).AddSeconds($Timeout)
     while (-not $verdict) {
         Start-Sleep -Milliseconds 500
         $out += @(Receive-Job $job -ErrorAction SilentlyContinue 2>$null)
         if (-not $excel) {
             $line = $out | Where-Object { "$_" -like 'PID *' } | Select-Object -First 1
-            if ($line) { $excel = [int]("$line".Substring(4)) }
+            if ($line) { $excel = [int]("$line".Split(' ')[1]); $started = "$line".Split(' ')[2] }
         }
         if ($job.State -ne 'Running') { break }
         if ((Get-Date) -gt $deadline) { $verdict = if ($waiting) { 'PRINTER' } else { 'TIMEOUT' }; break }
@@ -78,20 +86,18 @@ function Check([string] $f) {
     # Another dialog may follow the one answered: no Excel is left on the
     # desktop with a question in it.
     if ($verdict -eq 'DIALOG' -and -not (Wait-Job $job -Timeout 15)) {
-        Stop-Process -Id $excel -Force -ErrorAction SilentlyContinue
+        & $own | Stop-Process -Force -ErrorAction SilentlyContinue
         Stop-Job $job
     }
     if ($verdict -in 'TIMEOUT', 'PRINTER') {
-        if ($excel) { Stop-Process -Id $excel -Force -ErrorAction SilentlyContinue }
+        & $own | Stop-Process -Force -ErrorAction SilentlyContinue
         Stop-Job $job
     }
     $out += @(Receive-Job $job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue 2>$null)
     # Give this file's Excel a moment to exit, then stop it if it has not.
-    if ($excel) {
-        $proc = Get-Process -Id $excel -ErrorAction SilentlyContinue
-        # It may go at any moment, which is no error.
-        try { if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() } } catch {}
-    }
+    $proc = & $own
+    # It may go at any moment, which is no error.
+    try { if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() } } catch {}
     $result = $out | Where-Object { "$_" -notlike 'PID *' }
     if (-not $verdict) { $verdict = if ("$result" -like 'OPENED*') { 'CLEAN' } else { 'FAILED' } }
     $notes = @()
