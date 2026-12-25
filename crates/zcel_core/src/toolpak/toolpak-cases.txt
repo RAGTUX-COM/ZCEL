@@ -13596,3 +13596,40 @@ set C7	3
 set C8	6
 run Regress B1:B8 A1:C8 TRUE FALSE 95 E1 TRUE TRUE FALSE FALSE - FALSE -
 ! Regression - X range and Y range cannot overlap. [OK]
+case rv t paired negative difference
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Pttestm A1:A8 B1:B8 D1 FALSE 0.6 -2.5
+! t-Test: Paired Two Sample for Means - The Mean Difference should be a positive number. [OK]
+case rv z negative difference
+set A1	3
+set A2	5
+set A3	8
+set A4	2
+set A5	9
+set A6	4
+set A7	7
+set A8	5
+set B1	10.5
+set B2	12.25
+set B3	9
+set B4	14
+set B5	11
+set B6	13.5
+set B7	8
+set B8	12
+run Ztestm A1:A8 B1:B8 D1 FALSE 0.0001 -6 2 3

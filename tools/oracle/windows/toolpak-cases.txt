@@ -1140,3 +1140,11 @@ col A1 use one
 col B1 use two
 col C1 1 4 2 8 5 7 3 6
 run Regress B1:B8 A1:C8 TRUE FALSE 95 E1 TRUE TRUE FALSE FALSE - FALSE -
+case rv t paired negative difference
+col A1 use one
+col B1 use two
+run Pttestm A1:A8 B1:B8 D1 FALSE 0.6 -2.5
+case rv z negative difference
+col A1 use one
+col B1 use two
+run Ztestm A1:A8 B1:B8 D1 FALSE 0.0001 -6 2 3

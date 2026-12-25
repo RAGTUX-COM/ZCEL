@@ -60,6 +60,14 @@ fn both(name: &str, a: &[f64], b: &[f64]) -> Stat {
     )
 }
 
+/// Refuses a difference below nought, as Excel's tests of means do.
+fn check_difference(difference: f64) -> Result<(), ToolError> {
+    match difference < 0. {
+        true => refuse("The Mean Difference should be a positive number."),
+        false => Ok(()),
+    }
+}
+
 /// The two variables of a test, and the title and headings over them.
 fn samples(page: &mut Page, title: &str, asked: &Samples) -> Result<[Variable; 2], ToolError> {
     let first = page.one_line(asked.first, asked.labels)?;
@@ -104,6 +112,7 @@ pub(super) fn t_test(
         difference,
     }
     .name();
+    check_difference(difference)?;
     let [first, second] = samples(page, title, asked)?;
     let (a, b) = (first.numbers(), second.numbers());
     if kind == TTest::Paired {
@@ -212,6 +221,7 @@ pub(super) fn z_test(
             )));
         }
     }
+    check_difference(difference)?;
     let [first, second] = samples(page, "z-Test: Two Sample for Means", asked)?;
     let (a, b) = (first.numbers(), second.numbers());
     let (n1, n2) = (a.len() as f64, b.len() as f64);
