@@ -442,8 +442,7 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
             line_room,
             origin,
             (&faces, &maths),
-            plane,
-            clip,
+            (plane, clip),
             look.equations,
             &mut out,
         );
@@ -768,8 +767,7 @@ fn draw_line(
     room: f64,
     (x, y): Point,
     (faces, maths): (&[Face], &[Laid]),
-    plane: Affine,
-    clip: Option<[Point; 4]>,
+    (plane, clip): (Affine, Option<[Point; 4]>),
     noted: Option<&std::cell::RefCell<Vec<PlacedEquation>>>,
     out: &mut Vec<Mark>,
 ) {

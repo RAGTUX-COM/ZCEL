@@ -629,8 +629,7 @@ pub fn places(text: &str) -> (Vec<Place>, Vec<Span>) {
     let mut head_until = 0;
     // The letters set by hand that begin or have just ended here.
     let (mut text_starts, mut text_ended) = (false, false);
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
+    for (at, c) in text.char_indices() {
         if at < head_until {
             continue;
         }

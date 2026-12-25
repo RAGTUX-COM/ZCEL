@@ -103,7 +103,9 @@ fn all() -> &'static All {
                         wide: if wide == "2" { 2 } else { 1 },
                         line,
                     };
-                    all.structures.last_mut().map(|g| g.entries.push(entry));
+                    if let Some(gallery) = all.structures.last_mut() {
+                        gallery.entries.push(entry);
+                    }
                 }
                 ["B", name, line] => all.built_in.push(Entry {
                     heading: "",
@@ -119,7 +121,9 @@ fn all() -> &'static All {
                         });
                     }
                     let symbol = Symbol { subset, name, text };
-                    all.symbols.last_mut().map(|s| s.symbols.push(symbol));
+                    if let Some(set) = all.symbols.last_mut() {
+                        set.symbols.push(symbol);
+                    }
                 }
                 _ => {}
             }

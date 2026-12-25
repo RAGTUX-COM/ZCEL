@@ -552,7 +552,7 @@ fn a_drawing_part_with_a_lone_surrogate_is_read_and_kept() {
     let loaded = zcel_io::load(&odd).unwrap();
     for id in whole.sheet_ids() {
         let name = whole.sheet_name(id);
-        let there = sheet(&loaded.book, &name);
+        let there = sheet(&loaded.book, name);
         assert_eq!(
             whole.drawings(id).count(),
             loaded.book.drawings(there).count(),
