@@ -7,9 +7,11 @@
 //! operand of each sign is, which brackets vanish, which space is used up.
 //! What cannot be built stays as the letters typed.
 
+use std::collections::HashSet;
+
 use super::super::{
     Element, Face, FractionKind, MAX_DEPTH, MAX_ELEMENTS, Row, Run, Style, from_alphabet,
-    to_alphabet,
+    is_matrix_size, taller, to_alphabet,
 };
 use super::{APPLY, GROUP, NARY_AND, is_nary};
 
@@ -469,10 +471,35 @@ struct Builder {
     /// Whether `&` is a mark of the row (in rows one under another) and
     /// not what parts cells.
     aligning: bool,
-    /// How many things may still be read. What is read twice (a bracket
-    /// that turns out not to close) could be read without end in what is
-    /// made to be so; out of this, the equation stays the letters typed.
+    /// The brackets that were found not to close, by their places: each is
+    /// a sign when it is met again. Without this what is after them would
+    /// be read twice for each, and so for each before that.
+    unclosed: HashSet<usize>,
+    /// How much may still be read, so that nothing made to be read again
+    /// and again goes on without end; out of this, the equation stays the
+    /// letters typed.
     left: usize,
+}
+
+/// How many elements `element` is, with all in it.
+fn weight(element: &Element) -> usize {
+    let mut n = 1;
+    element.each_row(&mut |row| n += row.iter().map(weight).sum::<usize>());
+    n
+}
+
+/// Whether the matrices in `row` are as large as one may be at most.
+fn has_sizes(row: &Row) -> bool {
+    row.iter().all(|element| {
+        let mut fits = match element {
+            Element::Matrix { rows, .. } => {
+                is_matrix_size(rows.len(), rows.iter().map(Vec::len).max().unwrap_or(0))
+            }
+            _ => true,
+        };
+        element.each_row(&mut |r| fits = fits && has_sizes(r));
+        fits
+    })
 }
 
 /// The equation `linear` builds up to.
@@ -493,14 +520,21 @@ pub fn build_typed(typed: Vec<Typed>) -> Row {
         });
         all.collect()
     };
-    let mut all = Vec::new();
     let mut long = 0;
     for part in &typed {
+        long += match part {
+            Typed::Text(text) => text.len(),
+            Typed::Built(element) => weight(element),
+        };
+    }
+    // The longest name is far shorter than this for each piece.
+    if long > 32 * MAX_ELEMENTS {
+        return as_typed(&typed);
+    }
+    let mut all = Vec::new();
+    for part in &typed {
         match part {
-            Typed::Text(text) => {
-                long += text.len();
-                all.extend(pieces(text));
-            }
+            Typed::Text(text) => all.extend(pieces(text)),
             Typed::Built(element) => all.push(Piece::Built(element.clone())),
         }
     }
@@ -513,19 +547,24 @@ pub fn build_typed(typed: Vec<Typed>) -> Row {
         depth: 0,
         stops: Vec::new(),
         aligning: false,
-        left: 64 * (long + typed.len()) + 4096,
+        unclosed: HashSet::new(),
+        left: 256 * (long + typed.len()) + 4096,
     };
     let mut out = Row::new();
     // A bracket that closes nothing is a sign like another.
     loop {
         out.extend(builder.sequence(false));
+        if builder.left == 0 {
+            break;
+        }
         match builder.pieces.get(builder.at) {
             Some(Piece::Char(c)) => out.push(run(*c)),
             Some(_) | None => break,
         }
         builder.at += 1;
     }
-    if builder.left == 0 {
+    // Built deeper than an equation is read, it would lose what is deepest.
+    if builder.left == 0 || taller(&out, MAX_DEPTH) || !has_sizes(&out) {
         return as_typed(&typed);
     }
     super::super::Equation {
@@ -602,6 +641,10 @@ impl Builder {
                 Piece::Char(c) => *c,
                 _ => '\0',
             };
+            self.left = self.left.saturating_sub(1);
+            if self.left == 0 {
+                break;
+            }
             if c != '\0' && (self.stops_at(c) || (is_closing(c) && !self.stops.is_empty())) {
                 break;
             }
@@ -634,8 +677,9 @@ impl Builder {
                     den.push(run('−'));
                 }
                 den.extend(self.word());
-                if den.is_empty() {
-                    // Nothing to divide by: the sign is itself.
+                let deep = |row: &[Element]| taller(row, MAX_DEPTH - 1);
+                if den.is_empty() || deep(&den) || deep(&out[word..]) {
+                    // Nothing to divide by, or too much: the sign is itself.
                     self.at = start + 1;
                     out.push(run(c));
                     (word, built) = (out.len(), false);
@@ -694,6 +738,9 @@ impl Builder {
         self.depth += 1;
         let (mut atom, mut kind) = self.atom();
         for _ in 0..8 {
+            if taller(&atom, MAX_DEPTH - 1) {
+                break;
+            }
             match self.peek() {
                 Some(mark) if is_accent(mark) => {
                     self.at += 1;
@@ -886,14 +933,17 @@ impl Builder {
             }
             text.push(c);
             self.at += 1;
+            self.left = self.left.saturating_sub(1);
         }
         run(text)
     }
 
     /// The name of a function, if the letters here are all of one.
     fn function(&self) -> Option<&'static str> {
+        // One more than the longest name has: longer is none.
         let letters = self.pieces[self.at..]
             .iter()
+            .take(8)
             .map_while(|p| match p {
                 Piece::Char(c) if c.is_ascii_alphabetic() => Some(*c),
                 _ => None,
@@ -977,6 +1027,7 @@ impl Builder {
             }
             Some(Piece::Built(mut element)) => {
                 self.at += 1;
+                self.left = self.left.saturating_sub(weight(&element));
                 // A sum built with its limits and nothing to range over
                 // ranges over what is typed after it.
                 if let Element::Nary { body, .. } = &mut element
@@ -1007,7 +1058,12 @@ impl Builder {
         self.at += 1;
         let built = |element: Element| (vec![element], Kind::Built);
         match c {
-            '(' if matches!(self.peek(), Some('_' | '^')) => {
+            '(' | '[' | '{' | '⟨' | '⌊' | '⌈' | '|' | '‖' | '├'
+                if self.unclosed.contains(&(self.at - 1)) =>
+            {
+                (vec![run(c)], Kind::Plain)
+            }
+            '(' if matches!(self.peek(), Some('_' | '^')) && !self.unclosed.contains(&self.at) => {
                 // Scripts before their base.
                 let start = self.at;
                 let (sub, sup) = self.scripts();
@@ -1021,6 +1077,9 @@ impl Builder {
                         before: true,
                     });
                 }
+                // That they are not is kept by the place of the first, which
+                // no bracket is at.
+                self.unclosed.insert(start);
                 self.at = start;
                 self.delimited(c)
             }
@@ -1178,6 +1237,7 @@ impl Builder {
         };
         self.stops.pop();
         let Some(close) = close else {
+            self.unclosed.insert(start - 1);
             self.at = start;
             return (vec![run(open)], Kind::Plain);
         };
@@ -1214,6 +1274,7 @@ impl Builder {
         self.stops.pop();
         let close = side(self.pieces.get(self.at)).filter(|_| closed);
         let Some(close) = close else {
+            self.unclosed.insert(start - 1);
             self.at = start;
             return (vec![run('├')], Kind::Plain);
         };

@@ -6,9 +6,10 @@ use std::cell::Cell;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use super::edit;
 use super::layout::{Setting, lay_out};
-use super::linear::build;
-use super::{Element, Equation, Row, Run};
+use super::linear::{self, build};
+use super::{Element, Equation, MAX_DEPTH, Row, Run, taller};
 use crate::print::{ApproxMeasure, Font, Measure};
 use crate::shape::color::Rgba;
 
@@ -40,6 +41,17 @@ fn whole(row: Row) -> Equation {
     }
 }
 
+/// Everything done with an equation once it is built.
+fn used(row: Row) {
+    assert!(!taller(&row, MAX_DEPTH), "deeper than an equation may be");
+    let line = edit::encode(&row);
+    let equation = whole(row);
+    assert_eq!(whole(edit::decode(&line)).joined(), equation.joined());
+    let _ = edit::places(&line);
+    let _ = linear::write(&equation);
+    let _ = laid(&equation, 20.);
+}
+
 fn laid(equation: &Equation, size: f64) -> super::layout::Laid {
     lay_out(
         equation,
@@ -51,6 +63,51 @@ fn laid(equation: &Equation, size: f64) -> super::layout::Laid {
             text_font: "Body",
         },
     )
+}
+
+#[test]
+fn brackets_never_closed_are_not_read_again_and_again() {
+    // Each bracket is tried, found open and taken for a sign; what is
+    // after it must not be read twice for each.
+    let signs = "+".repeat(19_000);
+    for open in ["(", "[(", "(_", "├(", "|(", "√("] {
+        let typed = open.repeat(20) + &signs;
+        soon(open, move || used(build(&typed)));
+    }
+    let digits = "(".repeat(30) + &"1".repeat(19_000);
+    soon("digits", move || used(build(&digits)));
+    // Letters, each of which could begin the name of a function.
+    let letters = "a".repeat(19_000);
+    soon("letters", move || used(build(&letters)));
+    // More than an equation is.
+    let million = "(".repeat(1 << 20);
+    soon("a million", move || assert_eq!(build(&million).len(), 1));
+}
+
+#[test]
+fn what_is_built_is_no_deeper_than_an_equation() {
+    // Fractions over fractions in brackets in fractions.
+    let mut typed = "x".to_owned();
+    for _ in 0..38 {
+        typed = format!("[{typed}]{}", "/a".repeat(39));
+    }
+    soon("fractions", move || used(build(&typed)));
+    let mut typed = "x".to_owned();
+    for _ in 0..38 {
+        typed = format!("[{typed}]{}", "\u{302}′".repeat(4));
+    }
+    soon("accents", move || used(build(&typed)));
+}
+
+#[test]
+fn a_matrix_is_no_larger_than_what_was_typed() {
+    // One row of many cells and many rows of one are not all their cells.
+    let typed = format!("■({}{})", "&".repeat(9_000), "@".repeat(9_000));
+    soon("a matrix", move || {
+        let row = build(&typed);
+        assert!(edit::encode(&row).len() < 1 << 20);
+        used(row);
+    });
 }
 
 /// A measure that counts the letters it is asked for: a font's own takes
