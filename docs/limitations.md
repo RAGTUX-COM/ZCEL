@@ -1595,6 +1595,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   picture fill that is an SVG is left empty.
   Text in a font the computer does not have (Office downloads Aptos, its
   own default) is set in another, and may wrap elsewhere.
+- **Equations** in text boxes and shapes are drawn and typed, but there is
+  no Equation tab: no Structures or Symbols galleries, no Ink Equation,
+  no switch between Professional and Linear. An equation is typed in
+  linear form after Insert > Equation, and while its shape is typed in it
+  shows in that form, as typed; it is built up when the typing ends, not
+  at each space as in Excel. `\alpha` and the other names become their
+  sign at the space after them. An equation Excel made is opened in
+  linear form as well, and what that form does not say is lost if the
+  equation itself is changed: whether a sum's limits are beside or under
+  it, which sides of a box are drawn, a phantom's options, letters set
+  upright by hand. Several equations in one paragraph become one of
+  several lines then. Changing the text about an equation leaves it as it
+  was.
+  An equation has one size and colour, those of its first letters, is
+  not broken over lines (one wider than its shape runs over the edge),
+  and is spelled past. zcel carries no math font: it uses Cambria Math
+  when the computer has it, else STIX Two Math, Latin Modern Math or Noto
+  Sans Math, else the font of the text, in which some signs may be
+  missing. Distances are those measured from
+  Excel with Cambria Math and are not read from the font, so with
+  another font they are a little off; radicals, brackets, bars and
+  arrows over are drawn by zcel and not taken from the font, integral
+  signs are the font's sign made larger and so a little heavier than
+  Excel's, and a bar over is as wide as what is under it.
+  The text box Insert > Equation makes is a plain one in the middle of
+  the window, without Excel's "Type equation here."; an equation left
+  empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
   Format Control has the Control and Properties tabs only: not Size,
   Protection, or a label's and a button's font and alignment; its Alt Text

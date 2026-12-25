@@ -91,6 +91,16 @@ ordinary code changes meet the optimised build before a tag.
   greyed where the table's options forbid it.
 - Sort and Filter in the cell menu of a PivotTable, with Keep Only Selected
   Items and Hide Selected Items.
+- Equations in text boxes and shapes are drawn: fractions, scripts,
+  radicals, sums and integrals with their limits, brackets that grow,
+  matrices, accents and the rest of what Excel's equations hold, in the
+  line of the text or alone in the middle, on the sheet and in print and
+  PDF. They are set in Cambria Math when the computer has it, else in
+  another math font it has. Insert > Equation puts one in a text box,
+  typed in linear form (`a/b`, `x^2`, `\sqrt x`, `\sum_(i=1)^n i`,
+  `\alpha`) and built up as Excel builds it when the typing ends; it is
+  saved as Excel saves its own. An equation Excel wrote is kept in the
+  file as it was.
 - Workbooks can be saved as Excel Binary Workbooks (`.xlsb`) and as
   OpenDocument spreadsheets (`.ods`): both are types of Save As, and a
   workbook opened from one of them is saved back into it. When the format

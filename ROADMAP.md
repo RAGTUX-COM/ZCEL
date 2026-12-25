@@ -8315,8 +8315,60 @@ under "Not planned" with its reason.
 - **L** Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.
-- **L** Equations: OMML in text boxes drawn, and typed in linear form.
-  Needs shapes drawn.
+- **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
+  Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
+  - Kept: an equation in a text box or shape (`a14:m` in the paragraph,
+    the shape in `mc:AlternateContent` with the linear text as fallback)
+    is read into a tree (`zcel_core::math`) and stays in the file as it
+    was when the text about it is edited
+    (`zcel_io/src/package/drawings/retype.rs`).
+  - Laid out: `math/layout.rs` sets fractions (bar, skewed, linear, no
+    bar), scripts on either side, radicals, sums and integrals with
+    limits beside or under and over, brackets that grow, matrices and
+    equation arrays, accents, bars, boxes, limits, group characters and
+    phantoms. It is pure and has its tests; the distances are shares of
+    the em measured from Excel's PDF of the corpus, not read from a
+    font's MATH table. Depth is at most 40 and an equation at most 20,000
+    elements, in the reader, the layout and the builder.
+  - Fonts: no font is in the repository. At run time the first of
+    Cambria Math, STIX Two Math, Latin Modern Math and Noto Sans Math
+    that the machine has is used, and without any the text's own font. Radicals, brackets that grow, bars
+    and the like are drawn as paths, so they need no font; sums and
+    integrals are the font's sign, larger.
+  - Drawn: in the line of its paragraph and alone in the middle
+    (`shape/text.rs`), on the grid and in the PDF and print output.
+  - Typed: Insert > Equation (`workbook/equation.rs`) puts an empty
+    equation where a shape is typed in, in the shape selected, or in a
+    text box made for it. The linear form is built up
+    (`math/linear/build.rs`) and written as OMML
+    (`drawings/omml.rs`), with the fallback Excel writes. Decided: while
+    the shape is typed in, the equation shows as typed, in linear form,
+    and is built up when the typing ends, not at each space as Excel
+    does; that needs a caret that moves in two dimensions. `\name` and a
+    space is its sign at once. An equation is opened again as its linear
+    form, so what that form cannot say is lost when the equation itself
+    is edited (`LOST_IN_LINEAR` in the test lists them), not when the
+    text about it is.
+  - Oracle: `tools/oracle/windows/make-equations.ps1` has Excel build up
+    the 241 lines of `equation-cases.txt` unseen;
+    `zcel_io/tests/equations.rs` holds zcel's linear form and build-up to
+    what Excel wrote, with the differences named (`KNOWN`,
+    `BUILT_OTHERWISE`). The other way, `write_typed_equations_for_excel`
+    (ignored, with `ZCEL_ORACLE_DIR`) writes a workbook with each line
+    typed here: Excel opened it clean (`open-check.ps1`) and its own
+    save of it held the same 241 equations. Two things learnt from it:
+    Greek and Latin letters go in runs of their own, as Excel reads a
+    run of both wrongly and then writes a lone surrogate; and Excel
+    leaves out an equation with nothing in it.
+  - Left: the Equation tab (Tools, Symbols and the Structures
+    galleries), which is not there at all; build-up in place at each
+    space, with a caret inside the built equation; Ink Equation; Excel's
+    Professional/Linear switch and "Change to Inline"; equations broken
+    over lines (one wider than its shape runs over the edge); a size or
+    colour for part of an equation (it has those of its first run);
+    the text box Insert > Equation makes is a plain one in the middle
+    of the view, not Excel's with "Type equation here."; glyph variants
+    and the measures of a font's MATH table.
 - **M** Screenshot: a window or a clipping inserted as a picture, on
   each platform.
 - **M** Signature line: the shape and its setup dialog; signing with the

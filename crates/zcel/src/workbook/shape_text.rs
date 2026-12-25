@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, Context, CursorStyle, FocusHandle, MouseButton, MouseDownEvent, Pixels, Point,
     Window, canvas, div, point, prelude::*, px,
 };
+use zcel_core::math::linear;
 use zcel_core::shape::mark::{Affine, Mark};
 use zcel_core::{Drawing, DrawingId, TextBuffer, print::Measure};
 use zcel_io::FontBook;
@@ -27,6 +28,10 @@ type Spot = (f64, f64);
 pub(super) struct Typing {
     pub(super) id: DrawingId,
     pub(super) text: TextBuffer,
+    /// The shape's text when this was last made it: an equation is there
+    /// as what it was built up to, here as it was typed. Another text
+    /// there was made by something else, an undo, and is taken over.
+    model: String,
     /// Where the letters are, for the text and the size they were found
     /// at.
     lines: Vec<Piece>,
@@ -124,6 +129,75 @@ fn pieces(marks: &[Mark], text: &str, measure: &dyn Measure) -> Vec<Piece> {
     out
 }
 
+/// Whether byte `at` of `text` is in an equation.
+pub(super) fn in_equation(text: &str, at: usize) -> bool {
+    let before = &text[..at];
+    match (
+        before.rfind(linear::ZONE_START),
+        before.rfind(linear::ZONE_END),
+    ) {
+        (Some(start), Some(end)) => start > end,
+        (start, _) => start.is_some(),
+    }
+}
+
+/// A space typed after a name in an equation makes the name the sign it
+/// stands for, as Excel does: `\alpha` and a space are α. `was` is the
+/// text before the last thing typed.
+fn name_typed(buffer: &mut TextBuffer, was: &str) {
+    let (text, cursor) = (buffer.text(), buffer.cursor());
+    let Some(before) = text[..cursor].strip_suffix(' ') else {
+        return;
+    };
+    let typed =
+        text.len() == was.len() + 1 && was.starts_with(before) && was.ends_with(&text[cursor..]);
+    if !typed || !in_equation(text, cursor) {
+        return;
+    }
+    let name = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let (Some(start), name) = (name.len().checked_sub(1), &before[name.len()..]) else {
+        return;
+    };
+    if !before[..start + 1].ends_with('\\') {
+        return;
+    }
+    if let Some(sign) = linear::named(name) {
+        buffer.replace(start..cursor, &sign);
+    }
+}
+
+/// Takes pieces found in a text without the marks of its equations to
+/// `text`, which has them: a mark is as wide as nothing, so the caret
+/// stands at the same place before it and after.
+fn with_marks(pieces: &mut [Piece], text: &str) {
+    if !text.contains(linear::is_mark) {
+        return;
+    }
+    // For each byte of the text without marks, the bytes of `text` there.
+    let mut there: Vec<Vec<usize>> = vec![Vec::new()];
+    for (at, c) in text.char_indices() {
+        if let Some(here) = there.last_mut() {
+            here.push(at);
+        }
+        if !linear::is_mark(c) {
+            there.extend(std::iter::repeat_n(Vec::new(), c.len_utf8()));
+        }
+    }
+    if let Some(here) = there.last_mut() {
+        here.push(text.len());
+    }
+    for piece in pieces {
+        let stops = std::mem::take(&mut piece.stops);
+        piece.stops = stops
+            .into_iter()
+            .flat_map(|(at, x)| {
+                let all = there.get(at).cloned().unwrap_or_default();
+                all.into_iter().map(move |at| (at, x))
+            })
+            .collect();
+    }
+}
+
 /// Makes the last piece reach over `spaces`, which begin at byte `at`.
 fn spaces_after(
     out: &mut [Piece],
@@ -216,6 +290,7 @@ impl Workbook {
             let text = self.state.shape_text(id).unwrap_or_default();
             self.shape_tools.typing = Some(Typing {
                 id,
+                model: text.clone(),
                 text: TextBuffer::new(text),
                 lines: Vec::new(),
                 found: None,
@@ -229,6 +304,19 @@ impl Workbook {
         }
         cx.notify();
         true
+    }
+
+    /// The shape being typed in as it shows meanwhile, when that is not as
+    /// it is: its equations as the letters typed, to be built up when the
+    /// typing ends.
+    pub(super) fn typed_view(&self, id: DrawingId) -> Option<Drawing> {
+        let typing = self.shape_tools.typing.as_ref().filter(|t| t.id == id)?;
+        let text = typing.text.text();
+        if !text.contains(linear::is_mark) {
+            return None;
+        }
+        let unmarked: String = text.chars().filter(|c| !linear::is_mark(*c)).collect();
+        self.state.shape_with(id, &[ShapeEdit::Text(unmarked)])
     }
 
     /// Ends typing; the shape stays selected.
@@ -252,11 +340,19 @@ impl Workbook {
         };
         let was = typing.text.text().to_owned();
         f(&mut typing.text);
+        name_typed(&mut typing.text, &was);
         let (id, now) = (typing.id, typing.text.text().to_owned());
         if now != was {
-            self.apply(cx, |s| {
-                s.type_in_shape(id, &now);
-            });
+            let mut typed = false;
+            self.apply(cx, |s| typed = s.type_in_shape(id, &now));
+            let model = self.state.shape_text(id).unwrap_or_default();
+            if let Some(typing) = &mut self.shape_tools.typing {
+                if !typed {
+                    // What may not be typed is not there.
+                    typing.text = TextBuffer::new(model.clone());
+                }
+                typing.model = model;
+            }
         }
         cx.notify();
     }
@@ -270,14 +366,16 @@ impl Workbook {
         let Some(typing) = &mut self.shape_tools.typing else {
             return;
         };
-        let text = self.state.shape_text(drawing.id).unwrap_or_default();
-        if typing.text.text() != text {
-            let at = typing.text.cursor().min(text.len());
-            typing.text = TextBuffer::new(text.clone());
-            if text.is_char_boundary(at) {
+        let model = self.state.shape_text(drawing.id).unwrap_or_default();
+        if typing.model != model {
+            let at = typing.text.cursor().min(model.len());
+            typing.text = TextBuffer::new(model.clone());
+            if model.is_char_boundary(at) {
                 typing.text.move_to(at, false);
             }
+            typing.model = model;
         }
+        let text = typing.text.text().to_owned();
         let cursor = typing.text.cursor();
         let key = (format!("{revision} {text}"), cursor, size);
         if typing.found.as_ref() == Some(&key) {
@@ -285,22 +383,30 @@ impl Workbook {
         }
         // An empty line draws nothing to put the caret at: a letter shows
         // where one would go.
-        let before = text[..cursor].chars().next_back();
-        let after = text[cursor..].chars().next();
+        // The marks about an equation are not drawn, and count for nothing.
+        let letter = |c: &char| !linear::is_mark(*c);
+        let before = text[..cursor].chars().rev().find(letter);
+        let after = text[cursor..].chars().find(letter);
         let empty = before.is_none_or(|c| c == '\n') && after.is_none_or(|c| c == '\n');
+        let marked = text.contains(linear::is_mark);
         let mut shown = text;
-        let with_letter = empty.then(|| {
+        if empty {
             shown.insert(cursor, 'x');
+        }
+        // Equations show as the letters typed, without the marks.
+        let unmarked: String = shown.chars().filter(letter).collect();
+        let view = (empty || marked).then(|| {
             self.state
-                .shape_with(drawing.id, &[ShapeEdit::Text(shown.clone())])
+                .shape_with(drawing.id, &[ShapeEdit::Text(unmarked.clone())])
         });
-        let drawing = with_letter.as_ref().and_then(|d| d.as_ref());
+        let drawing = view.as_ref().and_then(|d| d.as_ref());
         let drawing = drawing.or(self.state.book.drawing(sheet, typing.id));
         let size = (f64::from(size.0), f64::from(size.1));
         let fonts = FontBook::system();
         let marks =
             drawing.and_then(|drawing| self.state.book.drawing_marks(sheet, drawing, size, fonts));
-        let mut lines = pieces(&marks.unwrap_or_default(), &shown, fonts);
+        let mut lines = pieces(&marks.unwrap_or_default(), &unmarked, fonts);
+        with_marks(&mut lines, &shown);
         if empty {
             // The letter is not there: what follows is one byte sooner.
             for piece in &mut lines {
@@ -577,5 +683,20 @@ mod tests {
         assert_eq!(line_over(&pieces, 4, true), Some(1));
         assert_eq!(line_over(&pieces, 4, false), Some(7));
         assert_eq!(line_over(&pieces, 1, true), None);
+    }
+
+    #[test]
+    fn the_marks_about_an_equation_are_as_wide_as_nothing() {
+        // The equation is drawn as its letters, without the marks.
+        let text = "a \u{fff9}x+1\u{fffb} b";
+        let mut found = pieces(&[mark("a x+1 b", 0., 10.)], "a x+1 b", &Tens);
+        with_marks(&mut found, text);
+        let stops = &found[0].stops;
+        // Before the first mark and after it the caret is at one place,
+        // and so about the second.
+        let at = |byte: usize| stops.iter().find(|s| s.0 == byte).unwrap().1;
+        assert_eq!((at(1), at(2), at(5), at(6)), (10., 20., 20., 30.));
+        assert_eq!((at(8), at(11), at(12), at(13)), (50., 50., 60., 70.));
+        assert_eq!(stops.len(), text.chars().count() + 1);
     }
 }
