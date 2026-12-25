@@ -459,7 +459,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel.
 - **Solver** makes no Limits, Feasibility, Linearity or Population
   report, and does not stop at each trial solution: Show Iteration
-  Results is kept in the file and disabled in the dialog. A run that
+  Results is kept in the file and disabled in the dialog. Its reports
+  are headed "zcel" where Excel's name Excel and its version. A run that
   comes to its time or iteration limit ends there, where Excel asks
   whether to go on. Of 44 models Excel solved, zcel ends all with the
   same result or one as good, and one of them with "Solver found a

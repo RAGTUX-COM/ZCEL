@@ -195,7 +195,7 @@ impl Book {
         let sheet = answer.sheet;
         let mut page = Page::default();
         let what = report.name();
-        page.text(0, format!("Microsoft Excel 16.0 {what} Report"), true);
+        page.text(0, format!("zcel {what} Report"), true);
         let on = self.sheet_name(sheet);
         page.text(0, format!("Worksheet: [{file}]{on}"), true);
         page.text(0, format!("Report Created: {now}"), true);

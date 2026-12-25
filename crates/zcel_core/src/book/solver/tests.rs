@@ -235,7 +235,7 @@ fn the_answer_report_is_excels() {
     };
     let shown = text(&book, report, 0..40);
     let expected = "\
-1: Microsoft Excel 16.0 Answer Report
+1: zcel Answer Report
 2: Worksheet: [Book1]Sheet1
 3: Report Created: now
 4: Result: Solver found a solution. All Constraints and optimality conditions are satisfied.
