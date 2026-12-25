@@ -1,8 +1,8 @@
 //! Task panes docked at the right of the grid, as Excel docks them
 //! (`docs/design.md`, 3.17): PivotTable Fields, Comments, the Watch
 //! Window, Navigation, Selection, the Accessibility Assistant, Alt Text,
-//! Workbook Performance, Clipboard, Workbook Links and, once the chart's options move
-//! into it, Format Chart Area.
+//! Workbook Performance, Clipboard, Workbook Links, Format Shape and,
+//! once the chart's options move into it, Format Chart Area.
 //! The grid, its scroll
 //! bar and the sheet-tab bar end where the dock begins, so a pane covers
 //! nothing. A pane has a title row with a Close button, and its edge
@@ -81,10 +81,11 @@ pub(super) enum PaneId {
     Performance,
     Clipboard,
     WorkbookLinks,
+    FormatShape,
 }
 
 impl PaneId {
-    pub(super) const ALL: [PaneId; 11] = [
+    pub(super) const ALL: [PaneId; 12] = [
         Self::PivotFields,
         Self::FormatChart,
         Self::Comments,
@@ -96,6 +97,7 @@ impl PaneId {
         Self::Performance,
         Self::Clipboard,
         Self::WorkbookLinks,
+        Self::FormatShape,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -111,6 +113,7 @@ impl PaneId {
             Self::Performance => "Workbook Performance",
             Self::Clipboard => "Clipboard",
             Self::WorkbookLinks => "Workbook Links",
+            Self::FormatShape => "Format Shape",
         }
     }
 
@@ -128,6 +131,7 @@ impl PaneId {
             Self::Performance => "table",
             Self::Clipboard => "clipboard_paste",
             Self::WorkbookLinks => "link_multiple",
+            Self::FormatShape => "shapes",
         }
     }
 
@@ -138,7 +142,7 @@ impl PaneId {
     pub(super) fn default_width(self) -> f32 {
         match self {
             Self::PivotFields => 350.,
-            Self::FormatChart => 285.,
+            Self::FormatChart | Self::FormatShape => 285.,
             Self::Comments => 320.,
             Self::WatchWindow => 460.,
             Self::Navigation => 341.,
@@ -163,7 +167,7 @@ impl PaneId {
 }
 
 /// The widths the user gave the panes in this run, for every window.
-static SESSION_WIDTHS: Mutex<[Option<f32>; 11]> = Mutex::new([None; 11]);
+static SESSION_WIDTHS: Mutex<[Option<f32>; 12]> = Mutex::new([None; 12]);
 
 fn session_width(pane: PaneId) -> Option<f32> {
     // Tests have Excel's widths, whatever another test dragged.
@@ -185,7 +189,7 @@ fn keep_session_width(pane: PaneId, width: f32) {
 pub(super) struct Dock {
     open: Vec<PaneId>,
     shown: Option<PaneId>,
-    widths: [f32; 11],
+    widths: [f32; 12],
 }
 
 impl Default for Dock {
@@ -310,6 +314,7 @@ pub(super) struct DockUi {
     pub(super) objects: super::selection_pane::ObjectsUi,
     pub(super) access: AccessUi,
     pub(super) performance: PerformanceUi,
+    pub(super) format: super::format_pane::FormatUi,
 }
 
 impl DockUi {
@@ -327,6 +332,7 @@ impl DockUi {
             objects: Default::default(),
             access: AccessUi::default(),
             performance: PerformanceUi::default(),
+            format: Default::default(),
         }
     }
 }
@@ -682,8 +688,8 @@ impl Workbook {
     /// in `comments_pane.rs`, PivotTable Fields in `pivot_fields.rs`, the
     /// Watch Window in `watch_window.rs`, Navigation in `navigation.rs`,
     /// the Accessibility Assistant and Alt Text in `access_pane.rs`,
-    /// Workbook Performance in `performance_pane.rs`, and Clipboard in
-    /// `office_clipboard.rs`.
+    /// Workbook Performance in `performance_pane.rs`, Clipboard in
+    /// `office_clipboard.rs`, and Format Shape in `format_pane.rs`.
     pub(super) fn render_task_pane(
         &mut self,
         window: &Window,
@@ -700,6 +706,7 @@ impl Workbook {
             PaneId::Performance => Some(self.render_performance_pane(window, cx)),
             PaneId::WorkbookLinks => Some(self.render_links_pane(window, cx)),
             PaneId::Clipboard => Some(self.render_office_clipboard(window, cx)),
+            PaneId::FormatShape => Some(self.render_format_pane(window, cx)),
             PaneId::FormatChart => {
                 let focus = self.task_panes.focus.clone();
                 let pane = self

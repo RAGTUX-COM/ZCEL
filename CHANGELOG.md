@@ -76,6 +76,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The Format Shape pane, called Format Picture, Format Slicer or Format
+  Timeline after what is selected. It opens from the launchers of Shape
+  Styles, WordArt Styles, Picture Styles and Size, and from Format Shape
+  or Format Picture and Size and Properties in an object's menu. Shapes
+  can be filled with gradients and patterns and made partly clear; lines
+  can be double or triple, with their caps, joins and arrowheads chosen;
+  shadows, reflections, glows and soft edges are set by numbers. Size,
+  rotation and scale are typed, and an object can keep its proportions,
+  stay where it is when cells change, or be left out of print. Text in a
+  shape can be turned, centred, given margins or left unwrapped, and a
+  shape can grow with its text. Each change is one undo step and is saved
+  as Excel saves it.
+- Shape Format > Text Outline draws a line around the letters of a shape.
+  It is saved for Excel; zcel does not show it yet.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and

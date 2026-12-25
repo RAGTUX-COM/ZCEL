@@ -937,6 +937,52 @@ buttons' line `stroke_control`, their face `bg1_hover` and the signs
 `fg2`. zcel draws this in `workbook/outline_bar.rs` from the shapes
 `state/outline.rs` works out.
 
+### 3.19 Format Shape pane
+
+Excel's pane was read with UI Automation from windows of its own kept off
+the screen, at 175 %, with a shape, a line, two shapes, a group, a
+picture, a slicer and cells selected in turn. Lengths are in d.
+
+| Part | Excel |
+|---|---|
+| Title | after what is selected: Format Shape, Format Picture, Format Slicer; Format Shape with cells selected |
+| Width | 285 |
+| Tabs | Shape Options and Text Options, 31 high, for what takes text; none for a line, a picture, a slicer or cells |
+| Pages | buttons 32 square at a pitch of 38. Shape Options: Fill & Line, Effects, Size & Properties, and Picture for a picture; a slicer has Size & Properties alone. Text Options: Text Fill & Outline, Text Effects, Textbox |
+| Sections | a button with a toggle, 19 high at a pitch of 28, its name at 33 |
+| Rows | labels at 42 (radio buttons at 32), controls ending at 255; a spin box 80 by 26 with a slider 55 wide before it where the number is a share; a colour button 46 by 30; pitch 25 for radio buttons, 27 for check boxes, 31 for spin boxes |
+
+The controls, their order, their names, the ends of the spin boxes and
+their steps are in `state/format_object.rs` and its files as they were
+read. With cells selected the pane stays, its controls off. "No line"
+leaves the three radio buttons alone. The begin and end arrows are off for
+a closed shape. The names of the choices of Direction, Compound type, Dash
+type, Preset gradients and Vertical alignment, which open in menus, were
+not read: they are given from knowledge of Excel, and so are the numbers
+of the preset gradients but for the light ones, which Excel wrote.
+
+What Excel writes was read from files it saved after each control was
+used, and what it reads of zcel's from `check-format-pane.ps1`. A new
+gradient has four stops of the first accent; an angle typed clears
+`scaled`; Radial and Rectangular start from the bottom right corner. An
+effect given a number when there was none is Excel's plain one with that
+number.
+
+As built (`workbook/format_pane.rs` draws, `state/format_object.rs` says
+what is there and changes it): the frame is that of 3.17. The pictures of
+the pages are Fluent's nearest. Sections open and close with the chevron,
+the first of a page open, and stay as they were left while the window is
+open. A combo box whose choices are long is under its label. Decided:
+
+- What is typed is set by Enter, Tab or a press elsewhere in the pane;
+  Escape takes it back, and pressed again leaves the pane.
+- A gradient's stops are chosen on their bar and moved with Position, not
+  dragged.
+- With several objects selected, a value they do not share is shown as
+  none; a gradient's stops and a pattern are the first one's.
+- What Excel has and zcel does not is shown and off.
+- A chart or a form control selected has Size & Properties alone.
+
 ## 4. Which token each surface uses
 
 Sections 3.1 to 3.14 name the token beside each property. In summary:

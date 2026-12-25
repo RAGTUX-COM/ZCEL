@@ -342,6 +342,7 @@ impl Workbook {
     pub(super) fn pane_title(&self, pane: PaneId) -> &'static str {
         match pane {
             PaneId::PivotFields if self.state.chart_pivot().is_some() => "PivotChart Fields",
+            PaneId::FormatShape => self.state.format_title(),
             pane => pane.title(),
         }
     }

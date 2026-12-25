@@ -329,7 +329,11 @@ pub(super) fn objects(
     }
     // Drawings, back to front, in every part of the page they reach.
     for drawing in book.drawings(sheet) {
-        if matches!(&drawing.kind, DrawingKind::Control(c) if !c.prints) {
+        let prints = match &drawing.kind {
+            DrawingKind::Control(control) => control.prints,
+            _ => drawing.rules.prints,
+        };
+        if !prints {
             continue;
         }
         for region in regions {

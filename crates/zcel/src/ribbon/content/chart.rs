@@ -168,6 +168,6 @@ pub const CHART_FORMAT: Tab = Tab {
     groups: &[
         alt_text!("chart_format"),
         arrange!("chart_format"),
-        size!("chart_format"),
+        size!("chart_format", None),
     ],
 };

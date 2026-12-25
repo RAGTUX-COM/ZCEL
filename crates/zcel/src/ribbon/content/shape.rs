@@ -1,6 +1,6 @@
-//! The Shape Format tab, shown while a shape is selected. Left out: the
-//! launchers of Shape Styles and Size, which open the Format Shape pane
-//! zcel has not. Of WordArt Styles only the fill is there; the rest of the
+//! The Shape Format tab, shown while a shape is selected. Its
+//! launchers open the Format Shape pane (`workbook/format_pane.rs`). Of
+//! WordArt Styles the fill and the outline are there; the rest of the
 //! group is shown and off.
 
 use super::*;
@@ -130,7 +130,18 @@ pub const SHAPE_FORMAT: Tab = Tab {
                 .with(st::shape)
                 .says("Give the shape a shadow, a reflection, a glow or soft edges."),
             ],
-            launcher: None,
+            launcher: Some(
+                launcher(
+                    "shape_format.shape_styles.launcher",
+                    "Format Object...",
+                    "O",
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::FillLine
+                    }),
+                )
+                .with(st::shape)
+                .says("Set everything about how the shape looks by numbers."),
+            ),
             templates: &[
                 Template(&[
                     Gallery("quick_styles", 0),
@@ -207,11 +218,20 @@ pub const SHAPE_FORMAT: Tab = Tab {
                     "shape_format.wordart_styles.text_outline",
                     "Text Outline",
                     "TO",
-                    Icon::None,
-                    Run::Missing,
-                    no_menu,
+                    Icon::Accent {
+                        base: "color_line",
+                        accent: "color_line_accent",
+                    },
+                    act!(ra::ApplyTextOutline),
+                    |f| {
+                        vec![
+                            MenuItem::action("Outline Colors\u{2026}", ra::TextOutlineGallery)
+                                .disabled(!f.shape_text),
+                        ]
+                    },
                 )
-                .missing(),
+                .with(st::shape_text)
+                .says("Draw a line around the letters of the shape's text."),
                 dropdown(
                     "shape_format.wordart_styles.text_effects",
                     "Text Effects",
@@ -226,9 +246,12 @@ pub const SHAPE_FORMAT: Tab = Tab {
                     "shape_format.wordart_styles.launcher",
                     "Format Text Effects...",
                     "G",
-                    Run::Missing,
+                    act!(ra::FormatObjectOn {
+                        page: ra::FormatPage::TextFill
+                    }),
                 )
-                .missing(),
+                .with(st::shape_text)
+                .says("Set everything about how the letters look by numbers."),
             ),
             templates: &[
                 Template(&[

@@ -695,6 +695,12 @@ impl Workbook {
                     self.show_field_list(cx);
                 }
             } else {
+                if pane == super::task_pane::PaneId::FormatShape {
+                    // Of the first drawing of the sheet shown.
+                    let first = self.state.drawings().next().map(|d| d.id);
+                    self.apply(cx, |s| s.select_drawing(first));
+                    self.format_start_up();
+                }
                 self.open_task_pane(pane, window, cx);
             }
         }

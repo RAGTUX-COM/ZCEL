@@ -402,6 +402,7 @@ mod form_controls;
 mod format_cells;
 mod format_control;
 mod format_painter;
+mod format_pane;
 mod forms;
 mod formula_aids;
 mod formula_bar;
@@ -3932,6 +3933,7 @@ impl Workbook {
     fn early_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::shape_actions(root, cx);
+        let root = Self::format_pane_actions(root, cx);
         let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
