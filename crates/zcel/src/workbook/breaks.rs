@@ -63,7 +63,7 @@ impl Workbook {
             return breaks.clone();
         }
         let sheet = self.state.sheet();
-        let setup = self.state.page_setup().clone();
+        let setup = self.state.print_setup().into_owned();
         let areas = page_bands(&self.state.book, sheet, &setup).areas;
         // Where each band but the first of all starts.
         let starts = |bands: fn(&AreaBands) -> &[(u32, u32)]| {

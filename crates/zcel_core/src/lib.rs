@@ -129,6 +129,7 @@ pub use book::{LabelSides, name_from_label};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use book::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
+pub use book::{PRINT_AREA_NAME, PRINT_TITLES_NAME};
 pub use book::{Pick, Work};
 pub use book::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use book::{

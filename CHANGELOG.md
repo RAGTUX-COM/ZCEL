@@ -1279,8 +1279,13 @@ ordinary code changes meet the optimised build before a tag.
   that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
   other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
 - A print area or titles made of a formula, such as a print area with
-  OFFSET that grows with its data, stay in the file when zcel saves over
-  it. They were dropped.
+  OFFSET that grows with its data, are what prints, as the formula has them
+  at the time. They follow inserted cells and a renamed sheet, are listed
+  in the Name Manager, are copied with their sheet, and are written to
+  every kind of file; Clear Print Area takes the print area away. As in
+  Excel, changing the orientation, the margins or anything else of the page
+  setup but its breaks puts the cells the formula gives in its place. zcel
+  printed the whole sheet and dropped the formula when it saved.
 - zcel does not make a header or footer longer than 255 characters, or
   more than 1,024 page breaks across the rows or the columns of a sheet:
   Excel does not open a file that has them.
@@ -1290,6 +1295,15 @@ ordinary code changes meet the optimised build before a tag.
   one step to undo where they can be undone. Reset All Page Breaks is
   greyed, as in Excel. An entry that would change part of an array on
   another sheet of the group is refused.
+- Ctrl+Enter over part of an array entered with Ctrl+Shift+Enter is
+  refused, as Enter is, and so is entering another array over part of
+  one. It broke the array up.
+- A formula entered with Ctrl+Shift+Enter while sheets are grouped goes to
+  every sheet of the group, as one step to undo.
+- Deleting a comment thread while sheets are grouped takes the thread or
+  the note of the same cell on every sheet of the group.
+- The mark a file gives a page break that a PivotTable made (`pt`) is kept
+  when it is saved.
 - Page Break Preview, View > Page Breaks and Page Layout view are quick on
   a sheet used down to its last cell, where they made each of its 38
   million pages.
@@ -1297,7 +1311,7 @@ ordinary code changes meet the optimised build before a tag.
   next one, an empty sheet has a header and footer to type in on its
   first page, the page breaks a PivotTable asks for are kept, a margin
   taken hold of and let go keeps its size, and a screen reader can press
-  the space between pages.
+  the space between pages and set the margins on the rulers.
 
 ## [0.2.0] - 2026-12-15
 

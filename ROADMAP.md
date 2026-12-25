@@ -6145,7 +6145,11 @@ Names groups runs; none is shown disabled.
   Reviewed 2026-12-25 with two sheets grouped in Excel 365: Clear
   Comments and Notes, Clear Hyperlinks, AutoSum over a selection and
   Ctrl+8 are done to both, and Reset All Page Breaks is greyed; zcel does
-  the same.
+  the same. Done 2026-12-25, read from Excel the same way: a formula
+  entered as an array is on both, each reading its own cells, and refused
+  on both where one has part of another array; Delete Comment takes the
+  thread, replies and all, and on the other sheet the thread or the note
+  of that cell.
   Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
   model holds, each read from Excel through `ExecuteMso` or COM first:
   Orientation (`GridState::toggle_rotation`: an angle chosen again goes
@@ -6710,7 +6714,21 @@ right to left, zeros and headings) shows as the file has it.
   makes only the pages on screen (`page_bands`,
   `BreakPreview::pages_among`), where a sheet used to its last cell had
   38 million. A sheet has at most 1,024 manual breaks each way, the most
-  Excel 365 opens.
+  Excel 365 opens. Done 2026-12-25: a break marked `pt="1"` keeps its mark
+  (`PageSetup::pivot_row_breaks`). Excel 365 treats a manual one as any
+  other: Remove Page Break and Reset All take it, rows inserted move it,
+  refreshing the PivotTable or turning off its breaks between items does
+  not touch it, and it is written back with the mark. The breaks Excel's
+  own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: a print area or titles made of a formula are an
+  ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
+  when the sheet is to be printed (`Book::print_setup`); plain ranges stay
+  in the `PageSetup`. `Book::change_print_setup` does with the names what
+  Excel 365 was seen to do through `PageSetup`: new page breaks leave the
+  formulas, a new area or titles replace their own, and any other setting
+  puts the ranges the formulas give then in their place, or no name where
+  they give none. A formula that gives cells of another sheet, a value, an
+  error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -6772,7 +6790,9 @@ right to left, zeros and headings) shows as the file has it.
   Reviewed 2026-12-25: a line wider than its page has paper as long as
   it takes; page 1 of an empty sheet has a header and footer; headers are
   held to 255 characters, the most Excel 365 opens; a PivotTable's page
-  breaks count.
+  breaks count. Done 2026-12-25: a margin on the ruler is set by a screen
+  reader too (`GridState::set_margin`), as a number in the ruler's unit or
+  with `in` or `cm` after it, within what a drag can make of it.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as

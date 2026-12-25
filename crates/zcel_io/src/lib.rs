@@ -889,6 +889,16 @@ fn name_in_file(name: &zcel_core::DefinedName) -> &str {
         .map_or(name.name(), |(file, _)| file)
 }
 
+/// The formula of `name` as a file has it.
+fn definition_in_file(book: &Book, name: &zcel_core::DefinedName) -> String {
+    let definition = package::links::numbered(book, name.formula());
+    if name.is_opaque() {
+        definition
+    } else {
+        arrays::to_file(&definition)
+    }
+}
+
 /// Defines the file's names, before any formula, so formulas link to what
 /// they name.
 fn define_names(
@@ -901,12 +911,17 @@ fn define_names(
     for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
         // keep; the writer adds the filter range itself. The ranges of an
-        // advanced filter are the sheet's names, as Excel shows them.
+        // advanced filter are the sheet's names, as Excel shows them, and
+        // so are a print area and titles that are not plain ranges, which
+        // `print::load` reads.
         let mut def = def;
         if let Some(name) = advanced_filter_name(&def.name) {
             if def.sheet.is_none() {
                 continue;
             }
+            def.name = name.to_owned();
+        }
+        if let Some(name) = print::name_of_formula(&def) {
             def.name = name.to_owned();
         }
         if def.name.starts_with("_xlnm.") {
@@ -1941,7 +1956,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             shared_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), runs));
         }
     }
-    for name in book.names() {
+    // The writer keeps the names of print areas to itself:
+    // `print::with_print_settings` writes those.
+    for name in book.names().iter().filter(|n| !print::is_name(n)) {
         let full = match name.scope() {
             Some(sheet) => format!(
                 "{}!{}",
@@ -1950,12 +1967,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             ),
             None => name.name().to_owned(),
         };
-        let definition = package::links::numbered(book, name.formula());
-        let definition = if name.is_opaque() {
-            definition
-        } else {
-            arrays::to_file(&definition)
-        };
+        let definition = definition_in_file(book, name);
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
