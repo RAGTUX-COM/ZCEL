@@ -35,6 +35,7 @@ mod edits;
 mod formats;
 mod looks;
 mod pivot;
+pub(crate) mod places;
 pub(crate) mod styles;
 mod views;
 
@@ -859,7 +860,8 @@ fn plot_area(
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let xml = part_alone(chart, book, sheet)?;
     let xml = pivot::dressed(&xml, chart, book).unwrap_or(xml);
-    Some(formatted(&xml, chart).unwrap_or(xml))
+    let xml = formatted(&xml, chart).unwrap_or(xml);
+    Some(places::apply(&xml, chart).unwrap_or(xml))
 }
 
 /// `xml`, the part of `chart`, with what was set by hand on its parts.
@@ -1450,7 +1452,8 @@ pub(crate) fn patched(
     let new = patched_alone(from, now, book, sheet, palette, style);
     let new = new.or_else(|| moved.is_some().then(|| from.to_owned()));
     let new = pivot::dressed(new.as_deref().unwrap_or(xml), chart, book).or(new);
-    formatted(new.as_deref().unwrap_or(xml), chart).or(new)
+    let new = formatted(new.as_deref().unwrap_or(xml), chart).or(new);
+    places::apply(new.as_deref().unwrap_or(xml), chart).or(new)
 }
 
 /// [`patched`] but for what it says of a PivotChart's table.

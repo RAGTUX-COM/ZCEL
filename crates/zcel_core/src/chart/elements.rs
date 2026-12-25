@@ -3,6 +3,7 @@
 //! trendlines, and the lines and bars a chart draws between its series.
 
 use super::decor::label_position;
+use super::parts::Part;
 use super::{
     AxisPart, Chart, ChartForm, DataLabels, DataTable, ErrorAmount, ErrorBars, Grouping, LabelPos,
     LegendPos, Plot, PlotKind, Series, Source, TrendKind, Trendline, UpDownBars,
@@ -498,12 +499,17 @@ impl Chart {
             ChartElement::Title(Some(place)) => {
                 self.auto_title_deleted = false;
                 self.title_overlay = place == TitlePlace::Overlay;
+                // A place picked is where it goes, wherever it was put.
+                self.set_place(Part::Title, None);
                 // The only series' name is the title by itself.
                 if self.title.is_none() && !self.takes_series_name() {
                     self.title = Some(Source::text(CHART_TITLE));
                 }
             }
-            ChartElement::Legend(pos) => self.legend = pos,
+            ChartElement::Legend(pos) => {
+                self.legend = pos;
+                self.set_place(Part::Legend, None);
+            }
             ChartElement::DataTable(table) => self.data_table = table,
             ChartElement::DataLabels(choice) => {
                 for plot in &mut self.plots {

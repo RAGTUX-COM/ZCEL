@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use zcel_core::DrawingId;
 use zcel_core::chart::look::Lettering;
-use zcel_core::chart::{self, Chart, Dash, FormatEdit, Part, Parts, Step, Takes};
+use zcel_core::chart::{self, Boxed, Chart, Dash, FormatEdit, Part, Parts, Step, Takes};
 use zcel_io::shapes::{LetterEdit, ShapeEdit};
 
 use super::{Direction, GridState};
@@ -196,6 +196,26 @@ impl GridState {
             any |= chart.format_part(part, *edit);
         }
         any && self.edit_chart(id, chart)
+    }
+
+    /// Puts a part of the selected chart, drawn in the box `from` of the
+    /// chart laid out `size` pixels large, in the box `to`, as one
+    /// undoable step.
+    pub fn drop_chart_part(
+        &mut self,
+        part: Part,
+        from: Boxed,
+        to: Boxed,
+        size: (f32, f32),
+    ) -> bool {
+        let Some((id, chart)) = self.chart_alone() else {
+            return false;
+        };
+        if self.editor.is_some() || !self.may_drag_drawing() || self.refuse_final() {
+            return false;
+        }
+        let mut chart = (*chart).clone();
+        chart.drop_part(part, from, to, size) && self.edit_chart(id, chart)
     }
 
     /// What a command on a shape's look is on a part of a chart, colours

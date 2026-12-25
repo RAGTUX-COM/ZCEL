@@ -83,6 +83,11 @@ ordinary code changes meet the optimised build before a tag.
   Esc steps back out, and Delete removes the part. The Chart Elements box
   on the Chart Format tab lists the parts by Excel's names and selects
   the one you choose. Screen readers hear each part by its name.
+- Parts of a chart can be dragged. The title, the axis titles, the legend,
+  the plot area and a single data label go where they are dropped, inside
+  the chart, and the legend and the plot area are sized by their handles.
+  Each drag is one undo step, saved as Excel saves it, and places set in
+  Excel are drawn.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, the font size and Font Color on the Home

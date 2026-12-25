@@ -20,23 +20,47 @@ use super::{child, declared, namespaces, rebuilt};
 
 /// A step from an element to one inside it.
 #[derive(Clone, Copy)]
-enum Step {
+pub(super) enum Step {
     Named(&'static str),
     /// The plot that holds the series of this index.
     PlotOf(u32),
     /// The first plot with this element.
     PlotWith(&'static str),
     Series(u32),
+    /// The label of a point on its own, which is made if there is none.
+    Label(u32),
+    /// The trendline at this place among a series'.
+    Trendline(u32),
     /// An axis by its place in [`Chart::axes`](zcel_core::chart::Chart::axes).
     Axis(usize),
 }
 
 const ONLY_SHAPE: &[&str] = &["spPr"];
+/// The order of what is in a point's own label, and in a trendline's.
+const ONE_LABEL: &[&str] = &[
+    "idx",
+    "delete",
+    "layout",
+    "tx",
+    "numFmt",
+    "spPr",
+    "txPr",
+    "dLblPos",
+    "showLegendKey",
+    "showVal",
+    "showCatName",
+    "showSerName",
+    "showPercent",
+    "showBubbleSize",
+    "separator",
+    "extLst",
+];
+const TREND_LABEL: &[&str] = &["layout", "tx", "numFmt", "spPr", "txPr", "extLst"];
 
 /// Where `part` is in a chart's part, from its root, and the order of
 /// the elements it holds.
-fn place(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
-    use Step::{Axis, Named, PlotOf, PlotWith, Series};
+pub(super) fn way(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
+    use Step::{Axis, Label, Named, PlotOf, PlotWith, Series, Trendline};
     let area = [Named("chart"), Named("plotArea")];
     let within = |steps: &[Step]| [&area[..], steps].concat();
     Some(match part {
@@ -58,6 +82,19 @@ fn place(part: Part) -> Option<(Vec<Step>, &'static [&'static str])> {
         Part::DataLabels(index) => (
             within(&[PlotOf(index), Series(index), Named("dLbls")]),
             LABELS,
+        ),
+        Part::DataLabel { series, point } => (
+            within(&[PlotOf(series), Series(series), Named("dLbls"), Label(point)]),
+            ONE_LABEL,
+        ),
+        Part::TrendlineLabel { series, n } => (
+            within(&[
+                PlotOf(series),
+                Series(series),
+                Trendline(n),
+                Named("trendlineLbl"),
+            ]),
+            TREND_LABEL,
         ),
         Part::UpBars | Part::DownBars => {
             let name = if part == Part::UpBars {
@@ -96,6 +133,15 @@ impl Step {
             Self::PlotOf(index) => plot(&|kids| series(kids, index).is_some()),
             Self::PlotWith(name) => plot(&|kids| find(kids, name).is_some()),
             Self::Series(index) => series(kids, index),
+            Self::Label(point) => kids
+                .iter()
+                .position(|k| local(&k.name) == "dLbl" && index_of(&k.xml) == Some(point)),
+            Self::Trendline(n) => kids
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| local(&k.name) == "trendline")
+                .nth(n as usize)
+                .map(|(at, _)| at),
             Self::Axis(n) => {
                 let scatter = chart.plots.first().is_some_and(|p| p.kind.has_x_values());
                 let (category, value) = primary_axes(kids, scatter);
@@ -116,9 +162,33 @@ fn reached(kids: &[Child], steps: &[Step], chart: &Chart) -> Option<String> {
     reached(&children(&kid.xml), rest, chart)
 }
 
+/// Puts a label of its own for `point` among `kids`, those of a series'
+/// `dLbls`, saying what the others do; where it is.
+fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
+    let same: String = kids
+        .iter()
+        .filter(|k| {
+            let name = local(&k.name);
+            matches!(name, "numFmt" | "dLblPos" | "separator")
+                || (name.starts_with("show") && name != "showLeaderLines")
+        })
+        .map(|k| k.xml.as_str())
+        .collect();
+    let prefix = kids
+        .first()
+        .and_then(|k| k.name.split_once(':'))
+        .map_or("c", |(prefix, _)| prefix);
+    let xml = format!(r#"<{prefix}:dLbl><{prefix}:idx val="{point}"/>{same}</{prefix}:dLbl>"#);
+    let before =
+        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+    kids.insert(at, child(&format!("{prefix}:dLbl"), xml));
+    at
+}
+
 /// `kids` with the children of the element `steps` lead to changed by
 /// `change`; `false` if there is no such element.
-fn changed(
+pub(super) fn changed(
     kids: &mut Vec<Child>,
     steps: &[Step],
     chart: &Chart,
@@ -128,8 +198,10 @@ fn changed(
         change(kids);
         return true;
     };
-    let Some(at) = first.find(kids, chart) else {
-        return false;
+    let at = match (first.find(kids, chart), *first) {
+        (Some(at), _) => at,
+        (None, Step::Label(point)) => add_label(kids, point),
+        (None, _) => return false,
     };
     let mut inner = children(&kids[at].xml);
     if !changed(&mut inner, rest, chart, change) {
@@ -345,7 +417,7 @@ pub(super) fn apply(
         .and_then(|xml| Doc::parse(&xml));
     let mut any = false;
     for (part, format) in &chart.formats {
-        let Some((steps, order)) = place(*part) else {
+        let Some((steps, order)) = way(*part) else {
             continue;
         };
         // What the style has of the part: its shape and its text.

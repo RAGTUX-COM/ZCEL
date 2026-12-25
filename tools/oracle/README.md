@@ -151,6 +151,7 @@ pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of A
 pwsh tools/oracle/windows/chart-part-names.ps1          # what Excel's Chart Elements box calls the parts of each kind of chart (Excel is shown, off screen)
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-chart-part-formats-more.ps1   # the same of more parts and formats: boxes of titles, single labels, trendlines, error bars, data tables, fonts, colours of the theme, parts added to a dark chart, fixtures/excel-oracle; -Check file too
+pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and after a title, the legend, the plot area or a label is moved or sized, and where Excel has each part, fixtures/excel-oracle; -Check file says where the parts of a file zcel wrote are
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx

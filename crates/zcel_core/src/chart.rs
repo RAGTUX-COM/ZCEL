@@ -26,6 +26,7 @@ pub mod origin;
 pub mod palette;
 pub mod parts;
 pub mod pivot;
+pub mod places;
 mod radar;
 mod recommend;
 mod rotation;
@@ -48,6 +49,7 @@ pub use pivot::{
     ButtonKind, ButtonPlace, ButtonSet, ButtonSpec, ButtonsShown, FieldButton, FieldButtons,
     PivotLink,
 };
+pub use places::{Along, Boxed, Place};
 pub use recommend::Recommended;
 pub use rotation::ViewField;
 
@@ -636,6 +638,9 @@ pub struct Chart {
     /// made, which a writer puts into those parts of its file
     /// ([`Chart::format_part`]).
     pub formats: Vec<(Part, PartFormat)>,
+    /// Where its parts were put by hand, in the parts' order; the others
+    /// are where the layout puts them.
+    pub places: Vec<(Part, Place)>,
     /// The part of the file it was read from.
     pub origin: origin::Origin,
     /// The PivotTable it is a PivotChart of. Its series then draw what
@@ -781,6 +786,7 @@ impl Default for Chart {
             data_table: None,
             painted: look::Painted::default(),
             formats: Vec::new(),
+            places: Vec::new(),
             origin: origin::Origin::default(),
             pivot: None,
             view: None,
@@ -1428,6 +1434,8 @@ fn arranged(
         false => solid::settled(chart, data, (w, h)),
     };
     let chart = settled.as_ref().unwrap_or(chart);
+    let in_pixels = chart.in_pixels((w, h));
+    let chart = in_pixels.as_ref().unwrap_or(chart);
     let look = chart.look();
     let mut marks = Vec::new();
     look::paint_rect((0., 0., w, h), &look.area, 0xFFFFFF, &mut marks);
@@ -1488,6 +1496,7 @@ fn arranged(
         let room = look.title.size * 1.24 + 11.6 * shrink;
         let y = area.1 + (room - 14. * shrink - look.title.line()) / 2.;
         marks.push(look.title.mark(w / 2., y, &title, Align::Center));
+        chart.put_text(Part::Title, &mut marks, TITLE_PAD, measure);
         parts::note_text(Part::Title, &marks, TITLE_PAD, measure);
         if !chart.title_overlay {
             area.1 += room;
@@ -1495,6 +1504,14 @@ fn arranged(
     }
     let mut over = legend::draw(chart, data, (w, h), &mut area, measure, &mut marks);
     buttons.append(&mut over);
+    let axes_drawn = !matches!(chart.plots[0].kind, PlotKind::Pie { .. });
+    if let Some((x, y, w, h)) = chart.place(Part::PlotArea).and_then(Place::boxed)
+        && !(axes_drawn && chart.view.is_none())
+    {
+        // A pie and a chart in depth are drawn within it; one with axes
+        // sees to them itself.
+        area = (x, y, x + w, y + h);
+    }
     let (left, top, right, bottom) = area;
     if right - left < 16. || bottom - top < 16. {
         return (marks, buttons);
@@ -1586,17 +1603,22 @@ fn pie(
             hole > 0. || matches!(place, LabelPos::BestFit | LabelPos::OutsideEnd)
         })
     });
-    let b = b - (b - t) * 0.02;
-    let l = l + MARGIN - SIDE;
+    // Given a place, it fills that.
+    let own = chart.place(Part::PlotArea).and_then(Place::boxed);
+    let (l, b) = match own {
+        Some(_) => (l, b),
+        None => (l + MARGIN - SIDE, b - (b - t) * 0.02),
+    };
     let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
     let share = match labelled {
+        _ if own.is_some() => 1.,
         true if hole > 0. => 0.82,
         true => 0.9,
         false => 1.,
     };
     let radius = ((r - l).min(b - t) / 2. * share).max(4.);
     let inner = radius * hole.clamp(0., 0.95);
-    let around = (cx - radius, cy - radius, radius * 2., radius * 2.);
+    let around = own.unwrap_or((cx - radius, cy - radius, radius * 2., radius * 2.));
     parts::note_box(Part::PlotArea, around);
     // One shadow for the whole, under every slice.
     let plot = &chart.plots[0];
@@ -1820,6 +1842,10 @@ fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> 
         .collect()
 }
 
+/// How much of a plot area lies beyond the labels of its axes, at the
+/// left, above and below.
+const OUTSIDE: (f32, f32, f32) = (2.1, 7.3, 9.3);
+
 /// Bars, lines, areas and scatter points over a category (or x) axis and
 /// a value axis, with a second value axis on the far side for the plots
 /// on the secondary axes; then their error bars, trendlines and labels.
@@ -1830,6 +1856,19 @@ fn cartesian(
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
+    // A plot area with a place of its own: within its axes, or with
+    // their labels, for which the room is then taken from it.
+    let own = chart
+        .place(Part::PlotArea)
+        .and_then(|p| Some((p.boxed()?, p.outer)));
+    let inner = own.is_some_and(|(_, outer)| !outer);
+    let mut t = t;
+    if let Some(((x, y, w, h), outer)) = own {
+        (l, t, r, b) = (x, y, x + w, y + h);
+        if outer {
+            (l, t, b) = (l + OUTSIDE.0, t + OUTSIDE.1, b - OUTSIDE.2);
+        }
+    }
     let scatter = chart.plots[0].kind.has_x_values();
     let horizontal = matches!(
         chart.plots[0].kind,
@@ -1998,6 +2037,7 @@ fn cartesian(
     let far_categories = two_axes && !scatter && !named[1].deleted;
     // Whether the categories of a group run the other way.
     let back = |group: usize| named[group].reversed && !scatter;
+    let far_edges = (l + MARGIN - SIDE, r);
     let mut plot_top = t;
     for group in [1, 0] {
         if group == 1 && !two_axes {
@@ -2025,10 +2065,14 @@ fn cartesian(
             let wide = look::Lettering::turned_box(flat, turn).0 + 4.;
             if far {
                 beside_titles.push((title, n, r - wide / 2., turn));
-                r -= wide + SIDE;
+                if own.is_none() {
+                    r -= wide + SIDE;
+                }
             } else {
                 beside_titles.push((title, n, l + MARGIN - SIDE + wide / 2., turn));
-                l += wide + SIDE;
+                if own.is_none() {
+                    l += wide + SIDE;
+                }
             }
         }
         if let (Some(title), n, far) = level {
@@ -2036,10 +2080,14 @@ fn cartesian(
             let room = look.size * 1.24 + 12.;
             if far {
                 level_titles.push((title, n, plot_top));
-                plot_top += room;
+                if own.is_none() {
+                    plot_top += room;
+                }
             } else {
                 level_titles.push((title, n, b - look.line()));
-                b -= room;
+                if own.is_none() {
+                    b -= room;
+                }
             }
         }
     }
@@ -2066,8 +2114,12 @@ fn cartesian(
         .collect();
     let table_text = chart.look().table.0;
     let row = table_text.size * 1.58;
-    if table.is_some() {
-        b -= row * (names.len() + 1) as f32;
+    let rows = match table {
+        Some(_) => row * (names.len() + 1) as f32,
+        None => 0.,
+    };
+    if !inner {
+        b -= rows;
     }
     let edge = l;
     let steps_for = |length: f32| match horizontal {
@@ -2190,7 +2242,9 @@ fn cartesian(
             }
         };
     }
-    (b, plot_top) = (b - rooms.0, plot_top + rooms.1);
+    if !inner {
+        (b, plot_top) = (b - rooms.0, plot_top + rooms.1);
+    }
     let beside = |labels: &[String], n: usize| {
         let mut room = if side_deleted {
             MARGIN - SIDE
@@ -2221,19 +2275,26 @@ fn cartesian(
         }
         (left, right)
     };
+    // The room the labels take from the plot, none of one within its axes.
+    let taking = |room: f32| if inner { 0. } else { room };
+    // And how far they reach beside it.
+    let reach;
     let scales = if horizontal {
         let room = beside(&categories, 0).min((r - l) * 0.4);
-        let likely = scales_for(r - l - room);
+        let likely = scales_for(r - l - taking(room));
         let second = far_named.then(|| {
             let room = looks[3].text.widest(&categories, measure) + BESIDE;
             (across_values(1, likely[1]), room.min((r - l) * 0.3))
         });
         let (left, right) = both(across_values(0, likely[0]), room, second, r - l);
-        (l, r) = (l + left, r - right);
+        (l, r) = (l + taking(left), r - taking(right));
+        reach = Some((left, right));
         scales_for(r - l)
     } else {
+        reach = None;
         scales_for(b - plot_top)
     };
+    let mut reach = reach.unwrap_or_default();
     let value_ticks = scales.map(steps);
     let value_labels = labels_for(&scales);
     if !horizontal {
@@ -2242,22 +2303,55 @@ fn cartesian(
             let room = looks[2].text.widest(&value_labels[1], measure) + BESIDE;
             (along_categories(1, r - l), room.min((r - l) * 0.3))
         });
-        let place = along_categories(0, r - l - room);
+        let place = along_categories(0, r - l - taking(room));
         let (left, right) = both(place, room, second, r - l);
         // At the right they have the margin there is.
-        (l, r) = (l + left, r - (right - MARGIN * 0.4).max(0.));
+        let right = (right - MARGIN * 0.4).max(0.);
+        (l, r) = (l + taking(left), r - taking(right));
+        reach = (left, right);
     }
     if r - l < 8. || b - plot_top < 8. {
         return;
     }
+    if own.is_some() {
+        // The titles go with a plot that has a place of its own, outside
+        // the labels.
+        let (left, right) = (l - reach.0 - OUTSIDE.0, r + reach.1);
+        let (above, below) = (
+            plot_top - rooms.1 - OUTSIDE.1,
+            b + rooms.0 + rows + OUTSIDE.2,
+        );
+        let middle = (l + r) / 2.;
+        for (_, _, x, _) in &mut beside_titles {
+            let half = if *x < middle {
+                *x - far_edges.0
+            } else {
+                far_edges.1 - *x
+            };
+            *x = if *x < middle {
+                left - half
+            } else {
+                right + half
+            };
+        }
+        for (_, n, y) in &mut level_titles {
+            *y = if *y < (plot_top + b) / 2. {
+                above - TITLE_PAD.1 - looks[*n].title.line()
+            } else {
+                below + TITLE_PAD.1
+            };
+        }
+    }
     for (title, n, x, turn) in &beside_titles {
         let middle = (plot_top + b) / 2.;
         marks.push(looks[*n].title.about(*x, middle, title, *turn));
+        chart.put_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
         parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     for (title, n, y) in &level_titles {
         let middle = (l + r) / 2.;
         marks.push(looks[*n].title.mark(middle, *y, title, Align::Center));
+        chart.put_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
         parts::note_text(Part::AxisTitle(*n), marks, TITLE_PAD, measure);
     }
     let x_scale = scatter.then(|| x_scale_for(r - l));

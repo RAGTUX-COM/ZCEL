@@ -704,6 +704,7 @@ impl Chart {
     fn forget_series(&mut self, index: u32) {
         self.formats
             .retain(|(part, _)| part.series() != Some(index));
+        self.places.retain(|(part, _)| part.series() != Some(index));
         if self.look().series.iter().any(|l| l.index == index) {
             let mut look = self.look().clone();
             look.series.retain(|l| l.index != index);

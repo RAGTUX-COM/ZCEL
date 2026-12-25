@@ -152,6 +152,7 @@ impl Workbook {
             );
         }
 
+        out.extend(self.part_drag_frame(id));
         let Some(part) = selected else {
             return out;
         };
@@ -209,10 +210,19 @@ impl Workbook {
             self.update(cx, |s| s.select_chart_part(None));
             return true;
         }
+        if self.press_part_handle(id, &chart, event, window, cx) {
+            return false;
+        }
         let Some(hit) = self.chart_part_at(id, &chart, event.position, window) else {
             return true;
         };
         self.update(cx, |s| s.click_chart_part(Some(hit)));
+        // What the press selected goes with the pointer, if Excel's does.
+        if event.click_count == 1
+            && let Some(part) = self.state.chart_part()
+        {
+            self.take_part(id, &chart, part, None, event, window, cx);
+        }
         hit == Part::ChartArea
     }
 
@@ -225,13 +235,25 @@ impl Workbook {
         position: gpui::Point<gpui::Pixels>,
         window: &Window,
     ) -> Option<Part> {
-        let (size, zoom) = self.chart_drawn_size(id)?;
+        let (at, _) = self.point_in_chart(id, position)?;
+        let (size, _) = self.chart_drawn_size(id)?;
+        self.chart_parts_of(id, chart, size, window).hit(at)
+    }
+
+    /// Where `position` in the window is in chart `id`, in the chart's own
+    /// pixels, and how many pixels of the window one of those is.
+    pub(super) fn point_in_chart(
+        &self,
+        id: DrawingId,
+        position: gpui::Point<gpui::Pixels>,
+    ) -> Option<((f32, f32), f32)> {
+        let (_, zoom) = self.chart_drawn_size(id)?;
         let corner = self.drawings.chart_at.get();
         let at = (
             f32::from(position.x - corner.x) / zoom,
             f32::from(position.y - corner.y) / zoom,
         );
-        self.chart_parts_of(id, chart, size, window).hit(at)
+        Some((at, zoom))
     }
 
     /// How large the chart of drawing `id` is laid out, in pixels at
@@ -413,5 +435,113 @@ mod tests {
         let facts = wb.read_with(vcx, |wb, _| crate::ribbon::facts::Facts::read(&wb.state));
         let chart = facts.chart.unwrap();
         assert!(!chart.fills && chart.outlines);
+    }
+
+    fn drag(vcx: &mut gpui::VisualTestContext, from: gpui::Point<gpui::Pixels>, by: (f32, f32)) {
+        let to = point(from.x + px(by.0), from.y + px(by.1));
+        vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        for at in [point(from.x + px(by.0 / 2.), from.y), to] {
+            vcx.simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
+        }
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        vcx.run_until_parked();
+    }
+
+    /// The box of `part` in the window.
+    fn frame(
+        wb: &gpui::Entity<Workbook>,
+        vcx: &mut gpui::VisualTestContext,
+        part: Part,
+    ) -> (f32, f32, f32, f32) {
+        wb.update_in(vcx, |wb, window, _| {
+            let (id, chart) = wb.state.selected_chart().unwrap();
+            let (size, zoom) = wb.chart_drawn_size(id).unwrap();
+            let parts = wb.chart_parts_of(id, &chart, size, window);
+            let (x, y, w, h) = parts.bounds(part).unwrap();
+            (x * zoom, y * zoom, w * zoom, h * zoom)
+        })
+    }
+
+    fn near(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) {
+        let apart = [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3];
+        assert!(apart.iter().all(|d| d.abs() < 0.6), "{a:?} is not {b:?}");
+    }
+
+    #[gpui::test]
+    fn a_title_and_the_legend_are_dragged_to_another_place(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        let places = |wb: &gpui::Entity<Workbook>, vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let (_, chart) = wb.state.selected_chart().unwrap();
+                chart.places.len()
+            })
+        };
+        let anchor = wb.read_with(vcx, |wb, _| wb.state.selected_drawing().unwrap().anchor);
+        for part in [Part::Title, Part::Legend] {
+            let was = frame(&wb, vcx, part);
+            // Off the middle of the legend, where one of its entries is.
+            let at = middle(&wb, vcx, part);
+            let at = point(at.x, at.y - px(was.3 / 2. - 1.));
+            drag(vcx, at, (-60., 0.));
+            near(frame(&wb, vcx, part), (was.0 - 60., was.1, was.2, was.3));
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(wb.state.chart_part(), Some(part));
+                // The chart itself stayed.
+                assert_eq!(wb.state.selected_drawing().unwrap().anchor, anchor);
+            });
+        }
+        assert_eq!(places(&wb, vcx), 2);
+        // Each was one step, and the part is still selected after it.
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
+        assert_eq!(places(&wb, vcx), 1);
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.chart_part(), Some(Part::Legend));
+        });
+        // A press that hardly moves is a click.
+        let title = middle(&wb, vcx, Part::Title);
+        drag(vcx, title, (2., 1.));
+        assert_eq!(places(&wb, vcx), 1);
+        // Nothing is dragged out of the chart, and an axis not at all.
+        let was = frame(&wb, vcx, Part::Title);
+        drag(vcx, title, (-was.0 - 15., -was.1 - 15.));
+        near(frame(&wb, vcx, Part::Title), (0., 0., was.2, was.3));
+        let axis = middle(&wb, vcx, Part::Axis(0));
+        drag(vcx, axis, (0., -40.));
+        assert_eq!(places(&wb, vcx), 1);
+    }
+
+    #[gpui::test]
+    fn the_plot_area_is_sized_by_its_handles(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.select_chart_part(Some(Part::PlotArea)));
+        });
+        vcx.run_until_parked();
+        let was = frame(&wb, vcx, Part::PlotArea);
+        let middle = middle(&wb, vcx, Part::PlotArea);
+        let corner = point(middle.x + px(was.2 / 2.), middle.y + px(was.3 / 2.));
+        drag(vcx, corner, (-50., -30.));
+        let now = (was.0, was.1, was.2 - 50., was.3 - 30.);
+        near(frame(&wb, vcx, Part::PlotArea), now);
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.chart_part(), Some(Part::PlotArea));
+        });
+    }
+
+    #[gpui::test]
+    fn a_protected_sheet_keeps_the_parts_where_they_are(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        wb.update(vcx, |wb, _| {
+            let sheet = wb.state.sheet();
+            let protection = zcel_core::SheetProtection::default();
+            wb.state.book.set_sheet_protection(sheet, Some(protection));
+        });
+        let title = middle(&wb, vcx, Part::Title);
+        drag(vcx, title, (-60., 0.));
+        wb.read_with(vcx, |wb, _| {
+            let (_, chart) = wb.state.selected_chart().unwrap();
+            assert!(chart.places.is_empty());
+        });
     }
 }

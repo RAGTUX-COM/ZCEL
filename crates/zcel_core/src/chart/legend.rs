@@ -164,6 +164,41 @@ fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
     Key::Line(body, marker)
 }
 
+/// Where the entries of a legend `widths` wide start, and the middles of
+/// their lines, in a box it was given: in one row, the room left over
+/// shared between them, when they fit in one, and else in as many columns
+/// alike as fit, the rows as far apart as the height allows.
+fn spread(widths: &[f32], (x, y, w, h): (f32, f32, f32, f32), line: f32) -> Vec<(f32, f32)> {
+    let total: f32 = widths.iter().sum();
+    let widest = widths.iter().copied().fold(0., f32::max);
+    let count = widths.len();
+    if count > 1 && total + 10.3 * (count - 1) as f32 <= w {
+        let gap = (w - total) / (count + 1) as f32;
+        let mut at = x + gap;
+        return widths
+            .iter()
+            .map(|wide| {
+                let start = at;
+                at += wide + gap;
+                (start, y + h / 2.)
+            })
+            .collect();
+    }
+    let columns = ((w / (widest + 6.)) as usize).clamp(1, count.max(1));
+    // What does not fit is not shown.
+    let most = ((h / line) as usize).max(1);
+    let lines = count.div_ceil(columns).min(most);
+    let (cell, pitch) = (w / columns as f32, h / lines as f32);
+    (0..count.min(columns * lines))
+        .map(|i| {
+            (
+                x + cell * (i % columns) as f32 + (cell - widest).max(0.) / 2.,
+                y + pitch * ((i / columns) as f32 + 0.5),
+            )
+        })
+        .collect()
+}
+
 /// Draws the legend in a chart `w` by `h` and takes its room from the
 /// plot's `area` (left, top, right, bottom). Gives back where the buttons
 /// over it go.
@@ -234,7 +269,7 @@ pub(super) fn draw(
     }
     // Where each entry starts and the middle of its line.
     let mut places: Vec<(f32, f32)> = Vec::new();
-    let frame;
+    let mut frame;
     if side {
         let widest = widest.max(wide).min(w * 0.4);
         let shown = (((area.3 - area.1 - high) / pitch) as usize).clamp(1, entries.len());
@@ -311,6 +346,18 @@ pub(super) fn draw(
             }));
             frame = (start - 7., first - pitch / 2., total + 14., block + pitch);
         }
+    }
+    if let Some(own) = chart.place(Part::Legend) {
+        let (x, y) = own.from((frame.0, frame.1));
+        let (w, h) = own
+            .size
+            .map_or((frame.2, frame.3), |(w, h)| (w as f32, h as f32));
+        let widths: Vec<f32> = entries
+            .iter()
+            .map(|e| key_width(&e.key) + text.width(&e.name, measure))
+            .collect();
+        frame = (x, y, w, h);
+        places = spread(&widths, frame, text.line());
     }
     look::paint_rect(frame, &look.legend_box, ground, marks);
     parts::note_box(Part::Legend, frame);

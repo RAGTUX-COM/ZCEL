@@ -491,6 +491,11 @@ impl Chart {
             .into_iter()
             .filter(|(part, _)| self.has_part(*part))
             .collect();
+        let places = std::mem::take(&mut self.places);
+        self.places = places
+            .into_iter()
+            .filter(|(part, _)| self.has_part(*part))
+            .collect();
         // Without a style an added part is written bare, for the reader to
         // give a look.
         if self.style.is_none() || !self.painted.is(&was.painted) {

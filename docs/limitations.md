@@ -1546,7 +1546,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   formats only, a single point a fill only, and trendlines, error bars,
   a data table, a legend entry and a single data label none. A colour
   picked from the theme is saved as the colour it shows, so it no longer
-  follows a change of theme. Parts cannot be moved or sized by dragging.
+  follows a change of theme. The plot area of a 3-D or a surface chart
+  cannot be dragged, and a place Excel gave it is met roughly. A legend
+  entry cannot be dragged on its own, as in Excel.
   A dark fill given to the chart area does not turn the text of parts
   the chart has not got yet light, as Excel does when it adds them.
 - **Chart elements.** There are no data callouts and no Format pane; the

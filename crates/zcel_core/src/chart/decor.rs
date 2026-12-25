@@ -3,6 +3,7 @@
 
 use super::look::{self, Lettering, Surface};
 use super::parts::{self, Part};
+use super::places::Place;
 use super::{
     Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LINE, LabelPos, Mark,
     Plot, PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit,
@@ -798,13 +799,19 @@ pub(super) fn draw_trendlines(
         // Above the end of the line and to its left, inside the plot.
         let right = end.0.clamp(frame.l + widest, frame.r.max(frame.l + widest));
         let mut y = (end.1 - 4. - block).clamp(frame.top, (frame.b - block).max(frame.top));
+        let part = Part::TrendlineLabel { series, n };
+        let mut right = right;
+        if let Some(own) = chart.place(part) {
+            let (left, top) = own.from((right - widest - PAD.0, y - PAD.1));
+            (right, y) = (left + widest + PAD.0, top + PAD.1);
+        }
         let place = (
             right - widest - PAD.0,
             y - PAD.1,
             widest + PAD.0 * 2.,
             block + PAD.1 * 2.,
         );
-        parts::note_box(Part::TrendlineLabel { series, n }, place);
+        parts::note_box(part, place);
         for line in &lines {
             let mut x = right - width_of(line);
             for (text, up) in line {
@@ -935,12 +942,20 @@ fn draw_label(
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
     part: Part,
+    own: Option<&Place>,
 ) {
     let (w, h) = label_size(lines, text, measure);
     let left = match align {
         Align::Start => x,
         Align::Center => x - w / 2.,
         Align::End => x - w,
+    };
+    let (x, y, left) = match own {
+        Some(own) => {
+            let (to, top) = own.from((left - PAD.0, y - PAD.1));
+            (x + to + PAD.0 - left, top + PAD.1, to + PAD.0)
+        }
+        None => (x, y, left),
     };
     let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
     parts::note_box(part, place);
@@ -1036,7 +1051,10 @@ pub(super) fn draw_labels(
             series: plot.series[at.series].index,
             point: at.point as u32,
         };
-        draw_label(&lines, x, y, align, &look, ground, measure, marks, part);
+        let own = chart.place(part);
+        draw_label(
+            &lines, x, y, align, &look, ground, measure, marks, part, own,
+        );
     }
 }
 
@@ -1064,6 +1082,8 @@ pub(super) fn pie_labels(
     let ground = chart.ground();
     let position = label_position(&plot.kind, labels.position);
     let mut around: Vec<PieLabel> = Vec::new();
+    // Those put somewhere by hand.
+    let mut put: Vec<PieLabel> = Vec::new();
     for &(i, angle) in slices {
         let share = d.values.get(i).copied().flatten().map(|v| v.abs() / total);
         let Some(lines) = label_text(labels, d, i, share, true) else {
@@ -1118,18 +1138,16 @@ pub(super) fn pie_labels(
                 point: i as u32,
             },
         };
-        if r.is_none() && position != LabelPos::OutsideEnd {
+        if chart.place(label.part).is_some() {
+            put.push(label);
+        } else if r.is_none() && position != LabelPos::OutsideEnd {
             around.push(label);
         } else {
             label.draw(ground, measure, marks);
         }
     }
-    // Those outside keep clear of one another, with a line to its slice
-    // for one that had to move away.
-    let mut taken: Vec<PieLabel> = Vec::new();
-    for mut label in around {
-        let home = label.middle;
-        label.middle = clear_place(&label, &taken, (cx, cy), radius, room);
+    // A line to its slice for a label that is away from `home`.
+    let lead = |label: &PieLabel, home: (f32, f32), marks: &mut Vec<Mark>| {
         let moved = (label.middle.0 - home.0).hypot(label.middle.1 - home.1);
         if moved > 10. {
             let edge = (cx + radius * label.dir.0, cy + radius * label.dir.1);
@@ -1142,8 +1160,35 @@ pub(super) fn pie_labels(
             };
             look::stroke(&[edge, side], &chart.look().leader, ground, marks);
         }
+    };
+    // Those outside keep clear of one another.
+    let mut taken: Vec<PieLabel> = Vec::new();
+    for mut label in around {
+        let home = label.middle;
+        label.middle = clear_place(&label, &taken, (cx, cy), radius, room);
+        lead(&label, home, marks);
         label.draw(ground, measure, marks);
         taken.push(label);
+    }
+    for mut label in put {
+        let home = label.middle;
+        if let Some(place) = chart.place(label.part) {
+            let corner = (home.0 - label.half.0, home.1 - label.half.1);
+            let (x, y) = place.from(corner);
+            label.middle = (x + label.half.0, y + label.half.1);
+        }
+        // Over its slice it needs none.
+        let (dx, dy) = (label.middle.0 - cx, (label.middle.1 - cy) / squash);
+        let outside = dx.hypot(dy) > radius;
+        if outside {
+            lead(&label, home, marks);
+        }
+        let ground = if outside {
+            ground
+        } else {
+            look::seen(marks, label.middle, ground)
+        };
+        label.draw(ground, measure, marks);
     }
 }
 
@@ -1171,6 +1216,7 @@ impl PieLabel {
             measure,
             marks,
             self.part,
+            None,
         );
     }
 }

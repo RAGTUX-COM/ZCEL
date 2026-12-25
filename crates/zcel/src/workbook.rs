@@ -71,6 +71,8 @@ enum Drag {
         sheet: zcel_core::SheetId,
         target: usize,
     },
+    /// Dragging a part of the selected chart, or one of its handles.
+    ChartPart(chart_part_drag::PartDrag),
     /// Dragging a drawing, or one of a selected drawing's handles: the
     /// pointer where the drag began, the drawing's place on the sheet
     /// then, and its place now.
@@ -362,6 +364,7 @@ mod calc;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
+mod chart_part_drag;
 mod chart_parts;
 mod chart_sheets;
 mod chart_styles;
@@ -1663,6 +1666,7 @@ impl Workbook {
             } if now != from => self.update(cx, |s| s.place_note(cell, now)),
             // The whole image is drawn as large as it is now.
             Drag::Crop(_) => cx.notify(),
+            Drag::ChartPart(drag) => self.drop_chart_part(drag, cx),
             Drag::Slicer(run) => self.drop_slicer_run(run, cx),
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
@@ -1819,6 +1823,7 @@ impl Workbook {
         }
         if self.drag_shape(event.position, event.modifiers.shift, cx)
             || self.drag_drawing(event.position, event.modifiers.shift, cx)
+            || self.drag_chart_part(event.position, event.modifiers.shift, cx)
             || self.drag_slicer(event.position, cx)
             || self.drag_timeline(event.position, cx)
             || self.drag_note(event.position, cx)

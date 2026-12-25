@@ -7512,8 +7512,22 @@ and every chart element Excel can add can be added.
   a filled series of lines no fill for its markers, trendlines, error
   bars and the data table none; italics, underline and the font's name
   on a part; theme colours are written as the colours they show
-  (`srgbClr`); moving and sizing the title, the legend, the plot area
-  and a label by dragging (`c:layout`), which was not started.
+  (`srgbClr`).
+  Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
+  plot area and a single label are dragged, and the legend and the plot
+  area sized by their handles, one undo step each
+  (`workbook/chart_part_drag.rs`, `chart/places.rs`: `Chart::places`), and
+  written as `c:layout` (`chart_parts/places.rs`).
+  `zcel_io/tests/chart_part_layouts.rs` holds ten parts Excel moved
+  (`chart-part-layouts.xlsx`, `make-chart-part-layouts.ps1`): zcel draws
+  them where Excel says they are and writes the same layouts, and Excel,
+  opening zcel's file, gave every part of all ten the place it has in its
+  own. Decisions: a plot area dragged is written as the place within its
+  axes (`layoutTarget inner`), which does not move when the labels change
+  width; a part stays inside the chart. The same review of the first
+  engineer's work found and fixed: a line changed on one series wrote
+  every series of its plot anew; what was undone after a save stayed in
+  the file; a single label deleted came back; undo let go of the part.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.

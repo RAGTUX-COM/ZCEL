@@ -22,7 +22,7 @@ use super::{
 
 /// A part of a chart. Series are told apart by their index in the file
 /// ([`Series::index`]), axes by their place in [`Chart::axes`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
     ChartArea,
     PlotArea,
@@ -214,7 +214,10 @@ pub(super) fn noting() -> bool {
 }
 
 /// The box round a mark: left, top, right, bottom.
-fn mark_box(mark: &Mark, measure: &dyn Fn(&str, f32, bool) -> f32) -> Option<(f32, f32, f32, f32)> {
+pub(super) fn mark_box(
+    mark: &Mark,
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+) -> Option<(f32, f32, f32, f32)> {
     Some(match mark {
         Mark::Rect { x, y, w, h, .. } => (*x, *y, x + w, y + h),
         Mark::Line { points, .. } | Mark::Polygon { points, .. } => {

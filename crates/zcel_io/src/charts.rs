@@ -392,6 +392,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         painted: Default::default(),
         formats: Vec::new(),
+        places: Vec::new(),
         origin: Default::default(),
         pivot: pivot_link(space, &accents, &room),
         view: view(chart, area),
@@ -411,6 +412,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             false => (!chart.takes_series_name()).then(|| Source::text("Chart Title")),
         }
     });
+    crate::package::chart_parts::places::read(space, &mut chart, axis_nodes);
     let look = crate::chart_look::read(space, &chart, axis_nodes);
     chart.painted = zcel_core::chart::look::Painted::new(look);
     // The formulas nothing above took: they are kept to follow the cells.
