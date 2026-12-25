@@ -504,8 +504,10 @@ impl GridState {
     /// Shows or hides the white space between the pages, as a click on
     /// the gap between two does.
     pub fn set_page_whitespace_hidden(&mut self, hidden: bool) {
-        if self.page_whitespace_hidden() != hidden {
-            self.book.set_show_white_space(self.sheet, !hidden);
+        if self.page_whitespace_hidden() != hidden && !self.refuse_final() {
+            for sheet in self.shown_together() {
+                self.book.set_show_white_space(sheet, !hidden);
+            }
             self.revision += 1;
             self.origin = self.clamp_origin(self.origin);
         }
@@ -518,8 +520,10 @@ impl GridState {
     }
 
     pub fn set_show_rulers(&mut self, show: bool) {
-        if self.show_rulers() != show {
-            self.book.set_show_ruler(self.sheet, show);
+        if self.show_rulers() != show && !self.refuse_final() {
+            for sheet in self.shown_together() {
+                self.book.set_show_ruler(sheet, show);
+            }
             self.revision += 1;
         }
     }
@@ -1420,6 +1424,16 @@ mod tests {
         s.set_header_section_on(first, place, "typed");
         assert_eq!(s.page_setup().header_footer.odd_header, "");
         assert_eq!(s.book.page_setup(first).header_footer.odd_header, "&Ctyped");
+    }
+
+    /// As its gridlines, headings and view stay.
+    #[test]
+    fn a_workbook_marked_as_final_keeps_its_rulers() {
+        let mut s = state();
+        s.set_final(true);
+        s.set_show_rulers(false);
+        s.set_page_whitespace_hidden(true);
+        assert!(s.show_rulers() && !s.page_whitespace_hidden());
     }
 
     #[test]

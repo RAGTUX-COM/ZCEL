@@ -5,8 +5,8 @@
 use std::cell::RefCell;
 
 use zcel_core::{
-    Anchor, Book, BoxCorner, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteBox, NoteSnapshot,
-    SheetId,
+    Anchor, Book, BoxCorner, CellRange, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteBox,
+    NoteSnapshot, SheetId,
 };
 
 use super::{Change, GridState, Rect};
@@ -171,7 +171,8 @@ impl GridState {
         Ok(())
     }
 
-    /// Takes the note off the active cell, as one undoable step. Says
+    /// Takes the note off the active cell, and what the same cell has on
+    /// the sheets grouped with this one, as one undoable step. Says
     /// whether there was one it could take off.
     pub fn delete_note(&mut self) -> Result<bool, String> {
         self.finish_entry()?;
@@ -183,14 +184,23 @@ impl GridState {
         let before = NoteStep::capture(self);
         let undo_len = self.undo.len();
         self.book.set_note(self.sheet, self.active, None);
+        for sheet in self.group_others() {
+            self.book.take_notes(sheet, CellRange::single(self.active));
+        }
         self.record_notes(before, undo_len);
         Ok(true)
     }
 
     /// Clear > Clear Comments and Notes: takes every note and thread
-    /// off the cells selected, in every area, as one undoable step.
+    /// off the cells selected, in every area and on every sheet of a
+    /// group, as one undoable step.
     pub fn clear_notes(&mut self) -> Result<(), String> {
         self.finish_entry()?;
+        if self.over_group(|s| {
+            let _ = s.clear_notes();
+        }) {
+            return Ok(());
+        }
         let before = NoteStep::capture(self);
         let undo_len = self.undo.len();
         for area in self.areas() {
