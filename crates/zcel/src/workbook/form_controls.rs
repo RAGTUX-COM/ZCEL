@@ -585,6 +585,16 @@ mod tests {
         })
     }
 
+    /// A screen reader's press of the control `label`.
+    fn press(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, label: &str) {
+        let (_, press) = seen::presses()
+            .into_iter()
+            .rfind(|(name, _)| name == label)
+            .unwrap_or_else(|| panic!("no {label}"));
+        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+        vcx.run_until_parked();
+    }
+
     /// The same presses as `click-form-controls.ps1` makes in Excel, with
     /// what Excel's linked cells hold after them.
     #[gpui::test]
@@ -733,6 +743,27 @@ mod tests {
         assert_eq!(shown(&wb, vcx, "K12"), "20");
         wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
         assert_eq!(shown(&wb, vcx, "M2"), "");
+    }
+
+    #[gpui::test]
+    fn a_control_is_unlocked_in_its_dialog(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let id = wb.update(vcx, |wb, cx| {
+            let id = wb.state.drawings().find(|d| d.name == "Check on");
+            let id = id.unwrap().id;
+            wb.update(cx, |s| s.select_drawing(Some(id)));
+            id
+        });
+        vcx.dispatch_action(FormatControl);
+        vcx.run_until_parked();
+        for label in ["Protection", "Locked"] {
+            press(&wb, vcx, label);
+        }
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| {
+            let control = wb.state.control(id).unwrap();
+            assert!(!control.locked && control.text_locked);
+        });
     }
 
     #[gpui::test]

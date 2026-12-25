@@ -78,7 +78,7 @@ pub(super) fn read(
             let mut control = read_props(&Doc::parse(&xml)?)?;
             control.items.truncate(room);
             room -= control.items.len();
-            control.prints = entry.prints;
+            (control.prints, control.locked) = (entry.prints, entry.locked);
             Some((entry.shape, (control, entry.alt)))
         })
         .collect()
@@ -117,9 +117,8 @@ impl Entry {
                 .as_ref()
                 .and_then(|t| t.get("altText"))
                 .filter(|alt| !alt.is_empty()),
-            prints: look
-                .and_then(|t| t.get("print"))
-                .is_none_or(|v| v != "0" && v != "false"),
+            prints: is_on("print"),
+            locked: is_on("locked"),
         })
     }
 }
@@ -163,6 +162,7 @@ fn read_props(props: &Doc) -> Option<Control> {
             .iter()
             .filter_map(|item| Tag::parse(&item.xml)?.get("val"))
             .take(MOST_ITEMS)
+    locked: bool,
             .collect(),
         checked: match tag.get("checked").as_deref() {
             Some("Checked") => Checked::On,
@@ -173,6 +173,7 @@ fn read_props(props: &Doc) -> Option<Control> {
             number("sel", 0)
         } else {
             number("val", 0)
+        let is_on = |key: &str| says_yes(look.as_ref().and_then(|t| t.get(key)));
         },
         picked,
         picks: match tag.get("seltype").as_deref() {
@@ -187,6 +188,11 @@ fn read_props(props: &Doc) -> Option<Control> {
         page: number("page", plain.page),
         lines: number("dropLines", plain.lines),
         across: yes("horiz"),
+/// What an attribute says that is on when it is left out.
+fn says_yes(value: Option<String>) -> bool {
+    value.is_none_or(|v| v != "0" && v != "false")
+}
+
         shaded: !yes("noThreeD") && !yes("noThreeD2"),
         ..plain
     })
@@ -250,6 +256,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
         .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
         .collect();
     let mut out = Parts {
+        text_locked: !kind.locks_text() || yes("lockText"),
         zip: &mut zip,
         types,
         taken,
@@ -1056,6 +1063,22 @@ fn with_data(shape: &str, data: &Data<'_>) -> Option<String> {
         .position(|c| local(&c.name) == "ClientData")?;
     let old = &doc.children[at].xml;
     let client = vml::read(old)?;
+    if now.kind.locks_text() {
+        // One says it is locked, the other that it is not.
+        let differs = now.text_locked != base.text_locked;
+        put(
+            "lockText",
+            "",
+            now.text_locked.then(String::new),
+            fresh || differs,
+        );
+        put(
+            "",
+            "LockText",
+            (!now.text_locked).then(|| "False".to_owned()),
+            fresh || differs,
+        );
+    }
     let mut fields = client.children.clone();
     set_fields(&mut fields, data);
     if fields
@@ -1159,24 +1182,27 @@ pub(super) fn anchor_xml(anchor: &Anchor) -> String {
 }
 
 /// A sheet's element for a control, with its anchor, its alternative text
-/// and whether it prints as the book has them.
+/// and whether it prints and is locked as the book has them.
 fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     let mut out = item.to_owned();
     let Some(start) = out.find("<controlPr") else {
         return out;
+        set("Locked", (!data.now.locked).then_some("False"));
     };
     let Some(end) = out[start..].find('>').map(|e| start + e + 1) else {
         return out;
     };
     let alt = |tag: &Tag| tag.get("altText").filter(|alt| !alt.is_empty());
     if let Some(mut tag) = Tag::parse(&out[start..end])
-        && (tag.get("print").is_none_or(|v| v != "0" && v != "false") != now.prints
+        && (says_yes(tag.get("print")) != now.prints
+            || says_yes(tag.get("locked")) != now.locked
             || alt(&tag) != drawing.description)
     {
-        if now.prints {
-            tag.remove("print");
-        } else {
-            tag.set("print", "0");
+        for (key, on) in [("print", now.prints), ("locked", now.locked)] {
+            match on {
+                true => tag.remove(key),
+                false => tag.set(key, "0"),
+            }
         }
         match &drawing.description {
             Some(text) => tag.set("altText", escape(text)),
@@ -1231,7 +1257,7 @@ fn new_item(drawing: &Drawing, now: &Control, shape: u32, rid: &str) -> String {
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
          xmlns:x14=\"{X14_NS}\"><control xmlns:r=\"{R_NS}\" shapeId=\"{shape}\" r:id=\"{rid}\" \
-         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{alt}{print}{filled} \
+         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{lock}{alt}{print}{filled} \
          autoPict=\"0\">{}</controlPr></control></mc:Choice></mc:AlternateContent>",
         escape(&drawing.name),
         anchor_xml(&drawing.anchor)
@@ -1292,6 +1318,7 @@ fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> Stri
             anchor: Some(&drawing.anchor),
             first,
         },
+    let lock = if now.locked { "" } else { r#" locked="0""# };
     );
     if let Some(body) = &now.look.text {
         let across = body.paragraphs.first().map(|p| p.align);

@@ -1,5 +1,5 @@
 //! Format Control, the settings of a form control: its Control tab, which
-//! differs from kind to kind, and Properties. While it is open the grid
+//! differs from kind to kind, Protection and Properties. While it is open the grid
 //! can be pressed for the cell link and the input range.
 
 use gpui::{Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
@@ -95,12 +95,19 @@ impl Field {
     }
 }
 
+/// The tabs of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Protection,
+    Properties,
+    Control,
+}
+
 pub(super) struct FormatControlDialog {
     id: DrawingId,
     control: Control,
     anchor: Anchor,
-    /// Whether Properties is shown.
-    properties: bool,
+    page: Page,
     texts: [TextBuffer; 8],
     field: Field,
     /// Where cells began to be pointed at.
@@ -115,7 +122,7 @@ impl FormatControlDialog {
 
     /// Whether a box of the Control tab has the typing.
     fn typing(&self) -> bool {
-        !self.properties && Field::of(self.control.kind).contains(&self.field)
+        self.page == Page::Control && Field::of(self.control.kind).contains(&self.field)
     }
 
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
@@ -229,13 +236,15 @@ impl Workbook {
             id,
             control,
             anchor,
-            properties: false,
+            page: Page::Control,
             texts,
             field: Field::Link,
             pointed: CellRef::new(0, 0),
             error: None,
         };
-        form.properties = !form.has_control_tab();
+        if !form.has_control_tab() {
+            form.page = Page::Properties;
+        }
         if let Some(first) = first {
             form.enter(first);
         }
@@ -272,7 +281,7 @@ impl Workbook {
                 });
             }
             Err((field, why)) => {
-                d.properties = false;
+                d.page = Page::Control;
                 d.enter(field);
                 d.error = Some(why);
                 self.dialog_keys.enter_field();
@@ -287,21 +296,22 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let mut tabs = vec![widgets::tab(
-            "Properties",
-            d.properties,
-            cx,
-            |this, _, cx| this.with_format_control(cx, |d| d.properties = true),
-        )];
-        if d.has_control_tab() {
-            tabs.push(widgets::tab("Control", !d.properties, cx, |this, _, cx| {
-                this.with_format_control(cx, |d| d.properties = false)
-            }));
+        let mut tabs = Vec::new();
+        for (name, page) in [
+            ("Protection", Page::Protection),
+            ("Properties", Page::Properties),
+            ("Control", Page::Control),
+        ] {
+            if page != Page::Control || d.has_control_tab() {
+                tabs.push(widgets::tab(name, d.page == page, cx, move |this, _, cx| {
+                    this.with_format_control(cx, |d| d.page = page);
+                }));
+            }
         }
-        let page = if d.properties {
-            Self::control_properties(d, cx)
-        } else {
-            self.control_settings(d, window, cx)
+        let page = match d.page {
+            Page::Protection => Self::control_protection(d, cx),
+            Page::Properties => Self::control_properties(d, cx),
+            Page::Control => self.control_settings(d, window, cx),
         };
         self.form_panel("Format Control", DIALOG_W, window, cx)
             .child(widgets::tabs("Format Control", tabs))
@@ -384,6 +394,28 @@ impl Workbook {
             cx,
             |this, _, cx| this.with_format_control(cx, |d| d.control.shaded ^= true),
         ))
+    }
+
+    /// The Protection tab.
+    fn control_protection(d: &FormatControlDialog, cx: &mut Context<Self>) -> Div {
+        let locked = dialog::checkbox("&Locked", d.control.locked, cx, |this, _, cx| {
+            this.with_format_control(cx, |d| d.control.locked ^= true);
+        });
+        let text = d.control.kind.locks_text().then(|| {
+            dialog::checkbox("Lock &text", d.control.text_locked, cx, |this, _, cx| {
+                this.with_format_control(cx, |d| d.control.text_locked ^= true);
+            })
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(locked)
+            .children(text)
+            .child(div().max_w(px(DIALOG_W)).child(
+                "Locking has no effect until the sheet is protected without \
+                 \u{201c}Edit objects\u{201d} allowed. A locked control can still be used.",
+            ))
     }
 
     /// The Properties tab.

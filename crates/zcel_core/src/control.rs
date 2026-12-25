@@ -39,6 +39,14 @@ impl ControlKind {
             Self::Scroll => "Scroll Bar",
         }
     }
+
+    /// Whether its text can be locked by itself, as Excel has it for these.
+    pub const fn locks_text(self) -> bool {
+        matches!(
+            self,
+            Self::Button | Self::Check | Self::Option | Self::Label
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -91,6 +99,12 @@ pub struct Control {
     pub shaded: bool,
     /// Whether it is printed with the sheet.
     pub prints: bool,
+    /// Whether it is kept from being selected, moved and changed while the
+    /// sheet is protected. It can be worked either way.
+    pub locked: bool,
+    /// Whether its text is kept then, for the kinds that
+    /// [lock it](ControlKind::locks_text).
+    pub text_locked: bool,
     /// Its text, fill and line.
     pub look: Shape,
 }
@@ -115,6 +129,8 @@ impl Control {
             across: false,
             shaded: false,
             prints: true,
+            locked: true,
+            text_locked: true,
             look: Shape::default(),
         }
     }

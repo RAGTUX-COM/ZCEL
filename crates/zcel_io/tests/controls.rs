@@ -89,6 +89,8 @@ fn controls_are_read_with_their_state() {
     assert_eq!((bar.value, bar.page, bar.across), (75, 20, true));
     assert_eq!((of("Combo").value, of("Combo").lines), (2, 5));
     assert!(!of("A button").prints && of("Combo").prints);
+    assert!(!of("Locked off").locked && of("Combo").locked);
+    assert!(of("Locked off").text_locked);
     let text = of("Styled button").look.text.as_ref().unwrap();
     assert_eq!(text.plain(), "Two words");
 }
@@ -129,7 +131,13 @@ fn controls_changed_moved_and_deleted_are_saved_so() {
     let spin = id(&book, sheet, "Spin");
     let mut new = control(&book, sheet, "Spin");
     (new.max, new.link, new.prints) = (30, Some("$L$3".to_owned()), false);
+    new.locked = false;
     book.set_control(sheet, spin, new);
+    for (name, locked, text_locked) in [("Locked off", true, true), ("Check on", true, false)] {
+        let mut new = control(&book, sheet, name);
+        (new.locked, new.text_locked) = (locked, text_locked);
+        book.set_control(sheet, id(&book, sheet, name), new);
+    }
     let list = id(&book, sheet, "List single");
     let mut new = control(&book, sheet, "List single");
     (new.range, new.picks) = (Some("$Z$2:$Z$4".to_owned()), Picks::Extended);
