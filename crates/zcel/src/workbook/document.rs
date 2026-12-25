@@ -963,8 +963,8 @@ impl Workbook {
             let path = path.clone();
             async move {
                 // Macros in the open file are carried over to the saved one.
-                let result = templates::write(&book, sheet, &path, source.as_ref(), options);
-                // The file just written is what the next save carries the
+                let result = templates::prepare(&book, sheet, &path, source.as_ref(), options);
+                // The file written is what the next save carries the
                 // comment parts over from, so its notes are these.
                 let saved_notes = result.is_ok().then(|| book.note_snapshot());
                 let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
@@ -976,7 +976,40 @@ impl Workbook {
         });
         let own_file = self.path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (result, saved_notes, more_sheets, formulas, kept) = write.await;
+            let (made, saved_notes, more_sheets, formulas, kept) = write.await;
+            let result = match made {
+                Ok(file) => {
+                    let in_place = own_file.as_deref() == Some(path.as_path());
+                    if let Some((question, detail)) = loss_question(&path, in_place, &file) {
+                        let answer = this.update_in(cx, |_, window, cx| {
+                            window.prompt(
+                                PromptLevel::Warning,
+                                &question,
+                                detail.as_deref(),
+                                &["Yes", "No"],
+                                cx,
+                            )
+                        });
+                        let go_on = match answer {
+                            Ok(answer) => answer.await == Ok(0),
+                            Err(_) => false,
+                        };
+                        if !go_on {
+                            let _ = this.update(cx, |wb, cx| {
+                                wb.saving = false;
+                                wb.notice = None;
+                                cx.notify();
+                            });
+                            return false;
+                        }
+                    }
+                    let to = path.clone();
+                    cx.background_executor()
+                        .spawn(async move { file.write(&to) })
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
@@ -1114,6 +1147,32 @@ impl Workbook {
         .detach();
         false
     }
+}
+
+/// What is asked before `file` is written to `path`, and what it says
+/// under the question: in Excel's words, before an OpenDocument
+/// spreadsheet is saved where it is (`in_place`), which Excel asks each
+/// time. Excel does not ask when Save As makes one, nor before it writes
+/// an .xlsb, which holds all of a workbook of Excel's; zcel does when the
+/// workbook has something its file will not hold, and says what.
+fn loss_question(
+    path: &Path,
+    in_place: bool,
+    file: &zcel_io::Prepared,
+) -> Option<(String, Option<String>)> {
+    let left_out = file.left_out();
+    let ods = Format::from_path(path).is_ok_and(|f| f == Format::Ods);
+    let asks = !left_out.is_empty() || (ods && in_place);
+    asks.then(|| {
+        let question = format!(
+            "{} may contain features that are not compatible with this format.  Do you want to \
+             continue to save in this format?",
+            file_name(path)
+        );
+        let detail = (!left_out.is_empty())
+            .then(|| format!("The file will not hold: {}.", left_out.join("; ")));
+        (question, detail)
+    })
 }
 
 #[cfg(test)]

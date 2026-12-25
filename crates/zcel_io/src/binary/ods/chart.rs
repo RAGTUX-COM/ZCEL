@@ -7,9 +7,9 @@ use std::fmt::Write;
 
 use super::super::formula::number;
 use super::super::model::{DECLARATION, text_value};
+use super::super::xml::Node;
 use super::formula::reference;
 use super::looks::rgb;
-use super::xml::Node;
 
 /// More series than a chart shows. Each is written several times over.
 const MAX_SERIES: usize = 4096;
@@ -676,7 +676,7 @@ fn axis_xml(
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     fn read(chart: &str) -> Option<String> {

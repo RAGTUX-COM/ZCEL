@@ -15,7 +15,7 @@ mod numbers;
 mod page;
 mod rules;
 mod text;
-mod xml;
+mod write;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -30,6 +30,8 @@ use super::model::{
     CellFormula, Color, DECLARATION, MAIN, RowLook, SheetXml, Value, attr, flag, range_text,
     text_value, write_cell,
 };
+use super::source::Lost;
+use super::xml::{Child, Item, Node, Pull, Tag};
 use super::{Converted, zip_parts};
 use crate::Error;
 use crate::archive::Archive;
@@ -38,7 +40,8 @@ use formula::Foreign;
 use looks::{Format, Looks, inches};
 use page::Pages;
 use rules::{Conditional, Rect, Regions};
-use xml::{Item, Node, Pull, Tag};
+
+pub(crate) use write::write;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const XML: &str = "application/vnd.openxmlformats-officedocument.";
@@ -51,18 +54,6 @@ const MAX_REPEATED: usize = 128 << 20;
 /// More sheets than this would each be a part of a package past the limit
 /// of those.
 const MAX_SHEETS: usize = 20_000;
-
-/// What of the file could not be read, each thing once.
-#[derive(Debug, Default)]
-struct Lost(Vec<&'static str>);
-
-impl Lost {
-    fn add(&mut self, what: &'static str) {
-        if !self.0.contains(&what) {
-            self.0.push(what);
-        }
-    }
-}
 
 /// Whether the package is an OpenDocument one: it says so, or it holds
 /// what they hold and is none of Excel's.
@@ -367,7 +358,7 @@ impl Converter {
                     "table:content-validations" => {
                         let node = pull.node(tag);
                         for child in node.children {
-                            if let xml::Child::Node(node) = child
+                            if let Child::Node(node) = child
                                 && let Some(name) = node.get("table:name").map(str::to_owned)
                             {
                                 self.validations.insert(name, node);
@@ -382,7 +373,7 @@ impl Converter {
                         let node = pull.node(tag);
                         self.databases
                             .extend(node.children.into_iter().filter_map(|c| match c {
-                                xml::Child::Node(n) if n.is("table:database-range") => Some(n),
+                                Child::Node(n) if n.is("table:database-range") => Some(n),
                                 _ => None,
                             }));
                     }

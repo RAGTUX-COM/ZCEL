@@ -89,7 +89,7 @@ it comes later in the plan.
 | `[DBNum1]` to `[DBNum4]` number formats | `[DBNum1][$-411]General` | the format dropped; the cell is General | `zcel_core/src/format.rs` | S | 0.4-B |
 | Cell checkboxes | an `xfpb:xfComplement` extension on the cell's `xf` (with the feature property bag part) | the extension dropped: the cells are plain TRUE and FALSE | `zcel_io/src/styles.rs` | S | 0.4-B |
 | An advanced filter | `_xlnm._FilterDatabase` and `sheetPr filterMode="1"` | both dropped (the rows stay hidden, the `Criteria` name stays) | `zcel_io/src/package.rs` (`merge_sheet_pr`), `zcel_io/src/names.rs` | S | 0.4-B |
-| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections, custom views and cell checkboxes; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
+| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections and custom views; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
 
 Kept by the same load and save, and so not data loss: slicers, the
 timeline, shapes, the text box, connector and group, SmartArt, the
@@ -278,8 +278,8 @@ on Microsoft's list is in zcel.
 | ~~Workbook links~~ Done 2026-12-24 but for the rest of this row | cells of another open workbook pointed at while typing; an unsaved workbook linked to; links that follow a source saved under another name; `SUMIF` and its like on an open source | `zcel_core/src/book/external.rs`, `zcel_io/src/package/links.rs`, `zcel/src/state/book_links.rs`, `zcel/src/workbook/workbook_links.rs` | pointing across windows | M | none | Data > Workbook Links | 0.4-K |
 | ~~Templates~~ Done 2026-12-23 | saving `.xltx` and `.xltm`, and a new book from a template file | none | the content types and New from a file | S | none | File > Save As, New | 0.4-K |
 | ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
-| Saving as `.xlsb` | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
-| Saving as `.ods` | OpenDocument | read, not written | an ODF writer | L | none | File > Save As | 0.4-K |
+| ~~Saving as `.xlsb`~~ Done 2026-12-24 | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
+| ~~Saving as `.ods`~~ Done 2026-12-24 | OpenDocument | read, not written | an ODF writer | L | none | File > Save As | 0.4-K |
 | Saving as `.xls` | Excel 97-2003 | read (`zcel_io/src/binary/xls.rs`) | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
 | ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 

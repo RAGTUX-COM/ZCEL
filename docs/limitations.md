@@ -83,8 +83,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
   sheet is used; Excel saves all of it.
-- **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
-  in those formats is refused and zcel offers a `.xlsx` name instead.
+- **Read-only format.** `.xls` opens read only. Saving in that format is
+  refused and zcel offers a `.xlsx` name instead.
+- **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
+  would, except for these, which Excel's own `.xlsb` files do hold:
+  PivotTables (their cells stay, as plain values and formats), slicers and
+  timelines, data connections, scenarios, custom views, the sort a table
+  or sheet remembers, embedded objects, links to other programs, pictures
+  and data types in cells (which become `#VALUE!`), phonetic guides,
+  sheets of macros and dialogs, and the newer kind of password on a chart
+  sheet. zcel says which of them a workbook has and asks before it saves,
+  each time, also for what it left out when it opened the `.xlsb` it
+  saves into; Excel, which loses nothing, does not ask.
+- **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
+  the format, for Excel either. Not in the file are: shapes, text boxes,
+  form controls and embedded objects, PivotTables, slicers and what-if
+  tables (their cells stay, as plain values), charts of the newest kinds
+  and diagrams, sparklines, macros, scenarios, data connections, links to
+  other files (the values of formulas with one stay) and names for them,
+  pictures and data types in cells, backgrounds of sheets, the styles of
+  tables, patterns and gradients of fills, and how pictures are cropped.
+  Names of tables in formulas become cells, theme colours become plain
+  ones, conditional formats stop at the first rule that holds, formulas
+  that spill become arrays of the size they had, and threads of comments
+  become notes. Colour scales, data bars and icon sets are written in
+  LibreOffice's way, which Excel does not read. Saving in place asks each
+  time, as Excel does; Save As asks only when something is left out, and
+  says what, where Excel does not ask. A workbook with a password, to open
+  it or on a protected sheet, is refused, as in Excel.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
   read much like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: shapes, text boxes and form controls,
@@ -118,12 +144,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   shapes and macros, except for these, which the `.xlsx` you save does
   not contain: PivotTables (their cells stay, as plain values and
   formats) and slicers, connections and queries, custom views, the sort a
-  table or sheet remembers, checkboxes in cells, phonetic guides, and
+  table or sheet remembers, phonetic guides, and
   which Windows accounts may edit a protected range without its password.
   Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
   them, and Excel shows them. A formula zcel cannot decode keeps its
-  value. The message shown on opening names those the file has, except
-  checkboxes in cells.
+  value. The message shown on opening names those the file has.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number

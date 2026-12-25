@@ -162,7 +162,8 @@ fn the_types_are_those_zcel_writes() {
     assert_eq!(of("a.csv", false), SaveFormat::Csv);
     assert_eq!(of("a.tsv", false), SaveFormat::Tsv);
     assert_eq!(of("a.xls", false), SaveFormat::Xlsx);
-    assert_eq!(of("a.ods", false), SaveFormat::Xlsx);
+    assert_eq!(of("a.xlsb", false), SaveFormat::Xlsb);
+    assert_eq!(of("a.ods", false), SaveFormat::Ods);
     for format in SaveFormat::ALL {
         assert!(
             format

@@ -21,7 +21,7 @@ const CUSTOM: &str = "</customFilters>";
 
 /// The names of the filters by what the values are to the rest or to
 /// today; the third has the number 8.
-const DYNAMIC: [&str; 34] = [
+pub(super) const DYNAMIC: [&str; 34] = [
     "aboveAverage",
     "belowAverage",
     "tomorrow",

@@ -2,7 +2,7 @@
 //! OpenDocument spells out and the runs that look another way.
 
 use super::super::model::Rich;
-use super::xml::{Child, Node};
+use super::super::xml::{Child, Node};
 
 /// Excel's longest text in a cell. A file can ask for any number of
 /// spaces in a few bytes.
@@ -173,7 +173,7 @@ fn add(node: &Node, words: &mut Words) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     fn read(xml: &str) -> Words {

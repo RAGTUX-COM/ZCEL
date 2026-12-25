@@ -1,7 +1,6 @@
-//! Formats zcel reads but does not write: Excel 97-2003 and binary
-//! workbooks saved by Excel from the values corpus file, and an
-//! OpenDocument spreadsheet. Cells and formulas come through; saving asks
-//! for .xlsx.
+//! Formats that are not .xlsx: Excel 97-2003 and binary workbooks saved by
+//! Excel from the values corpus file, and an OpenDocument spreadsheet.
+//! Cells and formulas come through; saving the first asks for .xlsx.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -29,9 +28,10 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
     for name in ["values.xls", "values.xlsb"] {
         let loaded = zcel_io::load(&fixture(name)).unwrap();
         let ext = name.rsplit('.').next().unwrap();
-        let summary = loaded.report.summary().unwrap();
-        assert!(
+        let summary = loaded.report.summary().unwrap_or_default();
+        assert_eq!(
             summary.contains(&format!(".{ext} format is read only")),
+            ext == "xls",
             "{summary}"
         );
         let book = loaded.book;
@@ -69,15 +69,21 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
                 "{name} {cell}"
             );
         }
-        // Saving in the same format is refused; .xlsx works.
+        // Saving an .xls is refused; .xlsx and .xlsb work.
         let dir = tempfile::tempdir().unwrap();
         let same = dir.path().join(name);
-        let err = zcel_io::save(&book, s, &same).unwrap_err();
-        assert!(
-            matches!(&err, zcel_io::Error::ReadOnlyFormat(e) if e == ext),
-            "{err}"
-        );
-        assert!(!same.exists());
+        let done = zcel_io::save(&book, s, &same);
+        if ext == "xls" {
+            let err = done.unwrap_err();
+            assert!(
+                matches!(&err, zcel_io::Error::ReadOnlyFormat(e) if e == ext),
+                "{err}"
+            );
+            assert!(!same.exists());
+        } else {
+            done.unwrap();
+            assert!(zcel_io::load(&same).is_ok());
+        }
         zcel_io::save(&book, s, &dir.path().join("copy.xlsx")).unwrap();
     }
 }
@@ -101,13 +107,7 @@ fn an_ods_file_reads_its_cells_and_formulas() {
     out.finish().unwrap();
 
     let loaded = zcel_io::load(&path).unwrap();
-    assert!(
-        loaded
-            .report
-            .summary()
-            .unwrap()
-            .contains(".ods format is read only")
-    );
+    assert_eq!(loaded.report.summary(), None);
     let book = loaded.book;
     let s = book.first_sheet();
     assert_eq!(book.sheet_name(s), "Data");

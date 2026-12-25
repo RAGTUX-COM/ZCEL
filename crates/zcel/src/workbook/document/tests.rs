@@ -309,3 +309,113 @@ fn a_file_read_again_is_drawn_again(cx: &mut TestAppContext) {
     assert_ne!(up, down);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An OpenDocument spreadsheet saved where it is asks each time, as Excel
+/// does, and No leaves the file as it was; Save As makes one without a
+/// word when the file holds all there is, and says what it will not when
+/// there is something.
+#[gpui::test]
+fn saving_as_ods_asks_what_excel_asks(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("ods", "Plan.ods");
+    let _ = std::fs::remove_file(&file);
+    let (window, vcx) = open(cx);
+    // Asked of the test's platform, which can be read and answered, and not
+    // drawn in the window.
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let save = |vcx: &mut VisualTestContext, value: &str, to: Option<&Path>| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select("A1".parse().unwrap(), false);
+                s.type_text(value);
+                s.commit();
+            });
+            match to {
+                Some(path) => wb.save_to(path.to_owned(), window, cx).detach(),
+                None => wb.save(false, window, cx).detach(),
+            }
+        });
+        vcx.run_until_parked();
+    };
+    let dirty = |vcx: &VisualTestContext| {
+        window
+            .read_with(vcx, |wb, _| {
+                assert!(!wb.is_busy() || vcx.has_pending_prompt());
+                wb.is_dirty()
+            })
+            .unwrap()
+    };
+    let held = || {
+        let book = zcel_io::load(&file).unwrap().book;
+        let input = book.input(book.first_sheet(), zcel_core::CellRef::new(0, 0));
+        input.map(|text| text.into_owned())
+    };
+    save(vcx, "first", Some(&file));
+    assert!(!vcx.has_pending_prompt() && !dirty(vcx));
+    assert_eq!(held().as_deref(), Some("first"));
+
+    save(vcx, "second", None);
+    let (question, detail) = vcx.pending_prompt().unwrap();
+    assert!(question.starts_with("Plan.ods may contain features"));
+    assert_eq!(detail, "");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    assert!(dirty(vcx));
+    assert_eq!(held().as_deref(), Some("first"));
+    save(vcx, "third", None);
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert!(!dirty(vcx));
+    assert_eq!(held().as_deref(), Some("third"));
+
+    // Sparklines have no place in the format.
+    let _ = window.update(vcx, |wb, _, _| {
+        wb.state.select("A1".parse().unwrap(), false);
+        wb.state.select("A3".parse().unwrap(), true);
+        wb.state
+            .insert_sparklines(zcel_core::SparklineKind::Line)
+            .unwrap();
+    });
+    save(vcx, "1", Some(&dir.join("Copy.ods")));
+    let (_, detail) = vcx.pending_prompt().unwrap();
+    assert!(detail.contains("sparklines"), "{detail}");
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert!(!dirty(vcx) && dir.join("Copy.ods").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An .xlsb holds what an .xlsx does, so it is saved without a question,
+/// in place too.
+#[gpui::test]
+fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("xlsb", "Plan.xlsb");
+    let _ = std::fs::remove_file(&file);
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let save = |vcx: &mut VisualTestContext, value: &str, to: Option<&Path>| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select("A1".parse().unwrap(), false);
+                s.type_text(value);
+                s.commit();
+            });
+            match to {
+                Some(path) => wb.save_to(path.to_owned(), window, cx).detach(),
+                None => wb.save(false, window, cx).detach(),
+            }
+        });
+        vcx.run_until_parked();
+    };
+    let held = || {
+        let book = zcel_io::load(&file).unwrap().book;
+        let input = book.input(book.first_sheet(), zcel_core::CellRef::new(0, 0));
+        input.map(|text| text.into_owned())
+    };
+    save(vcx, "first", Some(&file));
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held().as_deref(), Some("first"));
+    save(vcx, "second", None);
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held().as_deref(), Some("second"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

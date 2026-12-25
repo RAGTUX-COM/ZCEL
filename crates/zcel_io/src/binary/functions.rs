@@ -13,6 +13,20 @@ pub(super) fn function(index: u16) -> Option<(&'static str, usize)> {
     Some((name, left.next()?.parse().ok()?))
 }
 
+/// The number of the function `name`, in capitals; `None` for one the
+/// formats do not number.
+pub(super) fn function_number(name: &str) -> Option<u16> {
+    // Between them are the entries without a function.
+    if matches!(name, "-" | "User") {
+        return None;
+    }
+    let place = FUNCTIONS
+        .split_ascii_whitespace()
+        .step_by(2)
+        .position(|n| n == name)?;
+    u16::try_from(place).ok()
+}
+
 /// A name and a count for each number, from 0; `-` where there is none.
 const FUNCTIONS: &str = "\
     COUNT 0  IF 3  ISNA 1  ISERROR 1  SUM 0  AVERAGE 0  MIN 0  MAX 0  ROW 1  COLUMN 1  NA 0 \
