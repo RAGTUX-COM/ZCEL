@@ -18,15 +18,13 @@ $ErrorActionPreference = "Stop"
 $cases = [IO.File]::ReadAllLines("$PSScriptRoot\spelling-cases.txt") | Where-Object { $_ }
 $work = Join-Path ([IO.Path]::GetTempPath()) ("zcel-spelling-" + [Guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
-Add-Type -Namespace Zsp -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
+. "$PSScriptRoot\own-excel.ps1"
 # A word no dictionary has, after each case, tells where the next begins.
 function Marker([int] $n) { "xq" + (($n + 676).ToString().ToCharArray() | ForEach-Object { [char] (98 + 2 * [int]"$_") }) -replace ' ', '' }
-$xl = New-Object -ComObject Excel.Application
-$xpid = 0; [void] [Zsp.U]::GetWindowThreadProcessId([IntPtr] $xl.Hwnd, [ref] $xpid)
-$proc = Get-Process -Id $xpid
+$xl = Start-OwnExcel -Seconds 1800
 $helper = $null
 try {
-    $xl.Visible = $true; $xl.DisplayAlerts = $false
+    Show-OwnExcel $xl
     $o = $xl.SpellingOptions
     if (-not ($o.IgnoreCaps -and $o.IgnoreMixedDigits -and $o.IgnoreFileNames)) { throw "the proofing options are not Excel's own" }
     $ws = $xl.Workbooks.Add().ActiveSheet
@@ -35,16 +33,12 @@ try {
         $ws.Cells.Item($i + 1, 1).Value2 = $cases[$i]
         $ws.Cells.Item($i + 1, 2).Value2 = Marker $i
     }
-    $helper = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSScriptRoot\spelling-helper.ps1`"", "-ExcelPid", $xpid, "-Work", "`"$work`""
+    $helper = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSScriptRoot\spelling-helper.ps1`"", "-ExcelPid", $OwnExcelPid, "-Work", "`"$work`""
     [void] $ws.Range("A1:B$($cases.Count)").CheckSpelling()
 } finally {
     New-Item -ItemType File "$work\stop" | Out-Null
     if ($helper) { [void] $helper.WaitForExit(5000) }
-    $xl.DisplayAlerts = $false
-    try { foreach ($wb in @($xl.Workbooks)) { $wb.Close($false) }; $xl.Quit() } catch {}
-    [void] [Runtime.InteropServices.Marshal]::ReleaseComObject($xl)
-    Start-Sleep 2
-    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+    Stop-OwnExcel $xl
 }
 $lines = @("# Made by tools/oracle/windows/spelling.ps1 with Excel 365 for Windows.")
 $at = 0; $stops = @()

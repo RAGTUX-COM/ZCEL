@@ -4,8 +4,8 @@ param([Parameter(ValueFromRemainingArguments)] [string[]] $Files)
 $types = @{ 51 = 'Column'; 57 = 'Bar'; 4 = 'Line'; 5 = 'Pie'; -4169 = 'Scatter'; 1 = 'Area'; 65 = 'LineMarkers' }
 # A colour as Excel's automation gives it (BGR) written as RRGGBB.
 function Rgb([int] $c) { "{0:X2}{1:X2}{2:X2}" -f ($c -band 0xFF), (($c -shr 8) -band 0xFF), (($c -shr 16) -band 0xFF) }
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 # A file whose pivot tables refresh on opening keeps Excel busy for a
 # while: it rejects calls until it is done, and its cells may still be
 # filling in. Calls are tried again, and a file is read until two reads
@@ -103,4 +103,4 @@ try {
         $lines
         Busy { $wb.Close($false) }
     }
-} finally { $x.Quit() }
+} finally { Stop-OwnExcel $x }

@@ -18,24 +18,12 @@ const MAX_RECENT: usize = 10;
 
 /// Where zcel keeps its own files: the platform's configuration
 /// directory, under `zcel`.
+#[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> {
     // `ZCEL_CONFIG_DIR` puts it elsewhere, so that a run made to check
     // something neither sees nor leaves another run's recovery copies.
     if let Some(dir) = std::env::var_os("ZCEL_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
-    }
-    // Tests open and save files as a person does, and must not touch the
-    // lists, settings and recovery copies of the person running them.
-    if cfg!(test) {
-        // One of this run's own: Windows gives process ids out again, and
-        // an earlier run's lists would be read.
-        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        let dir = DIR.get_or_init(|| {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-            let now = now.map_or(0, |t| t.as_nanos());
-            std::env::temp_dir().join(format!("zcel-tests-{}-{now}", std::process::id()))
-        });
-        return Some(dir.clone());
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let home = PathBuf::from(home);
@@ -55,6 +43,27 @@ pub fn config_dir() -> Option<PathBuf> {
             .join("zcel")
     };
     Some(dir)
+}
+
+/// Tests open and save files as a person does, and must not touch the
+/// lists, settings and recovery copies of the person running them, nor
+/// those `ZCEL_CONFIG_DIR` names.
+#[cfg(test)]
+pub fn config_dir() -> Option<PathBuf> {
+    Some(crate::test_folder::config())
+}
+
+/// The person's home folder, which holds their Documents.
+#[cfg(not(test))]
+pub fn home_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(home))
+}
+
+/// In tests a folder of the test's own: Save As offers Documents.
+#[cfg(test)]
+pub fn home_dir() -> Option<PathBuf> {
+    Some(crate::test_folder::home())
 }
 
 fn recent_file() -> Option<PathBuf> {
@@ -138,8 +147,22 @@ mod tests {
 
     #[test]
     fn tests_keep_out_of_the_persons_own_files() {
-        let dir = config_dir().unwrap();
-        assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
+        let (dir, home) = (config_dir().unwrap(), home_dir().unwrap());
+        for own in [&dir, &home, &crate::workbook::templates::folder().unwrap()] {
+            assert!(own.starts_with(std::env::temp_dir()), "{}", own.display());
+        }
         assert!(recent_file().unwrap().starts_with(&dir));
+        // Each test has its own, which goes when the test's thread ends.
+        let (other, there) = std::thread::spawn(|| {
+            write_recent(&[PathBuf::from("Book.xlsx")]);
+            assert_eq!(recent_files(), [PathBuf::from("Book.xlsx")]);
+            let dir = config_dir().unwrap();
+            let there = dir.exists();
+            (dir, there)
+        })
+        .join()
+        .unwrap();
+        assert!(there && other != dir && !other.exists());
+        assert!(dir.exists() && recent_files().is_empty());
     }
 }

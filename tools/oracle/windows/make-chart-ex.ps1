@@ -86,8 +86,8 @@ $variants = [ordered]@{
     SunburstFlat     = @(120, $flat, 360, 216, {})
 }
 $x = Start-OwnExcel -Seconds 900
-$x.Visible = $true
 try {
+    Show-OwnExcel $x
     $wb = $x.Workbooks.Add()
     while ($wb.Sheets.Count -gt 1) { $wb.Sheets($wb.Sheets.Count).Delete() }
     $wb.ApplyTheme($Theme)

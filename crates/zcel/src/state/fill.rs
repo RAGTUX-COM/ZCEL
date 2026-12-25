@@ -940,11 +940,10 @@ mod tests {
         s.undo();
         assert_eq!(placed(&s)[0].len(), 5);
 
-        let path =
-            std::env::temp_dir().join(format!("zcel-fill-sparklines-{}.xlsx", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Book.xlsx");
         zcel_io::save(&s.book, s.sheet(), &path).unwrap();
         let again = zcel_io::load(&path).unwrap().book;
-        let _ = std::fs::remove_file(&path);
         let sheet = again.first_sheet();
         let groups = again.sparklines(sheet).unwrap().groups();
         assert_eq!(groups.len(), 1, "one group, as Excel fills it");
@@ -1006,11 +1005,10 @@ mod tests {
         s.undo();
         assert_eq!(links(&s)[1], "A2:A4->a");
 
-        let path =
-            std::env::temp_dir().join(format!("zcel-fill-links-{}.xlsx", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Book.xlsx");
         zcel_io::save(&s.book, s.sheet(), &path).unwrap();
         let again = zcel_io::load(&path).unwrap().book;
-        let _ = std::fs::remove_file(&path);
         let sheet = again.first_sheet();
         let at_e = |cell: &str| again.hyperlink_at(sheet, at(cell)).is_some();
         assert!(at_e("E5") && !at_e("E4") && at_e("A3"));

@@ -353,17 +353,18 @@ fn part(package: &Path, name: &str) -> Vec<u8> {
 
 /// How many images the printed sheet has.
 fn images(book: &Book, sheet: SheetId) -> usize {
-    let to = temp("pdf");
+    let (_dir, to) = temp("pdf");
     zcel_io::export_pdf(book, sheet, &HeaderContext::default(), &to).unwrap();
     let pdf = std::fs::read(&to).unwrap();
-    std::fs::remove_file(&to).unwrap();
     let mark = b"/Subtype /Image";
     pdf.windows(mark.len()).filter(|w| w == mark).count()
 }
 
-fn temp(extension: &str) -> PathBuf {
-    let name = format!("zcel-embedded-{}.{extension}", std::process::id());
-    std::env::temp_dir().join(name)
+/// A file in a folder that is gone when the first of the two is dropped.
+fn temp(extension: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(format!("embedded.{extension}"));
+    (dir, file)
 }
 
 #[test]
@@ -400,7 +401,7 @@ fn an_embedded_object_shows_its_picture_and_is_kept() {
     let two = images(&book, sheet);
     assert!(one >= 1 && two > one, "{one} {two}");
 
-    let to = temp("xlsx");
+    let (_dir, to) = temp("xlsx");
     let source = std::fs::read(&from).unwrap();
     zcel_io::save_from(&book, sheet, &to, &source, SaveOptions::default()).unwrap();
     for name in [
@@ -425,7 +426,6 @@ fn an_embedded_object_shows_its_picture_and_is_kept() {
     };
     assert_eq!(a.picture.as_ref().unwrap().bytes[..], kept);
     assert_eq!(b.picture().unwrap().picture.bytes[..], read("old.wmf"));
-    std::fs::remove_file(&to).unwrap();
 }
 
 #[test]

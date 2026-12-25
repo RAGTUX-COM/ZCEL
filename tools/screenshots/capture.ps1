@@ -7,12 +7,18 @@
 # Needs uv (for openpyxl). The window is asked to print itself, so another
 # window over it does not end up in the picture; look at both files all the
 # same.
+#
+# zcel's window stands on the screen meanwhile, some ten seconds in each
+# appearance, so this refuses unless ZCEL_ORACLE_ON_SCREEN is 1.
 
 param(
     [string]$Zcel = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ($env:ZCEL_ORACLE_ON_SCREEN -ne "1") {
+    throw "this shows zcel on the screen; set ZCEL_ORACLE_ON_SCREEN=1 to let it, when nobody is using the machine"
+}
 $root = Resolve-Path "$PSScriptRoot\..\.."
 if (-not $Zcel) {
     $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
@@ -31,7 +37,6 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class ZcelShot {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
@@ -60,12 +65,10 @@ foreach ($appearance in "light", "dark") {
         }
         if ($h -eq [IntPtr]::Zero) { throw "zcel opened no window" }
         $scale = [ZcelShot]::GetDpiForWindow($h) / 96
-        [ZcelShot]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, [int](1280 * $scale), [int](800 * $scale), 0x0040) | Out-Null
+        [ZcelShot]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, [int](1280 * $scale), [int](800 * $scale), 0x0050) | Out-Null
         # The window draws its title bar greyed unless it is the active
-        # one. Ask for the foreground, and tell the window it is active in
-        # case the system does not give it (it does not while another
-        # program is being used).
-        [ZcelShot]::SetForegroundWindow($h) | Out-Null
+        # one. It is told that it is, and the foreground is left to
+        # whatever program is being used.
         Start-Sleep -Seconds 3
         [ZcelShot]::PostMessage($h, 0x0006, [IntPtr]1, [IntPtr]::Zero) | Out-Null
         Start-Sleep -Seconds 1

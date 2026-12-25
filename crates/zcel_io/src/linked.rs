@@ -1,13 +1,15 @@
 //! The image files pictures link to. A workbook may name any place, so only
 //! files on this computer's drives are read: one on a server or on the web
-//! is not asked for, as opening a workbook must not tell anybody of it.
+//! is not asked for, as opening a workbook must not tell anybody of it. A
+//! server's folder with a drive letter is on a server all the same; the
+//! drive the workbook itself was opened from is not asked anything new.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use zcel_core::Picture;
 
-use crate::links::{Reach, led_away, reach};
+use crate::links::{IsDisk, Reach, drive_of, led_away, reach};
 
 /// The most a linked file may hold; a larger one is not read.
 const MOST: u64 = 64 << 20;
@@ -15,37 +17,63 @@ const MOST: u64 = 64 << 20;
 /// The most all the linked files of a workbook may hold: it can name the
 /// same few, or large ones there are on every computer, any number of
 /// times.
-pub(crate) const ROOM: u64 = 512 << 20;
+const ROOM: u64 = 512 << 20;
 
-/// The image in the file `target` names, a relationship's target. One that
-/// is no whole path is looked for in `folder`, the workbook's. What is read
-/// is taken off `room`.
-pub(crate) fn picture(target: &str, folder: Option<&Path>, room: &mut u64) -> Option<Picture> {
-    let path = path_of(&decoded(target), folder)?;
-    // A folder or file on the way may be a link to another computer.
-    if led_away(&path).is_some() {
-        return None;
+/// The files one workbook's pictures link to.
+pub(crate) struct Linked<'a> {
+    /// The folder the workbook is in.
+    folder: &'a Path,
+    /// What the files still to be read may hold together.
+    room: u64,
+    is_disk: IsDisk,
+}
+
+impl<'a> Linked<'a> {
+    pub(crate) fn new(folder: &'a Path, is_disk: IsDisk) -> Self {
+        Self {
+            folder,
+            room: ROOM,
+            is_disk,
+        }
     }
-    let most = MOST.min(*room);
-    // Before it is opened, which waits for ever on some that are no files.
-    let file = std::fs::metadata(&path).ok()?;
-    if !file.is_file() || file.len() > most {
-        return None;
+
+    /// The image in the file `target` names, a relationship's target. One
+    /// that is no whole path is looked for in the workbook's folder.
+    pub(crate) fn picture(&mut self, target: &str) -> Option<Picture> {
+        let path = path_of(&decoded(target), self.folder)?;
+        let drive = |path: &Path| drive_of(&path.to_string_lossy());
+        if let Some(letter) = drive(&path)
+            && drive(self.folder) != Some(letter)
+            && !(self.is_disk)(letter)
+        {
+            return None;
+        }
+        // A folder or file on the way may be a link to another computer.
+        if led_away(&path, self.is_disk).is_some() {
+            return None;
+        }
+        let most = MOST.min(self.room);
+        // Before it is opened, which waits for ever on some that are no
+        // files.
+        let file = std::fs::metadata(&path).ok()?;
+        if !file.is_file() || file.len() > most {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        let file = std::fs::File::open(&path).ok()?;
+        // It may grow as it is read.
+        file.take(most + 1).read_to_end(&mut bytes).ok()?;
+        let size = bytes.len() as u64;
+        self.room = self.room.saturating_sub(size);
+        if size > most {
+            return None;
+        }
+        Picture::from_bytes(bytes, None)
     }
-    let mut bytes = Vec::new();
-    let file = std::fs::File::open(&path).ok()?;
-    // It may grow as it is read.
-    file.take(most + 1).read_to_end(&mut bytes).ok()?;
-    let size = bytes.len() as u64;
-    *room = room.saturating_sub(size);
-    if size > most {
-        return None;
-    }
-    Picture::from_bytes(bytes, None)
 }
 
 /// The path on this computer a target names, if it is on it.
-fn path_of(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
+fn path_of(target: &str, folder: &Path) -> Option<PathBuf> {
     let on_drive = |s: &str| {
         let b = s.as_bytes();
         b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
@@ -75,7 +103,7 @@ fn path_of(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
     if cfg!(windows) && reach(&format!("C:/{named}")) != Reach::Here {
         return None;
     }
-    Some(folder?.join(named))
+    Some(folder.join(named))
 }
 
 /// `text` with its `%20`s and the like as what they stand for.
@@ -101,7 +129,7 @@ mod tests {
     #[test]
     fn only_files_on_this_computer_are_looked_for() {
         let folder = Path::new("books");
-        let at = |target: &str| path_of(&decoded(target), Some(folder));
+        let at = |target: &str| path_of(&decoded(target), folder);
         assert_eq!(at("a%20b.png"), Some(folder.join("a b.png")));
         assert_eq!(at("..\\media/a.png"), Some(folder.join("../media/a.png")));
         for elsewhere in [
@@ -145,12 +173,36 @@ mod tests {
             .unwrap();
         std::fs::write(dir.path().join("a.png"), &png).unwrap();
         let size = png.len() as u64;
-        let mut room = 2 * size + 1;
-        let mut read = |target: &str| picture(target, Some(dir.path()), &mut room).is_some();
+        let mut linked = Linked::new(dir.path(), crate::links::is_own_disk);
+        linked.room = 2 * size + 1;
+        let mut read = |target: &str| linked.picture(target).is_some();
         assert!(read("a.png"));
         assert!(read("./a.png"), "the same by another name");
         assert!(!read("././a.png"));
         assert!(!read("."), "a folder");
-        assert_eq!(room, 1);
+        assert_eq!(linked.room, 1);
+    }
+
+    /// The folder of a test stands for one on a server: what tells is what
+    /// its drive is said to be.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_that_is_none_of_this_computers_is_a_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.png");
+        image::RgbaImage::new(3, 3).save(&file).unwrap();
+        let target = format!("file:///{}", file.display());
+        let read = |target: &str, folder: &Path, is_disk: IsDisk| {
+            Linked::new(folder, is_disk).picture(target).is_some()
+        };
+        // From a workbook elsewhere.
+        assert_ne!(drive_of(&target[8..]), Some('Q'));
+        let elsewhere = Path::new(r"Q:\books");
+        assert!(read(&target, elsewhere, |_| true));
+        assert!(!read(&target, elsewhere, |_| false));
+        // From one opened from that drive, by either way of naming it.
+        assert!(read(&target, dir.path(), |_| false));
+        assert!(read("a.png", dir.path(), |_| false));
+        assert!(read(&target.to_lowercase(), dir.path(), |_| false));
     }
 }

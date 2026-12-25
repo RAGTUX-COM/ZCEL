@@ -22,7 +22,7 @@ use gpui::{
 use zcel_core::formula::book_file_name;
 use zcel_core::{LinkUpdate, LinkUse};
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, guarded};
 use super::backstage::shown_folder;
 use super::controls::Button;
 use super::document::{Notice, same_file};
@@ -459,6 +459,7 @@ impl Workbook {
                 .child(SharedString::from(name.clone())),
         );
         // A screen reader opens and closes it rather than presses it.
+        let toggle = guarded(std::rc::Rc::new(toggle));
         let by_reader = cx.listener(move |this, _: &(), window, cx| toggle(this, window, cx));
         let action = if open {
             A11yAction::Collapse
@@ -600,12 +601,11 @@ fn settings(now: LinkUpdate, cx: &mut Context<Workbook>) -> Stateful<Div> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use gpui::{Entity, TestAppContext, VisualTestContext, size};
     use zcel_core::{Book, CellRef};
 
     use super::*;
+    use crate::test_folder::Folder;
     use crate::workbook::a11y_shell::seen;
     use crate::workbook::key_bindings;
 
@@ -633,40 +633,16 @@ mod tests {
         zcel_io::save(book, book.first_sheet(), path).unwrap();
     }
 
-    /// A folder of its own for each test, gone after it.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new() -> Self {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("zcel-book-links-{}-{n}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     /// A folder with `Source.xlsx`, whose A1 is 5, and `Book.xlsx`, whose
     /// A1 reads it and was saved when it was 1.
     fn pair(update: LinkUpdate) -> (Folder, PathBuf, PathBuf) {
-        let dir = Folder::new();
-        let (source, path) = (dir.path().join("Source.xlsx"), dir.path().join("Book.xlsx"));
+        let dir = Folder::new("book-links");
+        let (source, path) = (dir.join("Source.xlsx"), dir.join("Book.xlsx"));
         write(&numbers(5.), &source);
         let mut book = Book::new();
         let link = book.add_external(&link_path(&source));
         let sheet = book.first_sheet();
-        let folder = dir.path().display();
+        let folder = dir.display();
         let sep = std::path::MAIN_SEPARATOR;
         book.set_input(
             sheet,
@@ -762,7 +738,7 @@ mod tests {
         assert!(says("Refreshed."));
         assert_eq!(shown(&wb, "A1", vcx), "5");
 
-        let other = dir.path().join("Other.xlsx");
+        let other = dir.join("Other.xlsx");
         write(&numbers(9.), &other);
         wb.update_in(vcx, |wb, window, cx| {
             let link = wb.state.book_links()[0].path.clone();
@@ -837,8 +813,8 @@ mod tests {
     /// A workbook at a path of its own whose A1 reads the workbook at
     /// `source`, which is no file here, and says to update `update`.
     fn linked_to(source: &str, update: LinkUpdate) -> (Folder, PathBuf) {
-        let dir = Folder::new();
-        let path = dir.path().join("Book.xlsx");
+        let dir = Folder::new("book-links");
+        let path = dir.join("Book.xlsx");
         let mut book = Book::new();
         let link = book.add_external(source);
         let sheet = book.first_sheet();
@@ -910,6 +886,58 @@ mod tests {
             vcx.simulate_prompt_answer("Don\u{2019}t Connect");
             vcx.run_until_parked();
         }
+    }
+
+    #[cfg(windows)]
+    #[gpui::test]
+    fn a_drive_that_is_another_computers_is_asked_about_too(cx: &mut TestAppContext) {
+        let (_dir, source, path) = pair(LinkUpdate::Never);
+        let link = link_path(&source);
+        let drive = zcel_io::links::drive_of(&link).unwrap();
+        // As if the drive the source is on were mapped, and the workbook
+        // had come from another.
+        let open_from = |from: &Path, wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            open(wb, &path, vcx);
+            wb.update(vcx, |wb, _| {
+                wb.links_ui.sources.disks.0 = |_| false;
+                wb.path = Some(from.to_path_buf());
+            });
+        };
+        let refresh = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            wb.update_in(vcx, |wb, window, cx| wb.refresh_all_links(window, cx));
+            vcx.run_until_parked();
+        };
+        let (wb, vcx) = window(cx);
+        open_from(Path::new(r"\\nas\books\Book.xlsx"), &wb, vcx);
+        refresh(&wb, vcx);
+        let (question, detail) = vcx.pending_prompt().expect("asks");
+        assert!(question.contains(&format!("drive {drive}:")), "{question}");
+        assert!(detail.contains(&link), "{detail}");
+        assert!(!touched(&link));
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+        assert!(!touched(&link));
+        let status = wb.update(vcx, |wb, _| wb.links_ui.status.get(&link).cloned());
+        assert!(matches!(status, Some(Status::Failed(why)) if why.contains("drive")));
+        wb.update_in(vcx, |wb, window, cx| wb.open_link(link.clone(), window, cx));
+        assert!(vcx.has_pending_prompt(), "to open it is to connect too");
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+
+        // Agreed to once, it is not asked about again.
+        refresh(&wb, vcx);
+        vcx.simulate_prompt_answer("Connect");
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "A1", vcx), "5");
+        refresh(&wb, vcx);
+        assert!(!vcx.has_pending_prompt());
+
+        // The drive the workbook itself is on was agreed to by opening it.
+        open_from(&path, &wb, vcx);
+        assert_eq!(shown(&wb, "A1", vcx), "1");
+        refresh(&wb, vcx);
+        assert!(!vcx.has_pending_prompt());
+        assert_eq!(shown(&wb, "A1", vcx), "5");
     }
 
     #[gpui::test]
