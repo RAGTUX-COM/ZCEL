@@ -12892,3 +12892,38 @@ run Pttestv A1:A3 B1:B3 D1 FALSE 0.05 0
 ~ D13 bottom=Continuous/2
 ~ E13 bottom=Continuous/2
 ~ F13 bottom=Continuous/2
+case rv f same variances
+set A1	1
+set A2	2
+set A3	3
+set B1	4
+set B2	5
+set B3	6
+run Ftestv A1:A3 B1:B3 D1 FALSE 0.05
+= D1	"F-Test Two-Sample for Variances"
+= E3	"Variable 1"
+= F3	"Variable 2"
+= D4	"Mean"
+= E4	2
+= F4	5
+= D5	"Variance"
+= E5	1
+= F5	1
+= D6	"Observations"
+= E6	3
+= F6	3
+= D7	"df"
+= E7	2
+= F7	2
+= D8	"F"
+= E8	1
+= D9	"P(F<=f) one-tail"
+= E9	0.5
+= D10	"F Critical one-tail"
+= E10	0.05263157894736848
+~ D3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ D10 bottom=Continuous/2
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2

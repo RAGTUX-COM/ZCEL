@@ -249,8 +249,9 @@ pub(super) fn f_test(page: &mut Page, asked: &Samples) -> Result<(), ToolError> 
         0. => Err(CellError::Div0),
         v2 => Ok(v1 / v2),
     });
-    // The tail on the side the ratio is on.
-    let p = f.and_then(|f| match f < 1. {
+    // The tail on the side the ratio is on; equal variances are on the
+    // lower.
+    let p = f.and_then(|f| match f <= 1. {
         true => {
             let given = [f, df1, df2].map(Given::Number);
             let given = [given[0], given[1], given[2], Given::Truth(true)];
@@ -258,7 +259,7 @@ pub(super) fn f_test(page: &mut Page, asked: &Samples) -> Result<(), ToolError> 
         }
         false => with("F.DIST.RT", &[f, df1, df2]),
     });
-    let critical = f.and_then(|f| match f < 1. {
+    let critical = f.and_then(|f| match f <= 1. {
         true => with("F.INV", &[asked.alpha, df1, df2]),
         false => with("F.INV.RT", &[asked.alpha, df1, df2]),
     });
