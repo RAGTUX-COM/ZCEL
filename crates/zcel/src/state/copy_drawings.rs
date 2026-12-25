@@ -84,6 +84,17 @@ impl GridState {
             })
     }
 
+    /// Takes away the drawing [`Self::copy_drawing`] copies, and no other:
+    /// with several selected only the one copied is cut, since the rest
+    /// would be gone without a copy to paste.
+    pub fn cut_drawing(&mut self) -> bool {
+        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+            return false;
+        };
+        self.select_drawing(Some(id));
+        self.delete_drawing()
+    }
+
     /// Copies the selected drawing. `package` is the file the book was read
     /// from, which has the parts the drawing's element names.
     pub fn copy_drawing(&mut self, package: Option<&[u8]>) -> Option<CopiedDrawing> {
@@ -285,6 +296,25 @@ mod tests {
         state.select_drawing(None);
         state.tab(true);
         assert_eq!(state.active(), at("B1"));
+    }
+
+    #[test]
+    fn a_cut_takes_only_what_it_copied() {
+        let mut state = GridState::new(Book::new());
+        for _ in 0..3 {
+            state.insert_picture(picture(), None);
+        }
+        let ids: Vec<_> = state.drawings().map(|d| d.id).collect();
+        state.select_drawings(&ids);
+        let copied = state.copy_drawing(None).unwrap();
+        assert!(state.cut_drawing());
+        let left: Vec<_> = state.drawings().map(|d| d.name.clone()).collect();
+        assert_eq!(left, ["Picture 1", "Picture 2"]);
+        assert!(state.paste_drawing(&copied, true));
+        assert_eq!(state.drawings().count(), 3);
+        state.undo();
+        state.undo();
+        assert_eq!(state.drawings().count(), 3);
     }
 
     #[test]

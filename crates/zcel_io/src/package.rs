@@ -1463,7 +1463,22 @@ impl Rels {
     }
 
     fn by_id(&self, id: &str) -> Option<Rel> {
-        self.all().into_iter().find(|r| r.id == id)
+        // Only those that hold the id as it is written are read: a file
+        // may name a relationship once for each of very many.
+        let plain = !id.contains(['&', '<', '>', '"', '\'']);
+        self.doc
+            .children_named("Relationship")
+            .filter(|c| !plain || c.xml.contains(id))
+            .filter_map(|c| {
+                let tag = Tag::parse(&c.xml)?;
+                Some(Rel {
+                    id: tag.get("Id")?,
+                    kind: tag.get("Type")?,
+                    target: tag.get("Target")?,
+                    external: tag.get("TargetMode").as_deref() == Some("External"),
+                })
+            })
+            .find(|r| r.id == id)
     }
 
     fn fresh_id(&self) -> String {
@@ -3410,5 +3425,26 @@ mod tests {
             Some(WORKSHEET_TYPE)
         );
         assert!(!types.to_xml().contains("calcChain"));
+    }
+
+    /// A relationship asked for by each of thousands of elements is found
+    /// without reading the thousands of others each time.
+    #[test]
+    fn a_relationship_is_found_among_very_many() {
+        let many: String = (0..8000)
+            .map(|i| format!(r#"<Relationship Id="a{i}" Type="t" Target="p{i}.xml"/>"#))
+            .collect();
+        let rels = Rels::parse(&format!(
+            r#"<Relationships xmlns="{PACKAGE_RELS_NS}">{many}<Relationship Id="x&amp;y" Type="t" Target="q.xml"/></Relationships>"#
+        ))
+        .unwrap();
+        let started = std::time::Instant::now();
+        for i in 0..8000 {
+            assert!(rels.by_id(&format!("none{i}")).is_none());
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        assert_eq!(rels.by_id("a7999").unwrap().target, "p7999.xml");
+        assert_eq!(rels.by_id("a7").unwrap().target, "p7.xml");
+        assert_eq!(rels.by_id("x&y").unwrap().target, "q.xml");
     }
 }

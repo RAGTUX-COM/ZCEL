@@ -15,6 +15,7 @@ mod numbers;
 mod page;
 mod rules;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, Cursor, Write as _};
@@ -122,6 +123,8 @@ struct Formulas<'a> {
     /// The names that are not written, in lower case: they are of other
     /// files, say.
     gone: HashSet<String>,
+    /// Some formula named a table and has its cells now.
+    named: Cell<bool>,
 }
 
 impl Formulas<'_> {
@@ -155,12 +158,18 @@ impl Formulas<'_> {
             return formula::expression(text).ok();
         }
         let mut whole = true;
+        let mut named = false;
         let text = map_structured(text, &mut |sref| {
             let cells = self.cells(sref, sheet, cell);
             whole &= cells.is_some();
+            named |= cells.is_some();
             cells
         });
-        whole.then(|| formula::expression(&text).ok())?
+        let out = whole.then(|| formula::expression(&text).ok())??;
+        if named {
+            self.named.set(true);
+        }
+        Some(out)
     }
 
     fn cells(&self, sref: &StructuredRef, sheet: &str, (row, col): (u32, u32)) -> Option<String> {
@@ -494,6 +503,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     );
     drop(style_root);
     let strings = Strings::read(&archive);
+    if strings.phonetic {
+        lost.add("phonetic guides");
+    }
     let names: Vec<Name> = workbook
         .child("definedNames")
         .into_iter()
@@ -522,6 +534,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         formulas: Formulas {
             tables: &tables,
             gone: HashSet::new(),
+            named: Cell::new(false),
         },
         lost,
         system: if from_1904 {
@@ -551,8 +564,12 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         validations,
         pages,
         objects,
+        formulas,
         ..
     } = writer;
+    if formulas.named.get() {
+        lost.add("names of tables in formulas, which become cells");
+    }
     if styles.lost {
         lost.add("patterns and gradients of fills");
     }
@@ -702,6 +719,11 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         ("xl/timelines/", "timelines"),
         ("xl/ctrlProps/", "form controls"),
         ("xl/activeX/", "form controls"),
+        ("xl/embeddings/", "embedded objects"),
+        (
+            "xl/featurePropertyBag/",
+            "checkboxes in cells, which become TRUE and FALSE",
+        ),
         (
             "xl/threadedComments/",
             "threads of comments, which become notes",
@@ -733,6 +755,45 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         }
         if sheet.root.child("picture").is_some() {
             lost.add("the backgrounds of sheets");
+        }
+        if sheet.root.child("legacyDrawingHF").is_some() {
+            lost.add("pictures in headers and footers");
+        }
+        if sheet.root.child("customSheetViews").is_some() {
+            lost.add("custom views");
+        }
+        if sheet.root.child("protectedRanges").is_some() {
+            lost.add("the ranges of a protected sheet that may be edited");
+        }
+        let sorted = |n: &Node| {
+            n.child("sortState").is_some()
+                || n.child("autoFilter")
+                    .is_some_and(|f| f.child("sortState").is_some())
+        };
+        if sorted(&sheet.root) || sheet.tables.iter().any(sorted) {
+            lost.add("the sorting a table or a sheet remembers");
+        }
+        let panes = sheet
+            .root
+            .child("sheetViews")
+            .into_iter()
+            .flat_map(Node::nodes)
+            .filter_map(|view| view.child("pane"));
+        if panes
+            .into_iter()
+            .any(|p| !p.get("state").is_some_and(|s| s.starts_with("frozen")))
+        {
+            lost.add("panes that are split and not frozen");
+        }
+        // The first rule that holds for a cell is the only one the format
+        // shows there, as if each stopped the ones after it.
+        let rules: Vec<&Node> = sheet
+            .root
+            .all("conditionalFormatting")
+            .flat_map(|f| f.all("cfRule"))
+            .collect();
+        if rules.len() > 1 && rules.iter().any(|r| !is_set(r, "stopIfTrue", false)) {
+            lost.add("conditional formats after the first that holds for a cell");
         }
         let styled = |t: &Node| {
             t.child("tableStyleInfo")

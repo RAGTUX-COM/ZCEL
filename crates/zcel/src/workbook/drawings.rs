@@ -944,6 +944,8 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
     // Its alternative text, or what it is.
     let what = match (&drawing.description, &drawing.kind) {
         (Some(text), _) if !text.is_empty() => text.clone(),
+        // Marked as having nothing in it to describe.
+        _ if drawing.decorative => "Decorative".to_owned(),
         (_, DrawingKind::Chart(chart)) => match chart.title_input() {
             title if title.is_empty() => "Chart".to_owned(),
             title => format!("Chart: {title}"),
@@ -952,6 +954,7 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         (_, DrawingKind::Embedded(_)) => "Embedded object".to_owned(),
         (_, DrawingKind::Slicer(_)) => "Slicer".to_owned(),
         (_, DrawingKind::Timeline(_)) => "Timeline".to_owned(),
+        (_, DrawingKind::Diagram(_)) => "SmartArt".to_owned(),
         _ => "Shape".to_owned(),
     };
     let name = match &drawing.kind {
@@ -959,10 +962,45 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         DrawingKind::Timeline(timeline) => timeline.caption.clone(),
         _ => drawing.name.clone(),
     };
-    Access::new(role, name)
+    let access = Access::new(role, name)
         .description(what)
         .selected(selected)
-        .current(selected)
+        .current(selected);
+    // The words in a shape or a text box, and in those of a group, are
+    // what it says.
+    let mut text = String::new();
+    if let DrawingKind::Shape(object) | DrawingKind::Diagram(object) = &drawing.kind {
+        add_text(object, &mut text);
+    }
+    if text.is_empty() {
+        access
+    } else {
+        access.value(text)
+    }
+}
+
+/// Adds the text of a shape, or of a group's shapes a line each, to `out`,
+/// as far as a screen reader would read it out.
+fn add_text(object: &zcel_core::shape::Object, out: &mut String) {
+    const MOST: usize = 2000;
+    match &object.kind {
+        zcel_core::shape::ObjectKind::Shape(shape) => {
+            let text = shape.text.as_ref().map(|t| t.plain()).unwrap_or_default();
+            let text = text.trim();
+            if !text.is_empty() && out.len() < MOST {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.extend(text.chars().take(MOST));
+            }
+        }
+        zcel_core::shape::ObjectKind::Group { members, .. } => {
+            for member in members {
+                add_text(member, out);
+            }
+        }
+        zcel_core::shape::ObjectKind::Unknown(_) => {}
+    }
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.
@@ -1331,4 +1369,42 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         .type_body()
         .text_color(colors::fg3())
         .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::Book;
+    use zcel_core::shape::gallery::by_label;
+
+    use super::*;
+    use crate::state::GridState;
+
+    /// A screen reader is told what a shape says, and of one marked as
+    /// decorative that it is.
+    #[test]
+    fn a_shape_says_its_text_and_whether_it_is_decorative() {
+        let mut state = GridState::new(Book::new());
+        let rect = Rect {
+            x: 10.,
+            y: 10.,
+            w: 120.,
+            h: 60.,
+        };
+        assert!(state.insert_shape(by_label("Oval").unwrap(), rect, (false, false)));
+        let id = state.selected_drawing().unwrap().id;
+        let told = |state: &GridState| drawing_access(state.selected_drawing().unwrap(), true);
+        assert_eq!(told(&state).value, None);
+        assert_eq!(told(&state).description.as_deref(), Some("Shape"));
+        assert!(state.type_in_shape(id, "Totals\nfor May"));
+        state.select_drawing(Some(id));
+        let access = told(&state);
+        assert_eq!(access.value.as_deref(), Some("Totals\nfor May"));
+        assert_eq!(access.label.as_ref(), "Oval 1");
+        state.set_alt_text(id, None, true);
+        state.select_drawing(Some(id));
+        assert_eq!(told(&state).description.as_deref(), Some("Decorative"));
+        state.set_alt_text(id, Some("A ring".into()), false);
+        state.select_drawing(Some(id));
+        assert_eq!(told(&state).description.as_deref(), Some("A ring"));
+    }
 }

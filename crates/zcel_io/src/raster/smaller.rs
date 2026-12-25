@@ -28,7 +28,7 @@ pub fn smaller_picture(
     {
         return None;
     }
-    let mut image = image::load_from_memory(&picture.bytes).ok()?;
+    let mut image = super::unpacked(&picture.bytes)?;
     let (w, h) = (image.width(), image.height());
     let kept = cut.and_then(|[l, t, r, b]| Some((kept(l, r, w)?, kept(t, b, h)?)));
     let mut crop = None;
@@ -58,7 +58,7 @@ pub fn smaller_picture(
 /// The colour of the pixel of `picture` a share `across` it and a share
 /// `down` it, as 0xRRGGBB; `None` where there is none to see.
 pub fn picture_color(picture: &Picture, across: f64, down: f64) -> Option<u32> {
-    let image = image::load_from_memory(&picture.bytes).ok()?.to_rgba8();
+    let image = super::unpacked(&picture.bytes)?.into_rgba8();
     let at = |share: f64, side: u32| {
         let at = share * f64::from(side);
         (0. ..f64::from(side)).contains(&at).then_some(at as u32)

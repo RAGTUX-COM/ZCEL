@@ -244,6 +244,95 @@ fn what_goes_with_repeated_cells_is_bounded_too() {
     assert!(started.elapsed() < Duration::from_secs(60));
 }
 
+/// A name of a million characters, for a sheet and in a formula.
+#[test]
+fn a_sheets_name_of_any_length_is_cut_at_once() {
+    let long = "a".repeat(1_000_000);
+    let started = Instant::now();
+    let (book, _) = load(&format!(
+        r#"<table:table table:name="{long}">{}</table:table><table:table table:name="é{}"/>"#,
+        row(&format!(
+            r#"<table:table-cell table:formula="of:=['{long}'.A2]+1" office:value-type="float" office:value="1"/>"#
+        )),
+        "\u{1F600}".repeat(40),
+    ));
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let sheets = book.sheet_ids();
+    assert_eq!(book.sheet_name(sheets[0]), "a".repeat(31));
+    // Fifteen of these are thirty of the units Excel counts.
+    assert_eq!(
+        book.sheet_name(sheets[1]),
+        format!("é{}", "\u{1F600}".repeat(15))
+    );
+}
+
+/// Thousands of sheets and of styles that are all called the same.
+#[test]
+fn many_of_one_name_are_told_apart_by_numbers() {
+    let sheets = r#"<table:table table:name="a"/>"#.repeat(6000);
+    let styles: String = (0..20_000)
+        .map(|i| {
+            format!(
+                r#"<style:style style:name="s{i}" style:family="table-cell" style:display-name="x"/>"#
+            )
+        })
+        .collect();
+    let styles = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {SPACES}><office:styles>{styles}</office:styles></office:document-styles>"#
+    );
+    let started = Instant::now();
+    let loaded =
+        load_parts(&[("styles.xml", &styles), ("content.xml", &content(&sheets))]).unwrap();
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(60), "{took:?}");
+    let book = loaded.book;
+    let ids = book.sheet_ids();
+    let names: Vec<&str> = ids.iter().map(|s| book.sheet_name(*s)).collect();
+    assert_eq!(names[..3], ["a", "a_2", "a_3"]);
+    assert_eq!(names[5999], "a_6000");
+}
+
+/// Rules for many ranges each, functions inside one another without end
+/// and a chart whose every series names all of its own data.
+#[test]
+fn what_a_file_multiplies_is_bounded() {
+    let rules = format!(
+        r#"<calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="{}">{}</calcext:conditional-format></calcext:conditional-formats>"#,
+        "S.A1:S.A1 ".repeat(6000),
+        r#"<calcext:condition calcext:value="unique" calcext:apply-style-name="x" calcext:base-cell-address="S.A1"/>"#.repeat(6000)
+    );
+    let deep = format!(
+        r#"<table:table-cell table:formula="of:={}1{}" office:value-type="float" office:value="1"/>"#,
+        "BETADIST(".repeat(50_000),
+        ")".repeat(50_000)
+    );
+    let frame = r#"<table:shapes><draw:frame svg:width="3in" svg:height="2in"><draw:object xlink:href="./Object 1"/></draw:frame></table:shapes>"#;
+    let body = format!(
+        r#"<table:table table:name="S">{frame}{}{rules}</table:table>"#,
+        row(&deep.repeat(4))
+    );
+    let series = format!(
+        r#"<chart:series chart:values-cell-range-address="local-table.A1:.A3000">{}</chart:series>"#,
+        r#"<chart:domain table:cell-range-address="local-table.A1:.A3000"/>"#.repeat(3000)
+    );
+    let chart = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {SPACES}><office:body><office:chart><chart:chart chart:class="chart:scatter"><chart:plot-area><chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-table.A1:.A3000"/></chart:axis>{}</chart:plot-area><table:table table:name="local-table">{}</table:table></chart:chart></office:chart></office:body></office:document-content>"#,
+        series.repeat(40),
+        r#"<table:table-row><table:table-cell office:value="1"/></table:table-row>"#.repeat(3000)
+    );
+    let started = Instant::now();
+    let loaded = load_parts(&[
+        ("content.xml", &content(&body)),
+        ("Object 1/content.xml", &chart),
+    ])
+    .unwrap();
+    let took = started.elapsed();
+    println!("{took:?}");
+    assert!(took < Duration::from_secs(120), "{took:?}");
+    let said = loaded.report.summary().unwrap_or_default();
+    assert!(said.contains("onditional format"), "{said}");
+}
+
 #[test]
 fn a_file_cut_short_is_read_as_far_as_it_goes() {
     let rows: String = (0..100).map(|i| row(&number(f64::from(i)))).collect();
