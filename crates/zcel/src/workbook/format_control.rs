@@ -23,6 +23,7 @@ const NOT_A_NUMBER: &str = "Integer is not valid.";
 const OUT_OF_RANGE: &str =
     "Number must be between 0 and 30000. Try again by entering a number in this range.";
 const NOT_A_REFERENCE: &str = "Reference is not valid.";
+const MIN_ABOVE_MAX: &str = "The minimum value must not be greater than the maximum value.";
 
 /// The boxes of the Control tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +181,13 @@ impl FormatControlDialog {
             } else {
                 control.range = formula;
             }
+        }
+        // Excel's dialog does not take them either, though a file or a
+        // macro may have them so.
+        if matches!(control.kind, ControlKind::Spin | ControlKind::Scroll)
+            && control.min > control.max
+        {
+            return Err((Field::Min, MIN_ABOVE_MAX));
         }
         Ok(control)
     }

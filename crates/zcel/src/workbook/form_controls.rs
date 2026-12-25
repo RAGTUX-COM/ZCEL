@@ -736,6 +736,27 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_minimum_above_the_maximum_is_not_taken(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                let spin = s.drawings().find(|d| d.name == "Spin").unwrap().id;
+                s.select_drawing(Some(spin));
+            });
+        });
+        vcx.dispatch_action(FormatControl);
+        vcx.simulate_keystrokes("alt-m");
+        vcx.simulate_input("60");
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_some()));
+        // The same as the maximum will do.
+        vcx.simulate_input("50");
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_none()));
+        assert_eq!(shown(&wb, vcx, "K12"), "50");
+    }
+
+    #[gpui::test]
     fn a_control_says_what_it_is(cx: &mut TestAppContext) {
         let (_wb, _vcx) = open(cx);
         let frame = seen::last_frame();
