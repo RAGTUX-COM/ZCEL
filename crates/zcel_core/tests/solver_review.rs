@@ -755,6 +755,35 @@ fn the_names_written_are_excels() {
 
 // ---- The model in the file ----------------------------------------------
 
+/// A file's `solver_num` is anything its writer liked.
+#[test]
+fn a_count_of_constraints_without_end_is_not_counted_through() {
+    for count in ["1E+300", "2147483647", "-5", "1/0", "\"many\""] {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "1").unwrap();
+        book.set_input(s, at("B1"), "=A1*2").unwrap();
+        for (name, value) in [
+            ("solver_adj", "Sheet1!$A$1"),
+            ("solver_opt", "Sheet1!$B$1"),
+            ("solver_lhs1", "Sheet1!$B$1"),
+            ("solver_rel1", "1"),
+            ("solver_rhs1", "4"),
+            ("solver_num", count),
+        ] {
+            book.define_name(name, Some(s), value).unwrap();
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(book.solver_model(s));
+        });
+        let model = rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("solver_num ={count}: reading the model did not end"));
+        assert!(model.unwrap().constraints.len() <= 1, "{count}");
+    }
+}
+
 /// Text and empty cells among the variables start at 0, as in Excel, and
 /// what is found replaces them.
 #[test]
