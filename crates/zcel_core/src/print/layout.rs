@@ -198,6 +198,18 @@ pub trait Measure {
     fn has_family(&self, _family: &str) -> bool {
         false
     }
+
+    /// The outlines of `text` from the origin of its baseline on, y going
+    /// down, `spacing` more after each character than the font has; `None`
+    /// when there are none to give.
+    fn outline(
+        &self,
+        _text: &str,
+        _font: &Font,
+        _spacing: f64,
+    ) -> Option<Vec<crate::shape::mark::Segment>> {
+        None
+    }
 }
 
 /// A measure for tests and for when no fonts can be read: every

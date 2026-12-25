@@ -1622,42 +1622,61 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,
-  line, theme style, form, size and turn. The Font and Alignment
-  groups change the whole text of a shape, not the letters selected.
-  There are no
-  picture or texture fills to choose, no presets, bevels or
-  3-D rotation among the effects, no WordArt styles or
-  text effects, no Edit Points and no scribble or
-  curve drawn by hand. In the Format Shape pane those are shown and off,
-  as are Sketched style, Columns and the tiling of a picture fill;
-  stacked text has no Order of lines, and goes from the left; the
-  stops of a gradient are moved by their Position, not dragged. The line
-  around letters is saved and not drawn. Measured against Excel's pane
-  on 2026-12-25 and left as they are: Gradient fill always starts from
-  the first preset, where Excel starts from the gradient last used in
-  the session; Linear chosen after another type goes down, where Excel
-  was seen to go from the top left; a gradient stop's Position has a
-  slider; Picture or texture fill can be chosen only for a shape that
-  has one, and such a shape gets no Picture page; the sizes of an arrow
-  wait for an arrowhead; a text outline has no compound, cap or join
-  type; the first of an effect's presets is named No Shadow and the
-  like, where Excel's is None, and a glow is named without its colour;
-  Depth and Contour have no colour, 3-D Format and 3-D Rotation no
-  bevel menus, Reset, Keep text flat or Distance from ground; a
-  picture has no Artistic Effects and no presets on its Picture page; a
-  timeline's first section is named as a slicer's; with nothing selected
-  every control is shown, off, where Excel shows only the choices of
-  fill and line. A connector is not joined to the shapes at its ends.
-  The shadow, glow or reflection the theme gives a shape of an intense
-  style is not drawn until another of the shape's effects is changed,
-  which writes them into the shape.
-  Bevels and shapes turned in depth are drawn flat, and the effects of the
-  letters in a shape are not drawn; WordArt bent along a
-  path is set straight, a gradient in text shows as its first colour, and
-  charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG is left empty.
-  Text in a font the computer does not have (Office downloads Aptos, its
-  own default) is set in another, and may wrap elsewhere.
+  line, theme style, form, size and turn. The Font and Alignment groups
+  change the whole text of a shape, not the letters selected. There are
+  no picture or texture fills to choose, no presets, bevels or 3-D
+  rotation among the effects of a shape or of its letters, no Edit
+  Points and no scribble or curve drawn by hand. In the Format Shape
+  pane those are shown and off, as are Sketched style, Columns and the
+  tiling of a picture fill; stacked text has no Order of lines, and goes
+  from the left; the stops of a gradient are moved by their Position,
+  not dragged. Measured against Excel's pane on 2026-12-25 and left as
+  they are: Gradient fill always starts from the first preset, where
+  Excel starts from the gradient last used in the session; Linear chosen
+  after another type goes down, where Excel was seen to go from the top
+  left; a gradient stop's Position has a slider; Picture or texture fill
+  can be chosen only for a shape that has one, and such a shape gets no
+  Picture page; the sizes of an arrow wait for an arrowhead; a text
+  outline has no compound, cap or join type; the first of an effect's
+  presets is named No Shadow and the like, where Excel's is None, and a
+  glow is named without its colour; Depth and Contour have no colour,
+  3-D Format and 3-D Rotation no bevel menus, Reset, Keep text flat or
+  Distance from ground; a picture has no Artistic Effects and no presets
+  on its Picture page; a timeline's first section is named as a
+  slicer's; with nothing selected every control is shown, off, where
+  Excel shows only the choices of fill and line. A connector is not
+  joined to the shapes at its ends. The shadow, glow or reflection the
+  theme gives a shape of an intense style is not drawn until another of
+  the shape's effects is changed, which writes them into the shape.
+  Bevels and shapes turned in depth are drawn flat, and charts, SmartArt
+  and form controls inside a group are not drawn. A picture fill that is
+  an SVG is left empty. Text in a font the computer does not have
+  (Office downloads Aptos, its own default) is set in another, and may
+  wrap elsewhere.
+- **WordArt** has Excel's twenty styles, its shadows, reflections and
+  glows and its forty transforms. A style, an effect or a transform is
+  given to the whole text of a shape, not to the letters selected. The
+  bevel of two of the styles (Soft Bevel, Sharp Bevel) is saved and not
+  drawn, so their letters look flat, as does everything Bevel and 3-D
+  Rotation do to letters in a file. The galleries name an accent colour
+  by its number ("Accent color 1") where Excel puts the colour's name
+  before it, and the ribbon shows a button for the WordArt styles where
+  Excel shows three of them. Compared with the PDFs Excel makes
+  (`zcel_io/tests/wordart.rs`), letters with a fill, an outline and
+  effects differ by at most 5.5 of 255 on average, but for the two
+  bevels (6.7) and for dashes around letters, which begin elsewhere
+  (10.4); where a letter hangs below its line the reflection runs
+  through it, which Excel cuts. All 40 transforms are drawn.
+  Thirty-seven put the letters of a line within two points of Excel's;
+  Ring: Outside, Warped Circle and Warp Up are up to 11, 6 and 5.5
+  points off near the ends. Several lines in Warped Button, three in
+  Deflate: Top, Inflate: Bottom, and text that wraps to more lines than
+  Excel shows in a wave are spaced otherwise along the line. A transform
+  zcel does not know is kept in the file and its text is set straight.
+  Letters cut off at the sides of a shape are cut in plain text only,
+  not with an outline, a gradient or a transform. Of one text no more
+  than 20,000 letters are drawn with more than a colour, and no more
+  than 200 stretches with effects; the rest is drawn plainly.
 - **Equations** in text boxes and shapes are drawn and typed, and the
   Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
   Math, Math to LaTeX or Equation Options, which are shown disabled. A

@@ -8,10 +8,12 @@ pub mod color;
 pub mod effect;
 pub mod gallery;
 pub mod geometry;
+mod letters;
 pub mod line;
 pub mod mark;
 pub mod pattern;
 pub mod text;
+pub mod warp;
 
 use std::sync::Arc;
 
@@ -708,7 +710,7 @@ impl Shape {
         }
         if !self.effects.is_none() {
             let body = std::mem::replace(out, before);
-            self.effects.around(body, (w, h), plane, scene, out);
+            (self.effects).around(body, (w, h), None, plane, scene.colors, out);
         }
 
         let linked = self.link.as_deref().and_then(|f| (scene.linked)(f));
@@ -741,7 +743,20 @@ impl Shape {
                 rect = [middle.0 - hh, middle.1 - hw, middle.0 + hh, middle.1 + hw];
             }
         }
-        out.extend(text::draw(&body, rect, level, &look));
+        let text = text::draw(&body, rect, level, &look);
+        // With nothing of the shape itself to be seen, it is the text its
+        // shadow falls from.
+        let bare = inside.is_none() && pen.is_none() && self.behind.is_none();
+        let layered = text.iter().any(|m| matches!(m, Mark::Layer { .. }));
+        if bare && !layered && !text.is_empty() && self.effects.shadow.is_some() {
+            let shadow = Effects {
+                shadow: self.effects.shadow.clone(),
+                ..Effects::default()
+            };
+            shadow.around(text, (w, h), None, plane, scene.colors, out);
+            return;
+        }
+        out.extend(text);
     }
 
     /// What its text is drawn with.
@@ -801,43 +816,58 @@ impl Shape {
             ),
             None => (&none, Rgba::BLACK),
         };
-        let own = &self.line;
-        let fill = own.fill.as_ref().or(theme.fill.as_ref())?;
-        let paint =
-            paint(fill, size, plane, scene.colors, asked, group).filter(|p| !p.is_clear())?;
-        let width = own.width.or(theme.width).unwrap_or(9525.) / EMU;
-        // The thinnest line is a pixel.
-        let width = if width <= 0. { 1. } else { width };
-        let cap = own.cap.or(theme.cap).unwrap_or_default();
-        let shares = match own.dash.as_ref().or(theme.dash.as_ref()) {
-            Some(Dash::Preset(name)) => preset_dash(name).to_vec(),
-            Some(Dash::Custom(shares)) => shares.clone(),
-            None => Vec::new(),
-        };
-        let dash = shares
-            .iter()
-            .enumerate()
-            .map(|(i, share)| {
-                // Rounded ends are part of the dash they are on.
-                let share = match cap {
-                    Cap::Flat => *share,
-                    _ if i % 2 == 0 => (share - 1.).max(0.),
-                    _ => share + 1.,
-                };
-                share * width
-            })
-            .collect();
-        Some(Pen {
-            paint,
-            width,
-            dash,
-            cap,
-            join: own.join.or(theme.join).unwrap_or_default(),
-            compound: own.compound.or(theme.compound).unwrap_or_default(),
-            start: own.start.or(theme.start),
-            end: own.end.or(theme.end),
-        })
+        pen(&self.line, (theme, asked), size, plane, scene.colors, group)
     }
+}
+
+/// The widest line a file may ask for, in EMU.
+const WIDEST_LINE: f64 = 20_116_800.;
+
+/// The line `own` says, and `theme` where it says nothing, for a box of
+/// `size` that `plane` takes to where it shows; `asked` is the colour the
+/// theme is asked for it in.
+fn pen(
+    own: &LineLook,
+    (theme, asked): (&LineLook, Rgba),
+    size: (f64, f64),
+    plane: Affine,
+    colors: &[u32],
+    group: Option<&Paint>,
+) -> Option<Pen> {
+    let fill = own.fill.as_ref().or(theme.fill.as_ref())?;
+    let paint = paint(fill, size, plane, colors, asked, group).filter(|p| !p.is_clear())?;
+    let width = own.width.or(theme.width).unwrap_or(9525.).min(WIDEST_LINE) / EMU;
+    // The thinnest line is a pixel.
+    let width = if width <= 0. { 1. } else { width };
+    let cap = own.cap.or(theme.cap).unwrap_or_default();
+    let shares = match own.dash.as_ref().or(theme.dash.as_ref()) {
+        Some(Dash::Preset(name)) => preset_dash(name).to_vec(),
+        Some(Dash::Custom(shares)) => shares.clone(),
+        None => Vec::new(),
+    };
+    let dash = shares
+        .iter()
+        .enumerate()
+        .map(|(i, share)| {
+            // Rounded ends are part of the dash they are on.
+            let share = match cap {
+                Cap::Flat => *share,
+                _ if i % 2 == 0 => (share - 1.).max(0.),
+                _ => share + 1.,
+            };
+            share * width
+        })
+        .collect();
+    Some(Pen {
+        paint,
+        width,
+        dash,
+        cap,
+        join: own.join.or(theme.join).unwrap_or_default(),
+        compound: own.compound.or(theme.compound).unwrap_or_default(),
+        start: own.start.or(theme.start),
+        end: own.end.or(theme.end),
+    })
 }
 
 /// The item a style numbered from one names, the last for a number past
@@ -847,6 +877,10 @@ fn from_one<T>(list: &[T], index: usize) -> Option<&T> {
         .then(|| list.get(index - 1).or_else(|| list.last()))
         .flatten()
 }
+
+/// The most stops of a gradient that are drawn; of more, some are passed
+/// over.
+const MOST_STOPS: usize = 256;
 
 /// `fill` for a box `size` pixels big that `plane` takes to where it
 /// shows; `asked` is the colour a style is asked for in.
@@ -906,10 +940,13 @@ fn paint(
                 GradientWay::Rect(focus) | GradientWay::Outline(focus) => Spread::Rect(focus),
                 GradientWay::Circle(focus) => Spread::Circle(focus),
             };
+            // A colour is looked for among the stops at every dot.
+            let step = gradient.stops.len().div_ceil(MOST_STOPS).max(1);
             Some(Paint::Gradient {
                 stops: gradient
                     .stops
                     .iter()
+                    .step_by(step)
                     .map(|(at, color)| (*at, resolve(color)))
                     .collect(),
                 spread,

@@ -4,15 +4,24 @@
 
 use zcel_core::shape::color::{Rgba, ShapeColor};
 use zcel_core::shape::effect::Effects;
-use zcel_io::shapes::{self, EffectKind, EffectPart, Look, ShapeEdit};
+use zcel_io::shapes::{self, EffectKind, EffectPart, LetterEdit, Look, ShapeEdit};
 
 use super::super::GridState;
 use super::paint::with_opaque;
-use super::{Control, POINT, Row, Section, Unit, Value, What, missing, number, row, same, slider};
+use super::{
+    Control, POINT, Row, Section, Unit, Value, What, holds_text, letters, missing, number, row,
+    same, slider,
+};
 
-/// The presets of a kind of effect, after the one that takes it off.
-fn presets(kind: EffectKind) -> Vec<Look> {
+/// The presets of a kind of effect, after the one that takes it off; for
+/// letters (`text`) Excel has some of their own.
+fn presets(kind: EffectKind, text: bool) -> Vec<Look> {
     match kind {
+        EffectKind::Shadow if text => shapes::text_shadows()
+            .into_iter()
+            .flat_map(|(_, looks)| looks.iter().copied())
+            .collect(),
+        EffectKind::Reflection if text => shapes::text_reflections().into(),
         EffectKind::Shadow => shapes::shadows()
             .into_iter()
             .flat_map(|(_, looks)| looks.iter().copied())
@@ -86,8 +95,8 @@ fn is_there(of: &Effects, kind: EffectKind) -> bool {
     }
 }
 
-fn effect_section(kind: EffectKind, all: &[Effects]) -> Section {
-    let looks = presets(kind);
+fn effect_section(kind: EffectKind, all: &[Effects], text: bool) -> Section {
+    let looks = presets(kind, text);
     let mut choices = vec![title(kind).1];
     choices.extend(looks.iter().map(|l| l.name));
     // A preset is what it was chosen as until a number of it is changed.
@@ -108,7 +117,10 @@ fn effect_section(kind: EffectKind, all: &[Effects]) -> Section {
     }))
     .flatten();
     let mut rows = vec![row(
-        What::EffectPreset(kind),
+        match text {
+            true => What::TextEffectPreset(kind),
+            false => What::EffectPreset(kind),
+        },
         "Presets",
         Control::Combo(choices, chosen),
     )];
@@ -126,7 +138,11 @@ fn effect_section(kind: EffectKind, all: &[Effects]) -> Section {
     };
     if let Some(name) = named {
         let color = same(all.iter().map(color)).flatten();
-        rows.push(row(What::EffectColor(kind), name, Control::Color(color)));
+        let what = match text {
+            true => What::TextEffectColor(kind),
+            false => What::EffectColor(kind),
+        };
+        rows.push(row(what, name, Control::Color(color)));
     }
     let parts: &[Slide] = match kind {
         EffectKind::Shadow => &[
@@ -185,7 +201,10 @@ fn effect_section(kind: EffectKind, all: &[Effects]) -> Section {
         let sized = *part != EffectPart::Size || all.iter().all(|e| e.inner.is_none());
         rows.push(
             row(
-                What::Effect(kind, *part),
+                match text {
+                    true => What::TextEffect(kind, *part),
+                    false => What::Effect(kind, *part),
+                },
                 name,
                 slider(now, *unit, *ends, *step),
             )
@@ -232,46 +251,75 @@ fn solid_sections() -> [Section; 2] {
         .map(|(title, rows)| Section { title, rows })
 }
 
-/// Text Effects: zcel draws none, so none can be set.
-pub(super) fn text_effect_sections() -> Vec<Section> {
-    let mut out: Vec<Section> = KINDS.map(|kind| effect_section(kind, &[])).into();
-    for row in out.iter_mut().flat_map(|s| &mut s.rows) {
-        row.enabled = false;
-        if let Control::Number(number) = &mut row.control {
-            number.value = Some(0.);
-        }
-    }
-    out.extend(solid_sections());
-    out
-}
-
 impl GridState {
     pub(super) fn effect_sections(&self) -> Vec<Section> {
         let shapes = self.format_shapes();
         let all: Vec<Effects> = shapes.iter().map(|s| s.effects.clone()).collect();
-        let mut out: Vec<Section> = KINDS.map(|kind| effect_section(kind, &all)).into();
+        let mut out: Vec<Section> = KINDS.map(|kind| effect_section(kind, &all, false)).into();
+        out.extend(solid_sections());
+        out
+    }
+
+    /// The effects of the letters of each shape selected that has any.
+    fn letter_effects(&self) -> Vec<Effects> {
+        let shapes = self.format_shapes();
+        let texts = shapes.iter().filter(|s| holds_text(s));
+        texts.map(|s| letters(s).effects).collect()
+    }
+
+    /// Text Effects. Letters have no soft edges, as in Excel.
+    pub(super) fn text_effect_sections(&self) -> Vec<Section> {
+        let all = self.letter_effects();
+        let mut out: Vec<Section> = KINDS.map(|kind| effect_section(kind, &all, true)).into();
+        let none = all.is_empty();
+        let off = |s: &&mut Section| none || s.title == "Soft Edges";
+        for section in out.iter_mut().filter(off) {
+            for row in &mut section.rows {
+                row.enabled = false;
+            }
+        }
         out.extend(solid_sections());
         out
     }
 
     pub(super) fn set_effect(&mut self, what: What, value: Value) -> bool {
-        let edit = match (what, value) {
-            (What::EffectPreset(kind), Value::Choice(0)) => ShapeEdit::NoEffect(kind),
+        // The same is done to a shape's own and to its letters'.
+        let (of, text) = match what {
+            What::TextEffectPreset(kind) => (What::EffectPreset(kind), true),
+            What::TextEffectColor(kind) => (What::EffectColor(kind), true),
+            What::TextEffect(kind, part) => (What::Effect(kind, part), true),
+            other => (other, false),
+        };
+        let edit = match (of, value) {
+            (What::EffectPreset(kind), Value::Choice(0)) => match text {
+                true => ShapeEdit::Letters(LetterEdit::NoEffect(kind)),
+                false => ShapeEdit::NoEffect(kind),
+            },
             (What::EffectPreset(kind), Value::Choice(n)) => {
-                let Some(look) = presets(kind).get(n - 1).copied() else {
+                let Some(look) = presets(kind, text).get(n - 1).copied() else {
                     return false;
                 };
-                ShapeEdit::Look(look)
+                match text {
+                    true => ShapeEdit::Letters(LetterEdit::Look(look)),
+                    false => ShapeEdit::Look(look),
+                }
             }
             (What::EffectColor(kind), Value::Color(color)) => {
                 // As much shows through it as did; one made new is as
                 // clear as Excel makes it.
-                let now = self.format_shapes().first().and_then(|s| {
-                    is_there(&s.effects, kind)
-                        .then(|| number_of(&s.effects, kind, EffectPart::Transparency))
-                });
+                let first = match text {
+                    true => self.letter_effects().into_iter().next(),
+                    false => self.format_shapes().first().map(|s| s.effects.clone()),
+                };
+                let now = first
+                    .filter(|e| is_there(e, kind))
+                    .map(|e| number_of(&e, kind, EffectPart::Transparency));
                 let seen = now.map_or(1., |clear| 1. - clear / 100.);
-                ShapeEdit::EffectColor(kind, with_opaque(&color, seen))
+                let color = with_opaque(&color, seen);
+                match text {
+                    true => ShapeEdit::Letters(LetterEdit::EffectColor(kind, color)),
+                    false => ShapeEdit::EffectColor(kind, color),
+                }
             }
             (What::Effect(kind, part), Value::Number(v)) => {
                 let share = match (kind, part) {
@@ -279,7 +327,10 @@ impl GridState {
                     | (EffectKind::Shadow | EffectKind::Reflection, EffectPart::Size) => v / 100.,
                     _ => v,
                 };
-                ShapeEdit::Effect(kind, part, share)
+                match text {
+                    true => ShapeEdit::Letters(LetterEdit::Effect(kind, part, share)),
+                    false => ShapeEdit::Effect(kind, part, share),
+                }
             }
             _ => return false,
         };

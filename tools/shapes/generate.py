@@ -1,9 +1,12 @@
 """Writes crates/zcel_core/src/shape/presets.txt from the standard's
-definitions of the preset shapes, `presetShapeDefinitions.xml`:
+definitions of the preset shapes, `presetShapeDefinitions.xml`, and
+warps.txt beside it from those of the transforms of WordArt,
+`presetTextWarpDefinitions.xml`:
 
     python tools/shapes/generate.py presetShapeDefinitions.xml
+    python tools/shapes/generate.py presetTextWarpDefinitions.xml
 
-The file is in OfficeOpenXML-DrawingMLGeometries.zip, inside the zip of
+The files are in OfficeOpenXML-DrawingMLGeometries.zip, inside the zip of
 ECMA-376 Part 1, 5th edition (December 2016), at
 https://ecma-international.org/publications-and-standards/standards/ecma-376/
 
@@ -29,7 +32,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-OUT = Path(__file__).parents[2] / "crates/zcel_core/src/shape/presets.txt"
+DIR = Path(__file__).parents[2] / "crates/zcel_core/src/shape"
 
 NOTICE = """\
 # The preset shapes of DrawingML, written by tools/shapes/generate.py, which
@@ -162,12 +165,21 @@ def shape(e):
 
 
 def main():
+    source = Path(sys.argv[1])
+    warps = source.stem == "presetTextWarpDefinitions"
     shapes = {}
-    for e in ET.parse(sys.argv[1]).getroot():
+    for e in ET.parse(source).getroot():
         shapes.setdefault(tag(e), shape(e))
-    shapes["upArrow"] = UP_ARROW
-    text = NOTICE + "".join(shapes[name] for name in sorted(shapes))
-    OUT.write_text(text, encoding="utf-8", newline="\n")
+    notice = NOTICE
+    if warps:
+        notice = notice.replace("# The preset shapes of", "# The transforms of WordArt of").replace(
+            "presetShapeDefinitions.xml", source.name
+        )
+    else:
+        shapes["upArrow"] = UP_ARROW
+    text = notice + "".join(shapes[name] for name in sorted(shapes))
+    out = DIR / ("warps.txt" if warps else "presets.txt")
+    out.write_text(text, encoding="utf-8", newline="\n")
     print(f"{len(shapes)} shapes, {len(text)} bytes")
 
 

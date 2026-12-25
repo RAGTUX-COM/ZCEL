@@ -9,13 +9,17 @@ use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::text::{RunLook, TextAlign, TextAnchor, Underline};
 use zcel_core::shape::{Fill, ObjectKind, Shape};
 use zcel_core::{Anchor, Drawing, DrawingId, DrawingKind, Follows, Marker};
-use zcel_io::shapes::{self, LetterEdit, NewShape, ShapeEdit};
+use zcel_io::shapes::{self, BodyEdit, LetterEdit, Look, NewShape, ShapeEdit};
 
 use super::GridState;
 use super::drawings::{DrawingStep, Rect};
 
 /// The size a shape is made at by a click, in pixels at 100%: Excel's inch.
 pub const SHAPE_SIDE: f32 = 96.;
+
+/// The size Excel makes new WordArt at, in EMU, before its words are
+/// measured.
+const WORDART_SIZE: (i64, i64) = (3_966_792, 937_693);
 
 /// Where Align puts the selected drawings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -311,6 +315,62 @@ impl GridState {
             let id = s.book.paste_drawing(s.sheet, new);
             s.select_drawing(id);
         })
+    }
+
+    /// Puts new WordArt in a style of the gallery in the middle of what
+    /// shows of the sheet, as large as its words, and selects it.
+    pub fn insert_wordart(&mut self, style: &Look) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let (w, h) = (
+            self.emu_to_pixels(WORDART_SIZE.0),
+            self.emu_to_pixels(WORDART_SIZE.1),
+        );
+        let (sx, sy) = self.scrolled();
+        let middle = (
+            sx + self.viewport_width() / 2.,
+            sy + self.viewport_height() / 2.,
+        );
+        let about = |w: f32, h: f32| Rect {
+            x: (middle.0 - w / 2.).max(0.),
+            y: (middle.1 - h / 2.).max(0.),
+            w,
+            h,
+        };
+        let made = |s: &Self, rect: Rect| {
+            let like = Anchor::OneCell {
+                from: Marker::default(),
+                size: (0, 0),
+            };
+            let new = NewShape {
+                preset: "rect",
+                name: "Rectangle 0".to_owned(),
+                text_box: false,
+                heads: (false, false),
+                flips: (false, false),
+                anchor: s.anchor_at(&like, rect),
+                at: s.emu_rect(rect),
+            };
+            shapes::new_wordart(&new, style)
+        };
+        let mut new = made(self, about(w, h));
+        if let Some(rect) = self.grown(&new) {
+            new = made(self, about(rect.w, rect.h));
+        }
+        self.drawing_step(|s| {
+            let id = s.book.paste_drawing(s.sheet, new);
+            s.select_drawing(id);
+        })
+    }
+
+    /// A shape whose text a transform bends as it shows while the text is
+    /// typed in: flat, as in Excel, with the caret where the letters are.
+    /// `None` for any other.
+    pub fn shape_unbent(&self, id: DrawingId) -> Option<Drawing> {
+        let warp = self.shape_of(id)?.text.as_ref()?.warp.as_ref()?;
+        let flat = ShapeEdit::Body(BodyEdit::Warp(None));
+        self.shape_with(id, &[flat]).filter(|_| warp.is_known())
     }
 
     /// The shape with `edits` made, for a drag to show before it ends.
@@ -1073,6 +1133,68 @@ mod tests {
         s.select_drawing(Some(ids[1]));
         s.undo();
         assert_eq!(s.selected_drawings(), []);
+    }
+
+    #[test]
+    fn wordart_is_made_in_the_middle_and_styled_a_step_at_a_time() {
+        let styles = shapes::wordart_styles();
+        let mut s = state(&[]);
+        let steps = s.undo_len();
+        assert!(s.insert_wordart(&styles[2]));
+        assert_eq!(s.undo_len(), steps + 1);
+        let id = s.selected_drawing().unwrap().id;
+        assert_eq!(s.shape_text(id).as_deref(), Some("Your text here"));
+        let rect = s.anchor_rect(&s.selected_drawing().unwrap().anchor);
+        let middle = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+        let window = (s.viewport_width() / 2., s.viewport_height() / 2.);
+        assert!(
+            (middle.0 - window.0).abs() < 1.5 || rect.x == 0.,
+            "{rect:?}"
+        );
+        assert!(
+            (middle.1 - window.1).abs() < 1.5 || rect.y == 0.,
+            "{rect:?}"
+        );
+        assert!(matches!(
+            s.selected_drawing().unwrap().anchor,
+            Anchor::OneCell { .. }
+        ));
+        let look = s.shape_look().unwrap();
+        assert!(look.bold && look.size == 54. && look.outline.is_some());
+        // Another style, a transform and an effect are each a step.
+        let glow = shapes::glows()[0];
+        for (n, edit) in [
+            ShapeEdit::WordArt(Some(styles[0])),
+            ShapeEdit::Body(BodyEdit::Warp(Some("textArchUp"))),
+            ShapeEdit::Letters(LetterEdit::Look(glow)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(s.edit_shapes(&[edit]));
+            assert_eq!(s.undo_len(), steps + 2 + n);
+        }
+        let look = s.shape_look().unwrap();
+        assert!(!look.bold && look.size == 54.);
+        assert!(look.effects.glow.is_some() && look.effects.shadow.is_some());
+        assert!(s.shape_unbent(id).is_some());
+        for _ in 0..3 {
+            s.undo();
+        }
+        s.select_drawing(Some(id));
+        assert!(s.shape_look().unwrap().bold && s.shape_unbent(id).is_none());
+        // Nor does a sheet that keeps its objects take any of it, nor a
+        // workbook marked as final.
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        assert!(!s.insert_wordart(&styles[1]));
+        assert!(!s.edit_shapes(&[ShapeEdit::WordArt(Some(styles[1]))]));
+        assert_eq!(s.drawings().count(), 1);
+        s.unprotect_sheet("").unwrap();
+        s.set_final(true);
+        let steps = s.undo_len();
+        assert!(!s.insert_wordart(&styles[1]));
+        assert!(!s.edit_shapes(&[ShapeEdit::WordArt(Some(styles[1]))]));
+        assert_eq!((s.drawings().count(), s.undo_len()), (1, steps));
     }
 
     /// A workbook marked as final takes no shape and no typing in one:

@@ -423,6 +423,41 @@ fn the_numbers_of_the_effects_are_set() {
 }
 
 #[test]
+fn the_effects_of_the_letters_are_set() {
+    let mut pane = Pane::new(&["Rectangle"], FormatPage::TextEffects);
+    let id = pane.state.selected_drawing().unwrap().id;
+    pane.state.type_in_shape(id, "abc");
+    let (shadow, glow) = (EffectKind::Shadow, EffectKind::Glow);
+    assert_eq!(pane.chosen(What::TextEffectPreset(shadow)), Some(0));
+    let steps = pane.state.undo_len();
+    pane.set(What::TextEffectPreset(shadow), Value::Choice(1));
+    assert_eq!(pane.state.undo_len(), steps + 1);
+    assert_eq!(pane.chosen(What::TextEffectPreset(shadow)), Some(1));
+    let blur = What::TextEffect(shadow, EffectPart::Blur);
+    pane.set(blur, Value::Number(10.));
+    assert_eq!(pane.number(blur), Some(10.));
+    assert_eq!(pane.chosen(What::TextEffectPreset(shadow)), None);
+    let clear = What::TextEffect(shadow, EffectPart::Transparency);
+    pane.set(clear, Value::Number(30.));
+    let red = Value::Color(ShapeColor::rgb(0xFF_0000));
+    pane.set(What::TextEffectColor(shadow), red);
+    assert_eq!(pane.number(clear), Some(30.), "as clear in another colour");
+    let size = What::TextEffect(glow, EffectPart::Size);
+    pane.set(size, Value::Number(12.));
+    assert_eq!(pane.number(size), Some(12.));
+    assert!(pane.shape().effects.is_none(), "the shape's own are others");
+    // Letters have no soft edges.
+    let soft = What::TextEffectPreset(EffectKind::SoftEdges);
+    assert!(!pane.row(soft).enabled);
+    pane.set(What::TextEffectPreset(shadow), Value::Choice(0));
+    assert_eq!(pane.chosen(What::TextEffectPreset(shadow)), Some(0));
+    assert_eq!(pane.number(size), Some(12.));
+    // A line has no letters.
+    let line = Pane::new(&["Line"], FormatPage::TextEffects);
+    assert!(!line.row(What::TextEffectPreset(shadow)).enabled);
+}
+
+#[test]
 fn letters_are_filled_and_outlined() {
     let mut pane = Pane::new(&["Rectangle"], FormatPage::TextFill);
     let id = pane.state.selected_drawing().unwrap().id;

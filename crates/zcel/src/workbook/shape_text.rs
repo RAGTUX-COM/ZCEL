@@ -23,6 +23,9 @@ use super::{Cancel, Confirm, Drag, MoveDown, MoveUp, NewLine, Redo, SelectDown, 
 use super::{TabNext, TabPrev, Undo, Workbook, colors};
 use crate::state::Rect;
 
+/// What new WordArt says.
+const WORDART_WORDS: &str = "Your text here";
+
 type Spot = (f64, f64);
 
 /// The shape being typed in.
@@ -455,7 +458,15 @@ impl Workbook {
             self.state
                 .shape_with(drawing.id, &[ShapeEdit::Text(shown.clone())])
         });
-        let drawing = view.as_ref().and_then(|d| d.as_ref());
+        let mut view = view.flatten();
+        if let Some(mut flat) = self.state.shape_unbent(typing.id) {
+            if empty {
+                let text = [ShapeEdit::Text(shown.clone())];
+                flat = zcel_io::shapes::edited(&flat, &text).unwrap_or(flat);
+            }
+            view = Some(flat);
+        }
+        let drawing = view.as_ref();
         let drawing = drawing.or(self.state.book.drawing(sheet, typing.id));
         let size = (f64::from(size.0), f64::from(size.1));
         let fonts = FontBook::system();
@@ -691,6 +702,12 @@ impl Workbook {
     pub(super) fn sync_shape_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.shape_tools.starts.take() {
             self.type_in_shape(id, None, window, cx);
+            // The words new WordArt has make room for the first typed.
+            if self.state.shape_typed_text(id).as_deref() == Some(WORDART_WORDS)
+                && let Some(typing) = &mut self.shape_tools.typing
+            {
+                typing.text.select_all();
+            }
         }
         let Some(id) = self.typing_shape() else {
             return;

@@ -7079,8 +7079,9 @@ dashed outline.
   `every_preset_has_the_outline_excel_draws` finds every point measured
   within a pixel and a quarter of zcel's outline, and
   `text_is_set_where_excel_sets_it` every line of text within a pixel and
-  a half. Left: shadows, glows and the other effects, WordArt's bent text,
-  gradients in text, and charts inside a group (`docs/limitations.md`).
+  a half. Left: ~~shadows, glows and the other effects, WordArt's bent text,
+  gradients in text~~ (done 2026-12-25 but for bevels and rotation in
+  depth), and charts inside a group (`docs/limitations.md`).
 - **M** ~~Form controls drawn and working: check box, option button,
   list box, combo box, spin button, scroll bar, group box, label and
   button (which runs no macro), each linked to its cell and range as
@@ -7180,7 +7181,8 @@ dashed outline.
   off; Undo keeps the drawing selected, so the pane goes on showing it
   (`docs/design.md`, 3.19). Left: a picture or texture put in as a fill
   and its tiling, Sketched style, Columns, stops dragged on their bar,
-  text effects, the line around letters drawn on the sheet, 3-D format and
+  ~~text effects, the line around letters drawn on the sheet~~ (done
+  2026-12-25), 3-D format and
   rotation, ~~sharpness, saturation, tone~~ (done 2026-12-25 with 0.4-K's
   Picture adjustments) and recolour in the Picture page,
   Alt with a letter for the pane's controls, ~~unlocked objects on a
@@ -7205,8 +7207,8 @@ dashed outline.
   listed every shape with its name, kind and size
   (`write_files_for_excel`). Decided: typing is one step to undo, and the
   Font group changes all the text of a shape. Left: ~~effects~~ (done
-  2026-12-25 but for presets, bevels and rotation in depth), WordArt
-  styles, ~~gradient~~ (done 2026-12-25) and picture fills, ~~the Format Shape
+  2026-12-25 but for presets, bevels and rotation in depth), ~~WordArt
+  styles~~ (done 2026-12-25, below), ~~gradient~~ (done 2026-12-25) and picture fills, ~~the Format Shape
   pane~~ (done 2026-12-25), Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
   of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
@@ -7245,6 +7247,30 @@ dashed outline.
   their own on a protected sheet; list boxes, spin buttons and scroll
   bars cannot be worked by a screen reader~~ (done 2026-12-25), and the
   handles of a selected drawing are not told to one.
+- **M** ~~WordArt and the text of shapes: letters drawn with their fill,
+  outline, effects and transform, Insert > WordArt, the WordArt Styles
+  gallery and Text Effects. Done when a file of each, made by Excel, is
+  drawn as Excel's PDF has it and what zcel writes is what Excel writes.~~
+  Done 2026-12-25: letters with more than a colour are drawn by their
+  outlines (`zcel_core/src/shape/letters.rs`, `Measure::outline`), with
+  the text itself clear beside them for the caret, a press and a search in
+  the PDF; transforms are ECMA-376's own paths (`shape/warp.rs`,
+  `warps.txt`, written by `tools/shapes/generate.py`). How Excel puts
+  letters to them, and how far an effect reaches at each size of letter,
+  was measured on its PDFs of `wordart.xlsx` (`make-wordart.ps1`,
+  `measure-wordart.py`). `zcel_io/tests/wordart.rs` holds the looks to 5.5
+  of 255 on average, the transforms to half a point on average and 1.8 at
+  most with seven named exceptions, and the twenty styles inserted, the
+  styles and effects given to a shape, the forty transforms and Clear
+  WordArt to the XML Excel wrote (`tools/excel_equation/wordart.ps1`).
+  The commands are `state/shapes.rs` (`insert_wordart`), the galleries of
+  `workbook/picture_tools.rs` and `state/format_object/effects.rs`.
+  Decided: text bent by a transform is typed in flat, as in Excel; the
+  galleries show a letter A and not the shape; a transform's adjustment is
+  read along the ellipse, as Excel does, where ECMA-376 has the angle seen
+  from the middle. Left: bevels and rotation in depth, a look for some
+  letters of a text only, the yellow handle of a transform, and what
+  `docs/limitations.md` says of WordArt.
 - **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and

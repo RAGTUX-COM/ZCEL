@@ -1211,6 +1211,11 @@ pub fn drawing_text_box(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.draws_text_box)
 }
 
+/// WordArt, which goes wherever a shape can be drawn.
+pub fn insert_wordart(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle())
+}
+
 pub fn object_height(f: &Facts) -> ControlState {
     let size = f.object_size.as_ref().map(|(h, _)| h.clone());
     drawing(f).value(size.unwrap_or_default())

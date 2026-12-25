@@ -16,7 +16,8 @@ use super::*;
 
 pub use super::adjust::{Adjusting, ImageBefore, adjusting, image_before, restoring};
 pub use super::looks::{
-    Look, effects_of, glows, look as look_called, picture_styles, reflections, shadows, soft_edges,
+    Look, TRANSFORMS, Transform, effects_of, glows, look as look_called, picture_styles,
+    reflections, shadows, soft_edges, text_reflections, text_shadows, wordart_styles,
 };
 
 /// A change to a shape. The looks are given to every shape of a group.
@@ -63,6 +64,9 @@ pub enum ShapeEdit {
     /// it with the group itself first, as [`Object::visit`] sees them.
     TextOf(usize, String),
     Letters(LetterEdit),
+    /// A style of the WordArt gallery for its letters, or none: their
+    /// fill, outline, effects and weight, their font and size kept.
+    WordArt(Option<Look>),
     Align(TextAlign),
     Anchor(TextAnchor),
     /// How the text lies in the shape.
@@ -147,6 +151,9 @@ pub enum BodyEdit {
     /// Between a side (left, top, right, bottom) and the text, in EMU.
     Margin(usize, i64),
     Wrap(bool),
+    /// The transform of the text by DrawingML's name (`textArchUp`), or
+    /// none.
+    Warp(Option<&'static str>),
 }
 
 /// A change to the look of a shape's text.
@@ -168,6 +175,13 @@ pub enum LetterEdit {
     /// By DrawingML's name.
     LineDash(&'static str),
     Family(String),
+    /// An effect of the Text Effects menu in the place of one of its kind.
+    Look(Look),
+    /// As [`ShapeEdit::Effect`], [`ShapeEdit::EffectColor`] and
+    /// [`ShapeEdit::NoEffect`] do to a shape's.
+    Effect(EffectKind, EffectPart, f64),
+    EffectColor(EffectKind, ShapeColor),
+    NoEffect(EffectKind),
 }
 
 /// A look of the theme: which of its lines, fills and effects, the colour
@@ -257,6 +271,8 @@ const BLIP: &[&[&str]] = &[
     &["alphaModFix"],
     &["extLst"],
 ];
+/// What taking WordArt off writes.
+const NO_WORDART: &str = r#"<a:rPr b="0" cap="none" spc="0"><a:ln><a:noFill/></a:ln><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:effectLst/></a:rPr>"#;
 const EFFECTS: &[&[&str]] = &[
     &["blur"],
     &["fillOverlay"],
@@ -274,6 +290,16 @@ pub fn is_line(preset: &str) -> bool {
 /// A shape made as Excel makes it: filled and outlined in the theme's first
 /// accent, or a text box.
 pub fn new_shape(new: &NewShape<'_>) -> Drawing {
+    made(new, None)
+}
+
+/// WordArt made as Excel makes it: a box with nothing around it, as large
+/// as its words, in one of the gallery's styles.
+pub fn new_wordart(new: &NewShape<'_>, style: &Look) -> Drawing {
+    made(new, Some(style))
+}
+
+fn made(new: &NewShape<'_>, wordart: Option<&Look>) -> Drawing {
     let mut drawing = Drawing {
         id: zcel_core::DrawingId(0),
         name: new.name.clone(),
@@ -317,7 +343,19 @@ pub fn new_shape(new: &NewShape<'_>) -> Drawing {
             r#"<xdr:txBody><a:bodyPr {props}/><a:lstStyle/><a:p><a:pPr algn="l"/><a:endParaRPr lang="en-US" sz="1100"/></a:p></xdr:txBody>"#
         )
     };
-    let object = if is_line(new.preset) {
+    let object = if let Some(style) = wordart {
+        let (letters, solid) = wordart_parts(style.xml);
+        let letters = letters.map_or_else(String::new, |mut props| {
+            let own = std::mem::take(&mut props.tag.attrs);
+            props = props.with("lang", "en-US").with("sz", "5400");
+            props.tag.attrs.extend(own);
+            props.to_xml()
+        });
+        let solid: String = solid.iter().map(Element::to_xml).collect();
+        format!(
+            r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" {name}/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>{xfrm}{geometry}<a:noFill/></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="91440" tIns="45720" rIns="91440" bIns="45720"><a:spAutoFit/>{solid}</a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r>{letters}<a:t>Your text here</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#
+        )
+    } else if is_line(new.preset) {
         let head = |on: bool, tag: &str| match on {
             true => format!(r#"<a:{tag} type="triangle"/>"#),
             false => String::new(),
@@ -812,6 +850,9 @@ fn change(object: &mut Element, edit: &ShapeEdit, effects: &ThemeEffects) {
         ShapeEdit::Letters(edit) if is_shape => {
             super::retype::each_letters(body(object), &mut |props| letters(props, edit));
         }
+        ShapeEdit::WordArt(style) if is_shape => {
+            put_wordart(body(object), style.map_or(NO_WORDART, |s| s.xml));
+        }
         ShapeEdit::Align(align) if is_shape => {
             let word = match align {
                 TextAlign::Left => "l",
@@ -848,22 +889,14 @@ fn change(object: &mut Element, edit: &ShapeEdit, effects: &ThemeEffects) {
             change_body(props, *edit);
         }
         ShapeEdit::Effect(kind, part, value) => {
-            change_effect(effect(object, *kind, effects), *part, *value);
+            change_effect(effect(effect_list(object, effects), *kind), *part, *value);
         }
         ShapeEdit::EffectColor(kind, color) => {
-            let effect = effect(object, *kind, effects);
-            if !matches!(effect.name(), "reflection" | "softEdge") {
-                effect.items = vec![Item::Element(color_xml(color))];
-            }
+            color_effect(effect(effect_list(object, effects), *kind), color);
         }
         ShapeEdit::Look(look) => put_look(object, look, effects),
         ShapeEdit::NoEffect(kind) => {
-            let names: &[&str] = match kind {
-                EffectKind::Shadow => &["innerShdw", "outerShdw", "prstShdw"],
-                EffectKind::Reflection => &["reflection"],
-                EffectKind::Glow => &["glow"],
-                EffectKind::SoftEdges => &["softEdge"],
-            };
+            let names = names_of(*kind);
             // What the theme gives a shape only a list of its own takes
             // off. Excel writes the theme's others into it, and none for
             // a shadow the theme does not give either.
@@ -1038,13 +1071,15 @@ fn effect_list<'a>(object: &'a mut Element, effects: &ThemeEffects) -> &'a mut E
     props.child_or("a:effectLst", LOOK)
 }
 
-/// The effect of a kind an object has, put in as Excel first makes it when
+/// The list of the effects of a run's letters.
+fn letters_effects(props: &mut Element) -> &mut Element {
+    props.remove(&["effectDag"]);
+    props.child_or("a:effectLst", LETTERS)
+}
+
+/// The effect of a kind a list has, put in as Excel first makes it when
 /// there is none.
-fn effect<'a>(
-    object: &'a mut Element,
-    kind: EffectKind,
-    effects: &ThemeEffects,
-) -> &'a mut Element {
+fn effect(list: &mut Element, kind: EffectKind) -> &mut Element {
     let (names, new): (&[&str], Element) = match kind {
         EffectKind::Shadow => (
             &["outerShdw", "innerShdw"],
@@ -1077,7 +1112,6 @@ fn effect<'a>(
         ),
         EffectKind::SoftEdges => (&["softEdge"], Element::new("a:softEdge").with("rad", "0")),
     };
-    let list = effect_list(object, effects);
     let held = names
         .iter()
         .copied()
@@ -1087,6 +1121,22 @@ fn effect<'a>(
         list.put(new, EFFECTS);
     }
     list.child_mut(name).expect("it was just put in")
+}
+
+/// The elements a kind of effect may be.
+fn names_of(kind: EffectKind) -> &'static [&'static str] {
+    match kind {
+        EffectKind::Shadow => &["innerShdw", "outerShdw", "prstShdw"],
+        EffectKind::Reflection => &["reflection"],
+        EffectKind::Glow => &["glow"],
+        EffectKind::SoftEdges => &["softEdge"],
+    }
+}
+
+fn color_effect(effect: &mut Element, color: &ShapeColor) {
+    if !matches!(effect.name(), "reflection" | "softEdge") {
+        effect.items = vec![Item::Element(color_xml(color))];
+    }
 }
 
 fn change_effect(effect: &mut Element, part: EffectPart, value: f64) {
@@ -1173,6 +1223,11 @@ fn change_body(props: &mut Element, edit: BodyEdit) {
             }
         }
         BodyEdit::Wrap(on) => props.tag.set("wrap", if on { "square" } else { "none" }),
+        BodyEdit::Warp(None) => props.remove(&["prstTxWarp"]),
+        BodyEdit::Warp(Some(name)) => {
+            let warp = Element::new("a:prstTxWarp").with("prst", name);
+            props.put(warp.holding(Element::new("a:avLst")), BODY_PROPS);
+        }
     }
 }
 
@@ -1186,24 +1241,59 @@ fn set_transparency(blip: &mut Element, by: f64) {
     }
 }
 
+/// The elements `xml` has side by side; none if it is not whole.
+fn elements_of(xml: &str) -> Vec<Element> {
+    let set = Element::parse(&format!("<set>{xml}</set>"));
+    let items = set.map_or_else(Vec::new, |set| set.items);
+    let element = |item: Item| match item {
+        Item::Element(e) => Some(e),
+        Item::Raw(_) => None,
+    };
+    items.into_iter().filter_map(element).collect()
+}
+
+fn put_effects(list: &mut Element, effects: Vec<Element>) {
+    for effect in effects {
+        list.put(effect, EFFECTS);
+    }
+}
+
+/// What a style of WordArt sets of a run, and of the body of its text.
+fn wordart_parts(xml: &str) -> (Option<Element>, Vec<Element>) {
+    let mut elements = elements_of(xml).into_iter();
+    (elements.next(), elements.collect())
+}
+
+/// Gives the letters of a text body a style of WordArt in the place of
+/// what they have.
+fn put_wordart(body: &mut Element, xml: &str) {
+    let (letters, solid) = wordart_parts(xml);
+    let Some(letters) = letters else {
+        return;
+    };
+    super::retype::each_letters(body, &mut |props| {
+        for (key, value) in &letters.tag.attrs {
+            props.tag.set(key, value.clone());
+        }
+        props.remove(&["effectDag"]);
+        for child in letters.items.iter().filter_map(Item::element) {
+            props.put(child.clone(), LETTERS);
+        }
+    });
+    let props = body.child_or("a:bodyPr", super::retype::BODY);
+    props.remove(&["scene3d", "sp3d", "flatTx"]);
+    for element in solid {
+        props.put(element, BODY_PROPS);
+    }
+}
+
 /// Gives an object what a look sets: a picture style in the place of all
 /// that is said of its looks, an effect in the place of one of its kind.
 fn put_look(object: &mut Element, new: &Look, effects: &ThemeEffects) {
-    let Some(set) = Element::parse(&format!("<set>{}</set>", new.xml)) else {
-        return;
-    };
-    let elements: Vec<Element> = set
-        .items
-        .iter()
-        .filter_map(Item::element)
-        .cloned()
-        .collect();
+    let elements = elements_of(new.xml);
     let is_effect = |e: &Element| EFFECTS.iter().any(|names| names.contains(&e.name()));
     if elements.iter().all(is_effect) {
-        let list = effect_list(object, effects);
-        for element in elements {
-            list.put(element, EFFECTS);
-        }
+        put_effects(effect_list(object, effects), elements);
         return;
     }
     let props = look(object);
@@ -1408,6 +1498,18 @@ fn letters(props: &mut Element, edit: &LetterEdit) {
         LetterEdit::Family(name) => {
             for tag in ["a:latin", "a:cs"] {
                 props.put(Element::new(tag).with("typeface", escape(name)), LETTERS);
+            }
+        }
+        LetterEdit::Look(look) => put_effects(letters_effects(props), elements_of(look.xml)),
+        LetterEdit::Effect(kind, part, value) => {
+            change_effect(effect(letters_effects(props), *kind), *part, *value);
+        }
+        LetterEdit::EffectColor(kind, color) => {
+            color_effect(effect(letters_effects(props), *kind), color);
+        }
+        LetterEdit::NoEffect(kind) => {
+            if let Some(list) = props.child_mut("effectLst") {
+                list.remove(names_of(*kind));
             }
         }
     }

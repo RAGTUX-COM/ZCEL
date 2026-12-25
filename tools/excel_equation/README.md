@@ -26,6 +26,10 @@ folder.
     pwsh tools/excel_equation/postprocess.ps1
     python tools/excel_equation/galleries.py <scratch> <scratch>\galleries.tsv
 
+`wordart.ps1` works another gallery the same way, WordArt's, and the Text
+Effects menu: it makes the three fixtures `wordart-gallery.xlsx`,
+`wordart-applied.xlsx` and `wordart-cleared.xlsx`.
+
 and then, for `gallery.txt` (each equation as zcel reads the OMML Excel
 saved, on one line):
 

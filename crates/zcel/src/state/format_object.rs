@@ -133,6 +133,10 @@ pub enum What {
     EffectPreset(EffectKind),
     EffectColor(EffectKind),
     Effect(EffectKind, EffectPart),
+    /// The same of the letters.
+    TextEffectPreset(EffectKind),
+    TextEffectColor(EffectKind),
+    TextEffect(EffectKind, EffectPart),
     Sharpness,
     Brightness,
     Contrast,
@@ -470,7 +474,7 @@ impl GridState {
             FormatPage::Size => self.size_sections(memory),
             FormatPage::Picture => self.picture_sections(),
             FormatPage::TextFill => self.text_fill_sections(memory),
-            FormatPage::TextEffects => effects::text_effect_sections(),
+            FormatPage::TextEffects => self.text_effect_sections(),
             FormatPage::TextBox => vec![self.text_box_section()],
             FormatPage::Options => Vec::new(),
         };
@@ -548,9 +552,12 @@ impl GridState {
             | What::SlicerColumns
             | What::ButtonHeight
             | What::ButtonWidth => self.set_size(memory, what, value),
-            What::EffectPreset(_) | What::EffectColor(_) | What::Effect(..) => {
-                self.set_effect(what, value)
-            }
+            What::EffectPreset(_)
+            | What::EffectColor(_)
+            | What::Effect(..)
+            | What::TextEffectPreset(_)
+            | What::TextEffectColor(_)
+            | What::TextEffect(..) => self.set_effect(what, value),
             // Its image is made anew: `format_effects`.
             What::Sharpness
             | What::Brightness
