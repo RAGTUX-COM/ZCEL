@@ -5246,6 +5246,22 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
+- **S** ~~The range operator between references of every kind, as in
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`.~~ Done
+  2026-12-25: either side of `:` is a cell, whole lines, a name, a spill,
+  brackets, or a call of one of the functions Excel lets give a reference
+  (`may_be_reference`, the same list its arguments go by); anything else is
+  refused as it is typed. `Parser::ranges` reads it, tighter than a space,
+  a comma and `@`, and XLOOKUP, TAKE, DROP, REDUCE and `@` now give the
+  cells they find and not only their values (`Eval::returned`). A
+  parameter of LET or LAMBDA at the start of a range is no column
+  (`Token::Param`). 203 cases Excel computed
+  (`function-cases/range-operator.txt`) agree, and
+  `crates/zcel_io/tests/range_operator.rs` compares what is saved with
+  what Excel saved. Excel does not take such ranges, unions, intersections
+  or array constants typed in the formula of a data validation or a
+  conditional format, and so neither does zcel
+  (`Book::check_rule_formula`); a file's are worked out.
 - **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
@@ -6725,6 +6741,16 @@ right to left, zeros and headings) shows as the file has it.
   refreshing the PivotTable or turning off its breaks between items does
   not touch it, and it is written back with the mark. The breaks Excel's
   own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: printing and PDF export work from the bands too
+  (`print::Pages`, which makes a page when it is asked for), one page at a
+  time, with a dialog that says how far it is and has Cancel once it takes
+  longer than 0.3 seconds, and no more than `zcel_io::MAX_PAGES` (100,000)
+  pages. Which pages there are was counted from PDF files Excel 365 made
+  of some 60 sheets: without a print area, those up to the last, in the
+  order they print, that holds a cell, a fill, a border, a merged cell, a
+  drawing or a printed title with something in it; blank pages before it
+  print. Number formats, notes, conditional fills, filled rows and hidden
+  cells do not count, whole filled columns do unless they reach the edge.
   Done 2026-12-25: a print area or titles made of a formula are an
   ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
   when the sheet is to be printed (`Book::print_setup`); plain ranges stay
@@ -6732,7 +6758,8 @@ right to left, zeros and headings) shows as the file has it.
   Excel 365 was seen to do through `PageSetup`: new page breaks leave the
   formulas, a new area or titles replace their own, and any other setting
   puts the ranges the formulas give then in their place, or no name where
-  they give none. A formula that gives cells of another sheet, a value, an
+  they give none. The Name Manager lists plain ones as well, and what it
+  does with either goes through `Book::redefine` and `Book::undefine`. A formula that gives cells of another sheet, a value, an
   error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
@@ -7074,10 +7101,9 @@ dashed outline.
   galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
   `zcel_io/tests/pictures.rs` holds the elements to Excel's;
   `check-pictures.ps1` has Excel read back crops, turns, light, recolours
-  and every picture style from a file zcel wrote. Decided: Corrections
-  write `a:lum`, where Excel's menu writes the image again. Left: Remove
-  Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, ~~the Format Picture pane~~ (done 2026-12-25).
+  and every picture style from a file zcel wrote. Corrections wrote
+  `a:lum` until 2026-12-25; that and what is done to the image itself are
+  under "Picture adjustments" in 0.4-K. Left: bevels and depth.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7114,7 +7140,8 @@ dashed outline.
   (`docs/design.md`, 3.19). Left: a picture or texture put in as a fill
   and its tiling, Sketched style, Columns, stops dragged on their bar,
   text effects, the line around letters drawn on the sheet, 3-D format and
-  rotation, sharpness, saturation, tone and recolour in the Picture page,
+  rotation, ~~sharpness, saturation, tone~~ (done 2026-12-25 with 0.4-K's
+  Picture adjustments) and recolour in the Picture page,
   Alt with a letter for the pane's controls, unlocked objects on a
   protected sheet, and the names in the menus of Direction, Compound type,
   Dash type, Preset gradients and Vertical alignment read from Excel.
@@ -8435,9 +8462,50 @@ under "Not planned" with its reason.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
-- **L** Picture adjustments: Remove Background, Corrections, Color,
+- **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
-  setting as made.
+  setting as made.~~ Done 2026-12-25, but for what is under "Left".
+  - As Excel 365 does: brightness and contrast, sharpen and soften,
+    saturation, temperature and Blur are baked into a new image, with the
+    image that was kept beside it and the list of what was done
+    (`a14:imgProps`, relationship `hdphoto`). The model is
+    `zcel_core/src/shape/adjust.rs` (`PictureEffect`, in
+    `PictureFill::effects`), the image `zcel_io/src/raster/adjust.rs`, the
+    file `zcel_io/src/package/drawings/adjust.rs` (`shapes::adjusting`,
+    `restoring`), the state `begin_effects`, `begin_reset` and
+    `end_pictures` in `state/pictures.rs`.
+  - The curves were fitted to images Excel made; Excel's workbook
+    `picture-adjustments.xlsx` holds them (`make-adjustments.ps1`).
+    `zcel_io/tests/picture_adjust.rs` asks of every setting there that the
+    lights be within 0.7 of 255 on the whole and all but one in a thousand
+    within 5. `check-adjustments.ps1` has Excel read each setting back from
+    a file zcel wrote.
+  - Reset Picture brings the first image back, also one Excel kept as
+    JPEG XR (read by the crate `jpeg-xr`; zcel writes none).
+  - The crate `jpeg-xr` is pinned at 0.1.0, which was read in full on
+    2026-12-25 before it was taken: 2750 lines of safe Rust with no
+    dependency, no build script and no access to files or the network,
+    the same as its repository at the tag. It reads both of Excel's images
+    in the fixture exactly as Windows' own decoder does. An image may have
+    50 million dots and 250 million samples (`JPEG_XR` in
+    `raster/adjust.rs`), a gigabyte while it is read, and is read on a
+    guarded thread (`raster/guard.rs`). `raster/adjust/hostile.rs` gives
+    it Excel's images cut short at every length and with bytes changed,
+    sizes no file holds, and noise. A later version is to be read again
+    before the pin moves.
+  - Decided: the image that was is kept as the PNG or JPEG it is, which
+    Excel reads, since there is no encoder of JPEG XR to be had without
+    unsafe code. There is no cache of images made: each is in its drawing,
+    so that nothing is made again to draw, undo or save.
+    The Format Picture pane sets the same effects by numbers.
+    `ShapeEdit::Light` still writes `a:lum`, which is what Excel's own
+    `PictureFormat.Brightness` writes; Corrections take it off.
+  - Left: Remove Background (what Excel removed is kept; a way of our own to
+    find the subject would have to be good first), the 21 other Artistic
+    Effects (Cutout, Film Grain, Glow Diffused, Glow Edges, Marker, Paint
+    Brush, Pencil Grayscale and Photocopy were compared with medians,
+    Gaussians and functions of a dot's own light, and none came near; the
+    others were not tried), and the presets in the Format Picture pane.
 - **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
   Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
   - Kept: an equation in a text box or shape (`a14:m` in the paragraph,

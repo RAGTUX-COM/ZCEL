@@ -50,7 +50,10 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
+pub use pdf::{
+    Exported, FontBook, LineTables, MAX_PAGES, export_job, export_pdf, layout_job, layout_pages,
+    write_pdf,
+};
 
 use archive::Archive;
 use rust_xlsxwriter::{Format as XlsxFormat, Workbook, Worksheet};

@@ -175,7 +175,7 @@ impl Eval<'_> {
 
     /// Notes a reference worked out at run time, which the recalculation
     /// needs to know the formula reads.
-    fn resolved(&self, sheet: SheetId, range: CellRange) -> Arg {
+    pub(super) fn resolved(&self, sheet: SheetId, range: CellRange) -> Arg {
         self.reads.borrow_mut().push((sheet, range));
         Arg::Range(sheet, range)
     }
@@ -341,6 +341,8 @@ impl Eval<'_> {
                     Expr::SheetRef(sheet, r) if r.is_single() => {
                         (Some(*sheet), self.placed_range(&args[0], *r)?.start)
                     }
+                    // `A1:B2#`: no one cell spills it.
+                    Expr::Range(_) | Expr::SheetRef(..) => return Err(CellError::Ref),
                     _ => return Err(CellError::Value),
                 };
                 let (sheet, range) = self.spill_ref(sheet, at)?;

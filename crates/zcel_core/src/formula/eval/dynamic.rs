@@ -131,6 +131,37 @@ impl Eval<'_> {
             .collect()
     }
 
+    /// TAKE and DROP, which give the cells kept of a reference.
+    pub(super) fn take_or_drop(&self, name: &str, args: &[Arg]) -> Result<Arg> {
+        let area = self.area(&args[0])?;
+        let (rows, cols) = (area.rows(), area.cols());
+        let count = |i: usize, total: u32| -> Result<Option<i64>> {
+            Ok(match args.get(i) {
+                Some(Arg::Value(Value::Blank)) | None => None,
+                Some(a) => Some(self.arg_scalar(a).to_number()?.trunc() as i64),
+            }
+            .map(|n| n.clamp(-i64::from(total), i64::from(total))))
+        };
+        let (take_rows, take_cols) = (count(1, rows)?, count(2, cols)?);
+        // The rows (or columns) kept, as a range of indexes.
+        let span = |n: Option<i64>, total: u32| -> (u32, u32) {
+            let total_i = i64::from(total);
+            match (name, n) {
+                (_, None) => (0, total),
+                ("TAKE", Some(n)) if n >= 0 => (0, n as u32),
+                ("TAKE", Some(n)) => ((total_i + n) as u32, total),
+                (_, Some(n)) if n >= 0 => (n as u32, total),
+                (_, Some(n)) => (0, (total_i + n) as u32),
+            }
+        };
+        let (r0, r1) = span(take_rows, rows);
+        let (c0, c1) = span(take_cols, cols);
+        if r1 <= r0 || c1 <= c0 {
+            return Err(CellError::Calc);
+        }
+        Ok(self.area_arg(&area.part(r0, c0, r1 - r0, c1 - c0)))
+    }
+
     pub(super) fn dynamic(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let opt = |i: usize, default: f64| self.opt_number(args, i, default);
         match name {
@@ -364,38 +395,6 @@ impl Eval<'_> {
                         offset += size;
                     }
                     Value::Error(CellError::NA)
-                })?;
-                Ok(array.into_value())
-            }
-            "TAKE" | "DROP" => {
-                let area = self.area(&args[0])?;
-                let (rows, cols) = (area.rows(), area.cols());
-                let count = |i: usize, total: u32| -> Result<Option<i64>> {
-                    Ok(match args.get(i) {
-                        Some(Arg::Value(Value::Blank)) | None => None,
-                        Some(a) => Some(self.arg_scalar(a).to_number()?.trunc() as i64),
-                    }
-                    .map(|n| n.clamp(-i64::from(total), i64::from(total))))
-                };
-                let (take_rows, take_cols) = (count(1, rows)?, count(2, cols)?);
-                // The rows (or columns) kept, as a range of indexes.
-                let span = |n: Option<i64>, total: u32| -> (u32, u32) {
-                    let total_i = i64::from(total);
-                    match (name, n) {
-                        (_, None) => (0, total),
-                        ("TAKE", Some(n)) if n >= 0 => (0, n as u32),
-                        ("TAKE", Some(n)) => ((total_i + n) as u32, total),
-                        (_, Some(n)) if n >= 0 => (n as u32, total),
-                        (_, Some(n)) => (0, (total_i + n) as u32),
-                    }
-                };
-                let (r0, r1) = span(take_rows, rows);
-                let (c0, c1) = span(take_cols, cols);
-                if r1 <= r0 || c1 <= c0 {
-                    return Err(CellError::Calc);
-                }
-                let array = Array::build(r1 - r0, c1 - c0, |r, c| {
-                    self.area_get(&area, r0 + r, c0 + c)
                 })?;
                 Ok(array.into_value())
             }

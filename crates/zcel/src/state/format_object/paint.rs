@@ -91,7 +91,7 @@ pub(crate) const PATTERNS: [(&str, &str); 48] = [
     ("Diagonal stripes: Dark upward", "dkUpDiag"),
     ("Diagonal stripes: Wide downward", "wdDnDiag"),
     ("Diagonal stripes: Wide upward", "wdUpDiag"),
-    ("Vertical stripes: Light", "ltVert"),
+    ("Vertical stripes: light", "ltVert"),
     ("Horizontal stripes: Light", "ltHorz"),
     ("Vertical stripes: Narrow", "narVert"),
     ("Horizontal stripes: Narrow", "narHorz"),
@@ -196,10 +196,9 @@ fn place<T: PartialEq, const N: usize>(of: &[(&str, T); N], value: &T) -> Option
 
 /// A theme's colour lighter or darker, as presets have it.
 fn shade(accent: u8, part: f64, more: f64) -> ShapeColor {
-    let mut changes = Vec::new();
-    if part != 1. || more != 0. {
-        changes.push(ColorChange::LumMod(part));
-    }
+    // The whole colour too is written with its share, as Excel has it,
+    // for a preset of Excel's to be known again.
+    let mut changes = vec![ColorChange::LumMod(part)];
     if more != 0. {
         changes.push(ColorChange::LumOff(more));
     }

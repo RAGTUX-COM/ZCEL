@@ -529,6 +529,8 @@ struct View {
     split: Option<Split>,
     /// The pane last worked in, when split.
     pane: zcel_core::PaneId,
+    /// The drawings selected, which only undo and redo go back to.
+    drawings: Vec<zcel_core::DrawingId>,
 }
 
 /// How an in-progress edit was started, which decides what arrow keys do.
@@ -1005,6 +1007,7 @@ impl GridState {
             origin: split.map_or(self.origin, |s| CellRef::new(s.rows[1], s.cols[1])),
             split,
             pane: self.active_pane,
+            drawings: self.selected_drawings(),
         }
     }
 
@@ -1065,6 +1068,7 @@ impl GridState {
             origin: a1,
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         });
         self.restore(view);
     }
@@ -1541,6 +1545,7 @@ impl GridState {
     /// grouped with this one take it too, as in Excel. Without an entry in
     /// progress it is just Enter.
     pub fn confirm_array(&mut self) {
+        self.go_home_to_edit();
         self.correct_entry();
         let Some(text) = self.entry_input() else {
             self.confirm(true);
@@ -3238,7 +3243,8 @@ impl GridState {
     }
 
     /// Returns to the sheet and cell of the entry in progress, if a
-    /// formula had the view on another sheet.
+    /// formula had the view on another sheet. What was selected when the
+    /// entry began still is, for Ctrl+Enter to fill and Enter to go round.
     fn go_home_to_edit(&mut self) {
         let Some((sheet, cell)) = self.editor.as_ref().map(|e| e.home) else {
             return;
@@ -3256,11 +3262,14 @@ impl GridState {
             origin: CellRef::new(0, 0),
             split: None,
             pane: zcel_core::PaneId::BottomRight,
+            drawings: Vec::new(),
         });
-        view.active = cell;
-        view.anchor = cell;
-        view.extent = cell;
-        view.areas = None;
+        if view.active != cell {
+            view.active = cell;
+            view.anchor = cell;
+            view.extent = cell;
+            view.areas = None;
+        }
         self.restore(view);
     }
 
@@ -3573,8 +3582,11 @@ impl GridState {
             .is_some()
             .then(|| (self.sheet, self.drawing, self.also_drawings.clone()));
         let change = self.revert(change);
+        // The step's own drawings, where it names them, are the ones
+        // selected, whatever was selected before, as in Excel.
         if let Some((sheet, Some(first), also)) = held
             && sheet == self.sheet
+            && self.drawing.is_none()
             && self.book.drawing(sheet, first).is_some()
         {
             (self.drawing, self.also_drawings) = (Some(first), also);
@@ -3701,10 +3713,16 @@ impl GridState {
         if let Some(SheetStep::Added(id)) = &sheet_step {
             self.switch_sheet(*id);
         }
-        // The drawings the step was of are selected again.
+        // The drawings the step was of are selected again; of a step of
+        // cells or lines, which took drawings along, the cells are.
         if let Some(step) = &drawings
             && !step.2.is_empty()
             && sheet == self.sheet
+            && edits.is_empty()
+            && lines.is_none()
+            && data.is_none()
+            && pivots.is_none()
+            && sheet_step.is_none()
         {
             self.select_drawings(&step.2.clone());
         }

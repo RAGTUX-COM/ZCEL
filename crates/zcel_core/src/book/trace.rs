@@ -322,17 +322,12 @@ impl Book {
             Expr::RangeOf(l, r) => {
                 let l = self.reference_areas(sheet, origin, l, depth)?;
                 let r = self.reference_areas(sheet, origin, r, depth)?;
-                match (l.as_slice(), r.as_slice()) {
-                    ([(s, a)], [(t, b)]) if s == t => {
-                        let start = CellRef::new(
-                            a.start.row.min(b.start.row),
-                            a.start.col.min(b.start.col),
-                        );
-                        let end = CellRef::new(a.end.row.max(b.end.row), a.end.col.max(b.end.col));
-                        vec![(*s, CellRange::new(start, end))]
-                    }
-                    _ => return None,
-                }
+                let mut areas = l.into_iter().chain(r);
+                let (s, first) = areas.next()?;
+                let whole = areas.try_fold(first, |whole, (t, area)| {
+                    (t == s).then(|| whole.union(&area))
+                })?;
+                vec![(s, whole)]
             }
             _ => return None,
         })
@@ -362,6 +357,35 @@ mod tests {
             .iter()
             .map(|(s, r)| format!("{}!{r}", book.sheet_name(*s)))
             .collect()
+    }
+
+    /// A range between references reads what lies between them, whatever
+    /// its ends are, and follows a change there.
+    #[test]
+    fn a_range_between_references_reads_all_of_it() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let data = book.add_sheet(Some("Data"), None).unwrap();
+        for (cell, input) in [("A1", "1"), ("B2", "2"), ("C3", "3")] {
+            book.set_input(data, at(cell), input).unwrap();
+        }
+        book.define_name("Last", None, "Data!$C$3").unwrap();
+        let formulas = [
+            "=SUM(Data!A1:INDEX(Data!C3:C3,1))",
+            "=SUM(Data!A1:Last)",
+            "=SUM((Data!A1,Data!C3):Data!A1)",
+        ];
+        for (row, f) in formulas.iter().enumerate() {
+            book.set_input(s, CellRef::new(row as u32, 0), f).unwrap();
+        }
+        let shown = |book: &Book| -> Vec<String> {
+            (0..3)
+                .map(|row| book.display(s, CellRef::new(row, 0)).unwrap())
+                .collect()
+        };
+        assert_eq!(shown(&book), ["6", "6", "6"]);
+        book.set_input(data, at("B2"), "20").unwrap();
+        assert_eq!(shown(&book), ["24", "24", "24"]);
     }
 
     #[test]

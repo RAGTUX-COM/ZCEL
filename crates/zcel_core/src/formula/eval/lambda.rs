@@ -157,7 +157,7 @@ impl Eval<'_> {
 
     /// A part of an area as a call argument: a range for a range, else the
     /// values as an array.
-    fn area_arg(&self, area: &Area) -> Arg {
+    pub(super) fn area_arg(&self, area: &Area) -> Arg {
         match area {
             Area::Range(sheet, range) => Arg::Range(*sheet, *range),
             Area::Array(a) => Arg::Value(Array::clone(a).into_value()),
@@ -184,6 +184,19 @@ impl Eval<'_> {
             Some(e) => Err(e),
             None => Ok(array.into_value()),
         }
+    }
+
+    /// REDUCE, which gives cells when its LAMBDA does.
+    pub(super) fn reduce(&self, args: &[Arg]) -> Result<Arg> {
+        let f = self.lambda_of(&args[args.len() - 1])?;
+        let area = self.area(&args[1])?;
+        let mut acc = args[0].clone();
+        for r in 0..area.rows() {
+            for c in 0..area.cols() {
+                acc = self.call_lambda(&f, &[Some(acc), Some(self.area_cell(&area, r, c))]);
+            }
+        }
+        Ok(acc)
     }
 
     pub(super) fn higher_order(&self, name: &str, args: &[Arg]) -> Result<Value> {
@@ -216,7 +229,7 @@ impl Eval<'_> {
                     self.one_result(call(&cell))
                 })?
             }
-            "REDUCE" | "SCAN" => {
+            "SCAN" => {
                 let area = self.area(&args[1])?;
                 let mut acc = args[0].clone();
                 let (rows, cols) = (area.rows(), area.cols());
@@ -224,16 +237,10 @@ impl Eval<'_> {
                 for r in 0..rows {
                     for c in 0..cols {
                         acc = call(&[acc, self.area_cell(&area, r, c)]);
-                        if name == "SCAN" {
-                            steps.push(self.one_result(acc.clone())?);
-                        }
+                        steps.push(self.one_result(acc.clone())?);
                     }
                 }
-                if name == "SCAN" {
-                    Array::new(rows, cols, steps).into_value()
-                } else {
-                    self.deref(acc)
-                }
+                Array::new(rows, cols, steps).into_value()
             }
             "BYROW" | "BYCOL" => {
                 let area = self.area(&args[0])?;

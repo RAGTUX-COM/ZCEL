@@ -568,7 +568,7 @@ impl Workbook {
     /// from the view (Page Setup, from Print) is answered first: the
     /// grid would take the keyboard from under it.
     pub(super) fn close_backstage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.print_ui.dialog.is_some() {
+        if self.print_ui.dialog.is_some() || self.print_ui.is_exporting() {
             cx.notify();
             return;
         }

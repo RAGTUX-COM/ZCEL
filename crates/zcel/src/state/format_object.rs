@@ -20,6 +20,7 @@ use super::GridState;
 mod effects;
 mod paint;
 mod picture;
+pub use picture::format_effects;
 mod size;
 
 pub(crate) use paint::{PATTERNS, same_color};
@@ -126,8 +127,11 @@ pub enum What {
     EffectPreset(EffectKind),
     EffectColor(EffectKind),
     Effect(EffectKind, EffectPart),
+    Sharpness,
     Brightness,
     Contrast,
+    Saturation,
+    Temperature,
     PictureTransparency,
     ResetCorrections,
     ImageWidth,
@@ -508,10 +512,14 @@ impl GridState {
             What::EffectPreset(_) | What::EffectColor(_) | What::Effect(..) => {
                 self.set_effect(what, value)
             }
-            What::Brightness
+            // Its image is made anew: `format_effects`.
+            What::Sharpness
+            | What::Brightness
             | What::Contrast
-            | What::PictureTransparency
-            | What::ResetCorrections
+            | What::Saturation
+            | What::Temperature
+            | What::ResetCorrections => false,
+            What::PictureTransparency
             | What::ImageWidth
             | What::ImageHeight
             | What::ImageAcross
@@ -570,7 +578,7 @@ impl GridState {
                 "Middle Centered",
                 "Bottom Centered",
             ],
-            TextWay::Down | TextWay::Stacked => vec![
+            TextWay::Down => vec![
                 "Right",
                 "Center",
                 "Left",
@@ -578,7 +586,8 @@ impl GridState {
                 "Center Middle",
                 "Left Middle",
             ],
-            TextWay::Up => vec![
+            // Stacked, the lines go from the left as Excel first has them.
+            TextWay::Up | TextWay::Stacked => vec![
                 "Left",
                 "Center",
                 "Right",
@@ -599,7 +608,11 @@ impl GridState {
         let mut rows = vec![
             row(
                 What::TextPlace,
-                "Vertical alignment",
+                // Text that is turned has its lines side by side.
+                match way {
+                    TextWay::Across => "Vertical alignment",
+                    _ => "Horizontal alignment",
+                },
                 Control::Combo(places, of(&place)),
             ),
             row(

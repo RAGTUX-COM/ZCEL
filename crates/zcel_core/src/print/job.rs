@@ -156,7 +156,7 @@ mod tests {
         let range = CellRange::new(CellRef::new(2, 0), CellRef::new(4, 0));
         let parts = print_job(&book, first, PrintWhat::Selection(vec![range]));
         assert_eq!(job_pages(&parts), 1);
-        assert_eq!(parts[0].pagination.pages[0].rows, (2, 4));
+        assert_eq!(parts[0].pagination.pages.get(0).unwrap().rows, (2, 4));
         // Several areas have a page each.
         let other = CellRange::single(CellRef::new(0, 0));
         let parts = print_job(&book, first, PrintWhat::Selection(vec![range, other]));

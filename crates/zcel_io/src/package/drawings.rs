@@ -32,6 +32,7 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
+mod adjust;
 pub(crate) mod copies;
 pub mod edits;
 mod looks;

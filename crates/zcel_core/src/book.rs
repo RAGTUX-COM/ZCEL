@@ -1494,6 +1494,22 @@ impl Book {
         formula::check_references(&expr)
     }
 
+    /// Refuses a formula typed for a data validation or a conditional
+    /// format that Excel does not take in one, though a file's may hold it
+    /// and is worked out. Text that does not parse is left to the checks
+    /// that say why.
+    pub fn check_rule_formula(&self, src: &str) -> Result<(), String> {
+        let joins = formula::parse_with(src, &|name| self.worksheet_by_name(name))
+            .is_ok_and(|expr| expr.joins_references());
+        if joins {
+            return Err("A rule cannot use unions, intersections, ranges between \
+                        calculated references, runs of sheets or array constants. \
+                        Define a name for them and use the name."
+                .to_owned());
+        }
+        Ok(())
+    }
+
     /// Whether zcel can work out `src`, which may be a formula nobody
     /// could type: a file's.
     pub fn reads_formula(&self, src: &str) -> bool {

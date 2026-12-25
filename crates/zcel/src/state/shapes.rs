@@ -977,6 +977,53 @@ mod tests {
         assert_eq!(shown(&s), 3);
     }
 
+    /// Seen in Excel 365, whose undo and redo select the shapes they
+    /// changed, wherever the selection was.
+    #[test]
+    fn undo_and_redo_select_the_shapes_they_change() {
+        let mut s = state(&THREE);
+        let ids: Vec<_> = s.drawings().map(|d| d.id).collect();
+        s.select_drawing(Some(ids[0]));
+        assert!(s.turn_shapes(90.));
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.redo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // From a cell, and from another shape.
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        assert_eq!(s.selected_drawings(), []);
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.select_drawing(Some(ids[1]));
+        s.redo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // Two of them.
+        s.select_drawings(&ids[..2]);
+        s.move_drawings(5., 5.);
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        s.undo();
+        assert_eq!(s.selected_drawings(), ids[..2]);
+        // Only their order.
+        s.select_drawing(Some(ids[0]));
+        assert!(s.step_drawings(true));
+        s.select(zcel_core::CellRef::new(4, 3), false);
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        // One deleted comes back selected, and goes again.
+        assert!(s.delete_drawing());
+        s.undo();
+        assert_eq!(s.selected_drawings(), [ids[0]]);
+        s.redo();
+        assert_eq!(s.selected_drawings(), []);
+        // A step of cells has none selected.
+        s.select(zcel_core::CellRef::new(0, 0), false);
+        s.type_text("1");
+        s.confirm(true);
+        s.select_drawing(Some(ids[1]));
+        s.undo();
+        assert_eq!(s.selected_drawings(), []);
+    }
+
     /// A workbook marked as final takes no shape and no typing in one:
     /// the step is put back, and what is typed next is no part of a step
     /// that never was.

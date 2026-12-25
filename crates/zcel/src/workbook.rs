@@ -1180,7 +1180,9 @@ impl Workbook {
             || self.calc_ui.dialog.is_some()
             // The Print page of the backstage view shows the preview too.
             || (self.print_ui.is_modal()
-                && (self.print_ui.dialog.is_some() || !self.backstage_open()))
+                && (self.print_ui.dialog.is_some()
+                    || self.print_ui.is_exporting()
+                    || !self.backstage_open()))
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()

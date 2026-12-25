@@ -76,6 +76,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Picture Format > Corrections has Sharpen/Soften, and Color has Color
+  Saturation and Color Tone; Artistic Effects has Blur. They look as they
+  do in Excel, are saved as Excel saves them with the original image kept,
+  and can be changed or taken off again, also on pictures adjusted in
+  Excel. The Format Picture pane sets all but Blur by numbers. Large pictures
+  are worked on while you go on.
 - The Format Shape pane, called Format Picture, Format Slicer or Format
   Timeline after what is selected. It opens from the launchers of Shape
   Styles, WordArt Styles, Picture Styles and Size, and from Format Shape
@@ -970,6 +976,34 @@ ordinary code changes meet the optimised build before a tag.
   text, and a part that cannot be read at all (it does not unpack, or a
   drawing part is not XML) is named in the warning where it was passed
   over in silence.
+- A range can go between references of every kind, as in Excel:
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`, `A1:Total`,
+  `(A1):(B2)`, `A1:B2:C3`, `Data!A1:Data!C3`, or `x:y` in a LET, in cells,
+  names and print areas. zcel refused most of them, showed the value a file
+  had for them and did not calculate it again. XLOOKUP, TAKE, DROP and
+  REDUCE give cells where they found cells, for `ROW`, `ISREF` and ranges.
+- A data validation or a conditional format no longer takes a formula with
+  a union, an intersection, a range between calculated references or an
+  array constant, which Excel does not take there; a name for it does.
+- Ctrl+Enter and Ctrl+Shift+Enter enter a formula on the sheet where it was
+  begun, in the cells selected there, when it has been pointing at cells
+  of another sheet. They wrote it over the other sheet. Enter keeps the
+  selection there too.
+- Printing, a PDF and the print preview end with the last page that
+  something is on, as in Excel: zcel printed the blank pages after it too.
+  A whole column with a fill prints down to the last used row.
+- Printing or exporting a sheet used far down makes its pages one at a
+  time, shows how many are done and can be cancelled. A sheet with
+  something in its last cell, which has some 40 million pages, took all
+  the memory there was; more than 100,000 pages are now refused.
+- The Name Manager lists the print area and the print titles of every
+  sheet (`Print_Area` and `Print_Titles`), as Excel does; it had only those
+  that a formula gives. Editing one changes what prints, renaming or
+  deleting it takes it away, and each can be undone. Go To and the name
+  box know a sheet's `Print_Area` too, and Go To lists no names of other
+  sheets.
+- A screen reader can open and close the list of the Search box in the
+  title bar. The box said that it expands, and expanding it did nothing.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object
