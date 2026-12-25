@@ -796,7 +796,7 @@ fn with_axes(
     let deep = in_depth(kind, view);
     let grouping = kind.grouping();
     let percent = grouping == Grouping::PercentStacked;
-    let spans = spans_of(chart, plot, series, count);
+    let mut spans = spans_of(chart, plot, series, count);
     // Areas and surfaces reach from the first category to the last.
     let edges = count > 1 && (surface || matches!(kind, PlotKind::Area { .. }));
 
@@ -808,6 +808,25 @@ fn with_axes(
             (lo.min(s.1), hi.max(s.1))
         });
     let axis = &chart.value_axis;
+    // On a logarithmic axis they are powers from here on; what is not above
+    // zero has no place, and a pile of bars stands on the end of the axis.
+    let log = super::log_base(axis).filter(|_| !surface);
+    let (mut lo, hi) = (lo, hi);
+    if let Some(base) = log {
+        let above = spans.iter().flatten().flatten().map(|s| s.1);
+        lo = above.filter(|v| *v > 0.).fold(f64::INFINITY, f64::min);
+        let piled = matches!(kind, PlotKind::Bar { .. }) && grouping != Grouping::Standard;
+        for span in spans.iter_mut().flatten() {
+            *span = span.filter(|s| s.1 > 0.).map(|(from, to)| {
+                let from = match from > 0. {
+                    true => from.log(base),
+                    false if piled => f64::MIN,
+                    false => 0.,
+                };
+                (from, to.log(base))
+            });
+        }
+    }
     let scale_for = |length: f32| {
         if surface {
             return surface::scale_in(chart, data, steps_seen(length));
@@ -817,17 +836,22 @@ fn with_axes(
         } else {
             steps_seen(length)
         };
-        if percent {
-            return (0., 1., if most >= 10 { 0.1 } else { 0.2 });
+        match log {
+            Some(base) => super::log_scale(lo, hi, axis, base, length),
+            None => axis_scale(lo, hi, axis, 0., most),
         }
-        axis_scale(lo, hi, axis, 0., most)
     };
+    let share = crate::NumberFormat::new(super::SHARE);
     let label = |scale: (f64, f64, f64), v: f64| {
-        if percent {
-            format!("{}%", (v * 100.).round())
-        } else {
-            axis_label(axis, data.value_format.as_ref(), scale.2, v)
-        }
+        let (v, step) = match log {
+            Some(base) => (base.powf(v), base.powf(v)),
+            None => (v, scale.2),
+        };
+        let format = match percent {
+            true => Some(&share),
+            false => data.value_format.as_ref(),
+        };
+        axis_label(axis, format, step, v)
     };
 
     // The titles of the axes: beside the plot and under it.
@@ -1017,7 +1041,7 @@ fn with_axes(
         }
     };
     if axis.minor_gridlines {
-        for v in super::minor_steps(scale) {
+        for v in super::minor_steps_of(scale, log) {
             rule(&mut scene, up(v), !lying, &looks[1].minor_gridlines);
         }
     }
@@ -1104,14 +1128,18 @@ fn with_axes(
             let row = if deep { 1. / series.len() as f32 } else { 1. };
             let length = if lying { frame.size[1] } else { frame.size[0] };
             let reach = if lying { frame.size[0] } else { frame.size[1] };
+            let foremost = if log.is_some() { f64::MIN } else { 0. };
             let top = |i: usize, below: bool| {
                 spans
                     .iter()
                     .filter_map(|s| s[i])
                     .map(|s| s.1)
-                    .fold(0., |a: f64, v| if below { a.min(v) } else { a.max(v) })
+                    .fold(
+                        foremost,
+                        |a: f64, v| if below { a.min(v) } else { a.max(v) },
+                    )
             };
-            let whole = (0..count).fold((0f64, 0f64), |a, i| {
+            let whole = (0..count).fold((0f64, foremost), |a, i| {
                 (a.0.min(top(i, true)), a.1.max(top(i, false)))
             });
             for (n, spans) in spans.iter().enumerate() {
@@ -1120,7 +1148,7 @@ fn with_axes(
                     let place = if beside { n as f32 } else { 0. };
                     let at = along((i as f32 + 0.5) * slot + wide * (place + 0.5 - m as f32 / 2.));
                     let z = if deep { (n as f32 + 0.5) * row } else { 0.5 };
-                    let below = to < 0. || from < 0.;
+                    let below = log.is_none() && (to < 0. || from < 0.);
                     // What it comes to a point at.
                     let apex = match view.shape {
                         BarShape::ConeToMax | BarShape::PyramidToMax if below => Some(whole.0),
@@ -1131,8 +1159,12 @@ fn with_axes(
                         BarShape::Cone | BarShape::Pyramid => Some(top(i, below)),
                         _ => None,
                     };
+                    // From the end of the axis, where that is as low as goes.
+                    let foot = if log.is_some() { v0.min(v1) } else { 0. };
                     let size = |v: f64| match apex {
-                        Some(a) if a != 0. => ((1. - v / a) as f32).clamp(0., 1.),
+                        Some(a) if a != foot => {
+                            ((1. - (v - foot) / (a - foot)) as f32).clamp(0., 1.)
+                        }
                         _ => 1.,
                     };
                     let base = from.clamp(v0.min(v1), v0.max(v1));

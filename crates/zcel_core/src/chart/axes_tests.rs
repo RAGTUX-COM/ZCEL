@@ -265,3 +265,115 @@ fn bubbles_not_above_zero_are_left_off_a_logarithmic_axis() {
     chart.value_axis.log = Some(10.);
     assert_eq!(circles(&chart), 1);
 }
+
+/// The chart of two series, `rows` of a value of each, as `kind`.
+fn piled(kind: PlotKind, rows: &[(f64, f64)], set: impl Fn(&mut Chart)) -> Vec<Mark> {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (row, (a, b)) in rows.iter().enumerate() {
+        for (col, v) in [(1, a), (2, b)] {
+            let at = CellRef::new(row as u32, col);
+            book.set_input(sheet, at, &v.to_string()).unwrap();
+        }
+    }
+    let last = rows.len();
+    let series = [("B", FILL), ("C", FILL + 1)].map(|(col, fill)| Series {
+        values: Some(Source::reading(format!("Sheet1!${col}$1:${col}${last}"))),
+        fill: Some(fill),
+        line: Some(fill),
+        ..Series::default()
+    });
+    let mut chart = Chart {
+        plots: vec![Plot {
+            kind,
+            series: series.into(),
+            vary_colors: false,
+            secondary: false,
+            lines: Default::default(),
+        }],
+        ..Chart::default()
+    };
+    set(&mut chart);
+    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+    layout(&chart, &book.chart_data(sheet, &chart), SIZE, &measure)
+}
+
+/// The labels of the values, from the foot up.
+fn shares(marks: &[Mark]) -> Vec<String> {
+    let mut all = texts(marks);
+    all.retain(|t| t.0.ends_with('%'));
+    all.sort_by(|a, b| b.2.total_cmp(&a.2));
+    all.into_iter().map(|t| t.0).collect()
+}
+
+fn piles(grouping: Grouping) -> PlotKind {
+    PlotKind::Bar {
+        horizontal: false,
+        grouping,
+        gap: 1.,
+        overlap: 1.,
+    }
+}
+
+const MIXED: [(f64, f64); 4] = [(10., -30.), (1., 99.), (25., -5.), (35., 20.)];
+
+/// The axis of shares goes as far as they do, as any other's, but with no
+/// room beyond them.
+#[test]
+fn an_axis_of_shares_goes_as_far_as_they_do() {
+    let percent = Grouping::PercentStacked;
+    let plain = piled(piles(percent), &MIXED, |_| ());
+    let all = shares(&plain);
+    assert_eq!((&*all[0], &*all[1]), ("-80%", "-60%"));
+    assert_eq!(all.last().unwrap(), "100%");
+    // Lines go on from one another, up or down.
+    let markers = false;
+    let grouping = percent;
+    let lines = piled(PlotKind::Line { grouping, markers }, &MIXED, |_| ());
+    assert_eq!(shares(&lines)[0], "-60%");
+    let near = [(95., 5.), (97., 3.), (92., 8.), (96., 4.)];
+    let all = shares(&piled(piles(percent), &near, |_| ()));
+    assert_eq!((&*all[0], &*all[1]), ("88%", "90%"));
+    // And as it is told to.
+    let told = piled(piles(percent), &MIXED, |c| {
+        (c.value_axis.min, c.value_axis.max) = (Some(0.), Some(0.5));
+        c.value_axis.major_unit = Some(0.25);
+        c.value_axis.format = Some("0.00%".to_owned());
+    });
+    assert_eq!(shares(&told), ["0.00%", "25.00%", "50.00%"]);
+}
+
+/// On a logarithmic axis the shares are drawn by their powers, a pile
+/// standing on the end of the axis however low that is.
+#[test]
+fn shares_and_piles_stand_on_the_end_of_a_logarithmic_axis() {
+    let log = |c: &mut Chart| c.value_axis.log = Some(10.);
+    let marks = piled(piles(Grouping::PercentStacked), &MIXED, log);
+    assert_eq!(shares(&marks), ["1%", "10%", "100%"]);
+    let at = |text: &str| {
+        let all = texts(&marks);
+        all.iter().find(|t| t.0 == text).unwrap().2 + 6. * LINE
+    };
+    let (foot, tenth, top) = (at("1%"), at("10%"), at("100%"));
+    let all = bars(&marks);
+    // 10 of 40, 1 of 100, 25 of 30 and 35 of 55; those below zero have no
+    // place, the others go on from there to the whole.
+    let up = |share: f32| foot + (top - foot) * (share.log10() + 2.) / 2.;
+    assert!(near(tenth, up(0.1)));
+    for (bar, share) in all.iter().zip([0.25, 0.01, 25. / 30., 35. / 55.]) {
+        assert!(near(bar.0, up(share)) && near(bar.1, foot), "{bar:?}");
+    }
+    let last = all.last().unwrap();
+    assert!(near(last.0, top) && near(last.1, up(35. / 55.)), "{last:?}");
+    // Values below one, too, where the axis is crossed above its foot.
+    let small = [(0.2, 0.3), (40., 60.)];
+    let marks = piled(piles(Grouping::Stacked), &small, log);
+    let all = bars(&marks);
+    assert!(near(all[0].1, all[1].1) && all[0].0 < all[0].1, "{all:?}");
+    // In three dimensions as well.
+    let solid = piled(piles(Grouping::PercentStacked), &MIXED, |c| {
+        log(c);
+        c.view = ChartForm::Percent3dColumn.view();
+    });
+    assert_eq!(shares(&solid), ["1%", "10%", "100%"]);
+}

@@ -1745,6 +1745,9 @@ fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> 
                 .sum()
         })
         .collect();
+    // Bars go up and down from where they stand; lines and areas go on from
+    // the one before, whichever way.
+    let parted = matches!(plot.kind, PlotKind::Bar { .. });
     let mut span = |s: &SeriesData, i: usize| {
         let v = s.values.get(i).copied().flatten();
         if grouping == Grouping::Standard {
@@ -1755,7 +1758,11 @@ fn spans_of(chart: &Chart, plot: &Plot, series: &[SeriesData], count: usize) -> 
         if grouping == Grouping::PercentStacked {
             v = if totals[i] > 0. { v / totals[i] } else { 0. };
         }
-        let base = if v >= 0. { &mut up[i] } else { &mut down[i] };
+        let base = if v >= 0. || !parted {
+            &mut up[i]
+        } else {
+            &mut down[i]
+        };
         let from = *base;
         *base += v;
         Some((from, *base))
@@ -1824,7 +1831,7 @@ fn cartesian(
         .collect();
     let axes = [&chart.value_axis, &chart.secondary_value_axis];
     // A logarithmic axis has no place for what is not above zero.
-    let logs = [0, 1].map(|group: usize| log_base(axes[group]).filter(|_| !percent[group]));
+    let logs = axes.map(log_base);
     let x_log = log_base(&chart.category_axis).filter(|_| scatter);
     for (p, plot_spans) in spans.iter_mut().enumerate() {
         if logs[group_of(p)].is_some() {
@@ -2014,28 +2021,28 @@ fn cartesian(
     };
     let scales_for = |length: f32| -> [(f64, f64, f64); 2] {
         [0, 1].map(|group| {
-            if percent[group] {
-                // Every tenth, or every fifth where there is no room.
-                let step = if steps_for(length) >= 10 { 0.1 } else { 0.2 };
-                return (0., 1., step);
-            }
             let (lo, hi) = extent[group];
+            // Shares have as good as none beyond them, but a narrow band of
+            // them has its room towards zero.
+            let room = if percent[group] { 1e-12 } else { 0.05 };
             match logs[group] {
                 Some(base) => log_scale(lo, hi, axes[group], base, length),
-                None => axis_scale(lo, hi, axes[group], 0.05, steps_for(length)),
+                None => axis_scale(lo, hi, axes[group], room, steps_for(length)),
             }
         })
     };
+    let share = NumberFormat::new(SHARE);
     let labels_for = |scales: &[(f64, f64, f64); 2]| -> Vec<Vec<String>> {
         let label = |group: usize, v: f64| -> String {
-            if percent[group] {
-                return format!("{}%", (v * 100.).round());
-            }
             let (v, step) = match logs[group] {
                 Some(base) => (base.powf(v), base.powf(v)),
                 None => (v, scales[group].2),
             };
-            axis_label(axes[group], formats[group].as_ref(), step, v)
+            let format = match percent[group] {
+                true => Some(&share),
+                false => formats[group].as_ref(),
+            };
+            axis_label(axes[group], format, step, v)
         };
         (0..2)
             .map(|g| steps(scales[g]).into_iter().map(|v| label(g, v)).collect())
@@ -2493,8 +2500,16 @@ fn cartesian(
         let (plot, series, plot_spans) = (&chart.plots[p], &data.plots[p], &spans[p]);
         let group = group_of(p);
         let value_at = |v: f64| frame.value_at(group, frame.clamp(group, v));
-        // Where a span starts: on the axis, or on the span under it.
-        let base_at = |v: f64| if v == 0. { bases[group] } else { value_at(v) };
+        // Where a span starts: on the axis, or on the span under it. The
+        // foot of a pile of bars is no value a logarithmic axis has: they
+        // stand on its end, wherever it is crossed.
+        let piled =
+            matches!(plot.kind, PlotKind::Bar { .. }) && plot.kind.grouping() != Grouping::Standard;
+        let stand = match logs[group] {
+            Some(_) if piled => frame.scaled_at(group, scales[group].0),
+            _ => bases[group],
+        };
+        let base_at = |v: f64| if v == 0. { stand } else { value_at(v) };
         let joined = chart.blanks == Blanks::Joined;
         match &plot.kind {
             PlotKind::Bar { gap, overlap, .. } => {
@@ -2733,6 +2748,9 @@ fn cartesian(
     decor::draw_trendlines(&frame, chart, &fits, &group_of, measure, marks);
     decor::draw_labels(frame.horizontal, chart, data, &placed, measure, marks);
 }
+
+/// The number format of a 100% stacked plot's axis, unless it has its own.
+const SHARE: &str = "0%";
 
 /// How long tick marks are.
 const TICK: f32 = 5.;
