@@ -293,8 +293,8 @@ fn an_image_of_many_dots_takes_no_longer_than_its_dots() {
         let [r, g, b, a] = image.get_pixel(side - 1, side - 1).0;
         assert!(r == g && g == b && a == 255);
     }
-    assert!(JPEG_XR.max_pixels <= super::super::MOST_DOTS);
-    assert!(JPEG_XR.max_work * 4 <= 1 << 30, "a gigabyte of samples");
+    const { assert!(JPEG_XR.max_pixels <= super::super::MOST_DOTS) };
+    const { assert!(JPEG_XR.max_work * 4 <= 1 << 30, "a gigabyte of samples") };
 }
 
 /// Bytes at which reading panics, in tests: no file is known to make the
