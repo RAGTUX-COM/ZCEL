@@ -29,7 +29,7 @@ use zcel_core::{
     Axis, CellStyle, Color, FontFamily, FontSize, SheetViewMode, TextBuffer, Underline,
 };
 
-use super::a11y_shell::{Access, Press, on_set_text};
+use super::a11y_shell::{Access, Press, on_press, on_set_text};
 use super::text_input::{Surface, TextTarget};
 use super::{
     Cancel, Confirm, MoveDown, MoveUp, SelectDown, SelectUp, TabNext, TabPrev, Workbook, colors,
@@ -617,6 +617,15 @@ impl Workbook {
                 } else {
                     div().id(id)
                 };
+                let press: Press = Rc::new(move |this, window, cx| {
+                    window.focus(&this.focus, cx);
+                    this.update(cx, |s| s.set_page_whitespace_hidden(!hidden));
+                });
+                let el = if first && side == 0 {
+                    on_press(el, cx, press.clone())
+                } else {
+                    el
+                };
                 el.absolute()
                     .left(px(x))
                     .top(px(y))
@@ -627,8 +636,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            window.focus(&this.focus, cx);
-                            this.update(cx, |s| s.set_page_whitespace_hidden(!hidden));
+                            press(this, window, cx);
                         }),
                     )
                     .into_any_element()
@@ -1165,7 +1173,11 @@ mod tests {
         });
         assert!(named("Show White Space", Role::Button).is_some());
         assert!(named("Center header", Role::TextInput).is_none());
-        vcx.dispatch_action(ToggleWhiteSpace);
+        // A screen reader presses it as a click does.
+        let mut presses = seen::presses().into_iter();
+        let show = presses.rfind(|(name, _)| name == "Show White Space");
+        let press = show.unwrap().1;
+        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
         vcx.run_until_parked();
         // View > Ruler takes the rulers away alone.
         vcx.dispatch_action(ToggleRuler);

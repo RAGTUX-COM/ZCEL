@@ -508,6 +508,112 @@ mod tests {
         s.book.input(sheet, at(cell)).unwrap_or_default().into()
     }
 
+    /// Read from Excel 365, two sheets grouped: AutoSum with cells
+    /// selected writes on both, and Clear Comments and Notes, Delete
+    /// Note, Clear Hyperlinks and Ctrl+8 are done to both.
+    #[test]
+    fn autosum_and_what_clears_go_to_every_sheet_of_the_group() {
+        let (mut s, ids) = four();
+        s.shift_click_sheet(ids[1]);
+        for (cell, text) in [("A1", "1"), ("A2", "2"), ("B1", "3"), ("B2", "4")] {
+            typed(&mut s, cell, text);
+        }
+        let function = zcel_core::autosum::AutoSumFunction::Sum;
+        s.select(at("A1"), false);
+        s.select(at("B3"), true);
+        s.auto_sum(function).unwrap();
+        for sheet in &ids[..2] {
+            assert_eq!(input(&s, *sheet, "A3"), "=SUM(A1:A2)");
+            assert_eq!(input(&s, *sheet, "B3"), "=SUM(B1:B2)");
+        }
+        assert_eq!(input(&s, ids[2], "A3"), "");
+        s.undo();
+        for sheet in &ids[..2] {
+            assert_eq!(input(&s, *sheet, "A3"), "");
+        }
+
+        s.ungroup_sheets();
+        for sheet in &ids[..2] {
+            s.switch_sheet(*sheet);
+            s.select(at("D1"), false);
+            s.set_hyperlink("https://example.org/", None).unwrap();
+            s.set_note("a note").unwrap();
+        }
+        s.shift_click_sheet(ids[0]);
+        s.select(at("D1"), false);
+        let notes = |s: &GridState| {
+            let on = |sheet: &SheetId| s.book.notes(*sheet).map_or(0, |n| n.len());
+            [on(&ids[0]), on(&ids[1])]
+        };
+        assert_eq!(notes(&s), [1, 1]);
+        s.clear_notes().unwrap();
+        assert_eq!(notes(&s), [0, 0]);
+        s.undo();
+        assert_eq!(notes(&s), [1, 1]);
+        s.delete_note().unwrap();
+        assert_eq!(notes(&s), [0, 0]);
+        s.undo();
+        assert_eq!(notes(&s), [1, 1]);
+        let links = |s: &GridState| {
+            let on = |sheet: &SheetId| s.book.hyperlink_at(*sheet, at("D1")).is_some();
+            [on(&ids[0]), on(&ids[1])]
+        };
+        assert_eq!(links(&s), [true, true]);
+        s.clear_hyperlink();
+        assert_eq!(links(&s), [false, false]);
+        s.undo();
+        assert_eq!(links(&s), [true, true]);
+
+        s.toggle_outline_symbols();
+        let shown = |s: &GridState, i: usize| s.book.show_outline_symbols(ids[i]);
+        assert_eq!(
+            [shown(&s, 0), shown(&s, 1), shown(&s, 2)],
+            [false, false, true]
+        );
+    }
+
+    #[test]
+    fn typing_in_a_group_keeps_an_array_on_another_sheet_whole() {
+        let (mut s, ids) = four();
+        let block = CellRange::new(at("B1"), at("B3"));
+        s.book
+            .set_array_formula(ids[1], block, "=ROW(A1:A3)")
+            .unwrap();
+        s.shift_click_sheet(ids[1]);
+        s.select(at("B2"), false);
+        s.type_text("7");
+        assert!(!s.commit());
+        assert_eq!(s.error(), Some("You can't change part of an array"));
+        assert_eq!(input(&s, ids[0], "B2"), "");
+        assert_eq!(s.book.fixed_array(ids[1], at("B2")), Some(block));
+        s.cancel();
+        s.ungroup_sheets();
+        typed(&mut s, "B2", "7");
+        assert_eq!(input(&s, ids[0], "B2"), "7");
+    }
+
+    #[test]
+    fn page_layout_view_and_its_rulers_are_the_groups() {
+        use zcel_core::SheetViewMode;
+        let (mut s, ids) = four();
+        s.set_viewport(600., 800.);
+        s.select(at("C5"), false);
+        s.split_view();
+        assert!(s.split().is_some());
+        s.switch_sheet(ids[1]);
+        s.shift_click_sheet(ids[0]);
+        s.set_view_mode(SheetViewMode::PageLayout);
+        s.set_show_rulers(false);
+        s.set_page_whitespace_hidden(true);
+        for sheet in &ids[..2] {
+            assert!(!s.book.show_ruler(*sheet));
+            assert!(!s.book.show_white_space(*sheet));
+        }
+        assert!(s.book.show_ruler(ids[2]) && s.book.show_white_space(ids[2]));
+        s.click_sheet(ids[0]);
+        assert!(s.in_page_layout() && s.split().is_none());
+    }
+
     /// Read from Excel 365: with Sheet1 to Sheet3 grouped, showing Sheet2
     /// keeps the group and showing Sheet4 ends it; with every sheet
     /// grouped, showing another ends it.
