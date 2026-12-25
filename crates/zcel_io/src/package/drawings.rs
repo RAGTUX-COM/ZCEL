@@ -1669,10 +1669,7 @@ pub(super) fn key_before(xml: &str, at: usize) -> &str {
     const LONGEST: usize = 64;
     let bytes = &xml.as_bytes()[..at];
     let from = at.saturating_sub(LONGEST);
-    match bytes[from..]
-        .iter()
-        .rposition(|b| b" <\t\r\n".contains(b))
-    {
+    match bytes[from..].iter().rposition(|b| b" <\t\r\n".contains(b)) {
         Some(place) => &xml[from + place + 1..at],
         None if from == 0 => &xml[..at],
         None => "",
@@ -2661,7 +2658,10 @@ mod tests {
     #[test]
     fn many_attributes_without_a_space_are_gone_through_once() {
         let started = std::time::Instant::now();
-        let long = format!("<xdr:graphicFrame {} r:id=\"rId7\"/>", "=\"".repeat(400_000));
+        let long = format!(
+            "<xdr:graphicFrame {} r:id=\"rId7\"/>",
+            "=\"".repeat(400_000)
+        );
         assert_eq!(relationship_ids(&long), ["rId7"]);
         let ids = HashMap::from([("rId7", "rId9".to_owned())]);
         assert!(copies::with_ids(&long, &ids).ends_with(" r:id=\"rId9\"/>"));

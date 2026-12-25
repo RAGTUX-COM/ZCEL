@@ -369,7 +369,9 @@ mod tests {
             );
             (drawing.id, place)
         });
-        wb.read_with(vcx, |wb, _| assert_eq!(wb.drawing_at(middle), Some(triangle)));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.drawing_at(middle), Some(triangle))
+        });
         wb.update(vcx, |wb, cx| {
             wb.update(cx, |s| {
                 assert!(s.show_drawing(triangle, false));

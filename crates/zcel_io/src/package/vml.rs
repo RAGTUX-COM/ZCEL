@@ -330,7 +330,11 @@ mod tests {
     #[test]
     fn elements_open_without_end_are_no_drawing() {
         let started = std::time::Instant::now();
-        let xml = format!("<xml>{}{}", "<a>".repeat(1_000_000), "</z>".repeat(1_000_000));
+        let xml = format!(
+            "<xml>{}{}",
+            "<a>".repeat(1_000_000),
+            "</z>".repeat(1_000_000)
+        );
         assert!(read(&xml).is_none());
         assert!(started.elapsed() < std::time::Duration::from_secs(20));
         let deep = format!("<xml>{}{}</xml>", "<a>".repeat(200), "</a>".repeat(200));

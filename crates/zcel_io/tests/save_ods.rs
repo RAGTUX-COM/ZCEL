@@ -136,7 +136,9 @@ fn a_line_break_in_a_formula_comes_back() {
     let s = book.first_sheet();
     let formula = "=\"one\ntwo\"&\"\tthree\"";
     book.set_input(s, CellRef::new(0, 0), formula).unwrap();
-    let again = zcel_io::load(&saved(&book, dir.path(), "a.ods")).unwrap().book;
+    let again = zcel_io::load(&saved(&book, dir.path(), "a.ods"))
+        .unwrap()
+        .book;
     let t = again.first_sheet();
     assert_eq!(again.input(t, CellRef::new(0, 0)).as_deref(), Some(formula));
     assert_eq!(
@@ -397,4 +399,3 @@ fn each_thing_left_out_has_its_words() {
         assert!(left_out.contains(&what), "{name}: {left_out:?}");
     }
 }
-
