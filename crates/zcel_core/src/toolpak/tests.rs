@@ -618,7 +618,12 @@ fn differences(case: &Case) -> Vec<String> {
     let theirs: std::collections::BTreeMap<CellRef, &str> = (case.results.iter())
         .filter_map(|line| line.strip_prefix("~ ")?.split_once(' '))
         // What the input's own cells look like.
-        .filter(|(_, look)| !matches!(*look, "format=Fixed" | "format=Short Date" | "format=Scientific"))
+        .filter(|(_, look)| {
+            !matches!(
+                *look,
+                "format=Fixed" | "format=Short Date" | "format=Scientific"
+            )
+        })
         .map(|(cell, look)| (at(cell), look))
         .collect();
     for (at, look) in &theirs {
@@ -945,4 +950,50 @@ fn results_for_a_new_workbook_stand_alone() {
             }
         }
     }
+}
+
+/// A long column is ranked, and counted into as many bins, in the time it
+/// takes to sort it: the window waits for a tool.
+#[test]
+fn a_long_column_does_not_take_the_square_of_its_length() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let n = 30_000u32;
+    let cells: Vec<_> = (0..n)
+        .map(|row| {
+            let value = (row * 7919) % 10_007;
+            (sheet, CellRef::new(row, 0), value.to_string())
+        })
+        .collect();
+    book.apply(&cells);
+    let input = Input {
+        sheet,
+        range: CellRange::new(CellRef::new(0, 0), CellRef::new(n - 1, 0)),
+    };
+    let place = Place::Sheet("Sheet1", CellRef::new(0, 3));
+    let started = std::time::Instant::now();
+    let rank = Tool::Rank {
+        input,
+        by: GroupedBy::Columns,
+        labels: false,
+    };
+    let report = rank.run(&book, place).unwrap();
+    // The greatest value there is, 10006, is there twice among 30000.
+    assert_eq!(cell(&report, "E2"), Some(Written::Number(10_006.)));
+    assert_eq!(cell(&report, "F3"), Some(Written::Number(1.)));
+    assert_eq!(cell(&report, "G3"), Some(Written::Number(0.999)));
+    let histogram = Tool::Histogram(Histogram {
+        input,
+        bins: Some(input),
+        labels: false,
+        pareto: true,
+        cumulative: true,
+        chart: false,
+    });
+    histogram.run(&book, place).unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
 }
