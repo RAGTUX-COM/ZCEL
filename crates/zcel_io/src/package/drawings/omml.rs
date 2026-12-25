@@ -4,13 +4,14 @@
 //! mathematics beside what mathematics says of it.
 
 use zcel_core::math::{
-    Element as Math, Equation, Face, FractionKind, Justify, Row, Run, from_alphabet,
+    Element as Math, Equation, Face, FractionKind, Justify, Row, Run, Style, from_alphabet,
 };
 
 use super::super::escape;
+use super::mend::Pool;
 use super::tree::{Element, Item};
 
-const M: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+pub(super) const M: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
 /// The font Excel sets equations in, as it names it.
 fn font() -> Element {
@@ -48,14 +49,92 @@ fn value(name: &str, value: impl Into<String>) -> Element {
     child(name).with("m:val", escape(&value.into()))
 }
 
-struct Writer<'a> {
-    look: &'a Element,
+pub(super) struct Writer<'a> {
+    /// How the runs and signs look.
+    pub look: &'a Element,
+    /// What was taken out of an equation, which is put in again as it was
+    /// where it is in what is written.
+    pub pool: Option<&'a Pool<'a>>,
+}
+
+/// The first run properties of DrawingML in an equation.
+pub(super) fn first_look(element: &Element) -> Option<&Element> {
+    let mut children = element.items.iter().filter_map(Item::element);
+    children.find_map(|c| {
+        if c.tag.name == "a:rPr" {
+            Some(c)
+        } else {
+            first_look(c)
+        }
+    })
+}
+
+/// The letters that may be in one run, as Excel parts them: those of the
+/// mathematical alphabets by themselves, Latin ones and Greek ones too. It
+/// parts a run that has both when it reads one, and loses half of the
+/// letter after the place (it writes a lone surrogate, which no reader of
+/// XML takes). So it is whatever the run's style.
+pub(super) fn kind_of(c: char) -> u8 {
+    match from_alphabet(c) {
+        None => 0,
+        Some((plain, _)) if plain.is_ascii() => 1,
+        Some(_) => 2,
+    }
+}
+
+/// Whether the letters of a run in `style` lean, as DrawingML has it.
+pub(super) fn slant(style: Style) -> &'static str {
+    if style.italic && !style.normal {
+        "1"
+    } else {
+        "0"
+    }
+}
+
+/// What mathematics says of a run in `style`; empty for the usual one.
+pub(super) fn props_of(style: Style) -> Element {
+    let mut props = child("rPr");
+    if style.literal {
+        props = props.holding(child("lit"));
+    }
+    if style.normal {
+        return props.holding(child("nor"));
+    }
+    let face = match style.face {
+        Face::Roman => None,
+        Face::Script => Some("script"),
+        Face::Fraktur => Some("fraktur"),
+        Face::DoubleStruck => Some("double-struck"),
+        Face::SansSerif => Some("sans-serif"),
+        Face::Monospace => Some("monospace"),
+    };
+    if let Some(face) = face {
+        props = props.holding(value("scr", face));
+    }
+    let sty = match (style.bold, style.italic) {
+        (false, true) => None,
+        (false, false) => Some("p"),
+        (true, false) => Some("b"),
+        (true, true) => Some("bi"),
+    };
+    if let Some(sty) = sty {
+        props = props.holding(value("sty", sty));
+    }
+    props
+}
+
+/// What says that a matrix has `count` columns.
+pub(super) fn columns(count: usize) -> Element {
+    let props = child("mcPr")
+        .holding(value("count", count.to_string()))
+        .holding(value("mcJc", "center"));
+    child("mcs").holding(child("mc").holding(props))
 }
 
 /// The element `equation` is in a paragraph, its runs looking as `look`
 /// (see [`look_from`]) says.
 pub(super) fn written(equation: &Equation, look: &Element) -> Element {
-    let writer = Writer { look };
+    let writer = Writer { look, pool: None };
     let mut math = child("oMath");
     writer.row(&equation.row, &mut math);
     let holder = Element::new("a14:m");
@@ -82,6 +161,10 @@ impl Writer<'_> {
     }
 
     fn row(&self, row: &Row, into: &mut Element) {
+        if let Some(pool) = self.pool {
+            into.items.extend(pool.row(row, self.look));
+            return;
+        }
         for element in row {
             match element {
                 Math::Run(run) => self.run(run, into),
@@ -97,54 +180,13 @@ impl Writer<'_> {
         out
     }
 
-    /// A run, in pieces as Excel parts them: the letters of mathematics
-    /// by themselves.
-    fn run(&self, run: &Run, into: &mut Element) {
-        let style = run.style;
-        let mut props = child("rPr");
-        if style.literal {
-            props = props.holding(child("lit"));
-        }
-        if style.normal {
-            props = props.holding(child("nor"));
-        } else {
-            let face = match style.face {
-                Face::Roman => None,
-                Face::Script => Some("script"),
-                Face::Fraktur => Some("fraktur"),
-                Face::DoubleStruck => Some("double-struck"),
-                Face::SansSerif => Some("sans-serif"),
-                Face::Monospace => Some("monospace"),
-            };
-            if let Some(face) = face {
-                props = props.holding(value("scr", face));
-            }
-            let sty = match (style.bold, style.italic) {
-                (false, true) => None,
-                (false, false) => Some("p"),
-                (true, false) => Some("b"),
-                (true, true) => Some("bi"),
-            };
-            if let Some(sty) = sty {
-                props = props.holding(value("sty", sty));
-            }
-        }
-        let upright = !style.italic || style.normal;
+    /// A run, in the pieces [`kind_of`] has.
+    pub fn run(&self, run: &Run, into: &mut Element) {
+        let props = props_of(run.style);
         let mut look = self.look.clone();
-        if upright {
+        if slant(run.style) == "0" {
             look.tag.set("i", "0");
         }
-        let plain = style.normal || style.literal;
-        // Latin and Greek letters are parted as well: Excel parts a run
-        // that has both when it reads one, and loses half of the letter
-        // after the place (it writes a lone surrogate, which no reader
-        // of XML takes).
-        let kind_of = |c: char| match from_alphabet(c) {
-            _ if plain => 0,
-            None => 0,
-            Some((plain, _)) if plain.is_ascii() => 1,
-            Some(_) => 2,
-        };
         let mut rest = run.text.as_str();
         while let Some(first) = rest.chars().next() {
             let kind = kind_of(first);
@@ -164,7 +206,7 @@ impl Writer<'_> {
         }
     }
 
-    fn structure(&self, element: &Math) -> Element {
+    pub fn structure(&self, element: &Math) -> Element {
         let on = |name: &str| value(name, "on");
         match element {
             Math::Run(_) => child("r"),
@@ -278,17 +320,12 @@ impl Writer<'_> {
             }
             Math::Matrix { rows, places } => {
                 let columns = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
-                let column = child("mc").holding(
-                    child("mcPr")
-                        .holding(value("count", columns.to_string()))
-                        .holding(value("mcJc", "center")),
-                );
                 let mut props = child("mPr");
                 if !places {
                     props = props.holding(on("plcHide"));
                 }
                 let props = props
-                    .holding(child("mcs").holding(column))
+                    .holding(self::columns(columns))
                     .holding(self.control());
                 let mut out = child("m").holding(props);
                 for cells in rows {

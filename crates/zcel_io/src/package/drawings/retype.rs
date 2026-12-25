@@ -9,8 +9,8 @@ use zcel_core::math::linear::{self, ZONE_END, ZONE_START};
 use zcel_core::math::{Equation, Justify};
 
 use super::super::{equations, escape, unescape};
-use super::omml;
 use super::tree::{Element, Item};
+use super::{mend, omml};
 use crate::charts::Node;
 
 /// The element an equation is in a paragraph.
@@ -60,59 +60,41 @@ fn zone_of(holder: &Element, tree: bool) -> Option<String> {
     })
 }
 
-/// `text` without the marks of equations, which only an equation has.
-fn unmarked(text: &str) -> String {
-    let letters = text
-        .chars()
-        .filter(|c| !edit::is_zone_mark(*c) && !edit::is_structure_mark(*c));
-    letters.collect()
-}
-
 /// What `text`, typed where the equation `was` or between two marks, is
-/// in a paragraph: the equation its linear form builds up to, looking as
-/// the one before did or as `plain` text does, and plain text when a mark
-/// is gone. `alone` says that nothing else is in the paragraph, which
-/// makes it a display.
-fn equation_of(was: &Element, text: &str, plain: &Element, alone: bool) -> Option<Element> {
+/// in a paragraph: the equation its linear form builds up to, changed only
+/// where that differs from the one before and looking as `plain` text does
+/// where there was none, and plain text when a mark is gone. `display`
+/// says whether it is one or in a line of text.
+fn equation_of(was: &Element, text: &str, plain: &Element, display: bool) -> Option<Element> {
     let tree = text.starts_with(ZONE_TREE);
     let inside = text
         .strip_prefix([ZONE_START, ZONE_TREE])
         .and_then(|t| t.strip_suffix(ZONE_END))
         .filter(|t| !t.contains(edit::is_zone_mark));
     let Some(inside) = inside else {
-        let text = unmarked(text);
+        let text = edit::cleaned(text);
         return (!text.is_empty()).then(|| run_of(plain, &text));
     };
     let of_text = || plain.items.iter().filter_map(Item::element).next();
-    let mut look = match first_look(was) {
+    let mut look = match omml::first_look(was) {
         Some(look) => look.clone(),
         None => omml::look_from(of_text()),
     };
     // Each run says for itself whether it is upright.
     look.tag.set("i", "1");
     // Its tree is the equation as it is; its linear form is built up.
+    let old = equation_in(was);
     let equation = Equation {
-        display: alone,
-        justify: equation_in(was).map_or(Justify::default(), |e| e.justify),
+        display,
+        justify: old.as_ref().map_or(Justify::default(), |e| e.justify),
         row: if tree {
             edit::decode(inside)
         } else {
             linear::build(inside)
         },
     };
-    Some(omml::written(&equation, &look))
-}
-
-/// The first run properties of DrawingML in an equation.
-fn first_look(element: &Element) -> Option<&Element> {
-    let mut children = element.items.iter().filter_map(Item::element);
-    children.find_map(|c| {
-        if c.tag.name == "a:rPr" {
-            Some(c)
-        } else {
-            first_look(c)
-        }
-    })
+    let mended = old.and_then(|old| mend::mended(was, &old, &equation, &look));
+    Some(mended.unwrap_or_else(|| omml::written(&equation, &look)))
 }
 
 fn text_of(run: &mut Element, tree: bool) -> String {
@@ -132,7 +114,8 @@ fn text_of(run: &mut Element, tree: bool) -> String {
             Item::Element(_) => None,
         })
         .collect();
-    unescape(&raw)
+    // As the reader has it: a mark of an equation in a file is none.
+    edit::cleaned(&unescape(&raw))
 }
 
 /// Makes `text` the text of `body`, a paragraph to a line. Its equations
@@ -154,6 +137,8 @@ pub(super) fn retype(body: &mut Element, text: &str) {
         paragraphs.push(Element::new("a:p"));
     }
     let mut runs: Vec<(Element, String)> = Vec::new();
+    // The equations in a line of text, though nothing else is in it.
+    let mut inline: Vec<usize> = Vec::new();
     let mut old: Vec<Letter> = Vec::new();
     for (paragraph, element) in paragraphs.iter_mut().enumerate() {
         if paragraph > 0 {
@@ -174,6 +159,16 @@ pub(super) fn retype(body: &mut Element, text: &str) {
                 paragraph,
             }));
             runs.push((run.clone(), text));
+        }
+        if let [.., (last, _)] = &runs[..]
+            && last.name() == "m"
+            && (element.items.iter().filter_map(Item::element))
+                .filter(|e| matches!(e.name(), "r" | "br" | "fld" | "m"))
+                .count()
+                == 1
+            && last.child("oMathPara").is_none()
+        {
+            inline.push(runs.len() - 1);
         }
     }
     let typed: Vec<char> = text.replace("\r\n", "\n").chars().collect();
@@ -290,27 +285,26 @@ pub(super) fn retype(body: &mut Element, text: &str) {
                     // is in the line of that text.
                     let beside = long < line.len();
                     let shown = equation_in(kept).filter(|e| e.display && beside);
-                    Some(match (shown, first_look(kept)) {
-                        (Some(equation), Some(look)) => {
-                            let inline = Equation {
-                                display: false,
-                                ..equation
-                            };
-                            omml::written(&inline, look)
-                        }
-                        _ => kept.clone(),
-                    })
+                    let moved = shown.and_then(|shown| {
+                        let inline = Equation {
+                            display: false,
+                            ..shown.clone()
+                        };
+                        let look = omml::look_from(None);
+                        mend::mended(kept, &shown, &inline, &look)
+                    });
+                    Some(moved.unwrap_or_else(|| kept.clone()))
                 }
                 Some(run) if runs[run].0.name() == "m" => {
                     // It looks as the letters before it do.
                     let before = line[..at].iter().rev().find_map(|l| l.run);
                     let before = before.map(|r| &runs[r].0).filter(|r| r.name() == "r");
                     let plain = before.cloned().unwrap_or_else(|| plain(was));
-                    let alone = long == line.len();
-                    equation_of(&runs[run].0, &text, &plain, alone)
+                    let display = long == line.len() && !inline.contains(&run);
+                    equation_of(&runs[run].0, &text, &plain, display)
                 }
-                Some(run) => Some(run_of(&runs[run].0, &unmarked(&text))),
-                None => Some(run_of(&plain(was), &unmarked(&text))),
+                Some(run) => Some(run_of(&runs[run].0, &edit::cleaned(&text))),
+                None => Some(run_of(&plain(was), &edit::cleaned(&text))),
             };
             out.items.extend(element.map(Item::Element));
             at += long;
@@ -403,8 +397,8 @@ pub(super) fn refresh_fallbacks(element: &mut Element) {
             }
             let mut run = Element::new("a:r");
             run.items
-                .extend(first_look(child).cloned().map(Item::Element));
-            let text = unmarked(&zone_of(child, false).unwrap_or_default());
+                .extend(omml::first_look(child).cloned().map(Item::Element));
+            let text = edit::cleaned(&zone_of(child, false).unwrap_or_default());
             *child = run_of(&run, &text);
         }
     }

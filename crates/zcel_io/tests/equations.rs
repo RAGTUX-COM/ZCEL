@@ -746,3 +746,285 @@ fn every_entry_of_the_equation_galleries_is_written_and_read_back() {
     let saved = named(&back, sheet(&back, "Corpus"), "E1");
     assert_eq!(equations(saved)[0].joined(), equation.joined());
 }
+
+/// `drawing` with `math` for its first equation, in both ways it is
+/// written, as a file could have it.
+fn with_math(drawing: &Drawing, math: &str) -> Drawing {
+    let (xml, anchor) = drawing.source.clone().unwrap();
+    let xml = xml.replacen(written(&xml)[0], math, 1);
+    let mut out = drawing.clone();
+    out.source = Some((xml.into(), anchor));
+    // Read anew from its element.
+    edited(&out, &[]).unwrap()
+}
+
+/// `drawing` with `letters` typed at place `at` of its first equation.
+fn typed_at(drawing: &Drawing, at: usize, letters: &str) -> Drawing {
+    use zcel_core::math::edit;
+    let mut typed = text(drawing).typed();
+    let zone = edit::zones(&typed)[0].clone();
+    let (places, _) = edit::places(&typed[zone.clone()]);
+    typed.insert_str(zone.start + places[at].at, letters);
+    edited(drawing, &[ShapeEdit::Text(typed)]).unwrap()
+}
+
+/// An equation with much that zcel does not draw or does not know.
+const RICH: &str = concat!(
+    r#"<a14:m><m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">"#,
+    r#"<m:oMathParaPr><m:jc m:val="left"/><m:new m:val="1"/></m:oMathParaPr><m:oMath>"#,
+    r#"<m:r><m:rPr><m:brk m:alnAt="1"/><m:aln/></m:rPr><a:rPr lang="fr-FR" sz="1400" i="1"><a:solidFill><a:srgbClr val="00B050"/></a:solidFill></a:rPr><m:t>𝑎=</m:t></m:r>"#,
+    r#"<m:f><m:fPr><m:ctrlPr><a:rPr lang="de-DE" sz="1500" i="1"/></m:ctrlPr></m:fPr><m:num><m:argPr><m:argSz m:val="1"/></m:argPr>"#,
+    r#"<m:r><a:rPr lang="en-US" sz="1200" b="1" i="1"/><m:t>𝑥</m:t></m:r><m:ctrlPr><a:rPr sz="900"/></m:ctrlPr></m:num><m:den><m:r><a:rPr sz="1300"/><m:t>2</m:t></m:r></m:den></m:f>"#,
+    r#"<m:m><m:mPr><m:baseJc m:val="top"/><m:rSpRule m:val="3"/><m:rSp m:val="7"/><m:mcs><m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="left"/></m:mcPr></m:mc><m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="right"/></m:mcPr></m:mc></m:mcs></m:mPr>"#,
+    r#"<m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e/></m:mr></m:m>"#,
+    r#"<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/><m:grow m:val="1"/><m:supHide m:val="1"/></m:naryPr><m:sub/><m:sup><m:r><m:t>hidden</m:t></m:r></m:sup><m:e/></m:nary>"#,
+    r#"<m:eqArr><m:eqArrPr><m:maxDist m:val="1"/><m:rSp m:val="4"/></m:eqArrPr><m:e><m:r><m:t>p</m:t></m:r></m:e><m:e><m:r><m:t>q</m:t></m:r></m:e></m:eqArr>"#,
+    r#"<m:unknown m:val="kept"/></m:oMath></m:oMathPara></a14:m>"#,
+);
+
+/// A letter typed in an equation changes the run it is typed in, and
+/// leaves every other element of the file as it was: looks, breaks,
+/// spacing, what is not known.
+#[test]
+fn an_edit_in_an_equation_leaves_the_rest_as_the_file_has_it() {
+    let book = load();
+    let first = with_math(named(&book, sheet(&book, "Corpus"), "E1"), RICH);
+    assert_eq!(written(source(&first))[0], RICH);
+    let (all, _) = {
+        use zcel_core::math::edit;
+        let typed = text(&first).typed();
+        edit::places(&typed[edit::zones(&typed)[0].clone()])
+    };
+    // The numerator is the second row; after its letter.
+    let row_of = |row: usize| all.iter().rposition(|p| p.row == row).unwrap();
+    let new = typed_at(&first, row_of(1), "+3");
+    // A letter of mathematics is in a run of its own.
+    let run = |t: &str| {
+        format!(r#"<m:r><a:rPr lang="en-US" sz="1200" b="1" i="1"/><m:t>{t}</m:t></m:r>"#)
+    };
+    let expected = RICH.replace(&run("𝑥"), &(run("𝑥") + &run("+3")));
+    assert_eq!(written(source(&new)), [expected]);
+    // In a cell with nothing in it, and before the first letter: the
+    // break stays before what it was before.
+    let new = typed_at(&first, 0, "0");
+    let xml = written(source(&new))[0];
+    let rest = &RICH[RICH.find("<m:f>").unwrap()..];
+    assert!(xml.ends_with(rest), "{xml}");
+    let (before, after) = xml.split_once("<m:t>0</m:t>").unwrap();
+    assert!(!before.contains("<m:brk") && before.contains("00B050"));
+    assert!(after.contains(r#"<m:brk m:alnAt="1"/><m:aln/>"#));
+    // Everywhere, all but the letters is there still.
+    let marks = |xml: &str| {
+        let mut names: Vec<String> = xml
+            .split('<')
+            .filter(|t| !t.starts_with(['/', 'a']) && !t.starts_with("m:r>"))
+            .filter(|t| !t.starts_with("m:t>") && !t.starts_with("m:rPr>"))
+            .map(|t| t.trim_end_matches('/').replace("/>", ">"))
+            .collect();
+        names.sort();
+        names
+    };
+    for at in 0..all.len() {
+        let new = typed_at(&first, at, "7");
+        let xml = written(source(&new))[0];
+        assert_eq!(marks(xml), marks(RICH), "at {at}: {xml}");
+    }
+
+    // Text typed beside it puts it in a line, and nothing else changes.
+    let beside = format!("{} so", text(&first).typed());
+    let new = edited(&first, &[ShapeEdit::Text(beside)]).unwrap();
+    assert!(!equations(&new)[0].display);
+    let math = &RICH[RICH.find("<m:oMath>").unwrap() + 9..RICH.find("</m:oMath>").unwrap()];
+    assert!(written(source(&new))[0].contains(math));
+}
+
+/// What is put in a structure, or taken out of one, keeps its look, and a
+/// structure taken elsewhere is the element it was.
+#[test]
+fn what_is_built_up_or_taken_apart_keeps_its_look() {
+    use zcel_core::math::{Run, edit};
+
+    let book = load();
+    let first = with_math(named(&book, sheet(&book, "Corpus"), "E1"), RICH);
+    let was = equations(&first)[0].joined();
+    let fraction = was.row[1].clone();
+    let text_of = |row: Vec<Element>| edit::zone(&Equation { row, ..was.clone() });
+    // The whole of it under a root: each element is still there.
+    let root = Element::Radical {
+        degree: None,
+        body: was.row.clone(),
+    };
+    let new = edited(&first, &[ShapeEdit::Text(text_of(vec![root.clone()]))]).unwrap();
+    assert_eq!(equations(&new)[0].joined().row, [root]);
+    let xml = written(source(&new))[0];
+    for part in ["<m:f>", "<m:m>", "<m:nary>", "<m:eqArr>"] {
+        let end = part.replace('<', "</");
+        let (from, to) = (RICH.find(part).unwrap(), RICH.find(&end).unwrap());
+        assert!(xml.contains(&RICH[from..to]), "{part} in {xml}");
+    }
+    assert!(xml.contains("00B050") && xml.contains("m:alnAt"));
+    // A fraction taken apart: its letters look as they did.
+    let mut row = was.row.clone();
+    row[1] = Element::Run(Run::new("𝑥/2"));
+    let new = edited(&first, &[ShapeEdit::Text(text_of(row.clone()))]).unwrap();
+    let xml = written(source(&new))[0];
+    let x = r#"<m:r><a:rPr lang="en-US" sz="1200" b="1" i="1"/><m:t>𝑥</m:t></m:r>"#;
+    assert!(xml.contains(x), "{xml}");
+    // And put together again.
+    row[1] = fraction;
+    let new = edited(&new, &[ShapeEdit::Text(text_of(row))]).unwrap();
+    assert_eq!(equations(&new)[0].joined(), was);
+    assert!(written(source(&new))[0].contains(x));
+}
+
+/// Typing at each place of every equation Excel wrote gives the equation
+/// typed, and taking the letter out again the one that was, with every
+/// sign's look still there.
+#[test]
+fn typing_anywhere_in_an_equation_is_only_that() {
+    use zcel_core::math::edit;
+
+    let book = load();
+    for drawing in book.drawings(sheet(&book, "Corpus")) {
+        let typed = text(drawing).typed();
+        let zone = edit::zones(&typed)[0].clone();
+        let (places, _) = edit::places(&typed[zone.clone()]);
+        let looks = |d: &Drawing| written(source(d))[0].matches("<m:ctrlPr>").count();
+        let was = equations(drawing)[0].joined();
+        for (at, place) in places.iter().enumerate() {
+            let new = typed_at(drawing, at, "7");
+            let mut line = typed[zone.clone()].to_owned();
+            line.insert(place.at, '7');
+            assert_eq!(
+                equations(&new)[0].joined().row,
+                edit::decode(&line),
+                "{} at {at}",
+                drawing.name
+            );
+            assert_eq!(looks(&new), looks(drawing));
+            let back = edited(&new, &[ShapeEdit::Text(typed.clone())]).unwrap();
+            assert_eq!(equations(&back)[0].joined(), was, "{}", drawing.name);
+            assert_eq!(looks(&back), looks(drawing));
+        }
+    }
+}
+
+/// Several equations in one paragraph stay so when one is typed in.
+#[test]
+fn equations_one_under_another_stay_equations() {
+    const TWO: &str = concat!(
+        r#"<a14:m><m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">"#,
+        r#"<m:oMath><m:r><a:rPr sz="1400"/><m:t>1</m:t></m:r></m:oMath><m:oMath><m:r><a:rPr sz="1600"/><m:t>2</m:t></m:r></m:oMath>"#,
+        r#"</m:oMathPara></a14:m>"#,
+    );
+    let book = load();
+    let first = with_math(named(&book, sheet(&book, "Corpus"), "E1"), TWO);
+    let typed = text(&first).typed();
+    let new = edited(&first, &[ShapeEdit::Text(typed.replace('2', "23"))]).unwrap();
+    let expected = TWO.replace("<m:t>2<", "<m:t>23<");
+    assert_eq!(written(source(&new)), [expected]);
+    // In a line of text they are the rows of one, each as it was.
+    let beside = format!("So {typed}");
+    let new = edited(&first, &[ShapeEdit::Text(beside)]).unwrap();
+    assert_eq!(equations(&new)[0].row, equations(&first)[0].row);
+    let xml = written(source(&new))[0];
+    assert!(xml.contains(r#"sz="1400""#) && xml.contains(r#"sz="1600""#));
+}
+
+/// Letters of mathematics set upright by hand are parted as the others
+/// are: Excel loses half a letter of a run with Greek and Latin in it.
+#[test]
+fn greek_and_latin_letters_are_never_in_one_run() {
+    use zcel_core::math::{Run, Style, edit};
+
+    let book = load();
+    let first = named(&book, sheet(&book, "Corpus"), "E1");
+    for style in [
+        Style {
+            normal: true,
+            ..Style::default()
+        },
+        Style {
+            literal: true,
+            ..Style::default()
+        },
+    ] {
+        let run = Element::Run(Run {
+            text: "𝜋𝑟".to_owned(),
+            style,
+        });
+        let equation = Equation {
+            display: true,
+            row: vec![run],
+            ..Equation::default()
+        };
+        let new = edited(first, &[ShapeEdit::Text(edit::zone(&equation))]).unwrap();
+        assert!(!source(&new).contains("𝜋𝑟</m:t>"));
+        assert_eq!(equations(&new)[0].joined(), equation);
+    }
+}
+
+/// The characters zcel marks an equation with are no marks in a file, and
+/// typing elsewhere in the text leaves the runs that have them alone.
+#[test]
+fn marks_in_the_text_of_a_file_are_no_equation() {
+    let book = load();
+    let inline = named(&book, sheet(&book, "Kept"), "Inline");
+    let (xml, anchor) = inline.source.clone().unwrap();
+    let odd = "\u{FFFA}ab\u{FFFB}\u{FDD0} exactly";
+    let xml = xml.replace(" exactly", odd);
+    let mut drawing = inline.clone();
+    drawing.source = Some((xml.into(), anchor));
+    let drawing = edited(&drawing, &[]).unwrap();
+    assert_eq!(equations(&drawing).len(), 1);
+    let typed = text(&drawing).typed();
+    assert!(typed.contains("ab exactly"));
+    let more = typed + "!";
+    let new = edited(&drawing, &[ShapeEdit::Text(more)]).unwrap();
+    assert_eq!(equations(&new).len(), 1);
+    assert!(source(&new).contains(odd));
+}
+
+/// An equation so deep that the drawing part around it could not be read
+/// again is not put in a shape: the sheet would lose all its drawings.
+#[test]
+fn an_equation_is_never_too_deep_for_its_part() {
+    use zcel_core::math::{Run, edit};
+
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = named(&book, corpus, "E1");
+    let mut refused = 0;
+    // A matrix takes three levels, an array two.
+    for matrices in 34..=40 {
+        for arrays in 0..=(40 - matrices) {
+            let mut row = vec![Element::Run(Run::new("x"))];
+            for _ in 0..arrays {
+                row = vec![Element::Array { rows: vec![row] }];
+            }
+            for _ in 0..matrices {
+                row = vec![Element::Matrix {
+                    rows: vec![vec![row]],
+                    places: true,
+                }];
+            }
+            let equation = Equation {
+                display: true,
+                row,
+                ..Equation::default()
+            };
+            let typed = ShapeEdit::Text(edit::zone(&equation));
+            let Some(new) = edited(first, &[typed]) else {
+                refused += 1;
+                continue;
+            };
+            let mut book = book.clone();
+            assert!(book.set_drawing(corpus, new));
+            let back = again(&book);
+            let there = sheet(&back, "Corpus");
+            assert_eq!(back.drawings(there).count(), cases().len());
+            assert_eq!(equations(named(&back, there, "E1"))[0].row, equation.row);
+        }
+    }
+    assert!(refused > 0);
+}
