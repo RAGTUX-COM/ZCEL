@@ -695,6 +695,8 @@ pub(crate) fn merge(
         .child("definedNames")
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
+    let place = |index| placed.iter().position(|p| p.original == Some(index));
+    keep_name_kinds(&mut names, &orig_workbook, place, target.keeps_macros());
     // Built-in names are the original's to keep, except the filter range,
     // an advanced filter's ranges, print areas and print titles, which the
     // book writes itself.
@@ -2721,6 +2723,77 @@ pub(crate) fn with_sheet_element(
 }
 
 // ---- Defined names -----------------------------------------------------
+
+/// What a file says of a name that zcel does not go by: that it is a
+/// macro or a function, how it is run and what is told of it.
+const NAME_KINDS: [&str; 11] = [
+    "customMenu",
+    "description",
+    "help",
+    "statusBar",
+    "function",
+    "vbProcedure",
+    "xlm",
+    "functionGroupId",
+    "shortcutKey",
+    "publishToServer",
+    "workbookParameter",
+];
+
+/// Gives the `names` written what the original workbook says of those of
+/// the same name; `place` is where a sheet of the original is now. Excel
+/// opens no file without `macros` that says a name is one.
+fn keep_name_kinds(
+    names: &mut [String],
+    original: &Doc,
+    place: impl Fn(usize) -> Option<usize>,
+    macros: bool,
+) {
+    // By the name, and the sheet it is of.
+    type Kinds<'a> = HashMap<(String, Option<usize>), Vec<(&'a str, String)>>;
+    let mut kinds = Kinds::new();
+    for child in original
+        .children_named("definedNames")
+        .flat_map(|d| children(&d.xml))
+    {
+        let Some(tag) = Tag::parse(&child.xml) else {
+            continue;
+        };
+        let said: Vec<(&str, String)> = NAME_KINDS
+            .into_iter()
+            .filter(|key| macros || *key != "xlm")
+            .filter_map(|key| Some((key, tag.get_raw(key)?)))
+            .collect();
+        let sheet = tag.get("localSheetId").map(|i| i.parse().ok());
+        let sheet = match sheet {
+            None => None,
+            Some(index) => match index.and_then(&place) {
+                Some(now) => Some(now),
+                None => continue,
+            },
+        };
+        if let (Some(name), false) = (tag.get("name"), said.is_empty()) {
+            kinds.insert((name.to_lowercase(), sheet), said);
+        }
+    }
+    if kinds.is_empty() {
+        return;
+    }
+    for name in names {
+        let Some((mut tag, inner)) = split_element(name) else {
+            continue;
+        };
+        let sheet = tag.get("localSheetId").and_then(|i| i.parse().ok());
+        let key = (tag.get("name").unwrap_or_default().to_lowercase(), sheet);
+        if let Some(said) = kinds.get(&key) {
+            for (key, value) in said {
+                tag.set(key, value.clone());
+            }
+            let xml = tag.to_xml(inner);
+            *name = xml;
+        }
+    }
+}
 
 /// What the writer cannot put on a `<definedName>`: whether it is hidden
 /// and its comment.
