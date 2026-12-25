@@ -205,3 +205,63 @@ fn what_an_axis_says_is_over_the_bars() {
         .unwrap();
     assert!(last_bar < first_name);
 }
+
+/// Whether every mark has a place.
+fn placed(marks: &[Mark]) -> bool {
+    let all = |values: &[f32]| values.iter().all(|v| v.is_finite());
+    marks.iter().all(|m| match m {
+        Mark::Rect { x, y, w, h, .. } => all(&[*x, *y, *w, *h]),
+        Mark::Line { points, .. } | Mark::Polygon { points, .. } => {
+            points.iter().all(|p| all(&[p.0, p.1]))
+        }
+        Mark::Text { x, y, .. } | Mark::Turned { x, y, .. } => all(&[*x, *y]),
+    })
+}
+
+/// A file can give a crossing that is no number and a base no logarithm
+/// has: the chart is drawn as if it said neither.
+#[test]
+fn a_crossing_and_a_base_that_are_no_numbers_are_passed_over() {
+    let rows = ["1e308", "5", "-1e308"];
+    let plain = drawn(columns(), &rows, |_| {});
+    assert!(placed(&plain));
+    let odd = drawn(columns(), &rows, |c| {
+        c.value_axis.crosses = Crossing::At(f64::NAN);
+        c.category_axis.crosses = Crossing::At(f64::INFINITY);
+    });
+    assert_eq!(odd, plain);
+    let odd = drawn(columns(), &rows, |c| {
+        c.value_axis.log = Some(1.000_000_000_000_000_2);
+    });
+    assert_eq!(odd, plain);
+}
+
+/// Bubbles at or below zero have no place on a logarithmic axis, as the
+/// points of a scatter chart have none.
+#[test]
+fn bubbles_not_above_zero_are_left_off_a_logarithmic_axis() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (r, row) in ["0 3 1", "-2 4 2", "10 5 3", "100 0 4"].iter().enumerate() {
+        for (c, text) in row.split(' ').enumerate() {
+            let at = CellRef::new(r as u32, c as u32);
+            book.set_input(sheet, at, text).unwrap();
+        }
+    }
+    let range = crate::CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+    let mut chart = book
+        .chart_from_range(sheet, range, ChartForm::Bubble)
+        .unwrap();
+    let measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size * 0.5;
+    let circles = |chart: &Chart| {
+        let marks = layout(chart, &book.chart_data(sheet, chart), SIZE, &measure);
+        assert!(placed(&marks));
+        let round = |m: &&Mark| matches!(m, Mark::Polygon { points, .. } if points.len() > 8);
+        marks.iter().filter(round).count()
+    };
+    assert_eq!(circles(&chart), 4);
+    chart.category_axis.log = Some(10.);
+    assert_eq!(circles(&chart), 2);
+    chart.value_axis.log = Some(10.);
+    assert_eq!(circles(&chart), 1);
+}

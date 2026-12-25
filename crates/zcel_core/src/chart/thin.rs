@@ -99,11 +99,16 @@ const OUTLINE: usize = 80;
 /// Pixels in which one text is drawn, of very many.
 const TEXT_PLACE: f32 = 3.;
 
+/// One cell past the last of the largest chart [`seen`] looks at.
+const FURTHEST: i32 = 8192 + 1;
+
 /// The cells from `a` to `b` have their middles in, or the one between
 /// them where none has.
 fn span(a: f32, b: f32) -> std::ops::Range<i32> {
     let (a, b) = (a.min(b) * CELLS, a.max(b) * CELLS);
-    let (from, to) = ((a - 0.5).ceil() as i32, (b - 0.5).ceil() as i32);
+    // Past the largest chart there is one cell, which nothing covers.
+    let held = |v: f32| ((v - 0.5).ceil() as i32).clamp(-1, FURTHEST);
+    let (from, to) = (held(a), held(b));
     if from < to {
         from..to
     } else {
@@ -143,8 +148,8 @@ fn cells(mark: &Mark, runs: &mut Vec<(i32, std::ops::Range<i32>)>) {
             for n in 0..points.len() {
                 let (a, b) = (points[n], points[(n + 1) % points.len()]);
                 let (high, low) = if a.1 <= b.1 { (a, b) } else { (b, a) };
-                let from = (high.1 * CELLS - 0.5).ceil() as i32;
-                let to = (low.1 * CELLS - 0.5).ceil() as i32;
+                let held = |y: f32| ((y * CELLS - 0.5).ceil() as i32).clamp(-1, FURTHEST);
+                let (from, to) = (held(high.1), held(low.1));
                 cuts.extend((from..to).map(|row| {
                     let y = (row as f32 + 0.5) / CELLS;
                     let share = (y - high.1) / (low.1 - high.1);
@@ -412,6 +417,43 @@ mod tests {
         let marks = vec![square(3., 1), square(20., 2), square(3., 3), square(5., 4)];
         // The first is under the third, which the fourth covers in part.
         assert_eq!(seen(marks.clone()), marks[1..]);
+    }
+
+    /// A mark that reaches far past the chart costs no more than one
+    /// that ends at its edge, and is still drawn.
+    #[test]
+    fn a_mark_far_larger_than_the_chart_is_looked_at_as_far_as_the_chart_goes() {
+        let dot = |n: usize| Mark::Rect {
+            x: (n % 100) as f32,
+            y: (n / 100) as f32,
+            w: 1.,
+            h: 1.,
+            fill: Some(n as u32),
+            stroke: None,
+        };
+        let mut marks: Vec<Mark> = (0..MANY + 10).map(dot).collect();
+        let huge = Mark::Rect {
+            x: -1e30,
+            y: -1e30,
+            w: 2e30,
+            h: 2e30,
+            fill: Some(7),
+            stroke: None,
+        };
+        let stroke = Mark::Line {
+            points: vec![(5., -3e9), (5., 3e9)],
+            color: 0,
+            width: 1.,
+        };
+        let shape = Mark::Polygon {
+            points: vec![(0., -2e9), (50., 2e9), (-50., 2e9)],
+            fill: 9,
+        };
+        marks.insert(0, shape.clone());
+        marks.insert(0, stroke.clone());
+        marks.insert(0, huge.clone());
+        let seen = seen(marks);
+        assert!(seen.contains(&huge) && seen.contains(&stroke) && seen.contains(&shape));
     }
 
     #[test]

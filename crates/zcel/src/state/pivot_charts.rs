@@ -171,6 +171,10 @@ impl GridState {
     /// The + and - on a PivotChart: shows the next field of its axis under
     /// the items it shows, or hides the innermost it shows.
     pub fn expand_pivot_axis(&mut self, index: usize, expand: bool) -> Result<(), String> {
+        // Excel changes no PivotTable while sheets are grouped.
+        if self.is_grouped() {
+            return Ok(());
+        }
         let pivot = self.book.pivot_tables().get(index);
         let pivot = pivot.ok_or("There is no such PivotTable")?;
         let rows = &pivot.rows;
@@ -346,6 +350,19 @@ mod tests {
         assert_eq!(s.undo.len(), steps);
         s.expand_pivot_axis(0, true).unwrap();
         assert_eq!(drawn(&s)[0].1.len(), 4);
+    }
+
+    /// The + and - drawn on a chart are there while sheets are grouped,
+    /// when Excel lets no PivotTable be changed.
+    #[test]
+    fn plus_and_minus_leave_the_table_alone_while_sheets_are_grouped() {
+        let mut s = tabled();
+        s.insert_chart(ChartType::Column).unwrap();
+        s.arrange_pivot(0, |p| p.rows = vec![0, 1]).unwrap();
+        s.group_all_sheets();
+        let (tables, steps) = (s.book.pivot_tables().to_vec(), s.undo.len());
+        s.expand_pivot_axis(0, false).unwrap();
+        assert_eq!((s.book.pivot_tables(), s.undo.len()), (&tables[..], steps));
     }
 
     #[test]
