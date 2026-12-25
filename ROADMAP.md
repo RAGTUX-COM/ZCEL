@@ -7424,6 +7424,18 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
+- **M** ~~What the second review of the charts found and left: claimed
+  points, integer overflow, secondary axes, 100% stacked axes, very many
+  pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
+  `zcel_io/tests/secondary_axes.rs` holds that secondary axes are read
+  from sixteen charts Excel made (`make-secondary-axes.ps1`), kept, patched
+  and rewritten; Excel reports the same crossings, label sides and
+  directions of zcel's file as of its own. Decisions: the pieces of a pile
+  of more than 2,000 in all that are too small to be told apart are drawn as
+  one (`chart/thin.rs`, `piles`), and round columns of so many have eight
+  sides; a chart without a series made a Radar becomes one with markers,
+  because Excel's does. Left: the secondary horizontal axis of a
+  scatter chart is not drawn.
 
 ### 0.4-I. PivotTables and slicers
 

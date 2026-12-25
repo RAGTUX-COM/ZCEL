@@ -140,6 +140,7 @@ python tools/oracle/windows/make-entry-corpus.py        # writes the cell entrie
 pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
 pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
+pwsh tools/oracle/windows/make-secondary-axes.ps1 [-Read file]  # where secondary axes cross, run and are labelled; or what Excel says of them in a file
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds

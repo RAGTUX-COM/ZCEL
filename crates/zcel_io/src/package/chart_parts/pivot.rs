@@ -260,10 +260,10 @@ pub(super) fn dressed(xml: &str, chart: &Chart, book: &Book) -> Option<String> {
         Some((sheet, name)) => {
             // The file's own name stands before the table's; Excel goes by
             // the sheet and the table, and writes the name anew.
-            let file = link
-                .source
-                .rfind(']')
-                .map_or("[Book1.xlsx]", |i| &link.source[..=i]);
+            let file = match link.source_file() {
+                "" => "[Book1.xlsx]",
+                file => file,
+            };
             format!("{file}{}!{name}", book.sheet_name(*sheet))
         }
         None => link.source.clone(),

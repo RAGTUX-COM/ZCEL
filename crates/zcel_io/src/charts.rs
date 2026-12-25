@@ -3,6 +3,8 @@
 //! legend and the axes. Everything else in the
 //! part stays in the file, which a save carries through untouched.
 
+use std::cell::Cell;
+
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
@@ -11,6 +13,7 @@ use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
     FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
     Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    by_point,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -153,6 +156,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         .map(axes_of)
         .find(|axes| !axes.is_empty())
         .unwrap_or_default();
+    let room = Room::new();
     let mut plots = Vec::new();
     for node in &area.children {
         let grouping = match node.val("grouping") {
@@ -234,7 +238,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         plots.push(Plot {
             series: node
                 .all("ser")
-                .map(|s| series(s, &accents, plot_labels.as_ref()))
+                .map(|s| series(s, &accents, plot_labels.as_ref(), &room))
                 .collect(),
             // Pies vary their slices unless told not to.
             vary_colors: node.flag("varyColors").unwrap_or(pie),
@@ -249,7 +253,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     // A title is written in the chart, or read from a cell (`strRef`).
     let title_of = |t: &Node| {
         t.at(&["tx", "strRef"])
-            .map(source)
+            .map(|t| source(t, &room))
             .unwrap_or_else(|| literal(&t.rich_text()))
     };
     let axis = |node: &Node| AxisOptions {
@@ -302,12 +306,6 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             Some("none") => LabelSide::None,
             _ => LabelSide::Near,
         },
-    };
-    // The secondary axes are drawn facing the primary ones, wherever they
-    // say they cross.
-    let facing = |mut axis: AxisOptions| {
-        (axis.crosses, axis.labels) = Default::default();
-        axis
     };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.
@@ -377,8 +375,8 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
-        secondary_value_axis: secondary_value_axis.map(facing).unwrap_or_default(),
-        secondary_category_axis: secondary_category_axis.map_or_else(AxisOptions::hidden, facing),
+        secondary_value_axis: secondary_value_axis.unwrap_or_else(AxisOptions::facing),
+        secondary_category_axis: secondary_category_axis.unwrap_or_else(AxisOptions::hidden),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         style: None,
@@ -393,7 +391,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             keys: table.flag("showKeys").unwrap_or(true),
         }),
         painted: Default::default(),
-        pivot: pivot_link(space, &accents),
+        pivot: pivot_link(space, &accents, &room),
         view: view(chart, area),
     };
     // One that says nothing shows the only series' name, or Excel's words
@@ -568,7 +566,7 @@ pub(crate) fn literal(text: &str) -> Source {
 
 /// The PivotTable a chart is of (`pivotSource`), the formats its series
 /// have and the buttons it shows.
-fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
+fn pivot_link(space: &Node, accents: &[u32; 6], room: &Room) -> Option<PivotLink> {
     let from = space.child("pivotSource")?;
     let exts = || space.child("extLst").into_iter().flat_map(|l| l.all("ext"));
     let options = exts().find_map(|e| e.child("pivotOptions"));
@@ -590,7 +588,7 @@ fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
         .into_iter()
         .flat_map(|l| l.all("pivotFmt"))
         .filter_map(|node| {
-            let mut look = series(node, accents, None);
+            let mut look = series(node, accents, None, room);
             // The first accent is what one without a colour of its own is
             // given.
             for color in [&mut look.fill, &mut look.line] {
@@ -608,27 +606,21 @@ fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
         .find_map(|n| n.child("ser")?.child("cat"));
     let mut levels = Vec::new();
     if let Some(cache) = categories.and_then(|c| c.at(&["multiLvlStrRef", "multiLvlStrCache"])) {
-        let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok());
-        let mut count = count.unwrap_or(0).min(1 << 20);
-        let place = |pt: &Node| pt.attr("idx").and_then(|i| i.parse::<usize>().ok());
-        // A file can claim any count for any number of levels: past what
-        // a table has, the points that are there say how many matter.
-        if cache.all("lvl").count().saturating_mul(count) > 1 << 22 {
-            let points = cache.all("lvl").flat_map(|l| l.all("pt")).filter_map(place);
-            count = count.min(points.max().map_or(0, |last| last + 1));
-        }
         for level in cache.all("lvl") {
-            let mut names = vec![String::new(); count];
-            for pt in level.all("pt") {
-                if let Some(i) = place(pt)
-                    && let (Some(name), Some(v)) = (names.get_mut(i), pt.child("v"))
-                {
-                    name.clone_from(&v.text);
-                }
-            }
-            levels.insert(0, names);
+            let names = points(cache, level, room, |text| text.to_owned());
+            levels.insert(
+                0,
+                names.into_iter().map(Option::unwrap_or_default).collect(),
+            );
         }
-    } else if let Some(one) = categories.and_then(data) {
+        // The levels are as long as the longest, however it was held.
+        let longest = levels.iter().map(Vec::len).max().unwrap_or(0);
+        for names in &mut levels {
+            if room.takes(longest - names.len()) {
+                names.resize(longest, String::new());
+            }
+        }
+    } else if let Some(one) = categories.and_then(|c| data(c, room)) {
         let text = |d: Option<Datum>| match d {
             Some(Datum::Text(t)) => t,
             Some(Datum::Number(n)) => n.to_string(),
@@ -651,9 +643,69 @@ fn pivot_link(space: &Node, accents: &[u32; 6]) -> Option<PivotLink> {
     })
 }
 
+/// The most points a series has: as many as a sheet has rows.
+const MOST_POINTS: usize = 1 << 20;
+
+/// How many more places without a point the caches of one part may have.
+/// A file can claim any count for any number of them, and give a point any
+/// place: the points it has are held whatever the count, being no more
+/// than the file is long, and what lies between and after them only as far
+/// as this goes.
+pub(crate) struct Room(Cell<usize>);
+
+impl Room {
+    /// More than Excel's charts have, and no more memory than a chart is
+    /// worth.
+    pub(crate) fn new() -> Self {
+        Self(Cell::new(1 << 21))
+    }
+
+    /// Puts `value` in place `index` of `out`, unless that is further off
+    /// than there is room for or than a sheet has rows.
+    pub(crate) fn put<T: Clone>(&self, out: &mut Vec<Option<T>>, index: usize, value: T) {
+        if index >= out.len() {
+            if index >= MOST_POINTS || !self.takes(index - out.len()) {
+                return;
+            }
+            out.resize(index + 1, None);
+        }
+        out[index] = Some(value);
+    }
+
+    /// Takes `places` of what there is, or nothing if there are not so many.
+    fn takes(&self, places: usize) -> bool {
+        let left = self.0.get().checked_sub(places);
+        self.0.set(left.unwrap_or(self.0.get()));
+        left.is_some()
+    }
+}
+
+/// The points under `node`, each put through `read`, in their places; as
+/// many places as `cache` says there are, while there is `room` for them.
+fn points<T: Clone>(
+    cache: &Node,
+    node: &Node,
+    room: &Room,
+    read: impl Fn(&str) -> T,
+) -> Vec<Option<T>> {
+    let mut out: Vec<Option<T>> = Vec::new();
+    for pt in node.all("pt") {
+        let index = pt.attr("idx").and_then(|i| i.parse::<usize>().ok());
+        if let (Some(index), Some(v)) = (index, pt.child("v")) {
+            room.put(&mut out, index, read(&v.text));
+        }
+    }
+    let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok());
+    let count = count.unwrap_or(0).min(MOST_POINTS);
+    if count > out.len() && room.takes(count - out.len()) {
+        out.resize(count, None);
+    }
+    out
+}
+
 /// A reference with its cache (`strRef`, `numRef`, `multiLvlStrRef`), or
 /// literal data (`strLit`, `numLit`).
-fn source(node: &Node) -> Source {
+fn source(node: &Node, room: &Room) -> Source {
     let cache = node
         .children
         .iter()
@@ -662,36 +714,16 @@ fn source(node: &Node) -> Source {
         .or_else(|| node.at(&["multiLvlStrCache", "lvl"]))
         .or_else(|| matches!(node.name.as_str(), "strLit" | "numLit").then_some(node));
     let numeric = cache.is_some_and(|c| c.name.starts_with("num"));
-    let mut cached = Vec::new();
-    if let Some(cache) = cache {
-        let count = cache
-            .val("ptCount")
-            // Of several levels, given once for all.
-            .or_else(|| node.child("multiLvlStrCache")?.val("ptCount"))
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0)
-            // A file can claim any count; the points say how many matter.
-            .min(1 << 20);
-        cached.resize(count, None);
-        for pt in cache.all("pt") {
-            let Some(index) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok()) else {
-                continue;
-            };
-            let Some(text) = pt.child("v").map(|v| v.text.clone()) else {
-                continue;
-            };
-            if index >= cached.len() {
-                if index >= 1 << 20 {
-                    continue;
-                }
-                cached.resize(index + 1, None);
-            }
-            cached[index] = Some(match text.trim().parse::<f64>() {
-                Ok(n) if numeric => Datum::Number(n),
-                _ => Datum::Text(text),
-            });
-        }
-    }
+    let read = |text: &str| match text.trim().parse::<f64>() {
+        Ok(n) if numeric => Datum::Number(n),
+        _ => Datum::Text(text.to_owned()),
+    };
+    // Of several levels, the count is given once for all.
+    let counted = node.child("multiLvlStrCache").or(cache);
+    let cached = match cache.zip(counted) {
+        Some((cache, counted)) => points(counted, cache, room, read),
+        None => Vec::new(),
+    };
     Source {
         formula: node.child("f").map(|f| f.text.trim().to_owned()),
         slot: node.child("f").map(|f| f.slot),
@@ -703,7 +735,7 @@ fn source(node: &Node) -> Source {
 }
 
 /// The data under `tx`, `cat`, `val`, `xVal` or `yVal`.
-fn data(node: &Node) -> Option<Source> {
+fn data(node: &Node, room: &Room) -> Option<Source> {
     if let Some(v) = node.child("v") {
         return Some(literal(&v.text));
     }
@@ -715,7 +747,7 @@ fn data(node: &Node) -> Option<Source> {
                 "strRef" | "numRef" | "multiLvlStrRef" | "strLit" | "numLit"
             )
         })
-        .map(source)
+        .map(|c| source(c, room))
 }
 
 /// The colour a fill names: an RGB value, or one of the theme's accents,
@@ -751,12 +783,20 @@ fn labels(node: &Node) -> Option<DataLabels> {
         }),
         separator: node.child("separator").map(|s| s.text.clone()),
         format: own_format(node),
-        hidden: node
-            .all("dLbl")
-            .filter(|l| l.flag("delete") == Some(true))
-            .filter_map(|l| l.val("idx")?.parse().ok())
-            .collect(),
+        hidden: in_order(
+            node.all("dLbl")
+                .filter(|l| l.flag("delete") == Some(true))
+                .filter_map(|l| l.val("idx")?.parse().ok()),
+        ),
     })
+}
+
+/// The points of `of`, each once and in order.
+pub(crate) fn in_order(of: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut points: Vec<u32> = of.collect();
+    points.sort_unstable();
+    points.dedup();
+    points
 }
 
 /// The number format of `numFmt` under `node`, unless it follows the
@@ -837,12 +877,12 @@ fn trendline(node: &Node, accents: &[u32; 6]) -> Option<Trendline> {
     })
 }
 
-fn error_bars(node: &Node, accents: &[u32; 6]) -> Option<ErrorBars> {
+fn error_bars(node: &Node, accents: &[u32; 6], room: &Room) -> Option<ErrorBars> {
     let value = node
         .val("val")
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(1.);
-    let custom = |name: &str| node.child(name).and_then(data);
+    let custom = |name: &str| node.child(name).and_then(|n| data(n, room));
     let amount = match node.val("errValType").unwrap_or("fixedVal") {
         "fixedVal" => ErrorAmount::Fixed(value),
         "percentage" => ErrorAmount::Percent(value),
@@ -867,7 +907,13 @@ fn error_bars(node: &Node, accents: &[u32; 6]) -> Option<ErrorBars> {
     })
 }
 
-fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> Series {
+fn series(
+    node: &Node,
+    accents: &[u32; 6],
+    plot_labels: Option<&DataLabels>,
+    room: &Room,
+) -> Series {
+    let data = |node: &Node| data(node, room);
     let shape = node.child("spPr");
     let line = shape.and_then(|s| s.child("ln"));
     Series {
@@ -901,14 +947,15 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
             .and_then(|s| s.attr("val"))
             .map(|symbol| symbol != "none"),
         smooth: node.flag("smooth").unwrap_or(false),
-        point_fills: node
-            .all("dPt")
-            .filter_map(|pt| {
-                let index = pt.val("idx")?.parse().ok()?;
-                let fill = color(pt.at(&["spPr", "solidFill"])?, accents)?;
-                Some((index, fill))
-            })
-            .collect(),
+        point_fills: by_point(
+            node.all("dPt")
+                .filter_map(|pt| {
+                    let index = pt.val("idx")?.parse().ok()?;
+                    let fill = color(pt.at(&["spPr", "solidFill"])?, accents)?;
+                    Some((index, fill))
+                })
+                .collect(),
+        ),
         extras: SeriesExtras {
             labels: node
                 .child("dLbls")
@@ -935,21 +982,22 @@ fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> 
                 .collect(),
             error_bars: node
                 .all("errBars")
-                .filter_map(|e| error_bars(e, accents))
+                .filter_map(|e| error_bars(e, accents, room))
                 .collect(),
             explosion: node
                 .val("explosion")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
-            exploded: node
-                .all("dPt")
-                .filter_map(|p| {
-                    Some((
-                        p.val("idx")?.parse().ok()?,
-                        p.val("explosion")?.parse().ok()?,
-                    ))
-                })
-                .collect(),
+            exploded: by_point(
+                node.all("dPt")
+                    .filter_map(|p| {
+                        Some((
+                            p.val("idx")?.parse().ok()?,
+                            p.val("explosion")?.parse().ok()?,
+                        ))
+                    })
+                    .collect(),
+            ),
         },
     }
 }
@@ -1190,24 +1238,81 @@ mod tests {
         assert!(moved.ends_with("<c:perf>x</c:perf></c:ser>"));
         assert_eq!(moved.matches("<c:f>").count(), 2);
     }
-    /// A PivotChart's part can claim a million points for each of any
-    /// number of levels of labels: past what a table has, the levels are
-    /// as long as the points there are, and of a real chart as it says.
+
+    /// What a part says of each of very many points, in any order, is
+    /// found again without going through it all for each.
     #[test]
-    fn levels_of_labels_are_no_longer_than_their_points_where_very_many_are_claimed() {
-        let part = |levels: usize, count: u64| {
-            let level = r#"<c:lvl><c:pt idx="0"><c:v>a</c:v></c:pt><c:pt idx="1"><c:v>b</c:v></c:pt></c:lvl>"#;
+    fn very_many_slices_each_with_a_look_of_its_own_are_drawn_without_waiting() {
+        const SLICES: u32 = 100_000;
+        let points: String = (0..SLICES)
+            .rev()
+            .map(|i| format!(r#"<c:dPt><c:idx val="{i}"/><c:explosion val="{}"/><c:spPr><a:solidFill><a:srgbClr val="{i:06X}"/></a:solidFill></c:spPr></c:dPt>"#, i % 50))
+            .collect();
+        let labels: String = (0..SLICES)
+            .map(|i| format!(r#"<c:dLbl><c:idx val="{i}"/><c:delete val="1"/></c:dLbl>"#))
+            .collect();
+        let values: String = (0..SLICES)
+            .map(|i| format!(r#"<c:pt idx="{i}"><c:v>1</c:v></c:pt>"#))
+            .collect();
+        let started = std::time::Instant::now();
+        let chart = chart(&format!(
+            r#"<c:plotArea><c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>{points}<c:dLbls>{labels}<c:showVal val="1"/></c:dLbls><c:val><c:numLit><c:ptCount val="{SLICES}"/>{values}</c:numLit></c:val></c:ser></c:pieChart></c:plotArea>"#
+        ));
+        let series = &chart.plots[0].series[0];
+        assert_eq!(series.detail.pulled(49), 49);
+        assert_eq!(series.detail.pulled(SLICES), 0);
+        assert_eq!(series.point_fills[7], (7, 7));
+        let book = zcel_core::Book::new();
+        let data = book.chart_data(book.first_sheet(), &chart);
+        zcel_core::chart::layout(&chart, &data, (480., 288.), &|t, s, _| {
+            t.len() as f32 * s / 2.
+        });
+        // A few seconds without optimization on a busy machine; minutes
+        // when each point goes through all the others.
+        assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    }
+
+    /// A part can claim a million points for each of any number of series
+    /// or levels of labels, and put a point in the last place of each: the
+    /// points it has are read, and the places between them only as far as
+    /// a chart has them. A real chart's are as it says.
+    #[test]
+    fn caches_are_no_longer_than_their_points_where_very_many_are_claimed() {
+        let point = |i: u32, v: &str| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#);
+        let part = |sources: usize, count: u64, last: u32| {
+            let level = format!("<c:lvl>{}{}</c:lvl>", point(0, "a"), point(1, "b"));
+            let values = format!(
+                r#"<c:ser><c:idx val="0"/><c:val><c:numLit><c:ptCount val="{count}"/>{}{}</c:numLit></c:val></c:ser>"#,
+                point(0, "1"),
+                point(last, "2"),
+            );
             format!(
-                r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:pivotSource><c:name>[b.xlsx]S!T</c:name><c:fmtId val="0"/></c:pivotSource><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:cat><c:multiLvlStrRef><c:f>S!$A$2:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="{count}"/>{}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
-                level.repeat(levels)
+                r#"{HEAD}<c:pivotSource><c:name>[b.xlsx]S!T</c:name><c:fmtId val="0"/></c:pivotSource><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:cat><c:multiLvlStrRef><c:f>S!$A$2:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="{count}"/>{}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat></c:ser>{}</c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+                level.repeat(sources),
+                values.repeat(sources),
             )
         };
-        let lengths = |xml: &str| -> Vec<usize> {
+        let read = |xml: &str| {
             let chart = read(xml, OFFICE_ACCENTS).unwrap();
-            let link = chart.pivot.unwrap();
-            link.levels.iter().map(Vec::len).collect()
+            let levels = &chart.pivot.as_ref().unwrap().levels;
+            let levels: Vec<usize> = levels.iter().map(Vec::len).collect();
+            let values = chart.plots[0]
+                .series
+                .iter()
+                .filter_map(|s| s.values.clone());
+            (levels, values.map(|v| v.cached).collect::<Vec<_>>())
         };
-        assert_eq!(lengths(&part(2, 5)), [5, 5]);
-        assert_eq!(lengths(&part(8, 4_000_000_000)), [2; 8]);
+        let (levels, values) = read(&part(2, 5, 1));
+        assert_eq!(levels, [5, 5]);
+        let two = [Some(Datum::Number(1.)), Some(Datum::Number(2.))];
+        assert_eq!(values[0][..2], two);
+        assert_eq!(values[1][2..], [None, None, None]);
+        for last in [1, (1 << 20) - 1] {
+            let (levels, values) = read(&part(3000, 4_000_000_000, last));
+            assert!(levels.iter().all(|n| *n >= 2));
+            assert!(values.iter().all(|v| v[0] == two[0]));
+            let held = levels.iter().sum::<usize>() + values.iter().map(Vec::len).sum::<usize>();
+            assert!(held < 1 << 22, "{held} places");
+        }
     }
 }
