@@ -413,7 +413,7 @@ impl Workbook {
         let Some(from) = self.state.note_box_on_sheet(cell) else {
             return;
         };
-        if !self.state.may_drag_drawing() {
+        if !self.state.may_add_drawing() {
             self.apply(cx, |_| {});
             return;
         }

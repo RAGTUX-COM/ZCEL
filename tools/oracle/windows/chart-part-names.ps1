@@ -2,12 +2,12 @@
 # in the Chart Elements box of the Chart Format tab, which
 # crates/zcel_core/src/chart/parts.rs names them by:
 #
-#   pwsh tools/oracle/windows/chart-part-names.ps1
+#   pwsh tools/excel_equation/rundesk.ps1 -Script <full path of this script> -Log <full path of what it says> -Seconds 600
 #
 # Each part is selected through the object model and the box read through
 # UI Automation. The ribbon is not there in a hidden Excel, so this one is
-# shown, moved off the screen first. A line reads what was selected, then
-# what the box says. PowerShell 7 and a desktop Excel.
+# shown, on the private desktop rundesk.ps1 makes, and the script refuses to
+# run elsewhere. A line reads what was selected, then what the box says. PowerShell 7 and a desktop Excel.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -19,10 +19,10 @@ function Find($root, [string] $name, $type) {
         (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $type)))
     $root.FindFirst($Scope::Descendants, $c)
 }
-$excel = Start-OwnExcel -Seconds 560
+$excel = Start-OwnExcel -Seconds 560 -PrivateDesktop
 try {
+    Show-OwnExcel $excel
     try { $excel.WindowState = -4143; $excel.Left = -4000; $excel.Top = 50; $excel.Width = 1200; $excel.Height = 700 } catch { "no move: $_" }
-    $excel.Visible = $true
     $book = $excel.Workbooks.Add()
     $sheet = $book.Sheets(1)
     $rows = 'Month North South West', 'Jan 10 30 12', 'Feb 40 25 18', 'Mar 25 15 30', 'Apr 35 20 24'

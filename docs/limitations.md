@@ -574,8 +574,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set; the dialog says so. The end it offers, a season or a quarter of
   the series ahead, is zcel's own choice. Dates that are neither evenly
   spaced nor months apart are refused. The sheet is made off the
-  window's thread, and Stop leaves the book as it was; the work already
-  begun ends by itself, unseen.
+  window's thread, and Stop leaves the book as it was. The work ends at
+  the next 4,096 cells written; only the search for the season of a long
+  series, a few seconds at most, is not broken off. Excel holds its
+  window until the sheet is made and has no Stop.
 - **Data Analysis (the Analysis ToolPak).**
   - The button is always on the Data tab; in Excel it comes with an add-in
     that is off at first. The labels and access keys of the dialogs are
@@ -1594,23 +1596,37 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,
-  line, theme style, form, size and turn. The Font and Alignment
-  groups change the whole text of a shape, not the letters selected.
-  There are no
-  picture or texture fills to choose, no presets, bevels or
-  3-D rotation among the effects of a shape or of its letters, no Edit
-  Points and no scribble or
-  curve drawn by hand. In the Format Shape pane those are shown and off,
-  as are Sketched style, Columns and the tiling of a picture fill; the
-  stops of a gradient are moved by their Position, not dragged. An object that is not Locked is
-  kept from changes on a protected sheet all the same. A connector is not joined to the shapes at its ends.
-  The shadow the theme gives a shape of an intense style is not drawn;
-  when such a shape is given another effect, Excel writes the theme's
-  shadow beside it and zcel does not, so the shadow goes.
-  Bevels and shapes turned in depth are drawn flat, and charts, SmartArt and form controls inside a group are not drawn. A
-  picture fill that is an SVG is left empty.
-  Text in a font the computer does not have (Office downloads Aptos, its
-  own default) is set in another, and may wrap elsewhere.
+  line, theme style, form, size and turn. The Font and Alignment groups
+  change the whole text of a shape, not the letters selected. There are
+  no picture or texture fills to choose, no presets, bevels or 3-D
+  rotation among the effects of a shape or of its letters, no Edit
+  Points and no scribble or curve drawn by hand. In the Format Shape
+  pane those are shown and off, as are Sketched style, Columns and the
+  tiling of a picture fill; stacked text has no Order of lines, and goes
+  from the left; the stops of a gradient are moved by their Position,
+  not dragged. Measured against Excel's pane on 2026-12-25 and left as
+  they are: Gradient fill always starts from the first preset, where
+  Excel starts from the gradient last used in the session; Linear chosen
+  after another type goes down, where Excel was seen to go from the top
+  left; a gradient stop's Position has a slider; Picture or texture fill
+  can be chosen only for a shape that has one, and such a shape gets no
+  Picture page; the sizes of an arrow wait for an arrowhead; a text
+  outline has no compound, cap or join type; the first of an effect's
+  presets is named No Shadow and the like, where Excel's is None, and a
+  glow is named without its colour; Depth and Contour have no colour,
+  3-D Format and 3-D Rotation no bevel menus, Reset, Keep text flat or
+  Distance from ground; a picture has no Artistic Effects and no presets
+  on its Picture page; a timeline's first section is named as a
+  slicer's; with nothing selected every control is shown, off, where
+  Excel shows only the choices of fill and line. A connector is not
+  joined to the shapes at its ends. The shadow, glow or reflection the
+  theme gives a shape of an intense style is not drawn until another of
+  the shape's effects is changed, which writes them into the shape.
+  Bevels and shapes turned in depth are drawn flat, and charts, SmartArt
+  and form controls inside a group are not drawn. A picture fill that is
+  an SVG is left empty. Text in a font the computer does not have
+  (Office downloads Aptos, its own default) is set in another, and may
+  wrap elsewhere.
 - **WordArt** has Excel's twenty styles, its shadows, reflections and
   glows and its forty transforms. A style, an effect or a transform is
   given to the whole text of a shape, not to the letters selected. The
@@ -1620,21 +1636,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   by its number ("Accent color 1") where Excel puts the colour's name
   before it, and the ribbon shows a button for the WordArt styles where
   Excel shows three of them. Compared with the PDFs Excel makes
-  (`zcel_io/tests/wordart.rs`), letters with a fill, an outline and effects
-  differ by at most 5.5 of 255 on average; dashes around letters begin
-  elsewhere, and where a letter hangs below its line the reflection runs
-  through it, which Excel cuts. All 40 transforms are drawn. Thirty-seven put
-  the letters of a line within two points of Excel's; Ring:
-  Outside, Warped Circle and Warp Up are up to 11, 6 and 5.5 points off
-  near the ends, because Excel stops short of its own paths there.
-  Several lines in Warped Button, three in Deflate: Top, Inflate: Bottom,
-  and text that wraps to more lines than Excel shows in a wave are
-  spaced otherwise along the line. A transform zcel does not know is kept
-  in the file and its text is set straight. Letters cut off at the sides
-  of a shape are cut in plain text only, not with an outline, a gradient
-  or a transform. Of one text no more than 20,000 letters are drawn with
-  more than a colour, and no more than 200 stretches with effects; the
-  rest is drawn plainly.
+  (`zcel_io/tests/wordart.rs`), letters with a fill, an outline and
+  effects differ by at most 5.5 of 255 on average, but for the two
+  bevels (6.7) and for dashes around letters, which begin elsewhere
+  (10.4); where a letter hangs below its line the reflection runs
+  through it, which Excel cuts. All 40 transforms are drawn.
+  Thirty-seven put the letters of a line within two points of Excel's;
+  Ring: Outside, Warped Circle and Warp Up are up to 11, 6 and 5.5
+  points off near the ends. Several lines in Warped Button, three in
+  Deflate: Top, Inflate: Bottom, and text that wraps to more lines than
+  Excel shows in a wave are spaced otherwise along the line. A transform
+  zcel does not know is kept in the file and its text is set straight.
+  Letters cut off at the sides of a shape are cut in plain text only,
+  not with an outline, a gradient or a transform. Of one text no more
+  than 20,000 letters are drawn with more than a colour, and no more
+  than 200 stretches with effects; the rest is drawn plainly.
 - **Equations** in text boxes and shapes are drawn and typed, and the
   Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
   Math, Math to LaTeX or Equation Options, which are shown disabled. A
@@ -1688,18 +1704,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the window, without Excel's "Type equation here."; an equation left
   empty is saved, and Excel leaves it out when it opens the file.
 - **Form controls** work as Excel's do, but cannot be made in zcel, and
-  Format Control has the Control and Properties tabs only: not Size,
-  Protection, or a label's and a button's font and alignment; its Alt Text
+  Format Control has the Protection, Properties and Control tabs only: not
+  Size, or a label's and a button's font and alignment; its Alt Text
   is the pane of that name. A
-  button's macro does not run, as no macro does. The wheel over a list
+  button's macro does not run, as no macro does. A control whose linked
+  cell is given text, or an error other than #N/A, shows what was last
+  chosen in it, where Excel shows what its cell last said. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Align has no
-  Snap to Grid or Snap to Shape. The Selection pane does not hide form
-  controls. Of several objects copied together, other applications are
-  given the image of the last one selected only.
+  Snap to Grid or Snap to Shape. Of several objects copied together,
+  other applications are given the image of the last one selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
   the file. It cannot be made, and its text, layout and colours cannot be
   changed. When it is sized zcel does not lay it out anew, as Excel does: the
@@ -1726,14 +1743,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a picture becomes part of its image when it goes in a cell, as in Excel,
   so taking it out again gives the image as it looked. A picture saved to a
   delimited file is an empty field.
-- **Pictures.** Remove Background, Artistic Effects, Picture Layout, the
-  Preset, Bevel and 3-D Rotation effects and Sketched borders
-  are not there, nor are sharpen and soften, saturation and
-  tone, which the Format Picture pane shows off; what a file has of them is kept. Bevels and pictures turned in
+- **Pictures.** Remove Background, Picture Layout, the Preset, Bevel and
+  3-D Rotation effects and Sketched borders are not there; what a file
+  has of them is kept. Bevels and pictures turned in
   depth are drawn flat, so five of the picture styles look plainer than in
-  Excel. Corrections are written as the brightness and contrast of the
-  picture (`a:lum`), which Excel shows and changes in its Format Picture
-  pane, where Excel's own menu writes the image again with the change made.
+  Excel.
+- **Corrections, Color and Artistic Effects** make a picture's image anew
+  from the one that was, as Excel's do, and keep both in the file. The
+  lights zcel makes differ from Excel's by less than one of 255 on the
+  whole. zcel keeps the image that was as the PNG or JPEG it is, where Excel
+  writes JPEG XR; Excel reads both. Of Artistic Effects only Blur is there.
+  A picture that has another of them in the file shows as Excel left it
+  until something is done to its image; then it is made without that
+  effect, which stays in the file, and zcel says so. A picture whose
+  background Excel removed keeps what Excel removed, whatever else is
+  changed; Remove Background is disabled, since zcel has no way to
+  tell a picture's subject from what is behind it that is good enough to
+  offer. An image of more than 50 million dots is not made
+  anew, and nor is an SVG, EMF or WMF picture, of which the last two can
+  still be made lighter and darker. An image of more than 600,000 dots is made
+  on another thread: the picture shows as it was until that is done, and a
+  save before then is without the change. Compress Pictures and Change
+  Picture drop the image that was, so that what was made of it cannot be
+  taken off afterwards.
   Cropping by hand pulls one side or corner at a time (no Ctrl for two).
   SVG pictures are shown as they are: a crop or an effect set on one is
   kept and not drawn. One that takes too much time or memory to draw, or

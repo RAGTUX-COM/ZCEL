@@ -1,110 +1,90 @@
-# Opens each file in its own hidden Excel with alerts on, and reports
-# whether Excel opened it (CLEAN), refused it (FAILED: a repair or an open
-# error), raised a dialog (DIALOG) or hung (TIMEOUT). Excel's wait for the
-# printer Windows is connecting to ("Please wait for printer connection or
-# cancel connection.") says nothing of the file: it is left to end, noted
-# under the file, and is a verdict of its own (PRINTER) only if it lasts
-# until the timeout. Exits 1 unless every file is CLEAN. With -Failed,
-# copies each file that is not CLEAN there.
+# Opens each file in its own hidden Excel and says of each
+#
+#   CLEAN     Excel opened it as it is
+#   REPAIRED  Excel opens it only after a repair, with what it took out
+#   REFUSED   Excel does not open it, repaired or not
+#   TIMEOUT   Excel was still at it after -Timeout seconds and was ended
+#   WINDOW    Excel showed a window and was ended for it, with what the
+#             window said
+#
+# Alerts are off, where Excel asks nothing: opening a file it would repair
+# is an error, and the file is then opened once more with the repair asked
+# for (CorruptLoad), which tells REPAIRED from REFUSED. Nothing shows: the
+# guard of own-excel.ps1 would end that Excel. A file with a password is
+# REFUSED, as a wrong one is given for it, and no macro is run.
+#
+# Exits 1 unless every file is CLEAN. With -Failed, copies each file that is
+# not CLEAN there.
 # Usage: open-check.ps1 [-Timeout 60] [-Retries 2] [-Failed dir] file1.xlsx ...
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [int] $Timeout = 60,
+    [ValidateRange(1, 3600)] [int] $Timeout = 60,
     [int] $Retries = 2,
     [string] $Failed,
     [Parameter(ValueFromRemainingArguments)] [string[]] $Files
 )
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$A = [System.Windows.Automation.AutomationElement]
+. "$PSScriptRoot\own-excel.ps1"
 
-function Dialogs($excelPid) {
-    $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, [int]$excelPid)
-    $A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond) |
-        Where-Object { $_.Current.ClassName -in '#32770', 'NUIDialog' }
+# What Excel took out of the file in a repair since then, from the log it
+# writes into the temporary folder, which is removed: it is this check's.
+function Read-RepairLog([string] $f, [datetime] $since) {
+    foreach ($log in Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'error*.xml' -File -ErrorAction SilentlyContinue) {
+        if ($log.LastWriteTime -lt $since) { continue }
+        try { $xml = [xml] (Get-Content -LiteralPath $log.FullName -Raw) } catch { continue }
+        if (-not $xml.recoveryLog -or -not "$($xml.recoveryLog.summary)".Contains("'$f'")) { continue }
+        # Each kind of repair is a list: removedParts, repairedRecords, ...
+        foreach ($list in $xml.recoveryLog.ChildNodes) {
+            if ($list.LocalName -notin 'logFileName', 'summary', 'additionalInfo') { $list.ChildNodes | ForEach-Object InnerText }
+        }
+        Remove-Item -LiteralPath $log.FullName -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+
+# Opens the file in an Excel of its own; $load is Excel's XlCorruptLoad, 0
+# to open it as it is and 1 to repair it.
+function Open-File([string] $f, [int] $load) {
+    $x = $null
+    try {
+        $x = Start-OwnExcel -Seconds $Timeout
+        # Macros off, for this Excel alone.
+        $x.AutomationSecurity = 3
+        # No links updated, read only, a password nobody has, not added to
+        # the recent files. By name: PowerShell cannot always leave out the
+        # arguments between.
+        $with = [ordered]@{
+            Filename = $f; UpdateLinks = 0; ReadOnly = $true; Password = 'no such password'
+            IgnoreReadOnlyRecommended = $true; AddToMru = $false; CorruptLoad = $load
+        }
+        $wb = [object].InvokeMember('Open', [Reflection.BindingFlags]::InvokeMethod, $null, $x.Workbooks,
+            [object[]] @($with.Values), $null, [Globalization.CultureInfo] 'en-US', [string[]] @($with.Keys))
+        if (-not $wb) { throw 'Open returned no workbook' }
+        $wb.Close($false)
+        [pscustomobject]@{ Verdict = 'CLEAN'; Said = '' }
+    } catch {
+        $said = $_.Exception.GetBaseException().Message
+        $end = if ($x) { Get-OwnExcelEnd $x }
+        if ($end -like 'its * seconds were up') { [pscustomobject]@{ Verdict = 'TIMEOUT'; Said = '' } }
+        elseif ($end) { [pscustomobject]@{ Verdict = 'WINDOW'; Said = $end } }
+        else { [pscustomobject]@{ Verdict = 'REFUSED'; Said = $said } }
+    } finally {
+        # Excel quits once nothing here holds a part of it. Why the guard
+        # was first, if it was, is in the verdict.
+        $wb = $null
+        Stop-AllOwnExcel 3>$null
+    }
 }
 
 function Check([string] $f) {
-    $job = Start-Job -ArgumentList $f -ScriptBlock {
-        param($f)
-        Add-Type -Namespace OpenCheck -Name User32 -MemberDefinition '
-            [DllImport("user32.dll")]
-            public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
-        $x = New-Object -ComObject Excel.Application
-        $p = [uint32]0
-        [OpenCheck.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$p) | Out-Null
-        # The pid comes first, so only this Excel is watched and stopped:
-        # another may be the user's, or another script's. Its start time
-        # tells it from a later process given the same id.
-        "PID $p $((Get-Process -Id $p).StartTime.Ticks)"
-        $x.DisplayAlerts = $true
-        try {
-            $wb = $x.Workbooks.Open($f, 0, $true)
-            if (-not $wb) { throw 'Open returned no workbook' }
-            "OPENED " + $wb.Name
-            $wb.Close($false)
-        } catch { "ERROR " + $_.Exception.Message }
-        $x.Quit()
-    }
-    $verdict = $null; $texts = @(); $printer = $false; $waiting = $false; $out = @(); $excel = $null; $started = $null
-    # The Excel the job started, if it still runs: never another process
-    # that has its id by now.
-    $own = {
-        if (-not $excel) { return }
-        $p = Get-Process -Id $excel -ErrorAction SilentlyContinue
-        if ($p -and $p.ProcessName -eq 'EXCEL' -and "$($p.StartTime.Ticks)" -eq $started) { $p }
-    }
-    $deadline = (Get-Date).AddSeconds($Timeout)
-    while (-not $verdict) {
-        Start-Sleep -Milliseconds 500
-        $out += @(Receive-Job $job -ErrorAction SilentlyContinue 2>$null)
-        if (-not $excel) {
-            $line = $out | Where-Object { "$_" -like 'PID *' } | Select-Object -First 1
-            if ($line) { $excel = [int]("$line".Split(' ')[1]); $started = "$line".Split(' ')[2] }
-        }
-        if ($job.State -ne 'Running') { break }
-        if ((Get-Date) -gt $deadline) { $verdict = if ($waiting) { 'PRINTER' } else { 'TIMEOUT' }; break }
-        if (-not $excel) { continue }
-        $waiting = $false
-        foreach ($d in (Dialogs $excel)) {
-            $said = $d.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                [System.Windows.Automation.Condition]::TrueCondition) |
-                ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique
-            if ("$said" -match 'wait for printer connection') {
-                $printer = $waiting = $true
-                continue
-            }
-            $texts = $said
-            $verdict = 'DIALOG'
-            # Answer No (do not repair) or close, so Excel can quit.
-            $buttons = $d.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty,
-                    [System.Windows.Automation.ControlType]::Button)))
-            $no = $buttons | Where-Object { $_.Current.Name -in 'No', 'OK', 'Close' } | Select-Object -First 1
-            if ($no) { $no.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    $c = Open-File $f 0
+    if ($c.Verdict -eq 'REFUSED') {
+        $since = (Get-Date).AddSeconds(-2)
+        $repaired = Open-File $f 1
+        $log = @(Read-RepairLog $f $since)
+        if ($repaired.Verdict -eq 'CLEAN') {
+            $c = [pscustomobject]@{ Verdict = 'REPAIRED'; Said = $log }
         }
     }
-    # Another dialog may follow the one answered: no Excel is left on the
-    # desktop with a question in it.
-    if ($verdict -eq 'DIALOG' -and -not (Wait-Job $job -Timeout 15)) {
-        & $own | Stop-Process -Force -ErrorAction SilentlyContinue
-        Stop-Job $job
-    }
-    if ($verdict -in 'TIMEOUT', 'PRINTER') {
-        & $own | Stop-Process -Force -ErrorAction SilentlyContinue
-        Stop-Job $job
-    }
-    $out += @(Receive-Job $job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue 2>$null)
-    # Give this file's Excel a moment to exit, then stop it if it has not.
-    $proc = & $own
-    # It may go at any moment, which is no error.
-    try { if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() } } catch {}
-    $result = $out | Where-Object { "$_" -notlike 'PID *' }
-    if (-not $verdict) { $verdict = if ("$result" -like 'OPENED*') { 'CLEAN' } else { 'FAILED' } }
-    $notes = @()
-    if ($texts) { $notes += "        " + (($texts | Select-Object -First 8) -join ' | ') }
-    if ($verdict -eq 'FAILED') { $notes += "        $result" }
-    if ($printer) { $notes += '        (Excel waited for a printer connection, which is not the file''s doing)' }
-    [pscustomobject]@{ Verdict = $verdict; Notes = $notes }
+    $c
 }
 
 $bad = 0
@@ -121,9 +101,9 @@ foreach ($f in $Files) {
         $c = Check $f
     }
     $verdict = $c.Verdict
-    "{0,-7} {1}" -f $verdict, (Split-Path $f -Leaf)
+    "{0,-8} {1}" -f $verdict, (Split-Path $f -Leaf)
     $tries
-    $c.Notes
+    $c.Said | Where-Object { $_ } | ForEach-Object { "        $_" }
     if ($verdict -ne 'CLEAN') {
         $bad++
         if ($Failed) {

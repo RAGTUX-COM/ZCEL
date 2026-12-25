@@ -6136,6 +6136,14 @@ Names groups runs; none is shown disabled.
   read "missing" in the table); Margins > Last Custom Setting, the Scale
   box's arrows and Accounting's other currencies; when Excel offers
   PivotChart & PivotTable, for which no control name was found.
+  Since 2026-12-25 the first change to a shape's effects writes the ones
+  its style takes from the theme into the shape, as Excel does (read from
+  files it saved, over four themes;
+  `a_change_of_effects_keeps_the_others_of_the_theme`), and the previews of
+  Chart Styles, which are laid out on the window's thread, draw at most 24
+  series of 60 points
+  (`the_previews_of_a_large_chart_are_of_a_part_of_it`). Left: the theme's
+  effects are not drawn while the shape has no list of its own.
   Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
   (`GridState::align_vertical`), Decrease and Increase Indent
   (`change_indent`), Double Underline (`toggle_double_underline`), Comma
@@ -7069,8 +7077,19 @@ dashed outline.
   `each_control_pressed_changes_its_cell` makes in zcel;
   `zcel_io/tests/controls.rs` holds the saves, which Excel opens without
   repair and reads back in the same state. Left: Format Control's Size,
-  Protection, Alt Text, Colors and Font tabs, and making a control
-  (Developer > Insert).
+  Alt Text, Colors and Font tabs, and making a control (Developer >
+  Insert). Added 2026-12-25, each measured on Excel over COM and UI
+  Automation: Locked and Lock text (Format Control's Protection tab);
+  a control hidden by the Selection Pane, which only the legacy drawing's
+  style says; an item for every cell of a list's range; a linked cell
+  counted down to a whole number, and only #N/A making a check box mixed;
+  a list that takes several leaving its cell's number; a control placed by
+  the sheet where its stand-in is not from one cell to another. A screen
+  reader is told the options of a list and the number, ends and step of a
+  spin button or scroll bar, and changes them. Decided: Excel exposes its
+  controls as bare images, so zcel keeps the richer roles, and adds no key
+  that works a selected control, as Excel has none: Ctrl+Alt+5 goes to the
+  objects, and Tab from one to the next.
 - **M** ~~Cell checkboxes: Insert > Checkbox makes the selection's cells
   show a box for TRUE and FALSE, Space and a click toggle it, Delete
   clears it, and other values show as Excel shows them. Needs 0.4-B.
@@ -7102,10 +7121,9 @@ dashed outline.
   galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
   `zcel_io/tests/pictures.rs` holds the elements to Excel's;
   `check-pictures.ps1` has Excel read back crops, turns, light, recolours
-  and every picture style from a file zcel wrote. Decided: Corrections
-  write `a:lum`, where Excel's menu writes the image again. Left: Remove
-  Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, ~~the Format Picture pane~~ (done 2026-12-25).
+  and every picture style from a file zcel wrote. Corrections wrote
+  `a:lum` until 2026-12-25; that and what is done to the image itself are
+  under "Picture adjustments" in 0.4-K. Left: bevels and depth.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7143,9 +7161,12 @@ dashed outline.
   and its tiling, Sketched style, Columns, stops dragged on their bar,
   ~~text effects, the line around letters drawn on the sheet~~ (done
   2026-12-25), 3-D format and
-  rotation, sharpness, saturation, tone and recolour in the Picture page,
-  Alt with a letter for the pane's controls, unlocked objects on a
-  protected sheet, and the names in the menus of Direction, Compound type,
+  rotation, ~~sharpness, saturation, tone~~ (done 2026-12-25 with 0.4-K's
+  Picture adjustments) and recolour in the Picture page,
+  Alt with a letter for the pane's controls, ~~unlocked objects on a
+  protected sheet~~ (done 2026-12-25: `state/protection.rs` and
+  `DrawingSnapshot::allows_locked` go by each object's Locked and Lock
+  text, as measured), and the names in the menus of Direction, Compound type,
   Dash type, Preset gradients and Vertical alignment read from Excel.
 - **L** ~~Making and editing shapes and text boxes: the Shapes gallery,
   drawing by drag (Shift for proportions), handles for size, rotation
@@ -7200,9 +7221,9 @@ dashed outline.
   formula in the linked cell, as zcel did, and only lists leave it. Left:
   many large shapes drawn as images have no limit together; a picture with
   many tints is unpacked once for each; an image of several drawings
-  copied is not given to other applications; objects have no lock of
+  copied is not given to other applications; ~~objects have no lock of
   their own on a protected sheet; list boxes, spin buttons and scroll
-  bars cannot be worked from the keyboard or by a screen reader, and the
+  bars cannot be worked by a screen reader~~ (done 2026-12-25), and the
   handles of a selected drawing are not told to one.
 - **M** ~~WordArt and the text of shapes: letters drawn with their fill,
   outline, effects and transform, Insert > WordArt, the WordArt Styles
@@ -8302,7 +8323,8 @@ under "Not planned" with its reason.
   text only, where the person may not make one; ~~a mapped network drive
   counts as this computer~~ (2026-12-25: it is asked about like a server,
   and pictures linked to it are not read, unless the workbook is on the
-  same drive; Windows is asked what a letter stands for through `winsafe`);
+  same drive; Windows is asked what a letter stands for through `winsafe`;
+  a path that names no drive is taken on the one zcel is in, `rooted`);
   and a copy of a linked picture in another
   workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
@@ -8488,9 +8510,50 @@ under "Not planned" with its reason.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
-- **L** Picture adjustments: Remove Background, Corrections, Color,
+- **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
-  setting as made.
+  setting as made.~~ Done 2026-12-25, but for what is under "Left".
+  - As Excel 365 does: brightness and contrast, sharpen and soften,
+    saturation, temperature and Blur are baked into a new image, with the
+    image that was kept beside it and the list of what was done
+    (`a14:imgProps`, relationship `hdphoto`). The model is
+    `zcel_core/src/shape/adjust.rs` (`PictureEffect`, in
+    `PictureFill::effects`), the image `zcel_io/src/raster/adjust.rs`, the
+    file `zcel_io/src/package/drawings/adjust.rs` (`shapes::adjusting`,
+    `restoring`), the state `begin_effects`, `begin_reset` and
+    `end_pictures` in `state/pictures.rs`.
+  - The curves were fitted to images Excel made; Excel's workbook
+    `picture-adjustments.xlsx` holds them (`make-adjustments.ps1`).
+    `zcel_io/tests/picture_adjust.rs` asks of every setting there that the
+    lights be within 0.7 of 255 on the whole and all but one in a thousand
+    within 5. `check-adjustments.ps1` has Excel read each setting back from
+    a file zcel wrote.
+  - Reset Picture brings the first image back, also one Excel kept as
+    JPEG XR (read by the crate `jpeg-xr`; zcel writes none).
+  - The crate `jpeg-xr` is pinned at 0.1.0, which was read in full on
+    2026-12-25 before it was taken: 2750 lines of safe Rust with no
+    dependency, no build script and no access to files or the network,
+    the same as its repository at the tag. It reads both of Excel's images
+    in the fixture exactly as Windows' own decoder does. An image may have
+    50 million dots and 250 million samples (`JPEG_XR` in
+    `raster/adjust.rs`), a gigabyte while it is read, and is read on a
+    guarded thread (`raster/guard.rs`). `raster/adjust/hostile.rs` gives
+    it Excel's images cut short at every length and with bytes changed,
+    sizes no file holds, and noise. A later version is to be read again
+    before the pin moves.
+  - Decided: the image that was is kept as the PNG or JPEG it is, which
+    Excel reads, since there is no encoder of JPEG XR to be had without
+    unsafe code. There is no cache of images made: each is in its drawing,
+    so that nothing is made again to draw, undo or save.
+    The Format Picture pane sets the same effects by numbers.
+    `ShapeEdit::Light` still writes `a:lum`, which is what Excel's own
+    `PictureFormat.Brightness` writes; Corrections take it off.
+  - Left: Remove Background (what Excel removed is kept; a way of our own to
+    find the subject would have to be good first), the 21 other Artistic
+    Effects (Cutout, Film Grain, Glow Diffused, Glow Edges, Marker, Paint
+    Brush, Pencil Grayscale and Photocopy were compared with medians,
+    Gaussians and functions of a dot's own light, and none came near; the
+    others were not tried), and the presets in the Format Picture pane.
 - **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
   Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
   - Kept: an equation in a text box or shape (`a14:m` in the paragraph,

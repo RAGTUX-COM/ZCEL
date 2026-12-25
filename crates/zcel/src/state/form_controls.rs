@@ -206,9 +206,40 @@ mod tests {
         let free = id(&s, "Check raised");
         assert!(s.work_control(free, Work::Press, false).is_some());
         assert_eq!(s.control(free).unwrap().checked, Checked::On);
+        // It is locked: not selected, and not moved.
         s.select_drawing(Some(free));
+        assert!(s.selected_drawing().is_none());
+        let to = |s: &GridState, id| {
+            let rect = s.anchor_rect(&s.book.drawing(s.sheet, id).unwrap().anchor);
+            crate::state::Rect {
+                x: rect.x + 30.,
+                ..rect
+            }
+        };
+        let was = s.book.drawing(s.sheet, free).unwrap().anchor;
+        s.place_drawing(free, to(&s, free));
+        assert_eq!(s.book.drawing(s.sheet, free).unwrap().anchor, was);
+        assert!(s.take_refusal().is_some());
+        // One that Excel's user unlocked is.
+        let unlocked = id(&s, "Locked off");
+        s.select_drawing(Some(unlocked));
+        assert!(s.move_drawings(30., 0.));
         assert!(s.delete_drawing());
-        assert!(s.control(free).is_some());
+        assert!(s.control(unlocked).is_none() && s.take_refusal().is_none());
+    }
+
+    /// The eye beside a control in the Selection Pane.
+    #[test]
+    fn a_control_is_hidden_and_shown() {
+        let mut s = state();
+        let spin = id(&s, "Spin");
+        let hidden = |s: &GridState| s.book.drawing(s.sheet, spin).unwrap().hidden;
+        assert!(s.show_drawing(spin, false) && hidden(&s));
+        s.undo();
+        assert!(!hidden(&s));
+        s.show_drawings(false);
+        assert!(s.drawings().all(|d| d.hidden));
+        assert!(s.show_drawing(spin, true) && !hidden(&s));
     }
 
     #[test]

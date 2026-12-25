@@ -923,6 +923,16 @@ mod tests {
         assert!(vcx.has_pending_prompt(), "to open it is to connect too");
         vcx.simulate_prompt_answer("Don\u{2019}t Connect");
         vcx.run_until_parked();
+        // So is one that names no drive: it is on the one zcel is in.
+        let bare = "/zcel-no-such-folder/Source.xlsx";
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.read_links(vec![bare.into()], window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(vcx.has_pending_prompt(), "a path without a drive");
+        vcx.simulate_prompt_answer("Don\u{2019}t Connect");
+        vcx.run_until_parked();
+        assert!(!touched("zcel-no-such-folder"));
 
         // Agreed to once, it is not asked about again.
         refresh(&wb, vcx);

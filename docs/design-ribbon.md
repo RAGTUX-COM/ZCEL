@@ -1582,8 +1582,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 394 run a zcel command, 44 are missing
-(20 shown disabled, 24 left out with their groups), and 28 are out of
+Counts over the 466 controls: 395 run a zcel command, 43 are missing
+(19 shown disabled, 24 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2034,9 +2034,9 @@ KeyTip J P. Shown while the selection is a picture.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Adjust | Place in Cell | button | large | J P, P | `cell_pictures::PlaceInCell` | yes | compose: image + table_cell_center |
 | 2 |  | Remove Background | toggle | large | J P, E 1 | missing | disabled | `image_edit` 24→32/16, filled |
-| 3 |  | Corrections | dropdown | large | J P, R | `picture_tools::PictureCorrections` (a gallery of brightness and contrast); sharpen and soften missing | yes | compose: image + brightness_high |
-| 4 |  | Color | dropdown | large | J P, I | `picture_tools::PictureColors` (a gallery of recolours, Set Transparent Color); saturation and tone missing | yes | `color` 32/16 |
-| 5 |  | Artistic Effects | dropdown | large | J P, X | missing | disabled | `image_sparkle` 24→32/16 |
+| 3 |  | Corrections | dropdown | large | J P, R | `picture_tools::PictureCorrections` (a gallery of Sharpen/Soften and Brightness/Contrast) | yes | compose: image + brightness_high |
+| 4 |  | Color | dropdown | large | J P, I | `picture_tools::PictureColors` (a gallery of saturation, tone and recolours, Set Transparent Color) | yes | `color` 32/16 |
+| 5 |  | Artistic Effects | dropdown | large | J P, X | `picture_tools::PictureArtisticEffects` (a gallery: None and Blur); the others missing | yes | `image_sparkle` 24→32/16 |
 | 6 |  | Transparency | dropdown | large | J P, T | `picture_tools::PictureTransparency` (a gallery) | yes | compose: image + circle_half_fill |
 | 7 |  | Compress Pictures... | button | small | J P, M | `picture_tools::CompressPictures` | yes | `resize_image` 20→16 |
 | 8 |  | Change Picture | dropdown | small | J P, E 2 | menu: This Device (`picture_tools::ChangePictureFromFile`), From Clipboard (`ChangePictureFromClipboard`); From Stock Images, Online Sources and Icons missing | yes | `image_arrow_forward` 20→16 |

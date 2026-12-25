@@ -860,7 +860,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_modal() || !self.state.commit() || !self.state.may_drag_drawing() {
+        if self.is_modal() || !self.state.commit() || !self.state.may_add_drawing() {
             self.apply(cx, |_| {});
             return;
         }

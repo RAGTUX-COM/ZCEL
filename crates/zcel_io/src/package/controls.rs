@@ -24,6 +24,7 @@ use zcel_core::{
 
 use super::drawings::copies::each_tag;
 use super::drawings::{dir_of, names_of, relationship_ids, with_dependents};
+use super::objects::Legacy;
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER, Zip,
     children, escape, inner_text, local, malformed, rels_part, required, resolve, rewrite_zip,
@@ -45,14 +46,18 @@ const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadshe
 
 // ---- Reading -----------------------------------------------------------
 
+/// What a sheet and the parts it names say of one control.
+pub(super) struct Found {
+    pub control: Control,
+    pub description: Option<String>,
+    /// Always from one cell to another, whatever the stand-in has.
+    pub anchor: Option<Anchor>,
+}
+
 /// The controls of the sheet in `part`, by the number of their shape,
 /// each without its looks, and its alternative text, which Excel reads
 /// here and not from the drawing.
-pub(super) fn read(
-    archive: &Archive,
-    part: &str,
-    rels: &Rels,
-) -> HashMap<u32, (Control, Option<String>)> {
+pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, Found> {
     if !rels.all().iter().any(|r| r.kind == CONTROL_REL) {
         return HashMap::new();
     }
@@ -79,8 +84,13 @@ pub(super) fn read(
             let mut control = read_props(&Doc::parse(&xml)?)?;
             control.items.truncate(room);
             room -= control.items.len();
-            control.prints = entry.prints;
-            Some((entry.shape, (control, entry.alt)))
+            (control.prints, control.locked) = (entry.prints, entry.locked);
+            let found = Found {
+                control,
+                description: entry.alt,
+                anchor: super::objects::anchor_of(item),
+            };
+            Some((entry.shape, found))
         })
         .collect()
 }
@@ -88,6 +98,61 @@ pub(super) fn read(
 /// Blocks of shape numbers past this are not counted: a number that is the
 /// greatest leaves no room for the next.
 const MOST_BLOCKS: u32 = 1 << 21;
+
+/// The numbers of the controls and objects of a sheet that are hidden,
+/// which only its legacy drawing says.
+pub(super) fn hidden_shapes(rels: &Rels, legacy: &Legacy) -> HashSet<u32> {
+    let has_any = |r: &super::Rel| {
+        ["/ctrlProp", "/control", "/oleObject", "/package"]
+            .iter()
+            .any(|kind| r.kind.ends_with(kind))
+    };
+    if !rels.all().iter().any(has_any) {
+        return HashSet::new();
+    }
+    let hidden = legacy.shapes().iter().filter(|s| is_hidden(&s.xml));
+    hidden.filter_map(|s| shape_number(&s.xml)).collect()
+}
+
+/// What a declaration of a shape's style says of `visibility`, if that is
+/// what it is about.
+fn visibility(declaration: &str) -> Option<&str> {
+    let (name, value) = declaration.split_once(':')?;
+    (name.trim() == "visibility").then_some(value.trim())
+}
+
+/// Whether the style of a VML shape hides it.
+fn is_hidden(shape: &str) -> bool {
+    let style = Tag::parse(shape).and_then(|t| t.get("style"));
+    style.is_some_and(|s| s.split(';').filter_map(visibility).next_back() == Some("hidden"))
+}
+
+/// A VML shape hidden or shown, if it is not so already.
+pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
+    if is_hidden(shape) == hidden {
+        return None;
+    }
+    let open = &shape[..=shape.find('>')?];
+    let mut tag = Tag::parse(open)?;
+    let old = format!(" style=\"{}\"", tag.get_raw("style").unwrap_or_default());
+    let style = tag.get("style").unwrap_or_default();
+    let mut kept: Vec<&str> = style
+        .split(';')
+        .filter(|d| !d.trim().is_empty() && visibility(d).is_none())
+        .collect();
+    if hidden {
+        kept.push("visibility:hidden");
+    }
+    let new = format!(" style=\"{}\"", escape(&kept.join(";")));
+    if open.contains(&old) {
+        return Some(open.replacen(&old, &new, 1) + &shape[open.len()..]);
+    }
+    // One written with other quotes, or without a style.
+    tag.set("style", escape(&kept.join(";")));
+    let whole = tag.to_xml(" ");
+    let end = whole.find('>')? + 1;
+    Some(whole[..end].to_owned() + &shape[open.len()..])
+}
 
 /// The most items a list keeps of its own; Excel's lists offer no more.
 const MOST_ITEMS: usize = 32_767;
@@ -105,6 +170,7 @@ struct Entry {
     shape: u32,
     rid: String,
     prints: bool,
+    locked: bool,
     alt: Option<String>,
 }
 
@@ -115,6 +181,7 @@ impl Entry {
         let look = item
             .find("<controlPr")
             .and_then(|at| Tag::parse(&item[at..]));
+        let is_on = |key: &str| says_yes(look.as_ref().and_then(|t| t.get(key)));
         Some(Self {
             shape: tag.get("shapeId")?.parse().ok()?,
             rid: tag.get("r:id")?,
@@ -122,11 +189,15 @@ impl Entry {
                 .as_ref()
                 .and_then(|t| t.get("altText"))
                 .filter(|alt| !alt.is_empty()),
-            prints: look
-                .and_then(|t| t.get("print"))
-                .is_none_or(|v| v != "0" && v != "false"),
+            prints: is_on("print"),
+            locked: is_on("locked"),
         })
     }
+}
+
+/// What an attribute says that is on when it is left out.
+fn says_yes(value: Option<String>) -> bool {
+    value.is_none_or(|v| v != "0" && v != "false")
 }
 
 fn read_props(props: &Doc) -> Option<Control> {
@@ -192,6 +263,7 @@ fn read_props(props: &Doc) -> Option<Control> {
         page: number("page", plain.page),
         lines: number("dropLines", plain.lines),
         across: yes("horiz"),
+        text_locked: !kind.locks_text() || yes("lockText"),
         shaded: !yes("noThreeD") && !yes("noThreeD2"),
         ..plain
     })
@@ -490,6 +562,11 @@ impl VmlPart {
         }
     }
 
+    /// Whether anything of it is to be written.
+    pub fn is_changed(&self) -> bool {
+        self.changed
+    }
+
     /// Takes the shape `number` out, with what it alone names.
     pub fn remove(&mut self, number: u32, out: &mut Parts<'_, '_>) {
         let (Some(doc), Some(name)) = (&mut self.shapes, &self.name) else {
@@ -727,6 +804,7 @@ fn write_sheet(
                     first: book.starts_option_group(sheet, drawing.id),
                 };
                 legacy.change(entry.shape, |shape| with_data(shape, &data));
+                legacy.change(entry.shape, |shape| with_visibility(shape, drawing.hidden));
                 if renamed {
                     legacy.change(entry.shape, |shape| {
                         named_shape(shape, &drawing.name, entry.shape)
@@ -996,6 +1074,22 @@ fn differences(
             );
         }
     }
+    if now.kind.locks_text() {
+        // One says it is locked, the other that it is not.
+        let differs = now.text_locked != base.text_locked;
+        put(
+            "lockText",
+            "",
+            now.text_locked.then(String::new),
+            fresh || differs,
+        );
+        put(
+            "",
+            "LockText",
+            (!now.text_locked).then(|| "False".to_owned()),
+            fresh || differs,
+        );
+    }
     let flat = (!now.shaded).then(String::new);
     if matches!(now.kind, ControlKind::List | ControlKind::Drop) {
         put(
@@ -1104,6 +1198,7 @@ fn set_fields(fields: &mut Vec<Child>, data: &Data<'_>) {
         set("SizeWithCells", (!sizes).then_some(""));
         set("Anchor", Some(&vml_anchor(anchor)));
         set("PrintObject", (!data.now.prints).then_some("False"));
+        set("Locked", (!data.now.locked).then_some("False"));
     }
     for (_, element, value) in differences(data.now, data.was) {
         if !element.is_empty() {
@@ -1168,7 +1263,7 @@ pub(super) fn anchor_xml(anchor: &Anchor) -> String {
 }
 
 /// A sheet's element for a control, with its anchor, its alternative text
-/// and whether it prints as the book has them.
+/// and whether it prints and is locked as the book has them.
 fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     let mut out = item.to_owned();
     let Some(start) = out.find("<controlPr") else {
@@ -1179,13 +1274,15 @@ fn moved(item: &str, drawing: &Drawing, now: &Control) -> String {
     };
     let alt = |tag: &Tag| tag.get("altText").filter(|alt| !alt.is_empty());
     if let Some(mut tag) = Tag::parse(&out[start..end])
-        && (tag.get("print").is_none_or(|v| v != "0" && v != "false") != now.prints
+        && (says_yes(tag.get("print")) != now.prints
+            || says_yes(tag.get("locked")) != now.locked
             || alt(&tag) != drawing.description)
     {
-        if now.prints {
-            tag.remove("print");
-        } else {
-            tag.set("print", "0");
+        for (key, on) in [("print", now.prints), ("locked", now.locked)] {
+            match on {
+                true => tag.remove(key),
+                false => tag.set(key, "0"),
+            }
         }
         match &drawing.description {
             Some(text) => tag.set("altText", escape(text)),
@@ -1232,6 +1329,7 @@ fn new_item(drawing: &Drawing, now: &Control, shape: u32, rid: &str) -> String {
         ""
     };
     let print = if now.prints { "" } else { r#" print="0""# };
+    let lock = if now.locked { "" } else { r#" locked="0""# };
     let alt = drawing.description.as_deref().unwrap_or_default();
     let alt = match alt {
         "" => String::new(),
@@ -1240,7 +1338,7 @@ fn new_item(drawing: &Drawing, now: &Control, shape: u32, rid: &str) -> String {
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
          xmlns:x14=\"{X14_NS}\"><control xmlns:r=\"{R_NS}\" shapeId=\"{shape}\" r:id=\"{rid}\" \
-         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{alt}{print}{filled} \
+         name=\"{}\"><controlPr xmlns:xdr=\"{XDR_NS}\" defaultSize=\"0\"{lock}{alt}{print}{filled} \
          autoPict=\"0\">{}</controlPr></control></mc:Choice></mc:AlternateContent>",
         escape(&drawing.name),
         anchor_xml(&drawing.anchor)
@@ -1324,9 +1422,14 @@ fn new_shape(drawing: &Drawing, now: &Control, number: u32, first: bool) -> Stri
         }
     }
     let fields: String = fields.into_iter().map(|f| f.xml).collect();
+    let hides = if drawing.hidden {
+        ";visibility:hidden"
+    } else {
+        ""
+    };
     format!(
         "<v:shape id=\"{}\" o:spid=\"_x0000_s{number}\" type=\"#_x0000_t201\" \
-         style=\"position:absolute\"{fill} o:insetmode=\"auto\">\
+         style=\"position:absolute{hides}\"{fill} o:insetmode=\"auto\">\
          <o:lock v:ext=\"edit\" rotation=\"t\"/>{words}\
          <x:ClientData ObjectType=\"{object}\">{fields}</x:ClientData></v:shape>",
         shape_id(&drawing.name)

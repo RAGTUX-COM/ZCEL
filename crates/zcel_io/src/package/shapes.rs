@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use zcel_core::shape::adjust::PictureEffect;
 use zcel_core::shape::color::{ColorBase, ColorChange, ShapeColor};
 use zcel_core::shape::effect::{Effects, Reflection, Shadow, Tone};
 use zcel_core::shape::geometry::{Command, Definition, Geometry, Guide, PathDef, PathFill, Site};
@@ -107,6 +108,7 @@ pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
     }
     let object = Object {
         name: String::new(),
+        description: None,
         hidden: false,
         place: Place::default(),
         kind: ObjectKind::Group {
@@ -142,6 +144,7 @@ fn with_text_apart(mut object: Object, room: Place) -> Object {
     };
     let words = Object {
         name: String::new(),
+        description: None,
         hidden: false,
         place: room,
         kind: ObjectKind::Shape(Box::new(Shape {
@@ -159,6 +162,7 @@ fn with_text_apart(mut object: Object, room: Place) -> Object {
     object.place = level;
     Object {
         name: String::new(),
+        description: None,
         hidden: object.hidden,
         place: own,
         kind: ObjectKind::Group {
@@ -247,6 +251,10 @@ fn object(node: &Node, images: Images<'_>) -> Object {
             .and_then(|p| p.attr("name"))
             .unwrap_or_default()
             .to_owned(),
+        description: props
+            .and_then(|p| p.attr("descr"))
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned),
         hidden: props.and_then(|p| flag(p, "hidden")).unwrap_or(false),
         place: xfrm.map(place).unwrap_or_default(),
         kind,
@@ -309,6 +317,10 @@ fn shape(node: &Node, look: Option<&Node>, images: Images<'_>) -> Option<Shape> 
             .unwrap_or_default(),
         behind: None,
         is_picture: node.name == "pic",
+        is_text_box: node
+            .at(&["nvSpPr", "cNvSpPr"])
+            .and_then(|p| flag(p, "txBox"))
+            .unwrap_or(false),
         tilt: look.and_then(tilt).unwrap_or(0.),
     };
     if out.is_picture {
@@ -394,6 +406,44 @@ fn effects(list: &Node) -> Effects {
             fixed: fixed(r),
             turns: flag(r, "rotWithShape").unwrap_or(true),
         }),
+    }
+}
+
+/// What a picture's image was made with, from the one beside it.
+fn made_with(blip: &Node) -> Vec<PictureEffect> {
+    let lists = blip.all("extLst").flat_map(|l| l.all("ext"));
+    let layers = lists.filter_map(|ext| ext.at(&["imgProps", "imgLayer"]));
+    let effects = layers.flat_map(|layer| layer.all("imgEffect"));
+    effects
+        .filter(|e| flag(e, "visible").unwrap_or(true))
+        .filter_map(|e| e.children.first())
+        .map(effect)
+        .collect()
+}
+
+/// The effect that an element in an `a14:imgEffect` is.
+pub(super) fn effect(node: &Node) -> PictureEffect {
+    let share = |key: &str, or: f64| share_of(node, key).unwrap_or(or);
+    match &*node.name {
+        "backgroundRemoval" => PictureEffect::NoBackground,
+        "sharpenSoften" => PictureEffect::Sharpen(share("amount", 0.)),
+        "colorTemperature" => {
+            let kelvins = number(node, "colorTemp");
+            PictureEffect::Temperature(kelvins.unwrap_or(PictureEffect::DAYLIGHT))
+        }
+        "saturation" => PictureEffect::Saturation(share("sat", 1.)),
+        "brightnessContrast" => PictureEffect::Light {
+            bright: share("bright", 0.),
+            contrast: share("contrast", 0.),
+        },
+        name => PictureEffect::Artistic {
+            name: name.to_owned(),
+            values: node
+                .attrs
+                .iter()
+                .filter_map(|(key, value)| Some((key.clone(), value.parse().ok()?)))
+                .collect(),
+        },
     }
 }
 
@@ -627,6 +677,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
             .and_then(|a| share_of(a, "amt"))
             .unwrap_or(1.) as f32,
         tones: tones(blip),
+        effects: made_with(blip),
     })
 }
 

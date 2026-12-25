@@ -11,7 +11,9 @@ itself.
 Excel is started as a process of its own (`tools/oracle/windows/own-excel.ps1`)
 and shown only on a desktop of its own, which `rundesk.ps1` makes: a
 dropdown of the ribbon is put on a monitor wherever its window is, so
-moving the window off the screen is not enough. No key is sent; the
+moving the window off the screen is not enough. The guard beside each
+Excel (see `tools/oracle/README.md`) lets windows be on that desktop alone,
+and ends the Excel if one reaches the desktop people use. No key is sent; the
 ribbon is worked through UI Automation and the object model. Nothing is
 written into the repository: set `ZCEL_EQUATION_OUT` to a scratch
 folder.

@@ -3,15 +3,17 @@
 //! drops, and what each is to a screen reader. The grid does the work
 //! (`state/form_controls.rs`); `shapes.rs` draws them.
 
+use std::rc::Rc;
+
 use gpui::accesskit::{HasPopup, Role, Toggled};
 use gpui::{
     AnyElement, Context, Div, MouseButton, MouseDownEvent, Pixels, Point, ScrollStrategy,
     SharedString, Stateful, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
-use zcel_core::control::{Checked, Control, ControlKind, ControlPart, Picks};
+use zcel_core::control::{Checked, Control, ControlKind, ControlPart, ITEM_H, Picks};
 use zcel_core::{Drawing, DrawingId, Pick, SheetId, Work};
 
-use super::a11y_shell::{Access, on_expand, on_press};
+use super::a11y_shell::{Access, NumberRange, Press, on_expand, on_press, on_set, on_steps};
 use super::validation::{LIST_CONTEXT, LIST_ITEM_H, ShowListChoices};
 use super::{
     Cancel, Confirm, Drag, MoveDown, MoveUp, REPEAT_DELAY, REPEAT_EVERY, Workbook, colors, dialog,
@@ -55,7 +57,7 @@ pub(super) struct ControlUi {
 
 impl Workbook {
     /// Where a drawing of the sheet shown is in the window.
-    fn drawing_in_window(&self, drawing: &Drawing) -> Rect {
+    pub(super) fn drawing_in_window(&self, drawing: &Drawing) -> Rect {
         let rect = self.state.drawing_rect(&drawing.anchor);
         let (dx, dy) = self.pane_shift();
         let (header_w, header_h) = self.header_size();
@@ -310,9 +312,12 @@ impl Workbook {
             ControlKind::List => Role::ListBox,
             ControlKind::Drop => Role::ComboBox,
             ControlKind::Spin => Role::SpinButton,
-            ControlKind::Scroll => Role::ScrollBar,
+            // It picks a number and scrolls nothing, and accesskit lets no
+            // reader set a scroll bar.
+            ControlKind::Scroll => Role::Slider,
         };
-        let mut access = Access::new(role, name);
+        let selected = self.state.selected_drawings().contains(&id);
+        let mut access = Access::new(role, name).current(selected);
         if let Some(description) = &drawing.description {
             access = access.description(description.clone());
         }
@@ -324,9 +329,9 @@ impl Workbook {
                     Checked::Mixed => Toggled::Mixed,
                 });
                 let press = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                    this.press_choice(id, cx);
+                    this.work_told(id, Work::Press, cx);
                 };
-                on_press(access.apply(el), cx, std::rc::Rc::new(press))
+                on_press(access.apply(el), cx, Rc::new(press))
             }
             ControlKind::List | ControlKind::Drop => {
                 let items = self.state.book.control_items(self.state.sheet(), &control);
@@ -337,7 +342,8 @@ impl Workbook {
                     .collect();
                 let access = access.value(chosen.join(", "));
                 if control.kind == ControlKind::List {
-                    return access.apply(el);
+                    let several = control.picks != Picks::Single;
+                    return access.takes_several(several).apply(el);
                 }
                 let open = self
                     .control_ui
@@ -352,13 +358,94 @@ impl Workbook {
                         this.drop_control_list(id, window, cx);
                     }
                 };
-                on_expand(el, open, cx, std::rc::Rc::new(toggle))
+                on_expand(el, open, cx, Rc::new(toggle))
             }
             ControlKind::Spin | ControlKind::Scroll => {
-                access.value(control.value.to_string()).apply(el)
+                let range = NumberRange {
+                    value: control.value.into(),
+                    min: control.min.into(),
+                    max: control.max.into(),
+                    step: control.step.into(),
+                    page: control.page.into(),
+                };
+                let access = access.value(control.value.to_string()).range(range);
+                let el = access.editable().apply(el);
+                let set =
+                    move |this: &mut Self, text: &str, _: &mut Window, cx: &mut Context<Self>| {
+                        if let Ok(number) = text.trim().parse::<f64>() {
+                            this.work_told(id, Work::Value(number.round() as i32), cx);
+                        }
+                    };
+                let el = on_set(el, cx, Rc::new(set));
+                let by = |step: i32| -> Press {
+                    Rc::new(move |this, _, cx| {
+                        if let Some(now) = this.state.control(id).map(|c| c.value) {
+                            this.work_told(id, Work::Value(now.saturating_add(step)), cx);
+                        }
+                    })
+                };
+                on_steps(el, cx, by(-control.step), by(control.step))
             }
+            // A button runs a macro, and zcel runs none.
             _ => access.apply(el),
         }
+    }
+
+    /// Works a control for a screen reader, as a press on it does: an
+    /// entry in progress is taken first.
+    fn work_told(&mut self, id: DrawingId, work: Work, cx: &mut Context<Self>) {
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        self.apply(cx, |s| {
+            s.work_control(id, work, false);
+        });
+    }
+
+    /// The items of a list box drawn `rect` large, for a screen reader
+    /// alone: those shown, and so many before and after that it can go on
+    /// from one to the next. One it chooses comes into view.
+    pub(super) fn control_options(
+        &self,
+        id: DrawingId,
+        rect: Rect,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        const AROUND: usize = 50;
+        let control = self.state.control(id);
+        let Some(control) = control.filter(|c| c.kind == ControlKind::List) else {
+            return Vec::new();
+        };
+        let items = self.state.book.control_items(self.state.sheet(), &control);
+        let zoom = self.state.zoom();
+        let height = f64::from(rect.h / zoom);
+        let shown = Control::rows_shown(height) as usize;
+        let first = control.first_shown(height, items.len()) as usize;
+        let told = first.saturating_sub(AROUND)..(first + shown + AROUND).min(items.len());
+        let several = control.picks == Picks::Multi;
+        told.map(|at| {
+            let item = at as i32 + 1;
+            let choose = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                let pick = if several { Pick::Toggle } else { Pick::Only };
+                this.work_told(id, Work::Item(item, pick), cx);
+                if !(first..first + shown).contains(&at) {
+                    this.apply(cx, |s| s.scroll_control(id, at as i32));
+                }
+            };
+            let access = Access::new(Role::ListBoxOption, items[at].clone())
+                .selected(control.is_picked(item))
+                .place(at, items.len());
+            let top = (at as f64 - first as f64) * ITEM_H + 1.;
+            on_press(access.apply(div().id(("item", at))), cx, Rc::new(choose))
+                .absolute()
+                .left_0()
+                .top(px(top as f32 * zoom))
+                .w(px(rect.w))
+                .h(px(ITEM_H as f32 * zoom))
+                .into_any_element()
+        })
+        .collect()
     }
 
     // ---- The list of a combo box -------------------------------------------
@@ -452,10 +539,16 @@ impl Workbook {
                 };
                 range
                     .map(|i| {
-                        Access::new(Role::ListBoxOption, list.items[i].clone())
+                        let pick =
+                            move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                                this.pick_control_item(i, window, cx);
+                            };
+                        let option = Access::new(Role::ListBoxOption, list.items[i].clone())
                             .selected(i == list.lit)
                             .current(i == list.lit)
-                            .apply(div().id(i))
+                            .place(i, list.items.len())
+                            .apply(div().id(i));
+                        on_press(option, cx, Rc::new(pick))
                             .h(px(LIST_ITEM_H))
                             .px_2()
                             .flex()
@@ -586,6 +679,16 @@ mod tests {
         wb.read_with(vcx, |wb, _| {
             wb.state.display(cell.parse().unwrap()).unwrap_or_default()
         })
+    }
+
+    /// A screen reader's press of the control `label`.
+    fn press(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, label: &str) {
+        let (_, press) = seen::presses()
+            .into_iter()
+            .rfind(|(name, _)| name == label)
+            .unwrap_or_else(|| panic!("no {label}"));
+        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+        vcx.run_until_parked();
     }
 
     /// The same presses as `click-form-controls.ps1` makes in Excel, with
@@ -739,6 +842,48 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_control_is_unlocked_in_its_dialog(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let id = wb.update(vcx, |wb, cx| {
+            let id = wb.state.drawings().find(|d| d.name == "Check on");
+            let id = id.unwrap().id;
+            wb.update(cx, |s| s.select_drawing(Some(id)));
+            id
+        });
+        vcx.dispatch_action(FormatControl);
+        vcx.run_until_parked();
+        for label in ["Protection", "Locked"] {
+            press(&wb, vcx, label);
+        }
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| {
+            let control = wb.state.control(id).unwrap();
+            assert!(!control.locked && control.text_locked);
+        });
+    }
+
+    #[gpui::test]
+    fn a_minimum_above_the_maximum_is_not_taken(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                let spin = s.drawings().find(|d| d.name == "Spin").unwrap().id;
+                s.select_drawing(Some(spin));
+            });
+        });
+        vcx.dispatch_action(FormatControl);
+        vcx.simulate_keystrokes("alt-m");
+        vcx.simulate_input("60");
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_some()));
+        // The same as the maximum will do.
+        vcx.simulate_input("50");
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_none()));
+        assert_eq!(shown(&wb, vcx, "K12"), "50");
+    }
+
+    #[gpui::test]
     fn a_control_says_what_it_is(cx: &mut TestAppContext) {
         let (_wb, _vcx) = open(cx);
         let frame = seen::last_frame();
@@ -760,5 +905,95 @@ mod tests {
         );
         assert_eq!(find(Role::SpinButton, "Spin").value.as_deref(), Some("20"));
         assert_eq!(find(Role::ComboBox, "Combo").expanded, Some(false));
+        let range = find(Role::SpinButton, "Spin").range.unwrap();
+        assert_eq!(
+            (range.value, range.min, range.max, range.step),
+            (20., 5., 50., 5.)
+        );
+        // A slider can be set, which a scroll bar cannot.
+        let bar = find(Role::Slider, "Scroll down");
+        assert!(bar.range.is_some() && !bar.is_read_only());
+        let list = find(Role::ListBox, "List multi");
+        assert!(list.takes_several && !find(Role::ListBox, "List single").takes_several);
+    }
+
+    /// What a screen reader does with each kind: an option of a list is
+    /// chosen, a bar stepped and set.
+    #[gpui::test]
+    fn a_screen_reader_works_the_controls(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // The second item of each list, in the order they are drawn.
+        let lists = wb.read_with(vcx, |wb, _| {
+            let lists = wb.state.drawings().filter_map(|d| {
+                let control = wb.state.control(d.id)?;
+                let items = wb.state.book.control_items(wb.state.sheet(), &control);
+                let is_list = control.kind == ControlKind::List && items.len() > 1;
+                is_list.then_some((d.id, items))
+            });
+            lists.collect::<Vec<_>>()
+        });
+        assert!(lists.len() > 2);
+        for (i, (id, items)) in lists.iter().enumerate() {
+            let before = lists[..i].iter().flat_map(|(_, items)| items);
+            let before = before.filter(|item| **item == items[1]).count();
+            let was = wb.read_with(vcx, |wb, _| wb.state.control(*id).unwrap());
+            let options = seen::presses().into_iter();
+            let mut options = options.filter(|(name, _)| **name == items[1]);
+            let press = options.nth(before).expect("an option in each list").1;
+            wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+            vcx.run_until_parked();
+            let now = wb.read_with(vcx, |wb, _| wb.state.control(*id).unwrap());
+            match was.picks {
+                Picks::Single => assert_eq!(now.value, 2),
+                Picks::Multi => assert_ne!(now.is_picked(2), was.is_picked(2)),
+                Picks::Extended => assert_eq!(now.picked, [2]),
+            }
+        }
+        let step = |vcx: &mut VisualTestContext, more: usize| {
+            let steps = seen::steps().into_iter();
+            let mut spin = steps.filter(|(name, _)| name == "Spin");
+            let press = spin.next().unwrap().1[more].clone();
+            wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+            vcx.run_until_parked();
+        };
+        step(vcx, 1);
+        assert_eq!(shown(&wb, vcx, "K12"), "25");
+        step(vcx, 0);
+        step(vcx, 0);
+        assert_eq!(shown(&wb, vcx, "K12"), "15");
+        let set = |vcx: &mut VisualTestContext, text: &str| {
+            let mut sets = seen::sets().into_iter();
+            let (_, _, set) = sets.find(|(_, a, _)| a.label == "Spin").unwrap();
+            wb.update_in(vcx, |wb, window, cx| set(wb, text, window, cx));
+            vcx.run_until_parked();
+        };
+        set(vcx, "40");
+        assert_eq!(shown(&wb, vcx, "K12"), "40");
+        set(vcx, "4000");
+        assert_eq!(shown(&wb, vcx, "K12"), "50");
+    }
+
+    /// Ctrl+Alt+5 goes to the objects, and Tab from one to the next; a
+    /// control that is reached says it has the keyboard.
+    #[gpui::test]
+    fn objects_are_reached_from_the_keyboard(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let reached = |vcx: &mut VisualTestContext, keys: &str| {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+            wb.read_with(vcx, |wb, _| {
+                wb.state.selected_drawing().map(|d| d.name.clone())
+            })
+        };
+        let names = wb.read_with(vcx, |wb, _| {
+            let names = wb.state.drawings().map(|d| d.name.clone());
+            names.collect::<Vec<_>>()
+        });
+        assert_eq!(reached(vcx, "ctrl-alt-5").as_ref(), Some(&names[0]));
+        let current = seen::last_frame().into_iter().filter(|a| a.current).count();
+        assert_eq!(current, 1);
+        assert_eq!(reached(vcx, "ctrl-alt-5").as_ref(), Some(&names[0]));
+        assert_eq!(reached(vcx, "tab").as_ref(), Some(&names[1]));
+        assert_eq!(reached(vcx, "escape"), None);
     }
 }

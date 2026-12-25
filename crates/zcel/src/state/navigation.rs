@@ -183,6 +183,7 @@ mod tests {
                     size: (9525, 9525),
                 },
                 kind: DrawingKind::Other("sp".into()),
+                hidden: false,
                 xml: "<xdr:cNvPr id=\"2\" name=\"Oval 1\"/>".into(),
             }],
         );

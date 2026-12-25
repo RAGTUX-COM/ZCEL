@@ -4,6 +4,7 @@
 //! group holds what is drawn of it (see `shape.rs`); anything else is only
 //! known to be there, so a save keeps it where the file had it.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::drawing_list::DrawingList;
@@ -12,7 +13,8 @@ use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
-use crate::shape::{Object, Scene, ShapeTheme};
+use crate::shape::text::TextBody;
+use crate::shape::{Object, ObjectKind, Scene, ShapeTheme};
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -466,6 +468,85 @@ impl Rules {
     }
 }
 
+impl Drawing {
+    /// Whether it is kept from being selected, moved and changed while its
+    /// sheet is protected.
+    pub fn is_locked(&self) -> bool {
+        match &self.kind {
+            DrawingKind::Control(control) => control.locked,
+            _ => self.rules.locked,
+        }
+    }
+
+    /// Whether its text is kept from being changed then.
+    pub fn is_text_locked(&self) -> bool {
+        match &self.kind {
+            DrawingKind::Control(control) => control.text_locked,
+            _ => self.rules.text_locked,
+        }
+    }
+
+    /// The texts in it, those of a group's members one after another.
+    fn texts(&self) -> Vec<Option<&TextBody>> {
+        fn of<'a>(object: &'a Object, out: &mut Vec<Option<&'a TextBody>>) {
+            match &object.kind {
+                ObjectKind::Shape(shape) => out.push(shape.text.as_ref()),
+                ObjectKind::Group { members, .. } => members.iter().for_each(|m| of(m, out)),
+                ObjectKind::Unknown(_) => {}
+            }
+        }
+        let mut out = Vec::new();
+        match &self.kind {
+            DrawingKind::Shape(object) => of(object, &mut out),
+            DrawingKind::Control(control) => out.push(control.look.text.as_ref()),
+            _ => {}
+        }
+        out
+    }
+
+    /// Whether the protection of a sheet lets it become `now`: an unlocked
+    /// one may change, the text goes by a rule of its own, and what is
+    /// chosen in a form control is no change.
+    fn may_become(&self, now: &Self) -> bool {
+        if let (DrawingKind::Control(a), DrawingKind::Control(b)) = (&self.kind, &now.kind)
+            && self.anchor == now.anchor
+            && a.same_but_state(b)
+        {
+            return true;
+        }
+        let same_text = self.texts() == now.texts();
+        if !same_text && self.is_text_locked() {
+            return false;
+        }
+        if !self.is_locked() || self == now {
+            return true;
+        }
+        // Locked, with its text free: nothing but that is another.
+        let DrawingKind::Shape(object) = &now.kind else {
+            return false;
+        };
+        let mut object = Object::clone(object);
+        if let (ObjectKind::Shape(shape), [text]) = (&mut object.kind, &self.texts()[..]) {
+            shape.text = text.cloned();
+        }
+        // The drawing's own name and hiding count, not what the object
+        // was last read with.
+        if let Some(was) = self.kind.object() {
+            object.name.clone_from(&was.name);
+            object.description.clone_from(&was.description);
+            object.hidden = was.hidden;
+        }
+        // The element it is written with has the text too.
+        *self
+            == Self {
+                kind: DrawingKind::Shape(Arc::new(object)),
+                source: self.source.clone(),
+                carried: self.carried.clone(),
+                ..now.clone()
+            }
+    }
+}
+
 /// One object floating over a sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawing {
@@ -577,6 +658,9 @@ pub struct LoadedDrawing {
     pub description: Option<String>,
     pub anchor: Anchor,
     pub kind: DrawingKind,
+    /// Whether another part hides it than its anchor element: a form
+    /// control and an embedded object are hidden in the legacy drawing.
+    pub hidden: bool,
     /// The anchor element as written.
     pub xml: Arc<str>,
 }
@@ -636,9 +720,30 @@ impl DrawingSnapshot {
             .flat_map(|(_, drawings)| drawings.iter())
     }
 
-    /// The sheets it holds the drawings of.
-    pub(super) fn sheets(&self) -> impl Iterator<Item = SheetId> {
-        self.0.iter().map(|(id, _)| *id)
+    /// Whether a protected `sheet` whose objects may not be edited allows
+    /// what became of its drawings since: the unlocked ones changed or
+    /// taken away, or put together or apart, the text of others changed
+    /// where it is not locked, form controls worked, and nothing new.
+    pub fn allows_locked(&self, book: &Book, sheet: SheetId) -> bool {
+        let now: HashMap<DrawingId, &Drawing> = book.drawings(sheet).map(|d| (d.id, d)).collect();
+        let mut free = false;
+        for was in self.drawings(sheet) {
+            match now.get(&was.id) {
+                Some(now) if was.may_become(now) => {}
+                None if !was.is_locked() => free = true,
+                _ => return false,
+            }
+        }
+        // Only what takes the place of others may come.
+        if !free && now.len() > self.drawings(sheet).count() {
+            return false;
+        }
+        // Nothing moves a locked one in front of another.
+        let locked = |d: &&Drawing| d.is_locked();
+        let order: Vec<DrawingId> = self.drawings(sheet).filter(locked).map(|d| d.id).collect();
+        let kept: HashSet<DrawingId> = order.iter().copied().collect();
+        let ids = book.drawings(sheet).map(|d| d.id);
+        ids.filter(|id| kept.contains(id)).eq(order)
     }
 }
 
@@ -665,6 +770,7 @@ impl Book {
                     description,
                     anchor,
                     kind,
+                    hidden,
                     xml,
                 } = loaded;
                 next += 1;
@@ -672,7 +778,7 @@ impl Book {
                     id: DrawingId(next),
                     name,
                     description,
-                    hidden: hides(&xml),
+                    hidden: hidden || hides(&xml),
                     decorative: marked_decorative(&xml),
                     rules: Rules::of(&xml),
                     anchor,
@@ -757,11 +863,50 @@ impl Book {
     }
 
     /// `chart` of `sheet` reading no cells, with the values it draws now
-    /// written in it: the first `most` points of each series.
-    pub fn chart_alone(&self, sheet: SheetId, chart: &Chart, most: usize) -> Chart {
+    /// written in it.
+    pub fn chart_alone(&self, sheet: SheetId, chart: &Chart) -> Chart {
+        self.with_values(sheet, chart.without_pivot(), usize::MAX)
+    }
+
+    /// `chart` as [`Self::chart_alone`] gives it, with no more than the
+    /// first `points` of each series and about `series` of them, some of
+    /// each plot: what a small picture of it is drawn from, whatever the
+    /// chart's size.
+    pub fn chart_sample(
+        &self,
+        sheet: SheetId,
+        chart: &Chart,
+        series: usize,
+        points: usize,
+    ) -> Chart {
+        /// A chart of Excel's has one for each kind and pair of axes.
+        const PLOTS: usize = 12;
+        /// A stock chart is nothing without its four.
+        const LEAST: usize = 4;
         let mut chart = chart.without_pivot();
+        chart.plots.truncate(PLOTS);
+        let each = (series / chart.plots.len().max(1)).max(LEAST);
+        for plot in &mut chart.plots {
+            plot.series.truncate(each);
+            for series in &mut plot.series {
+                let sources = [
+                    &mut series.name,
+                    &mut series.categories,
+                    &mut series.values,
+                    &mut series.sizes,
+                ];
+                for source in sources.into_iter().flatten() {
+                    source.cached.truncate(points);
+                }
+            }
+        }
+        self.with_values(sheet, chart, points)
+    }
+
+    /// `chart` with the first `most` values of what it reads written in it.
+    fn with_values(&self, sheet: SheetId, mut chart: Chart, most: usize) -> Chart {
         chart.write_values_in(&|source, text| {
-            let (items, format) = self.chart_source(sheet, source, false);
+            let (items, format) = self.chart_start(sheet, source, false, most);
             let whole = |(number, shown): (Option<f64>, String)| match number {
                 Some(n) if !text => Some(Datum::Number(n)),
                 _ if shown.is_empty() => None,
@@ -770,7 +915,7 @@ impl Book {
             Source {
                 formula: None,
                 slot: None,
-                cached: items.into_iter().take(most).map(whole).collect(),
+                cached: items.into_iter().map(whole).collect(),
                 format: format.map(|f| f.code().to_owned()),
             }
         });
@@ -784,7 +929,7 @@ impl Book {
     pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
         match &drawing.kind {
             DrawingKind::Chart(chart) => {
-                DrawingKind::Chart(Arc::new(self.chart_alone(sheet, chart, usize::MAX)))
+                DrawingKind::Chart(Arc::new(self.chart_alone(sheet, chart)))
             }
             DrawingKind::Shape(object) => {
                 let text = |link: &str| {
@@ -1681,6 +1826,7 @@ mod tests {
             description: None,
             anchor,
             kind,
+            hidden: false,
             xml: xml.into(),
         };
         book.load_drawings(
@@ -1726,5 +1872,35 @@ mod tests {
         let again = book.duplicate_sheet(copy).unwrap();
         assert_eq!(book.drawings_file_sheet(again), Some(7));
         assert_eq!(book.drawings_file_sheet(other), None);
+    }
+
+    #[test]
+    fn a_sample_of_a_chart_has_some_of_each_plot() {
+        use crate::chart::ChartType;
+
+        let mut book = Book::new();
+        for row in 0..100 {
+            for col in 0..60 {
+                let at = CellRef::new(row, col);
+                book.set_input(S, at, "2").unwrap();
+            }
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(99, 59));
+        let mut chart = book.chart_from_range(S, range, ChartType::Column).unwrap();
+        let lines = book.chart_from_range(S, range, ChartType::Line).unwrap();
+        chart.plots.extend(lines.plots);
+        let few = book.chart_sample(S, &chart, 24, 10);
+        assert_eq!(few.plots.len(), 2);
+        for plot in &few.plots {
+            assert_eq!(plot.series.len(), 12);
+            for series in &plot.series {
+                let values = series.values.as_ref().unwrap();
+                assert_eq!((values.cached.len(), &values.formula), (10, &None));
+            }
+        }
+        // Where there is less, it is the whole chart.
+        let whole = book.chart_sample(S, &chart, 1000, 1000);
+        assert_eq!(whole, book.chart_alone(S, &chart));
+        assert!(whole.plots[0].series.len() > 24);
     }
 }

@@ -78,9 +78,10 @@ pub use super::page_layout::{
 };
 pub use super::performance_pane::CheckPerformance;
 pub use super::picture_tools::{
-    CompressPictures, CropPicture, InsertWordArt, PictureColors, PictureCorrections,
-    PictureStylesGallery, PictureTransparency, ResetPicture, WordArtStylesGallery, border_menu,
-    change_menu, crop_menu, effects_menu as picture_effects_menu, reset_menu, text_effects_menu,
+    CompressPictures, CropPicture, InsertWordArt, PictureArtisticEffects, PictureColors,
+    PictureCorrections, PictureStylesGallery, PictureTransparency, ResetPicture,
+    WordArtStylesGallery, border_menu, change_menu, crop_menu,
+    effects_menu as picture_effects_menu, reset_menu, text_effects_menu,
 };
 pub use super::pivot_charts::{
     CollapseChartAxis, ExpandChartAxis, InsertPivotChart, ToggleAllFieldButtons, field_buttons_menu,

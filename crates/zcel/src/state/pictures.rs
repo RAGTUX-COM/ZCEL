@@ -5,13 +5,14 @@
 
 use std::sync::Arc;
 
+use zcel_core::shape::adjust::PictureEffect;
 use zcel_core::shape::mark::Affine;
 use zcel_core::shape::{Object, Place};
 use zcel_core::{
     Anchor, CellInput, CellPicture, CellRef, Drawing, DrawingId, DrawingKind, Follows, Marker,
-    Picture,
+    Picture, SheetId,
 };
-use zcel_io::shapes::{self, ShapeEdit};
+use zcel_io::shapes::{self, Adjusting, ShapeEdit};
 use zcel_io::{FontBook, raster};
 
 use super::GridState;
@@ -26,6 +27,73 @@ pub struct Compression {
     pub cut: bool,
     /// The pixels left to an inch of the sheet, or all there are.
     pub per_inch: Option<f32>,
+}
+
+/// Pictures being changed. Making an image anew takes as long as it is
+/// large, so what changes is begun and ended by the state and made between
+/// the two, on another thread when there is much of it.
+#[derive(Debug)]
+pub struct PictureWork {
+    sheet: SheetId,
+    /// Each picture as it was, and what is made of it.
+    of: Vec<(Drawing, Work)>,
+}
+
+#[derive(Debug)]
+enum Work {
+    Image(Box<Adjusting>),
+    Done(Box<Drawing>),
+}
+
+/// What [`PictureWork`] made.
+#[derive(Debug)]
+pub struct MadePictures {
+    sheet: SheetId,
+    of: Vec<(Drawing, Drawing)>,
+    /// The pictures whose images could not be made anew: too large ones,
+    /// and ones kept in a way zcel does not read.
+    pub failed: usize,
+    /// Whether an image was made anew without an artistic effect it has,
+    /// which zcel cannot make.
+    pub plainer: bool,
+}
+
+impl PictureWork {
+    pub fn is_empty(&self) -> bool {
+        self.of.is_empty()
+    }
+
+    /// The dots of the images to be made.
+    pub fn dots(&self) -> u64 {
+        let dots = self.of.iter().map(|(_, work)| match work {
+            Work::Image(image) => image.dots(),
+            Work::Done(_) => 0,
+        });
+        dots.fold(0, u64::saturating_add)
+    }
+
+    pub fn make(self) -> MadePictures {
+        let all = self.of.len();
+        let made = self.of.into_iter().filter_map(|(was, work)| {
+            let new = match work {
+                Work::Image(image) => image.make()?,
+                Work::Done(new) => *new,
+            };
+            Some((was, new))
+        });
+        let of: Vec<_> = made.collect();
+        let plainer = of.iter().any(|(was, now): &(Drawing, Drawing)| {
+            let effects = |d: &Drawing| Some(d.kind.object()?.picture()?.effects.clone());
+            let undrawn = |e: &PictureEffect| !e.is_drawn();
+            effects(now) != effects(was) && effects(now).is_some_and(|e| e.iter().any(undrawn))
+        });
+        MadePictures {
+            plainer,
+            sheet: self.sheet,
+            failed: all - of.len(),
+            of,
+        }
+    }
 }
 
 /// The box of the whole image when `own` shows what `crop` leaves of it,
@@ -182,7 +250,7 @@ impl GridState {
     /// `drawing` with `edits` made and its box, before it is turned, at
     /// `own` on the sheet.
     fn picture_at(&self, drawing: &Drawing, edits: &[ShapeEdit], own: Rect) -> Option<Drawing> {
-        let mut new = shapes::edited(drawing, edits)?;
+        let mut new = shapes::edited_in(drawing, edits, &self.book.theme().effects)?;
         let rect = match new.kind.object()?.place.is_sideways() {
             true => tipped(own),
             false => own,
@@ -301,32 +369,123 @@ impl GridState {
         })
     }
 
-    /// Takes what was done to them off the selected pictures; with `size`
-    /// also their crop, how they are turned and what they were sized to.
-    pub fn reset_pictures(&mut self, size: bool) -> bool {
-        self.each_picture(|s, id| {
-            let (drawing, object, own) = s.picture_box(id)?;
-            if !size {
-                return shapes::edited(drawing, &[ShapeEdit::Reset]);
+    /// Begins to give the pictures `ids` on the sheet `sheet` these
+    /// effects, each in the place of the one of its kind. `package` is the
+    /// file the book was read from.
+    pub fn begin_effects(
+        &self,
+        (sheet, ids): (SheetId, &[DrawingId]),
+        package: Option<&[u8]>,
+        effects: &[PictureEffect],
+    ) -> PictureWork {
+        let begun = |drawing: &Drawing| {
+            let image = drawing.kind.image()?;
+            // What is drawn of lines has no effects, but can be lit.
+            let lit = effects.iter().find_map(|e| match *e {
+                PictureEffect::Light { bright, contrast } => {
+                    Some(ShapeEdit::Light { bright, contrast })
+                }
+                _ => None,
+            });
+            if image.format.is_metafile() {
+                let new = shapes::edited(drawing, &[lit?])?;
+                return Some(Work::Done(Box::new(new)));
             }
-            let place = &object.place;
-            let mut edits = vec![
-                ShapeEdit::Reset,
-                ShapeEdit::Crop([0.; 4]),
-                ShapeEdit::Turn(0.),
-            ];
-            edits.extend(place.flip_h.then_some(ShapeEdit::FlipAcross));
-            edits.extend(place.flip_v.then_some(ShapeEdit::FlipDown));
-            let fill = object.picture()?;
-            let whole = whole_box(own, fill.crop);
-            let (w, h) = natural_size(&fill.picture)?;
-            let own = Rect {
-                w: w * s.zoom(),
-                h: h * s.zoom(),
-                ..whole
+            shapes::adjusting(&self.book, sheet, drawing, package, effects)
+                .map(|a| Work::Image(Box::new(a)))
+        };
+        self.begin_pictures(sheet, ids, begun)
+    }
+
+    /// Begins to take what was done to them off the pictures `ids` on this
+    /// sheet; with `size` also their crop, how they are turned and what
+    /// they were sized to.
+    pub fn begin_reset(
+        &self,
+        ids: &[DrawingId],
+        package: Option<&[u8]>,
+        size: bool,
+    ) -> PictureWork {
+        let begun = |drawing: &Drawing| {
+            let new = self.without_looks(drawing.id, size)?;
+            let image = shapes::restoring(&self.book, self.sheet, &new, package);
+            Some(match image {
+                Some(image) => Work::Image(Box::new(image)),
+                None => Work::Done(Box::new(new)),
+            })
+        };
+        self.begin_pictures(self.sheet, ids, begun)
+    }
+
+    fn begin_pictures(
+        &self,
+        sheet: SheetId,
+        ids: &[DrawingId],
+        begun: impl Fn(&Drawing) -> Option<Work>,
+    ) -> PictureWork {
+        let found = ids.iter().filter_map(|id| self.book.drawing(sheet, *id));
+        PictureWork {
+            sheet,
+            of: found.filter_map(|d| Some((d.clone(), begun(d)?))).collect(),
+        }
+    }
+
+    /// Ends work on pictures, one step to undo. A picture changed or gone
+    /// meanwhile stays as it is; one only moved stays where it is.
+    pub fn end_pictures(&mut self, made: MadePictures) -> bool {
+        let sheet = made.sheet;
+        let mut new = Vec::new();
+        for (was, mut now) in made.of {
+            let Some(held) = self.book.drawing(sheet, was.id) else {
+                continue;
             };
-            s.picture_at(drawing, &edits, own)
-        })
+            let same = match (held.kind.object(), was.kind.object()) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            };
+            if !same {
+                continue;
+            }
+            if now.anchor == was.anchor {
+                now.anchor = held.anchor;
+            }
+            now.name.clone_from(&held.name);
+            now.description.clone_from(&held.description);
+            now.hidden = held.hidden;
+            new.push(now);
+        }
+        !new.is_empty()
+            && self.drawing_step(|s| {
+                for drawing in new {
+                    s.book.set_drawing(sheet, drawing);
+                }
+            })
+    }
+
+    /// The picture `id` with what was done to it taken off, but for what
+    /// its image was made with.
+    fn without_looks(&self, id: DrawingId, size: bool) -> Option<Drawing> {
+        let (drawing, object, own) = self.picture_box(id)?;
+        if !size {
+            return shapes::edited(drawing, &[ShapeEdit::Reset]);
+        }
+        let place = &object.place;
+        let mut edits = vec![
+            ShapeEdit::Reset,
+            ShapeEdit::Crop([0.; 4]),
+            ShapeEdit::Turn(0.),
+        ];
+        edits.extend(place.flip_h.then_some(ShapeEdit::FlipAcross));
+        edits.extend(place.flip_v.then_some(ShapeEdit::FlipDown));
+        let fill = object.picture()?;
+        let whole = whole_box(own, fill.crop);
+        let (w, h) = natural_size(&fill.picture)?;
+        let own = Rect {
+            w: w * self.zoom(),
+            h: h * self.zoom(),
+            ..whole
+        };
+        self.picture_at(drawing, &edits, own)
     }
 
     /// Shows `picture` in the place of each selected picture's image, in
@@ -351,7 +510,7 @@ impl GridState {
     pub fn place_in_cells(&mut self) -> bool {
         // Taking a picture off the sheet is a change to its objects,
         // which a protected sheet may not allow whatever its cells do.
-        if !self.commit() || self.selected_drawings().is_empty() || !self.may_drag_drawing() {
+        if !self.commit() || self.selected_drawings().is_empty() || !self.may_change_drawings() {
             return false;
         }
         let mut edits = Vec::new();
@@ -468,7 +627,7 @@ impl GridState {
             return false;
         }
         let pictures: Vec<_> = self.held_pictures().collect();
-        if pictures.is_empty() || !self.may_drag_drawing() {
+        if pictures.is_empty() || !self.may_add_drawing() {
             return false;
         }
         let corner = self.selection().start;
@@ -510,11 +669,18 @@ impl GridState {
             true => vec![self.sheet],
             false => self.book.sheet_ids(),
         };
-        let mut new: Vec<(zcel_core::SheetId, Drawing)> = Vec::new();
-        let mut saved = 0;
+        let mut new: Vec<(SheetId, Drawing)> = Vec::new();
+        let (mut saved, mut kept) = (0, false);
         for sheet in sheets {
+            let protection = self.book.active_protection(sheet);
+            let keeps = protection.is_some_and(|p| !p.edit_objects);
             for drawing in self.book.drawings(sheet) {
                 if how.selected && !selected.contains(&drawing.id) {
+                    continue;
+                }
+                // Protection of any sheet keeps its locked pictures.
+                if keeps && drawing.is_locked() {
+                    kept |= drawing.kind.object().is_some_and(|o| o.picture().is_some());
                     continue;
                 }
                 let Some(object) = drawing.kind.object() else {
@@ -561,6 +727,9 @@ impl GridState {
             }
         }
         if new.is_empty() {
+            if kept {
+                self.may_not_change_objects();
+            }
             return None;
         }
         self.drawing_step(|s| {
@@ -580,7 +749,7 @@ fn natural_size(picture: &Picture) -> Option<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, CellValue, LineEdit, SheetId};
+    use zcel_core::{Book, CellValue, LineEdit};
 
     use super::*;
 
@@ -612,6 +781,75 @@ mod tests {
                 .collect(),
         };
         Picture::from_bytes(raster.png().unwrap(), None).unwrap()
+    }
+
+    fn reset(state: &mut GridState, size: bool) -> bool {
+        let work = state.begin_reset(&state.selected_drawings(), None, size);
+        state.end_pictures(work.make())
+    }
+
+    fn give(state: &GridState, effects: &[PictureEffect]) -> PictureWork {
+        let of = (state.sheet(), &state.selected_drawings()[..]);
+        state.begin_effects(of, None, effects)
+    }
+
+    #[test]
+    fn effects_are_made_of_the_image_as_it_was() {
+        let (mut state, id) = state();
+        let image = |s: &GridState| {
+            let drawing = s.book.drawing(s.sheet(), id).unwrap();
+            drawing.kind.image().unwrap().bytes.clone()
+        };
+        let was = image(&state);
+        let light = |bright| PictureEffect::Light {
+            bright,
+            contrast: 0.,
+        };
+        let steps = state.undo_len();
+        let work = give(&state, &[light(0.4)]);
+        assert_eq!(work.dots(), 2400);
+        assert!(state.end_pictures(work.make()));
+        assert_eq!(state.undo_len(), steps + 1);
+        let bright = image(&state);
+        assert_ne!(bright, was);
+        // Again it is another picture; the same again is no change.
+        let work = give(&state, &[light(-0.4)]);
+        assert!(state.end_pictures(work.make()));
+        let work = give(&state, &[light(0.4)]);
+        assert!(state.end_pictures(work.make()));
+        assert_eq!(image(&state), bright, "made of the first image");
+        assert!(give(&state, &[light(0.4)]).is_empty());
+        // Nothing is left of the change when it is taken back.
+        let work = give(&state, &[light(0.)]);
+        assert!(state.end_pictures(work.make()));
+        assert_eq!(image(&state), was);
+        state.undo();
+        assert_eq!(image(&state), bright);
+        state.select_drawing(Some(id));
+        assert!(reset(&mut state, false));
+        assert_eq!(image(&state), was);
+        let effects = |s: &GridState| {
+            let (_, object, _) = s.picture_box(id).unwrap();
+            object.picture().unwrap().effects.clone()
+        };
+        assert_eq!(effects(&state), []);
+        // One moved while its image is made stays where it was put, and
+        // one changed meanwhile as it was changed.
+        let work = give(&state, &[PictureEffect::Saturation(0.)]);
+        let at = Rect {
+            x: 10.,
+            y: 20.,
+            w: 60.,
+            h: 40.,
+        };
+        state.place_drawing(id, at);
+        assert!(state.end_pictures(work.make()));
+        near(shown(&state, id).0, [10., 20., 60., 40.]);
+        assert_eq!(effects(&state), [PictureEffect::Saturation(0.)]);
+        let work = give(&state, &[light(0.4)]);
+        assert!(state.edit_shapes(&[ShapeEdit::Transparency(0.5)]));
+        assert!(!state.end_pictures(work.make()));
+        assert_eq!(effects(&state).len(), 1);
     }
 
     fn shown(state: &GridState, id: DrawingId) -> (Rect, [f64; 4]) {
@@ -708,10 +946,10 @@ mod tests {
         state.turn_shapes(30.);
         state.flip_shapes(false);
         assert!(state.edit_shapes(&[ShapeEdit::Transparency(0.5)]));
-        assert!(state.reset_pictures(false));
+        assert!(reset(&mut state, false));
         let (_, object, _) = state.picture_box(id).unwrap();
         assert!(object.place.turn != 0. && object.place.flip_h, "kept");
-        assert!(state.reset_pictures(true));
+        assert!(reset(&mut state, true));
         let (own, by) = shown(&state, id);
         near(own, [100., 80., 60., 40.]);
         close(by, [0.; 4]);
@@ -759,6 +997,41 @@ mod tests {
         let sheet: SheetId = state.sheet();
         let image = state.book.drawings(sheet).next().unwrap().kind.image();
         assert_eq!(image.unwrap().pixel_size(), Some((23, 20)));
+    }
+
+    /// Compressing all pictures leaves the locked ones of protected
+    /// sheets, this one or another, and compresses the unlocked.
+    #[test]
+    fn pictures_protection_keeps_are_not_compressed() {
+        let (mut state, _) = state();
+        let first = state.sheet();
+        let mut pictures = Vec::new();
+        for locked in [true, false] {
+            let sheet = state.book.duplicate_sheet(first).unwrap();
+            let mut drawing = state.book.drawings(sheet).next().unwrap().clone();
+            drawing.rules.locked = locked;
+            state.book.set_drawing(sheet, drawing);
+            let protection = zcel_core::SheetProtection::default();
+            state.book.set_sheet_protection(sheet, Some(protection));
+            pictures.push(sheet);
+        }
+        let how = Compression {
+            selected: false,
+            cut: false,
+            per_inch: Some(48.),
+        };
+        state.select_drawing(None);
+        assert!(state.compress_pictures(None, how).is_some());
+        let width = |state: &GridState, sheet: SheetId| {
+            let image = state.book.drawings(sheet).next().unwrap().kind.image();
+            image.unwrap().pixel_size().unwrap().0
+        };
+        let widths = [first, pictures[0], pictures[1]].map(|sheet| width(&state, sheet));
+        assert_eq!(widths, [30, 60, 30]);
+        // With no other left, it says why nothing is done.
+        assert!(state.take_refusal().is_none());
+        assert!(state.compress_pictures(None, how).is_none());
+        assert!(state.take_refusal().is_some());
     }
 
     #[test]

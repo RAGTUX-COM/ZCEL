@@ -11,8 +11,8 @@ use zcel_core::shape::text::{TextAlign, TextAnchor};
 use zcel_core::shape::{Dash, Fill, Object, ObjectKind, Shape};
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, Marker, SheetId};
 use zcel_io::shapes::{
-    EffectKind, LetterEdit, NewShape, ShapeEdit, ThemeStyle, edited, free_number, glows, grouped,
-    new_shape, reflections, shadows, soft_edges, ungrouped,
+    EffectKind, EffectPart, LetterEdit, NewShape, ShapeEdit, ThemeStyle, edited, edited_in,
+    free_number, glows, grouped, new_shape, reflections, shadows, soft_edges, ungrouped,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -256,16 +256,6 @@ fn a_shape_is_given_effects_and_loses_them() {
     };
     assert!(xml(&[ShapeEdit::Style(intense.clone()), none.clone()]).contains("<a:effectLst/>"));
     assert!(!xml(&[none]).contains("effectLst"));
-    // No Glow, No Reflection and No Soft Edges leave the theme's shadow
-    // (Excel 365 keeps it, written into the shape's own list).
-    for kind in [
-        EffectKind::Glow,
-        EffectKind::Reflection,
-        EffectKind::SoftEdges,
-    ] {
-        let edits = [ShapeEdit::Style(intense.clone()), ShapeEdit::NoEffect(kind)];
-        assert!(!xml(&edits).contains("effectLst"), "{kind:?}");
-    }
 
     let two = [1, 5].map(|col| (made(rectangle, col, 1), place(col, 1).1));
     let (anchor, at) = place(1, 1);
@@ -273,6 +263,91 @@ fn a_shape_is_given_effects_and_loses_them() {
     let group = edited(&group, &[shadow]).unwrap();
     for member in members(&group) {
         assert!(shape(member).effects.shadow.is_some());
+    }
+}
+
+/// The first change to the effects of a shape whose style takes some from
+/// the theme writes those into the shape's own list, in the colour of the
+/// style, and only then is one put in or taken off: as Excel 365 did with
+/// each of these (hidden, `Glow.Radius`, `SoftEdge.Radius`,
+/// `Reflection.Type` and `Shadow.Visible` over the three rows of styles).
+#[test]
+fn a_change_of_effects_keeps_the_others_of_the_theme() {
+    const GLOW: &str = r#"<a:glow rad="50800"><a:schemeClr val="accent1"><a:tint val="68000"/><a:shade val="93000"/><a:alpha val="37000"/><a:satMod val="250000"/></a:schemeClr></a:glow>"#;
+    const SHADOW: &str = r#"<a:outerShdw blurRad="38100" dist="25400" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="60000"/></a:srgbClr></a:outerShdw>"#;
+    const OFFICE: &str = r#"<a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="63000"/></a:srgbClr></a:outerShdw>"#;
+    let office = Book::new().theme().effects.clone();
+    let named = |name: &str| {
+        let mut sets = zcel_io::themes::effect_sets().iter();
+        sets.find(|set| set.name == name).unwrap().clone()
+    };
+    let theme = |label: &str| {
+        let mut themes = zcel_core::theme::THEMES.iter();
+        let at = themes.position(|t| t.label == label).unwrap();
+        zcel_io::themes::preset(at).unwrap().effects
+    };
+    let (frosted, organic) = (named("Frosted Glass"), theme("Organic"));
+    let rectangle = by_label("Rectangle").unwrap();
+    let styled = |effect: u32| {
+        let style = ThemeStyle {
+            line: (0, ShapeColor::theme(4)),
+            fill: (3, ShapeColor::theme(4)),
+            effect,
+            text: ShapeColor::theme(0),
+        };
+        edited(&made(rectangle, 1, 1), &[ShapeEdit::Style(style)]).unwrap()
+    };
+    let list = |drawing: &Drawing| {
+        let xml = drawing.source.as_ref().unwrap().0.to_string();
+        let from = xml.find("<a:effectLst")?;
+        let to = xml.find("</a:effectLst>").unwrap_or(from);
+        Some(match to == from {
+            true => String::new(),
+            false => xml[from + "<a:effectLst>".len()..to].to_owned(),
+        })
+    };
+    let soft = ShapeEdit::Effect(EffectKind::SoftEdges, EffectPart::Size, 5.);
+    const SOFT: &str = r#"<a:softEdge rad="63500"/>"#;
+    let none = ShapeEdit::NoEffect;
+    use EffectKind::{Glow, Reflection, Shadow, SoftEdges};
+    for (effects, style, edit, wrote) in [
+        (&office, 3, soft.clone(), Some(format!("{OFFICE}{SOFT}"))),
+        (&office, 3, none(Glow), Some(OFFICE.to_owned())),
+        (&office, 3, none(Reflection), Some(OFFICE.to_owned())),
+        (&office, 3, none(SoftEdges), Some(OFFICE.to_owned())),
+        (&office, 3, none(Shadow), Some(String::new())),
+        (&office, 1, soft.clone(), Some(SOFT.to_owned())),
+        (&office, 1, none(Shadow), None),
+        (&office, 0, none(Shadow), None),
+        (&organic, 3, soft.clone(), Some(format!("{SHADOW}{SOFT}"))),
+        (&organic, 3, none(Glow), Some(SHADOW.to_owned())),
+        (&frosted, 3, soft.clone(), Some(format!("{GLOW}{SOFT}"))),
+        (&frosted, 3, none(Glow), Some(String::new())),
+        (&frosted, 3, none(SoftEdges), Some(GLOW.to_owned())),
+        (&frosted, 3, none(Shadow), None),
+        (&frosted, 0, soft.clone(), Some(SOFT.to_owned())),
+    ] {
+        let new = edited_in(&styled(style), std::slice::from_ref(&edit), effects).unwrap();
+        assert_eq!(list(&new), wrote, "{} {style} {edit:?}", effects.name);
+        // A second change starts from the shape's own list.
+        let twice = edited_in(&new, &[edit], &office).unwrap();
+        if wrote.is_some() {
+            assert_eq!(list(&twice), wrote);
+        }
+    }
+    // A gallery's look is put beside the theme's shadow, and what is in the
+    // shape comes back from the file, to be drawn.
+    let glow = ShapeEdit::Look(glows()[3]);
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.paste_drawing(sheet, edited(&styled(3), &[glow]).unwrap());
+    let (back, _) = again(&book, None);
+    for book in [&book, &back] {
+        let drawing = book.drawings(book.first_sheet()).next().unwrap();
+        let effects = &shape(object(drawing)).effects;
+        assert!(effects.glow.is_some() && effects.shadow.is_some());
+        let off = edited(drawing, &[none(Glow)]).unwrap();
+        assert_eq!(list(&off).as_deref(), Some(OFFICE));
     }
 }
 

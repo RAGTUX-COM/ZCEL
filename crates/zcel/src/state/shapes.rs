@@ -142,16 +142,21 @@ impl GridState {
     /// Makes a change to drawings one undoable step. Says whether it
     /// changed any.
     pub(super) fn drawing_step(&mut self, change: impl FnOnce(&mut Self)) -> bool {
-        if self.on_chart_sheet() || !self.may_drag_drawing() {
+        if self.on_chart_sheet() || self.refuse_group() {
             return false;
         }
         let before = DrawingStep::capture(self);
         let was = before.0.clone();
+        let (drawing, also) = (self.drawing, self.also_drawings.clone());
         change(self);
         self.record_drawings(before);
-        // A step that was refused, by a workbook marked as final say, is
-        // put back, and changed nothing.
-        self.book.drawing_snapshot() != was
+        // A step that was refused, by a protected sheet or a workbook
+        // marked as final, is put back, and changed nothing.
+        let changed = self.book.drawing_snapshot() != was;
+        if !changed {
+            (self.drawing, self.also_drawings) = (drawing, also);
+        }
+        changed
     }
 
     /// The rectangles of `ids` on the sheet.
@@ -370,7 +375,8 @@ impl GridState {
 
     /// The shape with `edits` made, for a drag to show before it ends.
     pub fn shape_with(&self, id: DrawingId, edits: &[ShapeEdit]) -> Option<Drawing> {
-        shapes::edited(self.book.drawing(self.sheet, id)?, edits)
+        let drawing = self.book.drawing(self.sheet, id)?;
+        shapes::edited_in(drawing, edits, &self.book.theme().effects)
     }
 
     /// Makes `edits` to the selected shapes.
@@ -389,7 +395,7 @@ impl GridState {
             .filter(|d| ids.contains(&d.id))
             .filter_map(|d| {
                 let was = self.is_sideways(d.id);
-                let new = shapes::edited(d, &edits(d))?;
+                let new = shapes::edited_in(d, &edits(d), &self.book.theme().effects)?;
                 let now = new.kind.object().is_some_and(|o| o.place.is_sideways());
                 Some((new, was != now))
             })
@@ -635,9 +641,11 @@ impl GridState {
             self.shape_anchor(whole),
             self.emu_rect(whole),
         );
-        let Some(group) = group else {
+        let Some(mut group) = group else {
             return false;
         };
+        // One locked among them locks it, as in Excel.
+        group.rules.locked = members.iter().any(|(d, _)| d.is_locked());
         self.drawing_step(|s| {
             let new = s.book.replace_drawings(s.sheet, &ids, vec![group]);
             s.select_drawings(&new);
@@ -713,10 +721,9 @@ impl GridState {
         })
     }
 
-    /// Shows a drawing or hides it. A form control's visibility is not the
-    /// drawing's to say (docs/limitations.md).
+    /// Shows a drawing or hides it.
     pub fn show_drawing(&mut self, id: DrawingId, shown: bool) -> bool {
-        !self.is_control(id) && self.describe(id, |d| d.hidden = !shown)
+        self.describe(id, |d| d.hidden = !shown)
     }
 
     /// Shows every drawing of the sheet, or hides them all.
@@ -724,9 +731,6 @@ impl GridState {
         let all: Vec<Drawing> = self.drawings().cloned().collect();
         self.drawing_step(|s| {
             for mut drawing in all {
-                if matches!(drawing.kind, DrawingKind::Control(_)) {
-                    continue;
-                }
                 drawing.hidden = !shown;
                 if let DrawingKind::Shape(object) = &mut drawing.kind {
                     Arc::make_mut(object).hidden = !shown;
@@ -788,6 +792,11 @@ impl GridState {
         Some(shape.text.as_ref().map_or_else(String::new, |t| t.plain()))
     }
 
+    /// What is typed in a shape from now on is a step of its own.
+    pub fn begin_shape_text(&mut self) {
+        self.typing_step = None;
+    }
+
     /// The text of a shape as it is typed in: each equation as its tree
     /// between its marks (`zcel_core::math::edit`), where
     /// [`Self::shape_text`] has its linear form.
@@ -806,7 +815,7 @@ impl GridState {
         let Some(mut new) = self.shape_with(id, &edits) else {
             return false;
         };
-        if let Some(rect) = self.grown(&new) {
+        if let Some(rect) = self.grown(&new).filter(|_| !self.is_kept(id)) {
             new.anchor = self.anchor_at(&new.anchor, rect);
         }
         if self.typing_step == Some((id, self.undo.len(), self.revision)) {

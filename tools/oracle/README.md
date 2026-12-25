@@ -127,7 +127,9 @@ PowerShell 7. It was first used to check pull request #6 against Excel 365
 ```
 pwsh tools/oracle/windows/resave-check.ps1             # the whole open check, as CI runs it
 pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
-pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG, PRINTER or TIMEOUT
+pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, REPAIRED, REFUSED, TIMEOUT or WINDOW
+pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts started and left running, and ends them
+pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
@@ -148,7 +150,9 @@ pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Ex
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
-pwsh tools/oracle/windows/chart-part-names.ps1          # what Excel's Chart Elements box calls the parts of each kind of chart (Excel is shown, off screen)
+pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
+pwsh tools/oracle/windows/object-names.ps1              # what Excel tells a screen reader of shapes, groups, charts, pictures and SmartArt (Excel is shown on a desktop of its own, own-desktop.ps1)
+pwsh tools/oracle/windows/protected-objects.ps1         # what a press and typing do to locked and free objects and form controls of a protected sheet (the same)
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
@@ -200,19 +204,60 @@ python tools/oracle/windows/scrub.py                    # before committing: tak
 ```
 
 Every script starts an Excel of its own through `own-excel.ps1` and closes
-that one only, by the process id taken when it started; `open-check.ps1`
-does the same in a job. They must reach nobody's printer, screen, keyboard
-or clipboard, so `own-excel.ps1` also holds what keeps them from it:
+that one only, by the process id, name and start time taken when it
+started. A new one begins like this, and `tests/oracle_scripts.rs` of
+`zcel_io` holds every script to it:
 
+```powershell
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 300    # hidden, alerts off, watched, in the ledger
+try {
+    # ...
+} finally { Stop-OwnExcel $x }      # Stop-AllOwnExcel when there are several
+```
+
+Give `-Seconds` what the run needs and a little more (14,400 at most).
+After a run that went wrong, `leftover-excel.ps1` says whether an Excel is
+left. After a change to `own-excel.ps1` or the guard, run
+`test-own-excel.ps1 -Excel`.
+
+The scripts must reach nobody's printer, screen, keyboard or clipboard, so
+`own-excel.ps1` also holds what keeps them from it:
+
+- Beside each Excel runs a guard (`window-guard.ps1`), started by
+  `Start-OwnExcel` before anything is asked of that Excel. It ends it
+  within about a tenth of a second when it shows a window, after `-Seconds`
+  (900 unless said), and a few seconds after its script has gone without
+  stopping it. `Stop-OwnExcel` then warns with what the window said. Two
+  windows that ask nothing are hidden instead: the wait for a printer, and
+  the buttons beside an activated chart, which a hidden Excel puts in the
+  corner of the screen.
+- Each start and stop is a line of `ledger.txt`, in the folder
+  `ZCEL_ORACLE_SCRATCH` names or in `%TEMP%\zcel-oracle`: process id, start
+  time, script. `leftover-excel.ps1` lists the Excels of the ledger that
+  still run; `-Stop` ends those whose script has gone, and `-Stop -AtWork`
+  the others too. An Excel it does not list may be anybody's: leave it.
+- What only an Excel that shows can tell (its ribbon) is read on a private
+  desktop, one more desktop of the session that is never on the screen.
+  Run the script through `tools/excel_equation/rundesk.ps1`, which makes
+  the desktop, and start its Excel with `Start-OwnExcel -PrivateDesktop`,
+  which refuses anywhere else; `Show-OwnExcel` then needs no leave. This is
+  the guard's only allowance: windows on that one desktop are let be, and
+  a window of the same Excel on the desktop people use ends it.
+- Alerts stay off. Only `Show-OwnExcel -Alerts` turns them on, for an
+  Excel that is on the screen by leave.
 - Excel stays hidden. A script that has to show it, or whose hidden Excel
   opens dialogs (which stand on the desktop all the same), stops with a
   message unless `ZCEL_ORACLE_ON_SCREEN` is 1. Set it for one run, when
   nobody is using the machine. Excel's window is put back where it was.
+- A script that needs no keys can show its Excel on a desktop of its own,
+  which is on no screen (`own-desktop.ps1`), and then takes nobody's.
 - Keys go to whatever window is in front, so a script that sends them
   checks before each that a window of its own Excel is there.
 - A copy that goes through the clipboard is preceded by `Save-Clipboard`.
-  Nothing and plain text are put back at the end; with anything else on
-  the clipboard the script stops before it copies, and says so.
+  Nothing and plain text are put back at the end, over what that Excel put
+  there and never over what another program did; with anything else on the
+  clipboard the script stops before it copies, and says so.
 - Nothing calls `PrintOut` or `PrintPreview`. A page is had with
   `ExportAsFixedFormat`, which writes a PDF file.
 - Excel's settings are read and not set. What a script has to set for its
@@ -356,6 +401,10 @@ makes each state in zcel from the one before and compares what is saved.
 A range handed back from a PowerShell function or an `if` used as a value
 comes back cell by cell, and `Group` on each single cell is "Cannot group
 that selection."; the script says where it guards against that.
+**make-adjustments** writes `picture-adjustments.xlsx` there: one picture
+of ours with each of Excel's corrections, saturations, tones and a few
+artistic effects, whose images `tests/picture_adjust.rs` compares with
+zcel's; **check-adjustments** has Excel read back what zcel wrote.
 **make-sparklines** drives a visible Excel's Sparkline tab and writes
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
@@ -388,9 +437,11 @@ line for line.
 **open-check** exits 1 unless every file opened cleanly, and with
 `-Failed dir` copies each file that did not there. `-Timeout` (seconds,
 default 60) bounds each open; a file that takes longer is a `TIMEOUT`.
-Excel's "Please wait for printer connection", which comes up now and then
-whatever the file, is left to end and noted under the file; it is the
-verdict `PRINTER` if it lasts until the timeout.
+A file Excel opens only after a repair is `REPAIRED`, with the lines of
+Excel's repair log under it, and one it does not open at all `REFUSED`,
+with Excel's message where it gives one. Excel is hidden and its alerts
+are off throughout; were it to show a window all the same, it is ended and
+the file is a `WINDOW`, with what the window said.
 
 **resave-check** is the open check end to end, and what
 `.forgejo/workflows/excel-oracle.yml` runs on the w11 runner: nightly, by
@@ -413,13 +464,19 @@ which Microsoft does not support for Office.
 
 What bit us:
 
-- **Repairs show as a failed open, not a dialog.** With alerts on, an
-  automated `Workbooks.Open` of a file Excel would repair fails with
-  "Unable to get the Open property"; no "We found a problem" dialog
-  appears. `open-check` opens each file in its own hidden Excel and also
-  watches for a dialog in case one does. Excel tolerates some XML out of
-  place (an unknown element in a chart, a legend inside the plot area), so
-  a clean open is Excel's judgement, not a schema check.
+- **Repairs show as a failed open, not a dialog.** With alerts off,
+  `Workbooks.Open` of a file Excel would repair fails with "Open method of
+  Workbooks class failed" and shows nothing. Opened again with
+  `CorruptLoad` 1 it is repaired, still without a window, and what went is
+  in `error*.xml` in the temporary folder, which is where `open-check`
+  reads it. With alerts on, a repair dialog can stand on the desktop for a
+  moment. Excel tolerates some XML out of place (an unknown element in a
+  chart, a legend inside the plot area), so a clean open is Excel's
+  judgement, not a schema check.
+- **A long `WriteResPassword` fails every open**, a clean file's too, and
+  `[Type]::Missing` among the arguments fails now and then with "Missing
+  parameter does not have a default value": `open-check` names its
+  arguments (`InvokeMember`) and gives only those that matter.
 - **PowerShell's COM binder fixes a property's type at its first
   assignment.** Setting `Value2` to text and then to a number from the same
   line fails with "Unable to cast System.Int32 to System.String"; the
@@ -434,15 +491,12 @@ What bit us:
 - **Threaded comments are stamped in UTC** (`dT` with no zone), and Excel
   orders a thread's replies by that stamp, not by their order in the file.
 - Each script quits the Excel it started. Don't kill every `EXCEL.EXE`: one
-  may be the user's. `open-check` finds its Excel's process from the
-  window handle (`Application.Hwnd`), and watches and stops only that one;
-  it once stopped every Excel that had started since the file was opened,
-  which could be another script's.
+  may be the user's.
 - **An Excel stopped while it starts poisons the next one.** The next Excel
   starts with "Excel couldn't start last time ... start in safe mode?"
   (logged as Office event 2001, "Rejected Safe Mode action" once answered
   No), and its open then fails with a null workbook or hangs, so one
-  stopped Excel turned into a run of FAILED and TIMEOUT files, all clean
+  stopped Excel turned into a run of failed and `TIMEOUT` files, all clean
   when tried again. `open-check` therefore tries a file that did not open
   cleanly twice more (`-Retries`, default 2) before it counts; a repair
   fails every time.

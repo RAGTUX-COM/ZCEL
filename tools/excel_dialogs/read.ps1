@@ -11,8 +11,7 @@ Remove-Item -LiteralPath $stop -ErrorAction SilentlyContinue
 $helper = Start-Process powershell -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$PSScriptRoot\helper.ps1`"","-ExcelPid",$OwnExcelPid,"-Log","`"$log`"","-Stop","`"$stop`"" -PassThru -WindowStyle Hidden
 "helper pid=$($helper.Id)" | Out-File -Append "$Out\pid.txt"
 try {
-  Show-OwnExcel $xl
-  $xl.DisplayAlerts = $true
+  Show-OwnExcel $xl -Alerts
   $wb = $xl.Workbooks.Add()
   $ws = $wb.Worksheets.Item(1)
   $ws.Range("A1").Value2 = "Region"; $ws.Range("B1").Value2 = "Sales"; $ws.Range("C1").Value2 = "Units"

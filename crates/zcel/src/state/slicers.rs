@@ -620,7 +620,7 @@ impl GridState {
         }
         self.slicer_choices()?;
         // Its own sheet lets objects be put on it.
-        if !self.may_drag_drawing() {
+        if !self.may_add_drawing() {
             return Ok(());
         }
         let pivot = self.pivot_in_hand();
@@ -700,7 +700,7 @@ impl GridState {
         let Some(cache) = self.slicer_of(id).map(|s| s.cache.clone()) else {
             return Ok(());
         };
-        if !self.may_drag_drawing() {
+        if !self.may_change_all(&[id]) {
             return Ok(());
         }
         let last = {
@@ -1479,6 +1479,33 @@ mod tests {
         let steps = s.undo.len();
         s.nudge_drawing(5., 5.);
         assert_eq!(s.undo.len(), steps);
+    }
+
+    /// The Format Slicer pane changes nothing of a slicer on a protected
+    /// sheet.
+    #[test]
+    fn a_protected_sheet_keeps_its_slicer_as_the_pane_has_it() {
+        use crate::state::format_object::{FormatMemory, Value, What};
+        let mut s = table();
+        let id = make(&mut s, &["Region"]);
+        s.select_drawing(Some(id));
+        let sheet = s.sheet();
+        s.book
+            .set_sheet_protection(sheet, Some(SheetProtection::default()));
+        let mut memory = FormatMemory::default();
+        s.follow_format(&mut memory);
+        let (steps, was) = (s.undo.len(), s.book.drawing(sheet, id).cloned());
+        for (what, value) in [
+            (What::SlicerLocked, Value::On(true)),
+            (What::SlicerColumns, Value::Number(3.)),
+            (What::ButtonHeight, Value::Number(0.5)),
+            (What::ButtonWidth, Value::Number(2.)),
+            (What::Across, Value::Number(4.)),
+        ] {
+            assert!(!s.set_format(&mut memory, what, value), "{what:?}");
+        }
+        assert_eq!(s.undo.len(), steps);
+        assert_eq!(s.book.drawing(sheet, id).cloned(), was);
     }
 
     #[test]

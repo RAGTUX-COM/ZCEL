@@ -479,7 +479,7 @@ fn a_panic_costs_only_the_picture() {
          <path d=\"M0 0H9V9\" stroke=\"red\" stroke-width=\"3e30\" marker-mid=\"url(#a)\"/>",
     );
     assert!(draw_svg(marker.as_bytes(), OWN).is_none());
-    assert!(!is_guarded());
+    assert!(!super::super::is_guarded());
     let after = svg("<rect width=\"100\" height=\"80\" fill=\"red\"/>");
     assert!(draw_svg(after.as_bytes(), OWN).is_some());
 }

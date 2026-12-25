@@ -103,6 +103,20 @@ fn effects_of(scheme: Arc<str>, pictures: Pictures<'_>) -> ThemeEffects {
     }
 }
 
+/// The `a:effectLst` of the effects that shapes ask for by the number `at`
+/// (from 1), as written: `None` where they have none, or where that is an
+/// effect of another kind or takes a picture along. Effects of which only
+/// the name is known are written as a new book's, and so read as those.
+pub(crate) fn effect_list(effects: &ThemeEffects, at: usize) -> Option<&str> {
+    let scheme = match &effects.scheme {
+        Some(scheme) => scheme,
+        None => package::OFFICE_2013_THEME,
+    };
+    let styles = element(scheme, "a:effectStyleLst")?;
+    let style = styles.split("<a:effectStyle>").nth(at.max(1))?;
+    element(style, "a:effectLst").filter(|list| !list.contains(":embed="))
+}
+
 /// `xml`, an element of a part whose root is `root`, declaring for itself
 /// the namespaces it takes from there, but for DrawingML's own.
 fn with_namespaces(xml: &str, root: Option<&Tag>) -> String {

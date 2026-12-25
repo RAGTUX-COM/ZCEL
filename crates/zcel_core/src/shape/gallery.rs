@@ -280,6 +280,12 @@ pub fn by_label(label: &str) -> Option<GalleryShape> {
     all.into_iter().find(|s| s.label == label).copied()
 }
 
+/// What the gallery calls the form with this name in files.
+pub fn label_of(preset: &str) -> Option<&'static str> {
+    let mut all = GALLERY.iter().flat_map(|(_, shapes)| shapes.iter());
+    all.find(|s| s.preset == preset).map(|s| s.label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
