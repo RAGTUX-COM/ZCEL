@@ -220,7 +220,7 @@ impl Workbook {
             // The group's link is on one of them.
             control.link = self.state.book.control_link(self.state.sheet(), id);
         }
-        if !self.state.may_drag_drawing() {
+        if !self.state.may_change_drawings() {
             self.apply(cx, |_| {});
             return;
         }

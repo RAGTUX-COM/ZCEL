@@ -314,7 +314,7 @@ impl GridState {
         let Some(index) = self.pivot_in_hand() else {
             return Ok(());
         };
-        if !self.may_drag_drawing() || !self.pivots_open(&[index]) {
+        if !self.may_add_drawing() || !self.pivots_open(&[index]) {
             return Ok(());
         }
         let anchors: Vec<Anchor> = (0..fields.len())
@@ -357,7 +357,7 @@ impl GridState {
         let Some(cache) = self.timeline_of(id).map(|t| t.cache.clone()) else {
             return Ok(());
         };
-        if !self.may_drag_drawing() {
+        if !self.may_change_all(&[id]) {
             return Ok(());
         }
         let of_cache = self.book.timelines().filter(|(_, _, t)| t.cache == cache);
@@ -380,7 +380,7 @@ impl GridState {
             FilterTies::Slicer(ties) => self.book.pivots_of_ties(ties),
             FilterTies::Timeline(ties) => self.book.tied_pivots(ties),
         };
-        if !self.may_drag_drawing() || !self.pivots_open(&again) {
+        if !self.may_add_drawing() || !self.pivots_open(&again) {
             return false;
         }
         let sheet = self.sheet;

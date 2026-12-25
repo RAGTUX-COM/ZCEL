@@ -55,7 +55,7 @@ pub(super) struct ControlUi {
 
 impl Workbook {
     /// Where a drawing of the sheet shown is in the window.
-    fn drawing_in_window(&self, drawing: &Drawing) -> Rect {
+    pub(super) fn drawing_in_window(&self, drawing: &Drawing) -> Rect {
         let rect = self.state.drawing_rect(&drawing.anchor);
         let (dx, dy) = self.pane_shift();
         let (header_w, header_h) = self.header_size();

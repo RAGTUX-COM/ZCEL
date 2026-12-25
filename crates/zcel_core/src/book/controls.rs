@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Addr, Book, Cell, CellInput, Content, DrawingSnapshot};
+use super::{Addr, Book, Cell, CellInput, Content};
 use crate::control::{Checked, Control, ControlKind, Picks};
 use crate::formula::{self, Expr};
 use crate::print::Measure;
@@ -431,27 +431,6 @@ impl Book {
             }
             _ => None,
         }
-    }
-}
-
-impl DrawingSnapshot {
-    /// Whether the drawings the book has now differ from these only in
-    /// what is chosen in form controls, which a sheet whose objects are
-    /// protected still lets be done.
-    pub fn only_controls_worked(&self, book: &Book) -> bool {
-        self.sheets().all(|sheet| {
-            let (before, now) = (self.drawings(sheet), book.drawings(sheet));
-            let mut now = now.fuse();
-            let same = before.into_iter().all(|a| {
-                now.next().is_some_and(|b| match (&a.kind, &b.kind) {
-                    (DrawingKind::Control(x), DrawingKind::Control(y)) => {
-                        a.id == b.id && a.anchor == b.anchor && x.same_but_state(y)
-                    }
-                    _ => a == b,
-                })
-            });
-            same && now.next().is_none()
-        })
     }
 }
 

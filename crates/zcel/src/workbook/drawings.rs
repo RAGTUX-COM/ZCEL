@@ -572,6 +572,9 @@ impl Workbook {
         if !self.state.selected_drawings().contains(&id) {
             self.update(cx, |s| s.select_drawing(Some(id)));
         }
+        if !self.state.may_select_drawing(id) {
+            return;
+        }
         let several = self.state.selected_drawings().len() > 1;
         let text = (!several && self.state.takes_text(id)).then(|| {
             [
@@ -754,6 +757,10 @@ impl Workbook {
         }
         let keys = event.modifiers;
         self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
+        // Protection keeps it from being selected: the press does nothing.
+        if !self.state.may_select_drawing(id) {
+            return;
+        }
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
         if handle.is_none() && event.click_count == 2 {
@@ -779,9 +786,11 @@ impl Workbook {
             dx: self.state.across(i64::from(h.dx)) as i8,
             ..h
         });
-        // A drag protection would put back does not start.
-        if !self.state.may_drag_drawing() {
-            self.apply(cx, |_| {});
+        // A drag protection would put back does not start, and a press is
+        // no change to refuse.
+        let selected = self.state.selected_drawings();
+        if !selected.contains(&id) || selected.iter().any(|id| self.state.is_kept(*id)) {
+            cx.notify();
             return;
         }
         self.drag = Drag::Drawing {
@@ -1405,6 +1414,58 @@ mod tests {
 
     use super::*;
     use crate::state::GridState;
+
+    /// What a press does to a shape on a protected sheet, as in Excel: a
+    /// locked one keeps it and says nothing, an unlocked one is selected
+    /// and dragged.
+    #[gpui::test]
+    fn only_an_unlocked_shape_is_pressed_on_a_protected_sheet(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        let mut ids = Vec::new();
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                for (i, locked) in [true, false].into_iter().enumerate() {
+                    let rect = Rect {
+                        x: 40. + 160. * i as f32,
+                        y: 40.,
+                        w: 100.,
+                        h: 60.,
+                    };
+                    assert!(s.insert_shape(by_label("Oval").unwrap(), rect, (false, false)));
+                    let mut drawing = s.selected_drawing().unwrap().clone();
+                    drawing.rules.locked = locked;
+                    ids.push(drawing.id);
+                    s.book.set_drawing(s.sheet(), drawing);
+                }
+                s.select_drawing(None);
+                s.protect_sheet(zcel_core::SheetProtection::default(), "");
+            });
+        });
+        vcx.run_until_parked();
+        let rect = |wb: &Workbook, id| {
+            wb.state
+                .drawing_rect(&wb.state.book.drawing(wb.state.sheet(), id).unwrap().anchor)
+        };
+        for (id, moves) in [(ids[0], false), (ids[1], true)] {
+            let (was, from) = wb.read_with(vcx, |wb, _| {
+                let own = wb.drawing_in_window(wb.state.book.drawing(wb.state.sheet(), id).unwrap());
+                let middle = gpui::point(px(own.x + own.w / 2.), px(own.y + own.h / 2.));
+                (rect(wb, id), middle)
+            });
+            let keys = gpui::Modifiers::default();
+            vcx.simulate_click(from, keys);
+            wb.read_with(vcx, |wb, _| {
+                let selected = wb.state.selected_drawing().map(|d| d.id);
+                assert_eq!(selected, moves.then_some(id));
+                assert!(wb.notice.is_none(), "a press says nothing");
+            });
+            vcx.simulate_mouse_down(from, MouseButton::Left, keys);
+            let to = from + gpui::point(px(0.), px(50.));
+            vcx.simulate_mouse_move(to, MouseButton::Left, keys);
+            vcx.simulate_mouse_up(to, MouseButton::Left, keys);
+            wb.read_with(vcx, |wb, _| assert_eq!(rect(wb, id) != was, moves));
+        }
+    }
 
     /// The files chosen in Insert Picture are one step to undo.
     #[gpui::test]

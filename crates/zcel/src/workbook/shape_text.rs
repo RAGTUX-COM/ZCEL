@@ -282,7 +282,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.is_modal() || !self.state.takes_text(id) || !self.state.may_drag_drawing() {
+        if self.is_modal() || !self.state.takes_text(id) || !self.state.may_type_in_drawing(id) {
             self.apply(cx, |_| {});
             return false;
         }

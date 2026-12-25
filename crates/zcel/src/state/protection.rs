@@ -10,7 +10,9 @@
 //! Protecting and unprotecting are not undoable, as in Excel, and clear
 //! the undo history, so undo cannot reach past the protection.
 
-use zcel_core::{Axis, CellRange, CellRef, PasswordHash, SheetProtection, WorkbookProtection};
+use zcel_core::{
+    Axis, CellRange, CellRef, Drawing, DrawingId, PasswordHash, SheetProtection, WorkbookProtection,
+};
 
 use super::data::DataStep;
 use super::final_mark::FINAL;
@@ -140,11 +142,12 @@ impl GridState {
         {
             return Some(LINKS);
         }
-        // Form controls are worked on a protected sheet as on any other.
+        // Unlocked objects are changed, and form controls worked, as on
+        // any other sheet.
         let drawings = change
             .drawings
             .as_ref()
-            .is_some_and(|before| !before.0.only_controls_worked(&self.book));
+            .is_some_and(|before| !before.0.allows_locked(&self.book, sheet));
         if (change.notes.is_some() || drawings || change.sparklines.is_some()) && !p.edit_objects {
             return Some(OBJECTS);
         }
@@ -381,14 +384,73 @@ impl GridState {
         false
     }
 
-    /// Whether drawings may be dragged or resized on the current sheet;
-    /// refuses when they may not.
-    pub fn may_drag_drawing(&mut self) -> bool {
-        if self
-            .book
+    /// Whether the current sheet's protection keeps its locked objects as
+    /// they are.
+    fn keeps_objects(&self) -> bool {
+        self.book
             .active_protection(self.sheet)
             .is_some_and(|p| !p.edit_objects)
-        {
+    }
+
+    /// Whether protection keeps a drawing of the current sheet from being
+    /// selected and changed.
+    pub fn is_kept(&self, id: DrawingId) -> bool {
+        self.keeps_objects()
+            && self
+                .book
+                .drawing(self.sheet, id)
+                .is_some_and(Drawing::is_locked)
+    }
+
+    /// Whether protection keeps the text of a drawing from being changed.
+    pub fn is_text_kept(&self, id: DrawingId) -> bool {
+        self.keeps_objects()
+            && self
+                .book
+                .drawing(self.sheet, id)
+                .is_some_and(Drawing::is_text_locked)
+    }
+
+    /// Whether a drawing may be selected: a locked one is not while its
+    /// sheet is protected, unless its text is free to be typed.
+    pub fn may_select_drawing(&self, id: DrawingId) -> bool {
+        !(self.is_kept(id) && self.is_text_kept(id))
+    }
+
+    /// Says that a protected sheet's objects stay as they are.
+    pub(super) fn may_not_change_objects(&mut self) {
+        self.refuse(OBJECTS);
+    }
+
+    /// Whether objects may be put on the current sheet; refuses when they
+    /// may not.
+    pub fn may_add_drawing(&mut self) -> bool {
+        if self.keeps_objects() {
+            self.refuse(OBJECTS);
+            return false;
+        }
+        true
+    }
+
+    /// Whether the selected drawings may be moved and changed; refuses
+    /// when one of them is locked.
+    pub fn may_change_drawings(&mut self) -> bool {
+        self.may_change_all(&self.selected_drawings())
+    }
+
+    /// [`Self::may_change_drawings`] of the drawings `ids`.
+    pub(super) fn may_change_all(&mut self, ids: &[DrawingId]) -> bool {
+        if ids.iter().any(|id| self.is_kept(*id)) {
+            self.refuse(OBJECTS);
+            return false;
+        }
+        true
+    }
+
+    /// Whether the text of a drawing may be typed; refuses when it may
+    /// not.
+    pub fn may_type_in_drawing(&mut self, id: DrawingId) -> bool {
+        if self.is_text_kept(id) {
             self.refuse(OBJECTS);
             return false;
         }
@@ -898,6 +960,72 @@ mod tests {
         assert_eq!(ranges(&s), ["B3:D6"]);
     }
 
+    /// What Excel lets be done to a shape on a protected sheet goes by the
+    /// shape's own Locked and Lock text.
+    #[test]
+    fn unlocked_objects_change_on_a_protected_sheet() {
+        use zcel_core::shape::gallery::by_label;
+        let mut s = GridState::new(zcel_core::Book::new());
+        // Locked with its text free, unlocked with it locked, and two
+        // unlocked altogether.
+        let ids = [(true, false), (false, true), (false, false), (false, false)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (locked, text_locked))| {
+                let rect = crate::state::Rect {
+                    x: 20. + 100. * i as f32,
+                    y: 20.,
+                    w: 60.,
+                    h: 40.,
+                };
+                assert!(s.insert_shape(by_label("Oval").unwrap(), rect, (false, false)));
+                let mut drawing = s.selected_drawing().unwrap().clone();
+                (drawing.rules.locked, drawing.rules.text_locked) = (locked, text_locked);
+                let id = drawing.id;
+                s.book.set_drawing(s.sheet, drawing);
+                id
+            })
+            .collect::<Vec<_>>();
+        s.protect_sheet(SheetProtection::default(), "");
+        let refused = |s: &mut GridState| s.take_refusal().as_deref() == Some(OBJECTS);
+        // The locked one is selected for its text alone.
+        s.select_drawing(Some(ids[0]));
+        assert!(!s.move_drawings(10., 0.) && refused(&mut s));
+        assert!(!s.name_drawing(ids[0], "Else") && refused(&mut s));
+        assert!(s.may_type_in_drawing(ids[0]) && s.type_in_shape(ids[0], "typed"));
+        s.delete_drawing();
+        assert!(refused(&mut s));
+        // The unlocked one is moved, and its text is not typed.
+        s.select_drawing(Some(ids[1]));
+        assert!(s.move_drawings(10., 0.) && s.name_drawing(ids[1], "Mine"));
+        assert!(!s.type_in_shape(ids[1], "no") && refused(&mut s));
+        assert!(!s.may_type_in_drawing(ids[1]) && refused(&mut s));
+        // Nothing new comes, but two unlocked ones become one.
+        let rect = s.anchor_rect(&s.selected_drawing().unwrap().anchor);
+        assert!(!s.insert_shape(by_label("Oval").unwrap(), rect, (false, false)));
+        assert!(refused(&mut s));
+        s.select_drawings(&ids[2..]);
+        assert!(s.group_drawings(None) && !s.selected_drawing().unwrap().is_locked());
+        assert!(s.ungroup_drawings());
+        s.delete_drawing();
+        assert_eq!((s.drawings().count(), s.take_refusal()), (2, None));
+        s.undo();
+        assert_eq!(s.drawings().count(), 4);
+        // Locked altogether, it is not selected, nor reached with Tab.
+        s.unprotect_sheet("").unwrap();
+        let mut drawing = s.book.drawing(s.sheet, ids[0]).unwrap().clone();
+        drawing.rules.text_locked = true;
+        s.book.set_drawing(s.sheet, drawing);
+        s.protect_sheet(SheetProtection::default(), "");
+        s.select_drawing(Some(ids[0]));
+        assert!(s.selected_drawing().is_none() && s.take_refusal().is_none());
+        s.select_drawing(Some(ids[1]));
+        for _ in 0..4 {
+            assert!(s.next_drawing(true));
+            assert_ne!(s.selected_drawing().unwrap().id, ids[0]);
+        }
+    }
+
     #[test]
     fn drags_protection_would_refuse_do_not_start() {
         let mut s = protected();
@@ -905,7 +1033,7 @@ mod tests {
         assert_eq!(s.take_refusal().as_deref(), Some(COLUMNS));
         assert!(!s.may_resize(Axis::Rows));
         assert_eq!(s.take_refusal().as_deref(), Some(ROWS));
-        assert!(!s.may_drag_drawing());
+        assert!(!s.may_add_drawing());
         assert_eq!(s.take_refusal().as_deref(), Some(OBJECTS));
         // Unlocked cells may be picked up; locked ones may not.
         s.select(at("B1"), false);
@@ -922,7 +1050,7 @@ mod tests {
         };
         s.protect_sheet(allow, "");
         assert!(s.may_resize(Axis::Cols));
-        assert!(s.may_drag_drawing());
+        assert!(s.may_add_drawing());
         assert!(!s.may_resize(Axis::Rows));
     }
 }

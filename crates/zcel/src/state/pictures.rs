@@ -351,7 +351,7 @@ impl GridState {
     pub fn place_in_cells(&mut self) -> bool {
         // Taking a picture off the sheet is a change to its objects,
         // which a protected sheet may not allow whatever its cells do.
-        if !self.commit() || self.selected_drawings().is_empty() || !self.may_drag_drawing() {
+        if !self.commit() || self.selected_drawings().is_empty() || !self.may_change_drawings() {
             return false;
         }
         let mut edits = Vec::new();
@@ -468,7 +468,7 @@ impl GridState {
             return false;
         }
         let pictures: Vec<_> = self.held_pictures().collect();
-        if pictures.is_empty() || !self.may_drag_drawing() {
+        if pictures.is_empty() || !self.may_add_drawing() {
             return false;
         }
         let corner = self.selection().start;

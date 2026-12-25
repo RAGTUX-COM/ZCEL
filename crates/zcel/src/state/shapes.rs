@@ -127,16 +127,21 @@ impl GridState {
     /// Makes a change to drawings one undoable step. Says whether it
     /// changed any.
     pub(super) fn drawing_step(&mut self, change: impl FnOnce(&mut Self)) -> bool {
-        if self.on_chart_sheet() || !self.may_drag_drawing() {
+        if self.on_chart_sheet() {
             return false;
         }
         let before = DrawingStep::capture(self);
         let was = before.0.clone();
+        let (drawing, also) = (self.drawing, self.also_drawings.clone());
         change(self);
         self.record_drawings(before);
-        // A step that was refused, by a workbook marked as final say, is
-        // put back, and changed nothing.
-        self.book.drawing_snapshot() != was
+        // A step that was refused, by a protected sheet or a workbook
+        // marked as final, is put back, and changed nothing.
+        let changed = self.book.drawing_snapshot() != was;
+        if !changed {
+            (self.drawing, self.also_drawings) = (drawing, also);
+        }
+        changed
     }
 
     /// The rectangles of `ids` on the sheet.
@@ -560,9 +565,11 @@ impl GridState {
             self.shape_anchor(whole),
             self.emu_rect(whole),
         );
-        let Some(group) = group else {
+        let Some(mut group) = group else {
             return false;
         };
+        // One locked among them locks it, as in Excel.
+        group.rules.locked = members.iter().any(|(d, _)| d.is_locked());
         self.drawing_step(|s| {
             let new = s.book.replace_drawings(s.sheet, &ids, vec![group]);
             s.select_drawings(&new);
@@ -727,7 +734,7 @@ impl GridState {
         let Some(mut new) = self.shape_with(id, &edits) else {
             return false;
         };
-        if let Some(rect) = self.grown(&new) {
+        if let Some(rect) = self.grown(&new).filter(|_| !self.is_kept(id)) {
             new.anchor = self.anchor_at(&new.anchor, rect);
         }
         if self.typing_step == Some((id, self.undo.len(), self.revision)) {

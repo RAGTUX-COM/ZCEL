@@ -4,6 +4,7 @@
 //! group holds what is drawn of it (see `shape.rs`); anything else is only
 //! known to be there, so a save keeps it where the file had it.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{Book, Grid};
@@ -11,7 +12,8 @@ use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
-use crate::shape::{Object, Scene, ShapeTheme};
+use crate::shape::text::TextBody;
+use crate::shape::{Object, ObjectKind, Scene, ShapeTheme};
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -465,6 +467,84 @@ impl Rules {
     }
 }
 
+impl Drawing {
+    /// Whether it is kept from being selected, moved and changed while its
+    /// sheet is protected.
+    pub fn is_locked(&self) -> bool {
+        match &self.kind {
+            DrawingKind::Control(control) => control.locked,
+            _ => self.rules.locked,
+        }
+    }
+
+    /// Whether its text is kept from being changed then.
+    pub fn is_text_locked(&self) -> bool {
+        match &self.kind {
+            DrawingKind::Control(control) => control.text_locked,
+            _ => self.rules.text_locked,
+        }
+    }
+
+    /// The texts in it, those of a group's members one after another.
+    fn texts(&self) -> Vec<Option<&TextBody>> {
+        fn of<'a>(object: &'a Object, out: &mut Vec<Option<&'a TextBody>>) {
+            match &object.kind {
+                ObjectKind::Shape(shape) => out.push(shape.text.as_ref()),
+                ObjectKind::Group { members, .. } => members.iter().for_each(|m| of(m, out)),
+                ObjectKind::Unknown(_) => {}
+            }
+        }
+        let mut out = Vec::new();
+        match &self.kind {
+            DrawingKind::Shape(object) => of(object, &mut out),
+            DrawingKind::Control(control) => out.push(control.look.text.as_ref()),
+            _ => {}
+        }
+        out
+    }
+
+    /// Whether the protection of a sheet lets it become `now`: an unlocked
+    /// one may change, the text goes by a rule of its own, and what is
+    /// chosen in a form control is no change.
+    fn may_become(&self, now: &Self) -> bool {
+        if let (DrawingKind::Control(a), DrawingKind::Control(b)) = (&self.kind, &now.kind)
+            && self.anchor == now.anchor
+            && a.same_but_state(b)
+        {
+            return true;
+        }
+        let same_text = self.texts() == now.texts();
+        if !same_text && self.is_text_locked() {
+            return false;
+        }
+        if !self.is_locked() || self == now {
+            return true;
+        }
+        // Locked, with its text free: nothing but that is another.
+        let DrawingKind::Shape(object) = &now.kind else {
+            return false;
+        };
+        let mut object = Object::clone(object);
+        if let (ObjectKind::Shape(shape), [text]) = (&mut object.kind, &self.texts()[..]) {
+            shape.text = text.cloned();
+        }
+        // The drawing's own name and hiding count, not what the object
+        // was last read with.
+        if let Some(was) = self.kind.object() {
+            object.name.clone_from(&was.name);
+            object.hidden = was.hidden;
+        }
+        // The element it is written with has the text too.
+        *self
+            == Self {
+                kind: DrawingKind::Shape(Arc::new(object)),
+                source: self.source.clone(),
+                carried: self.carried.clone(),
+                ..now.clone()
+            }
+    }
+}
+
 /// One object floating over a sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawing {
@@ -631,9 +711,30 @@ impl DrawingSnapshot {
             .flat_map(|(_, drawings)| drawings.iter())
     }
 
-    /// The sheets it holds the drawings of.
-    pub(super) fn sheets(&self) -> impl Iterator<Item = SheetId> {
-        self.0.iter().map(|(id, _)| *id)
+    /// Whether a protected `sheet` whose objects may not be edited allows
+    /// what became of its drawings since: the unlocked ones changed or
+    /// taken away, or put together or apart, the text of others changed
+    /// where it is not locked, form controls worked, and nothing new.
+    pub fn allows_locked(&self, book: &Book, sheet: SheetId) -> bool {
+        let now: HashMap<DrawingId, &Drawing> = book.drawings(sheet).map(|d| (d.id, d)).collect();
+        let mut free = false;
+        for was in self.drawings(sheet) {
+            match now.get(&was.id) {
+                Some(now) if was.may_become(now) => {}
+                None if !was.is_locked() => free = true,
+                _ => return false,
+            }
+        }
+        // Only what takes the place of others may come.
+        if !free && now.len() > self.drawings(sheet).count() {
+            return false;
+        }
+        // Nothing moves a locked one in front of another.
+        let locked = |d: &&Drawing| d.is_locked();
+        let order: Vec<DrawingId> = self.drawings(sheet).filter(locked).map(|d| d.id).collect();
+        let kept: HashSet<DrawingId> = order.iter().copied().collect();
+        let ids = book.drawings(sheet).map(|d| d.id);
+        ids.filter(|id| kept.contains(id)).eq(order)
     }
 }
 
