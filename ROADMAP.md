@@ -8186,8 +8186,8 @@ under "Not planned" with its reason.
   2026-12-25 with the `.ods` reader and the `.xlsb` writer. Fixed: line
   breaks and control characters in attributes (`model::attr`); the
   question now names what `docs/limitations.md` listed and the writer
-  dropped unsaid (`unsaid` in `ods/write.rs`, `each_thing_left_out_has_
-  its_words`); in the reader, names, styles, conditional formats, a
+  dropped unsaid (`unsaid` in `ods/write.rs`, held by
+  `each_thing_left_out_has_its_words`); in the reader, names, styles, conditional formats, a
   chart's own data and nested functions that a file could multiply into
   hours or gigabytes (`tests/ods.rs`). Left for `.ods`: what the
   limitations call not named; a chart series reading a name is written
