@@ -29,7 +29,7 @@
 //!   when a series is added; the chart's `c:style` follows.
 
 use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
-use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source};
+use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source, of_point};
 
 use super::super::{Child, Tag, children, local};
 use super::{
@@ -297,10 +297,8 @@ fn patch_points(
         }
     };
     let own = |chart: &Chart, s: &Series, p: u32| {
-        s.point_fills
-            .iter()
-            .find(|(i, _)| *i == p)
-            .map(|(_, c)| *c)
+        of_point(&s.point_fills, p)
+            .copied()
             .filter(|c| *c != taken(chart, s, p))
     };
     let mut points: Vec<u32> = old

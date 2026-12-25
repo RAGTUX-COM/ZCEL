@@ -13,6 +13,7 @@ use zcel_core::chart::{
     AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
     FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
     Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UpDownBars,
+    by_point,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -788,12 +789,20 @@ fn labels(node: &Node) -> Option<DataLabels> {
         }),
         separator: node.child("separator").map(|s| s.text.clone()),
         format: own_format(node),
-        hidden: node
-            .all("dLbl")
-            .filter(|l| l.flag("delete") == Some(true))
-            .filter_map(|l| l.val("idx")?.parse().ok())
-            .collect(),
+        hidden: in_order(
+            node.all("dLbl")
+                .filter(|l| l.flag("delete") == Some(true))
+                .filter_map(|l| l.val("idx")?.parse().ok()),
+        ),
     })
+}
+
+/// The points of `of`, each once and in order.
+pub(crate) fn in_order(of: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut points: Vec<u32> = of.collect();
+    points.sort_unstable();
+    points.dedup();
+    points
 }
 
 /// The number format of `numFmt` under `node`, unless it follows the
@@ -944,14 +953,15 @@ fn series(
             .and_then(|s| s.attr("val"))
             .map(|symbol| symbol != "none"),
         smooth: node.flag("smooth").unwrap_or(false),
-        point_fills: node
-            .all("dPt")
-            .filter_map(|pt| {
-                let index = pt.val("idx")?.parse().ok()?;
-                let fill = color(pt.at(&["spPr", "solidFill"])?, accents)?;
-                Some((index, fill))
-            })
-            .collect(),
+        point_fills: by_point(
+            node.all("dPt")
+                .filter_map(|pt| {
+                    let index = pt.val("idx")?.parse().ok()?;
+                    let fill = color(pt.at(&["spPr", "solidFill"])?, accents)?;
+                    Some((index, fill))
+                })
+                .collect(),
+        ),
         extras: SeriesExtras {
             labels: node
                 .child("dLbls")
@@ -984,15 +994,16 @@ fn series(
                 .val("explosion")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
-            exploded: node
-                .all("dPt")
-                .filter_map(|p| {
-                    Some((
-                        p.val("idx")?.parse().ok()?,
-                        p.val("explosion")?.parse().ok()?,
-                    ))
-                })
-                .collect(),
+            exploded: by_point(
+                node.all("dPt")
+                    .filter_map(|p| {
+                        Some((
+                            p.val("idx")?.parse().ok()?,
+                            p.val("explosion")?.parse().ok()?,
+                        ))
+                    })
+                    .collect(),
+            ),
         },
     }
 }
@@ -1232,6 +1243,39 @@ mod tests {
         assert!(moved.contains("<c:f>'R&amp;D'!$C$2:$C$9</c:f><c:numCache>"));
         assert!(moved.ends_with("<c:perf>x</c:perf></c:ser>"));
         assert_eq!(moved.matches("<c:f>").count(), 2);
+    }
+
+    /// What a part says of each of very many points, in any order, is
+    /// found again without going through it all for each.
+    #[test]
+    fn very_many_slices_each_with_a_look_of_its_own_are_drawn_without_waiting() {
+        const SLICES: u32 = 100_000;
+        let points: String = (0..SLICES)
+            .rev()
+            .map(|i| format!(r#"<c:dPt><c:idx val="{i}"/><c:explosion val="{}"/><c:spPr><a:solidFill><a:srgbClr val="{i:06X}"/></a:solidFill></c:spPr></c:dPt>"#, i % 50))
+            .collect();
+        let labels: String = (0..SLICES)
+            .map(|i| format!(r#"<c:dLbl><c:idx val="{i}"/><c:delete val="1"/></c:dLbl>"#))
+            .collect();
+        let values: String = (0..SLICES)
+            .map(|i| format!(r#"<c:pt idx="{i}"><c:v>1</c:v></c:pt>"#))
+            .collect();
+        let started = std::time::Instant::now();
+        let chart = chart(&format!(
+            r#"<c:plotArea><c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>{points}<c:dLbls>{labels}<c:showVal val="1"/></c:dLbls><c:val><c:numLit><c:ptCount val="{SLICES}"/>{values}</c:numLit></c:val></c:ser></c:pieChart></c:plotArea>"#
+        ));
+        let series = &chart.plots[0].series[0];
+        assert_eq!(series.detail.pulled(49), 49);
+        assert_eq!(series.detail.pulled(SLICES), 0);
+        assert_eq!(series.point_fills[7], (7, 7));
+        let book = zcel_core::Book::new();
+        let data = book.chart_data(book.first_sheet(), &chart);
+        zcel_core::chart::layout(&chart, &data, (480., 288.), &|t, s, _| {
+            t.len() as f32 * s / 2.
+        });
+        // A few seconds without optimization on a busy machine; minutes
+        // when each point goes through all the others.
+        assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     }
 
     /// A part can claim a million points for each of any number of series

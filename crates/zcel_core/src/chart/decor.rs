@@ -395,6 +395,13 @@ pub(super) fn draw_error_bars(
     group_of: &dyn Fn(usize) -> usize,
     marks: &mut Vec<Mark>,
 ) {
+    if errors.is_empty() {
+        return;
+    }
+    let anchors: std::collections::HashMap<_, _> = placed
+        .iter()
+        .map(|a| ((a.plot, a.series, a.point), &a.anchor))
+        .collect();
     for e in errors {
         let spec: &ErrorBars = &chart.plots[e.plot].series[e.series].detail.error_bars[e.bars];
         let color = spec.color.unwrap_or(ERROR_BAR);
@@ -402,15 +409,11 @@ pub(super) fn draw_error_bars(
         let group = group_of(e.plot);
         let cap = 3.5;
         for &(i, stands, lo, hi) in &e.points {
-            let Some(anchor) = placed
-                .iter()
-                .find(|a| (a.plot, a.series, a.point) == (e.plot, e.series, i))
-                .map(|a| &a.anchor)
-            else {
+            let Some(anchor) = anchors.get(&(e.plot, e.series, i)) else {
                 continue;
             };
             // Where the point is.
-            let (ax, ay) = match *anchor {
+            let (ax, ay) = match **anchor {
                 Anchor::Bar { across, end, .. } => {
                     if frame.horizontal {
                         (end, across)
@@ -830,7 +833,7 @@ pub(super) fn label_text(
     share: Option<f64>,
     pie: bool,
 ) -> Option<Vec<String>> {
-    if labels.hidden.contains(&(i as u32)) {
+    if labels.hidden.binary_search(&(i as u32)).is_ok() {
         return None;
     }
     let value = d.values.get(i).copied().flatten()?;

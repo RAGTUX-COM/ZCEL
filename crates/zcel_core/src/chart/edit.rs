@@ -811,7 +811,7 @@ impl Chart {
     /// in: its own, or the one it takes from the series or the palette.
     pub fn point_color(&self, n: usize, point: u32, count: u32) -> Option<u32> {
         let s = self.all_series().nth(n)?;
-        if let Some((_, c)) = s.point_fills.iter().find(|(i, _)| *i == point) {
+        if let Some(c) = super::of_point(&s.point_fills, point) {
             return Some(*c);
         }
         if self.series_varies(n) {
@@ -826,7 +826,7 @@ impl Chart {
         let Some(s) = self.all_series().nth(n) else {
             return false;
         };
-        let Some((_, own)) = s.point_fills.iter().find(|(i, _)| *i == point) else {
+        let Some(own) = super::of_point(&s.point_fills, point) else {
             return false;
         };
         let taken = if self.series_varies(n) {

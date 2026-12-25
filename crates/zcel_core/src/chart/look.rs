@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::{Align, Chart, LABEL_SIZE, LINE, Mark, Plot, PlotKind, Series, TITLE_SIZE};
+use super::{Align, Chart, LABEL_SIZE, LINE, Mark, Plot, PlotKind, Series, TITLE_SIZE, of_point};
 
 /// A colour (`0xRRGGBB`) and how opaque it is, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -398,6 +398,19 @@ impl Default for Look {
     }
 }
 
+impl Look {
+    /// The looks of the series of `index`, or of a point of it. A file can
+    /// have one for each of very many points.
+    pub(super) fn of(&self, index: u32, point: Option<u32>) -> impl Iterator<Item = &SeriesLook> {
+        let from = self
+            .series
+            .partition_point(|l| (l.index, l.point) < (index, point));
+        self.series[from..]
+            .iter()
+            .take_while(move |l| (l.index, l.point) == (index, point))
+    }
+}
+
 /// The look a chart was read or made with. It says nothing of the chart
 /// that decides what is written, so two charts that differ in it alone
 /// are the same.
@@ -411,7 +424,9 @@ impl PartialEq for Painted {
 }
 
 impl Painted {
-    pub fn new(look: Look) -> Self {
+    /// `look`, its series and points put in order for [`Look::of`].
+    pub fn new(mut look: Look) -> Self {
+        look.series.sort_by_key(|l| (l.index, l.point));
         Self(Some(Arc::new(look)))
     }
 
@@ -444,9 +459,8 @@ impl Chart {
     pub(super) fn series_look(&self, plot: &Plot, series: &Series) -> Option<&SeriesLook> {
         let color = self.drawn_color(plot, series);
         self.look()
-            .series
-            .iter()
-            .find(|l| l.index == series.index && l.point.is_none())
+            .of(series.index, None)
+            .next()
             .filter(|l| l.color == Some(color))
     }
 
@@ -480,8 +494,7 @@ impl Chart {
     }
 
     fn point_look(&self, series: &Series, point: usize) -> Option<&SeriesLook> {
-        let mut looks = self.look().series.iter();
-        looks.find(|l| l.index == series.index && l.point == Some(point as u32))
+        self.look().of(series.index, Some(point as u32)).next()
     }
 
     /// How point `point` of `count` of a series is painted, `vary` when
@@ -502,7 +515,7 @@ impl Chart {
             return look.body.clone();
         }
         // One of the series' own colour.
-        if !vary && !series.point_fills.iter().any(|(i, _)| *i == point as u32) {
+        if !vary && of_point(&series.point_fills, point as u32).is_none() {
             return self.body(plot, series);
         }
         // The colour is its own, the lines round it the series'.

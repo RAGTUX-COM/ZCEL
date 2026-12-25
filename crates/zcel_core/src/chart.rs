@@ -253,7 +253,8 @@ pub struct Series {
     pub markers: Option<bool>,
     /// A line or scatter series' line is smoothed.
     pub smooth: bool,
-    /// Fills of single points, by index (pie slices, mostly).
+    /// Fills of single points, by index (pie slices, mostly) and in its
+    /// order.
     pub point_fills: Vec<(u32, u32)>,
     /// What the file gives the series that zcel keeps without drawing.
     pub extras: SeriesExtras,
@@ -271,16 +272,31 @@ pub struct SeriesDetail {
     pub trendlines: Vec<Trendline>,
     pub error_bars: Vec<ErrorBars>,
     /// How far each slice of a pie is pulled out, in percent of its
-    /// radius, and the slices with a distance of their own.
+    /// radius, and the slices with a distance of their own, in order.
     pub explosion: u32,
     pub exploded: Vec<(u32, u32)>,
+}
+
+/// `of` with what it says of each point in the order of the points, as
+/// [`of_point`] has it: of one said twice, the first.
+pub fn by_point<T>(mut of: Vec<(u32, T)>) -> Vec<(u32, T)> {
+    of.sort_by_key(|(i, _)| *i);
+    of.dedup_by_key(|(i, _)| *i);
+    of
+}
+
+/// What `of`, in the order of the points, says of `point`. A file can say
+/// something of each of very many points.
+pub fn of_point<T>(of: &[(u32, T)], point: u32) -> Option<&T> {
+    let at = of.binary_search_by_key(&point, |(i, _)| *i).ok()?;
+    Some(&of[at].1)
 }
 
 impl SeriesDetail {
     /// How far slice `point` is pulled out, in percent of its radius.
     pub fn pulled(&self, point: u32) -> u32 {
-        let own = self.exploded.iter().find(|(i, _)| *i == point);
-        own.map_or(self.explosion, |(_, by)| *by).min(400)
+        let own = of_point(&self.exploded, point);
+        own.map_or(self.explosion, |by| *by).min(400)
     }
 }
 
@@ -299,7 +315,7 @@ pub struct DataLabels {
     pub separator: Option<String>,
     /// The number format, unless the labels follow the data's.
     pub format: Option<String>,
-    /// Points whose own label is deleted.
+    /// Points whose own label is deleted, in order.
     pub hidden: Vec<u32>,
 }
 
@@ -1509,11 +1525,8 @@ fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
 /// The colour of one point of `count` in a series whose points vary
 /// (`vary`), or that sets a fill for this point.
 fn point_color(chart: &Chart, series: &Series, point: u32, count: usize, vary: bool) -> u32 {
-    series
-        .point_fills
-        .iter()
-        .find(|(i, _)| *i == point)
-        .map(|(_, c)| *c)
+    of_point(&series.point_fills, point)
+        .copied()
         .or(if vary {
             Some(
                 chart

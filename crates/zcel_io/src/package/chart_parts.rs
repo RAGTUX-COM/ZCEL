@@ -20,10 +20,11 @@
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use zcel_core::chart::{
     AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
-    LegendPos, Plot, PlotKind, Series, Source, TickMark,
+    LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -333,29 +334,25 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
     } else {
         0
     };
-    let mut points: Vec<(u32, String)> = series
+    let mut points: BTreeMap<u32, String> = series
         .point_fills
         .iter()
         .map(|(i, fill)| (*i, color(*fill)))
         .collect();
     for p in 0..count {
-        if !points.iter().any(|(i, _)| *i == p) {
+        points.entry(p).or_insert_with(|| {
             let tone = chart.automatic_point_tone(p, count).xml();
-            points.push((p, format!("<a:solidFill>{tone}</a:solidFill>")));
-        }
+            format!("<a:solidFill>{tone}</a:solidFill>")
+        });
     }
     // And slices pulled out by themselves.
     for (p, _) in series.detail.exploded.iter().filter(|_| pie) {
-        if !points.iter().any(|(i, _)| i == p) {
-            points.push((*p, String::new()));
-        }
+        points.entry(*p).or_default();
     }
-    points.sort_by_key(|(i, _)| *i);
     for (index, fill) in points {
-        let own = series.detail.exploded.iter().find(|(p, _)| *p == index);
-        let pulled = own
+        let pulled = of_point(&series.detail.exploded, index)
             .filter(|_| pie)
-            .map(|(_, by)| format!(r#"<c:explosion val="{by}"/>"#))
+            .map(|by| format!(r#"<c:explosion val="{by}"/>"#))
             .unwrap_or_default();
         let fill = match fill.is_empty() {
             true => fill,
