@@ -63,6 +63,30 @@ const MODELLED_PRINT_OPTIONS: [&str; 4] = [
 const PRINT_AREA: &str = "_xlnm.Print_Area";
 const PRINT_TITLES: &str = "_xlnm.Print_Titles";
 
+/// How files spell the names of a print area and titles that a formula
+/// gives.
+pub(crate) const NAMES: [(&str, &str); 2] = [
+    (PRINT_AREA, zcel_core::PRINT_AREA_NAME),
+    (PRINT_TITLES, zcel_core::PRINT_TITLES_NAME),
+];
+
+/// Whether a name of the book is a sheet's print area or titles.
+pub(crate) fn is_name(name: &zcel_core::DefinedName) -> bool {
+    let ours = |(_, n): &(&str, &str)| n.eq_ignore_ascii_case(name.name());
+    name.scope().is_some() && NAMES.iter().any(ours)
+}
+
+/// The name `def` has in the book when it is a sheet's print area or
+/// titles made of anything but plain ranges of the sheet.
+pub(crate) fn name_of_formula(def: &crate::names::FileName) -> Option<&'static str> {
+    let (_, name) = NAMES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(&def.name))?;
+    let sheet = def.sheet.as_ref()?;
+    let ranges = parse_ranges(&def.formula, |s: &str| s.eq_ignore_ascii_case(sheet));
+    ranges.is_none().then_some(*name)
+}
+
 /// Whether an attribute value is true as files write it.
 fn truthy(v: Option<String>) -> bool {
     v.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -209,7 +233,8 @@ pub(crate) fn read_sheet(doc: &Doc) -> PageSetup {
 
 /// Reads every sheet's print settings into the book. `named` pairs the
 /// file's sheet names with the book's sheets. Returns how many print
-/// areas and titles could not be read, which are left out.
+/// areas and titles are of no sheet of the book, which are left out. Those
+/// made of a formula are names of the book ([`name_of_formula`]).
 pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId)]) -> usize {
     let sheet_named = |name: &str| {
         named
@@ -242,7 +267,6 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
         };
         let own = |s: &str| s.eq_ignore_ascii_case(&file_name);
         let Some(ranges) = parse_ranges(&def.formula, own) else {
-            skipped += 1;
             continue;
         };
         let setup = setups.entry(sheet).or_default();
@@ -454,7 +478,24 @@ fn defined_names(book: &Book, sheet: SheetId, index: usize) -> Vec<String> {
             .join(",")
     };
     let mut out = Vec::new();
-    if !setup.print_area.is_empty() {
+    for (file, name) in NAMES {
+        let is = |n: &&zcel_core::DefinedName| {
+            n.scope() == Some(sheet) && n.name().eq_ignore_ascii_case(name)
+        };
+        let Some(name) = book.names().iter().find(is) else {
+            continue;
+        };
+        let comment = name.comment().map_or_else(String::new, |c| {
+            format!(r#" comment="{}""#, quick_xml::escape::escape(c))
+        });
+        let hidden = if name.hidden() { r#" hidden="1""# } else { "" };
+        out.push(format!(
+            r#"<definedName name="{file}"{comment} localSheetId="{index}"{hidden}>{}</definedName>"#,
+            escape(&crate::definition_in_file(book, name))
+        ));
+    }
+    let named = |name: &str| book.name_formula(name, Some(sheet)).is_some();
+    if !setup.print_area.is_empty() && !named(zcel_core::PRINT_AREA_NAME) {
         out.push(format!(
             r#"<definedName name="{PRINT_AREA}" localSheetId="{index}">{}</definedName>"#,
             escape(&refer(&setup.print_area))
@@ -466,7 +507,7 @@ fn defined_names(book: &Book, sheet: SheetId, index: usize) -> Vec<String> {
         .into_iter()
         .chain(setup.title_rows.map(rows_range))
         .collect();
-    if !titles.is_empty() {
+    if !titles.is_empty() && !named(zcel_core::PRINT_TITLES_NAME) {
         out.push(format!(
             r#"<definedName name="{PRINT_TITLES}" localSheetId="{index}">{}</definedName>"#,
             escape(&refer(&titles))
@@ -479,7 +520,8 @@ fn defined_names(book: &Book, sheet: SheetId, index: usize) -> Vec<String> {
 /// The writer names its sheet parts `sheetN.xml` in tab order.
 pub(crate) fn with_print_settings(generated: &[u8], book: &Book) -> Result<Vec<u8>, Error> {
     let sheets = book.sheet_ids();
-    if sheets.iter().all(|&s| book.page_setup(s).is_default()) {
+    let plain = |s| book.page_setup(s).is_default() && defined_names(book, s, 0).is_empty();
+    if sheets.iter().all(|&s| plain(s)) {
         return Ok(generated.to_vec());
     }
     let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
@@ -493,10 +535,10 @@ pub(crate) fn with_print_settings(generated: &[u8], book: &Book) -> Result<Vec<u
     let mut names: Vec<String> = Vec::new();
     for (index, &sheet) in sheets.iter().enumerate() {
         let setup = book.page_setup(sheet);
+        names.extend(defined_names(book, sheet, index));
         if setup.is_default() {
             continue;
         }
-        names.extend(defined_names(book, sheet, index));
         let part = format!("xl/worksheets/sheet{}.xml", index + 1);
         let Some(doc) = read(&mut zip, &part).and_then(|x| Doc::parse(&x)) else {
             continue;
@@ -641,12 +683,6 @@ pub(crate) fn merge_elements(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<
             (name, vec![tag.to_xml(&inner)])
         })
         .collect()
-}
-
-/// Whether the book holds what the print area or titles `formula` of the
-/// file's sheet `sheet` says: plain ranges of that sheet.
-pub(crate) fn reads_as_ranges(formula: &str, sheet: &str) -> bool {
-    parse_ranges(formula, |s: &str| s.eq_ignore_ascii_case(sheet)).is_some()
 }
 
 /// Whether a built-in name is one the book writes itself.

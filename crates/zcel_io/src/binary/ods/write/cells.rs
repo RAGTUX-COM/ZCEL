@@ -198,7 +198,8 @@ impl Empty {
     }
 }
 
-/// `Print_Titles` as its first and last column and row.
+/// `Print_Titles` as its first and last column and row; neither when a
+/// formula gives them, which is kept as a name.
 fn titles(names: &[Name], place: usize) -> [Option<(u32, u32)>; 2] {
     let mut out = [None, None];
     let name = names
@@ -211,13 +212,15 @@ fn titles(names: &[Name], place: usize) -> [Option<(u32, u32)>; 2] {
         quoted ^= c == '\'';
         c == ',' && !quoted
     }) {
-        let cells = area.rsplit_once('!').map_or(area, |(_, c)| c);
-        if let Some([r1, r2, c1, c2]) = rect(cells) {
-            if (r1, r2) == (0, MAX_ROWS - 1) {
-                out[0] = Some((c1, c2));
-            } else if (c1, c2) == (0, MAX_COLS - 1) {
-                out[1] = Some((r1, r2));
-            }
+        let (on, cells) = area.rsplit_once('!').unwrap_or(("", area));
+        let plain = on.starts_with('\'') || !on.contains('(');
+        let Some([r1, r2, c1, c2]) = rect(cells).filter(|_| plain) else {
+            return [None, None];
+        };
+        if (r1, r2) == (0, MAX_ROWS - 1) {
+            out[0] = Some((c1, c2));
+        } else if (c1, c2) == (0, MAX_COLS - 1) {
+            out[1] = Some((r1, r2));
         }
     }
     out
@@ -278,12 +281,14 @@ impl Writer<'_> {
             .and_then(|n| formula::expression(&n.formula).ok())
             .into_iter()
             .flat_map(|t| t.split('~').map(str::to_owned).collect::<Vec<_>>())
-            .filter_map(|t| {
+            .map(|t| {
                 let range = t.trim_matches(['(', ')']);
                 let range = range.strip_prefix('[')?.strip_suffix(']')?;
-                Some(super::whole_address(range))
+                (!range.contains(['[', ']'])).then(|| super::whole_address(range))
             })
-            .collect();
+            // One made of a formula, in part or whole, is kept as a name.
+            .collect::<Option<_>>()
+            .unwrap_or_default();
         if !printed.is_empty() && !printed.iter().any(|p| p.contains('#')) {
             body.text += &attr("table:print-ranges", printed.join(" "));
         }

@@ -2,21 +2,49 @@
 //! selection, and manual page breaks at the active cell. As in Excel,
 //! none of these is an undoable step; each changes the document.
 
+use std::borrow::Cow;
+
 use zcel_core::print::{MAX_BREAKS, PageSetup, fits_header};
-use zcel_core::{CellRange, MAX_COLS, MAX_ROWS, SheetId};
+use zcel_core::{CellRange, MAX_COLS, MAX_ROWS, PRINT_AREA_NAME, SheetId};
 
 use super::GridState;
 
 impl GridState {
-    /// How the sheet shown prints.
+    /// How the sheet shown prints, but for a print area or titles that a
+    /// formula gives, which take working out: [`GridState::print_setup`]
+    /// has those too.
     pub fn page_setup(&self) -> &PageSetup {
         self.book.page_setup(self.sheet)
+    }
+
+    /// How the sheet shown prints, print area, titles and all, as they are
+    /// now where a formula gives them.
+    pub fn print_setup(&self) -> Cow<'_, PageSetup> {
+        self.book.print_setup(self.sheet)
+    }
+
+    /// [`GridState::set_print_setup`] with what was made from
+    /// [`GridState::page_setup`]: a print area and titles as that had them
+    /// are the ones there are.
+    pub fn set_page_setup(&mut self, mut setup: PageSetup) {
+        // An entry can change the cells a formula gives.
+        if !self.commit() {
+            return;
+        }
+        let (told, now) = (self.page_setup(), self.print_setup());
+        if setup.print_area == told.print_area {
+            setup.print_area.clone_from(&now.print_area);
+        }
+        if (setup.title_rows, setup.title_cols) == (told.title_rows, told.title_cols) {
+            (setup.title_rows, setup.title_cols) = (now.title_rows, now.title_cols);
+        }
+        self.set_print_setup(setup);
     }
 
     /// Changes how the sheet shown prints. The sheets grouped with it
     /// take the whole of its setup, margins and headers too, as in Excel;
     /// each keeps its own print area, titles and page breaks.
-    pub fn set_page_setup(&mut self, setup: PageSetup) {
+    pub fn set_print_setup(&mut self, setup: PageSetup) {
         if !self.commit() {
             return;
         }
@@ -32,6 +60,8 @@ impl GridState {
                 title_cols: own.title_cols,
                 row_breaks: own.row_breaks,
                 col_breaks: own.col_breaks,
+                pivot_row_breaks: own.pivot_row_breaks,
+                pivot_col_breaks: own.pivot_col_breaks,
                 ..setup.clone()
             }
         });
@@ -45,8 +75,8 @@ impl GridState {
             if sheet != self.sheet && self.book.is_chart_sheet(sheet) {
                 continue;
             }
-            let own = self.book.page_setup(sheet);
-            let setup = make(sheet, own);
+            let own = self.book.print_setup(sheet);
+            let setup = make(sheet, &own);
             if setup != *own {
                 setups.push((sheet, setup));
             }
@@ -60,11 +90,9 @@ impl GridState {
         {
             self.refuse(reason);
             return;
-                pivot_row_breaks: own.pivot_row_breaks,
-                pivot_col_breaks: own.pivot_col_breaks,
         }
         for (sheet, setup) in setups {
-            self.book.set_page_setup(sheet, setup);
+            self.book.change_print_setup(sheet, setup);
         }
         self.revision += 1;
     }
@@ -82,15 +110,31 @@ impl GridState {
     }
 
     fn edit_page_setup(&mut self, f: impl FnOnce(&mut PageSetup)) {
-        let mut setup = self.page_setup().clone();
+        if !self.commit() {
+            return;
+        }
+        let mut setup = self.print_setup().into_owned();
         f(&mut setup);
-        self.set_page_setup(setup);
+        self.set_print_setup(setup);
+    }
+
+    /// Takes away a print area made of a formula, which any choice of
+    /// another ends, one of the same cells too.
+    fn drop_print_area_name(&mut self) {
+        let sheet = self.sheet;
+        let named = |s: &Self| s.book.name_formula(PRINT_AREA_NAME, Some(sheet)).is_some();
+        if !named(self) || !self.commit() || self.refuse_final() {
+            return;
+        }
+        self.book.remove_name(PRINT_AREA_NAME, Some(sheet));
+        self.revision += 1;
     }
 
     /// Print Area > Set Print Area: the selection is all that prints.
     pub fn set_print_area(&mut self) {
         // Each area selected prints on pages of its own, as in Excel.
         let areas = self.areas();
+        self.drop_print_area_name();
         self.edit_page_setup(|s| s.print_area = areas);
     }
 
@@ -108,6 +152,7 @@ impl GridState {
     }
 
     pub fn clear_print_area(&mut self) {
+        self.drop_print_area_name();
         self.edit_page_setup(|s| s.print_area.clear());
     }
 
@@ -281,6 +326,65 @@ mod tests {
         s.remove_page_break();
         for sheet in &ids[..2] {
             assert!(!s.book.page_setup(*sheet).row_breaks.contains(&4));
+        }
+    }
+
+    #[test]
+    fn a_print_area_made_of_a_formula_is_changed_as_excel_changes_it() {
+        const GROWING: &str = "OFFSET(Sheet1!$A$1,0,0,COUNTA(Sheet1!$A:$A),2)";
+        let named = |formula: &str| {
+            let mut s = state();
+            for row in 0..5 {
+                s.set_cell(CellRef::new(row, 0), "1").unwrap();
+            }
+            let sheet = s.sheet;
+            s.book
+                .define_name(PRINT_AREA_NAME, Some(sheet), formula)
+                .unwrap();
+            s
+        };
+        let name = |s: &GridState| {
+            let formula = s.book.name_formula(PRINT_AREA_NAME, Some(s.sheet));
+            formula.map(str::to_owned)
+        };
+        let shown = |s: &GridState| {
+            let setup = s.print_setup().into_owned();
+            let areas = setup.print_area.iter().map(ToString::to_string);
+            areas.collect::<Vec<_>>().join(",")
+        };
+        let mut s = named(GROWING);
+        assert_eq!(shown(&s), "A1:B5");
+        s.select(CellRef::new(3, 0), false);
+        s.insert_page_break();
+        assert_eq!(
+            name(&s).as_deref(),
+            Some(GROWING),
+            "a break changes nothing"
+        );
+        // As the ribbon's lists change the setup, which do not know of it.
+        let mut setup = s.page_setup().clone();
+        setup.scale = 80;
+        s.set_page_setup(setup);
+        assert_eq!(name(&s).as_deref(), Some("Sheet1!$A$1:$B$5"));
+        assert_eq!((shown(&s).as_str(), s.print_setup().scale), ("A1:B5", 80));
+
+        let mut s = named(GROWING);
+        s.select(CellRef::new(0, 3), false);
+        s.add_to_print_area();
+        assert_eq!((shown(&s).as_str(), name(&s)), ("A1:B5,D1", None));
+
+        // What gives no cells goes too, and so does what gives those chosen.
+        for formula in [GROWING, "5"] {
+            let mut s = named(formula);
+            let before = s.revision();
+            s.clear_print_area();
+            assert_eq!((shown(&s).as_str(), name(&s)), ("", None));
+            assert!(s.revision() > before);
+            let mut s = named(formula);
+            s.select(CellRef::new(0, 0), false);
+            s.select(CellRef::new(4, 1), true);
+            s.set_print_area();
+            assert_eq!((shown(&s).as_str(), name(&s)), ("A1:B5", None));
         }
     }
 

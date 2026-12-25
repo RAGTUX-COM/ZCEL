@@ -240,6 +240,9 @@ fn a_print_area_made_of_a_formula_is_kept() {
     let mut book = loaded.book;
     let sheet = book.first_sheet();
     assert!(book.page_setup(sheet).print_area.is_empty());
+    assert!(loaded.report.summary().is_none(), "all of it is read");
+    let area = book.print_setup(sheet).print_area.clone();
+    assert_eq!(area, [parse_range("A1:B22").unwrap()]);
     let workbook = |book: &zcel_core::Book, name: &str| {
         let saved = dir.path().join(name);
         zcel_io::save_as(book, sheet, &saved, Some(&source)).unwrap();
@@ -254,14 +257,67 @@ fn a_print_area_made_of_a_formula_is_kept() {
             format!(r#"<definedName name="_xlnm.{name}" localSheetId="1">{formula}</definedName>"#);
         assert!(kept.contains(&whole), "{kept}");
     }
+    // They follow their cells and their sheet.
+    let mut moved = book.clone();
+    moved
+        .edit_lines(
+            sheet,
+            zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 0, 1),
+        )
+        .unwrap();
+    moved.rename_sheet(sheet, "Paper").unwrap();
+    let moved = workbook(&moved, "moved.xlsx");
+    assert!(
+        moved.contains(">OFFSET(Paper!$A$2,0,0,COUNTA(Paper!$A:$A),2)<"),
+        "{moved}"
+    );
     // One chosen since takes its place, and only its.
-    let mut setup = book.page_setup(sheet).clone();
+    let mut setup = book.print_setup(sheet).into_owned();
     setup.print_area = vec![parse_range("A1:B2").unwrap()];
-    book.set_page_setup(sheet, setup);
+    book.change_print_setup(sheet, setup);
     let chosen = workbook(&book, "chosen.xlsx");
     assert_eq!(chosen.matches("_xlnm.Print_Area").count(), 1, "{chosen}");
     assert!(!chosen.contains("COUNTA"), "{chosen}");
     assert!(chosen.contains(TITLES), "{chosen}");
+    // None at all is none in the file.
+    let mut setup = book.print_setup(sheet).into_owned();
+    setup.print_area.clear();
+    setup.title_rows = None;
+    book.change_print_setup(sheet, setup);
+    let cleared = workbook(&book, "cleared.xlsx");
+    assert!(!cleared.contains("_xlnm.Print"), "{cleared}");
+}
+
+#[test]
+fn a_print_area_made_of_a_formula_goes_into_a_new_file_of_each_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    for row in 0..9 {
+        book.set_input(sheet, zcel_core::CellRef::new(row, 0), "1")
+            .unwrap();
+    }
+    let area = "OFFSET(Sheet1!$A$1,0,0,COUNTA(Sheet1!$A:$A),2)";
+    let titles = "OFFSET(Sheet1!$1:$1,0,0,2),Sheet1!$A:$A";
+    for (name, formula) in [
+        (zcel_core::PRINT_AREA_NAME, area),
+        (zcel_core::PRINT_TITLES_NAME, titles),
+    ] {
+        book.define_name(name, Some(sheet), formula).unwrap();
+    }
+    for ext in ["xlsx", "xlsb", "ods"] {
+        let to = dir.path().join(format!("new.{ext}"));
+        zcel_io::save(&book, sheet, &to).unwrap();
+        let mut again = zcel_io::load(&to).unwrap().book;
+        let sheet = again.first_sheet();
+        again
+            .set_input(sheet, zcel_core::CellRef::new(9, 0), "1")
+            .unwrap();
+        let setup = again.print_setup(sheet);
+        assert_eq!(setup.print_area, [parse_range("A1:B10").unwrap()], "{ext}");
+        assert_eq!(setup.title_rows, Some((0, 1)), "{ext}");
+        assert_eq!(setup.title_cols, Some((0, 0)), "{ext}");
+    }
 }
 
 /// print.xlsx at `path` with `breaks` as the row breaks of its sheet.

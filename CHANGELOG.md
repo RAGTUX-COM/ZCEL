@@ -1206,8 +1206,13 @@ ordinary code changes meet the optimised build before a tag.
   that looks like one, and so are the results `#SPILL!`, `#CALC!` and the
   other newer errors. Excel's `ISERROR` and `IFERROR` see them again.
 - A print area or titles made of a formula, such as a print area with
-  OFFSET that grows with its data, stay in the file when zcel saves over
-  it. They were dropped.
+  OFFSET that grows with its data, are what prints, as the formula has them
+  at the time. They follow inserted cells and a renamed sheet, are listed
+  in the Name Manager, are copied with their sheet, and are written to
+  every kind of file; Clear Print Area takes the print area away. As in
+  Excel, changing the orientation, the margins or anything else of the page
+  setup but its breaks puts the cells the formula gives in its place. zcel
+  printed the whole sheet and dropped the formula when it saved.
 - zcel does not make a header or footer longer than 255 characters, or
   more than 1,024 page breaks across the rows or the columns of a sheet:
   Excel does not open a file that has them.

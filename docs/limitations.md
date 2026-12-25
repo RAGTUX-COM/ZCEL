@@ -1764,11 +1764,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel refuses such a file, before zcel saved it and after; take breaks
   out or shorten the header for Excel to open it. zcel does not say so
   when it opens the file.
-- A print area or titles made of a formula (`OFFSET`, a name) are kept in
-  the `.xlsx` file but not used: zcel prints the whole sheet, does not
-  adjust the formula when cells are inserted or a sheet is renamed, and
-  Clear Print Area does not take it away; Set Print Area replaces it. In
-  a new file they are left out.
+- A print area or titles made of a formula zcel does not read, such as
+  `Sheet1!$A$1:INDEX(Sheet1!$B:$B,9)`, are kept in the file but not used:
+  the whole sheet prints. The Name Manager lists a print area only when a
+  formula gives it, where Excel lists every one, and an `.ods` file has
+  such a print area as a name and not as the print range of its sheet.
 - A sheet used down to its last cells has millions of pages, and printing
   it or making a PDF of it lays them all out first.
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in

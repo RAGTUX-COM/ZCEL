@@ -566,7 +566,7 @@ impl GridState {
     }
 
     fn build_page_axes(&self) -> PageAxes {
-        let setup = self.page_setup();
+        let setup = &*self.print_setup();
         let scale = page_scale(self, setup);
         let paper = setup.paper_points();
         let m = &setup.margins;
@@ -798,7 +798,7 @@ impl GridState {
         if self.header_string(sheet, place) == joined {
             return;
         }
-        let mut setup = self.book.page_setup(sheet).clone();
+        let mut setup = self.book.print_setup(sheet).into_owned();
         let hf = &mut setup.header_footer;
         let first = hf.different_first && place.page == 1;
         let even = !first && hf.different_odd_even && place.page.is_multiple_of(2);
@@ -813,13 +813,13 @@ impl GridState {
         *field = joined;
         // Typed on the sheet shown, it goes to those grouped with it.
         if sheet == self.sheet {
-            self.set_page_setup(setup);
+            self.set_print_setup(setup);
             return;
         }
         if !self.commit() || self.refuse_final() {
             return;
         }
-        self.book.set_page_setup(sheet, setup);
+        self.book.change_print_setup(sheet, setup);
         self.revision += 1;
     }
 

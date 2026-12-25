@@ -6695,6 +6695,15 @@ right to left, zeros and headings) shows as the file has it.
   refreshing the PivotTable or turning off its breaks between items does
   not touch it, and it is written back with the mark. The breaks Excel's
   own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: a print area or titles made of a formula are an
+  ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
+  when the sheet is to be printed (`Book::print_setup`); plain ranges stay
+  in the `PageSetup`. `Book::change_print_setup` does with the names what
+  Excel 365 was seen to do through `PageSetup`: new page breaks leave the
+  formulas, a new area or titles replace their own, and any other setting
+  puts the ranges the formulas give then in their place, or no name where
+  they give none. A formula that gives cells of another sheet, a value, an
+  error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
