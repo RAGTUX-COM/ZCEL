@@ -179,7 +179,7 @@ impl PivotTable {
             .filter_map(|f| match f.kind {
                 PivotFormatKind::Chart {
                     chart: c, format, ..
-                } if c == chart => Some(format + 1),
+                } if c == chart => Some(format.saturating_add(1)),
                 _ => None,
             })
             .max()
@@ -548,9 +548,9 @@ impl Book {
             .linked_charts()
             .iter()
             .filter(|(_, _, c)| self.pivot_of_chart(c) == Some(index))
-            .filter_map(|(_, _, c)| Some(c.pivot.as_ref()?.id + 1))
+            .filter_map(|(_, _, c)| Some(c.pivot.as_ref()?.id.saturating_add(1)))
             .chain(pivot.formats.iter().filter_map(|f| match f.kind {
-                PivotFormatKind::Chart { chart, .. } => Some(chart + 1),
+                PivotFormatKind::Chart { chart, .. } => Some(chart.saturating_add(1)),
                 _ => None,
             }))
             .max()
@@ -716,7 +716,7 @@ impl Chart {
         }
         // The looks of formats the table no longer has stay, unused, as
         // Excel leaves them; their numbers are not given again.
-        let looks = link.formats.iter().map(|(n, _, _)| n + 1);
+        let looks = link.formats.iter().map(|(n, _, _)| n.saturating_add(1));
         let unused = looks.max().unwrap_or(0);
         let mut formats = Vec::new();
         let mut table = pivot.clone();
@@ -972,6 +972,22 @@ mod tests {
             book.settle_pivot_chart(sheet, id);
             assert_eq!(chart(&book, sheet, id).form(), Some(form));
         }
+    }
+
+    /// The numbers a file gives a chart and its formats may be the
+    /// largest there are.
+    #[test]
+    fn the_largest_numbers_of_a_file_are_counted_on_from() {
+        let (mut book, sheet, id) = charted();
+        let mut odd = chart(&book, sheet, id);
+        let link = odd.pivot.as_mut().unwrap();
+        link.id = u32::MAX;
+        link.formats.push((u32::MAX, 0, Default::default()));
+        assert!(book.set_chart(sheet, id, odd));
+        book.settle_pivot_chart(sheet, id);
+        assert!(book.pivot_chart(0, ChartForm::Line).is_some());
+        turn(&mut book, |p| p.fields[2].hidden = vec!["Q1".to_owned()]);
+        assert_eq!(drawn_series(&book, sheet, id).len(), 2);
     }
 
     #[test]
