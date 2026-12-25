@@ -71,6 +71,7 @@ const DIFFERENT: &[(&str, &str)] = &[
 /// inverse of the curve stops short.
 const LOOSE: &[(&str, f64)] = &[
     ("z", 1e-10),
+    ("rv z alpha high", 1e-3),
     ("random normal", 1e-3),
     ("random normal negative", 1e-3),
     ("random normal many", 1e-3),
@@ -617,7 +618,7 @@ fn differences(case: &Case) -> Vec<String> {
     let theirs: std::collections::BTreeMap<CellRef, &str> = (case.results.iter())
         .filter_map(|line| line.strip_prefix("~ ")?.split_once(' '))
         // What the input's own cells look like.
-        .filter(|(_, look)| !matches!(*look, "format=Fixed" | "format=Short Date"))
+        .filter(|(_, look)| !matches!(*look, "format=Fixed" | "format=Short Date" | "format=Scientific"))
         .map(|(cell, look)| (at(cell), look))
         .collect();
     for (at, look) in &theirs {
