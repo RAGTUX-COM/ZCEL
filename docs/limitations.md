@@ -261,6 +261,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - A source on the web (an `http` or `https` address, such as
     OneDrive's) is not read; the values the file has stay. Nor is one
     with a password, unless it is open in zcel.
+  - A source on another computer (`\\server\share`) is read only after a
+    question that names that computer, once for each workbook opened.
+    Excel asks once for all of a file's links and names nothing. A source
+    larger than 1 GB is not read; opened in zcel, it can be.
   - A file set to update its links without asking ("Always refresh" in
     Excel) does so in zcel only after a press of Update Links in the bar
     over the sheet, whatever the file is. The setting is the file's
@@ -277,7 +281,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     read it keep its old name; Excel changes them.
   - Break Links leaves what a chart or a defined name reads of the other
     workbook. For names Excel does the same.
-  - Links to programs (DDE and OLE) are kept and not updated.
+  - Links to programs (DDE and OLE) are kept and not updated: a formula
+    that reads one shows the value the file has.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
   Phonetic guides are kept but not shown; their font becomes the
@@ -1519,7 +1524,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   from this computer's drives (mapped ones among them) when the workbook is
   opened, and not again until it is opened anew. One on a server
   (`\\server\share`) or on the web is not asked for and shows Excel's box
-  for a picture that is not there, as does one larger than 64 MB. A picture
+  for a picture that is not there, as do one that a link on the disk (a
+  symbolic link or a junction) leads to on another computer, one larger
+  than 64 MB, and what a workbook links to past 512 MB in all. A picture
   cannot be put in as a link. Background takes a file only, not a picture
   found online.
 - **Pictures in cells.** The IMAGE function is not computed: zcel fetches
@@ -1555,7 +1562,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a hatch or path gradient as one colour and such curves as straight
   lines, and leaves out line caps and effects. Printed ones are images of
   300 dots to the inch, so their text cannot be searched. Text in a font
-  the computer does not have is set in another. Flood fills and colour
+  the computer does not have is set in another. A picture that takes very
+  long to draw, or very much memory, shows what was drawn by then. Flood fills and colour
   profiles are not played. What cannot be read shows as a dashed frame.
 - **Embedded objects** (Insert > Object) show the picture their program
   left and are kept in the file, moved, sized and deleted as in Excel,

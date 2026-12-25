@@ -545,6 +545,17 @@ mod tests {
             Some("@Items*2")
         );
         assert_eq!(book.legacy_formula(s, "One*2"), None);
+        // Names of cells in another workbook are no different.
+        book.add_external("C:\\a\\B.xlsx");
+        book.define_name("Far", None, "'C:\\a\\[B.xlsx]S'!$A$1")
+            .unwrap();
+        book.define_name("Block", None, "'C:\\a\\[B.xlsx]S'!$A$1:$A$3")
+            .unwrap();
+        assert_eq!(book.legacy_formula(s, "Far*2"), None);
+        assert_eq!(
+            book.legacy_formula(s, "Block*2").as_deref(),
+            Some("@Block*2")
+        );
         assert_eq!(book.legacy_formula(s, "SUM("), None);
         assert_eq!(book.legacy_formula(s, "@A1:A3*2"), None);
         book.set_input(s, at("B1"), "=@A1:A3*2").unwrap();

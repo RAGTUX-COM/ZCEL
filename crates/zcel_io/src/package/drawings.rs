@@ -60,7 +60,7 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 /// The drawings of every worksheet in the package that has any, by sheet
 /// name, in the order of the sheet's drawing part. `None` if the package
 /// cannot be read. `folder` is where the workbook is, for the pictures it
-/// links to.
+/// links to, which are not read without one.
 pub(crate) fn read(
     archive: &Archive,
     folder: Option<&std::path::Path>,
@@ -72,6 +72,7 @@ pub(crate) fn read(
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut linked: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
+    let mut room = crate::linked::ROOM;
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(sheet_rels) = archive
@@ -108,7 +109,10 @@ pub(crate) fn read(
             if rel.external {
                 return linked
                     .entry(rel.target.clone())
-                    .or_insert_with(|| crate::linked::picture(&rel.target, folder).map(Arc::new))
+                    .or_insert_with(|| {
+                        let folder = Some(folder?);
+                        crate::linked::picture(&rel.target, folder, &mut room).map(Arc::new)
+                    })
                     .clone();
             }
             held(rel.part(dir_of(&part)))

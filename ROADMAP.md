@@ -7100,7 +7100,22 @@ dashed outline.
   hatch, texture and path gradient brushes, cardinal curves, image effects
   and custom line caps (arrow heads drawn that way fall back to the EMF
   records); square dash ends lie half a pen's width early; turned or
-  flipped pictures (with picture formatting).
+  flipped pictures (with picture formatting). Reviewed 2026-12-24 with a
+  fuzzer (random and damaged records of all three kinds, 40 to 4000
+  pixels wide). Fixed: lines millions of pixels off the page made
+  tiny-skia write outside its image, which ends a shipped zcel, so every
+  path from a file, a shape's too, goes through `raster::fillable`;
+  bitmaps and clips kept by a file are limited together (`Canvas::hold`);
+  paths, dashes, curves, regions and gradients are counted before they are
+  made (`Canvas::spend`), and a page's work is a third of what it was; a
+  missing font is replaced by its pitch and family, as `GetTextFace`
+  answered here. Tests: `metafile::{canvas,player,text}`, `raster`. Left:
+  an ActiveX control's picture from a real file is still not checked, as
+  Excel would insert none over COM on the machine used ("Cannot insert
+  object"); a missing font in a code page of its own (Japanese, Russian)
+  gets the same three substitutes and not Windows' for that code page; SVG
+  pictures are drawn by a library that uses tiny-skia too, and were not
+  tried with such paths.
 - ~~**M** Pictures in cells: Place in Cell and Place over Cells, pictures
   held as rich values (`metadata.xml`, `richData`) drawn in their cells
   and printed. Done when Excel's in-cell pictures round-trip and show.~~
@@ -7971,6 +7986,24 @@ under "Not planned" with its reason.
   the person asks. Left: cells pointed at in another window while
   typing, links to a workbook not saved yet, links that follow a source
   saved under another name, and `SUMIF` and its like on an open source.
+  Reviewed 2026-12-24, for what a hostile file could do first. Fixed: a
+  path on another computer, a link's second place among them, is touched
+  only after a question that names the computer, and an answer is about the
+  workbook that asked (`workbook/link_sources.rs`); what a path leads to is
+  told from its text (`package/links/reach.rs`), and devices, pipes,
+  streams and links on the disk that lead away are refused; a source is
+  read in the background, one at a time, up to 1 GB, and can be stopped;
+  many links or formulas over whole sheets no longer take time by their
+  product; numbers are kept right in tables' columns, controls and linked
+  objects; a DDE or OLE link's value is kept. Excel opened what zcel saved
+  with links kept, broken and changed, without repair, and gave the same
+  formulas. Pictures a workbook links to had the same review
+  (`linked.rs`). Left: conditional formats, validation lists and OLE and
+  DDE links are held by tests on made parts only, as Excel would not make
+  them over COM; symbolic links to another computer are tested on their
+  text only, where the person may not make one; a mapped network drive
+  counts as this computer; and a copy of a linked picture in another
+  workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
   Excel writes them.~~ Done 2026-12-23: the commands are in

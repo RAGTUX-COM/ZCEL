@@ -2,9 +2,12 @@
 //! coverage tiny-skia works out for a path, a clip, and one of the ways
 //! GDI mixes what is drawn with what is there.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use tiny_skia::{FillRule, Mask, Path, Transform};
+use tiny_skia::{FillRule, Mask, Path, PathSegment, Transform};
+
+use crate::raster::{CHORDS, fillable, is_far};
 
 /// Pixels from left, top to right, bottom, the last two outside.
 pub(super) type Box4 = [i32; 4];
@@ -33,7 +36,34 @@ pub(super) struct Cover {
 #[derive(Clone)]
 pub(super) struct Clip {
     pub(super) area: Box4,
-    mask: Option<Rc<Vec<u8>>>,
+    mask: Option<Rc<Shown>>,
+}
+
+struct Shown {
+    parts: Vec<u8>,
+    _held: Held,
+}
+
+/// The bytes a file may still keep in bitmaps and clips at once: it can
+/// make many of a few bytes each that take a great many here.
+#[derive(Clone)]
+pub(super) struct Room(Rc<Cell<u64>>);
+
+/// Bytes taken of a [`Room`], given back when dropped.
+pub(super) struct Held(Room, u64);
+
+impl Room {
+    fn take(&self, bytes: u64) -> Option<Held> {
+        self.0.set(self.0.get().checked_sub(bytes)?);
+        Some(Held(self.clone(), bytes))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let room = &self.0.0;
+        room.set(room.get() + self.1);
+    }
 }
 
 /// How a region joins the clip, by the numbers GDI gives the ways.
@@ -77,11 +107,18 @@ pub(super) struct Canvas {
     /// Pixels it may still go over: a file can ask for more than anybody
     /// would wait for.
     work: u64,
+    room: Room,
 }
 
-/// About ten seconds' worth; the pictures of a full screen that Office
-/// programs write take a hundredth of it.
-const WORK: u64 = 2_000_000_000;
+/// A second or two of it, whatever the page's size: a small one costs less for
+/// each thing drawn, and a drawing of many lines has as many on it. The
+/// pictures of a full screen that Office programs write take a thirtieth
+/// of it.
+const WORK: u64 = 500_000_000;
+
+/// The most a file keeps in bitmaps and clips at once: sixteen of the
+/// largest clips, and the largest bitmap twice over.
+const ROOM: u64 = 1 << 29;
 
 impl Canvas {
     /// A bare page; `None` if it would be empty or too large.
@@ -97,7 +134,8 @@ impl Canvas {
             width: width as i32,
             height: height as i32,
             pixels: vec![[0; 4]; count as usize],
-            work: (100_000_000 + count * 2000).min(WORK),
+            work: WORK,
+            room: Room(Rc::new(Cell::new(ROOM))),
         })
     }
 
@@ -130,12 +168,26 @@ impl Canvas {
         }
     }
 
+    /// Room for so many bytes that stay, until what is given back goes.
+    /// Without it the picture is given up, as when its work is spent.
+    pub(super) fn hold(&mut self, bytes: u64) -> Option<Held> {
+        let held = self.room.take(bytes);
+        if held.is_none() {
+            self.work = 0;
+        }
+        held
+    }
+
     pub(super) fn is_spent(&self) -> bool {
         self.work == 0
     }
 
     /// What of the box `within` the path covers.
     pub(super) fn cover(&mut self, path: &Path, rule: FillRule, within: Box4) -> Option<Cover> {
+        // Its own length counts wherever it lies.
+        if !self.spend(8 * path.len() as u64 + 64) {
+            return None;
+        }
         let b = path.bounds();
         // A cast stops at the ends of the range.
         let area = meet(
@@ -151,17 +203,23 @@ impl Canvas {
             return None;
         }
         let (w, h) = ((area[2] - area[0]) as u32, (area[3] - area[1]) as u32);
-        // A path's own length counts too.
-        if !self.spend(u64::from(w) * u64::from(h) + 8 * path.len() as u64 + 256) {
+        let edges = edge_work(path, area[1] as f32, area[3] as f32);
+        if !self.spend(2 * (u64::from(w) * u64::from(h) + edges) + 256) {
             return None;
         }
         let mut mask = Mask::new(w, h)?;
-        mask.fill_path(
-            path,
-            rule,
-            true,
-            Transform::from_translate(-area[0] as f32, -area[1] as f32),
-        );
+        let to = Transform::from_translate(-area[0] as f32, -area[1] as f32);
+        if is_far(path, to) {
+            let is_curve =
+                |s: &PathSegment| matches!(s, PathSegment::CubicTo(..) | PathSegment::QuadTo(..));
+            let curves = path.segments().filter(is_curve).count() as u64;
+            let lines = path.len() as u64 + curves * u64::from(CHORDS);
+            if !self.spend(100 * lines) {
+                return None;
+            }
+        }
+        let (path, to) = fillable(path, to, (w, h))?;
+        mask.fill_path(&path, rule, true, to);
         Some(Cover {
             area,
             data: Some(mask.data().to_vec()),
@@ -180,6 +238,9 @@ impl Canvas {
 
     /// Several boxes as one, which a region is.
     pub(super) fn cover_boxes(&mut self, boxes: &[Box4]) -> Option<Cover> {
+        if !self.spend(16 * boxes.len() as u64 + 64) {
+            return None;
+        }
         let boxes: Vec<Box4> = boxes
             .iter()
             .map(|b| meet(*b, self.whole()))
@@ -203,7 +264,7 @@ impl Canvas {
         }
         let mut data = vec![0; size];
         for b in boxes {
-            if !self.spend((b[2] - b[0]) as u64 * (b[3] - b[1]) as u64) {
+            if !self.spend((b[2] - b[0]) as u64 * (b[3] - b[1]) as u64 + 16) {
                 return None;
             }
             for y in b[1]..b[3] {
@@ -293,9 +354,13 @@ impl Canvas {
                 _ => {}
             }
         }
-        if !self.spend(self.pixels.len() as u64) {
+        let count = self.pixels.len() as u64;
+        if !self.spend(4 * count + 64) {
             return nothing;
         }
+        let Some(held) = self.hold(count) else {
+            return nothing;
+        };
         let mut mask = vec![0; self.pixels.len()];
         let mut area = [i32::MAX, i32::MAX, 0, 0];
         for y in 0..self.height {
@@ -327,7 +392,10 @@ impl Canvas {
         }
         Clip {
             area,
-            mask: Some(Rc::new(mask)),
+            mask: Some(Rc::new(Shown {
+                parts: mask,
+                _held: held,
+            })),
         }
     }
 
@@ -338,7 +406,7 @@ impl Canvas {
             return self.cover_box(area, area);
         }
         let size = (area[2] - area[0]) as u64 * (area[3] - area[1]) as u64;
-        if !self.spend(size) {
+        if !self.spend(4 * size + 64) {
             return None;
         }
         let width = self.width;
@@ -356,17 +424,21 @@ impl Canvas {
         let area = meet(a.area, b.area);
         let mask = match (&a.mask, &b.mask) {
             (Some(a), Some(b)) if !Rc::ptr_eq(a, b) => {
-                if !self.spend(a.len() as u64) {
+                let count = a.parts.len() as u64;
+                let held = self.spend(2 * count + 64).then(|| self.hold(count));
+                let Some(Some(held)) = held else {
                     return Clip {
                         area: [0; 4],
                         mask: None,
                     };
-                }
-                let both = a.iter().zip(b.iter());
-                Some(Rc::new(
-                    both.map(|(a, b)| (u32::from(*a) * u32::from(*b) / 255) as u8)
+                };
+                let both = a.parts.iter().zip(&b.parts);
+                Some(Rc::new(Shown {
+                    parts: both
+                        .map(|(a, b)| (u32::from(*a) * u32::from(*b) / 255) as u8)
                         .collect(),
-                ))
+                    _held: held,
+                }))
             }
             (a, b) => a.clone().or(b.clone()),
         };
@@ -385,28 +457,49 @@ impl Canvas {
             ],
             self.whole(),
         );
-        let mask = clip.mask.as_ref().filter(|_| !is_empty(area)).map(|old| {
-            let mut mask = vec![0; old.len()];
-            if self.spend(old.len() as u64) {
-                for y in area[1]..area[3] {
-                    for x in area[0]..area[2] {
-                        mask[(y * self.width + x) as usize] =
-                            old[((y - dy) * self.width + x - dx) as usize];
-                    }
-                }
+        let Some(old) = clip.mask.as_ref().filter(|_| !is_empty(area)) else {
+            return Clip { area, mask: None };
+        };
+        let count = old.parts.len() as u64;
+        let held = self.spend(2 * count + 64).then(|| self.hold(count));
+        let Some(Some(held)) = held else {
+            return Clip {
+                area: [0; 4],
+                mask: None,
+            };
+        };
+        let mut mask = vec![0; old.parts.len()];
+        for y in area[1]..area[3] {
+            for x in area[0]..area[2] {
+                mask[(y * self.width + x) as usize] =
+                    old.parts[((y - dy) * self.width + x - dx) as usize];
             }
-            Rc::new(mask)
-        });
-        Clip { area, mask }
+        }
+        Clip {
+            area,
+            mask: Some(Rc::new(Shown {
+                parts: mask,
+                _held: held,
+            })),
+        }
     }
 
-    pub(super) fn paint(&mut self, cover: &Cover, clip: &Clip, ink: &Ink) {
+    /// Paints what is covered. `each` is what it costs to work out the
+    /// colour of a pixel, against that of putting one down.
+    pub(super) fn paint(&mut self, cover: &Cover, clip: &Clip, ink: &Ink, each: u64) {
         let area = meet(cover.area, clip.area);
+        if is_empty(area) {
+            return;
+        }
+        let size = (area[2] - area[0]) as u64 * (area[3] - area[1]) as u64;
+        if !self.spend(size * (each + 2)) {
+            return;
+        }
         for y in area[1]..area[3] {
             for x in area[0]..area[2] {
                 let mut part = u32::from(cover.at(x, y));
                 if let Some(mask) = &clip.mask {
-                    part = part * u32::from(mask[(y * self.width + x) as usize]) / 255;
+                    part = part * u32::from(mask.parts[(y * self.width + x) as usize]) / 255;
                 }
                 if part == 0 {
                     continue;
@@ -429,6 +522,42 @@ impl Canvas {
             }
         }
     }
+}
+
+/// What it costs to find which pixels a path covers from `top` to `foot`:
+/// each of its edges is followed down the rows it crosses, four times a
+/// row, and put in its place among the others there.
+fn edge_work(path: &Path, top: f32, foot: f32) -> u64 {
+    use tiny_skia::PathSegment::{Close, CubicTo, LineTo, MoveTo, QuadTo};
+    let rows = |a: f32, b: f32| f64::from((a.max(b).min(foot) - a.min(b).max(top)).max(0.));
+    let (mut start, mut now, mut sum) = (0f32, 0f32, 0f64);
+    for s in path.segments() {
+        match s {
+            MoveTo(p) => {
+                sum += rows(now, start);
+                (start, now) = (p.y, p.y);
+            }
+            LineTo(p) => {
+                sum += rows(now, p.y);
+                now = p.y;
+            }
+            QuadTo(p, q) => {
+                sum += rows(now, p.y) + rows(p.y, q.y);
+                now = q.y;
+            }
+            CubicTo(p, q, r) => {
+                sum += rows(now, p.y) + rows(p.y, q.y) + rows(q.y, r.y);
+                now = r.y;
+            }
+            Close => {
+                sum += rows(now, start);
+                now = start;
+            }
+        }
+    }
+    sum += rows(now, start);
+    let beside = sum / f64::from((foot - top).max(1.));
+    (16. * sum + path.len() as f64 * (24. + 4. * beside)) as u64
 }
 
 /// Puts `color`, `part` in 255 of it, over a pixel.
@@ -471,6 +600,51 @@ impl Clip {
         }
         self.mask
             .as_ref()
-            .map_or(255, |mask| mask[(y * width + x) as usize])
+            .map_or(255, |mask| mask.parts[(y * width + x) as usize])
+    }
+}
+
+#[cfg(test)]
+impl Canvas {
+    /// Leaves so much work to do, for a test to see it spent.
+    pub(super) fn leave(&mut self, work: u64) {
+        self.work = work;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_file_keeps_is_limited_all_together() {
+        let mut canvas = Canvas::new(10, 10).unwrap();
+        let half = canvas.hold(ROOM / 2).unwrap();
+        let other = canvas.hold(ROOM / 2).unwrap();
+        drop(other);
+        let other = canvas.hold(ROOM / 2);
+        assert!(other.is_some(), "what is let go of can be had again");
+        assert!(!canvas.is_spent());
+        assert!(canvas.hold(1).is_none());
+        assert!(canvas.is_spent(), "the picture is given up");
+        drop(half);
+    }
+
+    #[test]
+    fn clips_kept_by_saved_states_are_counted() {
+        let mut canvas = Canvas::new(4096, 4096).unwrap();
+        let mut kept = Vec::new();
+        for i in 0..100 {
+            let boxes = [[i, 0, i + 9, 9], [i, 20, i + 9, 29]];
+            let cover = canvas.cover_boxes(&boxes);
+            let bare = canvas.no_clip();
+            // Only the room is looked at here.
+            canvas.leave(WORK);
+            kept.push(canvas.clip_with(&bare, cover, Combine::And));
+            if canvas.is_spent() {
+                break;
+            }
+        }
+        assert_eq!(kept.len() as u64, ROOM / (4096 * 4096) + 1);
     }
 }
