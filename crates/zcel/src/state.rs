@@ -7,6 +7,7 @@ mod areas;
 mod autosum;
 mod book_links;
 mod chart_design;
+mod chart_parts;
 mod chart_sheets;
 pub use chart_design::ChartPlace;
 mod autocorrect;
@@ -643,6 +644,11 @@ pub struct GridState {
     /// The drawings selected besides one, and which one: they count only
     /// while that is the drawing selected.
     also_drawings: (zcel_core::DrawingId, Vec<zcel_core::DrawingId>),
+    /// The part selected of a chart, and which chart: it counts only
+    /// while that chart is the one drawing selected.
+    chart_part: Option<(zcel_core::DrawingId, zcel_core::chart::Part)>,
+    /// The parts of the selected chart as last asked for.
+    chart_parts: std::cell::RefCell<Option<chart_parts::PartsFor>>,
     /// The shape last typed in, with how many steps there were to undo
     /// and the revision that made: typing on goes into the same step.
     typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
@@ -797,6 +803,8 @@ impl GridState {
             anchor: start.anchor,
             drawing: None,
             also_drawings: (zcel_core::DrawingId(0), Vec::new()),
+            chart_part: None,
+            chart_parts: Default::default(),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
             timing: timelines::TimelineSession::default(),
@@ -2618,6 +2626,10 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
+        // The arrows walk the parts of a chart that is selected.
+        if self.editor.is_none() && self.walk_chart_part(dir) {
+            return;
+        }
         // A chart sheet has no cell to go to or point at.
         if self.on_chart_sheet() && !self.is_editing_in_place() {
             return;
@@ -3214,6 +3226,7 @@ impl GridState {
     /// copy marquee.
     pub fn cancel(&mut self) {
         self.drawing = None;
+        self.chart_part = None;
         self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;

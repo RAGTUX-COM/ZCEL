@@ -148,6 +148,8 @@ pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Ex
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
+pwsh tools/oracle/windows/chart-part-names.ps1          # what Excel's Chart Elements box calls the parts of each kind of chart (Excel is shown, off screen)
+pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx

@@ -126,7 +126,11 @@ impl GridState {
         if id.is_some() && (self.is_grouped() || !self.commit()) {
             return;
         }
-        self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        let id = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+        if id != self.drawing {
+            self.chart_part = None;
+        }
+        self.drawing = id;
         self.also_drawings.1.clear();
     }
 

@@ -90,6 +90,19 @@ ordinary code changes meet the optimised build before a tag.
   as Excel saves it.
 - Shape Format > Text Outline draws a line around the letters of a shape.
   It is saved for Excel; zcel does not show it yet.
+- The parts of a chart can be selected. Click a chart that is selected to
+  pick the part under the pointer (the title, the legend, an axis, the
+  gridlines, the plot area, a series), and click again for a single
+  point, data label or legend entry. The arrow keys go from part to part,
+  Esc steps back out, and Delete removes the part. The Chart Elements box
+  on the Chart Format tab lists the parts by Excel's names and selects
+  the one you choose. Screen readers hear each part by its name.
+- The selected part of a chart can be formatted. Shape Fill and Shape
+  Outline on the Chart Format tab give it a colour, no fill or no outline,
+  a line weight and dashes; Bold, the font size and Font Color on the Home
+  tab format its text. Reset to Match Style puts the part back as the
+  chart's style has it. Each is one undo step and is saved as Excel saves
+  it.
 - The rest of PivotTable Options. Labels can be merged and centred, row
   labels of the compact form indented by any amount, report filters laid
   down or over in several columns, and a text shown for empty values and

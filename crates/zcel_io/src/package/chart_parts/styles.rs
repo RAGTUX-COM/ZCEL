@@ -230,7 +230,7 @@ pub(crate) fn has_style(chart: &Chart, id: u32) -> bool {
 
 // ---- The order of elements, as the schema has them -------------------------
 
-const CHART_SPACE: &[&str] = &[
+pub(super) const CHART_SPACE: &[&str] = &[
     "date1904",
     "lang",
     "roundedCorners",
@@ -262,9 +262,9 @@ const CHART: &[&str] = &[
     "showDLblsOverMax",
     "extLst",
 ];
-const TITLE: &[&str] = &["tx", "layout", "overlay", "spPr", "txPr", "extLst"];
+pub(super) const TITLE: &[&str] = &["tx", "layout", "overlay", "spPr", "txPr", "extLst"];
 /// `*` stands for any name ending in what follows it.
-const PLOT_AREA: &[&str] = &["layout", "*Chart", "*Ax", "dTable", "spPr", "extLst"];
+pub(super) const PLOT_AREA: &[&str] = &["layout", "*Chart", "*Ax", "dTable", "spPr", "extLst"];
 /// Every plot's, merged: no plot has two of these in another order.
 const PLOT: &[&str] = &[
     "barDir",
@@ -294,7 +294,7 @@ const PLOT: &[&str] = &[
     "extLst",
 ];
 /// Every series', merged likewise.
-const SERIES: &[&str] = &[
+pub(super) const SERIES: &[&str] = &[
     "idx",
     "order",
     "tx",
@@ -317,7 +317,7 @@ const SERIES: &[&str] = &[
     "smooth",
     "extLst",
 ];
-const AXIS: &[&str] = &[
+pub(super) const AXIS: &[&str] = &[
     "axId",
     "scaling",
     "delete",
@@ -346,7 +346,7 @@ const AXIS: &[&str] = &[
     "noMultiLvlLbl",
     "extLst",
 ];
-const LABELS: &[&str] = &[
+pub(super) const LABELS: &[&str] = &[
     "dLbl",
     "delete",
     "numFmt",
@@ -364,7 +364,7 @@ const LABELS: &[&str] = &[
     "leaderLines",
     "extLst",
 ];
-const LEGEND: &[&str] = &[
+pub(super) const LEGEND: &[&str] = &[
     "legendPos",
     "legendEntry",
     "layout",
@@ -394,7 +394,13 @@ fn position(kids: &[Child], name: &str) -> Option<usize> {
 
 /// `kids` with their elements named in `names` made `from`'s (taken out
 /// where `from` has none), each put where `order` has it.
-fn put(kids: &mut Vec<Child>, names: &[&str], from: &[Child], order: &[&str], decls: &str) {
+pub(super) fn put(
+    kids: &mut Vec<Child>,
+    names: &[&str],
+    from: &[Child],
+    order: &[&str],
+    decls: &str,
+) {
     for name in names {
         kids.retain(|k| local(&k.name) != *name);
         let rank_of = rank(order, name);

@@ -315,6 +315,10 @@ impl GridState {
 
     /// Makes `edits` to the selected shapes.
     pub fn edit_shapes(&mut self, edits: &[ShapeEdit]) -> bool {
+        // On a chart they format its selected part.
+        if let Some(done) = self.restyle_chart_part(edits) {
+            return done;
+        }
         let ids = self.selected_drawings();
         self.edit_each(&ids, &|_| edits.to_vec())
     }
@@ -781,6 +785,13 @@ impl GridState {
     /// Does `edit` to the text of the selected shapes. Says whether shapes
     /// are selected; if not, the command is for the cells.
     pub(super) fn restyle_shapes(&mut self, edit: ShapeEdit) -> bool {
+        if self.editor.is_none()
+            && self
+                .restyle_chart_part(std::slice::from_ref(&edit))
+                .is_some()
+        {
+            return true;
+        }
         let shapes = self.on_shapes();
         if shapes {
             self.edit_shapes(&[edit]);
@@ -790,6 +801,17 @@ impl GridState {
 
     /// Switches a look of the text of the selected shapes, if any are.
     pub(super) fn style_letters(&mut self, style: LetterStyle) -> bool {
+        // The text of a chart's part is bold or not; the rest it has not.
+        if self.editor.is_none()
+            && let Some(text) = self.chart_part_text()
+        {
+            return match style {
+                LetterStyle::Bold => {
+                    self.restyle_shapes(ShapeEdit::Letters(LetterEdit::Bold(!text.bold)))
+                }
+                _ => true,
+            };
+        }
         let look = self.shape_look().unwrap_or_default();
         self.restyle_shapes(ShapeEdit::Letters(match style {
             LetterStyle::Bold => LetterEdit::Bold(!look.bold),

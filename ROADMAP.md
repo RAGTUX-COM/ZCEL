@@ -7461,6 +7461,70 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
+- **L** Parts of a chart selected and formatted as in Excel: a click on
+  the selected chart picks the part under it, the Chart Elements box of
+  the Format tab lists them, and Shape Fill, Shape Outline and Home's
+  font commands format the one selected. Done when each format is
+  written into that part of the chart's file as Excel writes it and
+  Excel reads it back. In progress, 2026-12-25. Done so far: every part
+  a chart is drawn with has an identity and Excel's name for it
+  (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
+  own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
+  and `chart::parts::parts` says where each is and which is at a point,
+  the smaller part over the larger. In the window a click on the selected
+  chart selects the part there, a second one the point, the label or the
+  legend entry (`state/chart_parts.rs`, `workbook/chart_parts.rs`), drawn
+  with a box and round handles or with handles on its bars, points or
+  lines; the arrow keys walk the parts, Esc steps out to the series, the
+  plot area, the chart area and the chart, and Delete takes away a title,
+  the legend, an axis, gridlines, a series, its labels, its trendline or
+  error bars as one undo step. The Chart Elements box on Chart Format
+  lists the parts and selects one, and each part is a node a screen
+  reader hears by its name, the selected one marked. The same on a chart
+  sheet. Decisions, all reversible: the arrow keys could not be watched
+  in Excel without taking the keyboard from the desktop (keys posted to
+  its window are ignored), so Up and Down go through the parts in the
+  order of the Chart Elements box and Left and Right through the points
+  of a series, the labels and the legend's entries, the group itself
+  between the last and the first; Esc's order was watched once (point,
+  series, plot area, chart area). With a chart selected the arrow keys
+  now walk its parts, as Excel's do, and no longer nudge it. Formats:
+  Shape Fill and Shape Outline on Chart Format (a colour, no fill, no
+  outline, weight, dashes) and Home's Bold, font size and Font Color
+  format the selected part, the chart's area when none is, and Reset to
+  Match Style puts it back as the chart's style has it; each is one undo
+  step (`chart/format.rs`: `Chart::format_part`, `Chart::formats`;
+  `state/chart_parts.rs`). What was set is drawn at once and written
+  into that part's own `c:spPr` and `c:txPr` and nowhere else
+  (`zcel_io/src/package/chart_parts/formats.rs`).
+  `zcel_io/tests/chart_part_formats.rs` holds 22 formats against charts
+  Excel made and formatted through its object model
+  (`chart-part-formats.xlsx`, `make-chart-part-formats.ps1`): the chart
+  area, plot area, legend, axes, gridlines, series, a point and data
+  labels are written as Excel writes them but for the extension in which
+  Excel keeps the fill or line a part had before it was given none, the
+  parts read back draw as Excel's, and Reset to Match Style gives the
+  part Excel's chart had before. Excel 365, hidden, opened the file zcel
+  wrote (`ZCEL_ORACLE_DIR`, then the script's `-Check`) without repair
+  and read fill, line colour, weight, dashes, bold, size and text colour
+  of all 22 as of its own. Decisions: the fill of a series and of a
+  point and the colour and weight of a line stay the chart's own
+  (`Series::fill`, `point_fills`, `line`, `line_width`), as Edit Chart
+  sets them, and the rest is kept beside (`Chart::formats`) until it is
+  saved; a style picked from the gallery clears what was set by hand, as
+  Excel's does; Format Selection stays disabled, the Format pane for
+  charts being another engineer's. Left: 3-D charts, surface charts and
+  the kinds Excel 2016 brought have only their chart area, title, legend
+  and labels as parts, and those kinds take no formats; tick marks, a
+  radar chart's category labels, walls and floors are not parts; a
+  legend entry and a single label are selected and cannot be deleted or
+  formatted; a title and an axis title take text formats and no fill or
+  outline (their box is not drawn), a point takes a fill and no outline,
+  a filled series of lines no fill for its markers, trendlines, error
+  bars and the data table none; italics, underline and the font's name
+  on a part; theme colours are written as the colours they show
+  (`srgbClr`); moving and sizing the title, the legend, the plot area
+  and a label by dragging (`c:layout`), which was not started.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.

@@ -430,6 +430,7 @@ pub(crate) fn read_within(xml: &str, accents: [u32; 6], blanks: &Cell<usize>) ->
             keys: table.flag("showKeys").unwrap_or(true),
         }),
         painted: Default::default(),
+        formats: Vec::new(),
         pivot: pivot_link(space, &accents, &room),
         view: view(chart, area),
     };
