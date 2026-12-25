@@ -1685,9 +1685,10 @@ const SHEET_COMBO_W: f32 = 197.;
 /// Where the pages to print are written: the person's own temporary folder.
 /// Linux has one for everybody, where another could read the pages, or put
 /// a link of this name to a folder whose files would then be deleted, so
-/// there they are beside the recovery copies.
+/// there they are beside the recovery copies. A test has them there too:
+/// it prints, and is not to delete the pages of the person running it.
 fn printed_folder() -> PathBuf {
-    let shared = !cfg!(any(target_os = "windows", target_os = "macos"));
+    let shared = cfg!(test) || !cfg!(any(target_os = "windows", target_os = "macos"));
     shared
         .then(super::recent::config_dir)
         .flatten()
@@ -1793,6 +1794,13 @@ mod tests {
 
     fn type_into(d: &mut PageSetupDialog, field: Field, text: &str) {
         d.texts[field.index()] = TextBuffer::new(text);
+    }
+
+    #[test]
+    fn tests_print_into_a_folder_of_their_own() {
+        let folder = super::printed_folder();
+        assert_ne!(folder, std::env::temp_dir().join("zcel-print"));
+        assert!(folder.starts_with(crate::workbook::recent::config_dir().unwrap()));
     }
 
     #[test]
