@@ -13289,3 +13289,203 @@ run Anova2 A1:C5 F1 2 0.05
 ~ J30 bottom=Continuous/2
 ~ K30 bottom=Continuous/2
 ~ L30 bottom=Continuous/2
+case rv anova without additive
+set A1	1
+set B1	2
+set C1	3
+set A2	2
+set B2	3
+set C2	4
+set A3	5
+set B3	6
+set C3	7
+run Anova3 A1:C3 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	6
+= H4	2
+= I4	1
+= E5	"Row 2"
+= F5	3
+= G5	9
+= H5	3
+= I5	1
+= E6	"Row 3"
+= F6	3
+= G6	18
+= H6	6
+= I6	1
+= E8	"Column 1"
+= F8	3
+= G8	8
+= H8	2.6666666666666665
+= I8	4.333333333333334
+= E9	"Column 2"
+= F9	3
+= G9	11
+= H9	3.6666666666666665
+= I9	4.333333333333332
+= E10	"Column 3"
+= F10	3
+= G10	14
+= H10	4.666666666666667
+= I10	4.333333333333336
+= E13	"ANOVA"
+= E14	"Source of Variation"
+= F14	"SS"
+= G14	"df"
+= H14	"MS"
+= I14	"F"
+= J14	"P-value"
+= K14	"F crit"
+= E15	"Rows"
+= F15	26
+= G15	2
+= H15	13
+= I15	#NUM!
+= J15	#NUM!
+= K15	6.944271909999157
+= E16	"Columns"
+= F16	6
+= G16	2
+= H16	3
+= I16	#NUM!
+= J16	#NUM!
+= K16	6.944271909999157
+= E17	"Error"
+= F17	0
+= G17	4
+= H17	0
+= E19	"Total"
+= F19	32
+= G19	8
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+~ G10 bottom=Continuous/2
+~ H10 bottom=Continuous/2
+~ I10 bottom=Continuous/2
+~ E14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2
+case rv anova without nearly additive
+set A1	1.1
+set B1	2.2
+set C1	3.3
+set A2	2.1
+set B2	3.2
+set C2	4.3
+set A3	5.1
+set B3	6.2
+set C3	7.3
+run Anova3 A1:C3 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	6.6
+= H4	2.1999999999999997
+= I4	1.21
+= E5	"Row 2"
+= F5	3
+= G5	9.600000000000001
+= H5	3.2000000000000006
+= I5	1.2099999999999955
+= E6	"Row 3"
+= F6	3
+= G6	18.6
+= H6	6.2
+= I6	1.2100000000000009
+= E8	"Column 1"
+= F8	3
+= G8	8.3
+= H8	2.766666666666667
+= I8	4.33333333333333
+= E9	"Column 2"
+= F9	3
+= G9	11.600000000000001
+= H9	3.866666666666667
+= I9	4.333333333333332
+= E10	"Column 3"
+= F10	3
+= G10	14.899999999999999
+= H10	4.966666666666666
+= I10	4.333333333333336
+= E13	"ANOVA"
+= E14	"Source of Variation"
+= F14	"SS"
+= G14	"df"
+= H14	"MS"
+= I14	"F"
+= J14	"P-value"
+= K14	"F crit"
+= E15	"Rows"
+= F15	26
+= G15	2
+= H15	13
+= I15	-7318349394477056
+= J15	#NUM!
+= K15	6.944271909999157
+= E16	"Columns"
+= F16	7.260000000000002
+= G16	2
+= H16	3.630000000000001
+= I16	-2043508330919363
+= J16	#NUM!
+= K16	6.944271909999157
+= E17	"Error"
+= F17	-7.105427357601002E-15
+= G17	4
+= H17	-1.7763568394002505E-15
+= E19	"Total"
+= F19	33.26
+= G19	8
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E10 bottom=Continuous/2
+~ F10 bottom=Continuous/2
+~ G10 bottom=Continuous/2
+~ H10 bottom=Continuous/2
+~ I10 bottom=Continuous/2
+~ E14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K14 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E19 bottom=Continuous/2
+~ F19 bottom=Continuous/2
+~ G19 bottom=Continuous/2
+~ H19 bottom=Continuous/2
+~ I19 bottom=Continuous/2
+~ J19 bottom=Continuous/2
+~ K19 bottom=Continuous/2

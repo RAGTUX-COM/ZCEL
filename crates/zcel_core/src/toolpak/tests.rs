@@ -64,6 +64,14 @@ const DIFFERENT: &[(&str, &str)] = &[
         "Excel rules the total by the samples' number",
     ),
     ("random seed nought", "without a seed no two runs are alike"),
+    (
+        "rv anova without nearly additive",
+        "Excel's error is its rounding, below nought",
+    ),
+    (
+        "rv z negative difference",
+        "Excel writes nothing; what it said was not seen",
+    ),
 ];
 
 /// The cases Excel works out less closely than the others, and how close

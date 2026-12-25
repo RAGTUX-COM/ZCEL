@@ -231,6 +231,11 @@ pub(super) fn plain(
             error += (value - own - column + mean).powi(2);
         }
     }
+    // Rows and columns that add up exactly leave no error, where the
+    // arithmetic leaves its rounding: Excel shows 0, and no F for it.
+    if error <= 1e-28 * all.iter().map(|v| v * v).sum::<f64>() {
+        error = 0.;
+    }
     let terms = [
         ("Rows", by_rows, r - 1.),
         ("Columns", by_cols, c - 1.),
