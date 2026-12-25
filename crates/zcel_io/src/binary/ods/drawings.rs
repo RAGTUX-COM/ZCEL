@@ -66,8 +66,9 @@ pub(super) struct Drawings {
     pub files: Vec<(String, Vec<u8>)>,
     /// The kinds of pictures there are, by the ends of their names.
     pub kinds: HashSet<&'static str>,
-    images: HashMap<String, Option<String>>,
-    charts: HashMap<String, Option<String>>,
+    /// By where they are in the file, which may name one in many cases.
+    images: HashMap<usize, Option<String>>,
+    charts: HashMap<usize, Option<String>>,
     chart_count: usize,
     chart_bytes: usize,
     drawing_count: usize,
@@ -170,12 +171,11 @@ impl Drawings {
 
     /// The number of the chart part for the object at `href`.
     fn chart(&mut self, archive: &Archive, href: &str, lost: &mut Lost) -> Option<usize> {
-        let place = inside(href)?;
+        let name = format!("{}/content.xml", inside(href)?.trim_end_matches('/'));
         let xml = self
             .charts
-            .entry(place.clone())
+            .entry(archive.index_of(&name)?)
             .or_insert_with(|| {
-                let name = format!("{}/content.xml", place.trim_end_matches('/'));
                 let whole = archive.stream(&name, |r| Pull::new(r).all())?;
                 chart::part(&whole)
             })
@@ -195,7 +195,8 @@ impl Drawings {
     /// The name among the media of the picture at `href`.
     fn image(&mut self, archive: &Archive, href: &str) -> Option<String> {
         let place = inside(href)?;
-        if let Some(known) = self.images.get(&place) {
+        let entry = archive.index_of(&place)?;
+        if let Some(known) = self.images.get(&entry) {
             return known.clone();
         }
         let data = archive
@@ -217,7 +218,7 @@ impl Drawings {
             self.files.push((format!("xl/media/{name}"), data));
             name
         });
-        self.images.insert(place, name.clone());
+        self.images.insert(entry, name.clone());
         name
     }
 }

@@ -95,7 +95,7 @@ fn without_equations(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut inside = false;
     for c in text.chars() {
-        inside |= c == linear::ZONE_START;
+        inside |= c == linear::ZONE_START || c == zcel_core::math::edit::ZONE_TREE;
         if inside {
             out.extend(std::iter::repeat_n('=', c.len_utf8()));
         } else {

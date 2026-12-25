@@ -24,7 +24,7 @@ fn only_reference(name: &str, n: usize) -> bool {
 
 /// Whether an expression may give a reference. An omitted argument is
 /// left to the function, which knows whether it can do without.
-fn may_be_reference(expr: &Expr) -> bool {
+pub(super) fn may_be_reference(expr: &Expr) -> bool {
     match expr {
         Expr::Number(_) | Expr::Text(_) | Expr::Bool(_) | Expr::Array(_) | Expr::Binary(..) => {
             false

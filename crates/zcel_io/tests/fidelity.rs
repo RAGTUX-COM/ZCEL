@@ -394,15 +394,18 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
 #[test]
 fn kept_formulas_follow_inserted_rows_and_a_renamed_sheet_through_a_save() {
     let dir = tempfile::tempdir().unwrap();
-    // Formulas Excel writes and zcel's parser rejects: a range chain and a
-    // range with a sheet prefix on both ends, as Excel for Windows saved them.
+    // A range chain and a range with a sheet prefix on both ends, which
+    // zcel's parser reads, and beside a table the workbook has not, which
+    // it rejects.
     let path = patched(dir.path(), "kept-moves.xlsx", &[], |name, xml| {
         if name == "xl/worksheets/sheet1.xml" {
             *xml = xml.replace(
                 "<c r=\"A5\"><v>7</v></c></row>",
                 "<c r=\"A5\"><v>7</v></c>\
-                 <c r=\"E5\"><f>SUM(A2:B3:C4)</f><v>12</v></c>\
-                 <c r=\"F5\"><f>SUM(Budget!A2:'Budget'!B3)</f><v>3</v></c></row>",
+                 <c r=\"E5\"><f>SUM(Table1[Amount],A2:B3:C4)</f><v>12</v></c>\
+                 <c r=\"F5\"><f>SUM(Table1[Amount],Budget!A2:'Budget'!B3)</f><v>3</v></c>\
+                 <c r=\"G5\"><f>COUNT(A2:B3:C4)</f><v>99</v></c>\
+                 <c r=\"H5\"><f>COUNT(Budget!A2:'Budget'!B3)</f><v>99</v></c></row>",
             );
         }
     });
@@ -410,24 +413,36 @@ fn kept_formulas_follow_inserted_rows_and_a_renamed_sheet_through_a_save() {
     let s = book.sheet_by_name("Budget").unwrap();
     assert!(book.kept_formula(s, at("E5")).is_some());
     assert!(book.kept_formula(s, at("F5")).is_some());
+    assert!(book.is_formula(s, at("G5")) && book.is_formula(s, at("H5")));
     book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 1))
         .unwrap();
     book.rename_sheet(s, "Plan 2026").unwrap();
-    assert_eq!(book.input(s, at("E6")).as_deref(), Some("=SUM(A3:B4:C5)"));
+    assert_eq!(
+        book.input(s, at("E6")).as_deref(),
+        Some("=SUM(Table1[Amount],A3:B4:C5)")
+    );
     assert_eq!(
         book.input(s, at("F6")).as_deref(),
-        Some("=SUM('Plan 2026'!A3:'Plan 2026'!B4)")
+        Some("=SUM(Table1[Amount],'Plan 2026'!A3:'Plan 2026'!B4)")
+    );
+    assert_eq!(book.input(s, at("G6")).as_deref(), Some("=COUNT(A3:B4:C5)"));
+    assert_eq!(
+        book.input(s, at("H6")).as_deref(),
+        Some("=COUNT('Plan 2026'!A3:'Plan 2026'!B4)")
     );
 
     let saved = dir.path().join("kept-moved.xlsx");
     zcel_io::save(&book, s, &saved).unwrap();
     let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
-    assert!(sheet.contains("<f>SUM(A3:B4:C5)</f><v>12</v>"), "{sheet}");
+    assert!(
+        sheet.contains("<f>SUM(Table1[Amount],A3:B4:C5)</f><v>12</v>"),
+        "{sheet}"
+    );
     let again = zcel_io::load(&saved).unwrap().book;
     let s = again.sheet_by_name("Plan 2026").unwrap();
     assert_eq!(
         again.kept_formula(s, at("F6")).map(|k| k.formula.as_str()),
-        Some("SUM('Plan 2026'!A3:'Plan 2026'!B4)")
+        Some("SUM(Table1[Amount],'Plan 2026'!A3:'Plan 2026'!B4)")
     );
     assert_eq!(again.get(s, at("E6")), Some(&CellValue::Number(12.)));
     assert_eq!(again.get(s, at("F6")), Some(&CellValue::Number(3.)));

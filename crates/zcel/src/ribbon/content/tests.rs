@@ -51,8 +51,13 @@ fn full_facts() -> Facts {
             Context::Timeline,
             Context::Sparkline,
             Context::HeaderFooter,
+            Context::Equation,
         ],
         header_footer: Some(Default::default()),
+        equation: Some(crate::ribbon::facts::EquationFacts {
+            normal: false,
+            selected: true,
+        }),
         drawing: true,
         has_book_links: true,
         can_group: true,
@@ -546,6 +551,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Timeline (contextual)", "timeline"),
         ("Sparkline (contextual)", "sparkline"),
         ("Header & Footer (contextual)", "header_footer"),
+        ("Equation (contextual)", "equation"),
     ];
     let mut rows: BTreeMap<&str, Vec<Row>> = BTreeMap::new();
     let mut tab = "";

@@ -50,7 +50,10 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-pub use pdf::{FontBook, LineTables, export_job, export_pdf, layout_job, layout_pages, write_pdf};
+pub use pdf::{
+    Exported, FontBook, LineTables, MAX_PAGES, export_job, export_pdf, layout_job, layout_pages,
+    write_pdf,
+};
 
 use archive::Archive;
 use rust_xlsxwriter::{Format as XlsxFormat, Workbook, Worksheet};
@@ -322,6 +325,31 @@ fn load_bytes(
     password: Option<&Password>,
     folder: Option<&Path>,
 ) -> Result<Loaded, Error> {
+    with_room(|| load_here(path, bytes, password, folder))
+}
+
+/// Runs `work` on a thread with the stack a main thread has. Books are
+/// read and saved on the threads an application has for such work, whose
+/// stack is a fraction of that on some systems, and a formula of thousands
+/// of operators is a tree as deep.
+fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    const STACK: usize = 8 << 20;
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK);
+        let done = thread.spawn_scoped(scope, work);
+        match done.expect("a thread can be started").join() {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+fn load_here(
+    path: &Path,
+    bytes: Vec<u8>,
+    password: Option<&Password>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
@@ -518,7 +546,7 @@ pub mod themes {
 /// Where links to other workbooks lead.
 pub mod links {
     pub use crate::package::links::{
-        IsDisk, Reach, drive_of, is_absolute, is_own_disk, is_web, led_away, reach,
+        IsDisk, Reach, drive_of, is_absolute, is_own_disk, is_web, led_away, reach, rooted,
     };
 }
 
@@ -530,6 +558,16 @@ pub mod shapes {
 /// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn prepare_over(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    options: SaveOptions,
+    source: impl FnOnce() -> Option<Vec<u8>> + Send,
+) -> Result<Prepared, Error> {
+    with_room(|| prepare_here(book, sheet, path, options, source))
+}
+
+fn prepare_here(
     book: &Book,
     sheet: SheetId,
     path: &Path,
@@ -1647,6 +1685,14 @@ fn read_package_in(
         &mut report,
     );
     archive.check()?;
+    // Parts a reader could not read, which it took for missing: said
+    // here, once, whichever reader met them.
+    for part in archive.unreadable() {
+        report.part_unreadable(&part);
+    }
+    for part in archive.repaired() {
+        report.part_repaired(&part);
+    }
     report.finish();
     Ok(Loaded {
         book,

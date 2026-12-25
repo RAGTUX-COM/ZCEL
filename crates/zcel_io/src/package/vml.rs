@@ -253,6 +253,8 @@ pub(crate) fn merge(orig: &Doc, generated: &str) -> Option<String> {
         .flat_map(|t| [t.get("id"), t.get("o:spid")])
         .flatten()
         .filter_map(|id| shape_number(&id))
+        // Past this there is no room for more.
+        .filter(|n| *n < u32::MAX / 2)
         .max()
         .unwrap_or(1024)
         .max(1024);

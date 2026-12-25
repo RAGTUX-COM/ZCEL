@@ -3,6 +3,7 @@
 //! colours by their names in the theme, and drawn as a list of marks
 //! ([`Object::draw`]) that the window and the PDF paint alike.
 
+pub mod adjust;
 pub mod color;
 pub mod effect;
 pub mod gallery;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use crate::print::Measure;
 use crate::{Picture, PictureFormat};
+use adjust::PictureEffect;
 use color::{Rgba, ShapeColor};
 use effect::{Effects, Tone};
 use geometry::{Geometry, PathFill};
@@ -80,6 +82,9 @@ pub struct PictureFill {
     pub alpha: f32,
     /// What its colours are put through, in order.
     pub tones: Vec<Tone>,
+    /// What `picture` was made with, from the image the file keeps beside
+    /// it: it is in `picture` already.
+    pub effects: Vec<PictureEffect>,
 }
 
 impl PictureFill {
@@ -92,6 +97,7 @@ impl PictureFill {
             lay: PictureLay::Stretch([0.; 4]),
             alpha: 1.,
             tones: Vec::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -274,6 +280,9 @@ pub struct Scene<'a> {
     pub colors: &'a [u32],
     /// The text of the cell a formula names, for shapes linked to one.
     pub linked: &'a dyn Fn(&str) -> Option<String>,
+    /// Where the equations of the text drawn are noted, for a caret in
+    /// one; nothing is noted when nobody asks.
+    pub equations: Option<&'a std::cell::RefCell<Vec<text::PlacedEquation>>>,
 }
 
 /// What the text of one shape is drawn with.
@@ -286,6 +295,7 @@ struct Look<'a> {
     family: Option<&'a str>,
     /// The colour of text that has none.
     text: Rgba,
+    equations: Option<&'a std::cell::RefCell<Vec<text::PlacedEquation>>>,
 }
 
 impl Look<'_> {
@@ -741,6 +751,7 @@ impl Shape {
             text: style
                 .and_then(|s| s.text.as_ref())
                 .map_or_else(|| resolve(&ShapeColor::theme(1)), resolve),
+            equations: scene.equations,
         }
     }
 
@@ -1021,6 +1032,7 @@ mod tests {
                 theme: &ShapeTheme::default(),
                 colors: &[0xffffff, 0, 0xe8e8e8, 0x0e2841, 0x156082],
                 linked: &|f| (f == "$A$1").then(|| "from A1".to_owned()),
+                equations: None,
             },
         )
     }
@@ -1172,6 +1184,7 @@ mod tests {
             lay: PictureLay::Stretch([0.; 4]),
             alpha: 1.,
             tones: Vec::new(),
+            effects: Vec::new(),
         }));
         let drawn = marks(&object(place(0., 0., 100., 50., 0.), filled), (100., 50.));
         let Mark::Fill {

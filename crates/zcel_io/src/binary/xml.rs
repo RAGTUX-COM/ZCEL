@@ -164,7 +164,10 @@ pub(super) struct Pull<R> {
     /// The last element was empty, so its end comes next.
     empty: bool,
     depth: usize,
+    /// How many elements more may be gathered now.
     nodes: usize,
+    /// How many more of those that are kept.
+    kept: usize,
     /// Prefixes the file has for namespaces zcel calls something else.
     renamed: Vec<(String, &'static str)>,
     /// The part broke off, or held what no workbook does.
@@ -185,6 +188,7 @@ impl<R: BufRead> Pull<R> {
             empty: false,
             depth: 0,
             nodes: MAX_NODES,
+            kept: MAX_NODES,
             renamed: Vec::new(),
             damaged: false,
             over: false,
@@ -245,6 +249,16 @@ impl<R: BufRead> Pull<R> {
     /// What was gathered so far is not kept, so as much again may be.
     pub(super) fn refill(&mut self) {
         self.nodes = MAX_NODES;
+    }
+
+    /// All of the element that `tag` opened, for one who keeps it until
+    /// the part is read: the elements of all those are counted together.
+    pub(super) fn node_kept(&mut self, tag: Tag) -> Node {
+        self.nodes = self.kept;
+        let node = self.node(tag);
+        self.kept = self.nodes;
+        self.refill();
+        node
     }
 
     /// All of the element that `tag` opened.
@@ -351,6 +365,25 @@ mod tests {
         let whole = Pull::new(xml.as_bytes()).all();
         let table = whole.child("table:table").unwrap();
         assert_eq!(table.get("table:name"), Some("a & b"));
+    }
+
+    #[test]
+    fn elements_that_are_kept_are_counted_together() {
+        let xml = format!("<a>{}</a>", "<b><c/><c/></b>".repeat(5));
+        let mut pull = Pull::new(xml.as_bytes());
+        pull.kept = 6;
+        let mut gathered = 0;
+        loop {
+            match pull.next() {
+                Item::Over => break,
+                Item::Open(tag) if tag.name == "b" => {
+                    pull.refill();
+                    gathered += pull.node_kept(tag).children.len();
+                }
+                _ => {}
+            }
+        }
+        assert!(pull.damaged && gathered <= 6, "{gathered}");
     }
 
     #[test]

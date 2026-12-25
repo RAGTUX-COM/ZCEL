@@ -219,3 +219,56 @@ fn the_dialog_starts_from_a_season_ahead() {
     assert_eq!((offered.first, offered.last), (45300., 45327.));
     assert_eq!(offered.end, 45334.);
 }
+
+/// A long forecast is asked whether to go on between its parts, and ends
+/// as soon as it is told not to: a sheet nobody waits for is not worked
+/// out to its end.
+#[test]
+fn a_forecast_sheet_stops_when_told_to() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for i in 0..40u32 {
+        book.set_number(sheet, CellRef::new(i, 0), f64::from(i + 1));
+        book.set_number(sheet, CellRef::new(i, 1), f64::from(i % 7 + i));
+    }
+    let ask = ForecastSheet {
+        timeline: (sheet, range("A1:A40")),
+        values: (sheet, range("B1:B40")),
+        start: None,
+        // Thirty thousand forecasts, each with its two bounds.
+        end: 30_040.,
+        confidence: Some(0.95),
+        season: 7,
+        zeros: false,
+        aggregation: 1,
+        columns: false,
+        statistics: false,
+    };
+    let mut asked = 0;
+    let mut stopped = book.clone();
+    let made = stopped.add_forecast_sheet_watched(&ask, &mut |share| {
+        assert!((0. ..=1.).contains(&share));
+        asked += 1;
+        asked < 3
+    });
+    assert_eq!(made, Ok(None));
+    assert_eq!(asked, 3);
+    // Two parts were written, of the many there are.
+    let written = stopped.sheet_ids()[0];
+    assert_ne!(written, sheet);
+    assert!(stopped.used_range(written).unwrap().rows() < 10_000);
+    // Left alone it is asked often, and makes the sheet.
+    let mut asked = 0;
+    let made = book.add_forecast_sheet_watched(&ask, &mut |_| {
+        asked += 1;
+        true
+    });
+    let (made, _, _) = made.unwrap().unwrap();
+    assert!(asked > 20, "{asked}");
+    let last = book.input(made, at("C30041")).unwrap_or_default();
+    assert!(last.starts_with("=FORECAST.ETS(A30041,"), "{last}");
+    assert!(matches!(
+        book.get(made, at("C30041")),
+        Some(CellValue::Number(_))
+    ));
+}

@@ -921,6 +921,33 @@ fn a_screen_reader_reaches_nothing_of_a_dialog_under_another(cx: &mut TestAppCon
     assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_none()));
 }
 
+/// UI Automation's SetFocus on a control of Format Cells does nothing
+/// while Fill Effects is open over it, and moves the keyboard after.
+#[gpui::test]
+fn a_screen_reader_gives_the_keyboard_to_nothing_under_another_dialog(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    // The tab of the dialog below, which Fill Effects has none of.
+    let focus = |vcx: &mut VisualTestContext| {
+        let all = seen::focuses();
+        let (_, focus) = all.into_iter().find(|(l, _)| l == "Font").expect("a tab");
+        vcx.update(|window, cx| focus(window, cx));
+        vcx.run_until_parked();
+    };
+    turn(&wb, vcx, Tab::Fill);
+    vcx.simulate_keystrokes("alt-i");
+    vcx.run_until_parked();
+    assert!(dialog(&wb, vcx, |d| d.effects.is_some()));
+    let before = current();
+    assert_ne!(before, "Font");
+    focus(vcx);
+    assert_eq!(current(), before, "the keyboard went under Fill Effects");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(dialog(&wb, vcx, |d| d.effects.is_none()));
+    focus(vcx);
+    assert_eq!(current(), "Font");
+}
+
 #[gpui::test]
 fn ok_writes_the_formats_the_model_holds_and_keeps_the_style_and_checkbox(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx);

@@ -73,7 +73,9 @@ impl Workbook {
     /// drawings zcel did not make are made of.
     pub(super) fn package(&self) -> Option<Arc<Vec<u8>>> {
         // Only a drawing read from the file has something there.
-        self.state.selected_drawing()?.source.as_ref()?;
+        if !self.state.copies_from_file() {
+            return None;
+        }
         match self.save_source()? {
             Source::Package(bytes) => Some(bytes),
             Source::File(path) => std::fs::read(path).ok().map(Arc::new),

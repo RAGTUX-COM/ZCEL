@@ -2,12 +2,13 @@
 # chart: its title, its option lists and pages, the sections of each page
 # and the controls of each section, in order, with their values:
 #
-#   pwsh tools/oracle/windows/chart-format-pane.ps1 [-Only 'Legend,Title']
+#   pwsh tools/excel_equation/rundesk.ps1 -Script <full path of this script> -Log <full path of what it says> -Seconds 600
 #
 # Each part is selected through the object model, the pane opened by the
 # ribbon's own command (Format Selection), and read through UI Automation.
-# There is no pane in a hidden Excel, so this one is shown, moved off the
-# screen first; it takes no keys and no clicks. PowerShell 7 and a desktop
+# There is no pane in a hidden Excel, so this one is shown, on the private
+# desktop rundesk.ps1 makes, and the script refuses to run elsewhere; it
+# takes no keys and no clicks. PowerShell 7 and a desktop
 # Excel. crates/zcel/src/state/format_object/chart_part.rs has what this read.
 param([string] $Only = '')
 $ErrorActionPreference = 'Stop'
@@ -57,13 +58,10 @@ function Expand-All($pane) {
         if (-not $any) { break }
     }
 }
-$excel = Start-OwnExcel -Seconds 540
+$excel = Start-OwnExcel -Seconds 580 -PrivateDesktop
 try {
-    $excel.WindowState = -4143
-    $place = $excel.Left, $excel.Top, $excel.Width, $excel.Height
-    $excel.Left = -4000; $excel.Top = 50; $excel.Width = 1200; $excel.Height = 900
-    if ($excel.Left -gt -3000) { throw 'the window did not go off the screen' }
-    $excel.Visible = $true
+    Show-OwnExcel $excel
+    try { $excel.WindowState = -4143; $excel.Left = 0; $excel.Top = 0; $excel.Width = 1200; $excel.Height = 900 } catch { "no move: $_" }
     $book = $excel.Workbooks.Add()
     $sheet = $book.Sheets(1)
     $rows = 'Month North South', 'Jan 10 30', 'Feb 40 25', 'Mar 25 15'
@@ -153,10 +151,7 @@ try {
     Say 'Doughnut' { $c.SeriesCollection(1).Select() }
     Say 'Slice' { $c.SeriesCollection(1).Points(2).Select() }
     $null = $sheet.Range('A1').Select()
-    $excel.Visible = $false
-    $excel.Left, $excel.Top, $excel.Width, $excel.Height = $place
     $book.Close($false)
 } finally {
-    try { $excel.Visible = $false } catch {}
     Stop-OwnExcel $excel
 }

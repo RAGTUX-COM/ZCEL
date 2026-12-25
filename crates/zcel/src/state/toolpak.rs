@@ -409,6 +409,31 @@ mod tests {
         );
     }
 
+    /// A tool that has to run again, after its sheet was deleted in another
+    /// window of the workbook, is refused or writes elsewhere: it neither
+    /// panics nor brings the sheet back.
+    #[test]
+    fn a_tool_asked_of_a_sheet_that_has_gone_does_no_harm() {
+        let mut s = data();
+        let gone = s.sheet();
+        let tools = [largest(&s), histogram(&s)];
+        s.add_sheet();
+        s.switch_sheet(gone);
+        s.remove_sheet().unwrap();
+        assert!(!s.book.contains_sheet(gone));
+        let steps = s.undo.len();
+        for tool in &tools {
+            for output in [
+                ToolOutput::Range(gone, at("D1")),
+                ToolOutput::Sheet(String::new()),
+                ToolOutput::Book,
+            ] {
+                assert!(run(&mut s, tool, &output).is_err(), "{output:?}");
+            }
+        }
+        assert_eq!((s.undo.len(), s.book.sheet_ids().len()), (steps, 1));
+    }
+
     /// Stopped, or overtaken by a change in another window of the
     /// workbook, a tool has written nothing.
     #[test]

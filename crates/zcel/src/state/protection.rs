@@ -381,9 +381,12 @@ impl GridState {
         false
     }
 
-    /// Whether drawings may be dragged or resized on the current sheet;
-    /// refuses when they may not.
+    /// Whether drawings may be dragged or resized on the current sheet,
+    /// or put on it; refuses when they may not.
     pub fn may_drag_drawing(&mut self) -> bool {
+        if self.refuse_group() {
+            return false;
+        }
         if self
             .book
             .active_protection(self.sheet)

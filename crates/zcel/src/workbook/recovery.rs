@@ -132,10 +132,10 @@ static AT_RISK: Mutex<Option<HashMap<u64, AtRisk>>> = Mutex::new(None);
 /// thread (drawing, a command, GPUI's own checks) ends the process: a
 /// panic in a function the system calls cannot unwind, and the release
 /// build ends here on any, on any thread. Only one while an SVG is drawn
-/// passes, which `zcel_io` catches. The book kept is the one last drawn: a
-/// change made by the command that panicked is not in it. Nothing is written
-/// with AutoRecover off, nor when the panic came while the books were
-/// being kept. What happened goes to `crash.log` beside the copies.
+/// or an image in JPEG XR is read passes, which `zcel_io` catches. The
+/// book kept is the one last drawn: a change made by the command that
+/// panicked is not in it. Nothing is written with AutoRecover off, nor
+/// when the panic came while the books were being kept. What happened goes to `crash.log` beside the copies.
 pub fn guard_against_crashes() {
     let report = std::panic::take_hook();
     let keep_changes = move |info: &std::panic::PanicHookInfo| {

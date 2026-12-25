@@ -186,3 +186,50 @@ fn every_page_is_drawn_whole(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// A number typed and not yet set when another object is selected is set
+/// for the object it was typed for, as Excel does, and not let go of.
+#[gpui::test]
+fn a_number_typed_is_set_for_its_object_when_another_is_selected(cx: &mut TestAppContext) {
+    let (wb, vcx) = window(cx);
+    let first = wb.read_with(vcx, |wb, _| wb.state.selected_drawings()[0]);
+    wb.update_in(vcx, |wb, _, cx| {
+        wb.update(cx, |s| {
+            let rect = Rect {
+                x: 220.,
+                y: 40.,
+                w: 96.,
+                h: 48.,
+            };
+            s.insert_shape(by_label("Oval").unwrap(), rect, (false, false));
+            s.select_drawing(Some(first));
+        });
+    });
+    open(vcx, FormatPage::Size);
+    tab_to(vcx, Role::SpinButton, "Height");
+    vcx.simulate_input("2");
+    // A press on the other object: it is selected, and the grid has the
+    // keyboard.
+    let other = wb.update_in(vcx, |wb, window, cx| {
+        let other = wb.state.drawings().map(|d| d.id).find(|id| *id != first);
+        wb.update(cx, |s| s.select_drawing(other));
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        other.unwrap()
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert_eq!(wb.state.selected_drawings(), [other]);
+        let height = |id| {
+            let drawing = wb.state.book.drawing(wb.state.sheet(), id).unwrap();
+            wb.state.anchor_rect(&drawing.anchor).h
+        };
+        assert_eq!((height(first), height(other)), (192., 48.));
+    });
+    // One step, which takes it back.
+    wb.update_in(vcx, |wb, _, cx| wb.update(cx, |s| s.undo()));
+    wb.read_with(vcx, |wb, _| {
+        let drawing = wb.state.book.drawing(wb.state.sheet(), first).unwrap();
+        assert_eq!(wb.state.anchor_rect(&drawing.anchor).h, 48.);
+    });
+}

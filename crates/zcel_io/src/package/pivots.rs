@@ -497,6 +497,14 @@ fn read_table_in(
             .and_then(|i| pivot.fields.get(field)?.items.get(i).cloned());
         pivot.filters.push((field, item));
     }
+    // A file may say anything: the filters take no more lines and columns
+    // than there are filters, and the headings and labels no more than a
+    // sheet has, so that the sums on them stay in range.
+    let filters = pivot.filters.len() as u32;
+    pivot.page_rows = pivot.page_rows.min(filters);
+    pivot.page_cols = pivot.page_cols.min(filters);
+    pivot.header_rows = pivot.header_rows.min(zcel_core::MAX_ROWS);
+    pivot.label_cols = pivot.label_cols.min(zcel_core::MAX_COLS);
     for data in def
         .child("dataFields")
         .into_iter()
@@ -2670,7 +2678,7 @@ impl NumFmts {
         if let Some(id) = found {
             return id;
         }
-        let id = self.codes.keys().copied().max().unwrap_or(0).max(163) + 1;
+        let id = super::free_format(self.codes.keys().copied());
         self.codes.insert(id, code.clone());
         self.added.push((id, code.clone()));
         id
@@ -3311,7 +3319,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     let shared = pivots.iter().any(|p| p.cache_part == old_part);
                     let places = field_places(pivot, &old_cache);
                     let cache_part = fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
-                    let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                    let cache_id = zcel_core::free_number(caches.iter().map(|c| c.0));
                     let rid = workbook_rels.fresh_id();
                     let file = cache_part.rsplit('/').next().unwrap_or(&cache_part);
                     workbook_rels.add(&rid, CACHE_REL, &format!("pivotCache/{file}"));
@@ -3412,7 +3420,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         None => {
                             let cache_part =
                                 fresh(&mut taken, "xl/pivotCache/pivotCacheDefinition");
-                            let cache_id = caches.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+                            let cache_id = zcel_core::free_number(caches.iter().map(|c| c.0));
                             let rid = workbook_rels.fresh_id();
                             workbook_rels.add(
                                 &rid,
@@ -3566,6 +3574,33 @@ mod tests {
     const TABLE: &str = r#"<pivotTableDefinition xmlns="m" name="Sales" cacheId="13" dataCaption="Values" rowGrandTotals="0"><location ref="A3:D17" firstHeaderRow="1" firstDataRow="2" firstDataCol="1" rowPageCount="1" colPageCount="1"/><pivotFields count="5"><pivotField axis="axisRow" showAll="0"><items count="4"><item x="2"/><item x="0"/><item h="1" x="1"/><item t="default"/></items></pivotField><pivotField axis="axisPage" showAll="0"><items count="4"><item x="0"/><item x="1"/><item x="2"/><item t="default"/></items></pivotField><pivotField axis="axisCol" showAll="0" defaultSubtotal="0"><items count="2"><item x="0"/><item x="1"/></items></pivotField><pivotField dataField="1" showAll="0"/><pivotField showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><colFields count="1"><field x="2"/></colFields><pageFields count="1"><pageField fld="1" item="1" hier="-1"/></pageFields><dataFields count="2"><dataField name="Sum of Amount" fld="3" baseField="0" baseItem="0"/><dataField name="Largest &amp; best" fld="4" subtotal="max"/></dataFields><pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="1" showColHeaders="1" showRowStripes="1" showColStripes="0" showLastColumn="1"/></pivotTableDefinition>"#;
 
     const CACHE: &str = r#"<pivotCacheDefinition xmlns="m" xmlns:r="r" r:id="rId1" recordCount="12"><cacheSource type="worksheet"><worksheetSource ref="A1:E13" sheet="Q1 &amp; Q2"/></cacheSource><cacheFields count="5"><cacheField name="Region" numFmtId="0"><sharedItems count="3"><s v="North"/><s v="South"/><s v="East"/></sharedItems></cacheField><cacheField name="Product" numFmtId="0"><sharedItems count="3"><s v="Apples"/><s v="Pears"/><m/></sharedItems></cacheField><cacheField name="Year" numFmtId="0"><sharedItems containsNumber="1" count="2"><n v="2025"/><n v="2026"/></sharedItems></cacheField><cacheField name="Amount" numFmtId="0"><sharedItems containsNumber="1" minValue="25" maxValue="150"/></cacheField><cacheField name="Units" numFmtId="0"><sharedItems/></cacheField></cacheFields></pivotCacheDefinition>"#;
+
+    /// A file that says its one filter takes four thousand million lines,
+    /// and its headings as many rows, is read as having the one, and the
+    /// sums on those counts stay on the sheet.
+    #[test]
+    fn counts_no_table_can_have_are_bounded() {
+        let most = u32::MAX.to_string();
+        let mut table = TABLE.to_owned();
+        for key in [
+            "firstDataRow",
+            "firstDataCol",
+            "rowPageCount",
+            "colPageCount",
+        ] {
+            let at = table.find(&format!(r#"{key}=""#)).unwrap() + key.len() + 2;
+            let end = at + table[at..].find('"').unwrap();
+            table.replace_range(at..end, &most);
+        }
+        let pivot = read_table(&table, Some(CACHE), sheet()).unwrap();
+        assert_eq!((pivot.page_rows, pivot.page_cols), (1, 1));
+        assert_eq!(pivot.header_rows, zcel_core::MAX_ROWS);
+        assert_eq!(pivot.label_cols, zcel_core::MAX_COLS);
+        assert_eq!(pivot.filter_area().unwrap().to_string(), "A1:B1");
+        let (rows, cols) = pivot.title_lines();
+        assert!(rows.is_some() && cols.is_some());
+        assert_eq!(pivot.filter_cells().len(), 1);
+    }
 
     #[test]
     fn a_table_is_read_with_its_layout_its_items_and_its_source() {

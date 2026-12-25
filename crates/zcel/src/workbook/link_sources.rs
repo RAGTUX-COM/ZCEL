@@ -19,7 +19,7 @@ use std::time::Duration;
 use gpui::{App, Context, PromptLevel, Task, Window};
 use zcel_core::Book;
 use zcel_core::formula::book_file_name;
-use zcel_io::links::{IsDisk, Reach, drive_of, is_own_disk, reach};
+use zcel_io::links::{IsDisk, Reach, drive_of, is_own_disk, reach, rooted};
 
 use super::Workbook;
 use super::document::{Notice, same_file};
@@ -55,7 +55,8 @@ impl Default for Disks {
 struct Wanted {
     /// The link's path, which it goes by.
     link: String,
-    /// Where to look: that path, or the other the file gives.
+    /// Where to look: that path, or the other the file gives, with the
+    /// drive it is on.
     place: String,
     /// Why it could not be read at the first of them.
     failed: Option<String>,
@@ -187,8 +188,8 @@ impl Workbook {
             if !self.links_ui.sources.wants(&path) {
                 self.links_ui.status.insert(path.clone(), Status::Reading);
                 self.links_ui.sources.next.push_back(Wanted {
-                    link: path.clone(),
-                    place: path,
+                    place: rooted(&path).into_owned(),
+                    link: path,
                     failed: None,
                 });
             }
@@ -318,7 +319,7 @@ impl Workbook {
                 match other {
                     Some(place) => self.links_ui.sources.next.push_front(Wanted {
                         link: link.clone(),
-                        place,
+                        place: rooted(&place).into_owned(),
                         failed: Some(why),
                     }),
                     None => self.link_read(link, Err(why), cx),
@@ -427,6 +428,7 @@ impl Workbook {
             cx.notify();
             return;
         }
+        let path = rooted(&path).into_owned();
         let Some(host) = self.unagreed(&path) else {
             self.open_path(PathBuf::from(path), window, cx);
             return;

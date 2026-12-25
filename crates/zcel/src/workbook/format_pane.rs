@@ -21,13 +21,15 @@ use super::a11y_shell::Access;
 use super::chrome::icon;
 use super::controls::{self, Button};
 use super::dialog_field::disabled_choice;
+use super::picture_tools::PictureChange;
 use super::shape_tools::{STANDARD, theme_palette};
 use super::task_pane::{self, PaneId};
 use super::text_input::TextTarget;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 use crate::state::format_object::{
-    Control, FormatMemory, FormatPage, Number, PATTERNS, Row, Section, Value, What, same_color,
+    Control, FormatMemory, FormatPage, Number, PATTERNS, Row, Section, Value, What, format_effects,
+    same_color,
 };
 
 /// Opens the pane on `page`, as the dialog launchers of the ribbon and the
@@ -202,6 +204,15 @@ impl Workbook {
 
     /// Does what a control of the pane was asked for.
     fn set_format(&mut self, what: What, value: Value, cx: &mut Context<Self>) {
+        // What a picture's image is made with may take a while to make.
+        let picture = self.state.selected_drawing().and_then(|d| {
+            let object = d.kind.object()?;
+            format_effects(object.picture()?, what, &value)
+        });
+        if picture.is_some() {
+            self.change_images(PictureChange::Format(what, value), cx);
+            return;
+        }
         let mut memory = std::mem::take(&mut self.task_panes.format.memory);
         self.update(cx, |s| {
             s.set_format(&mut memory, what, value);
@@ -275,16 +286,34 @@ impl Workbook {
     }
 
     /// Sets what was typed, and ends the typing. What is no number is let
-    /// go of, as Excel does, and so is what was typed for objects no
-    /// longer selected.
+    /// go of, as Excel does. What was typed for objects that are no longer
+    /// the ones selected is set for those it was typed for, as in Excel,
+    /// and the selection stays as it is now.
     fn commit_format(&mut self, cx: &mut Context<Self>) {
         let Some(typing) = self.task_panes.format.typing.take() else {
             return;
         };
         cx.notify();
-        if typing.text.text() == typing.was || typing.of != self.format_of() {
+        if typing.text.text() == typing.was || self.is_modal() {
             return;
         }
+        let now = self.format_of();
+        if typing.of == now {
+            self.commit_typed(&typing, cx);
+            return;
+        }
+        // For the time of the change they are the ones selected again; on
+        // another sheet, or gone, they are not to be had.
+        self.state.select_drawings(&typing.of.0);
+        self.state.select_chart_part(typing.of.1);
+        if self.format_of() == typing.of {
+            self.commit_typed(&typing, cx);
+        }
+        self.state.select_drawings(&now.0);
+        self.state.select_chart_part(now.1);
+    }
+
+    fn commit_typed(&mut self, typing: &Typing, cx: &mut Context<Self>) {
         let Some(number) = self.format_number(typing.what) else {
             let text = Value::Text(typing.text.text().to_owned());
             self.set_format(typing.what, text, cx);

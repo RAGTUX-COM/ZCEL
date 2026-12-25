@@ -31,7 +31,7 @@ Add-Type -Namespace AutoSumOracle -Name User32 -MemberDefinition '
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string cls, string t);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
 . "$PSScriptRoot\own-excel.ps1"
-$x = Start-OwnExcel
+$x = Start-OwnExcel -Seconds 3600
 $ExcelPid = $OwnExcelPid
 Set-Content $Log "Excel pid $ExcelPid"
 
@@ -58,14 +58,15 @@ function Editing { try { $null = $x.ActiveCell.Address(); return $false } catch 
 
 # Excel is stopped if a case takes longer than this many seconds (a
 # question it asks, which no one answers), and the case is named.
-$watch = Start-Job -ArgumentList $ExcelPid, $Log {
-    param($ExcelPid, $Log)
+$watch = Start-Job -ArgumentList $ExcelPid, $OwnExcelStarted, $Log, $PSScriptRoot {
+    param($ExcelPid, $Started, $Log, $Here)
+    . "$Here\own-excel.ps1"
     while ($true) {
         Start-Sleep -Seconds 5
         $age = ((Get-Date) - (Get-Item $Log).LastWriteTime).TotalSeconds
         if ($age -gt 40) {
-            $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-            if ($p -and $p.ProcessName -eq 'EXCEL') { Stop-Process -Id $ExcelPid -Force }
+            $p = Get-ExcelProcess $ExcelPid $Started
+            if ($p) { $p.Kill() }
             return
         }
     }

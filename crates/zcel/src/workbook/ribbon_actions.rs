@@ -45,7 +45,10 @@ pub use super::drawings::{
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
-pub use super::equation::InsertEquation;
+pub use super::equation::{
+    EquationGallery, EquationLinear, EquationNormalText, EquationProfessional, InsertEquation,
+    Which as EquationWhich,
+};
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
@@ -75,8 +78,8 @@ pub use super::page_layout::{
 };
 pub use super::performance_pane::CheckPerformance;
 pub use super::picture_tools::{
-    CompressPictures, CropPicture, PictureColors, PictureCorrections, PictureStylesGallery,
-    PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu,
+    CompressPictures, CropPicture, PictureArtisticEffects, PictureColors, PictureCorrections,
+    PictureStylesGallery, PictureTransparency, ResetPicture, border_menu, change_menu, crop_menu,
     effects_menu as picture_effects_menu, reset_menu,
 };
 pub use super::pivot_charts::{

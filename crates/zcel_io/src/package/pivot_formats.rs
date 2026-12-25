@@ -345,7 +345,7 @@ fn chart_format_xml(format: &PivotFormat, items: &dyn Fn(usize) -> Vec<String>) 
 /// any it has, `None` with no chart.
 pub(super) fn next_chart(pivot: &PivotTable) -> Option<u32> {
     let numbers = pivot.formats.iter().filter_map(|f| match f.kind {
-        PivotFormatKind::Chart { chart, .. } => Some(chart + 1),
+        PivotFormatKind::Chart { chart, .. } => Some(chart.saturating_add(1)),
         _ => None,
     });
     numbers.max()

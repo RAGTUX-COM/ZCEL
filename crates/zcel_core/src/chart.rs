@@ -935,7 +935,19 @@ impl Book {
         source: &Source,
         visible_only: bool,
     ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
-        self.chart_cells(sheet, source, visible_only, |value| match value {
+        self.chart_start(sheet, source, visible_only, usize::MAX)
+    }
+
+    /// The first `most` items [`Book::chart_source`] gives; no more cells
+    /// are read.
+    pub(crate) fn chart_start(
+        &self,
+        sheet: SheetId,
+        source: &Source,
+        visible_only: bool,
+        most: usize,
+    ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
+        self.chart_cells(sheet, source, visible_only, most, |value| match value {
             CellValue::Number(n) => Some(*n),
             _ => None,
         })
@@ -950,12 +962,18 @@ impl Book {
         source: &Source,
         visible_only: bool,
     ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
-        self.chart_cells(sheet, source, visible_only, |value| match value {
-            CellValue::Number(n) => Some(*n),
-            CellValue::Bool(b) => Some(f64::from(u8::from(*b))),
-            CellValue::Error(crate::CellError::NA) => None,
-            CellValue::Text(_) | CellValue::Error(_) | CellValue::Picture(_) => Some(0.),
-        })
+        self.chart_cells(
+            sheet,
+            source,
+            visible_only,
+            usize::MAX,
+            |value| match value {
+                CellValue::Number(n) => Some(*n),
+                CellValue::Bool(b) => Some(f64::from(u8::from(*b))),
+                CellValue::Error(crate::CellError::NA) => None,
+                CellValue::Text(_) | CellValue::Error(_) | CellValue::Picture(_) => Some(0.),
+            },
+        )
     }
 
     fn chart_cells(
@@ -963,6 +981,7 @@ impl Book {
         sheet: SheetId,
         source: &Source,
         visible_only: bool,
+        most: usize,
         number: impl Fn(&CellValue) -> Option<f64>,
     ) -> (Vec<(Option<f64>, String)>, Option<NumberFormat>) {
         let ranges = source
@@ -973,6 +992,7 @@ impl Book {
             let items = source
                 .cached
                 .iter()
+                .take(most)
                 .map(|d| match d {
                     Some(Datum::Number(n)) => (Some(*n), format_general(*n)),
                     Some(Datum::Text(t)) => (None, t.clone()),
@@ -1002,6 +1022,9 @@ impl Book {
                 for col in range.start.col..=end_col {
                     if visible_only && self.is_col_hidden(s, col) {
                         continue;
+                    }
+                    if items.len() >= most {
+                        return (items, format);
                     }
                     let at = crate::CellRef::new(row, col);
                     let number = self.get(s, at).and_then(&number);

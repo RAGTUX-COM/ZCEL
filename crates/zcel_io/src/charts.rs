@@ -29,6 +29,45 @@ pub(crate) struct Node {
 }
 
 impl Node {
+    /// Takes out of the caches that would take more room than `blanks`
+    /// still has for points with nothing in them their counts and the
+    /// points that stand after an empty place.
+    pub(crate) fn limit_points(&mut self, blanks: &Cell<usize>) {
+        let is_list = matches!(
+            self.name.as_str(),
+            "strCache" | "numCache" | "strLit" | "numLit" | "multiLvlStrCache" | "lvl"
+        );
+        if is_list {
+            let places = self.all("pt").filter_map(|pt| {
+                let place = pt.attr("idx")?.parse::<usize>().ok()?;
+                (place < 1 << 20).then_some(place + 1)
+            });
+            let said = self.val("ptCount").and_then(|v| v.parse().ok());
+            let count = said.unwrap_or(0).min(1 << 20);
+            let last = places.fold(count, usize::max);
+            let blank = last.saturating_sub(self.all("pt").count());
+            match blanks.get().checked_sub(blank) {
+                Some(left) => blanks.set(left),
+                // The points that leave no place empty before them stay:
+                // they are no more than the file is long.
+                None => {
+                    let held = self.all("pt").count();
+                    self.children.retain(|c| match &*c.name {
+                        "ptCount" => false,
+                        "pt" => {
+                            let place = c.attr("idx").and_then(|i| i.parse::<usize>().ok());
+                            place.is_some_and(|i| i < held)
+                        }
+                        _ => true,
+                    });
+                }
+            }
+        }
+        for child in &mut self.children {
+            child.limit_points(blanks);
+        }
+    }
+
     /// The part as a tree, or `None` when it is damaged or nested deeper
     /// than any part is ([`MAX_NESTING`](crate::package::MAX_NESTING)),
     /// which everything that walks a tree relies on.
@@ -179,7 +218,23 @@ pub(crate) fn read_like(xml: &str, chart: &Chart) -> Option<Chart> {
 /// [`read`] with the theme's lights and darks, in the order of
 /// [`Chart::grounds`].
 pub(crate) fn read_in(xml: &str, accents: [u32; 6], grounds: [u32; 4]) -> Option<Chart> {
+    read_within(xml, accents, grounds, &Cell::new(BLANKS))
+}
+
+/// Points with nothing in them that the charts of a file may say they
+/// have, together: a few bytes say there are a million. Those that name
+/// cells have their points from there.
+pub(crate) const BLANKS: usize = 4 << 20;
+
+/// [`read_in`] with room for so many more points with nothing in them.
+pub(crate) fn read_within(
+    xml: &str,
+    accents: [u32; 6],
+    grounds: [u32; 4],
+    blanks: &Cell<usize>,
+) -> Option<Chart> {
     let mut root = Node::parse(xml)?;
+    root.limit_points(blanks);
     root.color_grounds(&grounds);
     let space = root.child("chartSpace")?;
     let chart = space.child("chart")?;

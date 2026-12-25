@@ -399,3 +399,117 @@ fn each_thing_left_out_has_its_words() {
         assert!(left_out.contains(&what), "{name}: {left_out:?}");
     }
 }
+
+/// A chart that reads a name reads the cells the name stands for, and
+/// where those have no address the values it had.
+#[test]
+fn a_chart_that_reads_a_name_has_its_cells() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for (row, value) in ["3", "4", "5"].into_iter().enumerate() {
+        book.set_input(s, CellRef::new(row as u32, 0), value)
+            .unwrap();
+    }
+    book.define_name("Vals", None, "=Sheet1!$A$1:$A$3").unwrap();
+    book.define_name("Moving", None, "=OFFSET(Sheet1!$A$1,0,0,3)")
+        .unwrap();
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(2, 0));
+    let column = zcel_core::chart::ChartType::Column;
+    let plain = book.chart_from_range(s, range, column).unwrap();
+    let chart = |formula: &str| {
+        let mut chart = plain.clone();
+        let values = chart.plots[0].series[0].values.as_mut().unwrap();
+        values.formula = Some(formula.to_owned());
+        let held = [3., 4., 5.].map(|n| Some(zcel_core::chart::Datum::Number(n)));
+        values.cached = held.to_vec();
+        chart
+    };
+    for formula in ["[0]!Vals", "[0]!Moving"] {
+        let anchor = zcel_core::Anchor::OneCell {
+            from: zcel_core::Marker::new(3, 0, 1, 0),
+            size: (3_000_000, 2_000_000),
+        };
+        let kind = zcel_core::DrawingKind::Chart(std::sync::Arc::new(chart(formula)));
+        book.add_drawing(s, anchor, kind, None).unwrap();
+    }
+    let path = saved(&book, dir.path(), "a.ods");
+    let first = part(&path, "Object 1/content.xml");
+    assert!(
+        first.contains(r#"chart:values-cell-range-address="Sheet1.$A$1:.$A$3""#),
+        "{first}"
+    );
+    let second = part(&path, "Object 2/content.xml");
+    assert!(
+        second.contains(r#"chart:values-cell-range-address="local-table."#),
+        "{second}"
+    );
+    assert!(second.contains(r#"office:value="4""#), "{second}");
+}
+
+/// The small things Excel 365 drops from an .ods file without a word are
+/// named in zcel's question.
+#[test]
+fn small_things_left_out_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsx");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let rels = |list: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{list}</Relationships>"#
+        )
+    };
+    for (name, xml) in [
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>"#.to_owned(),
+        ),
+        (
+            "_rels/.rels",
+            rels(&format!(r#"<Relationship Id="r1" Type="{office}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="r2" Type="{office}/extended-properties" Target="docProps/app.xml"/>"#)),
+        ),
+        (
+            "docProps/app.xml",
+            r#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Company>Acme</Company></Properties>"#.to_owned(),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(r#"<workbook xmlns="{main}" xmlns:r="{office}"><fileSharing readOnlyRecommended="1"/><sheets><sheet name="A" sheetId="1" r:id="r1"/><sheet name="B" sheetId="2" state="veryHidden" r:id="r2"/></sheets><calcPr calcMode="manual"/></workbook>"#),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            rels(&format!(r#"<Relationship Id="r1" Type="{office}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Type="{office}/worksheet" Target="worksheets/sheet2.xml"/>"#)),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            format!(r#"<worksheet xmlns="{main}"><sheetPr><outlinePr summaryBelow="0"/></sheetPr><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2" outlineLevel="1"/></sheetData><hyperlinks><hyperlink ref="A1" location="A!A3" tooltip="tip"/><hyperlink ref="B2" location="A!A3"/></hyperlinks></worksheet>"#),
+        ),
+        (
+            "xl/worksheets/sheet2.xml",
+            format!(r#"<worksheet xmlns="{main}"><sheetData/></worksheet>"#),
+        ),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, xml.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let to = dir.path().join("a.ods");
+    let options = zcel_io::SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &to, Some(&path), options);
+    let left_out = made.unwrap().left_out().to_vec();
+    for what in [
+        "that Unhide does not list some hidden sheets",
+        "that formulas are calculated by hand",
+        "the advice to open it read-only and the password to change it",
+        "the company and the manager in the properties",
+        "that the summaries of an outline are above or left of it",
+        "the tips of links",
+        "links of cells that are empty",
+    ] {
+        assert!(left_out.contains(&what), "{what}: {left_out:?}");
+    }
+}

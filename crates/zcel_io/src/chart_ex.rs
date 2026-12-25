@@ -9,6 +9,7 @@
 //! again, the elements zcel does not read (text, lines, fills and
 //! extensions) carried over from the old one.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use zcel_core::chart::{
@@ -17,7 +18,7 @@ use zcel_core::chart::{
 };
 use zcel_core::{Book, SheetId};
 
-use crate::charts::{Node, literal};
+use crate::charts::{BLANKS, Node, literal};
 use crate::package::{Child, Doc, Tag, children, escape, inner_text, local, split_element};
 
 pub(crate) const CX_NS: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
@@ -53,7 +54,18 @@ fn yes(node: &Node, key: &str) -> bool {
 /// The chart an extended chart part describes. `None` if it is none zcel
 /// can read.
 pub(crate) fn read(xml: &str, accents: [u32; 6], names: &Names) -> Option<Chart> {
-    let root = Node::parse(xml)?;
+    read_within(xml, accents, names, &Cell::new(BLANKS))
+}
+
+/// [`read`] with room for so many more points with nothing in them.
+pub(crate) fn read_within(
+    xml: &str,
+    accents: [u32; 6],
+    names: &Names,
+    blanks: &Cell<usize>,
+) -> Option<Chart> {
+    let mut root = Node::parse(xml)?;
+    root.limit_points(blanks);
     let space = root.child("chartSpace")?;
     let part = space.child("chart")?;
     let area = part.child("plotArea")?;

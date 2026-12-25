@@ -1026,6 +1026,18 @@ impl Eval<'_> {
                         Err(e) => Arg::Value(Value::Error(e)),
                     },
                 },
+                "SINGLE" => self
+                    .single(&args[0])
+                    .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
+                "XLOOKUP" | "TAKE" | "DROP" | "REDUCE" => {
+                    let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+                    let result = if (0..args.len()).any(|i| lifts(name, i) && is_many(&args[i])) {
+                        self.invoke(name, &args).map(Arg::Value)
+                    } else {
+                        self.returned(name, &args)
+                    };
+                    result.unwrap_or_else(|e| Arg::Value(Value::Error(e)))
+                }
                 // A call of a name or parameter holding a LAMBDA, which may
                 // return a reference.
                 _ if !functions::is_function(name) => self.call_name(name, args),
@@ -1080,15 +1092,25 @@ impl Eval<'_> {
         }
     }
 
-    /// The range from one reference to another on the same sheet, as in
-    /// `A1:INDEX(B1:B9, 3)`.
+    /// The cells from one reference to another on the same sheet, as in
+    /// `A1:INDEX(B1:B9, 3)`: the smallest range that holds every area of
+    /// both. It may hold cells neither side does, which the recalculation
+    /// needs to know the formula reads.
     fn range_of(&self, l: Arg, r: Arg) -> Arg {
-        match (l, r) {
-            (Arg::Range(s, a), Arg::Range(t, b)) if s == t => Arg::Range(s, a.union(&b)),
-            (Arg::Value(Value::Error(e)), _) | (_, Arg::Value(Value::Error(e))) => {
-                Arg::Value(Value::Error(e))
-            }
-            _ => Arg::Value(Value::Error(CellError::Value)),
+        let (l, r) = match (self.areas(l), self.areas(r)) {
+            (Ok(l), Ok(r)) => (l, r),
+            (Err(e), _) | (_, Err(e)) => return Arg::Value(Value::Error(e)),
+        };
+        let mut areas = l.into_iter().chain(r);
+        let Some((sheet, first)) = areas.next() else {
+            return Arg::Value(Value::Error(CellError::Value));
+        };
+        let whole = areas.try_fold(first, |whole, (on, area)| {
+            (on == sheet).then(|| whole.union(&area))
+        });
+        match whole {
+            Some(whole) => self.resolved(sheet, whole),
+            None => Arg::Value(Value::Error(CellError::Value)),
         }
     }
 
@@ -1349,25 +1371,7 @@ impl Eval<'_> {
             }
             // Excel's `@`, which files store as SINGLE: the one value of a
             // range in the formula's own row or column, or an array's first.
-            "SINGLE" => {
-                return Ok(match self.arg(&args[0]) {
-                    Arg::Value(v) => v.first(),
-                    Arg::Union(_) => return Err(CellError::Value),
-                    Arg::Range(sheet, r) => {
-                        let at = match self.origin {
-                            _ if r.is_single() => r.start,
-                            Some(o) if r.cols() == 1 && r.contains_row(o.row) => {
-                                CellRef::new(o.row, r.start.col)
-                            }
-                            Some(o) if r.rows() == 1 && r.contains_col(o.col) => {
-                                CellRef::new(r.start.row, o.col)
-                            }
-                            _ => return Err(CellError::Value),
-                        };
-                        self.cells.value(sheet, at).into()
-                    }
-                });
-            }
+            "SINGLE" => return Ok(self.deref(self.single(&args[0])?)),
             "ROW" | "COLUMN" if args.is_empty() => {
                 let at = self.origin.ok_or(CellError::Value)?;
                 let n = if name == "ROW" { at.row } else { at.col };
@@ -1457,6 +1461,38 @@ impl Eval<'_> {
         self.invoke(name, &args)
     }
 
+    /// Excel's `@`: the one cell of a range in the formula's own row or
+    /// column, or an array's first value.
+    fn single(&self, expr: &Expr) -> Result<Arg> {
+        Ok(match self.arg(expr) {
+            Arg::Value(v) => Arg::Value(v.first()),
+            Arg::Union(_) => return Err(CellError::Value),
+            Arg::Range(sheet, r) => {
+                let at = match self.origin {
+                    _ if r.is_single() => r.start,
+                    Some(o) if r.cols() == 1 && r.contains_row(o.row) => {
+                        CellRef::new(o.row, r.start.col)
+                    }
+                    Some(o) if r.rows() == 1 && r.contains_col(o.col) => {
+                        CellRef::new(r.start.row, o.col)
+                    }
+                    _ => return Err(CellError::Value),
+                };
+                Arg::Range(sheet, CellRange::single(at))
+            }
+        })
+    }
+
+    /// The functions that take their arguments worked out and give cells
+    /// when they were given cells.
+    fn returned(&self, name: &str, args: &[Arg]) -> Result<Arg> {
+        match name {
+            "XLOOKUP" => self.xlookup(args),
+            "REDUCE" => self.reduce(args),
+            _ => self.take_or_drop(name, args),
+        }
+    }
+
     /// Calls built-in `name` on evaluated arguments. Several values where
     /// the function takes one: it is applied to each.
     fn invoke(&self, name: &str, args: &[Arg]) -> Result<Value> {
@@ -1489,8 +1525,11 @@ impl Eval<'_> {
     /// Applies a function to evaluated arguments.
     fn apply(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
-            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "XMATCH" | "MATCH" | "LOOKUP" => {
+            "VLOOKUP" | "HLOOKUP" | "XMATCH" | "MATCH" | "LOOKUP" => {
                 return self.lookup(name, args);
+            }
+            "XLOOKUP" | "TAKE" | "DROP" | "REDUCE" => {
+                return Ok(self.deref(self.returned(name, args)?));
             }
             "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
             | "MINIFS" => {
@@ -1501,7 +1540,7 @@ impl Eval<'_> {
             "INFO" => return self.info(args),
             "FILTERXML" => return self.filter_xml(args),
             "GETPIVOTDATA" => return self.get_pivot_data(args),
-            "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
+            "MAP" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
             "GROUPBY" | "PIVOTBY" => return self.group_by(name, args),
@@ -1598,8 +1637,8 @@ impl Eval<'_> {
                 return self.dates(name, args);
             }
             "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "SEQUENCE" | "RANDARRAY" | "TRANSPOSE"
-            | "TEXTSPLIT" | "VSTACK" | "HSTACK" | "TAKE" | "DROP" | "CHOOSEROWS" | "CHOOSECOLS"
-            | "EXPAND" | "TOCOL" | "TOROW" | "WRAPROWS" | "WRAPCOLS" => {
+            | "TEXTSPLIT" | "VSTACK" | "HSTACK" | "CHOOSEROWS" | "CHOOSECOLS" | "EXPAND"
+            | "TOCOL" | "TOROW" | "WRAPROWS" | "WRAPCOLS" => {
                 return self.dynamic(name, args);
             }
             _ => {}

@@ -5246,6 +5246,22 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
+- **S** ~~The range operator between references of every kind, as in
+  `Sheet1!$A$1:INDEX(Sheet1!$A:$A,COUNTA(Sheet1!$A:$A))`.~~ Done
+  2026-12-25: either side of `:` is a cell, whole lines, a name, a spill,
+  brackets, or a call of one of the functions Excel lets give a reference
+  (`may_be_reference`, the same list its arguments go by); anything else is
+  refused as it is typed. `Parser::ranges` reads it, tighter than a space,
+  a comma and `@`, and XLOOKUP, TAKE, DROP, REDUCE and `@` now give the
+  cells they find and not only their values (`Eval::returned`). A
+  parameter of LET or LAMBDA at the start of a range is no column
+  (`Token::Param`). 203 cases Excel computed
+  (`function-cases/range-operator.txt`) agree, and
+  `crates/zcel_io/tests/range_operator.rs` compares what is saved with
+  what Excel saved. Excel does not take such ranges, unions, intersections
+  or array constants typed in the formula of a data validation or a
+  conditional format, and so neither does zcel
+  (`Book::check_rule_formula`); a file's are worked out.
 - **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
@@ -6120,6 +6136,14 @@ Names groups runs; none is shown disabled.
   read "missing" in the table); Margins > Last Custom Setting, the Scale
   box's arrows and Accounting's other currencies; when Excel offers
   PivotChart & PivotTable, for which no control name was found.
+  Since 2026-12-25 the first change to a shape's effects writes the ones
+  its style takes from the theme into the shape, as Excel does (read from
+  files it saved, over four themes;
+  `a_change_of_effects_keeps_the_others_of_the_theme`), and the previews of
+  Chart Styles, which are laid out on the window's thread, draw at most 24
+  series of 60 points
+  (`the_previews_of_a_large_chart_are_of_a_part_of_it`). Left: the theme's
+  effects are not drawn while the shape has no list of its own.
   Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
   (`GridState::align_vertical`), Decrease and Increase Indent
   (`change_indent`), Double Underline (`toggle_double_underline`), Comma
@@ -6725,6 +6749,16 @@ right to left, zeros and headings) shows as the file has it.
   refreshing the PivotTable or turning off its breaks between items does
   not touch it, and it is written back with the mark. The breaks Excel's
   own PivotTables make are automatic and are not written to the file.
+  Done 2026-12-25: printing and PDF export work from the bands too
+  (`print::Pages`, which makes a page when it is asked for), one page at a
+  time, with a dialog that says how far it is and has Cancel once it takes
+  longer than 0.3 seconds, and no more than `zcel_io::MAX_PAGES` (100,000)
+  pages. Which pages there are was counted from PDF files Excel 365 made
+  of some 60 sheets: without a print area, those up to the last, in the
+  order they print, that holds a cell, a fill, a border, a merged cell, a
+  drawing or a printed title with something in it; blank pages before it
+  print. Number formats, notes, conditional fills, filled rows and hidden
+  cells do not count, whole filled columns do unless they reach the edge.
   Done 2026-12-25: a print area or titles made of a formula are an
   ordinary name of the sheet (`Print_Area`, `Print_Titles`), worked out
   when the sheet is to be printed (`Book::print_setup`); plain ranges stay
@@ -6732,7 +6766,8 @@ right to left, zeros and headings) shows as the file has it.
   Excel 365 was seen to do through `PageSetup`: new page breaks leave the
   formulas, a new area or titles replace their own, and any other setting
   puts the ranges the formulas give then in their place, or no name where
-  they give none. A formula that gives cells of another sheet, a value, an
+  they give none. The Name Manager lists plain ones as well, and what it
+  does with either goes through `Book::redefine` and `Book::undefine`. A formula that gives cells of another sheet, a value, an
   error or no cells is no print area, and the whole sheet prints.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
@@ -7074,10 +7109,9 @@ dashed outline.
   galleries, the crop handles and the dialog `workbook/picture_tools.rs`.
   `zcel_io/tests/pictures.rs` holds the elements to Excel's;
   `check-pictures.ps1` has Excel read back crops, turns, light, recolours
-  and every picture style from a file zcel wrote. Decided: Corrections
-  write `a:lum`, where Excel's menu writes the image again. Left: Remove
-  Background, Artistic Effects, sharpen and soften, saturation and tone,
-  bevels and depth, ~~the Format Picture pane~~ (done 2026-12-25).
+  and every picture style from a file zcel wrote. Corrections wrote
+  `a:lum` until 2026-12-25; that and what is done to the image itself are
+  under "Picture adjustments" in 0.4-K. Left: bevels and depth.
 - **M** ~~Copying charts, shapes and pictures: copied, cut and pasted
   within and between books with their parts, charts reading the pasted
   sheet's cells where Excel's do. Done when Excel's copies of the same
@@ -7114,7 +7148,8 @@ dashed outline.
   (`docs/design.md`, 3.19). Left: a picture or texture put in as a fill
   and its tiling, Sketched style, Columns, stops dragged on their bar,
   text effects, the line around letters drawn on the sheet, 3-D format and
-  rotation, sharpness, saturation, tone and recolour in the Picture page,
+  rotation, ~~sharpness, saturation, tone~~ (done 2026-12-25 with 0.4-K's
+  Picture adjustments) and recolour in the Picture page,
   Alt with a letter for the pane's controls, unlocked objects on a
   protected sheet, and the names in the menus of Direction, Compound type,
   Dash type, Preset gradients and Vertical alignment read from Excel.
@@ -7156,11 +7191,22 @@ dashed outline.
   screen readers. Excel opened zcel's `.xlsx`, `.xlsb` and `.ods` of
   eleven fixtures of drawings without repair and counted the same shapes,
   and the same linked cells and values of the 25 controls, in the first
-  two. Left: a drawing part or a chart named by many anchors or sheets is
-  read and kept once for each; several pictures decoded at once each take
-  their memory; option buttons are grouped anew for each one drawn;
-  drawings can be dragged, pasted and then deleted while sheets are
-  grouped; undo leaves the drawing unselected; objects have no lock of
+  two. Second pass, 2026-12-25, each with a test: a drawing part, chart
+  or diagram is read once and shared (`PartsRead`), an object's parts and
+  the VML are looked up once (`package/objects.rs`), pictures are unpacked
+  once by content and all stay under the 120 million dots
+  (`raster/decodes.rs`, `workbook/picture_images.rs`), option buttons are
+  grouped once for each change (`DrawingList`), and numbers from a file
+  neither panic nor wrap (`free_number`); a formula as long as Excel takes
+  it is read, saved and worked out on stacks of 8 MB (`with_room`,
+  `CALC_STACK`, `tests/deep_formulas.rs`). Copy, Cut and Paste take every
+  drawing selected, Undo and Redo select what they changed, and grouped
+  sheets take no change to drawings. Read from Excel: OK in Format Control
+  does write a check box's, spin button's and scroll bar's value over a
+  formula in the linked cell, as zcel did, and only lists leave it. Left:
+  many large shapes drawn as images have no limit together; a picture with
+  many tints is unpacked once for each; an image of several drawings
+  copied is not given to other applications; objects have no lock of
   their own on a protected sheet; list boxes, spin buttons and scroll
   bars cannot be worked from the keyboard or by a screen reader, and the
   handles of a selected drawing are not told to one.
@@ -8281,7 +8327,8 @@ under "Not planned" with its reason.
   text only, where the person may not make one; ~~a mapped network drive
   counts as this computer~~ (2026-12-25: it is asked about like a server,
   and pictures linked to it are not read, unless the workbook is on the
-  same drive; Windows is asked what a letter stands for through `winsafe`);
+  same drive; Windows is asked what a letter stands for through `winsafe`;
+  a path that names no drive is taken on the one zcel is in, `rooted`);
   and a copy of a linked picture in another
   workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
@@ -8457,20 +8504,60 @@ under "Not planned" with its reason.
   dropped unsaid (`unsaid` in `ods/write.rs`, held by
   `each_thing_left_out_has_its_words`); in the reader, names, styles, conditional formats, a
   chart's own data and nested functions that a file could multiply into
-  hours or gigabytes (`tests/ods.rs`). Left for `.ods`: what the
-  limitations call not named; a chart series reading a name is written
-  empty. Left for `.xlsb`, none of it named in the question: a
-  workbook's read-only recommendation and write password
-  (`fileSharing`), an array formula past the two million cells a sheet's
-  arrays are filled for, custom views of the workbook, what a defined
-  name is besides its formula (a function, a macro), phonetic guides
-  outside the shared strings.
+  hours or gigabytes (`tests/ods.rs`). Second pass, 2026-12-25: the
+  reader's work and memory are bounded for the whole file, not for each
+  refill; the `.xlsb` holds `fileSharing`, the workbook's flags and what a
+  name is besides its formula, in the records Excel 365 writes
+  (`tests/save_xlsb.rs`); a chart series reading a name is written in the
+  `.ods` with its cells or its values; the questions name the rest. Left:
+  phonetic guides in notes of an `.xlsb` are not named.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
-- **L** Picture adjustments: Remove Background, Corrections, Color,
+- **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
-  setting as made.
+  setting as made.~~ Done 2026-12-25, but for what is under "Left".
+  - As Excel 365 does: brightness and contrast, sharpen and soften,
+    saturation, temperature and Blur are baked into a new image, with the
+    image that was kept beside it and the list of what was done
+    (`a14:imgProps`, relationship `hdphoto`). The model is
+    `zcel_core/src/shape/adjust.rs` (`PictureEffect`, in
+    `PictureFill::effects`), the image `zcel_io/src/raster/adjust.rs`, the
+    file `zcel_io/src/package/drawings/adjust.rs` (`shapes::adjusting`,
+    `restoring`), the state `begin_effects`, `begin_reset` and
+    `end_pictures` in `state/pictures.rs`.
+  - The curves were fitted to images Excel made; Excel's workbook
+    `picture-adjustments.xlsx` holds them (`make-adjustments.ps1`).
+    `zcel_io/tests/picture_adjust.rs` asks of every setting there that the
+    lights be within 0.7 of 255 on the whole and all but one in a thousand
+    within 5. `check-adjustments.ps1` has Excel read each setting back from
+    a file zcel wrote.
+  - Reset Picture brings the first image back, also one Excel kept as
+    JPEG XR (read by the crate `jpeg-xr`; zcel writes none).
+  - The crate `jpeg-xr` is pinned at 0.1.0, which was read in full on
+    2026-12-25 before it was taken: 2750 lines of safe Rust with no
+    dependency, no build script and no access to files or the network,
+    the same as its repository at the tag. It reads both of Excel's images
+    in the fixture exactly as Windows' own decoder does. An image may have
+    50 million dots and 250 million samples (`JPEG_XR` in
+    `raster/adjust.rs`), a gigabyte while it is read, and is read on a
+    guarded thread (`raster/guard.rs`). `raster/adjust/hostile.rs` gives
+    it Excel's images cut short at every length and with bytes changed,
+    sizes no file holds, and noise. A later version is to be read again
+    before the pin moves.
+  - Decided: the image that was is kept as the PNG or JPEG it is, which
+    Excel reads, since there is no encoder of JPEG XR to be had without
+    unsafe code. There is no cache of images made: each is in its drawing,
+    so that nothing is made again to draw, undo or save.
+    The Format Picture pane sets the same effects by numbers.
+    `ShapeEdit::Light` still writes `a:lum`, which is what Excel's own
+    `PictureFormat.Brightness` writes; Corrections take it off.
+  - Left: Remove Background (what Excel removed is kept; a way of our own to
+    find the subject would have to be good first), the 21 other Artistic
+    Effects (Cutout, Film Grain, Glow Diffused, Glow Edges, Marker, Paint
+    Brush, Pencil Grayscale and Photocopy were compared with medians,
+    Gaussians and functions of a dot's own light, and none came near; the
+    others were not tried), and the presets in the Format Picture pane.
 - **L** ~~Equations: OMML in text boxes drawn, and typed in linear form.
   Needs shapes drawn.~~ Done 2026-12-25, but for what is under "Left".
   - Kept: an equation in a text box or shape (`a14:m` in the paragraph,
@@ -8516,15 +8603,73 @@ under "Not planned" with its reason.
     Greek and Latin letters go in runs of their own, as Excel reads a
     run of both wrongly and then writes a lone surrogate; and Excel
     leaves out an equation with nothing in it.
-  - Left: the Equation tab (Tools, Symbols and the Structures
-    galleries), which is not there at all; build-up in place at each
-    space, with a caret inside the built equation; Ink Equation; Excel's
-    Professional/Linear switch and "Change to Inline"; equations broken
-    over lines (one wider than its shape runs over the edge); a size or
-    colour for part of an equation (it has those of its first run);
-    the text box Insert > Equation makes is a plain one in the middle
-    of the view, not Excel's with "Type equation here."; glyph variants
-    and the measures of a font's MATH table.
+  - Typed in place (second pass, 2026-12-25): while a shape is typed
+    in, an equation is its tree written on one line
+    (`zcel_core::math::edit`: a structure is a mark that opens it, what
+    says which it is, its rows and a mark that closes it, all characters
+    of a private plane), so the text field's caret, selection and keys
+    work in it and nothing the tree says is lost. This replaces "shows
+    as typed, built when the typing ends" and "opened again as its
+    linear form" above. A space builds up what is before the caret in
+    its row (`linear::build_typed`, which takes what is built already as
+    it is); the layout says where every place of every row is
+    (`Laid::rows`), so the caret is drawn in numerators, scripts and
+    limits and a click lands in them; Left and Right go through the
+    equation in the order it is read, Up and Down to the row above or
+    below within it first; a key that would take out one mark of a
+    structure selects the structure; a selection takes whole structures.
+    The file is changed only where the tree changed
+    (`retype.rs`), and `an_equation_edited_as_its_tree_keeps_what_linear_form_cannot_say`
+    holds that. Not measured from Excel: which keys other than a space
+    build up (a keystroke would have had to be sent to it).
+  - Copy: the clipboard gets an equation in linear form without the
+    marks (`edit::plain`). What Excel puts there was not measured:
+    reading it means having Excel copy, which writes over the clipboard
+    of whoever is at the computer, and a clipboard cannot be put back in
+    full (formats rendered late, handles of other processes, the
+    history). Excel's object model gives such a text box's text as the
+    letters in the mathematical alphabets with a space where each
+    structure begins and ends (` 𝑎 𝑏 ` for a over b).
+  - A drawing part that is not UTF-8 (the lone surrogate above, which
+    Excel itself writes) no longer loses the sheet its shapes: it is
+    read with the bad bytes replaced, kept byte for byte when nothing in
+    it is changed, and reported (`Warning::PartRepaired`); a part that
+    cannot be read at all is reported too (`Warning::PartUnreadable`).
+    The other part readers (pivots, slicers, controls and the rest) get
+    the lenient decoding from the archive, but still skip a part whose
+    XML does not parse without saying so.
+  - The Equation tab (`ribbon/content/equation.rs`,
+    `workbook/equation.rs`): Tools, Conversions, Symbols, Structures as
+    Excel has them, read from Excel with UI Automation on a desktop of
+    its own (`tools/excel_equation/`): 9 built-in equations, 230
+    structures in 11 galleries, 628 symbols in 8 sets, each with what
+    Excel puts in (`math/gallery.txt`). A tile is the entry's equation
+    laid out by zcel; no picture of Excel's is used. Icons of the tab
+    are zcel's own (`tools/icons/equation.py`).
+    Two things the galleries showed the reader had wrong, now right: a
+    root whose degree is shown and not yet typed was read as a square
+    root, and a matrix did not say whether its empty cells are places to
+    type in (`m:plcHide`; `Element::Matrix::places`).
+  - Accessibility: a shape's text is its value, an equation in it in
+    linear form; while it is typed in, the same.
+  - Left: Ink Equation, LaTeX to Math, Math to LaTeX and Equation
+    Options (shown disabled); Normal Text with nothing selected (Excel
+    sets what is typed next); "Change to Inline" and "Change to
+    Display"; the tooltips of gallery entries (Excel's have none that UI
+    Automation gives); where Excel leaves the caret after an entry is
+    put in was not measured (zcel: after it); the galleries' tiles are
+    in a dialog of zcel's, not a dropdown under the button, and the
+    Symbols gallery in the ribbon shows the first rows of the set and
+    does not scroll; which controls of Conversions and Structures turn
+    small first as the window narrows is guessed, and the KeyTips of the
+    groups were not read; build-up at keys other than a space; Enter in
+    an equation (a new line of it); equations broken over lines (one
+    wider than its shape runs over the edge); a size or colour for part
+    of an equation (it has those of its first run); the text box Insert
+    > Equation makes is a plain one in the middle of the view, not
+    Excel's with "Type equation here."; glyph variants and the measures
+    of a font's MATH table; a spoken form of an equation for a screen
+    reader (it is given the linear form).
 - **M** Screenshot: a window or a clipping inserted as a picture, on
   each platform.
 - **M** Signature line: the shape and its setup dialog; signing with the

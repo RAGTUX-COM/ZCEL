@@ -28,6 +28,8 @@ const COLUMNS: usize = 5;
 /// The points of a series a preview draws: more cannot be told apart at
 /// its size, and a chart of a hundred thousand is laid out a dozen times.
 const MOST_POINTS: usize = 60;
+/// The series it draws, for the same reasons: a chart may have hundreds.
+const MOST_SERIES: usize = 24;
 
 /// The previews of the selected chart's styles, as last drawn.
 #[derive(Default)]
@@ -63,12 +65,13 @@ impl Workbook {
             return;
         }
         let book = &self.state.book;
-        let chart = book.chart_alone(sheet, &chart, MOST_POINTS);
+        // The styles are those of the whole chart.
+        let styles = chart.styles();
+        let chart = book.chart_sample(sheet, &chart, MOST_SERIES, MOST_POINTS);
         let measure = |text: &str, size: f32, face: Face| {
             f32::from(chart_line(window, text, size, face, 0).width)
         };
-        let previews = chart
-            .styles()
+        let previews = styles
             .iter()
             .filter_map(|style| {
                 let styled = zcel_io::chart_in_style(&chart, *style, book, sheet)?;
@@ -204,6 +207,53 @@ mod tests {
                 .selected_chart()
                 .and_then(|(_, c)| c.gallery_style())
         })
+    }
+
+    /// The previews are laid out on the window's thread, so what they cost
+    /// must not grow with the chart.
+    #[gpui::test]
+    fn the_previews_of_a_large_chart_are_of_a_part_of_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = window(cx);
+        vcx.run_until_parked();
+        let marks = |wb: &Workbook| -> usize {
+            let previews = wb.chart_styles.previews.iter();
+            previews.map(|(_, marks)| marks.len()).sum()
+        };
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let sheet = s.sheet();
+                for row in 0..200 {
+                    for col in 0..200 {
+                        let at = CellRef::new(10 + row, col);
+                        s.book.set_input(sheet, at, "3").unwrap();
+                    }
+                }
+                let (id, chart) = s.selected_chart().unwrap();
+                let mut drawing = s.book.drawing(sheet, id).unwrap().clone();
+                let mut chart = (*chart).clone();
+                let one = chart.plots[0].series[0].clone();
+                let many = (0..200).map(|col| {
+                    let col = zcel_core::column_name(col);
+                    let mut series = one.clone();
+                    series.values.as_mut().unwrap().formula =
+                        Some(format!("Sheet1!${col}$11:${col}$210"));
+                    series
+                });
+                chart.plots[0].series = many.collect();
+                drawing.kind = zcel_core::DrawingKind::Chart(std::sync::Arc::new(chart));
+                s.book.set_drawing(sheet, drawing);
+            });
+        });
+        vcx.dispatch_action(ChartStylesGallery);
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let styles = wb.chart_styles.previews.len();
+            assert_eq!(styles, wb.state.selected_chart().unwrap().1.styles().len());
+            // Forty thousand columns in each otherwise.
+            let each = marks(wb) / styles;
+            let most = MOST_SERIES * MOST_POINTS;
+            assert!((MOST_POINTS..most * 3).contains(&each), "{each} marks each");
+        });
     }
 
     #[gpui::test]

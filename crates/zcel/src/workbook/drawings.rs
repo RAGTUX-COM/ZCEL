@@ -22,6 +22,7 @@ use zcel_core::{
 use super::a11y_shell::{Access, on_press};
 use super::chart_design::{ELEMENTS_BUTTON, ELEMENTS_GAP};
 use super::document::Notice;
+use super::picture_images::{PictureImages, ShownPicture};
 use super::theme::colors;
 use super::{Drag, Workbook};
 use crate::state::format_object::FormatPage;
@@ -58,10 +59,10 @@ type SparklineKey = (CellRef, u32, u32);
 /// PivotChart.
 type LaidOut = (LaidOutFor, Rc<[Mark]>, Rc<[FieldButton]>);
 
-/// The images of the pictures drawn, decoded once each.
+/// What the drawings on screen are drawn with.
 #[derive(Default)]
 pub(super) struct DrawingUi {
-    images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
+    pub(super) pictures: PictureImages,
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
     charts: HashMap<DrawingId, LaidOut>,
@@ -85,26 +86,14 @@ pub(super) struct DrawingUi {
 }
 
 impl DrawingUi {
-    /// The image GPUI draws for a picture, if it can draw its format. An
-    /// SVG it is never given to draw: `svgs.rs` does.
-    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
-        if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
-            return Some(image.clone());
-        }
-        let format = gpui_format(picture.format).filter(|f| *f != gpui::ImageFormat::Svg)?;
-        // Pictures no sheet holds any more are let go.
-        self.images.retain(|(p, _)| Arc::strong_count(p) > 1);
-        let image = Arc::new(gpui::Image::from_bytes(format, picture.bytes.to_vec()));
-        self.images.push((picture.clone(), image.clone()));
-        Some(image)
+    /// What the window paints for a picture (see `picture_images.rs`).
+    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<ShownPicture> {
+        self.pictures.get(picture)
     }
 
     /// [`Self::image`] of a picture that was asked for before.
-    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
-        let mut images = self.images.iter();
-        images
-            .find(|(p, _)| Arc::ptr_eq(p, picture))
-            .map(|(_, image)| image.clone())
+    pub(super) fn seen_image(&self, picture: &Arc<Picture>) -> Option<ShownPicture> {
+        self.pictures.seen(picture)
     }
 
     /// What the sparklines on screen are drawn with.
@@ -309,6 +298,7 @@ impl Workbook {
     ) -> Vec<Div> {
         self.sync_shape_text(window, cx);
         self.drop_other_shapes(window, cx);
+        self.drop_unseen_pictures(window, cx);
         self.sync_crop(cx);
         self.sync_samples(window, cx);
         self.drop_whole(window, cx);
@@ -772,6 +762,10 @@ impl Workbook {
         if handle.is_none() && self.control_mouse_down(id, event, window, cx) {
             return;
         }
+        // While sheets are grouped no drawing is picked up.
+        if self.state.is_grouped() {
+            return;
+        }
         let keys = event.modifiers;
         let was_selected = self.state.selected_drawings() == [id];
         self.press_drawing(id, handle.is_some(), keys.shift || keys.control, cx);
@@ -1015,15 +1009,20 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         .current(selected);
     // The words in a shape or a text box, and in those of a group, are
     // what it says.
+    match shape_words(drawing) {
+        Some(text) => access.value(text),
+        None => access,
+    }
+}
+
+/// The text in a drawing as it is read out, an equation in linear form
+/// without the marks about it. `None` for one with no text.
+pub(super) fn shape_words(drawing: &Drawing) -> Option<String> {
     let mut text = String::new();
     if let DrawingKind::Shape(object) | DrawingKind::Diagram(object) = &drawing.kind {
         add_text(object, &mut text);
     }
-    if text.is_empty() {
-        access
-    } else {
-        access.value(text)
-    }
+    (!text.is_empty()).then_some(text)
 }
 
 /// Adds the text of a shape, or of a group's shapes a line each, to `out`,
@@ -1033,6 +1032,8 @@ fn add_text(object: &zcel_core::shape::Object, out: &mut String) {
     match &object.kind {
         zcel_core::shape::ObjectKind::Shape(shape) => {
             let text = shape.text.as_ref().map(|t| t.plain()).unwrap_or_default();
+            let marks = zcel_core::math::edit::is_zone_mark;
+            let text: String = text.chars().filter(|c| !marks(*c)).collect();
             let text = text.trim();
             if !text.is_empty() && out.len() < MOST {
                 if !out.is_empty() {

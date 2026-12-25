@@ -4,7 +4,8 @@
 //! computer learns their name and gets a proof of their password that can
 //! be guessed at. So it has to be known before anything is opened.
 
-use std::path::{Component, Path, PathBuf};
+use std::borrow::Cow;
+use std::path::{Component, Path, PathBuf, Prefix};
 
 /// Where a path leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,13 +98,48 @@ pub fn reach(path: &str) -> Reach {
         };
     }
     if path.starts_with('/') {
-        return Reach::Here;
+        return match rooted(path) {
+            Cow::Owned(whole) => reach(&whole),
+            Cow::Borrowed(_) if cfg!(windows) => Reach::Unknown,
+            Cow::Borrowed(_) => Reach::Here,
+        };
     }
     // `\??\` is another way to say `\\?\`.
     if path.starts_with(r"\??\") {
         return Reach::Nowhere;
     }
     Reach::Unknown
+}
+
+/// `path` with the drive or the other computer's folder Windows takes it
+/// to be on when it begins with one slash and names neither: the one this
+/// program is in. That may be another computer's as well. Any other path
+/// stays as it is, and so does every path elsewhere than on Windows.
+pub fn rooted(path: &str) -> Cow<'_, str> {
+    if !cfg!(windows) || !path.starts_with('/') {
+        return path.into();
+    }
+    rooted_in(path, std::env::current_dir().ok().as_deref())
+}
+
+fn rooted_in<'a>(path: &'a str, folder: Option<&Path>) -> Cow<'a, str> {
+    let bare = path.starts_with('/') && !path[1..].starts_with(['/', '\\']);
+    let start = folder.and_then(|folder| folder.components().next());
+    let Some(Component::Prefix(start)) = start.filter(|_| bare) else {
+        return path.into();
+    };
+    match start.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+            format!("{}:{path}", char::from(letter)).into()
+        }
+        Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => format!(
+            r"\\{}\{}{path}",
+            host.to_string_lossy(),
+            share.to_string_lossy()
+        )
+        .into(),
+        _ => path.into(),
+    }
 }
 
 /// Tells whether a drive's letter stands for a disk of this computer:
@@ -331,7 +367,7 @@ mod tests {
         ] {
             assert_eq!(reach(path), Reach::Computer(host.into()), "{path}");
         }
-        for path in [r"C:\a b\x.xlsx", "d:/a/x.xlsx", "/home/x/y.xlsx"] {
+        for path in [r"C:\a b\x.xlsx", "d:/a/x.xlsx"] {
             assert_eq!(reach(path), Reach::Here, "{path}");
         }
         for path in ["https://example.com/x.xlsx", "HTTP://example.com/x.xlsx"] {
@@ -340,6 +376,43 @@ mod tests {
         for path in ["x.xlsx", r"sub\x.xlsx", "C:x.xlsx", r"\share\x.xlsx", ""] {
             assert_eq!(reach(path), Reach::Unknown, "{path}");
         }
+    }
+
+    /// A path without a drive is on that of the folder the program is in,
+    /// whichever computer has it.
+    #[test]
+    fn a_path_without_a_drive_is_where_the_program_is() {
+        let path = "/home/x/y.xlsx";
+        if !cfg!(windows) {
+            assert_eq!(rooted(path), path);
+            assert_eq!(reach(path), Reach::Here);
+            return;
+        }
+        assert_eq!(reach(path), reach(&rooted(path)));
+        for (folder, whole, leads) in [
+            (r"C:\a", "C:/home/x/y.xlsx", Reach::Here),
+            (r"\\?\Z:\", "Z:/home/x/y.xlsx", Reach::Here),
+            (
+                r"\\nas\share\a",
+                r"\\nas\share/home/x/y.xlsx",
+                Reach::Computer("nas".into()),
+            ),
+            (
+                r"\\?\UNC\nas\share\a",
+                r"\\nas\share/home/x/y.xlsx",
+                Reach::Computer("nas".into()),
+            ),
+        ] {
+            let found = rooted_in(path, Some(Path::new(folder)));
+            assert_eq!(found, whole, "{folder}");
+            assert_eq!(reach(&found), leads, "{folder}");
+        }
+        assert_eq!(reach("/a/nul.xlsx"), Reach::Nowhere);
+        // Whole already, or on no drive that is known.
+        for path in ["C:/x.xlsx", "//nas/share/x.xlsx", r"/\nas/share", "x.xlsx"] {
+            assert_eq!(rooted_in(path, Some(Path::new(r"C:\a"))), path);
+        }
+        assert_eq!(rooted_in(path, None), path);
     }
 
     #[test]

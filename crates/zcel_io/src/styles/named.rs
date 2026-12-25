@@ -266,7 +266,7 @@ impl Parts {
         let own = own.map(|(id, _)| *id).min();
         let builtin = (1..50).find(|id| builtin_format(*id).is_some_and(|c| plain_code(c) == code));
         own.into_iter().chain(builtin).min().unwrap_or_else(|| {
-            let id = codes.keys().max().map_or(164, |most| (most + 1).max(164));
+            let id = crate::package::free_format(codes.keys().copied());
             let mut tag = Tag::parse("<numFmt/>").expect("an element");
             tag.set("numFmtId", id.to_string());
             tag.set("formatCode", escape(format.code()));

@@ -340,7 +340,7 @@ impl Carrier<'_, '_, '_> {
         chart: Option<&Chart>,
     ) -> String {
         let part = &parts[at];
-        let image = rel.kind == IMAGE_REL;
+        let image = matches!(&*rel.kind, IMAGE_REL | HD_PHOTO_REL);
         let held = self.rels.all().into_iter().find(|r| {
             r.kind == rel.kind
                 && !r.external

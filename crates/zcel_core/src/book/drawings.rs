@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use super::drawing_list::DrawingList;
 use super::{Book, Grid};
 use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
@@ -599,10 +600,14 @@ fn hides(xml: &str) -> bool {
 /// A sheet's drawings, back to front.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Drawings {
-    items: Vec<Drawing>,
+    items: DrawingList,
 }
 
 impl Drawings {
+    pub(super) fn list(&self) -> &DrawingList {
+        &self.items
+    }
+
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Drawing> {
         self.items.iter()
     }
@@ -644,7 +649,8 @@ impl Book {
     }
 
     pub fn drawing(&self, sheet: SheetId, id: DrawingId) -> Option<&Drawing> {
-        self.drawings(sheet).find(|d| d.id == id)
+        let items = &self.grid(sheet)?.drawings.items;
+        items.get(items.place(id)?)
     }
 
     /// Sets the drawings a sheet's file has, in the order of its drawing
@@ -679,7 +685,9 @@ impl Book {
             .collect();
         self.next_drawing = next;
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.drawings = Drawings { items };
+            grid.drawings = Drawings {
+                items: items.into(),
+            };
         }
     }
 
@@ -749,11 +757,50 @@ impl Book {
     }
 
     /// `chart` of `sheet` reading no cells, with the values it draws now
-    /// written in it: the first `most` points of each series.
-    pub fn chart_alone(&self, sheet: SheetId, chart: &Chart, most: usize) -> Chart {
+    /// written in it.
+    pub fn chart_alone(&self, sheet: SheetId, chart: &Chart) -> Chart {
+        self.with_values(sheet, chart.without_pivot(), usize::MAX)
+    }
+
+    /// `chart` as [`Self::chart_alone`] gives it, with no more than the
+    /// first `points` of each series and about `series` of them, some of
+    /// each plot: what a small picture of it is drawn from, whatever the
+    /// chart's size.
+    pub fn chart_sample(
+        &self,
+        sheet: SheetId,
+        chart: &Chart,
+        series: usize,
+        points: usize,
+    ) -> Chart {
+        /// A chart of Excel's has one for each kind and pair of axes.
+        const PLOTS: usize = 12;
+        /// A stock chart is nothing without its four.
+        const LEAST: usize = 4;
         let mut chart = chart.without_pivot();
+        chart.plots.truncate(PLOTS);
+        let each = (series / chart.plots.len().max(1)).max(LEAST);
+        for plot in &mut chart.plots {
+            plot.series.truncate(each);
+            for series in &mut plot.series {
+                let sources = [
+                    &mut series.name,
+                    &mut series.categories,
+                    &mut series.values,
+                    &mut series.sizes,
+                ];
+                for source in sources.into_iter().flatten() {
+                    source.cached.truncate(points);
+                }
+            }
+        }
+        self.with_values(sheet, chart, points)
+    }
+
+    /// `chart` with the first `most` values of what it reads written in it.
+    fn with_values(&self, sheet: SheetId, mut chart: Chart, most: usize) -> Chart {
         chart.write_values_in(&|source, text| {
-            let (items, format) = self.chart_source(sheet, source, false);
+            let (items, format) = self.chart_start(sheet, source, false, most);
             let whole = |(number, shown): (Option<f64>, String)| match number {
                 Some(n) if !text => Some(Datum::Number(n)),
                 _ if shown.is_empty() => None,
@@ -762,7 +809,7 @@ impl Book {
             Source {
                 formula: None,
                 slot: None,
-                cached: items.into_iter().take(most).map(whole).collect(),
+                cached: items.into_iter().map(whole).collect(),
                 format: format.map(|f| f.code().to_owned()),
             }
         });
@@ -776,7 +823,7 @@ impl Book {
     pub fn drawing_alone(&self, sheet: SheetId, drawing: &Drawing) -> DrawingKind {
         match &drawing.kind {
             DrawingKind::Chart(chart) => {
-                DrawingKind::Chart(Arc::new(self.chart_alone(sheet, chart, usize::MAX)))
+                DrawingKind::Chart(Arc::new(self.chart_alone(sheet, chart)))
             }
             DrawingKind::Shape(object) => {
                 let text = |link: &str| {
@@ -944,11 +991,37 @@ impl Book {
         self.with_scene(sheet, measure, |scene| object.draw(size, scene))
     }
 
+    /// Where the equations in the text of a shape `size` pixels large are
+    /// drawn, each with the rows a caret can stand in.
+    pub fn shape_equations(
+        &self,
+        sheet: SheetId,
+        object: &Object,
+        size: (f64, f64),
+        measure: &dyn Measure,
+    ) -> Vec<crate::shape::text::PlacedEquation> {
+        let noted = std::cell::RefCell::new(Vec::new());
+        self.with_scene_noting(sheet, measure, Some(&noted), |scene| {
+            object.draw(size, scene)
+        });
+        noted.into_inner()
+    }
+
     /// Runs `draw` with what the shapes of `sheet` are drawn with.
     pub(super) fn with_scene<T>(
         &self,
         sheet: SheetId,
         measure: &dyn Measure,
+        draw: impl FnOnce(&Scene<'_>) -> T,
+    ) -> T {
+        self.with_scene_noting(sheet, measure, None, draw)
+    }
+
+    fn with_scene_noting<T>(
+        &self,
+        sheet: SheetId,
+        measure: &dyn Measure,
+        equations: Option<&std::cell::RefCell<Vec<crate::shape::text::PlacedEquation>>>,
         draw: impl FnOnce(&Scene<'_>) -> T,
     ) -> T {
         let linked = |formula: &str| {
@@ -972,6 +1045,7 @@ impl Book {
             theme: &self.shape_theme,
             colors,
             linked: &linked,
+            equations,
         })
     }
 
@@ -1067,11 +1141,7 @@ impl Book {
     }
 
     pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
-        self.grid_mut(sheet)?
-            .drawings
-            .items
-            .iter_mut()
-            .find(|d| d.id == id)
+        self.grid_mut(sheet)?.drawings.items.one_mut(id)
     }
 
     /// Puts every formula of every chart in the book, and the ones shapes
@@ -1232,7 +1302,7 @@ impl Book {
 
 /// Moves a sheet's drawings with its rows and columns.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         drawing.anchor.shift(edit);
     }
 }
@@ -1240,7 +1310,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// Makes ordinary charts of the PivotCharts of a copied sheet whose
 /// tables were on it, `from`: the copy has the tables' cells alone.
 pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         if let DrawingKind::Chart(chart) = &drawing.kind
             && let Some((on, _)) = chart.pivot.as_ref().and_then(|l| l.table.as_ref())
             && *on == from
@@ -1258,7 +1328,7 @@ pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     super::slicers::leave_behind(&mut grid.drawings.items);
     super::timelines::leave_behind(&mut grid.drawings.items);
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
             drawing.kind = kind;
@@ -1699,5 +1769,35 @@ mod tests {
         let again = book.duplicate_sheet(copy).unwrap();
         assert_eq!(book.drawings_file_sheet(again), Some(7));
         assert_eq!(book.drawings_file_sheet(other), None);
+    }
+
+    #[test]
+    fn a_sample_of_a_chart_has_some_of_each_plot() {
+        use crate::chart::ChartType;
+
+        let mut book = Book::new();
+        for row in 0..100 {
+            for col in 0..60 {
+                let at = CellRef::new(row, col);
+                book.set_input(S, at, "2").unwrap();
+            }
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(99, 59));
+        let mut chart = book.chart_from_range(S, range, ChartType::Column).unwrap();
+        let lines = book.chart_from_range(S, range, ChartType::Line).unwrap();
+        chart.plots.extend(lines.plots);
+        let few = book.chart_sample(S, &chart, 24, 10);
+        assert_eq!(few.plots.len(), 2);
+        for plot in &few.plots {
+            assert_eq!(plot.series.len(), 12);
+            for series in &plot.series {
+                let values = series.values.as_ref().unwrap();
+                assert_eq!((values.cached.len(), &values.formula), (10, &None));
+            }
+        }
+        // Where there is less, it is the whole chart.
+        let whole = book.chart_sample(S, &chart, 1000, 1000);
+        assert_eq!(whole, book.chart_alone(S, &chart));
+        assert!(whole.plots[0].series.len() > 24);
     }
 }

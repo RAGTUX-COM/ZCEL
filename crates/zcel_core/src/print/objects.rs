@@ -548,7 +548,7 @@ mod tests {
         let setup = PageSetup::default();
         let pagination = paginate(&book, sheet, &setup);
         assert!(pagination.pages.len() >= 2);
-        let last = pagination.pages[0].rows.1;
+        let last = pagination.pages.get(0).unwrap().rows.1;
         book.add_drawing(
             sheet,
             Anchor::TwoCell {

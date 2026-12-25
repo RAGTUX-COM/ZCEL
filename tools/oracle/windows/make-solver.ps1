@@ -14,7 +14,7 @@
 # that session only: its Installed setting is never touched. No case lets
 # the Evolutionary engine run: it comes to its limit of feasible solutions,
 # and Solver then asks in a dialog, on the desktop even from a hidden Excel.
-# window-guard.ps1 ends that Excel the moment it shows any window.
+# The guard of own-excel.ps1 ends that Excel the moment it shows any window.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_core\tests\excel-oracle\solver.txt",
     [string] $Only = '',
@@ -53,8 +53,6 @@ foreach ($case in $models) {
 
 $x = Start-OwnExcel -Seconds $Seconds
 Write-Host "excel $OwnExcelPid"
-$seen = [IO.Path]::GetTempFileName()
-$guard = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-File', "$PSScriptRoot\window-guard.ps1", $OwnExcelPid, $OwnExcelStarted, $seen, $Seconds
 $lines = [Collections.Generic.List[string]]::new()
 function Invoke-Solver([string] $macro, [object[]] $with = @()) {
     $x.Run.Invoke([object[]] (@("SOLVER.XLAM!$macro") + $with))
@@ -115,9 +113,6 @@ try {
     }
 } finally {
     Stop-OwnExcel $x
-    try { Stop-Process -Id $guard.Id -Force -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-    Get-Content $seen
-    Remove-Item $seen -Confirm:$false
 }
 [IO.File]::WriteAllLines($Out, $lines, [Text.UTF8Encoding]::new($false))
 "wrote $Out ($($lines.Count) lines)"

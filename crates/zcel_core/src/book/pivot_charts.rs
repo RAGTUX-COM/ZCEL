@@ -491,7 +491,7 @@ impl Book {
             PivotFormatKind::Chart { chart, .. } => Some(chart),
             _ => None,
         });
-        let new = used.iter().copied().chain(formats).max().unwrap_or(0) + 1;
+        let new = crate::free_number(used.iter().copied().chain(formats));
         let copies: Vec<PivotFormat> = pivot
             .formats
             .iter()

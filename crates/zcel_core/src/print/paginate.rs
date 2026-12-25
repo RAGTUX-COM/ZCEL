@@ -12,6 +12,12 @@
 //! as in Excel, manual breaks across an axis fitted to a number of pages
 //! are ignored, and those across an axis left to take as many pages as it
 //! needs still break.
+//!
+//! Without a print area the pages end, as in Excel, with the last one that
+//! something prints on, in the order they print; blank pages before it are
+//! pages like any other. A sheet with something in its last cell has
+//! millions, so they are kept as their bands ([`Pages`]) and each page is
+//! made when it is asked for.
 
 use std::collections::BTreeSet;
 
@@ -100,12 +106,117 @@ impl Default for Geometry {
 /// A sheet's pages and how they print.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pagination {
-    pub pages: Vec<Page>,
+    pub pages: Pages,
     /// The factor everything is drawn at.
     pub scale: f32,
     /// The paper in points, turned for the orientation.
     pub paper: (f32, f32),
     pub geometry: Geometry,
+}
+
+/// A sheet's pages in the order they print, each made when it is asked
+/// for.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Pages {
+    areas: Vec<AreaBands>,
+    order: PageOrder,
+    title_rows: Option<Band>,
+    title_cols: Option<Band>,
+    count: usize,
+}
+
+impl Pages {
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Page `index`, counting from 0.
+    pub fn get(&self, index: usize) -> Option<Page> {
+        if index >= self.count {
+            return None;
+        }
+        let mut left = index;
+        for (area, bands) in self.areas.iter().enumerate() {
+            let (down, across) = (bands.rows.len(), bands.cols.len());
+            if left < down * across {
+                let (r, c) = match self.order {
+                    PageOrder::DownThenOver => (left % down, left / down),
+                    PageOrder::OverThenDown => (left / across, left % across),
+                };
+                let (rows, cols) = (bands.rows[r], bands.cols[c]);
+                return Some(Page {
+                    area,
+                    rows,
+                    cols,
+                    title_rows: titles_before(self.title_rows, rows.0),
+                    title_cols: titles_before(self.title_cols, cols.0),
+                });
+            }
+            left -= down * across;
+        }
+        None
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Page> + '_ {
+        (0..self.count).map_while(|i| self.get(i))
+    }
+
+    /// Whether some page prints rows after `row`, and columns after `col`.
+    pub(crate) fn go_past(&self, row: u32, col: u32) -> (bool, bool) {
+        let mut before = 0;
+        let mut past = (false, false);
+        for bands in &self.areas {
+            // The first page of a band, among those of its area.
+            let (row_step, col_step) = match self.order {
+                PageOrder::DownThenOver => (1, bands.rows.len()),
+                PageOrder::OverThenDown => (bands.cols.len(), 1),
+            };
+            let some = |bands: &[Band], step: usize, line: u32| {
+                let next = bands.partition_point(|b| b.0 <= line);
+                next < bands.len() && before + next * step < self.count
+            };
+            past.0 |= some(&bands.rows, row_step, row);
+            past.1 |= some(&bands.cols, col_step, col);
+            before += bands.rows.len() * bands.cols.len();
+        }
+        past
+    }
+
+    /// Ends the pages with the last that something of `sheet` prints on:
+    /// the pages of its used cells, which are one area.
+    fn end_with_the_last_used(&mut self, book: &Book, sheet: SheetId) {
+        let [bands] = &self.areas[..] else {
+            return;
+        };
+        let (down, across) = (bands.rows.len(), bands.cols.len());
+        let last = |bands: &[Band], titles: Option<Band>, lo: u32, hi: u32| {
+            let end = bands.len() - 1;
+            // Titles print again on every page after them.
+            let again =
+                titles.is_some_and(|(t0, t1)| lo <= t1 && hi >= t0 && bands[end].0 > lo.max(t0));
+            if again {
+                end
+            } else {
+                bands.partition_point(|b| b.1 < hi).min(end)
+            }
+        };
+        let mut count = 1;
+        book.each_printed(sheet, bands.range, &mut |block| {
+            let r = last(&bands.rows, self.title_rows, block.start.row, block.end.row);
+            let c = last(&bands.cols, self.title_cols, block.start.col, block.end.col);
+            let index = match self.order {
+                PageOrder::DownThenOver => c * down + r,
+                PageOrder::OverThenDown => r * across + c,
+            };
+            count = count.max(index + 1);
+            count < self.count
+        });
+        self.count = count;
+    }
 }
 
 /// The bands a sheet's print areas are cut into: its pages without the
@@ -300,47 +411,31 @@ pub fn paginate_with(
     let paper = setup.paper_points();
     // A chart sheet is a page of its own, which the chart fills.
     if book.is_chart_sheet(sheet) {
-        let page = Page {
-            area: 0,
-            rows: (0, 0),
-            cols: (0, 0),
-            title_rows: None,
-            title_cols: None,
-        };
         return Pagination {
-            pages: vec![page; usize::from(book.sheet_chart(sheet).is_some())],
+            pages: Pages {
+                areas: vec![AreaBands {
+                    range: CellRange::single(crate::CellRef::new(0, 0)),
+                    rows: vec![(0, 0)],
+                    cols: vec![(0, 0)],
+                }],
+                count: usize::from(book.sheet_chart(sheet).is_some()),
+                ..Pages::default()
+            },
             scale: 1.,
             paper,
             geometry,
         };
     }
     let PageBands { areas, scale } = page_bands_with(book, sheet, setup, geometry);
-    let mut pages = Vec::new();
-    for (index, area) in areas.iter().enumerate() {
-        let AreaBands { rows, cols, .. } = area;
-        let page = |r: (u32, u32), c: (u32, u32)| Page {
-            area: index,
-            rows: r,
-            cols: c,
-            title_rows: titles_before(setup.title_rows, r.0),
-            title_cols: titles_before(setup.title_cols, c.0),
-        };
-        match setup.page_order {
-            PageOrder::DownThenOver => {
-                for &c in cols {
-                    for &r in rows {
-                        pages.push(page(r, c));
-                    }
-                }
-            }
-            PageOrder::OverThenDown => {
-                for &r in rows {
-                    for &c in cols {
-                        pages.push(page(r, c));
-                    }
-                }
-            }
-        }
+    let mut pages = Pages {
+        count: areas.iter().map(|a| a.rows.len() * a.cols.len()).sum(),
+        areas,
+        order: setup.page_order,
+        title_rows: setup.title_rows,
+        title_cols: setup.title_cols,
+    };
+    if setup.print_area.is_empty() {
+        pages.end_with_the_last_used(book, sheet);
     }
     Pagination {
         pages,
@@ -588,9 +683,9 @@ mod tests {
             firsts,
             [(0, 0), (45, 0), (90, 0), (0, 10), (45, 10), (90, 10)]
         );
-        assert_eq!(p.pages[0].rows, (0, 44));
-        assert_eq!(p.pages[0].cols, (0, 9));
-        assert_eq!(p.pages[2].rows, (90, 99));
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 44));
+        assert_eq!(p.pages.get(0).unwrap().cols, (0, 9));
+        assert_eq!(p.pages.get(2).unwrap().rows, (90, 99));
     }
 
     #[test]
@@ -617,16 +712,16 @@ mod tests {
         };
         let p = paginate(&book, sheet, &setup);
         assert_eq!(p.pages.len(), 2);
-        assert_eq!(p.pages[0].rows, (0, 90));
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 90));
         setup.scale = 100;
         setup.orientation = Orientation::Landscape;
         setup.row_breaks = [20].into();
         let p = paginate(&book, sheet, &setup);
-        assert_eq!(p.pages[0].rows, (0, 19));
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 19));
         // Landscape: 612 - 108 = 504 down, 33 rows; 792 - 100.8 = 691.2
         // across, 14 columns.
-        assert_eq!(p.pages[1].rows, (20, 52));
-        assert_eq!(p.pages[0].cols, (0, 11));
+        assert_eq!(p.pages.get(1).unwrap().rows, (20, 52));
+        assert_eq!(p.pages.get(0).unwrap().cols, (0, 11));
     }
 
     #[test]
@@ -637,11 +732,11 @@ mod tests {
             ..PageSetup::default()
         };
         let p = paginate(&book, sheet, &setup);
-        assert_eq!(p.pages[0].title_rows, None);
-        assert_eq!(p.pages[0].rows, (0, 44));
-        assert_eq!(p.pages[1].title_rows, Some((0, 1)));
+        assert_eq!(p.pages.get(0).unwrap().title_rows, None);
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 44));
+        assert_eq!(p.pages.get(1).unwrap().title_rows, Some((0, 1)));
         // Two title rows leave room for 43.
-        assert_eq!(p.pages[1].rows, (45, 87));
+        assert_eq!(p.pages.get(1).unwrap().rows, (45, 87));
     }
 
     #[test]
@@ -659,7 +754,7 @@ mod tests {
         assert_eq!(p.scale, 0.53);
         assert!(p.pages.iter().all(|p| p.cols == (0, 19)));
         // Rows are not fitted, so their break still counts.
-        assert_eq!(p.pages[0].rows, (0, 9));
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 9));
         let one = PageSetup {
             fit_height: 1,
             ..setup
@@ -679,9 +774,9 @@ mod tests {
         let p = paginate(&book, sheet, &PageSetup::default());
         // Rows 10 to 29 fit, 30 is taller than a page and has one to
         // itself.
-        assert_eq!(p.pages[0].rows, (0, 29));
-        assert_eq!(p.pages[1].rows, (30, 30));
-        assert_eq!(p.pages[2].rows, (31, 59));
+        assert_eq!(p.pages.get(0).unwrap().rows, (0, 29));
+        assert_eq!(p.pages.get(1).unwrap().rows, (30, 30));
+        assert_eq!(p.pages.get(2).unwrap().rows, (31, 59));
     }
 
     #[test]
@@ -697,9 +792,15 @@ mod tests {
         };
         let p = paginate(&book, sheet, &setup);
         assert_eq!(p.pages.len(), 3);
-        assert_eq!((p.pages[1].rows, p.pages[1].cols), ((3, 4), (3, 4)));
+        assert_eq!(
+            (p.pages.get(1).unwrap().rows, p.pages.get(1).unwrap().cols),
+            ((3, 4), (3, 4))
+        );
         // A whole column stops at the used rows.
-        assert_eq!((p.pages[2].rows, p.pages[2].cols), ((0, 9), (7, 7)));
+        assert_eq!(
+            (p.pages.get(2).unwrap().rows, p.pages.get(2).unwrap().cols),
+            ((0, 9), (7, 7))
+        );
     }
 
     #[test]
@@ -707,5 +808,89 @@ mod tests {
         let book = Book::new();
         let p = paginate(&book, book.first_sheet(), &PageSetup::default());
         assert!(p.pages.is_empty());
+    }
+
+    /// Counted from the PDF files Excel 365 made of these sheets, five
+    /// bands of rows by three of columns.
+    #[test]
+    fn the_pages_end_with_the_last_that_something_prints_on() {
+        use crate::{Axis, CellRange, Color, StylePatch};
+        let at = |a: &str| crate::print::parse_range(a).unwrap();
+        let count = |setup: PageSetup, change: &dyn Fn(&mut Book, SheetId)| {
+            let mut book = Book::new();
+            let sheet = book.first_sheet();
+            for cell in ["A1", "A200", "Z1"] {
+                book.set_input(sheet, at(cell).start, "1").unwrap();
+            }
+            change(&mut book, sheet);
+            paginate(&book, sheet, &setup).pages.len()
+        };
+        let plain = PageSetup::default;
+        let fill = |on: CellRange| {
+            move |book: &mut Book, sheet: SheetId| {
+                let patch = StylePatch {
+                    fill: Some(Some(Color::rgb(0xFF_0000))),
+                    ..StylePatch::default()
+                };
+                book.set_style(sheet, on, patch);
+            }
+        };
+        let nothing = |_: &mut Book, _: SheetId| {};
+        assert_eq!(count(plain(), &nothing), 11);
+        let over = PageSetup {
+            page_order: PageOrder::OverThenDown,
+            ..plain()
+        };
+        assert_eq!(count(over, &nothing), 13);
+        let area = PageSetup {
+            print_area: vec![at("A1:Z200")],
+            ..plain()
+        };
+        assert_eq!(count(area, &nothing), 15, "a print area prints whole");
+        let titles = PageSetup {
+            title_rows: Some((0, 0)),
+            ..plain()
+        };
+        assert_eq!(count(titles, &nothing), 15, "Z1 is on every page below it");
+        let titles = PageSetup {
+            title_cols: Some((0, 0)),
+            ..plain()
+        };
+        // All of them, as in Excel, whose columns there took one band more.
+        assert_eq!(count(titles, &nothing), 15, "A200 is on the last");
+        assert_eq!(count(plain(), &fill(at("Z120"))), 13);
+        assert_eq!(count(plain(), &fill(CellRange::columns(25, 25))), 15);
+        assert_eq!(count(plain(), &fill(CellRange::columns(33, 33))), 20);
+        assert_eq!(count(plain(), &fill(at("120:120"))), 11);
+        assert_eq!(count(plain(), &fill(at("300:300"))), 11);
+        assert_eq!(
+            count(plain(), &|book, sheet| {
+                book.set_input(sheet, at("Z120").start, "=\"\"").unwrap();
+            }),
+            13
+        );
+        assert_eq!(
+            count(plain(), &|book, sheet| {
+                book.set_lines_hidden(sheet, Axis::Cols, 25..26, true);
+            }),
+            5
+        );
+    }
+
+    #[test]
+    fn a_sheet_used_to_its_last_cell_gives_its_pages_one_at_a_time() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let last = CellRef::new(crate::MAX_ROWS - 1, crate::MAX_COLS - 1);
+        for at in [CellRef::new(0, 0), last] {
+            book.set_input(sheet, at, "1").unwrap();
+        }
+        let p = paginate(&book, sheet, &PageSetup::default());
+        assert!(p.pages.len() > 30_000_000);
+        let end = p.pages.get(p.pages.len() - 1).unwrap();
+        assert_eq!((end.rows.1, end.cols.1), (last.row, last.col));
+        assert_eq!(p.pages.get(p.pages.len()), None);
+        assert_eq!(p.pages.go_past(0, last.col), (true, false));
+        assert_eq!(p.pages.go_past(last.row, 0), (false, true));
     }
 }

@@ -489,3 +489,260 @@ fn write_typed_equations_for_excel() {
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
+
+/// The parts of a package, in order, by name.
+fn parts(file: &Path) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            (entry.name().unwrap().into_owned(), bytes)
+        })
+        .collect()
+}
+
+fn package(parts: &[(String, Vec<u8>)], to: &Path) {
+    use std::io::Write;
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for (name, bytes) in parts {
+        out.start_file(&**name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(bytes).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+/// The fixture with a lone surrogate, as three bytes, for the `x` of the
+/// first equation of each drawing part: what Excel itself wrote for a
+/// run of Greek and Latin letters (found 2026-12-25).
+fn with_lone_surrogates(to: &Path) -> Vec<String> {
+    let mut all = parts(&fixture());
+    let mut changed = Vec::new();
+    for (name, bytes) in &mut all {
+        if !name.starts_with("xl/drawings/drawing") {
+            continue;
+        }
+        let at = bytes
+            .windows(5)
+            .position(|w| w == b"<m:t>")
+            .expect("an equation")
+            + 5;
+        bytes.splice(at..at, [0xED, 0xB1, 0x93]);
+        assert!(std::str::from_utf8(bytes).is_err());
+        changed.push(name.clone());
+    }
+    assert_eq!(changed.len(), 2);
+    package(&all, to);
+    changed
+}
+
+/// A drawing part that is not UTF-8 throughout is read with the bad
+/// sequence replaced, and the user is told; before, the sheet came up
+/// with no drawings and nothing said. A save that changes nothing in the
+/// part leaves its bytes as they were.
+#[test]
+fn a_drawing_part_with_a_lone_surrogate_is_read_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let odd = dir.path().join("odd.xlsx");
+    let changed = with_lone_surrogates(&odd);
+    let whole = load();
+    let loaded = zcel_io::load(&odd).unwrap();
+    for id in whole.sheet_ids() {
+        let name = whole.sheet_name(id);
+        let there = sheet(&loaded.book, name);
+        assert_eq!(
+            whole.drawings(id).count(),
+            loaded.book.drawings(there).count(),
+            "{name}"
+        );
+    }
+    let repaired: Vec<String> = (loaded.report.warnings().iter())
+        .filter_map(|w| match w {
+            zcel_io::Warning::PartRepaired(part) => Some(part.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(repaired, changed);
+    assert!(loaded.report.summary().unwrap().contains("not valid"));
+    // The equation has the replacement character where the surrogate was.
+    let corpus = sheet(&loaded.book, "Corpus");
+    let first = loaded.book.drawings(corpus).next().unwrap();
+    assert!(linear::write(equations(first)[0]).contains('\u{fffd}'));
+
+    // Saved with nothing changed, the part is the file's to the byte.
+    let out = dir.path().join("out.xlsx");
+    let first_sheet = loaded.book.first_sheet();
+    zcel_io::save_as(&loaded.book, first_sheet, &out, Some(&odd)).unwrap();
+    let (before, after) = (parts(&odd), parts(&out));
+    for name in &changed {
+        let of = |all: &[(String, Vec<u8>)]| all.iter().find(|(n, _)| n == name).unwrap().1.clone();
+        assert!(of(&before) == of(&after), "{name} was rewritten");
+    }
+
+    // With another shape of the sheet changed the part is written anew,
+    // well formed, and nothing of it is lost.
+    let mut book = loaded.book;
+    let other = book.drawings(corpus).nth(1).unwrap().clone();
+    let new = edited(&other, &[ShapeEdit::Text("typed over".to_owned())]).unwrap();
+    assert!(book.set_drawing(corpus, new));
+    zcel_io::save_as(&book, first_sheet, &out, Some(&odd)).unwrap();
+    let back = zcel_io::load(&out).unwrap();
+    // The part of the other sheet, untouched, is as it was.
+    assert_eq!(
+        back.report.warnings(),
+        [zcel_io::Warning::PartRepaired(changed[1].clone())]
+    );
+    let there = sheet(&back.book, "Corpus");
+    assert_eq!(
+        back.book.drawings(there).count(),
+        book.drawings(corpus).count()
+    );
+    let first = back.book.drawings(there).next().unwrap();
+    assert!(linear::write(equations(first)[0]).contains('\u{fffd}'));
+}
+
+/// A drawing part that is no XML at all cannot be read, and the report
+/// names it instead of the sheet coming up empty without a word.
+#[test]
+fn a_drawing_part_that_cannot_be_read_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let broken = dir.path().join("broken.xlsx");
+    let mut all = parts(&fixture());
+    let part = all
+        .iter_mut()
+        .find(|(name, _)| name.starts_with("xl/drawings/drawing"))
+        .unwrap();
+    part.1.truncate(part.1.len() / 2);
+    let name = part.0.clone();
+    package(&all, &broken);
+    let loaded = zcel_io::load(&broken).unwrap();
+    assert!(
+        (loaded.report.warnings()).contains(&zcel_io::Warning::PartUnreadable(name.clone())),
+        "{:?}",
+        loaded.report
+    );
+    assert!(loaded.report.summary().unwrap().contains(&name));
+}
+
+/// An equation typed in as its tree keeps all the tree says: what the
+/// linear form cannot (where a sum's limits stand, which sides of a box
+/// are drawn, a phantom's options, letters upright by hand) too, when
+/// something else in the equation changes.
+#[test]
+fn an_equation_edited_as_its_tree_keeps_what_linear_form_cannot_say() {
+    use zcel_core::math::edit;
+    use zcel_core::math::{Run, Style};
+
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = &named(&book, corpus, "E1").clone();
+    let run = |text: &str| Element::Run(Run::new(text));
+    let upright = Element::Run(Run {
+        text: "d".to_owned(),
+        style: Style::plain(),
+    });
+    let row = vec![
+        Element::Nary {
+            op: '∑',
+            under_over: Some(false),
+            sub: Some(vec![run("𝑖")]),
+            sup: None,
+            body: vec![run("𝑖")],
+        },
+        Element::Nary {
+            op: '∫',
+            under_over: Some(true),
+            sub: Some(vec![run("0")]),
+            sup: Some(vec![run("1")]),
+            body: vec![run("𝑥"), upright.clone(), run("𝑥")],
+        },
+        Element::Border {
+            body: vec![run("𝑎")],
+            hidden: [true, false, false, true],
+            strikes: [false, false, true, false],
+        },
+        Element::Phantom {
+            body: vec![run("𝑏")],
+            show: true,
+            zero: [true, false, true],
+        },
+    ];
+    let equation = Equation {
+        display: true,
+        row,
+        ..Equation::default()
+    };
+    let typed = edit::zone(&equation);
+    let new = edited(first, &[ShapeEdit::Text(typed.clone())]).unwrap();
+    assert_eq!(equations(&new)[0].joined(), equation);
+    // Its text while it is typed in is the tree again, and typed back as
+    // it is the equation stays the element it was.
+    assert_eq!(text(&new).typed(), typed);
+    let same = edited(&new, &[ShapeEdit::Text(format!("{typed}\nmore"))]).unwrap();
+    assert_eq!(written(source(&same)), written(source(&new)));
+    // A letter typed in the sum: the rest is as it was.
+    let inside = edit::zones(&typed)[0].clone();
+    let (places, _) = edit::places(&typed[inside.clone()]);
+    let in_body = inside.start + places.iter().rfind(|p| p.row == 2).unwrap().at;
+    let mut changed = typed.clone();
+    changed.insert(in_body, '2');
+    let new = edited(&new, &[ShapeEdit::Text(changed)]).unwrap();
+    let now = equations(&new)[0].joined();
+    let Element::Nary {
+        body, under_over, ..
+    } = &now.row[0]
+    else {
+        panic!("{:?}", now.row);
+    };
+    assert_eq!((body, under_over), (&vec![run("𝑖2")], &Some(false)));
+    assert_eq!(now.row[1..], equation.row[1..]);
+    // Saved and read, it is the same; the fallback has its linear form.
+    let mut book = book;
+    assert!(book.set_drawing(corpus, new.clone()));
+    let back = again(&book);
+    let saved = named(&back, sheet(&back, "Corpus"), "E1");
+    assert_eq!(equations(saved)[0].joined(), now);
+    assert_eq!(fallback(source(saved)), linear::write(&now));
+    // Letters typed and not yet built up are a run as typed.
+    let unbuilt = format!("{}a/b{}", edit::ZONE_TREE, ZONE_END);
+    let new = edited(first, &[ShapeEdit::Text(unbuilt)]).unwrap();
+    assert_eq!(equations(&new)[0].joined().row, vec![run("a/b")]);
+}
+
+/// What the galleries of the Equation tab put in is written as OMML and
+/// read back as the same equation, each entry of them; one goes through
+/// a whole save.
+#[test]
+fn every_entry_of_the_equation_galleries_is_written_and_read_back() {
+    use zcel_core::math::{edit, gallery};
+
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = &named(&book, corpus, "E1").clone();
+    let structures = gallery::structures().iter().flat_map(|g| &g.entries);
+    let mut last = None;
+    for entry in structures.chain(gallery::built_in()) {
+        let equation = Equation {
+            display: true,
+            row: entry.row(),
+            ..Equation::default()
+        };
+        let new = edited(first, &[ShapeEdit::Text(edit::zone(&equation))]).unwrap();
+        assert_eq!(
+            equations(&new)[0].joined(),
+            equation.joined(),
+            "{}",
+            entry.name
+        );
+        last = Some((new, equation));
+    }
+    let (new, equation) = last.unwrap();
+    let mut book = book;
+    assert!(book.set_drawing(corpus, new));
+    let back = again(&book);
+    let saved = named(&back, sheet(&back, "Corpus"), "E1");
+    assert_eq!(equations(saved)[0].joined(), equation.joined());
+}

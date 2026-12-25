@@ -106,22 +106,23 @@ fn a_bound_and_a_format_are_typed_into_the_pane(cx: &mut TestAppContext) {
     tab_to(vcx, Role::TextInput, "Format Code");
     enter(vcx, "0.0");
     assert_eq!(axis(&wb, vcx).1.as_deref(), Some("0.0"));
-    // What was typed for a part no longer selected is let go of.
+    // What was typed for a part is set on it, though another is selected
+    // before it is done.
     vcx.simulate_input("0.00");
     select(&wb, vcx, Part::Axis(0));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    let names = wb.read_with(vcx, |wb, _| {
+    let (part, names) = wb.read_with(vcx, |wb, _| {
         let (_, chart) = wb.state.selected_chart().unwrap();
-        chart.category_axis.format.clone()
+        (wb.state.chart_part(), chart.category_axis.format.clone())
     });
-    assert_eq!(names, None);
-    assert_eq!(axis(&wb, vcx), (Some(50.), Some("0.0".into())));
+    assert_eq!((part, names), (Some(Part::Axis(0)), None));
+    assert_eq!(axis(&wb, vcx), (Some(50.), Some("0.00".into())));
     // Each is one step.
     wb.update_in(vcx, |wb, _, cx| {
         wb.update(cx, |s| {
             s.undo();
         })
     });
-    assert_eq!(axis(&wb, vcx), (Some(50.), None));
+    assert_eq!(axis(&wb, vcx), (Some(50.), Some("0.0".into())));
 }
