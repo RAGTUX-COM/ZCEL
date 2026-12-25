@@ -508,8 +508,8 @@ impl Grg<'_, '_, '_> {
                 self.search.look_up();
             }
             let mut a: Matrix = Vec::with_capacity(k);
-            for r in 0..k {
-                a.push((0..k).map(|c| dot(&along[r], &bent[c])).collect());
+            for z in &along {
+                a.push(bent.iter().map(|b| dot(z, b)).collect());
                 self.search.look_up();
             }
             if self.search.ended.is_some() {

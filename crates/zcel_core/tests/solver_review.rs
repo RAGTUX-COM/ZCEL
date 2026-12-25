@@ -11,6 +11,10 @@ use zcel_core::{
     SolverTrial, SolverTrials, solve,
 };
 
+/// What a model gives for a trial: the objective and the two sides of
+/// each constraint.
+type Tried = Option<(f64, Vec<(f64, f64)>)>;
+
 /// A model given by a function, which is told to stop after a while.
 struct By<F> {
     f: F,
@@ -19,7 +23,7 @@ struct By<F> {
     trials: u64,
 }
 
-impl<F: FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)>> SolverTrials for By<F> {
+impl<F: FnMut(&[f64]) -> Tried> SolverTrials for By<F> {
     fn trial(&mut self, x: &[f64]) -> Option<SolverTrial> {
         self.trials += 1;
         (self.f)(x).map(|(objective, rows)| SolverTrial { objective, rows })
@@ -59,7 +63,7 @@ fn timed<F>(
     within: Duration,
 ) -> Option<(Solved, Duration)>
 where
-    F: FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)> + Send + 'static,
+    F: FnMut(&[f64]) -> Tried + Send + 'static,
 {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -82,10 +86,7 @@ const WITHIN: Duration = Duration::from_secs(20);
 // ---- Stopping and limits ------------------------------------------------
 
 /// x - y = 0.5 in whole numbers has no solution and no end of branches.
-fn endless_branches() -> (
-    impl FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)> + Send + 'static,
-    SolverProblem,
-) {
+fn endless_branches() -> (impl FnMut(&[f64]) -> Tried + Send + 'static, SolverProblem) {
     let mut p = problem(SolverGoal::Min, &[0., 0.], &[Sense::Equal]);
     p.whole = vec![true, true];
     (|x: &[f64]| Some((x[0] + x[1], vec![(x[0] - x[1], 0.5)])), p)
@@ -151,12 +152,7 @@ fn the_subproblem_limit_ends_branching() {
 
 /// Many variables: the work between two looks at the clock must stay
 /// short, whatever the engine does with them.
-fn many(
-    n: usize,
-) -> (
-    impl FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)> + Send + 'static,
-    SolverProblem,
-) {
+fn many(n: usize) -> (impl FnMut(&[f64]) -> Tried + Send + 'static, SolverProblem) {
     let p = problem(SolverGoal::Min, &vec![0.; n], &[]);
     let f = |x: &[f64]| {
         let sum: f64 = x
@@ -170,12 +166,7 @@ fn many(
 }
 
 /// A chain of Rosenbrock's valleys: many steps, none of them cheap.
-fn chain(
-    n: usize,
-) -> (
-    impl FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)> + Send + 'static,
-    SolverProblem,
-) {
+fn chain(n: usize) -> (impl FnMut(&[f64]) -> Tried + Send + 'static, SolverProblem) {
     let p = free(problem(SolverGoal::Min, &vec![-1.2; n], &[]));
     let f = |x: &[f64]| {
         let sum: f64 = x
@@ -375,7 +366,7 @@ fn the_iteration_limit_is_kept() {
 // ---- Models without sense -------------------------------------------------
 
 fn ends(
-    f: impl FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)> + Send + 'static,
+    f: impl FnMut(&[f64]) -> Tried + Send + 'static,
     p: SolverProblem,
     engine: SolverEngine,
 ) -> SolverResult {
@@ -820,7 +811,7 @@ fn grg_is_not_deaf_for_long_among_many_variables() {
         last: Instant,
         gap: Duration,
     }
-    impl<F: FnMut(&[f64]) -> Option<(f64, Vec<(f64, f64)>)>> SolverTrials for M<F> {
+    impl<F: FnMut(&[f64]) -> Tried> SolverTrials for M<F> {
         fn trial(&mut self, x: &[f64]) -> Option<SolverTrial> {
             self.gap = self.gap.max(self.last.elapsed());
             let t = (self.f)(x).map(|(objective, rows)| SolverTrial { objective, rows });
