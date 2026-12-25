@@ -64,14 +64,21 @@ pub(super) fn solve(search: &mut Search, problem: &Problem, relax: &mut Relax) -
             open.len() - 1
         };
         let node = open.swap_remove(at);
-        let mut beaten = |bound: f64, best: &Option<(f64, Vec<f64>)>| {
-            let Some((value, _)) = best else { return false };
+        // Whether nothing within `bound` is better than the best so far, by
+        // more than the tolerance and at all.
+        let beaten = |bound: f64| {
+            let Some((value, _)) = &best else {
+                return (false, false);
+            };
             let real = 1e-9 * value.abs().max(1.);
-            let beaten = bound >= value - real.max(tolerance * value.abs());
-            left_out |= beaten && bound < value - real;
-            beaten
+            let enough = real.max(tolerance * value.abs());
+            (bound >= value - enough, bound >= value - real)
         };
-        if beaten(node.bound, &best) {
+        // The bound is that of the node this one was split from. What is
+        // left out for it might be no better in truth: the first is solved
+        // to tell.
+        let (by_enough, at_all) = beaten(node.bound);
+        if at_all || by_enough && left_out {
             continue;
         }
         if search
@@ -96,7 +103,9 @@ pub(super) fn solve(search: &mut Search, problem: &Problem, relax: &mut Relax) -
             }
         };
         first.get_or_insert_with(|| x.clone());
-        if beaten(objective, &best) {
+        let (by_enough, at_all) = beaten(objective);
+        if by_enough {
+            left_out |= !at_all;
             continue;
         }
         let split = |low: Option<(usize, f64)>, high: Option<(usize, f64)>| {
@@ -131,13 +140,11 @@ pub(super) fn solve(search: &mut Search, problem: &Problem, relax: &mut Relax) -
             let floor = x[i].floor();
             let below = split(Some((i, floor)), None);
             let above = split(None, Some((i, floor + 1.)));
-            // The nearer side is taken last, to be looked into first.
-            let sides = if x[i] - floor > 0.5 {
-                [below, above]
-            } else {
-                [above, below]
-            };
-            open.extend(sides.into_iter().flatten());
+            // What is taken last is looked into first: below, as Excel
+            // seems to do. Of 27 models with a tolerance that stop where
+            // the first good answer is found, 22 end as Excel's do so,
+            // and 17 with the nearer side first.
+            open.extend([above, below].into_iter().flatten());
             continue;
         }
         let rounded: Vec<f64> = (0..x.len())

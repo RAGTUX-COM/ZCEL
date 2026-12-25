@@ -30,6 +30,10 @@ const FLAT: f64 = 1e-6;
 /// Steps without a clear improvement before the search has converged:
 /// what Excel's Convergence option is about.
 const SMALL_STEPS: u32 = 5;
+/// How far from the end of a search its curvature is looked at, and how
+/// much of it, relative to the objective's size, is more than none.
+const LOOK: f64 = 1e-4;
+const CURVED: f64 = 1e-3;
 /// An objective this many times what it was has no end.
 const ENDLESS: f64 = 1e15;
 const MAX_STEPS: u32 = 2000;
@@ -100,41 +104,56 @@ impl Grg<'_, '_, '_> {
         };
         let mut at = x.to_vec();
         for j in 0..n {
-            let h = if central { 6e-6 } else { 1.5e-8 } * size(x[j]);
-            let mut side = |grg: &mut Self, h: f64| {
-                let v = x[j] + h;
-                if v < self_lower(grg, j) || v > self_upper(grg, j) {
-                    return None;
-                }
-                at[j] = v;
-                let t = grg.search.at(&at);
-                at[j] = x[j];
-                t.map(|t| (v - x[j], t))
+            let least = 1.5e-8 * size(x[j]);
+            // Central ones look no further than there is room on both
+            // sides. At a bound a long look one way would take the far
+            // side of a narrow dip for a slope up from here; it is taken
+            // where a short one sees none, to come off the top of a hill.
+            let room = (x[j] - self.lower[j]).min(self.upper[j] - x[j]);
+            let long = 6e-6 * size(x[j]);
+            let both = central && room >= least;
+            let looks = match (central, both) {
+                (true, true) => vec![long.min(room)],
+                (true, false) => vec![least, long],
+                _ => vec![least],
             };
-            let (right, left) = if central {
-                (side(self, h), side(self, -h))
-            } else {
+            for (look, h) in looks.into_iter().enumerate() {
+                if look > 0 && slopes.objective[j].abs() * size(x[j]) > FLAT * size(here.objective)
+                {
+                    break;
+                }
+                let mut side = |grg: &mut Self, h: f64| {
+                    let v = x[j] + h;
+                    if v < self_lower(grg, j) || v > self_upper(grg, j) {
+                        return None;
+                    }
+                    at[j] = v;
+                    let t = grg.search.at(&at);
+                    at[j] = x[j];
+                    t.map(|t| (v - x[j], t))
+                };
                 let right = side(self, h);
-                let left = if right.is_none() {
+                let left = if both || right.is_none() {
                     side(self, -h)
                 } else {
                     None
                 };
-                (right, left)
-            };
-            let mut set = |a: &Trial, b: &Trial, gap: f64| {
-                slopes.objective[j] = (a.objective - b.objective) / gap;
-                for i in 0..m {
-                    let rise = (a.rows[i].0 - b.rows[i].0) - (a.rows[i].1 - b.rows[i].1);
-                    slopes.rows[i][j] = rise / gap;
+                let mut set = |a: &Trial, b: &Trial, gap: f64| {
+                    slopes.objective[j] = (a.objective - b.objective) / gap;
+                    for i in 0..m {
+                        let rise = (a.rows[i].0 - b.rows[i].0) - (a.rows[i].1 - b.rows[i].1);
+                        slopes.rows[i][j] = rise / gap;
+                    }
+                };
+                match (right, left) {
+                    (Some((h, r)), Some((g, l))) => set(&r, &l, h - g),
+                    (Some((h, t)), None) | (None, Some((h, t))) => set(&t, here, h),
+                    // Held between two bounds, it does not move anyway.
+                    (None, None) if self.lower[j] == self.upper[j] => {}
+                    // The long look only adds to the short one.
+                    (None, None) if look > 0 => {}
+                    (None, None) => return None,
                 }
-            };
-            match (right, left) {
-                (Some((h, r)), Some((g, l))) => set(&r, &l, h - g),
-                (Some((h, t)), None) | (None, Some((h, t))) => set(&t, here, h),
-                // Held between two bounds, it does not move anyway.
-                (None, None) if self.lower[j] == self.upper[j] => {}
-                (None, None) => return None,
             }
         }
         Some(slopes)
@@ -279,6 +298,45 @@ impl Grg<'_, '_, '_> {
         }) || !holds(&self.search.rows, &t.rows, HOLD)
     }
 
+    /// How the objective curves along variable `j`, seen from `far` times
+    /// its size on either side.
+    fn curve(&mut self, x: &[f64], here: &Trial, j: usize, far: f64) -> Option<f64> {
+        let h = far * size(x[j]);
+        let mut at = x.to_vec();
+        let mut side = |v: f64| {
+            at[j] = v;
+            self.search.at(&at).map(|t| t.objective)
+        };
+        let (right, left) = (side(x[j] + h)?, side(x[j] - h)?);
+        Some((right + left - 2. * here.objective) / (h * h))
+    }
+
+    /// Whether forward differences, all the user asked for, would still
+    /// show a slope at the best point `x`: the objective is curved there
+    /// and nothing holds it. Excel then says that the search converged,
+    /// not that a solution was found, for it does not see the slope end.
+    /// Where a constraint or a bound holds the optimum, the objective is
+    /// flat to the second order, or at a kink, it says found.
+    fn seems_sloped(&mut self, x: &[f64], here: &Trial, slopes: &Slopes) -> bool {
+        let n = x.len();
+        let steepest = (0..n)
+            .map(|j| slopes.objective[j].abs() * size(x[j]))
+            .fold(0., f64::max);
+        let senses = &self.search.rows;
+        if steepest > FLAT * size(here.objective) || senses.contains(&Sense::Equal) {
+            return false;
+        }
+        (0..n).any(|j| {
+            let near = self.curve(x, here, j, LOOK);
+            let (Some(near), Some(far)) = (near, self.curve(x, here, j, 2. * LOOK)) else {
+                return false;
+            };
+            let enough = CURVED * size(here.objective) / (size(x[j]) * size(x[j]));
+            // A kink curves the more the nearer one looks.
+            near > enough && near < 1.5 * far
+        })
+    }
+
     fn run(&mut self, start: &[f64]) -> Relaxed {
         let n = start.len();
         let mut x: Vec<f64> = (0..n)
@@ -333,7 +391,10 @@ impl Grg<'_, '_, '_> {
                     }
                     continue;
                 }
-                let result = if converged {
+                let moved = x != start;
+                let result = if converged
+                    || !precision_central && moved && self.seems_sloped(&x, &here, &slopes)
+                {
                     SolverResult::Converged
                 } else {
                     SolverResult::Found

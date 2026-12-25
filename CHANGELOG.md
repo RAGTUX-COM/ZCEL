@@ -97,7 +97,9 @@ ordinary code changes meet the optimised build before a tag.
   their options, works while the window stays responsive and can be
   stopped. The solution is kept or the values put back, saved as a
   scenario, and told in an Answer report or, for a linear model, a
-  Sensitivity report. The model is kept in the file as Excel keeps it,
+  Sensitivity report. It ends with Excel's message, also for text where a
+  number is asked for and for variables without the bounds that the
+  Evolutionary method needs. The model is kept in the file as Excel keeps it,
   so each opens the other's, and can be saved to cells and loaded.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
@@ -813,16 +815,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
-- LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
-  combination of the others: that variable gets a coefficient of 0, as in
-  Excel, where the whole result was #DIV/0!. A fit through every point
-  has standard errors of 0 rather than #NUM!. The far tails of T.DIST.RT,
-  T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
 - KURT, SKEW and SKEW.P of numbers near 1E+155 and larger are `#DIV/0!` or
   `#NUM!` as in Excel, where they were a number that meant nothing. VAR
   and STDEV are `#NUM!` as soon as the squares of the numbers are too
   large, and squares too small for a full number count as 0, both as in
   Excel.
+- LINEST, LOGEST, TREND and GROWTH fit data where one variable is a
+  combination of the others: that variable gets a coefficient of 0, as in
+  Excel, where the whole result was #DIV/0!. A fit through every point
+  has standard errors of 0 rather than #NUM!. The far tails of T.DIST.RT,
+  T.DIST.2T, TDIST, F.DIST.RT and FDIST keep their digits, where one
   below about 1E-16 was given as 0, and T.INV.2T and F.INV.RT are exact
   for such probabilities. PERCENTRANK of a single value is 1.
 - Excel opens a workbook with a very large or very small number that zcel

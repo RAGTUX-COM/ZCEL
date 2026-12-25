@@ -462,21 +462,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Results is kept in the file and disabled in the dialog. Its reports
   are headed "zcel" where Excel's name Excel and its version. A run that
   comes to its time or iteration limit ends there, where Excel asks
-  whether to go on. Of 75 models Excel solved, zcel ends 67 with the
-  same result or one as good. Four end with "Solver found a
-  solution" where Excel says it has converged, and one, at the best
-  whole numbers there are, with a solution "within tolerance" where
-  Excel says it found one. Text or TRUE in the cell a constraint is
-  compared with, or text as a variable's bound, is an error value in a
-  constraint cell to zcel; Excel calls the first a model error and
-  leaves the second out, finding no end to the objective. A linear
+  whether to go on. A linear
   model with numbers twenty digits apart, which Excel's Simplex calls
-  unbounded unless Use Automatic Scaling is on, is solved. Evolutionary
+  unbounded unless Use Automatic Scaling is on, is solved. With an error
+  value in the cell a constraint is compared with, Excel's Solver does
+  not end; zcel says that there is an error value. GRG may say that it
+  found a solution where Excel's says that it converged to one, at the
+  same answer, and of the best whole numbers there are it may say that
+  they are within tolerance where Excel's says that it found them.
+  Evolutionary
   draws other random numbers than Excel's, so that its solutions differ
-  from Excel's in the last places and, for a hard model, may be others;
-  it asks for bounds on every variable only with Multistart on, where
-  Excel's is said to ask whenever Require Bounds is on, which was not
-  tried in Excel. A model of
+  from Excel's in the last places and, for a hard model, may be others.
+  A model of
   more than 200 variables is solved, which Excel's add-in refuses; GRG
   Nonlinear takes up to 1,000, and says the problem is too large
   beyond. The dialogs and messages follow Excel's documentation and

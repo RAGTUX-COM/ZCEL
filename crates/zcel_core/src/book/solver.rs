@@ -232,11 +232,15 @@ impl Book {
             return None;
         }
         // An option Excel's file does not name is as Excel's reports say
-        // it is then, which is not in all as the dialog starts it.
+        // it is then, which is not in all as the dialog starts it. But for
+        // two, which are as it solves: the reports say an integer
+        // tolerance of 1% and central derivatives, and it goes on to the
+        // best whole numbers there are and takes forward ones.
         let mut options = SolverOptions {
-            central: true,
+            central: false,
             scaling: false,
             require_bounds: false,
+            integer_tolerance: 0.,
             ..SolverOptions::default()
         };
         let set = |name: &str, to: &mut f64| {
@@ -514,6 +518,7 @@ impl Book {
             compared: Vec::new(),
             rows: Vec::new(),
             conflict: false,
+            unbounded: (vec![false; n], vec![false; n]),
             before: start.clone(),
             last: start,
             variables,
@@ -584,8 +589,14 @@ pub struct SolverRun {
     compared: Vec<Compared>,
     /// Those of `compared` that are the problem's rows.
     rows: Vec<usize>,
-    /// Bounds leave no room for a binary or all-different variable.
+    /// Bounds leave no room for a binary or all-different variable, or a
+    /// constraint's right side is a cell of text or TRUE, for which Excel
+    /// has the same message.
     conflict: bool,
+    /// The variables with text or TRUE for a lower bound, and those with it
+    /// for an upper one: Excel gives such a variable no bound on that side,
+    /// whatever other constraints say.
+    unbounded: (Vec<bool>, Vec<bool>),
     before: Vec<f64>,
     /// The values the copy's variable cells hold.
     last: Vec<f64>,
@@ -667,8 +678,20 @@ impl SolverRun {
                     Some(_) => None,
                 },
             };
-            let bound = place(self, cell).zip(fixed);
-            if let Some((j, v)) = bound {
+            // A cell of text or TRUE is no number to compare with.
+            let wordy = match right {
+                Side::Cell(at) if !(at.sheet == self.sheet && self.variables.contains(&at.at)) => {
+                    let held = self.book.get(at.sheet, at.at);
+                    matches!(held, Some(CellValue::Text(_) | CellValue::Bool(_)))
+                }
+                _ => false,
+            };
+            let variable = place(self, cell);
+            let bound = variable.zip(fixed);
+            if let (Some(j), true) = (variable, wordy) {
+                self.unbounded.0[j] |= sense != Sense::AtMost;
+                self.unbounded.1[j] |= sense != Sense::AtLeast;
+            } else if let Some((j, v)) = bound {
                 if sense != Sense::AtMost {
                     self.problem.lower[j] = self.problem.lower[j].max(v);
                 }
@@ -676,6 +699,7 @@ impl SolverRun {
                     self.problem.upper[j] = self.problem.upper[j].min(v);
                 }
             } else {
+                self.conflict |= wordy;
                 self.rows.push(self.compared.len());
                 self.problem.rows.push(sense);
             }
@@ -684,7 +708,7 @@ impl SolverRun {
                 sense,
                 right,
                 text,
-                bound: bound.is_some(),
+                bound: bound.is_some() || (wordy && variable.is_some()),
             });
         }
         Ok(())
@@ -692,6 +716,14 @@ impl SolverRun {
 
     fn finish_bounds(&mut self) {
         let problem = &mut self.problem;
+        for j in 0..self.kinds.len() {
+            if self.unbounded.0[j] {
+                problem.lower[j] = f64::NEG_INFINITY;
+            }
+            if self.unbounded.1[j] {
+                problem.upper[j] = f64::INFINITY;
+            }
+        }
         for (j, kind) in self.kinds.iter().enumerate() {
             let (low, high) = match kind {
                 Some(SolverRelation::Binary) => (0., 1.),

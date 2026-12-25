@@ -8133,7 +8133,13 @@ under "Not planned" with its reason.
   Results; the question at a limit; the dialogs, their access keys and
   the Sensitivity report read from Excel, whose add-in shows them only on
   the desktop; names Excel leaves out of a file, of which only
-  `solver_neg` was measured.
+  `solver_neg` was measured. Later, 2026-12-25: the messages were
+  measured on 148 more models, now in the case file. Require Bounds
+  asks for bounds in every Evolutionary model; a constraint compared with
+  text or TRUE ends in message 19 and such a bound is no bound; without
+  their names the integer tolerance is 0 and the derivatives forward,
+  whatever the reports say; and with forward derivatives GRG has only
+  converged where nothing holds the optimum.
 - **L** ~~Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
   corpus without repair.~~ Done 2026-12-24: `binary/xlsb/write.rs` and
   the files under it write BIFF12 from the `.xlsx` package a save makes,
