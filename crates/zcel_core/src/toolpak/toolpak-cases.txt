@@ -12927,3 +12927,365 @@ run Ftestv A1:A3 B1:B3 D1 FALSE 0.05
 ~ D10 bottom=Continuous/2
 ~ E10 bottom=Continuous/2
 ~ F10 bottom=Continuous/2
+case rv anova single constant groups
+set A1	1
+set A2	1
+set A3	1
+set B1	2
+set B2	2
+set B3	2
+run Anova1 A1:B3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E6	"Column 2"
+= F6	3
+= G6	6
+= H6	2
+= I6	0
+= E9	"ANOVA"
+= E10	"Source of Variation"
+= F10	"SS"
+= G10	"df"
+= H10	"MS"
+= I10	"F"
+= J10	"P-value"
+= K10	"F crit"
+= E11	"Between Groups"
+= F11	1.5
+= G11	1
+= H11	1.5
+= I11	#NUM!
+= J11	#NUM!
+= K11	7.708647422176786
+= E12	"Within Groups"
+= F12	0
+= G12	4
+= H12	0
+= E14	"Total"
+= F14	1.5
+= G14	5
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E6 bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 bottom=Continuous/2
+~ H6 bottom=Continuous/2
+~ I6 bottom=Continuous/2
+~ E10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ K14 bottom=Continuous/2
+case rv anova single all same
+set A1	1
+set A2	1
+set A3	1
+set B1	1
+set B2	1
+set B3	1
+run Anova1 A1:B3 E1 "C" FALSE 0.05
+= E1	"Anova: Single Factor"
+= E3	"SUMMARY"
+= E4	"Groups"
+= F4	"Count"
+= G4	"Sum"
+= H4	"Average"
+= I4	"Variance"
+= E5	"Column 1"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E6	"Column 2"
+= F6	3
+= G6	3
+= H6	1
+= I6	0
+= E9	"ANOVA"
+= E10	"Source of Variation"
+= F10	"SS"
+= G10	"df"
+= H10	"MS"
+= I10	"F"
+= J10	"P-value"
+= K10	"F crit"
+= E11	"Between Groups"
+= F11	0
+= G11	1
+= H11	0
+= I11	#NUM!
+= J11	#NUM!
+= K11	7.708647422176786
+= E12	"Within Groups"
+= F12	0
+= G12	4
+= H12	0
+= E14	"Total"
+= F14	0
+= G14	5
+~ E4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I4 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E6 bottom=Continuous/2
+~ F6 bottom=Continuous/2
+~ G6 bottom=Continuous/2
+~ H6 bottom=Continuous/2
+~ I6 bottom=Continuous/2
+~ E10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K10 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E14 bottom=Continuous/2
+~ F14 bottom=Continuous/2
+~ G14 bottom=Continuous/2
+~ H14 bottom=Continuous/2
+~ I14 bottom=Continuous/2
+~ J14 bottom=Continuous/2
+~ K14 bottom=Continuous/2
+case rv anova without constant
+set A1	1
+set B1	1
+set C1	1
+set A2	1
+set B2	1
+set C2	1
+run Anova3 A1:C2 E1 FALSE 0.05
+= E1	"Anova: Two-Factor Without Replication"
+= E3	"SUMMARY"
+= F3	"Count"
+= G3	"Sum"
+= H3	"Average"
+= I3	"Variance"
+= E4	"Row 1"
+= F4	3
+= G4	3
+= H4	1
+= I4	0
+= E5	"Row 2"
+= F5	3
+= G5	3
+= H5	1
+= I5	0
+= E7	"Column 1"
+= F7	2
+= G7	2
+= H7	1
+= I7	0
+= E8	"Column 2"
+= F8	2
+= G8	2
+= H8	1
+= I8	0
+= E9	"Column 3"
+= F9	2
+= G9	2
+= H9	1
+= I9	0
+= E12	"ANOVA"
+= E13	"Source of Variation"
+= F13	"SS"
+= G13	"df"
+= H13	"MS"
+= I13	"F"
+= J13	"P-value"
+= K13	"F crit"
+= E14	"Rows"
+= F14	0
+= G14	1
+= H14	0
+= I14	#NUM!
+= J14	#NUM!
+= K14	18.51282051282051
+= E15	"Columns"
+= F15	0
+= G15	2
+= H15	0
+= I15	#NUM!
+= J15	#NUM!
+= K15	18.999999999999996
+= E16	"Error"
+= F16	0
+= G16	2
+= H16	0
+= E18	"Total"
+= F18	0
+= G18	5
+~ E3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I3 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E9 bottom=Continuous/2
+~ F9 bottom=Continuous/2
+~ G9 bottom=Continuous/2
+~ H9 bottom=Continuous/2
+~ I9 bottom=Continuous/2
+~ E13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K13 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ E18 bottom=Continuous/2
+~ F18 bottom=Continuous/2
+~ G18 bottom=Continuous/2
+~ H18 bottom=Continuous/2
+~ I18 bottom=Continuous/2
+~ J18 bottom=Continuous/2
+~ K18 bottom=Continuous/2
+case rv anova replication constant cells
+set B1	x
+set C1	y
+set A2	a
+set B2	1
+set C2	2
+set B3	1
+set C3	2
+set A4	b
+set B4	3
+set C4	5
+set B5	3
+set C5	5
+run Anova2 A1:C5 F1 2 0.05
+= F1	"Anova: Two-Factor With Replication"
+= F3	"SUMMARY"
+= G3	"x"
+= H3	"y"
+= I3	"Total"
+= F4	"a"
+= F5	"Count"
+= G5	2
+= H5	2
+= I5	4
+= F6	"Sum"
+= G6	2
+= H6	4
+= I6	6
+= F7	"Average"
+= G7	1
+= H7	2
+= I7	1.5
+= F8	"Variance"
+= G8	0
+= H8	0
+= I8	0.3333333333333333
+= F10	"b"
+= F11	"Count"
+= G11	2
+= H11	2
+= I11	4
+= F12	"Sum"
+= G12	6
+= H12	10
+= I12	16
+= F13	"Average"
+= G13	3
+= H13	5
+= I13	4
+= F14	"Variance"
+= G14	0
+= H14	0
+= I14	1.3333333333333333
+= F16	"Total"
+= F17	"Count"
+= G17	4
+= H17	4
+= F18	"Sum"
+= G18	8
+= H18	14
+= F19	"Average"
+= G19	2
+= H19	3.5
+= F20	"Variance"
+= G20	1.3333333333333333
+= H20	3
+= F23	"ANOVA"
+= F24	"Source of Variation"
+= G24	"SS"
+= H24	"df"
+= I24	"MS"
+= J24	"F"
+= K24	"P-value"
+= L24	"F crit"
+= F25	"Sample"
+= G25	12.5
+= H25	1
+= I25	12.5
+= J25	#NUM!
+= K25	#NUM!
+= L25	7.708647422176786
+= F26	"Columns"
+= G26	4.5
+= H26	1
+= I26	4.5
+= J26	#NUM!
+= K26	#NUM!
+= L26	7.708647422176786
+= F27	"Interaction"
+= G27	0.5
+= H27	1
+= I27	0.5
+= J27	#NUM!
+= K27	#NUM!
+= L27	7.708647422176786
+= F28	"Within"
+= G28	0
+= H28	4
+= I28	0
+= F30	"Total"
+= G30	17.5
+= H30	7
+~ F4 italic align=Right bottom=Continuous/2
+~ G4 italic align=Right bottom=Continuous/2
+~ H4 italic align=Right bottom=Continuous/2
+~ I4 italic align=Right bottom=Continuous/2
+~ F10 italic align=Right bottom=Continuous/2
+~ G10 italic align=Right bottom=Continuous/2
+~ H10 italic align=Right bottom=Continuous/2
+~ I10 italic align=Right bottom=Continuous/2
+~ F16 italic align=Right bottom=Continuous/2
+~ G16 italic align=Right bottom=Continuous/2
+~ H16 italic align=Right bottom=Continuous/2
+~ I16 italic align=Right bottom=Continuous/2
+~ F24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ G24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ H24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ I24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ J24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ K24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ L24 italic align=Center top=Continuous/2 bottom=Continuous/1
+~ F30 bottom=Continuous/2
+~ G30 bottom=Continuous/2
+~ H30 bottom=Continuous/2
+~ I30 bottom=Continuous/2
+~ J30 bottom=Continuous/2
+~ K30 bottom=Continuous/2
+~ L30 bottom=Continuous/2

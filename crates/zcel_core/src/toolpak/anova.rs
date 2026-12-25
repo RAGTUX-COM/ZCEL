@@ -40,8 +40,9 @@ fn analysis(page: &mut Page, row: u32, terms: &[Term], alpha: f64) {
                 5,
                 f.and_then(|f| with("F.DIST.RT", &[f, df, error_df])),
             );
-            let critical = with("F.INV.RT", &[alpha, df, error_df]);
-            page.put(row, 6, f.and(critical));
+            // The critical value needs no F: it is there beside one that
+            // is an error.
+            page.put(row, 6, with("F.INV.RT", &[alpha, df, error_df]));
         }
     }
     // A line is left before the total.
