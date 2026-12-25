@@ -4697,6 +4697,11 @@ within a pixel at 100%, in light and dark.
   one; and that at the same window width zcel folds later than this
   machine's Excel by the 67 px of the Copilot card and by the width of
   the groups it leaves out (Add-ins, Filters, Symbols and so on).
+  Carried on 2026-12-25 (`04c/ribbon-rest`): PivotChart Analyze, Shape
+  Format, Slicer, Timeline and Equation swept as the others were, with
+  Excel's window off the screen; the first four fold by it. Equation's
+  measurements are in `docs/design-ribbon.md` for when zcel has the tab.
+  Only Header & Footer is not measured.
 - **M** ~~Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.~~ Done 2026-12-14: the rules
   are Excel's, tried in Excel with the mouse and through COM
@@ -6084,17 +6089,37 @@ Names groups runs; none is shown disabled.
   painted (Excel paints on Shift+arrows then Enter); whether Excel's
   painter carries data validation was not established (zcel carries
   none).
-- **M** Commands over what zcel has: the 35 or so controls F1 shows
+- **M** ~~Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
-  (~~Top, Middle and Bottom Align, Orientation, indents, Accounting
+  (Top, Middle and Bottom Align, Orientation, indents, Accounting
   and Comma Style, the Bottom Border half, Double Underline, Clear
   Comments and Notes, Clear and Reapply filter, AutoFit, Default Width,
   Move or Copy, Lock Cell, Gridlines and Headings Print, Scale to
   Fit, the Margins, Orientation and Size lists, the Calculation Options
-  items, Previous and Next Comment and Note, Show All Notes,~~ one-step
+  items, Previous and Next Comment and Note, Show All Notes, one-step
   Bring Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
-  `docs/design-ribbon.md` reads "yes".
+  `docs/design-ribbon.md` reads "yes".~~
+  Done 2026-12-25 (`04c/ribbon-rest`): one-step Bring Forward and Send
+  Backward and Change Data Source had landed with their lanes. Every
+  row of the table that did not read "yes" was then held against the
+  model, and those it already has were bound: Filter Connections on both
+  pivot tabs (`GridState::filter_connections`, `connect_filters`), Chart
+  Styles as a gallery drawn on the chart (`workbook/chart_styles.rs`),
+  Shape Effects (`workbook/picture_tools.rs`, the galleries of Picture
+  Effects on a shape) and Text Fill (`ApplyShapeText`), and the menu
+  items Circular References, Selection Pane and PivotChart &
+  PivotTable. When Excel enables each was read with `GetEnabledMso`
+  (Text Fill is off for a line, Filter Connections until a slicer or
+  timeline of the same cache exists, Circular References without a
+  cycle). Tests: `filter_connections_is_the_same_from_the_table_s_side`,
+  `the_text_and_the_effects_of_a_shape_are_chosen`,
+  `a_shape_is_given_effects_and_loses_them`,
+  `circular_references_are_listed_and_gone_to`, and the one in
+  `chart_styles.rs`. Left: rows that need a feature zcel has not (they
+  read "missing" in the table); Margins > Last Custom Setting, the Scale
+  box's arrows and Accounting's other currencies; when Excel offers
+  PivotChart & PivotTable, for which no control name was found.
   Begun 2026-12-23 with Home's: Top, Middle and Bottom Align
   (`GridState::align_vertical`), Decrease and Increase Indent
   (`change_indent`), Double Underline (`toggle_double_underline`), Comma
@@ -6117,6 +6142,10 @@ Names groups runs; none is shown disabled.
   does to a selection of locked and unlocked cells, and Clear Comments
   and Notes, were not asked of Excel (no `ExecuteMso` name was found for
   them).
+  Reviewed 2026-12-25 with two sheets grouped in Excel 365: Clear
+  Comments and Notes, Clear Hyperlinks, AutoSum over a selection and
+  Ctrl+8 are done to both, and Reset All Page Breaks is greyed; zcel does
+  the same.
   Carried on 2026-12-23 (`04c/commands`) with all the rest that zcel's
   model holds, each read from Excel through `ExecuteMso` or COM first:
   Orientation (`GridState::toggle_rotation`: an angle chosen again goes
@@ -6682,6 +6711,11 @@ right to left, zeros and headings) shows as the file has it.
   selection does here, and not on while the pointer rests there; with
   frozen panes a page's number stands in the middle of what is not
   scrolled under them, which was not compared with Excel.
+  Reviewed 2026-12-25: the view keeps the bands of rows and columns and
+  makes only the pages on screen (`page_bands`,
+  `BreakPreview::pages_among`), where a sheet used to its last cell had
+  38 million. A sheet has at most 1,024 manual breaks each way, the most
+  Excel 365 opens.
 - **L** ~~Page Layout view: each page with its margins, rulers, and
   header and footer typed in place (with the Header & Footer tab's
   codes), "Click to add data" pages, editing cells within pages. Done
@@ -6740,6 +6774,10 @@ right to left, zeros and headings) shows as the file has it.
   the window's; a merged cell is drawn over its cells in the view,
   where it stood a margin up and to the left of them; and a test has
   the header stay open when another ribbon tab is clicked.
+  Reviewed 2026-12-25: a line wider than its page has paper as long as
+  it takes; page 1 of an empty sheet has a header and footer; headers are
+  held to 255 characters, the most Excel 365 opens; a PivotTable's page
+  breaks count.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
@@ -6803,6 +6841,7 @@ right to left, zeros and headings) shows as the file has it.
   bar swapped in the tab bar; the direction in `.xls`; icon sets, the
   indent and the entry box as `docs/limitations.md` has under
   "Right-to-left sheets".
+  Reviewed 2026-12-25 by reading, without finding a fault to fix.
 - **M** ~~Custom Views: Add, Show and Delete with print settings and
   hidden rows, columns and filters, read from and written to
   `customSheetViews` and its names, and refused in a book with a table
@@ -7055,10 +7094,35 @@ dashed outline.
   the gallery and the changes; Excel opened both files without repair and
   listed every shape with its name, kind and size
   (`write_files_for_excel`). Decided: typing is one step to undo, and the
-  Font group changes all the text of a shape. Left: effects, WordArt
+  Font group changes all the text of a shape. Left: ~~effects~~ (done
+  2026-12-25 but for presets, bevels and rotation in depth), WordArt
   styles, gradient and picture fills, the Format Shape pane, Edit Points,
   freehand lines, connectors that stay joined, and looks for some letters
-  of a text only (`docs/limitations.md`).
+  of a text only (`docs/limitations.md`). Reviewed 2026-12-25 with the
+  rest of 0.4-G, by reading and with files made to do harm. Fixed, each
+  with a test: a blur of any width (`raster/effects.rs`), a picture that
+  says it has more than 120 million dots (`raster::unpacked`), parts of
+  an embedded object naming one another without end
+  (`package/objects.rs`), relationships looked up once for each of
+  thousands of pictures (`Rels::by_id`, `key_before`), a legacy drawing
+  never closed (`vml::read`), an arrowhead on very many points
+  (`shape/line.rs`), a word of any length cut in a narrow shape
+  (`shape/text.rs`), lists of form controls without end; typing in a
+  shape of a workbook marked as final, Cut with several drawings
+  selected, a spin button without a cell held down, Place in Cell and
+  Place over Cells on a sheet whose objects are protected, a hidden shape
+  that took presses; a shape's text and its decorative mark told to
+  screen readers. Excel opened zcel's `.xlsx`, `.xlsb` and `.ods` of
+  eleven fixtures of drawings without repair and counted the same shapes,
+  and the same linked cells and values of the 25 controls, in the first
+  two. Left: a drawing part or a chart named by many anchors or sheets is
+  read and kept once for each; several pictures decoded at once each take
+  their memory; option buttons are grouped anew for each one drawn;
+  drawings can be dragged, pasted and then deleted while sheets are
+  grouped; undo leaves the drawing unselected; objects have no lock of
+  their own on a protected sheet; list boxes, spin buttons and scroll
+  bars cannot be worked from the keyboard or by a screen reader, and the
+  handles of a selected drawing are not told to one.
 - **M** ~~Arranging objects: the Selection Pane (names, order, visibility),
   Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
   Bring Forward and Send Backward. Done when each gives the anchors and
@@ -7404,10 +7468,18 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`tools/oracle/windows/make-pivot-drill.ps1`) refresh to Excel's cells
   and are saved with Excel's lines and fields. Decision: Show Details
   reads the source as it is now, not the records of the last refresh,
-  since zcel keeps no records of its own. Left: Excel's Show Detail
-  dialog, which adds a field under an innermost item double-clicked;
-  Collapse to and Expand to a named field in the cell menu; the
-  PivotTable option that forbids Show Details.
+  since zcel keeps no records of its own. The
+  PivotTable option that forbids Show Details came 2026-12-25, and the
+  cell menu greys the command then. So did Collapse to and Expand to a
+  named field there (`Book::pivot_drilled_to`), which do what
+  `PivotItem.DrillTo` did in Excel: up to a field around the item, or its
+  own, that field's item is collapsed; down to one inside it, the item and
+  those under it are expanded as far as that field, whose items found
+  under it are collapsed, in every place they stand. Tests of
+  `state/pivot_drill.rs` hold it; no file of Excel's does. Left: Excel's
+  Show Detail dialog, which adds a field under an innermost item
+  double-clicked (`Range.ShowDetail`, `DrillTo` and the macro function
+  `SHOW.DETAIL` all refuse it, so it was not measured).
 - **M** ~~Sorting and filtering in the table: the buttons on the table's
   headings with label, value and Top 10 filters, sorting by labels and
   values, more sort options. Done when Excel's filtered and sorted
@@ -7420,9 +7492,15 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   orders the field at the cell once, as Excel's does. Decisions: items
   with equal values keep their field's order (Excel's sort leaves them in
   no order that follows a rule); More Sort Options has Excel's More
-  Options in the one dialog. Left: sorting by custom lists, filtering
-  grouped dates by date, Excel's Filter and Sort submenus in the cell
-  menu, and dragging items by hand.
+  Options in the one dialog. Sorting by custom lists came 2026-12-25
+  with PivotTable Options, and so did the cell menu's Sort and Filter
+  submenus (`workbook/pivot_sort.rs`): on a label the sorts, More Sort
+  Options, Clear Filter, Keep Only Selected Items, Hide Selected Items and
+  the three filter dialogs, on a value its two sorts. Their words are
+  Excel's as known, not read from its menu this time. Decision: the last
+  item a field shows cannot be hidden. Left: filtering grouped dates by
+  date, More Sort Options on a value (Excel's Sort By Value dialog), and
+  dragging items by hand.
 - **M** ~~PivotCharts: a chart of a PivotTable, its field buttons, kept in
   step with refreshes and rearrangement. Done when Excel's PivotCharts
   show and round-trip, and one made in zcel is a PivotChart in Excel.~~
@@ -7443,14 +7521,15 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   as the table's chart formats, those out of use kept as Excel keeps them.
   Left: writing the look of a single point coloured in zcel; combinations
   whose series a filter hides (not measured); copying a table with its
-  chart; Field Settings, Calculated Item and Filter Connections on the
-  tab, whose order of folding was not measured; reaching the field buttons
+  chart; Field Settings and Calculated Item on the tab (Filter
+  Connections and its order of folding done 2026-12-25); reaching the
+  field buttons
   from the keyboard (a screen reader and the mouse do; the keys open the
   table's own); Excel's name "Design" for Chart Design.
-- **M** PivotTable styles and options: ~~the style gallery with Excel's
+- **M** ~~PivotTable styles and options: the style gallery with Excel's
   built-in styles, Row and Column Headers, Banded Rows and Columns, the
-  table's name~~, and the PivotTable Options dialog. Done when each
-  setting is written as Excel writes it. The styles were done 2026-12-23
+  table's name, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it.~~ Done 2026-12-25. The styles were done 2026-12-23
   (`workbook/pivot_styles.rs`, `Book::set_pivot_style`): the 84 built-in
   styles in the Design tab's gallery and a dialog, and the four options,
   each one undo step that does not refresh the table; the workbook's own
@@ -7462,9 +7541,41 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   on. The Options dialog is there (2026-12-14) with the name and the
   grand totals, and since 2026-12-23 with several filters on a field, the
   expand buttons, the captions, the classic layout, the row "Values" and
-  refreshing on open. Left: its other settings (merged labels, the
-  indent, the filters' places, texts for errors and empty cells, items
-  with no data, printing, retained items, alt text).
+  refreshing on open. The rest came 2026-12-25
+  (`book/pivot_options.rs`, `zcel_io/src/package/pivot_options.rs`,
+  `workbook/pivot_settings.rs`): merged labels, the indent, the filters'
+  places, texts for errors and empty cells, preserved formatting, custom
+  lists, printing, saved source data, Show Details, retained items and
+  the alternative text. 51 tables Excel set over COM
+  (`tools/oracle/windows/make-pivot-options.ps1`) refresh to Excel's
+  cells and merged labels, and their options, taken back to a new table's
+  and set again, are saved with Excel's attributes
+  (`zcel_io/tests/pivot_options.rs`); Excel opened the 51 files zcel saved
+  so and reported the same settings, cells and merges
+  (`read-pivot-options.ps1`). Measured there: `indent` is one less than
+  the dialog's number, 127 for 0, and 1 when left out; filters stand three
+  columns apart, their block ending one blank row above the table; text of
+  digits for empty cells is a number; `% Of`, Difference From and
+  `% Difference From` leave an empty cell empty whatever the text; tabular
+  items merge down to their last inner line, totals, collapsed items and
+  blank lines across, column items over what is under them, and compact
+  and outline labels not at all; of the items the data lost, the first so
+  many are kept; items in a custom list come first, in its order, then
+  numbers, then text; print titles are the labels' columns and the
+  headings' rows with the filters above, replace none of the user's and
+  stay when the option is taken off. `rowGrandTotals` in a file is the
+  total row at the bottom, the dialog's grand totals for columns: zcel had
+  the two crossed. Decisions: an option changed works the table out again
+  at once, retained items too, where Excel waits for the next refresh;
+  labels are not merged over the user's merged cells; Subtotal filtered
+  page items, items with no data on rows and columns, item labels without
+  values, properties in tooltips and cell editing stay disabled, since
+  Excel has them for OLAP sources alone. Not compared with Excel, whose
+  printing was kept away from: repeated row labels and printed buttons,
+  drawn from Excel's description; and the room between a label and its
+  button at an indent other than 1. Left: tooltips on values, and
+  refreshing as the source data changes (both kept in the file); a
+  description of several lines typed as one.
 - **M** ~~Move, Clear and Select PivotTable, and Change Data Source (a
   cache of its own where the cache is shared, as Excel does). Done when
   each gives Excel's result.~~ Done 2026-12-23
@@ -8007,8 +8118,11 @@ under "Not planned" with its reason.
   (`linked.rs`). Left: conditional formats, validation lists and OLE and
   DDE links are held by tests on made parts only, as Excel would not make
   them over COM; symbolic links to another computer are tested on their
-  text only, where the person may not make one; a mapped network drive
-  counts as this computer; and a copy of a linked picture in another
+  text only, where the person may not make one; ~~a mapped network drive
+  counts as this computer~~ (2026-12-25: it is asked about like a server,
+  and pictures linked to it are not read, unless the workbook is on the
+  same drive; Windows is asked what a letter stands for through `winsafe`);
+  and a copy of a linked picture in another
   workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as
@@ -8176,7 +8290,21 @@ under "Not planned" with its reason.
   says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
   form controls, PivotTables, sparklines, links to other files, macros
   and the rest listed in `docs/limitations.md`; LibreOffice shows
-  `#NAME?` for a name of another sheet used in a formula.
+  `#NAME?` for a name of another sheet used in a formula. Reviewed
+  2026-12-25 with the `.ods` reader and the `.xlsb` writer. Fixed: line
+  breaks and control characters in attributes (`model::attr`); the
+  question now names what `docs/limitations.md` listed and the writer
+  dropped unsaid (`unsaid` in `ods/write.rs`, held by
+  `each_thing_left_out_has_its_words`); in the reader, names, styles, conditional formats, a
+  chart's own data and nested functions that a file could multiply into
+  hours or gigabytes (`tests/ods.rs`). Left for `.ods`: what the
+  limitations call not named; a chart series reading a name is written
+  empty. Left for `.xlsb`, none of it named in the question: a
+  workbook's read-only recommendation and write password
+  (`fileSharing`), an array formula past the two million cells a sheet's
+  arrays are filled for, custom views of the workbook, what a defined
+  name is besides its formula (a function, a macro), phonetic guides
+  outside the shared strings.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

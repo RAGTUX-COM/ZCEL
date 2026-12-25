@@ -33,10 +33,12 @@ pub(super) enum DataDialog {
     Solver(Box<solver::SolverForm>),
     InsertSlicers(slicer_dialogs::InsertSlicersForm),
     SlicerConnections(slicer_dialogs::ConnectionsForm),
+    FilterConnections(slicer_dialogs::FiltersForm),
     SlicerSettings(Box<slicer_dialogs::SettingsForm>),
     SlicerStyles,
     InsertTimelines(timeline_dialogs::InsertTimelinesForm),
     TimelineStyles,
+    ChartStyles,
 }
 
 pub(super) struct DataUi {
@@ -82,9 +84,11 @@ impl DataUi {
             | DataDialog::Duplicates(_)
             | DataDialog::InsertSlicers(_)
             | DataDialog::SlicerConnections(_)
+            | DataDialog::FilterConnections(_)
             | DataDialog::SlicerStyles
             | DataDialog::InsertTimelines(_)
-            | DataDialog::TimelineStyles => None,
+            | DataDialog::TimelineStyles
+            | DataDialog::ChartStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
@@ -102,9 +106,11 @@ impl DataUi {
             | DataDialog::Duplicates(_)
             | DataDialog::InsertSlicers(_)
             | DataDialog::SlicerConnections(_)
+            | DataDialog::FilterConnections(_)
             | DataDialog::SlicerStyles
             | DataDialog::InsertTimelines(_)
-            | DataDialog::TimelineStyles => None,
+            | DataDialog::TimelineStyles
+            | DataDialog::ChartStyles => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
@@ -255,10 +261,12 @@ impl Workbook {
             DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
             DataDialog::InsertSlicers(d) => Some(self.render_insert_slicers(d, window, cx)),
             DataDialog::SlicerConnections(d) => Some(self.render_connections(d, window, cx)),
+            DataDialog::FilterConnections(d) => Some(self.render_filter_connections(d, window, cx)),
             DataDialog::SlicerSettings(d) => Some(self.render_slicer_settings(d, window, cx)),
             DataDialog::SlicerStyles => Some(self.render_slicer_styles(window, cx)),
             DataDialog::InsertTimelines(d) => Some(self.render_insert_timelines(d, window, cx)),
             DataDialog::TimelineStyles => Some(self.render_timeline_styles(window, cx)),
+            DataDialog::ChartStyles => Some(self.render_chart_styles(window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::Solver(d) => Some(self.render_solver(d, window, cx)),

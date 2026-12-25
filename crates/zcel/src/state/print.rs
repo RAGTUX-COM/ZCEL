@@ -2,7 +2,7 @@
 //! selection, and manual page breaks at the active cell. As in Excel,
 //! none of these is an undoable step; each changes the document.
 
-use zcel_core::print::PageSetup;
+use zcel_core::print::{MAX_BREAKS, PageSetup, fits_header};
 use zcel_core::{CellRange, MAX_COLS, MAX_ROWS, SheetId};
 
 use super::GridState;
@@ -52,6 +52,13 @@ impl GridState {
             }
         }
         if setups.is_empty() || self.refuse_final() {
+            return;
+        }
+        if let Some(reason) = setups
+            .iter()
+            .find_map(|(sheet, setup)| too_much(self.book.page_setup(*sheet), setup))
+        {
+            self.refuse(reason);
             return;
         }
         for (sheet, setup) in setups {
@@ -138,6 +145,38 @@ impl GridState {
     }
 }
 
+const TOO_MANY_BREAKS: &str = "A sheet can have at most 1,024 horizontal and 1,024 vertical page breaks of your own, those before one you drag among them.";
+
+const HEADER_TOO_LONG: &str = "A header or footer can have at most 255 characters, its codes among them. Shorten it and try again.";
+
+/// Why Excel would not open a file with `next`, where that is not so of
+/// the setup it takes the place of already.
+pub fn too_much(now: &PageSetup, next: &PageSetup) -> Option<&'static str> {
+    let more = |now: usize, next: usize| next > MAX_BREAKS && next > now;
+    if more(now.row_breaks.len(), next.row_breaks.len())
+        || more(now.col_breaks.len(), next.col_breaks.len())
+    {
+        return Some(TOO_MANY_BREAKS);
+    }
+    let texts = |setup: &PageSetup| {
+        let h = setup.header_footer.clone();
+        [
+            h.odd_header,
+            h.odd_footer,
+            h.even_header,
+            h.even_footer,
+            h.first_header,
+            h.first_footer,
+        ]
+    };
+    let (now, next) = (texts(now), texts(next));
+    let long = now
+        .iter()
+        .zip(&next)
+        .any(|(a, b)| a != b && !fits_header(b));
+    long.then_some(HEADER_TOO_LONG)
+}
+
 /// Where Insert Page Break puts breaks for the active cell `at` in the
 /// selection `range`: before a row, before a column, or both.
 fn breaks_at(at: zcel_core::CellRef, range: CellRange) -> (Option<u32>, Option<u32>) {
@@ -155,6 +194,28 @@ mod tests {
 
     fn state() -> GridState {
         GridState::new(Book::new())
+    }
+
+    /// Excel 365 opens a file with 1,024 manual breaks of the rows and
+    /// not one with 1,025.
+    #[test]
+    fn a_sheet_has_no_more_breaks_than_excel_opens() {
+        let mut s = GridState::new(Book::new());
+        let mut setup = s.page_setup().clone();
+        setup.row_breaks = (1..=1024).collect();
+        s.set_page_setup(setup.clone());
+        assert_eq!(s.page_setup().row_breaks.len(), 1024);
+        s.select(CellRef::new(5_000, 0), false);
+        s.insert_page_break();
+        assert!(s.take_refusal().is_some());
+        assert_eq!(s.page_setup(), &setup);
+        // Columns are counted by themselves, and breaks can still go.
+        s.select(CellRef::new(5, 5), false);
+        s.insert_page_break();
+        assert_eq!(s.page_setup().col_breaks.len(), 1);
+        s.remove_page_break();
+        assert_eq!(s.page_setup().row_breaks.len(), 1023);
+        assert!(s.take_refusal().is_none());
     }
 
     #[test]

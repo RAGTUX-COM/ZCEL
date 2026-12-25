@@ -24,6 +24,7 @@ use super::pivot_filters::{PivotLabelFilter, PivotSort, PivotValueFilter, kept_b
 use super::pivot_formats::{FormatUndo, PivotFormat};
 use super::pivot_groups::FieldGroup;
 use super::pivot_items::{self, CalculatedItem, Finest};
+use super::pivot_options::{FILTER_STRIDE, PivotOptions, SheetUndo, sort_items};
 use crate::{
     CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
     formula,
@@ -717,8 +718,10 @@ pub struct PivotTable {
     /// (`dataPosition`).
     pub data_position: Option<usize>,
     /// The lines above the table its filters take, as last laid out
-    /// (`rowPageCount`).
+    /// (`rowPageCount`), and how many of them are side by side there
+    /// (`colPageCount`).
     pub page_rows: u32,
+    pub page_cols: u32,
     pub style: PivotStyleInfo,
     /// A total of every row at the right.
     pub row_grand_totals: bool,
@@ -747,6 +750,10 @@ pub struct PivotTable {
     /// by hand at once (`multipleFieldFilters`); else setting one takes
     /// the others off.
     pub several_filters: bool,
+    /// The other settings of PivotTable Options.
+    pub options: PivotOptions,
+    /// Its cells have the labels merged that `options` asks to merge.
+    pub labels_merged: bool,
     /// The form new fields get (`compact`, `outline`), and whether the
     /// value fields' labels follow the compact and outline forms
     /// (`compactData`, `outlineData`): kept to write back. The layout
@@ -819,6 +826,7 @@ impl PivotTable {
             data_on_rows: false,
             data_position: None,
             page_rows: 0,
+            page_cols: 0,
             style: PivotStyleInfo {
                 name: Some("PivotStyleLight16".to_owned()),
                 row_headers: true,
@@ -836,6 +844,8 @@ impl PivotTable {
             classic: false,
             refresh_on_open: false,
             several_filters: false,
+            options: PivotOptions::default(),
+            labels_merged: false,
             compact: true,
             outline: true,
             compact_data: true,
@@ -1018,7 +1028,8 @@ impl PivotTable {
 
     /// Where the labels of the rows' level `level` go: their column,
     /// counted from the table's left, and how far they are indented in
-    /// it (by the levels before them sharing the column).
+    /// it (by the levels before them sharing the column, each as far as
+    /// the table's options say).
     pub fn label_place(&self, level: usize) -> Option<(u32, u8)> {
         let (mut col, mut indent) = (0u32, 0u8);
         for (l, dim) in self.row_dims().into_iter().enumerate().take(level + 1) {
@@ -1031,7 +1042,7 @@ impl PivotTable {
                 return None;
             }
             if self.dim_is_compact(dim) {
-                indent = indent.saturating_add(1);
+                indent = indent.saturating_add(self.options.indent);
             } else {
                 col += 1;
                 indent = 0;
@@ -1044,16 +1055,18 @@ impl PivotTable {
     /// through, each with its field.
     pub fn filter_cells(&self) -> Vec<(CellRef, usize)> {
         let (start, rows) = (self.range.start, self.page_rows);
+        let (down, over, places) = self.options.filter_places(self.filters.len());
         // As last laid out: a filter not yet worked out has no cell.
-        if rows as usize != self.filters.len() || start.row < rows + 1 {
+        if (down, over) != (rows, self.page_cols) || start.row < rows + 1 {
             return Vec::new();
         }
         self.filters
             .iter()
-            .enumerate()
-            .map(|(k, (field, _))| {
-                let row = start.row - rows - 1 + k as u32;
-                (CellRef::new(row, start.col + 1), *field)
+            .zip(places)
+            .map(|((field, _), (row, col))| {
+                let row = start.row - rows - 1 + row;
+                let col = start.col + col * FILTER_STRIDE + 1;
+                (CellRef::new(row, col), *field)
             })
             .collect()
     }
@@ -1159,6 +1172,7 @@ impl PivotTable {
         out.classic = other.classic;
         out.refresh_on_open = other.refresh_on_open;
         out.several_filters = other.several_filters;
+        out.options.clone_from(&other.options);
         // Which item a filter lets through is the filter's own setting.
         for ((field, item), (other_field, other_item)) in out.filters.iter_mut().zip(&other.filters)
         {
@@ -1670,8 +1684,10 @@ pub struct PivotOutput {
     pub cells: Vec<(CellRef, CellValue)>,
     pub header_rows: u32,
     pub label_cols: u32,
-    /// The lines above the table its filters take.
+    /// The lines above the table its filters take, and how many of them
+    /// are side by side there.
     pub page_rows: u32,
+    pub page_cols: u32,
     /// Each field's items as they are now.
     pub items: Vec<Vec<String>>,
     pub lines: Vec<PivotLine>,
@@ -1687,15 +1703,18 @@ pub struct PivotOutput {
     pub(super) records: Vec<(Vec<String>, Vec<String>, u32)>,
 }
 
-/// The cells above a table at `range` that `rows` filters take: a line
-/// each, their names and their items side by side, and a line left blank
-/// under them.
-pub(super) fn page_area(range: CellRange, rows: u32) -> Option<CellRange> {
+/// The cells above a table at `range` that its filters take in `rows`
+/// lines and `cols` columns of them: each its name and its item side by
+/// side, a column left blank between two and a line under them all.
+pub(super) fn page_area(range: CellRange, rows: u32, cols: u32) -> Option<CellRange> {
     let top = range.start.row.checked_sub(rows + 1)?;
     (rows > 0).then(|| {
         CellRange::new(
             CellRef::new(top, range.start.col),
-            CellRef::new(top + rows - 1, range.start.col + 1),
+            CellRef::new(
+                top + rows - 1,
+                range.start.col + cols.max(1) * FILTER_STRIDE - 2,
+            ),
         )
     })
 }
@@ -1708,6 +1727,8 @@ pub struct PivotSnapshot(
     Vec<FormatUndo>,
     /// The charts of the tables, on whichever sheet.
     Vec<(SheetId, DrawingId, DrawingKind)>,
+    /// The merged cells and print titles of the tables' sheets.
+    Vec<SheetUndo>,
 );
 
 impl PivotSnapshot {
@@ -2036,15 +2057,16 @@ impl Book {
         // A field first put on an axis, whose values nothing listed yet,
         // takes them in the order Excel gives them then: numbers up, then
         // text A to Z, then the blank.
+        let custom = self.lists_of(pivot);
         for (field, list) in items.iter_mut().enumerate() {
             let f = &pivot.fields[field];
             if f.items.is_empty() && f.cache_items.is_empty() {
-                list.sort_by(|a, b| item_order(a, b));
+                sort_items(list, &str::to_owned, custom);
             }
         }
         // Fields kept in the order of their labels.
         for (list, field) in items.iter_mut().zip(&pivot.fields) {
-            field.sort_labels(list);
+            field.sort_labels(list, custom);
         }
         // The items filters by label leave out: of the fields on the rows
         // and columns, whose filters they are.
@@ -2744,7 +2766,15 @@ impl Book {
 
         // Filters go above the table, a line each and one left blank
         // under them, the table moving down to make room.
-        let page_rows = pivot.filters.len() as u32;
+        let (page_rows, page_cols, places) = pivot.options.filter_places(pivot.filters.len());
+        let filter_cell = |k: usize, origin: CellRef| {
+            let (row, col) = places[k];
+            CellRef::new(
+                origin.row - page_rows - 1 + row,
+                origin.col + col * FILTER_STRIDE,
+            )
+        };
+        let page_width = page_cols * FILTER_STRIDE;
         let mut origin = pivot.range.start;
         if page_rows > 0 {
             origin.row = origin.row.max(page_rows + 1);
@@ -2779,7 +2809,8 @@ impl Book {
             ),
         };
         if u64::from(origin.row) + height > u64::from(MAX_ROWS)
-            || u64::from(origin.col) + width.max(2) > u64::from(MAX_COLS)
+            || u64::from(origin.col) + width.max(2).max(u64::from(page_width.saturating_sub(1)))
+                > u64::from(MAX_COLS)
         {
             return Err(PivotError::TooLarge);
         }
@@ -2794,9 +2825,9 @@ impl Book {
         let mut cells: Vec<(CellRef, CellValue)> = Vec::new();
         let text = |t: &str| CellValue::Text(t.to_owned());
         for (k, (f, item)) in pivot.filters.iter().enumerate() {
-            let row = origin.row - page_rows - 1 + k as u32;
+            let name = filter_cell(k, origin);
             let field = &pivot.fields[*f];
-            cells.push((CellRef::new(row, origin.col), text(field.shown_name())));
+            cells.push((name, text(field.shown_name())));
             // Letting several items through, it shows "(Multiple Items)";
             // the one it lets through, when only one is left.
             let only = match item {
@@ -2817,7 +2848,7 @@ impl Book {
                 None if field.hidden.is_empty() => text("(All)"),
                 None => text("(Multiple Items)"),
             };
-            cells.push((CellRef::new(row, origin.col + 1), shown));
+            cells.push((CellRef::new(name.row, name.col + 1), shown));
         }
         // The corner and the headings. The compact form heads its label
         // column "Row Labels" and its column items "Column Labels"; the
@@ -2882,6 +2913,16 @@ impl Book {
                     .iter()
                     .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some())));
         let mut value_fields: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        // What stands where no records are behind a value, if anything:
+        // nothing where it is shown against another item's.
+        let empty = |data: Option<usize>| {
+            let show_as = pivot.data.get(data.unwrap_or(0))?.show_as;
+            let against = matches!(
+                show_as,
+                ShowAs::Percent | ShowAs::Difference | ShowAs::PercentDiff
+            );
+            (!against).then(|| pivot.options.for_empty()).flatten()
+        };
         for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
             for (col, label) in &line.labels {
@@ -2895,16 +2936,21 @@ impl Book {
                 // Two subtotals by different functions cross in nothing.
                 let crossed = matches!((line.function, function), (Some(a), Some(b)) if a != *b);
                 let by = line.function.or(*function);
+                let (_, rd) = split(&row_dims, &line.key);
+                let (_, cd) = split(&col_dims, col_key);
+                let of = line.data.or(*data).or(rd).or(cd);
                 let value =
                     (!crossed).then(|| summary(&line.key, col_key, line.data.or(*data), by));
-                if let Some(value) = value.flatten() {
+                let value = match value {
+                    Some(Some(value)) => pivot.options.shown(value),
+                    Some(None) => empty(of),
+                    None => None,
+                };
+                if let Some(value) = value {
                     cells.push((at(row, col), value));
                 }
                 if formatted {
-                    let (_, rd) = split(&row_dims, &line.key);
-                    let (_, cd) = split(&col_dims, col_key);
-                    let d = line.data.or(*data).or(rd).or(cd).unwrap_or(0);
-                    value_fields.insert((col, row), d);
+                    value_fields.insert((col, row), of.unwrap_or(0));
                 }
             }
         }
@@ -2948,8 +2994,8 @@ impl Book {
             .collect();
         let mut label_cells: Vec<(CellRef, Option<usize>)> = Vec::new();
         for (k, (f, _)) in pivot.filters.iter().enumerate() {
-            let row = origin.row - page_rows - 1 + k as u32;
-            label_cells.push((CellRef::new(row, origin.col + 1), Some(*f)));
+            let name = filter_cell(k, origin);
+            label_cells.push((CellRef::new(name.row, name.col + 1), Some(*f)));
         }
         let field_at = |dim: PivotDim| match dim {
             PivotDim::Field(f) => Some(f),
@@ -3056,6 +3102,7 @@ impl Book {
             header_rows,
             label_cols,
             page_rows,
+            page_cols,
             items,
             lines: line_kinds,
             columns: column_kinds,
@@ -3079,6 +3126,7 @@ impl Book {
         // Groups of dates and numbers follow the data's first and last.
         let ungrouped = self.pivots[index].clone();
         self.renew_pivot_groups(index);
+        self.drop_missing_items(index);
         self.pivots[index].follow_base_items(&ungrouped);
         let refuse = |book: &mut Self, e: PivotError| {
             match looks.clone() {
@@ -3091,15 +3139,16 @@ impl Book {
             Ok(output) => output,
             Err(e) => return refuse(self, e),
         };
-        let (sheet, old, old_page) = {
+        let (sheet, old, old_page, old_titles) = {
             let pivot = &self.pivots[index];
             (
                 pivot.sheet,
                 pivot.range,
-                page_area(pivot.range, pivot.page_rows),
+                pivot.filter_area(),
+                pivot.title_lines(),
             )
         };
-        let new_page = page_area(output.range, output.page_rows);
+        let new_page = page_area(output.range, output.page_rows, output.page_cols);
         let owned = |at: CellRef| old.contains(at) || old_page.is_some_and(|p| p.contains(at));
         // Growing must not cover what is there, another pivot table's
         // cells least of all.
@@ -3125,6 +3174,12 @@ impl Book {
                             })
                     })
             });
+        let merging = self.pivots[index].options.merge_labels;
+        let blocked = blocked.or_else(|| {
+            merging
+                .then(|| self.merges_in_the_way_of_pivot(sheet, output.range, old))
+                .flatten()
+        });
         if let Some(range) = blocked {
             return refuse(self, PivotError::WouldOverwrite(range));
         }
@@ -3154,6 +3209,8 @@ impl Book {
             .into_iter()
             .map(|(at, text)| (sheet, at, CellInput::Typed(text)))
             .collect();
+        self.part_pivot_labels(index, old);
+        self.reset_pivot_looks(index, [Some(old), old_page, Some(output.range), new_page]);
         let before = self.apply_inputs(&edits);
         for (range, format) in output.value_formats {
             self.set_format(sheet, range, format);
@@ -3164,6 +3221,7 @@ impl Book {
         pivot.header_rows = output.header_rows;
         pivot.label_cols = output.label_cols;
         pivot.page_rows = output.page_rows;
+        pivot.page_cols = output.page_cols;
         pivot.lines = output.lines;
         pivot.columns = output.columns;
         pivot.line_keys = output.line_keys;
@@ -3190,6 +3248,8 @@ impl Book {
         pivot.refreshed = true;
         self.lay_pivot_formats(index, old);
         self.frame_empty_pivot(index);
+        self.merge_pivot_labels(index);
+        self.put_pivot_titles(index, old_titles);
         // The cells were written before the table had its new lines, which
         // GETPIVOTDATA goes by.
         self.recalculate(&[]);
@@ -3255,7 +3315,9 @@ impl Book {
         self.keep_items_of_slicers(&[index]);
         if let Some(p) = self.pivots.get(index) {
             let (sheet, name) = (p.sheet, p.name.clone());
+            let range = p.range;
             self.unlink_pivot_charts(&|p| p.sheet == sheet && p.name == name);
+            self.part_pivot_labels(index, range);
         }
         let pivot = (index < self.pivots.len()).then(|| self.pivots.remove(index))?;
         if pivot.has_no_fields() {
@@ -3342,11 +3404,18 @@ impl Book {
 
     /// Every pivot table, to put back with [`Book::restore_pivots`].
     pub fn pivot_snapshot(&self) -> PivotSnapshot {
+        let mut sheets: Vec<SheetId> = self.pivots.iter().map(|p| p.sheet).collect();
+        sheets.sort_unstable();
+        sheets.dedup();
         PivotSnapshot(
             self.pivots.clone(),
             self.pivot_sheet_formats(),
             self.pivot_format_state(),
             self.pivot_chart_state(),
+            sheets
+                .into_iter()
+                .map(|s| self.pivot_sheet_undo(s))
+                .collect(),
         )
     }
 
@@ -3361,6 +3430,7 @@ impl Book {
                 self.style_layers(sheet).to_vec(),
                 self.conditional_rules(sheet).to_vec(),
             ));
+            out.4.push(self.pivot_sheet_undo(sheet));
         }
         out
     }
@@ -3401,9 +3471,11 @@ impl Book {
         }
         self.restore_pivot_format_state(snapshot.2);
         let charts = self.restore_pivot_chart_state(snapshot.3);
+        let kept = snapshot.4.into_iter();
+        let sheets = kept.map(|s| self.restore_pivot_sheet(s)).collect();
         let tables = std::mem::replace(&mut self.pivots, snapshot.0);
         self.recalculate(&[]);
-        PivotSnapshot(tables, formats, state, charts)
+        PivotSnapshot(tables, formats, state, charts, sheets)
     }
 }
 

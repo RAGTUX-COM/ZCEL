@@ -14,6 +14,7 @@ param(
     [int] $Seconds = 900
 )
 . "$PSScriptRoot\own-excel.ps1"
+Assert-OnScreen 'opens dialogs of Excel, which stand on the desktop though Excel is hidden'
 $missing = [Type]::Missing
 $log = [IO.Path]::GetTempFileName()
 $lines = [Collections.Generic.List[string]]::new()

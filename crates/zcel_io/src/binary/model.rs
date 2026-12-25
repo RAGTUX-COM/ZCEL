@@ -15,8 +15,25 @@ pub(super) const DECLARATION: &str =
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
 /// ` name="value"`.
+/// A line break or a tab is written by its number, since one written as
+/// it is reads as a space, and what XML has no way to write is left out,
+/// since with it the whole part cannot be read.
 pub(super) fn attr(name: &str, value: impl std::fmt::Display) -> String {
-    format!(" {name}=\"{}\"", escape(&value.to_string()))
+    let mut value = escape(&value.to_string());
+    let unsaid = |c: char| c < ' ' || matches!(c, '\u{FFFE}' | '\u{FFFF}');
+    if value.contains(unsaid) {
+        value = value
+            .chars()
+            .filter_map(|c| match c {
+                '\n' => Some("&#10;".to_owned()),
+                '\t' => Some("&#9;".to_owned()),
+                '\r' => Some("&#13;".to_owned()),
+                c if unsaid(c) => None,
+                c => Some(c.to_string()),
+            })
+            .collect();
+    }
+    format!(" {name}=\"{value}\"")
 }
 
 /// The attribute when it is set, as `1`.
@@ -1115,5 +1132,14 @@ mod tests {
         };
         assert!(font(255).xml("rPr", "rFont").contains("rFont"));
         assert!(!font(256).xml("rPr", "rFont").contains("rFont"));
+    }
+
+    #[test]
+    fn an_attribute_keeps_its_line_breaks_and_is_always_xml() {
+        assert_eq!(
+            attr("a", "x\ny\tz\r<\u{B}\u{1}&\u{FFFF}é"),
+            " a=\"x&#10;y&#9;z&#13;&lt;&amp;é\""
+        );
+        assert_eq!(attr("n", 7), " n=\"7\"");
     }
 }

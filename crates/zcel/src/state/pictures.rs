@@ -349,7 +349,9 @@ impl GridState {
     /// shows an image and no more, so what was done to a picture becomes
     /// part of its image, as in Excel.
     pub fn place_in_cells(&mut self) -> bool {
-        if !self.commit() {
+        // Taking a picture off the sheet is a change to its objects,
+        // which a protected sheet may not allow whatever its cells do.
+        if !self.commit() || self.selected_drawings().is_empty() || !self.may_drag_drawing() {
             return false;
         }
         let mut edits = Vec::new();
@@ -466,7 +468,7 @@ impl GridState {
             return false;
         }
         let pictures: Vec<_> = self.held_pictures().collect();
-        if pictures.is_empty() {
+        if pictures.is_empty() || !self.may_drag_drawing() {
             return false;
         }
         let corner = self.selection().start;
@@ -773,6 +775,34 @@ mod tests {
             "{tones:?}"
         );
         assert!(!state.clear_color_at(id, (0., 0.)));
+    }
+
+    /// A protected sheet that does not let its objects be edited keeps
+    /// its pictures where they are, over the cells or in them, though the
+    /// cells themselves are unlocked.
+    #[test]
+    fn a_protected_sheet_keeps_pictures_over_and_in_their_cells() {
+        let (mut state, id) = state();
+        let sheet = state.sheet();
+        state.select_all();
+        state.toggle_locked();
+        let b5: CellRef = "B5".parse().unwrap();
+        state.select(b5, false);
+        state.select_drawing(Some(id));
+        state.protect_sheet(zcel_core::SheetProtection::default(), "");
+        assert!(state.book.style_at(sheet, b5).unlocked);
+        state.select_drawing(Some(id));
+        assert!(!state.place_in_cells());
+        assert_eq!(state.book.drawings(sheet).count(), 1);
+        state.unprotect_sheet("").unwrap();
+        state.select_drawing(Some(id));
+        assert!(state.place_in_cells());
+        state.protect_sheet(zcel_core::SheetProtection::default(), "");
+        state.select(b5, false);
+        assert!(state.holds_pictures());
+        assert!(!state.place_over_cells());
+        assert!(state.book.cell_picture(sheet, b5).is_some());
+        assert_eq!(state.book.drawings(sheet).count(), 0);
     }
 
     #[test]

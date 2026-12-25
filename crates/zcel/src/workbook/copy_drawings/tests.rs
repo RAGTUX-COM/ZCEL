@@ -182,8 +182,7 @@ fn a_shape_of_a_file_goes_to_another_book_whole(cx: &mut TestAppContext) {
     assert!(!image(vcx).is_empty());
     let (other, vcx) = open(vcx);
     vcx.dispatch_action(Paste);
-    let dir = std::env::temp_dir().join(format!("zcel-shape-copy-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_folder::Folder::new("shape-copy");
     let out = dir.join("out.xlsx");
     other.read_with(vcx, |wb, _| {
         zcel_io::save_as(&wb.state.book, wb.state.sheet(), &out, None).unwrap();
@@ -195,5 +194,4 @@ fn a_shape_of_a_file_goes_to_another_book_whole(cx: &mut TestAppContext) {
         other => panic!("{other:?}"),
     };
     assert_eq!(kind(&shape.kind), kind(&object));
-    let _ = std::fs::remove_dir_all(&dir);
 }

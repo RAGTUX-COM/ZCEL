@@ -28,21 +28,12 @@ $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace AutoSumOracle -Name User32 -MemberDefinition '
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string cls, string t);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[AutoSumOracle.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel
+$ExcelPid = $OwnExcelPid
 Set-Content $Log "Excel pid $ExcelPid"
-
-function Stop-Excel {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) }; $x.Quit() } catch {}
-    Start-Sleep -Milliseconds 800
-    $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'EXCEL') { Stop-Process -Id $ExcelPid -Force }
-}
 
 # The text of the cell being edited and the part of it selected.
 function Read-Editor($root) {
@@ -81,7 +72,7 @@ $watch = Start-Job -ArgumentList $ExcelPid, $Log {
 }
 
 try {
-    $x.Visible = $true
+    Show-OwnExcel $x
     $hwnd = [IntPtr]$x.Hwnd
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $wb = $x.Workbooks.Add()
@@ -135,4 +126,4 @@ try {
         $s.Visible = 0
     }
     "wrote $Out"
-} finally { Stop-Excel; Remove-Job $watch -Force }
+} finally { Stop-OwnExcel $x; Remove-Job $watch -Force }

@@ -38,6 +38,19 @@ foreach ($line in [IO.File]::ReadAllLines([IO.Path]::GetFullPath($Cases))) {
     $models[$models.Count - 1].Add($line)
 }
 
+# The Evolutionary engine ends in a dialog on the desktop. Only a model it
+# turns down at once is let through: one that requires bounds and has a
+# variable cell without an upper one, or without a lower one.
+foreach ($case in $models) {
+    if ($case -notcontains 'engine evolutionary') { continue }
+    $by = @($case -like 'by *')[0].Substring(3)
+    $open = $by -match '^[A-Z]+\d+$' -and (-not ($case -like "st $by <=*") -or
+        ($case -contains 'option AssumeNonNeg FALSE' -and -not ($case -like "st $by >=*")))
+    if (-not $open -or $case -notcontains 'option RequireBounds TRUE' -or $case -like "st $by =*") {
+        throw "$($case[0]): the Evolutionary engine ends in a dialog on the desktop"
+    }
+}
+
 $x = Start-OwnExcel -Seconds $Seconds
 Write-Host "excel $OwnExcelPid"
 $seen = [IO.Path]::GetTempFileName()

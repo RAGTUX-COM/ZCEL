@@ -26,6 +26,7 @@ pub use super::calc::{CalculateNow, CalculateSheet};
 pub use super::cell_pictures::{PlaceInCell, insert_menu as insert_picture_menu};
 pub use super::cell_styles::CellStyles;
 pub use super::chart_design::{MoveChart, SwitchRowColumn, element_menu, layout_menu};
+pub use super::chart_styles::ChartStylesGallery;
 pub use super::charts::EditChart;
 pub use super::checkboxes::InsertCheckbox;
 pub use super::clipboard::PasteSpecialDialog;
@@ -103,14 +104,16 @@ pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, Unpro
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
 pub use super::shape_tools::{
-    ApplyShapeFill, ApplyShapeOutline, BringForward, ChangeShapeGallery, DrawTextBox, SendBackward,
-    ShapeFillGallery, ShapeStylesGallery, ShapesGallery, TypeShapeHeight, TypeShapeWidth,
-    align_menu, group_menu, inches, outline_menu, rotate_menu,
+    ApplyShapeFill, ApplyShapeOutline, ApplyShapeText, BringForward, ChangeShapeGallery,
+    DrawTextBox, SendBackward, ShapeFillGallery, ShapeStylesGallery, ShapeTextGallery,
+    ShapesGallery, TypeShapeHeight, TypeShapeWidth, align_menu, group_menu, inches, outline_menu,
+    rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
-    InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles, TypeInSlicerBox,
+    FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,
+    TypeInSlicerBox,
 };
 pub use super::solver::OpenSolver;
 pub use super::sort::SortDialog;
@@ -249,8 +252,8 @@ pub fn recent_functions_menu() -> Vec<MenuItem> {
 }
 
 /// The Error Checking button's list.
-pub fn error_checking_menu() -> Vec<MenuItem> {
-    super::error_checking::menu_items()
+pub fn error_checking_menu(facts: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
+    super::error_checking::menu_items(&facts.circular)
 }
 
 /// The Remove Arrows button's list.
@@ -271,8 +274,22 @@ pub fn print_area_menu() -> Vec<MenuItem> {
     submenu(super::print::menu_items(), "Print Area")
 }
 
-pub fn page_breaks_menu() -> Vec<MenuItem> {
-    submenu(super::print::menu_items(), "Page Breaks")
+/// `grouped` is whether sheets are, when Excel greys Reset All Page
+/// Breaks and not the others.
+pub fn page_breaks_menu(grouped: bool) -> Vec<MenuItem> {
+    let items = submenu(super::print::menu_items(), "Page Breaks").into_iter();
+    let off = |item: &MenuItem| {
+        let MenuItem::Action { action, .. } = item else {
+            return false;
+        };
+        action.partial_eq(&super::print::ResetPageBreaks)
+    };
+    items
+        .map(|item| {
+            let off = grouped && off(&item);
+            item.disabled(off)
+        })
+        .collect()
 }
 
 /// The Tab Color submenu of a sheet tab's menu.

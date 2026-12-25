@@ -64,6 +64,7 @@ pub const TIMELINE: Tab = Tab {
                     3,
                     &[Text("Timeline Caption:"), Field("timeline_caption", 0)],
                 ),
+                Separator,
                 Large("report_connections"),
             ])],
         },

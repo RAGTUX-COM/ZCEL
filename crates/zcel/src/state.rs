@@ -128,9 +128,11 @@ use pivots::PivotStep;
 pub use pivots::{
     FilterChoice, PivotChoices, PivotDesign, PivotStyleOption, ValueSettings, value_field_name,
 };
+pub use print::too_much;
 pub use shapes::{AlignWay, LetterStyle, SHAPE_SIDE};
 pub use slicers::{
-    SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot, SlicerView,
+    FilterConnection, SlicerConnection, SlicerKeys, SlicerMeasure, SlicerSettings, SlicerSpot,
+    SlicerView,
 };
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
@@ -1478,11 +1480,16 @@ impl GridState {
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
     /// cells `range` does not all cover: such a block changes only as a
-    /// whole, as in Excel.
+    /// whole, as in Excel. A block on a sheet grouped with this one, which
+    /// takes the same entry, counts too.
     fn breaks_array(&self, at: CellRef, range: CellRange) -> bool {
-        self.book
-            .fixed_array(self.sheet, at)
-            .is_some_and(|block| !(range.contains(block.start) && range.contains(block.end)))
+        let mut sheets = self.group_others();
+        sheets.push(self.sheet);
+        sheets.into_iter().any(|sheet| {
+            self.book
+                .fixed_array(sheet, at)
+                .is_some_and(|block| !(range.contains(block.start) && range.contains(block.end)))
+        })
     }
 
     /// Ctrl+Shift+Enter: enters the formula being edited over the whole

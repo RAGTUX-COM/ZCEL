@@ -277,7 +277,7 @@ pub const FORMULAS: Tab = Tab {
                     "K",
                     fluent("error_circle"),
                     act!(ra::ErrorChecking),
-                    |_| ra::error_checking_menu(),
+                    ra::error_checking_menu,
                 )
                 .says("Go through the cells that may hold an error."),
                 button(

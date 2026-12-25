@@ -212,13 +212,16 @@ impl GridState {
     }
 
     /// Ctrl+8: shows or hides the outline bar. Like gridlines this is how
-    /// the sheet is viewed, saved with the file and not an undo step.
+    /// the sheet is viewed, saved with the file and not an undo step, and
+    /// done to every sheet of a group.
     pub fn toggle_outline_symbols(&mut self) {
         if !self.commit() || self.refuse_final() {
             return;
         }
         let show = !self.show_outline_symbols();
-        self.book.set_show_outline_symbols(self.sheet, show);
+        for sheet in self.shown_together() {
+            self.book.set_show_outline_symbols(sheet, show);
+        }
         self.revision += 1;
     }
 

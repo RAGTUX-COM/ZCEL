@@ -3,8 +3,8 @@
 //! range pointed at so the arrows and the mouse change it and Enter
 //! takes it, or written at once as one undoable step.
 
-use zcel_core::CellRange;
 use zcel_core::autosum::{AutoSum, AutoSumFunction, auto_sum};
+use zcel_core::{CellRange, CellRef};
 
 use super::{EditKind, Editor, GridState, Point, protection};
 
@@ -56,13 +56,9 @@ impl GridState {
                 Ok(())
             }
             AutoSum::Write { cells, selection } => {
-                let sheet = self.sheet;
-                self.apply(
-                    cells
-                        .into_iter()
-                        .map(|(at, formula)| (sheet, at, formula))
-                        .collect(),
-                );
+                // Of sheets grouped each gets the formulas of the one
+                // shown, as it gets what is typed.
+                self.apply_grouped(cells);
                 // The active cell stays, as far as the selection still
                 // holds it.
                 let active = if selection.contains(self.active) {
@@ -89,28 +85,41 @@ impl GridState {
     /// stay selected, each grown over the totals put under or beside it.
     fn auto_sum_areas(&mut self, function: AutoSumFunction) -> Result<(), &'static str> {
         let (sheet, active) = (self.sheet, self.active);
-        let mut edits = Vec::new();
+        let mut edits: Vec<(CellRef, String)> = Vec::new();
         let mut selected = Vec::new();
         for area in self.areas() {
             let first = self.merge_anchor(area.start);
             match auto_sum(&self.book, sheet, area, first, function) {
                 AutoSum::Propose { at, formula, .. } => {
-                    edits.push((sheet, at, formula));
+                    edits.push((at, formula));
                     selected.push(area);
                 }
                 AutoSum::Write { cells, selection } => {
-                    edits.extend(cells.into_iter().map(|(at, formula)| (sheet, at, formula)));
+                    edits.extend(cells);
                     selected.push(selection);
                 }
                 AutoSum::Total { .. } => return Err(super::MULTIPLE_SELECTIONS),
             }
         }
         let refusals = self.refusal_count();
-        self.apply(edits);
+        self.apply_grouped(edits);
         if self.refusal_count() == refusals {
             self.select_areas(selected, active);
         }
         Ok(())
+    }
+
+    /// Writes `cells` on the sheet shown and on those grouped with it, as
+    /// one undoable step.
+    fn apply_grouped(&mut self, cells: Vec<(CellRef, String)>) {
+        let mut sheets = self.group_others();
+        sheets.push(self.sheet);
+        let edits = sheets.into_iter().flat_map(|sheet| {
+            let cells = cells.iter();
+            cells.map(move |(at, formula)| (sheet, *at, formula.clone()))
+        });
+        let edits = edits.collect();
+        self.apply(edits);
     }
 }
 

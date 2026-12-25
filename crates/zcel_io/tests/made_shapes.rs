@@ -11,7 +11,8 @@ use zcel_core::shape::text::{TextAlign, TextAnchor};
 use zcel_core::shape::{Dash, Fill, Object, ObjectKind, Shape};
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, Marker, SheetId};
 use zcel_io::shapes::{
-    LetterEdit, NewShape, ShapeEdit, ThemeStyle, edited, free_number, grouped, new_shape, ungrouped,
+    EffectKind, LetterEdit, NewShape, ShapeEdit, ThemeStyle, edited, free_number, glows, grouped,
+    new_shape, shadows, soft_edges, ungrouped,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -209,6 +210,60 @@ fn a_shape_is_given_looks_and_text() {
         look.text.as_ref().unwrap().paragraphs[0].runs[0].look.color,
         None
     );
+}
+
+/// A shape is given shadows, glows and soft edges, and so are a line and
+/// every shape of a group; taken off, the shape keeps none, and one whose
+/// style is the theme's with a shadow says so, as Excel's does
+/// (`<a:effectLst/>`, read from Excel after `Shadow.Visible = False`).
+#[test]
+fn a_shape_is_given_effects_and_loses_them() {
+    let shadow = ShapeEdit::Look(shadows()[0].1[0]);
+    let glow = ShapeEdit::Look(glows()[2]);
+    let soft = ShapeEdit::Look(soft_edges()[1]);
+    let rectangle = by_label("Rectangle").unwrap();
+    let line = by_label("Line").unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let both = [shadow.clone(), glow.clone(), soft];
+    book.paste_drawing(sheet, edited(&made(rectangle, 1, 1), &both).unwrap());
+    let glowing = std::slice::from_ref(&glow);
+    book.paste_drawing(sheet, edited(&made(line, 5, 1), glowing).unwrap());
+    let (back, _) = again(&book, None);
+    for book in [&book, &back] {
+        let all: Vec<&Drawing> = book.drawings(book.first_sheet()).collect();
+        let effects = &shape(object(all[0])).effects;
+        assert!(effects.shadow.is_some() && effects.glow.is_some());
+        assert!(effects.soft.is_some());
+        let effects = &shape(object(all[1])).effects;
+        assert!(effects.shadow.is_none() && effects.glow.is_some());
+    }
+    let drawing = back.drawings(back.first_sheet()).next().unwrap();
+    let less = edited(drawing, &[ShapeEdit::NoEffect(EffectKind::Shadow)]).unwrap();
+    let effects = &shape(object(&less)).effects;
+    assert!(effects.shadow.is_none() && effects.glow.is_some());
+
+    let intense = ThemeStyle {
+        line: (0, ShapeColor::theme(4)),
+        fill: (3, ShapeColor::theme(4)),
+        effect: 3,
+        text: ShapeColor::theme(0),
+    };
+    let none = ShapeEdit::NoEffect(EffectKind::Shadow);
+    let xml = |edits: &[ShapeEdit]| {
+        let new = edited(&made(rectangle, 1, 1), edits).unwrap();
+        new.source.unwrap().0.to_string()
+    };
+    assert!(xml(&[ShapeEdit::Style(intense), none.clone()]).contains("<a:effectLst/>"));
+    assert!(!xml(&[none]).contains("effectLst"));
+
+    let two = [1, 5].map(|col| (made(rectangle, col, 1), place(col, 1).1));
+    let (anchor, at) = place(1, 1);
+    let group = grouped(&two, "Group 3", 3, anchor, at).unwrap();
+    let group = edited(&group, &[shadow]).unwrap();
+    for member in members(&group) {
+        assert!(shape(member).effects.shadow.is_some());
+    }
 }
 
 /// A shape of the file changed keeps what zcel does not read, and the

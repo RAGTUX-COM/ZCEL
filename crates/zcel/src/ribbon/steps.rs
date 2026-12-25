@@ -132,9 +132,14 @@ pub static PIVOT_ANALYZE: &[Step] = &[
 ];
 
 pub static PIVOT_CHART_ANALYZE: &[Step] = &[
+    Step(&[("pivot_chart_analyze.active_field", 1)]),
     Step(&[("pivot_chart_analyze.calculations", 1)]),
-    Step(&[("pivot_chart_analyze.filter", 1)]),
-    Step(&[("pivot_chart_analyze.pivotchart", FOLDED)]),
+    Step(&[
+        ("pivot_chart_analyze.pivotchart", FOLDED),
+        ("pivot_chart_analyze.filter", 1),
+        ("pivot_chart_analyze.actions", 1),
+        ("pivot_chart_analyze.show_hide", 1),
+    ]),
     Step(&[("pivot_chart_analyze.actions", FOLDED)]),
     Step(&[("pivot_chart_analyze.show_hide", FOLDED)]),
     Step(&[("pivot_chart_analyze.calculations", FOLDED)]),
@@ -230,7 +235,6 @@ pub static HEADER_FOOTER: &[Step] = &[
     Step(&[("header_footer.elements", FOLDED)]),
 ];
 
-/// Read off Excel's Slicer tab narrowed by hand, not by the sweep.
 pub static SLICER: &[Step] = &[
     Step(&[("slicer.arrange", 1)]),
     Step(&[("slicer.slicer_styles", 1)]),
@@ -245,7 +249,6 @@ pub static SLICER: &[Step] = &[
     Step(&[("slicer.size", FOLDED)]),
 ];
 
-/// Read off Excel's Timeline tab narrowed by hand, not by the sweep.
 pub static TIMELINE: &[Step] = &[
     Step(&[("timeline.arrange", 1)]),
     Step(&[("timeline.timeline_styles", 1)]),

@@ -48,6 +48,7 @@ pub(crate) mod links;
 mod objects;
 mod pivot_filters;
 mod pivot_formats;
+mod pivot_options;
 pub(crate) mod pivots;
 mod privacy;
 pub(crate) mod properties;
@@ -709,9 +710,30 @@ pub(crate) fn merge(
         if !name.starts_with("_xlnm.")
             || name == "_xlnm._FilterDatabase"
             || crate::advanced_filter_name(&name).is_some()
-            || crate::print::is_print_name(&name)
         {
             continue;
+        }
+        // The book writes the print areas and titles it could read. One
+        // made of a formula, such as OFFSET, it could not, and it stays
+        // unless the sheet has been given another.
+        if crate::print::is_print_name(&name) {
+            let index = tag.get("localSheetId").and_then(|i| i.parse().ok());
+            let Some(index) = index else {
+                continue;
+            };
+            let read = orig_sheets.get(index).is_none_or(|o: &SheetEntry| {
+                crate::print::reads_as_ranges(&inner_text(&child.xml), &o.name)
+            });
+            let now = placed.iter().position(|p| p.original == Some(index));
+            let replaced = now.is_some_and(|now| {
+                names.iter().filter_map(|n| Tag::parse(n)).any(|t| {
+                    t.get("name").is_some_and(|n| n.eq_ignore_ascii_case(&name))
+                        && t.get("localSheetId") == Some(now.to_string())
+                })
+            });
+            if read || replaced {
+                continue;
+            }
         }
         match tag.get("localSheetId") {
             Some(index) => {
@@ -1442,7 +1464,22 @@ impl Rels {
     }
 
     fn by_id(&self, id: &str) -> Option<Rel> {
-        self.all().into_iter().find(|r| r.id == id)
+        // Only those that hold the id as it is written are read: a file
+        // may name a relationship once for each of very many.
+        let plain = !id.contains(['&', '<', '>', '"', '\'']);
+        self.doc
+            .children_named("Relationship")
+            .filter(|c| !plain || c.xml.contains(id))
+            .filter_map(|c| {
+                let tag = Tag::parse(&c.xml)?;
+                Some(Rel {
+                    id: tag.get("Id")?,
+                    kind: tag.get("Type")?,
+                    target: tag.get("Target")?,
+                    external: tag.get("TargetMode").as_deref() == Some("External"),
+                })
+            })
+            .find(|r| r.id == id)
     }
 
     fn fresh_id(&self) -> String {
@@ -3389,5 +3426,26 @@ mod tests {
             Some(WORKSHEET_TYPE)
         );
         assert!(!types.to_xml().contains("calcChain"));
+    }
+
+    /// A relationship asked for by each of thousands of elements is found
+    /// without reading the thousands of others each time.
+    #[test]
+    fn a_relationship_is_found_among_very_many() {
+        let many: String = (0..8000)
+            .map(|i| format!(r#"<Relationship Id="a{i}" Type="t" Target="p{i}.xml"/>"#))
+            .collect();
+        let rels = Rels::parse(&format!(
+            r#"<Relationships xmlns="{PACKAGE_RELS_NS}">{many}<Relationship Id="x&amp;y" Type="t" Target="q.xml"/></Relationships>"#
+        ))
+        .unwrap();
+        let started = std::time::Instant::now();
+        for i in 0..8000 {
+            assert!(rels.by_id(&format!("none{i}")).is_none());
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        assert_eq!(rels.by_id("a7999").unwrap().target, "p7999.xml");
+        assert_eq!(rels.by_id("a7").unwrap().target, "p7.xml");
+        assert_eq!(rels.by_id("x&y").unwrap().target, "q.xml");
     }
 }

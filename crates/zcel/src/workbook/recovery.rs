@@ -427,12 +427,13 @@ mod tests {
 
     #[test]
     fn a_crash_writes_the_changes_kept_to_the_recovery_copy() {
-        let dir = std::env::temp_dir().join(format!("zcel-crash-{}", std::process::id()));
+        let dir = crate::test_folder::Folder::new("crash");
         let mut book = Book::new();
         let sheet = book.first_visible_sheet();
         book.set_input(sheet, zcel_core::CellRef::new(0, 0), "kept")
             .unwrap();
-        let copy = dir.join("0000000000000001.xlsx");
+        // Its folder is made when the first copy is.
+        let copy = dir.join("recovery").join("0000000000000001.xlsx");
         let source = PathBuf::from(r"C:\books\Budget.xlsx");
         let at_risk = AtRisk {
             revision: 1,
@@ -451,7 +452,6 @@ mod tests {
         );
         let meta = std::fs::read_to_string(meta_path(&copy)).unwrap();
         assert_eq!(PathBuf::from(meta), source);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A window with an unsaved change.
@@ -532,8 +532,7 @@ mod tests {
     /// and saving the recovered workbook there must not keep it.
     #[gpui::test]
     fn a_recovered_copy_without_custom_xml_drops_the_originals(cx: &mut gpui::TestAppContext) {
-        let dir = std::env::temp_dir().join(format!("zcel-recover-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_folder::Folder::new("recover");
         let (original, copy) = (dir.join("book.xlsx"), dir.join("copy.xlsx"));
         let book = Book::new();
         zcel_io::save(&book, book.first_visible_sheet(), &copy).unwrap();
@@ -547,6 +546,5 @@ mod tests {
             assert_eq!(wb.path.as_ref(), Some(&original));
             assert!(wb.state.book.properties().drop_custom_xml);
         });
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

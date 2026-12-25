@@ -8,7 +8,6 @@ $fixtures = Resolve-Path "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\m
 python -I -X utf8 "$PSScriptRoot\add-linked-objects.py" "$fixtures\embedded.xlsx" "$Folder\by-hand.xlsx"
 if ($LASTEXITCODE) { throw 'add-linked-objects.py failed' }
 $x = Start-OwnExcel -Seconds 100
-$x.AskToUpdateLinks = $false
 try {
     $w = $x.Workbooks.Open("$Folder\by-hand.xlsx", 0)
     $w.RemovePersonalInformation = $true
