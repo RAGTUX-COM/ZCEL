@@ -4,7 +4,7 @@
 //! whole or in part (Paste Special), tiling it over a larger selection,
 //! and moving the references of a cut along with its cells.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -91,6 +91,13 @@ pub struct Clip {
     /// and right of this one's first cell its own lands in a paste,
     /// where the areas close up into one block.
     pub(super) rest: Vec<(Clip, (u32, u32))>,
+}
+
+/// What copied cells show, as [`Clip`] holds it.
+struct Results {
+    values: Vec<(CellRef, String)>,
+    shown: Vec<(CellRef, CellValue)>,
+    untyped_values: Vec<(CellRef, CellInput)>,
 }
 
 /// One of several things pasted together ([`GridState::paste_items`]).
@@ -566,6 +573,86 @@ impl GridState {
         Some(text)
     }
 
+    /// What `cells` of `sheet`, each with its input, show now.
+    fn results_of<'a>(
+        &self,
+        sheet: SheetId,
+        cells: impl Iterator<Item = &'a (CellRef, String)> + Clone,
+    ) -> Results {
+        let book = &self.book;
+        let values = cells
+            .clone()
+            .map(|(at, input)| {
+                let value = book
+                    .get(sheet, *at)
+                    .map_or_else(|| input.clone(), value_as_input);
+                (*at, value)
+            })
+            .collect();
+        let shown = match book.calc_settings().automatic {
+            true => Vec::new(),
+            false => cells
+                .clone()
+                .filter(|(_, input)| input.starts_with('='))
+                .filter_map(|(at, _)| Some((*at, book.get(sheet, *at)?.clone())))
+                .collect(),
+        };
+        let untyped_values = cells
+            .filter_map(|(at, _)| Some((*at, book.untyped_value(sheet, *at)?)))
+            .collect();
+        Results {
+            values,
+            shown,
+            untyped_values,
+        }
+    }
+
+    /// `clip` to paste now: where it is the copy last made here, the
+    /// formulas copied that are still in their cells give what they show
+    /// now and not what they showed when they were copied, which another
+    /// calculation may have changed since. A cell changed since the copy
+    /// is pasted as it was.
+    fn with_results_now(&self, mut clip: Clip) -> Clip {
+        if self.clip.as_ref().is_none_or(|c| c.id != clip.id) {
+            return clip;
+        }
+        let rest = std::mem::take(&mut clip.rest);
+        self.refresh_results(&mut clip);
+        clip.rest = rest;
+        for (area, _) in &mut clip.rest {
+            self.refresh_results(area);
+        }
+        clip
+    }
+
+    fn refresh_results(&self, clip: &mut Clip) {
+        let Some(sheet) = clip.sheet.filter(|s| self.book.contains_sheet(*s)) else {
+            return;
+        };
+        if clip.turned {
+            return;
+        }
+        let same = |(at, input): &&(CellRef, String)| {
+            input.starts_with('=')
+                && self
+                    .book
+                    .input(sheet, *at)
+                    .is_some_and(|now| now.as_ref() == input.as_str())
+        };
+        let formulas: Vec<&(CellRef, String)> = clip.cells.iter().filter(same).collect();
+        if formulas.is_empty() {
+            return;
+        }
+        let now = self.results_of(sheet, formulas.iter().copied());
+        let taken: HashSet<CellRef> = formulas.iter().map(|(at, _)| *at).collect();
+        clip.values.retain(|(at, _)| !taken.contains(at));
+        clip.values.extend(now.values);
+        clip.shown.retain(|(at, _)| !taken.contains(at));
+        clip.shown.extend(now.shown);
+        clip.untyped_values.retain(|(at, _)| !taken.contains(at));
+        clip.untyped_values.extend(now.untyped_values);
+    }
+
     /// Copies (or cuts) `source`, returning the clipboard text.
     pub(super) fn copy_range(&mut self, source: CellRange, cut: bool) -> String {
         let (book, sheet) = (&self.book, self.sheet);
@@ -595,23 +682,11 @@ impl GridState {
             '\t',
             "\n",
         );
-        let values = cells
-            .iter()
-            .map(|(at, input)| {
-                let value = book
-                    .get(sheet, *at)
-                    .map_or_else(|| input.clone(), value_as_input);
-                (*at, value)
-            })
-            .collect();
-        let shown = match book.calc_settings().automatic {
-            true => Vec::new(),
-            false => cells
-                .iter()
-                .filter(|(_, input)| input.starts_with('='))
-                .filter_map(|(at, _)| Some((*at, book.get(sheet, *at)?.clone())))
-                .collect(),
-        };
+        let Results {
+            values,
+            shown,
+            untyped_values,
+        } = self.results_of(sheet, cells.iter());
         let col_widths = (source.start.col..=last_col)
             .map(|col| (col, book.col_width_setting(sheet, col)))
             .collect();
@@ -619,10 +694,6 @@ impl GridState {
         let untyped = cells
             .iter()
             .filter_map(|(at, _)| Some((*at, book.untyped_input(sheet, *at)?)))
-            .collect();
-        let untyped_values = cells
-            .iter()
-            .filter_map(|(at, _)| Some((*at, book.untyped_value(sheet, *at)?)))
             .collect();
         let kept = cells
             .iter()
@@ -806,12 +877,22 @@ impl GridState {
         text: Option<&str>,
         special: &PasteSpecial,
     ) -> Result<(), MergeError> {
+        let clip = clip.map(|clip| self.with_results_now(clip));
+        self.paste_clip(clip, text, special)
+    }
+
+    fn paste_clip(
+        &mut self,
+        clip: Option<Clip>,
+        text: Option<&str>,
+        special: &PasteSpecial,
+    ) -> Result<(), MergeError> {
         // A copy is pasted on every sheet of a group, as in Excel; cut
         // cells can only move to one place.
         if self.editor.is_none() && !clip.as_ref().is_some_and(|c| c.cut) {
             let mut result = Ok(());
             let each = |s: &mut Self| {
-                result = s.try_paste_from(clip.clone(), text, special);
+                result = s.paste_clip(clip.clone(), text, special);
                 result.is_ok()
             };
             if self.over_group_while(each) {
@@ -917,7 +998,7 @@ impl GridState {
         }
         let mut result = Ok(());
         self.over_these(areas, |s| {
-            result = s.try_paste_from(Some(clip.clone()), None, special);
+            result = s.paste_clip(Some(clip.clone()), None, special);
             result.is_ok()
         });
         result
@@ -2965,6 +3046,50 @@ mod tests {
             show(&s, &["B9", "H1", "C2", "D1", "B4"]),
             ["70", "77", "2", "70", "40"]
         );
+    }
+
+    /// Excel 365: after a calculation that leaves the copy there
+    /// (Ctrl+Alt+F9), every paste shows what the source shows then.
+    #[test]
+    fn under_manual_calculation_a_copy_pasted_later_shows_its_source_as_it_is() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet;
+        s.book.set_input(sheet, at("A1"), "1").unwrap();
+        s.book.set_input(sheet, at("B1"), "=$A$1*2").unwrap();
+        s.book.set_input(sheet, at("B2"), "=$A$1/3").unwrap();
+        s.book.set_calc_settings(zcel_core::CalcSettings {
+            automatic: false,
+            ..Default::default()
+        });
+        let paste = |s: &mut GridState, to: &str, what: PasteWhat| {
+            select(s, to, to);
+            let clip = s.clip().cloned();
+            let special = PasteSpecial {
+                what,
+                ..PasteSpecial::default()
+            };
+            s.try_paste_from(clip, None, &special).unwrap();
+            s.display(at(to)).unwrap_or_default()
+        };
+        select(&mut s, "B1", "B2");
+        s.copy(false);
+        // The source waits for calculation: so does what it shows.
+        s.book.set_input(sheet, at("A1"), "5").unwrap();
+        assert_eq!(paste(&mut s, "D1", PasteWhat::All), "2");
+        assert_eq!(paste(&mut s, "E1", PasteWhat::Values), "2");
+        s.calculate_all();
+        for (to, what) in [
+            ("F1", PasteWhat::All),
+            ("G1", PasteWhat::Formulas),
+            ("H1", PasteWhat::Values),
+        ] {
+            assert_eq!(paste(&mut s, to, what), "10", "{to}");
+        }
+        assert_eq!(s.value(at("H2")), Some(&CellValue::Number(5. / 3.)));
+        // A cell typed in since is pasted as it was copied.
+        s.book.set_input(sheet, at("B1"), "=$A$1*3").unwrap();
+        s.calculate_all();
+        assert_eq!(paste(&mut s, "J1", PasteWhat::Values), "2");
     }
 
     #[test]

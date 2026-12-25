@@ -1069,6 +1069,9 @@ ordinary code changes meet the optimised build before a tag.
   ribbon's typed boxes, and begin an entry through the formula bar. It is
   as if typed there: Enter or OK takes it, Esc does not. Boxes that cannot
   be typed in say that they are read only.
+- Under manual calculation, a formula copied and pasted later shows what
+  its source shows when it is pasted, as in Excel, and not what it showed
+  when it was copied.
 
 ## [0.2.0] - 2026-12-15
 
