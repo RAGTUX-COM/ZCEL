@@ -789,15 +789,21 @@ impl<'a> Player<'a> {
         // A curve is followed in steps by its length in pixels.
         let is_curve = |s: &&Segment| matches!(s, Segment::Cubic(..));
         let curves = path.iter().filter(is_curve).count() as f64;
-        let mut work = 200. * (curves * length * scale).sqrt();
+        let mut dashes = 0.;
+        let work = 200. * (curves * length * scale).sqrt();
         if each * scale < 0.3 || length / each > 50_000. {
             lengths.clear();
         } else {
-            work += 400. * length / each;
+            dashes = length / each;
         }
-        if !self.canvas.spend(work as u64) {
+        if !self.canvas.spend((work + 400. * dashes) as u64) {
             return None;
         }
+        // While the outline is made, its corners and ends, round ones above
+        // all, take many times what the path does.
+        let _corners = self
+            .canvas
+            .hold(512 * (path.len() as u64 + dashes as u64))?;
         // Around a closed figure Excel starts the dashes of GDI+'s pens half
         // a pen's width early.
         let closed = path.last() == Some(&Segment::Close);
@@ -1573,6 +1579,17 @@ mod tests {
         // And what is ordinary is drawn many times over.
         let line = times(500, &|p| p.polyline(&[(10., 10.), (60., 40.)], false));
         assert!(line > 1_000, "{line}");
+    }
+
+    #[test]
+    fn an_outline_too_long_to_hold_is_not_made() {
+        let canvas = Canvas::new(50, 50).unwrap();
+        let mut player = Player::new(canvas, Affine::IDENTITY, 1., FontBook::system());
+        let points: Vec<Point> = (0..1_100_000).map(|i| (f64::from(i % 50), 9.)).collect();
+        player.polyline(&points[..1_000], false);
+        assert!(!player.canvas.is_spent());
+        player.polyline(&points, false);
+        assert!(player.canvas.is_spent());
     }
 
     #[test]
