@@ -6586,6 +6586,8 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   left alone. Nine are filled as the example meant where Excel's own fill
   goes wrong; the tests name them. 69 of the columns were written after
   the engine's costs were settled: 65 the same, two left, two of the nine.
+  Since 2026-12-25 a search gives up after a count of work (`Work`), not
+  after three seconds, so that a slow computer fills what a fast one does.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.

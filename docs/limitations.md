@@ -606,8 +606,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or cut a word's last letters. Of 327 columns filled by Excel it fills
   294 the same, leaves 24 alone, and fills nine as the example meant where
   Excel's fill goes wrong further down (`one; two;three` for a list that
-  should read `one; two; three`). A pattern not found in three seconds,
-  as among a dozen columns of long text, is given up.
+  should read `one; two; three`). A pattern that takes more than a set
+  amount of work to find, as among a dozen columns of long text, is given
+  up: the same cells on every computer.
 - **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
   so it has the limits of zcel's PivotTables. A subtotal by one of
   several functions is `#REF!`, and the older form that names it
