@@ -11,6 +11,8 @@
 //! [`call_function`], so a result agrees with the formula a user would
 //! write to check it.
 
+use std::cell::{Cell, RefCell};
+
 mod anova;
 mod compare;
 mod random;
@@ -27,7 +29,7 @@ pub use summary::{Describe, Histogram};
 
 use crate::book::text_input;
 use crate::chart::{AxisOptions, Chart, ChartForm, Datum, LegendPos, Plot, Series, Source};
-use crate::formula::{Given, call_function, quote_sheet_name};
+use crate::formula::{CellSource, Given, call_function, quote_sheet_name};
 use crate::style::{Border, BorderStyle, HAlign};
 use crate::{
     Book, CellError, CellRange, CellRef, CellValue, NumberFormat, SheetEdit, SheetId, StylePatch,
@@ -322,6 +324,23 @@ const NOT_ONE_LINE: &str = "Input range must be a single row or column.";
 const OFF_THE_SHEET: &str = "Estimated output table will extend beyond the bounds of the \
      worksheet. Please choose a different reference.";
 
+/// The most cells a tool writes, four whole columns: as many as an array
+/// has. The results are held in memory several times over, as they are
+/// written and to be undone.
+const MOST_WRITTEN: u64 = 1 << 22;
+const TOO_LARGE: &str = "The results would take more than 4,194,304 cells, the most a tool can \
+     write. Please ask for fewer.";
+
+/// The most cells a tool reads of one input, sixteen whole columns; the
+/// blank ones after a line's last number are not counted.
+const MOST_READ: usize = 1 << 24;
+const TOO_MUCH: &str = "The input range has more than 16,777,216 values, the most a tool can \
+     read. Please choose a smaller one.";
+
+/// How many steps of a long loop go by between two looks at whether to go
+/// on.
+const LOOKED_EVERY: u32 = 4096;
+
 impl Tool {
     /// The tool's name, as the Data Analysis list and its messages have it.
     pub fn name(&self) -> &'static str {
@@ -352,72 +371,94 @@ impl Tool {
 
     /// Runs the tool on `book`, for its results to be written at `place`.
     pub fn run(&self, book: &Book, place: Place) -> Result<Report, ToolError> {
-        let mut page = Page::new(book, place);
+        let report = self.run_watched(book, place, &mut |_| true)?;
+        Ok(report.expect("nothing stopped it"))
+    }
+
+    /// The same, calling `watch` every so often with the share of the work
+    /// that is done, 0 to 1. The run ends, with no report, when it says
+    /// `false`.
+    pub fn run_watched(
+        &self,
+        book: &Book,
+        place: Place,
+        watch: &mut dyn FnMut(f64) -> bool,
+    ) -> Result<Option<Report>, ToolError> {
+        let mut page = Page::new(book, place, watch);
+        let ran = self.write(&mut page);
+        if page.stopped.get() {
+            return Ok(None);
+        }
+        ran?;
+        page.finish().map(Some)
+    }
+
+    fn write(&self, page: &mut Page) -> Result<(), ToolError> {
         match self {
             Self::AnovaSingle {
                 input,
                 by,
                 labels,
                 alpha,
-            } => anova::single(&mut page, *input, *by, *labels, *alpha)?,
+            } => anova::single(page, *input, *by, *labels, *alpha)?,
             Self::AnovaReplicated {
                 input,
                 rows_per_sample,
                 alpha,
-            } => anova::replicated(&mut page, *input, *rows_per_sample, *alpha)?,
+            } => anova::replicated(page, *input, *rows_per_sample, *alpha)?,
             Self::AnovaPlain {
                 input,
                 labels,
                 alpha,
-            } => anova::plain(&mut page, *input, *labels, *alpha)?,
+            } => anova::plain(page, *input, *labels, *alpha)?,
             Self::Correlation { input, by, labels } => {
-                compare::matrix(&mut page, *input, *by, *labels, false)?;
+                compare::matrix(page, *input, *by, *labels, false)?;
             }
             Self::Covariance { input, by, labels } => {
-                compare::matrix(&mut page, *input, *by, *labels, true)?;
+                compare::matrix(page, *input, *by, *labels, true)?;
             }
-            Self::Describe(asked) => summary::describe(&mut page, asked)?,
+            Self::Describe(asked) => summary::describe(page, asked)?,
             Self::Smoothing {
                 input,
                 labels,
                 damping,
                 chart,
                 errors,
-            } => series::smoothing(&mut page, *input, *labels, *damping, *chart, *errors)?,
-            Self::FTest(samples) => compare::f_test(&mut page, samples)?,
+            } => series::smoothing(page, *input, *labels, *damping, *chart, *errors)?,
+            Self::FTest(samples) => compare::f_test(page, samples)?,
             Self::Fourier {
                 input,
                 labels,
                 inverse,
-            } => series::fourier(&mut page, *input, *labels, *inverse)?,
-            Self::Histogram(asked) => summary::histogram(&mut page, asked)?,
+            } => series::fourier(page, *input, *labels, *inverse)?,
+            Self::Histogram(asked) => summary::histogram(page, asked)?,
             Self::MovingAverage {
                 input,
                 labels,
                 interval,
                 chart,
                 errors,
-            } => series::moving_average(&mut page, *input, *labels, *interval, *chart, *errors)?,
-            Self::Random(asked) => random::generate(&mut page, asked)?,
-            Self::Rank { input, by, labels } => summary::rank(&mut page, *input, *by, *labels)?,
-            Self::Regression(asked) => regression::run(&mut page, asked)?,
+            } => series::moving_average(page, *input, *labels, *interval, *chart, *errors)?,
+            Self::Random(asked) => random::generate(page, asked)?,
+            Self::Rank { input, by, labels } => summary::rank(page, *input, *by, *labels)?,
+            Self::Regression(asked) => regression::run(page, asked)?,
             Self::Sampling {
                 input,
                 labels,
                 method,
-            } => series::sampling(&mut page, *input, *labels, *method)?,
+            } => series::sampling(page, *input, *labels, *method)?,
             Self::TTest {
                 kind,
                 samples,
                 difference,
-            } => compare::t_test(&mut page, *kind, samples, *difference)?,
+            } => compare::t_test(page, *kind, samples, *difference)?,
             Self::ZTest {
                 samples,
                 difference,
                 variances,
-            } => compare::z_test(&mut page, samples, *difference, *variances)?,
+            } => compare::z_test(page, samples, *difference, *variances)?,
         }
-        page.finish()
+        Ok(())
     }
 }
 
@@ -460,7 +501,10 @@ fn ratio(a: f64, b: f64) -> Stat {
 /// `None` for the blank cells.
 struct Variable {
     label: Option<Written>,
+    /// As far as the last number.
     values: Vec<Option<f64>>,
+    /// How many cells there are, the blank ones after those values too.
+    count: usize,
     /// The cells of the values, without the label's.
     range: CellRange,
 }
@@ -468,6 +512,14 @@ struct Variable {
 impl Variable {
     fn numbers(&self) -> Vec<f64> {
         self.values.iter().flatten().copied().collect()
+    }
+
+    /// The values, if no cell is blank.
+    fn full(&self) -> Option<Vec<f64>> {
+        match self.values.len() == self.count {
+            true => self.values.iter().copied().collect(),
+            false => None,
+        }
     }
 
     /// The label, or the name a variable without labels is given; a blank
@@ -495,10 +547,15 @@ struct Page<'a> {
     charts: Vec<(u32, u32, Chart)>,
     rows: u32,
     cols: u32,
+    /// Told how far the tool is, and says whether it is to go on.
+    watch: RefCell<&'a mut dyn FnMut(f64) -> bool>,
+    /// The steps since it was last asked.
+    steps: Cell<u32>,
+    stopped: Cell<bool>,
 }
 
 impl<'a> Page<'a> {
-    fn new(book: &'a Book, place: Place<'a>) -> Self {
+    fn new(book: &'a Book, place: Place<'a>, watch: &'a mut dyn FnMut(f64) -> bool) -> Self {
         let (to, at, apart) = match place {
             Place::Sheet(to, at) => (to, at, false),
             Place::Book(to) => (to, CellRef::new(0, 0), true),
@@ -515,6 +572,46 @@ impl<'a> Page<'a> {
             charts: Vec::new(),
             rows: 1,
             cols: 1,
+            watch: RefCell::new(watch),
+            steps: Cell::new(0),
+            stopped: Cell::new(false),
+        }
+    }
+
+    /// Step `done` of the `of` of a long loop: an error, for the tool to
+    /// end with, when it is to stop.
+    fn step(&self, done: usize, of: usize) -> Result<(), ToolError> {
+        let steps = self.steps.get() + 1;
+        self.steps.set(steps % LOOKED_EVERY);
+        match steps < LOOKED_EVERY {
+            true => Ok(()),
+            false => self.stage(done, of),
+        }
+    }
+
+    /// The same for a step that takes long by itself.
+    fn stage(&self, done: usize, of: usize) -> Result<(), ToolError> {
+        let share = done as f64 / of.max(1) as f64;
+        match (self.watch.borrow_mut())(share.min(1.)) {
+            true => Ok(()),
+            false => {
+                self.stopped.set(true);
+                refuse("")
+            }
+        }
+    }
+
+    /// Refuses results of so many rows and columns that they do not fit
+    /// the sheet or are too many, before any is worked out.
+    fn room(&self, rows: u64, cols: u64) -> Result<(), ToolError> {
+        if u64::from(self.at.row) + rows > u64::from(crate::MAX_ROWS)
+            || u64::from(self.at.col) + cols > u64::from(crate::MAX_COLS)
+        {
+            return refuse(OFF_THE_SHEET);
+        }
+        match rows * cols > MOST_WRITTEN {
+            true => refuse(TOO_LARGE),
+            false => Ok(()),
         }
     }
 
@@ -608,7 +705,9 @@ impl<'a> Page<'a> {
         match self.apart {
             false => Source::reading(self.absolute(input, variable.range)),
             true => Source {
-                cached: (variable.values.iter())
+                cached: (variable.values.iter().copied())
+                    .chain(std::iter::repeat(None))
+                    .take(variable.count)
                     .map(|v| v.map(Datum::Number))
                     .collect(),
                 ..Source::default()
@@ -642,15 +741,9 @@ impl<'a> Page<'a> {
         self.charts.push((place.0, place.1, chart));
     }
 
-    /// The variables of an input, all of its cells numbers but the labels
-    /// and the blank ones.
-    fn variables(
-        &self,
-        input: Input,
-        by: GroupedBy,
-        labels: bool,
-    ) -> Result<Vec<Variable>, ToolError> {
-        // Whole columns are read as far as anything is written.
+    /// The cells of an input: whole columns and rows are read as far as
+    /// anything is written.
+    fn extent(&self, input: Input) -> CellRange {
         let used = self.book.used_range(input.sheet).map(|r| r.end);
         let clip = |end: u32, used: Option<u32>, start: u32, whole: bool| match whole {
             true => used.unwrap_or(start).max(start).min(end),
@@ -671,7 +764,31 @@ impl<'a> Page<'a> {
                 input.range.is_whole_rows(),
             ),
         );
-        let (across, along) = match by {
+        CellRange::new(start, end)
+    }
+
+    /// How many variables an input has, and how many cells each.
+    fn size(&self, input: Input, by: GroupedBy, labels: bool) -> (u64, u64) {
+        let range = self.extent(input);
+        let (lines, cells) = match by {
+            GroupedBy::Columns => (range.cols(), range.rows()),
+            GroupedBy::Rows => (range.rows(), range.cols()),
+        };
+        (lines.into(), u64::from(cells - u32::from(labels)))
+    }
+
+    /// The variables of an input, all of its cells numbers but the labels
+    /// and the blank ones. Only the cells that hold something are gone
+    /// through, however large the input is.
+    fn variables(
+        &self,
+        input: Input,
+        by: GroupedBy,
+        labels: bool,
+    ) -> Result<Vec<Variable>, ToolError> {
+        let range = self.extent(input);
+        let (start, end) = (range.start, range.end);
+        let (lines, along) = match by {
             GroupedBy::Columns => (start.col..=end.col, (start.row, end.row)),
             GroupedBy::Rows => (start.row..=end.row, (start.col, end.col)),
         };
@@ -680,8 +797,37 @@ impl<'a> Page<'a> {
             GroupedBy::Rows => CellRef::new(line, i),
         };
         let first = along.0 + u32::from(labels);
-        across
-            .map(|line| {
+        let mut values: Vec<Vec<Option<f64>>> = vec![Vec::new(); lines.clone().count()];
+        let (mut held, mut went) = (0, Ok(()));
+        self.book
+            .for_each_cell(input.sheet, range, &mut |at, value| {
+                let (line, i) = match by {
+                    GroupedBy::Columns => (at.col - start.col, at.row),
+                    GroupedBy::Rows => (at.row - start.row, at.col),
+                };
+                if went.is_err() || i < first {
+                    return;
+                }
+                let (values, i) = (&mut values[line as usize], (i - first) as usize);
+                let CellValue::Number(n) = value else {
+                    went = refuse(NOT_NUMBERS);
+                    return;
+                };
+                went = self.step(0, 1);
+                if i >= values.len() {
+                    held += i + 1 - values.len();
+                    if held > MOST_READ {
+                        went = refuse(TOO_MUCH);
+                        return;
+                    }
+                    values.resize(i + 1, None);
+                }
+                values[i] = Some(*n);
+            });
+        went?;
+        (lines.zip(values))
+            .map(|(line, values)| {
+                self.step(0, 1)?;
                 let label = match labels {
                     false => None,
                     true => match self.book.get(input.sheet, cell(line, along.0)) {
@@ -690,16 +836,10 @@ impl<'a> Page<'a> {
                         Some(value) => Some(Written::Text(value.to_string())),
                     },
                 };
-                let values = (first..=along.1)
-                    .map(|i| match self.book.get(input.sheet, cell(line, i)) {
-                        None => Ok(None),
-                        Some(CellValue::Number(n)) => Ok(Some(*n)),
-                        Some(_) => refuse(NOT_NUMBERS),
-                    })
-                    .collect::<Result<_, _>>()?;
                 Ok(Variable {
                     label,
                     values,
+                    count: (along.1 + 1 - first) as usize,
                     range: CellRange::new(cell(line, first.min(along.1)), cell(line, along.1)),
                 })
             })

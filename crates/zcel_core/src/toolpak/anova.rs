@@ -101,6 +101,8 @@ pub(super) fn single(
     labels: bool,
     alpha: f64,
 ) -> Result<(), ToolError> {
+    let (count, _) = page.size(input, by, labels);
+    page.room(4 + count, 7)?;
     let variables = page.variables(input, by, labels)?;
     check_alpha(alpha)?;
     let groups: Vec<Vec<f64>> = variables.iter().map(Variable::numbers).collect();
@@ -112,6 +114,7 @@ pub(super) fn single(
     page.put_row(3, 0, &["Groups", "Count", "Sum", "Average", "Variance"]);
     page.head(3, 0, 5);
     for (i, (variable, values)) in variables.iter().zip(&groups).enumerate() {
+        page.stage(i, groups.len())?;
         let name = variable.name(labels, || format!("{} {}", by.word(), i + 1));
         summary_row(page, 4 + i as u32, name, values);
     }
@@ -164,7 +167,7 @@ impl Grid {
         let rows = page
             .variables(body, GroupedBy::Rows, false)?
             .iter()
-            .map(|row| row.values.iter().copied().collect::<Option<Vec<f64>>>())
+            .map(Variable::full)
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| ToolError(NOT_NUMBERS.to_owned()))?;
         let named = |cells: &mut dyn Iterator<Item = CellRef>| match labels {
@@ -209,13 +212,17 @@ pub(super) fn plain(
         values.len() as f64 * (own - mean) * (own - mean)
     };
     let (mut by_rows, mut by_cols) = (0., 0.);
+    page.room(4 + rows as u64 + cols as u64, 7)?;
+    let of = rows + cols;
     for (i, values) in grid.rows.iter().enumerate() {
+        page.step(i, of)?;
         summary_row(page, 3 + i as u32, name(&grid.left, "Row", i), values);
         by_rows += from_mean(values);
     }
     // A line is left between the rows and the columns.
     let next = 4 + rows as u32;
     for i in 0..cols {
+        page.stage(rows + i, of)?;
         let values = grid.column(i);
         summary_row(page, next + i as u32, name(&grid.top, "Column", i), &values);
         by_cols += from_mean(&values);
@@ -267,6 +274,7 @@ pub(super) fn replicated(
     for (i, label) in grid.top.iter().enumerate() {
         page.put_some(2, 1 + i as u32, label.clone());
     }
+    page.room(3 + 6 * samples.len() as u64, 2 + cols as u64)?;
     let total = 1 + cols as u32;
     page.put(2, total, "Total");
     // A block for each sample, then one for all of them.
@@ -300,6 +308,7 @@ pub(super) fn replicated(
     };
     let (mut by_samples, mut by_cols, mut cells, mut within) = (0., 0., 0., 0.);
     for (i, sample) in samples.iter().enumerate() {
+        page.stage(i, samples.len())?;
         let mut groups: Vec<Vec<f64>> = (0..cols).map(|col| cell(sample, col)).collect();
         for values in &groups {
             cells += from_mean(values);

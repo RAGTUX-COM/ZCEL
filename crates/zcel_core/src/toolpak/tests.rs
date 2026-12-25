@@ -1,4 +1,5 @@
 use super::*;
+use crate::Color;
 
 /// Excel's results, by `tools/oracle/windows/toolpak.ps1`.
 const CASES: &str = include_str!("toolpak-cases.txt");
@@ -126,6 +127,21 @@ fn range(text: &str) -> CellRange {
     CellRange::new(at(from), at(to))
 }
 
+fn each(range: CellRange) -> impl Iterator<Item = CellRef> {
+    (range.start.row..=range.end.row).flat_map(move |row| {
+        (range.start.col..=range.end.col).map(move |col| CellRef::new(row, col))
+    })
+}
+
+/// What `paint` gives cells beside a number format, but for the border.
+fn painted() -> StylePatch {
+    StylePatch {
+        bold: Some(true),
+        fill: Some(Some(Color::rgb(0xFFFF00))),
+        ..StylePatch::default()
+    }
+}
+
 fn book_of(case: &Case) -> Book {
     let mut book = Book::new();
     let sheet = book.first_sheet();
@@ -133,6 +149,10 @@ fn book_of(case: &Case) -> Book {
         if let Some(format) = line.strip_prefix("format ") {
             let (cells, code) = format.split_once(' ').unwrap();
             book.set_format(sheet, range(cells), NumberFormat::new(code));
+        }
+        if let Some(cells) = line.strip_prefix("paint ") {
+            book.set_format(sheet, range(cells), NumberFormat::new("0.00"));
+            book.set_style(sheet, range(cells), painted());
         }
         if let Some(cell) = line.strip_prefix("set ") {
             let (cell, input) = cell.split_once('\t').unwrap();
@@ -652,8 +672,10 @@ fn differences(case: &Case) -> Vec<String> {
     let theirs: std::collections::BTreeMap<CellRef, &str> = (case.results.iter())
         .filter_map(|line| line.strip_prefix("~ ")?.split_once(' '))
         .map(|(cell, look)| (at(cell), look))
-        // What the input's own cells look like, and the formats of the
-        // cells the report was written over, which Excel keeps.
+        // The cells painted beforehand, which have a test of their own.
+        .filter(|(_, look)| !look.contains("fill="))
+        // What the input's own cells look like, and the number formats some
+        // tools copy from there to a result.
         .filter(|(cell, look)| {
             let format = look.starts_with("format=") && !look.contains(' ');
             let kept = matches!(
@@ -1033,4 +1055,133 @@ fn a_long_column_does_not_take_the_square_of_its_length() {
         "{:?}",
         started.elapsed()
     );
+}
+
+/// The cells results are written over lose the formats they had, all of
+/// the block and no cell beside it, as in Excel.
+#[test]
+fn a_report_clears_the_formats_under_it_as_excels_does() {
+    let mut tried = 0;
+    for case in cases() {
+        let Some(cells) = case.setup.iter().find_map(|l| l.strip_prefix("paint ")) else {
+            continue;
+        };
+        let mut book = book_of(&case);
+        let sheet = book.first_sheet();
+        let report = ran(&case).unwrap();
+        book.apply_batch(sheet, report.edits(&book, sheet)).unwrap();
+        for cell in each(range(cells)) {
+            let kept = format!("~ {cell} format=Fixed fill=");
+            let excel = case.results.iter().any(|line| line.starts_with(&kept));
+            let fixed = (book.format_at(sheet, cell)).is_some_and(|f| f.code() == "0.00");
+            let style = book.style_at(sheet, cell);
+            assert_eq!(fixed, excel, "{}: {cell}", case.name);
+            assert_eq!(style.fill.is_some(), excel, "{}: {cell}", case.name);
+            assert_eq!(style.bold, excel, "{}: {cell}", case.name);
+        }
+        tried += 1;
+    }
+    assert_eq!(tried, 7);
+}
+
+fn random(variables: u32, count: u32, kind: Distribution) -> Tool {
+    Tool::Random(Random {
+        variables,
+        count,
+        kind,
+        seed: Some(1.),
+        chance: 1,
+    })
+}
+
+/// Results that have no room on the sheet, or are more than a tool writes,
+/// are refused before a number is made.
+#[test]
+fn more_than_can_be_written_is_refused_at_once() {
+    let book = Book::new();
+    let all = random(
+        crate::MAX_COLS,
+        crate::MAX_ROWS,
+        Distribution::Uniform { from: 0., to: 1. },
+    );
+    let mut looked = 0;
+    let mut watch = |_: f64| {
+        looked += 1;
+        true
+    };
+    for (cell, why) in [
+        ("A1", TOO_LARGE),
+        ("B1", OFF_THE_SHEET),
+        ("A2", OFF_THE_SHEET),
+    ] {
+        let place = Place::Sheet("Sheet1", at(cell));
+        let refused = all.run_watched(&book, place, &mut watch);
+        assert_eq!(refused, Err(ToolError(why.to_owned())), "{cell}");
+    }
+    assert!(looked < 10, "{looked}");
+}
+
+/// A run ends soon after it is told to, also in the middle of one draw,
+/// and tells how far it is, never going back.
+#[test]
+fn a_tool_stops_when_told_to() {
+    let book = Book::new();
+    let place = Place::Sheet("Sheet1", CellRef::new(0, 0));
+    for kind in [
+        Distribution::Binomial {
+            p: 0.5,
+            trials: 1e6,
+        },
+        Distribution::Uniform { from: 0., to: 1. },
+    ] {
+        let mut looked = 0;
+        let ran = random(10, 100_000, kind).run_watched(&book, place, &mut |_| {
+            looked += 1;
+            looked < 3
+        });
+        assert_eq!(ran, Ok(None));
+        assert_eq!(looked, 3);
+    }
+    let mut shares = Vec::new();
+    random(2, 20_000, Distribution::Uniform { from: 0., to: 1. })
+        .run_watched(&book, place, &mut |share| {
+            shares.push(share);
+            true
+        })
+        .unwrap()
+        .unwrap();
+    assert!(shares.len() > 3);
+    assert!(shares.is_sorted(), "{shares:?}");
+    assert!(shares.iter().all(|s| (0. ..=1.).contains(s)));
+}
+
+/// An input that is most of the sheet is read by the cells filled in it.
+#[test]
+fn a_vast_input_is_read_by_what_is_in_it() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (row, value) in ["3", "5", "8", "2"].into_iter().enumerate() {
+        book.apply(&[(sheet, CellRef::new(row as u32, 0), value.to_owned())]);
+    }
+    book.apply(&[(sheet, at("XFD1"), "4".to_owned())]);
+    let counted = |cells: &str| {
+        let histogram = Tool::Histogram(Histogram {
+            input: Input {
+                sheet,
+                range: range(cells),
+            },
+            bins: Some(Input {
+                sheet,
+                range: range("XFD1"),
+            }),
+            labels: false,
+            pareto: false,
+            cumulative: false,
+            chart: false,
+        });
+        histogram.run(&book, Place::Sheet("Sheet1", CellRef::new(0, 1)))
+    };
+    let vast = counted("A1:XFC1048575").unwrap();
+    assert_eq!(number(&vast, "C2"), 2.);
+    assert_eq!(vast, counted("A1:A4").unwrap());
 }

@@ -62,6 +62,7 @@ function Read-Looks($sheet) {
     foreach ($style in $xml.Workbook.Styles.Style) {
         $looks = @()
         if ($style.NumberFormat.Format) { $looks += "format=$($style.NumberFormat.Format)" }
+        if ($style.Interior.Color) { $looks += "fill=$($style.Interior.Color)" }
         if ($style.Font.Italic) { $looks += 'italic' }
         if ($style.Font.Bold) { $looks += 'bold' }
         if ($style.Alignment.Horizontal) { $looks += "align=$($style.Alignment.Horizontal)" }
@@ -160,6 +161,16 @@ try {
                 $at, $code = $rest -split ' ', 2
                 $sheet.Range($at).NumberFormat = $code
                 $lines.Add("format $at $code")
+            }
+            # Cells formatted in every way the tools have a say in or might.
+            'paint' {
+                $cells = $sheet.Range($rest)
+                $cells.NumberFormat = '0.00'
+                $cells.Interior.Color = 0x00FFFF
+                $cells.Font.Bold = $true
+                $cells.HorizontalAlignment = -4152
+                $cells.Borders(7).LineStyle = 1
+                $lines.Add("paint $rest")
             }
             'sheet' {
                 $other = $book.Worksheets.Add([Type]::Missing, $sheet)

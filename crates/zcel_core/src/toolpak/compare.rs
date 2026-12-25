@@ -12,6 +12,8 @@ pub(super) fn matrix(
     labels: bool,
     covariance: bool,
 ) -> Result<(), ToolError> {
+    let (count, _) = page.size(input, by, labels);
+    page.room(count + 1, count + 1)?;
     let variables = page.variables(input, by, labels)?;
     if variables.iter().all(|v| v.numbers().is_empty()) {
         return refuse("Input range must contain at least one data point.");
@@ -23,6 +25,7 @@ pub(super) fn matrix(
         page.put_some(0, row, name.clone());
         page.put_some(row, 0, name);
         for (j, other) in variables[..i].iter().enumerate() {
+            page.stage(i * i + 2 * j, variables.len() * variables.len())?;
             let (a, b) = pairs(&other.values, &variable.values);
             let name = match covariance {
                 true => "COVARIANCE.P",
@@ -116,7 +119,7 @@ pub(super) fn t_test(
     let [first, second] = samples(page, title, asked)?;
     let (a, b) = (first.numbers(), second.numbers());
     if kind == TTest::Paired {
-        if first.values.len() != second.values.len() || a.len() != b.len() {
+        if first.count != second.count || a.len() != b.len() {
             return refuse("Variable ranges must have the same number of data points.");
         }
         if a.len() < 2 {

@@ -128,9 +128,7 @@ pub(super) fn generate(page: &mut Page, asked: &Random) -> Result<(), ToolError>
     if asked.count == 0 {
         return refuse("Number of random numbers must be an integer greater than zero.");
     }
-    if asked.variables > crate::MAX_COLS || asked.count > crate::MAX_ROWS {
-        return refuse(OFF_THE_SHEET);
-    }
+    page.room(asked.count.into(), asked.variables.into())?;
     let discrete = match asked.kind {
         Distribution::Discrete { input } => discrete(page, input)?,
         _ => Vec::new(),
@@ -142,18 +140,29 @@ pub(super) fn generate(page: &mut Page, asked: &Random) -> Result<(), ToolError>
         Some(_) => return refuse("Seed must be an integer between 1..32767."),
     };
     let mut rand = Rand::seeded(seed);
-    for row in 0..asked.count {
-        for col in 0..asked.variables {
-            let value = draw(&asked.kind, &discrete, &mut rand);
-            page.put(row, col, value);
-        }
+    let (cols, of) = (
+        asked.variables as usize,
+        asked.count as usize * asked.variables as usize,
+    );
+    for i in 0..of {
+        page.step(i, of)?;
+        // A number drawn of many others is waited for by itself.
+        let go_on = || page.step(i, of);
+        let value = draw(&asked.kind, &discrete, &mut rand, &go_on)?;
+        page.put((i / cols) as u32, (i % cols) as u32, value);
     }
     Ok(())
 }
 
-/// The next number of a distribution.
-fn draw(kind: &Distribution, discrete: &[(f64, f64)], rand: &mut Rand) -> Stat {
-    Ok(match *kind {
+/// The next number of a distribution. `go_on` is asked with each number
+/// drawn for it, and ends the draw with its error.
+fn draw(
+    kind: &Distribution,
+    discrete: &[(f64, f64)],
+    rand: &mut Rand,
+    go_on: &dyn Fn() -> Result<(), ToolError>,
+) -> Result<Stat, ToolError> {
+    Ok(Ok(match *kind {
         // From the lesser to the greater, whichever way they are given.
         Distribution::Uniform { from, to } => from.min(to) + (to - from).abs() * rand.share(),
         Distribution::Normal { mean, deviation } => {
@@ -164,15 +173,23 @@ fn draw(kind: &Distribution, discrete: &[(f64, f64)], rand: &mut Rand) -> Stat {
                     break share;
                 }
             };
-            mean + deviation * with("NORM.S.INV", &[share])?
+            match with("NORM.S.INV", &[share]) {
+                Ok(z) => mean + deviation * z,
+                Err(e) => return Ok(Err(e)),
+            }
         }
         Distribution::Bernoulli { p } => f64::from(u8::from(rand.share() <= p)),
         Distribution::Binomial { p, trials } => {
-            (0..trials as u32).filter(|_| rand.share() <= p).count() as f64
+            let mut count = 0u32;
+            for _ in 0..trials as u32 {
+                go_on()?;
+                count += u32::from(rand.share() <= p);
+            }
+            f64::from(count)
         }
         Distribution::Poisson { lambda } if lambda >= 12. => {
             rand.share();
-            poisson_by_rejection(lambda, rand)?
+            return poisson_by_rejection(lambda, rand, go_on);
         }
         Distribution::Poisson { lambda } => {
             // How many waits fit in the time, after a draw Excel makes and
@@ -198,24 +215,36 @@ fn draw(kind: &Distribution, discrete: &[(f64, f64)], rand: &mut Rand) -> Stat {
         }
         // Written without drawing.
         Distribution::Patterned { from, .. } => from,
-    })
+    }))
 }
 
 /// A Poisson number where waits would take many draws: from under a
 /// Lorentzian curve that lies over the distribution, drawn again until one
 /// falls under the distribution itself.
-fn poisson_by_rejection(lambda: f64, rand: &mut Rand) -> Stat {
+fn poisson_by_rejection(
+    lambda: f64,
+    rand: &mut Rand,
+    go_on: &dyn Fn() -> Result<(), ToolError>,
+) -> Result<Stat, ToolError> {
     let log_share = |k: f64| Ok::<f64, CellError>(k * lambda.ln() - with("GAMMALN", &[k + 1.])?);
-    let top = log_share(lambda)?;
+    let top = match log_share(lambda) {
+        Ok(top) => top,
+        Err(e) => return Ok(Err(e)),
+    };
     loop {
+        go_on()?;
         let slope = (std::f64::consts::PI * rand.share()).tan();
         let k = ((2. * lambda).sqrt() * slope + lambda).floor();
         if k < 0. {
             continue;
         }
-        let share = 0.9 * (1. + slope * slope) * (log_share(k)? - top).exp();
+        let own = match log_share(k) {
+            Ok(own) => own,
+            Err(e) => return Ok(Err(e)),
+        };
+        let share = 0.9 * (1. + slope * slope) * (own - top).exp();
         if rand.share() <= share {
-            return Ok(k);
+            return Ok(Ok(k));
         }
     }
 }
@@ -226,12 +255,10 @@ fn discrete(page: &Page, input: Input) -> Result<Vec<(f64, f64)>, ToolError> {
     let [values, shares] = &columns[..] else {
         return refuse("The value and probability input range must have two columns.");
     };
-    let pairs: Option<Vec<(f64, f64)>> = (values.values.iter().zip(&shares.values))
-        .map(|(value, share)| value.zip(*share))
-        .collect();
-    let Some(pairs) = pairs else {
+    let Some((values, shares)) = values.full().zip(shares.full()) else {
         return refuse(NOT_NUMBERS);
     };
+    let pairs: Vec<(f64, f64)> = values.into_iter().zip(shares).collect();
     let total: f64 = pairs.iter().map(|p| p.1).sum();
     if (total - 1.).abs() > 1e-9 || pairs.iter().any(|p| p.1 < 0.) {
         return refuse("Numbers in discrete probability column must have a sum of 1.");
@@ -250,17 +277,23 @@ fn patterned(
     let steps = ((to - from) / step * (1. + 1e-12)).floor();
     let short = from + steps * step < to - step * 1e-9;
     let numbers = steps + 1. + f64::from(u8::from(short));
-    if numbers * f64::from(each) * f64::from(sequence) > f64::from(crate::MAX_ROWS)
-        || variables > crate::MAX_COLS
-    {
-        return refuse(OFF_THE_SHEET);
-    }
+    let rows = numbers * f64::from(each) * f64::from(sequence);
+    // Too many to count, or no number at all, are too many.
+    page.room(
+        if rows <= 1e9 {
+            rows as u64
+        } else {
+            1_000_000_000
+        },
+        variables.into(),
+    )?;
     let mut row = 0;
     for _ in 0..sequence {
         for i in 0..numbers as u32 {
             let value = (from + f64::from(i) * step).min(to);
             for _ in 0..each {
                 for col in 0..variables {
+                    page.step(row as usize, rows as usize)?;
                     page.put(row, col, value);
                 }
                 row += 1;
