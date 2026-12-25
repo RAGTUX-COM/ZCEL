@@ -575,6 +575,28 @@ pub(super) mod seen {
         SETS.with(|s| s.borrow().clone())
     }
 
+    /// What a screen reader's SetFocus on a control runs.
+    pub type Focus = std::rc::Rc<dyn Fn(&mut gpui::Window, &mut gpui::App)>;
+
+    thread_local! {
+        static FOCUSES: RefCell<Vec<(SharedString, Focus)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Keeps what gives the keyboard to the control just named.
+    pub fn record_focus(focus: &Focus) {
+        let label = SEEN.with(|s| s.borrow().last().map(|a| a.label.clone()));
+        FOCUSES.with(|f| {
+            f.borrow_mut()
+                .push((label.unwrap_or_default(), focus.clone()))
+        });
+    }
+
+    /// What a screen reader could give the keyboard to in the last frame
+    /// drawn, each by the name of the control made last before it.
+    pub fn focuses() -> Vec<(SharedString, Focus)> {
+        FOCUSES.with(|f| f.borrow().clone())
+    }
+
     pub fn record(access: &Access) {
         SEEN.with(|s| s.borrow_mut().push(access.clone()));
     }
@@ -601,6 +623,7 @@ pub(super) mod seen {
         PRESSES.with(|p| p.borrow_mut().clear());
         STEPS.with(|s| s.borrow_mut().clear());
         SETS.with(|s| s.borrow_mut().clear());
+        FOCUSES.with(|f| f.borrow_mut().clear());
     }
 
     /// What the last frame drawn put on its elements, in order.

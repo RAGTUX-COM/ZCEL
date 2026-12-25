@@ -5,8 +5,9 @@
 #
 #   pwsh tools/oracle/windows/read-pivot-options.ps1 dir [-Like name]
 #
-# Excel opens every file with its alerts on, so a file it would repair stops
-# the script. It refreshes each on opening, as zcel asks it to.
+# Excel stays hidden with its alerts off, where it refuses a file it would
+# repair rather than ask on the desktop: such a file is reported as REFUSED.
+# It refreshes each on opening, as zcel asks it to.
 # PowerShell 7 and a desktop Excel.
 param([Parameter(Mandatory)] [string] $Dir, [string] $Like = '*')
 $ErrorActionPreference = 'Stop'
@@ -36,13 +37,15 @@ function Told([string] $file) {
     } finally { $wb.Close($false) }
 }
 
-$x = Start-OwnExcel -Seconds 540
+$x = Start-OwnExcel -Seconds 1800
 $bad = 0
 try {
-    $x.DisplayAlerts = $true
-    foreach ($f in Get-ChildItem "$Dir\pivot-options-*.xlsx" | Where-Object BaseName -Like $Like) {
-        $excel = @(Told "$Made\$($f.Name)")
-        $ours = @(Told $f.FullName)
+    # `new-` files hold the same table made afresh by zcel, with a cache of
+    # its own.
+    foreach ($f in Get-ChildItem "$Dir\*pivot-options-*.xlsx" | Where-Object { $_.BaseName -like $Like -and $_.Name -notlike 'plain-*' }) {
+        $excel = @(Told "$Made\$($f.Name -replace '^new-')")
+        try { $ours = @(Told $f.FullName) }
+        catch { $bad++; "$($f.BaseName): REFUSED $($_.Exception.Message)"; continue }
         $diff = @(Compare-Object $excel $ours)
         if ($diff.Count) {
             $bad++
@@ -50,6 +53,12 @@ try {
             $diff | ForEach-Object { "  $($_.SideIndicator -eq '<=' ? 'excel' : 'zcel ') $($_.InputObject)" }
         } else { "$($f.BaseName): same" }
     }
-} finally { Stop-OwnExcel }
+    # With a new table's options there is nothing of Excel's to compare
+    # with: these are to open, and to show a table.
+    foreach ($f in Get-ChildItem "$Dir\plain-pivot-options-*.xlsx" | Where-Object BaseName -Like $Like) {
+        try { $null = @(Told $f.FullName); "$($f.BaseName): opens" }
+        catch { $bad++; "$($f.BaseName): REFUSED $($_.Exception.Message)" }
+    }
+} finally { Stop-OwnExcel $x }
 "$bad different"
 if ($bad) { exit 1 }
