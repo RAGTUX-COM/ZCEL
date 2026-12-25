@@ -99,13 +99,24 @@ fn what_cannot_be_is_said_so() {
         run(f, &p, Simplex, &options).result,
         SolverResult::NotLinear
     );
-    for engine in [Simplex, Grg, Evolutionary] {
+    for engine in [Simplex, Grg] {
         assert_eq!(
             run(|_| None, &p, engine, &options).result,
             SolverResult::ErrorValue
         );
     }
     let mut p = p;
+    // The Evolutionary method wants every variable bounded both ways,
+    // unless told that it need not be.
+    assert_eq!(
+        run(f, &p, Evolutionary, &options).result,
+        SolverResult::BoundsNeeded
+    );
+    p.upper[0] = 9.;
+    assert_eq!(
+        run(|_| None, &p, Evolutionary, &options).result,
+        SolverResult::ErrorValue
+    );
     p.upper[0] = -1.;
     assert_eq!(run(f, &p, Grg, &options).result, SolverResult::NoRoom);
 }
@@ -288,7 +299,8 @@ fn it_stops_when_told_to() {
             false
         }
     }
-    let p = problem(Max, &[1., 1.], &[]);
+    let mut p = problem(Max, &[1., 1.], &[]);
+    p.upper = vec![9.; 2];
     for engine in [Grg, Evolutionary] {
         let s = solve(&mut Slow, &p, engine, &SolverOptions::default());
         assert_eq!(s.result, SolverResult::Stopped);

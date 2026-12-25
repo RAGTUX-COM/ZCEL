@@ -26,8 +26,10 @@ fn constraint(left: &str, relation: SolverRelation, right: &str) -> SolverConstr
 /// The models `make-solver-file.ps1` makes.
 fn models() -> [SolverModel; 3] {
     let at = |s: &str| Some(s.parse::<CellRef>().unwrap());
+    // What Excel solves with where the file has no name for an option.
     let mut base = SolverModel::default();
-    base.options.central = true;
+    base.options.central = false;
+    base.options.integer_tolerance = 0.;
     base.options.scaling = false;
     base.options.require_bounds = false;
     let mix = SolverModel {

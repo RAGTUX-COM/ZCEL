@@ -37,8 +37,8 @@ pub(super) fn run(page: &mut Page, asked: &Regression) -> Result<(), ToolError> 
     if xs.len() > MAX_VARIABLES {
         return refuse("Input X Range cannot contain more than 16 variables (columns).");
     }
-    let n = y.values.len();
-    if xs[0].values.len() != n {
+    let n = y.count;
+    if xs[0].count != n {
         return refuse(
             "X Range and Y Range must have the same number of rows (sample values), regardless of \
              labels.",
@@ -46,8 +46,7 @@ pub(super) fn run(page: &mut Page, asked: &Regression) -> Result<(), ToolError> 
     }
     check_confidence(asked.confidence)?;
     let full = |v: &Variable| -> Result<Vec<f64>, ToolError> {
-        let values: Option<Vec<f64>> = v.values.iter().copied().collect();
-        values.ok_or_else(|| ToolError(NOT_NUMBERS.to_owned()))
+        v.full().ok_or_else(|| ToolError(NOT_NUMBERS.to_owned()))
     };
     let ys = full(&y)?;
     let columns = xs.iter().map(full).collect::<Result<Vec<_>, _>>()?;
@@ -55,6 +54,10 @@ pub(super) fn run(page: &mut Page, asked: &Regression) -> Result<(), ToolError> 
     if n <= k {
         return refuse("The number of rows and columns in X range cannot be the same.");
     }
+    if with_residuals(asked) || asked.probability_plot {
+        page.room(19 + k as u64 + n as u64, 6)?;
+    }
+    page.stage(0, 2)?;
     let constant = !asked.zero_constant;
     let fit = Fit::new(&ys, &columns, constant)?;
 
@@ -151,7 +154,9 @@ pub(super) fn run(page: &mut Page, asked: &Regression) -> Result<(), ToolError> 
     page.foot(last, 0, 9);
 
     let y_name = y.name(asked.labels, || "Y".to_owned());
+    page.stage(1, 2)?;
     tables(page, asked, &fit, last + 4, &y_name, &ys, &columns);
+    page.stage(2, 2)?;
     charts(page, asked, last + 4, n as u32, &y, &y_name, &xs, &names);
     Ok(())
 }

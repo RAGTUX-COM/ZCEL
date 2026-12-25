@@ -175,7 +175,7 @@ pub use error_checks::ErrorFix;
 pub use forecast_sheet::ForecastRanges;
 pub use justify::JUSTIFY_BELOW;
 pub use merges::MergeKind;
-pub use toolpak::{ToolEnd, ToolOutput};
+pub use toolpak::{ToolEnd, ToolJob, ToolMade, ToolOutput};
 pub use tracing::{TraceArrow, TraceDirection, TraceEnd};
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};

@@ -15,6 +15,7 @@
 //! filled here is what Excel fills, but for the few columns the tests
 //! name, and where the two would differ it is mostly left alone.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -22,10 +23,12 @@ use std::collections::{BinaryHeap, HashMap};
 const SAMPLE: usize = 300;
 /// The longest example taken.
 const LONGEST: usize = 255;
-/// How long a pattern is looked for. Long cells in many columns give more
-/// ways to cut them than can be tried while the window waits; no pattern
-/// is found then, as where there is none.
-const PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
+/// How much work is put into finding a pattern, in [`Work`]'s steps. Long
+/// cells in many columns give more ways to cut them than can be tried
+/// while the window waits; no pattern is found then, as where there is
+/// none. It is work that is counted, not time, for the same cells to be
+/// filled the same on every computer.
+const PATIENCE: u64 = 500_000_000;
 /// The programs tried, simplest first.
 const TRIED: usize = 600;
 /// How much dearer a program may be and still cast doubt on the best.
@@ -34,6 +37,34 @@ const DOUBT: f32 = 0.24;
 /// What it costs to go from a part of a cell to text of its own within a
 /// word.
 const INSIDE: f32 = 3.;
+
+/// The work a pattern may still take: a step is about a character read.
+struct Work {
+    left: Cell<u64>,
+}
+
+impl Work {
+    fn new(steps: u64) -> Self {
+        Self {
+            left: Cell::new(steps),
+        }
+    }
+
+    /// Takes steps for what is done next; `None` once there are not
+    /// enough, and from then on.
+    fn take(&self, steps: usize) -> Option<()> {
+        let left = self.left.get().checked_sub(steps as u64);
+        self.left.set(left.unwrap_or(0));
+        left.filter(|left| *left > 0).map(|_| ())
+    }
+
+    fn is_out(&self) -> bool {
+        self.left.get() == 0
+    }
+}
+
+/// The steps of making a text of its own, beside those of its characters.
+const ALLOCATED: usize = 16;
 
 /// The ways a cell divides into parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -390,14 +421,14 @@ fn marked(text: &str) -> bool {
 }
 
 /// The program for `rows`, of which `examples` gives some outputs by row.
-fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
+/// None is found either where `work` runs out.
+fn learn(rows: &[&[String]], examples: &[(usize, &str)], work: &Work) -> Option<Vec<Piece>> {
     let &(first, output) = examples.first()?;
     let chars: Vec<char> = output.chars().collect();
     let n = chars.len();
     if n == 0 || n > LONGEST {
         return None;
     }
-    let started = std::time::Instant::now();
     let mut edges: Vec<Vec<Edge>> = (0..n).map(|_| Vec::new()).collect();
     for (col, cell) in rows[first].iter().enumerate() {
         if cell.trim().is_empty() {
@@ -408,9 +439,7 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
             .iter()
             .all(|r| r.get(col).is_some_and(|c| c.chars().count() == length));
         for part in candidates(cell, slices) {
-            if started.elapsed() > PATIENCE {
-                return None;
-            }
+            work.take(cell.len())?;
             let Some(text) = part.of(cell) else {
                 continue;
             };
@@ -421,6 +450,7 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
                     continue;
                 }
                 let wanted: Vec<char> = made.chars().collect();
+                work.take(n + wanted.len())?;
                 seen.push(made);
                 let places: Vec<usize> = (0..n)
                     .filter(|&i| chars[i..].starts_with(&wanted))
@@ -429,13 +459,22 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
                     continue;
                 }
                 let piece = Piece::Cell(col, part, case);
-                let makes: Option<Vec<String>> = rows.iter().map(|r| piece.run(r)).collect();
-                let Some(makes) = makes else {
+                let mut makes = Vec::with_capacity(rows.len());
+                for row in rows {
+                    // Each piece made is a text of its own.
+                    work.take(ALLOCATED + row.get(col).map_or(0, String::len))?;
+                    match piece.run(row) {
+                        Some(made) => makes.push(made),
+                        None => break,
+                    }
+                }
+                if makes.len() < rows.len() {
                     continue;
-                };
+                }
                 let cost = part.cost() + case.cost();
                 for start in places {
                     let end = start + wanted.len();
+                    work.take(edges[start].len() + ALLOCATED * rows.len())?;
                     let known = edges[start]
                         .iter_mut()
                         .find(|e| e.end == end && e.makes == makes);
@@ -521,6 +560,7 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
                     && chars[path.at - 1].is_alphabetic()
                     && chars[path.at].is_alphabetic();
                 let cost = path.cost + edge.cost + if inside { INSIDE } else { 0. };
+                work.take(ALLOCATED + path.edges.len())?;
                 let mut edges = path.edges.clone();
                 edges.push((path.at, i));
                 heap.push(Path {
@@ -533,6 +573,7 @@ fn learn(rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Vec<Piece>> {
             continue;
         }
         tried += 1;
+        work.take(ALLOCATED * rows.len() * path.edges.len())?;
         if examples.iter().any(|(r, o)| makes(&path, *r) != *o) {
             continue;
         }
@@ -632,7 +673,12 @@ impl Program {
     }
 }
 
-fn learn_by(sort: Sort, rows: &[&[String]], examples: &[(usize, &str)]) -> Option<Program> {
+fn learn_by(
+    sort: Sort,
+    rows: &[&[String]],
+    examples: &[(usize, &str)],
+    work: &Work,
+) -> Option<Program> {
     let mut kinds: Vec<(usize, Vec<usize>)> = Vec::new();
     for (r, row) in rows.iter().enumerate() {
         let kind = sort.of(row);
@@ -652,7 +698,7 @@ fn learn_by(sort: Sort, rows: &[&[String]], examples: &[(usize, &str)]) -> Optio
             .enumerate()
             .filter_map(|(at, r)| Some((at, examples.iter().find(|(e, _)| e == r)?.1)))
             .collect();
-        let program = learn(&own, &given)?;
+        let program = learn(&own, &given, work)?;
         // A kind of its own for one example is an exception, not a rule.
         if given.len() == own.len() && !program.iter().any(|p| matches!(p, Piece::Cell(..))) {
             return None;
@@ -674,6 +720,14 @@ pub fn flash_fill(
     rows: &[Vec<String>],
     examples: &[Option<String>],
 ) -> Option<Vec<Option<String>>> {
+    fill(rows, examples, &Work::new(PATIENCE))
+}
+
+fn fill(
+    rows: &[Vec<String>],
+    examples: &[Option<String>],
+    work: &Work,
+) -> Option<Vec<Option<String>>> {
     let empty = |row: &[String]| row.iter().all(|t| t.trim().is_empty());
     let mut sample: Vec<&[String]> = Vec::new();
     let mut given: Vec<(usize, &str)> = Vec::new();
@@ -692,12 +746,12 @@ pub fn flash_fill(
     if others == 0 {
         return None;
     }
-    let program = match learn(&sample, &given) {
+    let program = match learn(&sample, &given, work) {
         Some(pieces) => Program {
             sort: None,
             programs: HashMap::from([(0, pieces)]),
         },
-        None if given.len() < 2 => return None,
+        None if given.len() < 2 || work.is_out() => return None,
         None => {
             let mut sorts = vec![Sort::Words];
             for c in given
@@ -712,7 +766,12 @@ pub fn flash_fill(
             }
             let mut found: Option<(Program, Vec<Option<String>>)> = None;
             for sort in sorts {
-                let Some(program) = learn_by(sort, &sample, &given) else {
+                let Some(program) = learn_by(sort, &sample, &given, work) else {
+                    // What was left untried could have filled a row
+                    // another way.
+                    if work.is_out() {
+                        return None;
+                    }
                     continue;
                 };
                 let made = sample.iter().map(|r| program.run(r)).collect();

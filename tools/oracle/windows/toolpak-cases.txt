@@ -5,6 +5,8 @@ data one 3 5 8 2 9 4 7 5
 data two 10.5 12.25 9 14 11 13.5 8 12
 data three 1.5 -2 4 0 3.25 7 -1 2
 data long 12 15 11 19 22 18 25 29 24 31 30 35
+# `format` gives cells a number format, `paint` one and a fill, bold, a
+# border and an alignment with it, before the tool runs.
 
 case descr all outputs
 col A1 use one
@@ -1339,3 +1341,32 @@ case rv rank percent format
 col A1 0.5 0.25 0.75
 format A1:A3 0%
 run RankPerc A1:A3 D1 "C" FALSE
+case painted descr
+col A1 3 5 8 2
+paint E1:G18
+run Descr A1:A4 E2 "C" FALSE TRUE - - -
+case painted histogram
+col A1 use one
+col B1 2 4 6
+paint E1:K7
+run Histogram A1:A8 E2 B1:B3 TRUE TRUE FALSE FALSE
+case painted correlation
+col A1 use one
+col B1 use two
+paint E1:H5
+run Mcorrel A1:B8 E2 "C" FALSE
+case painted moving average
+col A1 use one
+paint E1:F10
+run Moveavg A1:A8 E2 3 FALSE FALSE FALSE
+case painted rank
+col A1 5 3 9
+paint E1:I6
+run RankPerc A1:A3 E2 "C" FALSE
+case painted fourier
+col A1 use one
+paint E1:F10
+run Fourier A1:A8 E2 FALSE FALSE
+case painted random
+paint E1:G5
+run Random E2 2 3 1 5 2 4

@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use zcel_core::{
-    Anchor, CellRange, CellRef, CellValue, DrawingKind, Follows, ForecastDefaults, ForecastSheet,
-    Marker, SheetId, format_general,
+    Anchor, Book, CellRange, CellRef, CellValue, DrawingKind, Follows, ForecastDefaults,
+    ForecastSheet, Marker, SheetId, format_general,
 };
 
 use super::drawings::{CHART_SIZE, Rect};
@@ -17,6 +17,39 @@ const LARGER: f32 = 1.5;
 
 /// The ranges a forecast is made of.
 pub type ForecastRanges = ((SheetId, CellRange), (SheetId, CellRange));
+
+/// A forecast sheet to make, with the book as it was when it was asked
+/// for: made on a copy of it, which may be on another thread.
+#[derive(Debug)]
+pub struct ForecastJob {
+    ask: ForecastSheet,
+    book: Book,
+    revision: u64,
+}
+
+/// The sheet made, in the job's copy of the book.
+#[derive(Debug)]
+pub struct ForecastMade {
+    job: ForecastJob,
+    sheet: SheetId,
+    chart: Option<zcel_core::chart::Chart>,
+    place: CellRef,
+}
+
+impl ForecastJob {
+    /// Adds the sheet and works its formulas out. The error is the message
+    /// for the dialog.
+    pub fn run(mut self) -> Result<ForecastMade, String> {
+        let (sheet, chart, place) =
+            (self.book.add_forecast_sheet(&self.ask)).map_err(|e| format!("{e}."))?;
+        Ok(ForecastMade {
+            job: self,
+            sheet,
+            chart,
+            place,
+        })
+    }
+}
 
 fn absolute(range: CellRange) -> String {
     let cell = |at: CellRef| format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
@@ -87,17 +120,34 @@ impl GridState {
         }
     }
 
-    /// Adds the forecast sheet with its chart and shows it, as one
-    /// undoable step.
-    pub fn make_forecast_sheet(&mut self, ask: &ForecastSheet) -> Result<(), String> {
-        if self.refuse_structure() || !self.commit() {
-            return Ok(());
+    /// Makes ready what adds the forecast sheet; `None` when the workbook
+    /// does not allow it and says so itself.
+    pub fn prepare_forecast(&mut self, ask: ForecastSheet) -> Option<ForecastJob> {
+        (!self.refuse_structure() && self.commit()).then(|| ForecastJob {
+            ask,
+            book: self.book.clone(),
+            revision: self.revision,
+        })
+    }
+
+    /// Takes the book a forecast sheet was added to, places its chart and
+    /// shows it, as one undoable step. Gives back what was asked when the
+    /// workbook was changed meanwhile, in another of its windows: the
+    /// sheet has to be made again.
+    pub fn finish_forecast(&mut self, made: ForecastMade) -> Option<ForecastSheet> {
+        let ForecastMade {
+            job,
+            sheet,
+            chart,
+            place,
+        } = made;
+        if job.revision != self.revision {
+            return Some(job.ask);
         }
         let view = self.view();
-        let (sheet, chart, place) = self
-            .book
-            .add_forecast_sheet(ask)
-            .map_err(|e| format!("{e}."))?;
+        let mut book = job.book;
+        book.look_as(&self.book);
+        self.book = book;
         self.switch_sheet(sheet);
         if let Some(chart) = chart {
             let chart = zcel_io::chart_in_its_style(&chart, &self.book, sheet);
@@ -119,7 +169,7 @@ impl GridState {
             self.book.add_drawing(sheet, anchor, kind, None);
         }
         self.record_sheet(SheetStep::Added(sheet), view);
-        Ok(())
+        None
     }
 }
 
@@ -181,7 +231,15 @@ mod tests {
             columns: false,
             statistics: true,
         };
-        s.make_forecast_sheet(&ask).unwrap();
+        // A change in another window meanwhile, and it is made again.
+        let late = s.prepare_forecast(ask).unwrap().run().unwrap();
+        s.select(at("D1"), false);
+        s.type_text("beside");
+        assert!(s.commit());
+        let ask = s.finish_forecast(late).unwrap();
+        assert_eq!(s.book.sheet_ids(), [source]);
+        let made = s.prepare_forecast(ask).unwrap().run().unwrap();
+        assert_eq!(s.finish_forecast(made), None);
         let made = s.sheet();
         assert_ne!(made, source);
         assert_eq!(s.book.sheet_ids(), [made, source]);

@@ -229,7 +229,7 @@ pub(super) fn solve(search: &mut Search, problem: &Problem) -> Solved {
         sensitivity: None,
     };
     let bounded = (0..n).all(|j| problem.lower[j].is_finite() && problem.upper[j].is_finite());
-    if options.require_bounds && options.multistart && !bounded {
+    if options.require_bounds && !bounded {
         return ended(SolverResult::BoundsNeeded, problem.start.clone());
     }
     let groups = if options.relaxed {

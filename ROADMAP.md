@@ -6619,6 +6619,8 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   left alone. Nine are filled as the example meant where Excel's own fill
   goes wrong; the tests name them. 69 of the columns were written after
   the engine's costs were settled: 65 the same, two left, two of the nine.
+  Since 2026-12-25 a search gives up after a count of work (`Work`), not
+  after three seconds, so that a slow computer fills what a fast one does.
 - **M** ~~Scenario Manager: scenarios read and written (`scenarios` is
   kept now), Add, Edit, Delete, Show, Merge from another sheet, the
   Summary and PivotTable reports, and the protection flag honoured.
@@ -6660,7 +6662,10 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   (`book/forecast_sheet/excel.txt`); the values are Excel's where the
   season is known, and Excel opens a sheet zcel made and works out the
   same values. Left: error bars on the column chart, which the chart
-  writer cannot add yet, and the dialog's preview.
+  writer cannot add yet, and the dialog's preview. Since 2026-12-25 the
+  sheet is made off the window's thread (`ForecastJob`, shown by
+  `workbook/working.rs`), and the forecasts of one series find its fit by
+  where the series is instead of each reading it again.
 
 ### 0.4-E. Views and windows
 
@@ -8255,7 +8260,12 @@ under "Not planned" with its reason.
   there, not off at first, for zcel has no add-ins to turn on. The
   dialogs' labels and access keys are those in the dialog tables of
   Excel's add-in file, read 2026-12-25 without a dialog shown; a review
-  that day added 54 inputs at the edges to the 236.
+  that day added 54 inputs at the edges to the 236. Later that day the
+  tools were moved off the window's thread: they run on a copy of the
+  book (`ToolJob`), `workbook/working.rs` shows how far they are with a
+  Stop, and what they made is one undo step when it ends. A book changed
+  meanwhile has the tool run again. The caps are `MOST_WRITTEN` and
+  `MOST_READ` in `toolpak.rs`.
 - **XL** ~~Solver: the model (objective, variables, constraints, integer
   and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
   sensitivity and limits reports, and the model kept in the sheet's
@@ -8277,7 +8287,13 @@ under "Not planned" with its reason.
   Results; the question at a limit; the dialogs, their access keys and
   the Sensitivity report read from Excel, whose add-in shows them only on
   the desktop; names Excel leaves out of a file, of which only
-  `solver_neg` was measured.
+  `solver_neg` was measured. Later, 2026-12-25: the messages were
+  measured on 148 more models, now in the case file. Require Bounds
+  asks for bounds in every Evolutionary model; a constraint compared with
+  text or TRUE ends in message 19 and such a bound is no bound; without
+  their names the integer tolerance is 0 and the derivatives forward,
+  whatever the reports say; and with forward derivatives GRG has only
+  converged where nothing holds the optimum.
 - **L** ~~Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
   corpus without repair.~~ Done 2026-12-24: `binary/xlsb/write.rs` and
   the files under it write BIFF12 from the `.xlsx` package a save makes,
