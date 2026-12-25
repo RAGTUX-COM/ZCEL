@@ -253,6 +253,14 @@ pub(super) struct RibbonUi {
     shortcuts: RefCell<HashMap<&'static str, SharedString>>,
 }
 
+#[cfg(test)]
+impl Workbook {
+    /// Shows a tab of the ribbon, as a click on it does.
+    pub(super) fn show_ribbon_tab_in_tests(&mut self, id: &'static str) {
+        self.ribbon.tabs.select(id);
+    }
+}
+
 impl RibbonUi {
     pub(super) fn new(cx: &mut App) -> Self {
         // `ZCEL_RIBBON_TAB=insert` starts on another tab, for pictures

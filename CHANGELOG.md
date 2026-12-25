@@ -841,6 +841,8 @@ ordinary code changes meet the optimised build before a tag.
   sheets.
 - Undo and redo select the shapes, pictures and charts they change or put
   back, as in Excel. They left none selected.
+- A screen reader can open and close the list of the Search box in the
+  title bar. The box said that it expands, and expanding it did nothing.
 - Files made to do harm through their drawings no longer hold zcel up or
   end it: a shadow whose blur is millions of pixels wide, a bitmap of a
   thousand bytes that says it is a gigabyte of dots, an embedded object

@@ -319,6 +319,8 @@ pub(super) fn on_expand<E: StatefulInteractiveElement>(
     toggle: Press,
 ) -> E {
     let el = on_press(el, cx, toggle.clone());
+    #[cfg(test)]
+    seen::record_expand();
     let toggle = guarded(toggle);
     let listener = cx.listener(move |this, _: &(), window, cx| toggle(this, window, cx));
     let listener = Rc::new(listener);
@@ -448,6 +450,21 @@ pub(super) mod seen {
         static SETS: RefCell<Vec<(usize, Access, SetText)>> = const { RefCell::new(Vec::new()) };
     }
 
+    thread_local! {
+        static EXPANDS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Keeps that the control just made can be expanded and collapsed.
+    pub fn record_expand() {
+        let at = SEEN.with(|s| s.borrow().len()) - 1;
+        EXPANDS.with(|e| e.borrow_mut().push(at));
+    }
+
+    /// Whether the control at `at` in [`last_frame`] can be.
+    pub fn expands(at: usize) -> bool {
+        EXPANDS.with(|e| e.borrow().contains(&at))
+    }
+
     /// Keeps what sets the text of the field just made.
     pub fn record_set(set: &SetText) {
         let frame = last_frame();
@@ -486,6 +503,7 @@ pub(super) mod seen {
         SEEN.with(|s| s.borrow_mut().clear());
         PRESSES.with(|p| p.borrow_mut().clear());
         SETS.with(|s| s.borrow_mut().clear());
+        EXPANDS.with(|e| e.borrow_mut().clear());
     }
 
     /// What the last frame drawn put on its elements, in order.
@@ -766,6 +784,49 @@ mod tests {
         vcx.simulate_keystrokes("escape escape");
         assert!(of_role(Role::Menu).is_empty());
         assert!(focused(vcx, &wb, |wb| wb.focus.clone()));
+    }
+
+    /// UI Automation gives ExpandCollapse to what says that it is expanded
+    /// or not or that it has a popup, and to combo boxes. The list a
+    /// gallery is in the ribbon says neither: its button opens the rest.
+    #[gpui::test]
+    fn what_a_ribbon_says_expands_does(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let mut idle = std::collections::BTreeSet::new();
+        for width in [900., 2600.] {
+            vcx.simulate_resize(gpui::size(px(width), px(800.)));
+            for tab in crate::ribbon::content::TABS {
+                wb.update_in(vcx, |wb, window, cx| {
+                    wb.show_ribbon_tab_in_tests(tab.id);
+                    window.refresh();
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                for (at, a) in seen::last_frame().iter().enumerate() {
+                    let says =
+                        a.popup.is_some() || a.expanded.is_some() || a.role == Role::ComboBox;
+                    if says && !a.disabled && !seen::expands(at) {
+                        idle.insert(format!("{:?} {:?} on {}", a.role, a.label, tab.id));
+                    }
+                }
+            }
+        }
+        assert!(idle.is_empty(), "{idle:#?}");
+        let styles = |role: Role| {
+            let frame = seen::last_frame();
+            let found = frame
+                .iter()
+                .position(|a| a.role == role && a.label == "Cell Styles");
+            let at = found.expect("Cell Styles is in the ribbon");
+            (frame[at].expanded, seen::expands(at))
+        };
+        wb.update_in(vcx, |wb, _, cx| {
+            wb.show_ribbon_tab_in_tests("home");
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(styles(Role::ListBox), (None, false));
+        assert_eq!(styles(Role::Button), (Some(false), true));
     }
 
     #[cfg(not(target_os = "macos"))]
