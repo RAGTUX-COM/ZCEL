@@ -8,7 +8,7 @@
 //! to, since a crafted archive can declare anything.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::Path;
@@ -40,9 +40,11 @@ pub const MAX_RATIO: u64 = 400;
 /// and cannot exhaust memory however well it compresses.
 pub const RATIO_FLOOR: u64 = 32 << 20;
 
-/// Most bytes read again from worksheets that several of the workbook's
-/// sheets name. Excel opens such a file and gives each sheet the cells,
-/// but a small one could ask for any number of them.
+/// Most bytes read again from parts that several others name where a file
+/// of Excel's has one for each: a worksheet several of the workbook's
+/// sheets name, the drawing of several sheets, the state of several
+/// controls. Excel opens such a file and gives each sheet the cells, but a
+/// small one could ask for any number of them.
 pub const MAX_REPEATED: u64 = 32 << 20;
 
 /// Which limit a package went past (see [`Error::PackageTooLarge`]).
@@ -56,8 +58,8 @@ pub enum PackageLimit {
     Ratio(String),
     /// This entry inflates to more bytes than the archive says it holds.
     Undeclared(String),
-    /// This worksheet and others before it are read again for more sheets
-    /// than [`MAX_REPEATED`] bytes make.
+    /// This part and others before it are read again for more of those that
+    /// name them than [`MAX_REPEATED`] bytes make.
     Repeated(String),
 }
 
@@ -85,8 +87,8 @@ impl fmt::Display for PackageLimit {
             ),
             Self::Repeated(name) => write!(
                 f,
-                "{name} is the content of so many sheets that they hold \
-                 more than zcel opens"
+                "{name} is the content of so many sheets or objects that they \
+                 hold more than zcel opens"
             ),
         }
     }
@@ -98,15 +100,17 @@ pub(crate) struct Archive {
     /// Entry indexes by name lowercased with `/` separators, for parts a
     /// relationship names in another case.
     folded: HashMap<String, usize>,
-    /// Parts read as text so far; `None` for one that is missing or not
-    /// UTF-8.
-    texts: RefCell<HashMap<String, Option<Rc<str>>>>,
+    /// Parts read as text so far, by their place in the archive, since a
+    /// file can name one in many cases; `None` for one that is not UTF-8.
+    texts: RefCell<HashMap<usize, Option<Rc<str>>>>,
     /// Worksheets whose cells were read already, as they are without the
     /// rows of their `<sheetData>`, which is all the other readers need.
-    skeletons: RefCell<HashMap<String, Rc<str>>>,
+    skeletons: RefCell<HashMap<usize, Rc<str>>>,
+    /// The parts [`Self::read_shared`] gave out.
+    shared: RefCell<HashSet<usize>>,
     /// Bytes inflated so far.
     inflated: Cell<u64>,
-    /// Those of worksheets that had been read already.
+    /// Those of parts that had been read already.
     repeated: Cell<u64>,
     /// The first limit an entry went past while inflating.
     exceeded: RefCell<Option<PackageLimit>>,
@@ -137,6 +141,7 @@ impl Archive {
             folded,
             texts: RefCell::default(),
             skeletons: RefCell::default(),
+            shared: RefCell::default(),
             inflated: Cell::new(0),
             repeated: Cell::new(0),
             exceeded: RefCell::new(None),
@@ -168,7 +173,9 @@ impl Archive {
             .collect()
     }
 
-    fn index_of(&self, name: &str) -> Option<usize> {
+    /// Where in the archive the entry `name` is: the same for every way of
+    /// writing its name, so what is kept of a part is kept by this.
+    pub(crate) fn index_of(&self, name: &str) -> Option<usize> {
         self.zip
             .borrow()
             .index_for_name(name)
@@ -191,7 +198,7 @@ impl Archive {
             name: file.name().map(|n| n.into_owned()).unwrap_or_default(),
             inner: file,
             read: 0,
-            again: self.skeletons.borrow().contains_key(name),
+            again: self.skeletons.borrow().contains_key(&index),
             archive: self,
         };
         let mut reader = BufReader::with_capacity(64 << 10, entry);
@@ -201,10 +208,11 @@ impl Archive {
     /// The part as text: for a worksheet whose cells were read, without
     /// them. `None` if there is no such part or it is not UTF-8.
     pub(crate) fn read_entry(&self, name: &str) -> Option<Rc<str>> {
-        if let Some(xml) = self.skeletons.borrow().get(name) {
+        let index = self.index_of(name)?;
+        if let Some(xml) = self.skeletons.borrow().get(&index) {
             return Some(xml.clone());
         }
-        if let Some(text) = self.texts.borrow().get(name) {
+        if let Some(text) = self.texts.borrow().get(&index) {
             return text.clone();
         }
         let text = self
@@ -215,18 +223,38 @@ impl Archive {
             })
             .flatten()
             .map(Rc::from);
-        self.texts
-            .borrow_mut()
-            .insert(name.to_owned(), text.clone());
+        self.texts.borrow_mut().insert(index, text.clone());
         text
+    }
+
+    /// The part as text, for one that Excel writes anew for each sheet or
+    /// object naming it. One named again is read again, as Excel does, but
+    /// counts towards [`MAX_REPEATED`]: what is made of it is made for each
+    /// that names it.
+    pub(crate) fn read_shared(&self, name: &str) -> Option<Rc<str>> {
+        let text = self.read_entry(name)?;
+        if !self.shared.borrow_mut().insert(self.index_of(name)?) {
+            self.repeat(name, text.len() as u64).ok()?;
+        }
+        Some(text)
+    }
+
+    /// Counts `bytes` of the part `name` as read again.
+    pub(crate) fn repeat(&self, name: &str, bytes: u64) -> std::io::Result<()> {
+        let repeated = self.repeated.get().saturating_add(bytes);
+        self.repeated.set(repeated);
+        if repeated > MAX_REPEATED {
+            return Err(self.exceed(PackageLimit::Repeated(name.to_owned())));
+        }
+        Ok(())
     }
 
     /// Records what a worksheet is without its cells, once they are read,
     /// for the readers that come after.
     pub(crate) fn set_skeleton(&self, name: &str, xml: String) {
-        self.skeletons
-            .borrow_mut()
-            .insert(name.to_owned(), xml.into());
+        if let Some(index) = self.index_of(name) {
+            self.skeletons.borrow_mut().insert(index, xml.into());
+        }
     }
 
     /// Each sheet's name and the entry holding it, in tab order, from the
@@ -351,13 +379,7 @@ impl<R: Read> Read for Limited<'_, R> {
             return Err(self.archive.exceed(PackageLimit::Uncompressed));
         }
         if self.again {
-            let repeated = self.archive.repeated.get() + added;
-            self.archive.repeated.set(repeated);
-            if repeated > MAX_REPEATED {
-                return Err(self
-                    .archive
-                    .exceed(PackageLimit::Repeated(self.name.clone())));
-            }
+            self.archive.repeat(&self.name, added)?;
         }
         if over_ratio(self.read, self.compressed) {
             return Err(self.archive.exceed(PackageLimit::Ratio(self.name.clone())));
@@ -414,6 +436,27 @@ mod tests {
         archive.read_entry("xl/workbook.xml");
         assert_eq!(archive.inflated.get(), inflated, "the part was kept");
         archive.check().unwrap();
+    }
+
+    #[test]
+    fn a_part_named_in_many_cases_is_inflated_once() {
+        let archive = Archive::from_bytes(zip_of(&[("xl/part.xml", b"<part/>")])).unwrap();
+        for name in ["xl/part.xml", "xl/Part.xml", "XL\\PART.xml", "xl/PART.XML"] {
+            assert_eq!(archive.read_entry(name).as_deref(), Some("<part/>"));
+        }
+        assert_eq!(archive.inflated.get(), 7);
+    }
+
+    #[test]
+    fn a_part_shared_by_many_is_not_given_out_without_end() {
+        let part = vec![b' '; 5 << 20];
+        let archive = Archive::from_bytes(zip_of(&[("a.xml", &part)])).unwrap();
+        for _ in 0..7 {
+            assert!(archive.read_shared("a.xml").is_some());
+        }
+        archive.check().unwrap();
+        assert!(archive.read_shared("A.xml").is_none());
+        assert!(archive.check().is_err());
     }
 
     #[test]

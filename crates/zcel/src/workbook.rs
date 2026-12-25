@@ -431,6 +431,7 @@ mod outline_bar;
 mod page_layout;
 mod panes;
 mod performance_pane;
+mod picture_images;
 mod picture_tools;
 mod pivot_charts;
 mod pivot_dialogs;

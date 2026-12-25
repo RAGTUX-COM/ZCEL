@@ -14,7 +14,7 @@ mod sheet;
 mod styles;
 mod tokens;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, Cursor, Write as _};
 
@@ -79,6 +79,7 @@ fn becomes(kind: &str) -> Becomes {
         "timeline",
         "controlproperties",
         "rdrichvalue",
+        "richvalue",
         "rdarray",
         "rdsupportingproperty",
         "richstyles",
@@ -143,7 +144,36 @@ impl Parts {
             renamed.insert(lower, new);
             list.push((name, kind, becomes));
         }
-        Self { list, renamed }
+        let mut out = Self { list, renamed };
+        out.leave_out_orphans(archive);
+        out
+    }
+
+    /// Leaves out the parts that only parts left out name: the pictures in
+    /// cells would stay in the file, where nobody finds them.
+    fn leave_out_orphans(&mut self, archive: &Archive) {
+        let reached = |all: bool| {
+            let mut reached: HashSet<String> = HashSet::new();
+            let mut next = vec![String::new()];
+            while let Some(part) = next.pop() {
+                for link in links(archive, &part).into_values().filter(|l| !l.external) {
+                    let target = link.target.to_ascii_lowercase();
+                    if (all || self.renamed.contains_key(&target)) && reached.insert(target) {
+                        next.push(link.target);
+                    }
+                }
+            }
+            reached
+        };
+        let (before, now) = (reached(true), reached(false));
+        self.list.retain(|(name, ..)| {
+            let name = name.to_ascii_lowercase();
+            let stays = now.contains(&name) || !before.contains(&name);
+            if !stays {
+                self.renamed.remove(&name);
+            }
+            stays
+        });
     }
 
     fn renamed(&self, name: &str) -> Option<&str> {
@@ -205,6 +235,10 @@ struct Name {
     formula: String,
     hidden: bool,
     comment: Option<String>,
+    /// The bits of its record for what else is said of it.
+    flags: u32,
+    /// For a macro, the key that runs it, and its texts.
+    macro_of: Option<(u8, [Option<String>; 4])>,
 }
 
 /// The .xlsb file that says what the .xlsx package `package` does.
@@ -385,6 +419,7 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
         ),
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
+        ("xl/activeX/", "ActiveX controls"),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
     ] {
@@ -617,12 +652,25 @@ impl Writer<'_> {
             };
             let name = unescape_excel(node.get("name").unwrap_or_default()).into_owned();
             self.links.add_name(&name, sheet);
+            let text = |of: &str| node.get(of).map(|t| unescape_excel(t).into_owned());
+            let is = |of: &str| is_set(node, of, false);
+            let mut flags = u32::from(is("publishToServer")) << 15;
+            flags |= u32::from(is("workbookParameter")) << 16;
+            // Excel says the rest only of macros.
+            let macro_of = is("xlm").then(|| {
+                flags |= u32::from(is("function")) << 1 | u32::from(is("vbProcedure")) << 2 | 8;
+                let key = node.get("shortcutKey").and_then(|k| k.bytes().next());
+                let texts = ["customMenu", "description", "help", "statusBar"].map(text);
+                (key.unwrap_or(0), texts)
+            });
             out.push(Name {
                 name,
                 sheet,
                 formula: unescape_excel(&node.text()).into_owned(),
                 hidden: is_set(node, "hidden", false),
-                comment: node.get("comment").map(|c| unescape_excel(c).into_owned()),
+                comment: text("comment"),
+                flags,
+                macro_of,
             });
         }
         out
@@ -898,13 +946,15 @@ impl Writer<'_> {
             data.wide(text);
         }
         out.put(128, &data);
+        if let Some(node) = root.child("fileSharing") {
+            file_sharing(node, &mut out);
+        }
+        if root.child("customWorkbookViews").is_some() {
+            self.lost.add("custom views");
+        }
         let node = root.child("workbookPr").unwrap_or(&nothing);
         let mut data = Vec::new();
-        data.u32(
-            0x1_0020
-                | u32::from(is_set(node, "date1904", false))
-                | u32::from(is_set(node, "filterPrivacy", false)) << 3,
-        );
+        data.u32(book_flags(node));
         data.u32(whole(node, "defaultThemeVersion").unwrap_or(0));
         data.wide(&unescape_excel(node.get("codeName").unwrap_or_default()));
         out.put(153, &data);
@@ -966,7 +1016,7 @@ impl Writer<'_> {
         // The names' formulas may refer to more yet.
         let mut defined = Records::default();
         for name in &names {
-            let mut flags = u32::from(name.hidden);
+            let mut flags = u32::from(name.hidden) | name.flags;
             let mut own = name.name.as_str();
             if let Some(builtin) = own.strip_prefix("_xlnm.") {
                 flags |= 0x20;
@@ -985,6 +1035,13 @@ impl Writer<'_> {
             let mut data = head(flags, name.sheet, own);
             tokens.put(&mut data);
             data.wide_or_none(name.comment.as_deref());
+            if let Some((key, texts)) = &name.macro_of {
+                // After the flags.
+                data[4] = *key;
+                for text in texts {
+                    data.wide_or_none(text.as_deref());
+                }
+            }
             defined.put(39, &data);
         }
         for name in self.links.names.iter().filter(|n| n.added) {
@@ -1067,6 +1124,45 @@ fn head(flags: u32, sheet: Option<usize>, name: &str) -> Vec<u8> {
     out.u32(sheet.map_or(u32::MAX, |s| s as u32));
     out.wide(name);
     out
+}
+
+/// The flags of the workbook's properties.
+fn book_flags(node: &Node) -> u32 {
+    let mut flags = u32::from(is_set(node, "date1904", false));
+    flags |= match node.get("showObjects") {
+        Some("placeholders") => 1 << 13,
+        Some("none") => 2 << 13,
+        _ => 0,
+    };
+    flags |= match node.get("updateLinks") {
+        Some("never") => 1 << 8,
+        Some("always") => 2 << 8,
+        _ => 0,
+    };
+    for (bit, name, usual) in super::BOOK_FLAGS {
+        let opposite = super::is_opposite(name);
+        flags |= u32::from(is_set(node, name, usual) != opposite) << bit;
+    }
+    flags
+}
+
+/// That a file is better opened to be read, and the password to write it.
+fn file_sharing(node: &Node, out: &mut Records) {
+    let advised = u16::from(is_set(node, "readOnlyRecommended", false));
+    let user = node.get("userName").map(|n| unescape_excel(n).into_owned());
+    if let Some(hash) = hash(node, ["algorithmName", "hashValue", "saltValue"]) {
+        let mut data = Vec::new();
+        data.u32(whole(node, "spinCount").unwrap_or(0));
+        data.u16(advised);
+        data.wide_or_none(user.as_deref());
+        data.extend(hash);
+        out.put(676, &data);
+    }
+    let mut data = Vec::new();
+    data.u16(advised);
+    data.u16(password(node, "reservationPassword"));
+    data.wide_or_none(user.as_deref());
+    out.put(548, &data);
 }
 
 fn book_protection(node: &Node, out: &mut Records) {

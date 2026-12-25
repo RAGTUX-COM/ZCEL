@@ -322,6 +322,31 @@ fn load_bytes(
     password: Option<&Password>,
     folder: Option<&Path>,
 ) -> Result<Loaded, Error> {
+    with_room(|| load_here(path, bytes, password, folder))
+}
+
+/// Runs `work` on a thread with the stack a main thread has. Books are
+/// read and saved on the threads an application has for such work, whose
+/// stack is a fraction of that on some systems, and a formula of thousands
+/// of operators is a tree as deep.
+fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    const STACK: usize = 8 << 20;
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK);
+        let done = thread.spawn_scoped(scope, work);
+        match done.expect("a thread can be started").join() {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+fn load_here(
+    path: &Path,
+    bytes: Vec<u8>,
+    password: Option<&Password>,
+    folder: Option<&Path>,
+) -> Result<Loaded, Error> {
     let format = Format::from_path(path)?;
     if format == Format::Csv {
         return load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes));
@@ -530,6 +555,16 @@ pub mod shapes {
 /// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn prepare_over(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    options: SaveOptions,
+    source: impl FnOnce() -> Option<Vec<u8>> + Send,
+) -> Result<Prepared, Error> {
+    with_room(|| prepare_here(book, sheet, path, options, source))
+}
+
+fn prepare_here(
     book: &Book,
     sheet: SheetId,
     path: &Path,

@@ -11,9 +11,7 @@ use crate::formula::{self, Expr};
 use crate::print::Measure;
 use crate::shape::mark::Mark;
 use crate::shape::{Object, Scene};
-use crate::{
-    Anchor, CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId,
-};
+use crate::{CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, DrawingKind, SheetId};
 
 /// The most items a list offers.
 const MAX_ITEMS: usize = 32_767;
@@ -53,13 +51,16 @@ impl Book {
         };
         let mut now = Control::clone(control);
         if now.kind == ControlKind::Option {
-            let group = self.option_group(sheet, id);
-            let link = group.iter().find_map(|(_, c)| c.link.as_deref());
-            if let Some(n) = link.and_then(|f| self.linked_number(sheet, f)) {
-                let place = group.iter().position(|(d, _)| *d == id);
-                now.checked = match place {
-                    Some(place) if n == place as f64 + 1. => Checked::On,
-                    _ => Checked::Off,
+            if let Some((group, place)) = self.grid(sheet)?.drawings.list().option_group(id)
+                && let Some(n) = group
+                    .link
+                    .as_deref()
+                    .and_then(|f| self.linked_number(sheet, f))
+            {
+                now.checked = if n == place as f64 + 1. {
+                    Checked::On
+                } else {
+                    Checked::Off
                 };
             }
             return Some(now);
@@ -155,33 +156,17 @@ impl Book {
     /// in the order they are numbered: those in the same group box, or
     /// those in none.
     fn option_group(&self, sheet: SheetId, id: DrawingId) -> Vec<(DrawingId, Arc<Control>)> {
-        let controls = || {
-            self.drawings(sheet).filter_map(|d| match &d.kind {
-                DrawingKind::Control(control) => Some((d, control)),
-                _ => None,
-            })
-        };
-        // The smallest box around it is the last one inside of the others.
-        let box_of = |option: &Drawing| -> Option<DrawingId> {
-            let mut found: Option<&Drawing> = None;
-            for (d, control) in controls() {
-                if control.kind == ControlKind::GroupBox
-                    && encloses(&d.anchor, &option.anchor)
-                    && found.is_none_or(|f| encloses(&f.anchor, &d.anchor))
-                {
-                    found = Some(d);
-                }
-            }
-            found.map(|d| d.id)
-        };
-        let Some(own) = self.drawing(sheet, id) else {
+        let Some((group, _)) = self
+            .grid(sheet)
+            .and_then(|g| g.drawings.list().option_group(id))
+        else {
             return Vec::new();
         };
-        let group = box_of(own);
-        controls()
-            .filter(|(d, c)| c.kind == ControlKind::Option && box_of(d) == group)
-            .map(|(d, c)| (d.id, c.clone()))
-            .collect()
+        let control = |id: &DrawingId| match &self.drawing(sheet, *id)?.kind {
+            DrawingKind::Control(control) => Some((*id, control.clone())),
+            _ => None,
+        };
+        group.members.iter().filter_map(control).collect()
     }
 
     /// The formula of the cell a control is linked to; the option buttons
@@ -193,15 +178,15 @@ impl Book {
         if control.kind != ControlKind::Option {
             return control.link.clone();
         }
-        let group = self.option_group(sheet, id);
-        group.iter().find_map(|(_, c)| c.link.clone())
+        let (group, _) = self.grid(sheet)?.drawings.list().option_group(id)?;
+        group.link.clone()
     }
 
     /// Whether a drawing is the first option button of its group.
     pub fn starts_option_group(&self, sheet: SheetId, id: DrawingId) -> bool {
-        self.option_group(sheet, id)
-            .first()
-            .is_some_and(|(first, _)| *first == id)
+        self.grid(sheet)
+            .and_then(|g| g.drawings.list().option_group(id))
+            .is_some_and(|(_, place)| place == 0)
     }
 
     /// Does something with a control: what is chosen in it changes, and
@@ -319,10 +304,18 @@ impl Book {
             }),
             ControlKind::Option => {
                 let group = self.option_group(sheet, id);
+                // As they are before any of them has the new link.
+                let chosen = self
+                    .control_link(sheet, id)
+                    .and_then(|f| self.linked_number(sheet, &f));
                 let mut on = 0;
                 for (place, (other, c)) in group.iter().enumerate() {
                     let is = *other == id;
-                    let now = self.control(sheet, *other).map_or(c.checked, |c| c.checked);
+                    let now = match chosen {
+                        Some(n) if n == place as f64 + 1. => Checked::On,
+                        Some(_) => Checked::Off,
+                        None => c.checked,
+                    };
                     let checked = match (is, new.checked) {
                         (true, now) => now,
                         (false, Checked::On) => Checked::Off,
@@ -351,7 +344,16 @@ impl Book {
             }
             _ => None,
         };
+        // A list that shows what its cell says leaves the cell alone, a
+        // formula in it too; the other controls write theirs, as in Excel.
+        let lists = matches!(new.kind, ControlKind::List | ControlKind::Drop);
         self.set_control(sheet, id, new);
+        if lists
+            && let (Some(link), Some(CellValue::Number(n))) = (link.as_deref(), &value)
+            && self.linked_number(sheet, link) == Some(*n)
+        {
+            return Vec::new();
+        }
         // An empty cell says off, none and nothing already.
         let empty = link
             .as_deref()
@@ -445,26 +447,10 @@ impl DrawingSnapshot {
     }
 }
 
-/// Whether one drawing lies in another.
-fn encloses(outer: &Anchor, inner: &Anchor) -> bool {
-    let corners = |a: &Anchor| match a {
-        Anchor::TwoCell { from, to, .. } => Some((*from, *to)),
-        _ => None,
-    };
-    let (Some((a, b)), Some((c, d))) = (corners(outer), corners(inner)) else {
-        return false;
-    };
-    a != c
-        && (a.col, a.col_off) <= (c.col, c.col_off)
-        && (a.row, a.row_off) <= (c.row, c.row_off)
-        && (b.col, b.col_off) >= (d.col, d.col_off)
-        && (b.row, b.row_off) >= (d.row, d.row_off)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Follows, LoadedDrawing, Marker};
+    use crate::{Anchor, Follows, LoadedDrawing, Marker};
 
     fn anchor(col: u32, row: u32, cols: u32, rows: u32) -> Anchor {
         Anchor::TwoCell {
@@ -625,6 +611,35 @@ mod tests {
         assert_eq!(shown(&book, sheet, "K3"), "20");
     }
 
+    /// Read from Excel with CHECKBOX.PROPERTIES, SCROLLBAR.PROPERTIES and
+    /// LISTBOX.PROPERTIES on controls whose cell holds a formula.
+    #[test]
+    fn a_list_formatted_as_it_was_leaves_the_formula_in_its_cell() {
+        for (kind, stays) in [
+            (ControlKind::Drop, true),
+            (ControlKind::List, true),
+            (ControlKind::Spin, false),
+            (ControlKind::Check, false),
+        ] {
+            let (mut book, sheet) = book(vec![(linked(kind, "$K$1"), anchor(0, 0, 1, 1))]);
+            book.set_input(sheet, "K1".parse().unwrap(), "=1+1")
+                .unwrap();
+            let id = DrawingId(1);
+            let control = book.control(sheet, id).unwrap();
+            let edits = book.format_control(sheet, id, control.clone());
+            assert_eq!(edits.is_empty(), stays, "{kind:?}");
+            // Another item is written.
+            if stays {
+                let other = Control {
+                    value: 3,
+                    ..control
+                };
+                assert_eq!(book.format_control(sheet, id, other).len(), 1);
+                assert_eq!(shown(&book, sheet, "K1"), "3");
+            }
+        }
+    }
+
     #[test]
     fn lists_put_the_number_of_the_item_in_their_cell() {
         let multi = Control {
@@ -684,5 +699,41 @@ mod tests {
             .unwrap();
         let control = book.control(sheet, id).unwrap();
         assert_eq!(control.link.as_deref(), Some("$K$14"));
+    }
+
+    /// A sheet with thousands of option buttons in boxes is drawn many
+    /// times a second, and each of them asks which go together.
+    #[test]
+    fn many_option_buttons_are_told_apart_at_once() {
+        let mut book = Book::new();
+        let sheet = book.sheet_ids()[0];
+        let control = |kind| DrawingKind::Control(Arc::new(Control::new(kind)));
+        let one = |n: u32, kind, size| LoadedDrawing {
+            name: format!("D{n}"),
+            description: None,
+            anchor: anchor(1, n * 10 + 5 - size, 1 + size, 1 + 2 * size),
+            kind: control(kind),
+            xml: "<a/>".into(),
+        };
+        let all = (0..3000).flat_map(|n| {
+            [
+                one(n, ControlKind::GroupBox, 2),
+                one(n, ControlKind::Option, 0),
+            ]
+        });
+        book.load_drawings(sheet, all.collect());
+        let ids: Vec<DrawingId> = book.drawings(sheet).map(|d| d.id).collect();
+        let started = std::time::Instant::now();
+        for id in &ids {
+            book.control(sheet, *id).unwrap();
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        // Each is alone in its box, until they are all in none.
+        assert!(book.starts_option_group(sheet, ids[5999]));
+        for id in ids.iter().step_by(2) {
+            book.remove_drawing(sheet, *id);
+        }
+        assert!(!book.starts_option_group(sheet, ids[5999]));
+        assert!(book.starts_option_group(sheet, ids[1]));
     }
 }

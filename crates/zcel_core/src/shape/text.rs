@@ -601,7 +601,7 @@ fn lay_out_paragraph(
                 Bullet::Number(kind, from) => {
                     let number = match numbers.iter_mut().find(|(k, _)| k == kind) {
                         Some((_, n)) => {
-                            *n += 1;
+                            *n = n.saturating_add(1);
                             *n
                         }
                         None => {
@@ -1223,6 +1223,16 @@ mod tests {
         assert_eq!(numbered("romanUcPeriod", 14), "XIV.");
         assert_eq!(numbered("arabicParenBoth", 2), "(2)");
         assert_eq!(numbered("alphaUcPlain", 28), "BB");
+    }
+
+    #[test]
+    fn numbers_stop_at_the_greatest() {
+        let mut text = body("one|two");
+        for p in &mut text.paragraphs {
+            p.bullet = Some(Bullet::Number("arabicPlain".into(), u32::MAX));
+        }
+        let lines = set(&text, 400., 100.);
+        assert_eq!(words(&lines), ["4294967295", "one", "4294967295", "two"]);
     }
 
     #[test]

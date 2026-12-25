@@ -442,7 +442,7 @@ impl<'a> Parser<'a> {
                     before,
                     what: What::Constant(out),
                 };
-                return Some(self.percent(node));
+                return self.percent(node);
             }
         }
         for (sign, token) in [("-", 0x13), ("+", 0x12)] {
@@ -460,23 +460,25 @@ impl<'a> Parser<'a> {
         }
         self.rest = start;
         let node = self.range(group)?;
-        Some(self.percent(node))
+        self.percent(node)
     }
 
     /// `node` with the percent signs after it.
-    fn percent(&mut self, mut node: Node) -> Node {
-        loop {
+    fn percent(&mut self, mut node: Node) -> Option<Node> {
+        // Each is a level, as signs before it are.
+        for _ in self.depth..MOST_DEPTH {
             let start = self.rest;
             let spaces = self.spaces();
             if !self.eat("%") {
                 self.rest = start;
-                return node;
+                return Some(node);
             }
             node = Node {
                 before: Vec::new(),
                 what: What::Percent(Box::new(node), spaces),
             };
         }
+        None
     }
 
     /// References joined, `:` first, then what two share, then `,`.
@@ -1583,5 +1585,20 @@ mod tests {
     #[test]
     fn formulas_made_at_random_are_excels_tokens() {
         check(include_str!("../../../../tests/fixtures/tokens/rand.txt"));
+    }
+
+    /// Each percent sign is a level: a chain of them is no way past the
+    /// limit on those.
+    #[test]
+    fn a_long_chain_of_percent_signs_is_no_formula() {
+        let mut links = Links::default();
+        let place = Place::Name { sheet: None };
+        let mut compile = |count: usize| {
+            links
+                .compile(&format!("1{}", "%".repeat(count)), place)
+                .is_some()
+        };
+        assert!(compile(100));
+        assert!(!compile(1_000_000));
     }
 }

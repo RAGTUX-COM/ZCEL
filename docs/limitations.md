@@ -91,18 +91,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   timelines, data connections, scenarios, custom views, the sort a table
   or sheet remembers, embedded objects, links to other programs, pictures
   and data types in cells and the errors newer than the format, such as
-  `#SPILL!` (which become `#VALUE!`), phonetic guides,
-  sheets of macros and dialogs, and the newer kind of password on a chart
+  `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
+  the cells of an array formula past the two million a sheet's arrays are
+  written out for (they keep their values), sheets of macros and dialogs, and the newer kind of password on a chart
   sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
   saves into; Excel, which loses nothing, does not ask.
-- **Data-loss risk: what the `.xlsb` question does not name.** Saving as
-  `.xlsb` also leaves out, without naming them: that a workbook is
-  recommended to be opened read-only and its password to modify, the
-  cells of an array formula past the two million a sheet's arrays are
-  written out for (they keep their values), the workbook's list of
-  custom views, phonetic guides in notes and in text kept with its cell,
-  and that a name is a function or a macro.
+- **Data-loss risk: what the `.xlsb` question does not name.** Phonetic
+  guides in notes are left out of an `.xlsb` without a word.
 - **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
   the format, for Excel either. Not in the file are: shapes, text boxes,
   form controls and embedded objects, PivotTables, slicers and what-if
@@ -113,24 +109,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   become `#VALUE!`), backgrounds of sheets, the styles of
   tables, patterns and gradients of fills, how pictures are cropped,
   turned, recoloured, outlined and given effects, pictures in headers and
-  footers, checkboxes in cells (which stay `TRUE` and `FALSE`), phonetic
-  guides, custom views, the sort a table or sheet remembers, panes that
+  footers, checkboxes in cells (which stay `TRUE` and `FALSE`), a link's
+  screen tip, links on empty cells, the company and the manager among the
+  properties, the advice to open the workbook read-only and the password
+  to modify it, manual calculation, whether an outline's summary rows are
+  above, phonetic guides, custom views, the sort a table or sheet remembers, panes that
   are split and not frozen, and the ranges of a protected sheet that may
   be edited. Names of tables in formulas become cells, conditional formats
   stop at the first rule that holds, formulas that spill become arrays of
-  the size they had, and threads of comments become notes. Colour scales,
+  the size they had, threads of comments become notes, and a sheet only a
+  macro can show becomes a hidden one. Colour scales,
   data bars and icon sets are written in LibreOffice's way, which Excel
   does not read. Saving in place asks each time, as Excel does; Save As
   asks only when something is left out, and names each of the things
   above that the workbook has, where Excel does not ask. Not named in the
   question, since nearly every workbook has them or little is lost: theme
-  colours become plain ones; a sheet only a macro can show becomes a
-  hidden one; a link's screen tip, a link on an empty cell, the company
-  and manager among the properties, manual calculation, whether an
-  outline's summary rows are above, and what of a chart is neither its
-  kind, its cells, its titles, its legend, its axes nor its colours are
-  left out; a chart series that reads a name and not cells is written
-  without values. A workbook with a password, to open it or on a
+  colours become plain ones; what of a chart is neither its kind, its
+  cells, its titles, its legend, its axes nor its colours is left out; a
+  chart series that reads a name reads the cells the name stands for, or
+  keeps its last values where the name is of no cells, as in Excel's
+  `.ods`. A cell with an error is written as Excel writes it, with a kind
+  of value (`error`) that ODF does not list. A workbook with a password, to open it or on a
   protected sheet, is refused, as in Excel.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
   read much like the `.xlsx` Excel saves of it, except for these, which the
@@ -370,6 +369,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   again. The password itself is held only in
   memory, while a window has the workbook open.
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Signs in a row.** A formula with more than 1,024 signs that have
+  another right after them (`--1`, `1%%`) is refused; Excel takes more.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512
@@ -1635,9 +1636,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   group, a group's members are not selected or changed inside it, and
   there is no Regroup. Align has no
   Snap to Grid or Snap to Shape. The Selection pane does not hide form
-  controls. Several objects selected are moved, sized, aligned, ordered,
-  formatted, grouped and deleted together, but only the last one selected
-  is copied.
+  controls. Of several objects copied together, other applications are
+  given the image of the last one selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
   the file. It cannot be made, and its text, layout and colours cannot be
   changed. When it is sized zcel does not lay it out anew, as Excel does: the
@@ -1699,13 +1699,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Embedded objects** (Insert > Object) show the picture their program
   left and are kept in the file, moved, sized and deleted as in Excel,
   but cannot be opened, made or copied, except with their sheet.
-- **Cutting several drawings.** With several drawings selected, Cut takes
-  only the one that Copy copies, the one selected last; Excel cuts all of
-  them.
 - **Very large pictures.** A picture of more than 120 million dots is not
-  drawn where zcel has to unpack it itself (a shape filled with it, a
-  picture cropped, turned or given effects, and in a PDF); Excel draws
-  what memory allows.
+  drawn; Excel draws what memory allows.
 - **Copying drawings.** Charts, shapes and pictures are copied within and
   between workbooks open in the same zcel, and slicers and timelines
   within their workbook; form controls are not copied. Another

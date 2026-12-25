@@ -65,6 +65,7 @@ pub use cell_pictures::picture_place;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
+mod drawing_list;
 mod drawings;
 mod duplicates;
 mod excess;
