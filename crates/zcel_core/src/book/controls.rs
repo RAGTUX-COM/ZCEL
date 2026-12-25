@@ -344,7 +344,16 @@ impl Book {
             }
             _ => None,
         };
+        // A list that shows what its cell says leaves the cell alone, a
+        // formula in it too; the other controls write theirs, as in Excel.
+        let lists = matches!(new.kind, ControlKind::List | ControlKind::Drop);
         self.set_control(sheet, id, new);
+        if lists
+            && let (Some(link), Some(CellValue::Number(n))) = (link.as_deref(), &value)
+            && self.linked_number(sheet, link) == Some(*n)
+        {
+            return Vec::new();
+        }
         // An empty cell says off, none and nothing already.
         let empty = link
             .as_deref()
@@ -585,6 +594,35 @@ mod tests {
         (bar.min, bar.max, bar.value) = (5, 20, 40);
         book.format_control(sheet, ids[3], bar);
         assert_eq!(shown(&book, sheet, "K3"), "20");
+    }
+
+    /// Read from Excel with CHECKBOX.PROPERTIES, SCROLLBAR.PROPERTIES and
+    /// LISTBOX.PROPERTIES on controls whose cell holds a formula.
+    #[test]
+    fn a_list_formatted_as_it_was_leaves_the_formula_in_its_cell() {
+        for (kind, stays) in [
+            (ControlKind::Drop, true),
+            (ControlKind::List, true),
+            (ControlKind::Spin, false),
+            (ControlKind::Check, false),
+        ] {
+            let (mut book, sheet) = book(vec![(linked(kind, "$K$1"), anchor(0, 0, 1, 1))]);
+            book.set_input(sheet, "K1".parse().unwrap(), "=1+1")
+                .unwrap();
+            let id = DrawingId(1);
+            let control = book.control(sheet, id).unwrap();
+            let edits = book.format_control(sheet, id, control.clone());
+            assert_eq!(edits.is_empty(), stays, "{kind:?}");
+            // Another item is written.
+            if stays {
+                let other = Control {
+                    value: 3,
+                    ..control
+                };
+                assert_eq!(book.format_control(sheet, id, other).len(), 1);
+                assert_eq!(shown(&book, sheet, "K1"), "3");
+            }
+        }
     }
 
     #[test]
