@@ -297,7 +297,9 @@ impl Writer<'_> {
                     .filter(|l| l.kind == "chart");
                 let chart = target
                     .and_then(|l| part(self.archive, &l.target))
-                    .and_then(|c| chart::document(&c, &self.styles.theme(), size));
+                    .and_then(|c| {
+                        chart::document(&c, &self.styles.theme(), size, &|f| self.named(f))
+                    });
                 let Some((xml, less)) = chart else {
                     self.lost.add("some charts and diagrams");
                     return None;
