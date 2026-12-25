@@ -112,7 +112,7 @@ impl Workbook {
             return false;
         };
         // A drag protection would put back does not start.
-        if !self.state.may_drag_drawing() {
+        if !self.state.may_change_drawings() {
             self.apply(cx, |_| {});
             return false;
         }

@@ -223,7 +223,7 @@ impl GridState {
         let Some((id, chart)) = self.chart_alone() else {
             return false;
         };
-        if self.editor.is_some() || !self.may_drag_drawing() || self.refuse_final() {
+        if self.editor.is_some() || !self.may_change_drawings() || self.refuse_final() {
             return false;
         }
         let mut chart = (*chart).clone();

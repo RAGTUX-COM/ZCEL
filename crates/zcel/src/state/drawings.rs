@@ -444,7 +444,7 @@ impl GridState {
     /// Puts a picture on the sheet with its corner at the active cell, as
     /// large as it says it shows (in pixels at 100%), and selects it.
     pub fn insert_picture_sized(&mut self, picture: Picture, size: (f32, f32)) -> bool {
-        self.commit() && self.place_picture(picture, size, None)
+        self.commit() && self.add_drawings(|s| s.place_picture(picture, size, None))
     }
 
     fn place_picture(
@@ -452,7 +452,7 @@ impl GridState {
         picture: Picture,
         (w, h): (f32, f32),
         description: Option<String>,
-    ) -> bool {
+    ) -> Vec<DrawingId> {
         let (w, h) = (w * self.zoom(), h * self.zoom());
         let active = self.active();
         let rect = Rect {
