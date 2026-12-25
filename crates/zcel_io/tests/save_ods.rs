@@ -127,6 +127,24 @@ fn what_excel_reads() {
     saved::print_what_came_back("ods", &ALIKE);
 }
 
+/// A line break inside a formula's text is one in the file too: written
+/// as it is, an attribute's reads as a space.
+#[test]
+fn a_line_break_in_a_formula_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let formula = "=\"one\ntwo\"&\"\tthree\"";
+    book.set_input(s, CellRef::new(0, 0), formula).unwrap();
+    let again = zcel_io::load(&saved(&book, dir.path(), "a.ods")).unwrap().book;
+    let t = again.first_sheet();
+    assert_eq!(again.input(t, CellRef::new(0, 0)).as_deref(), Some(formula));
+    assert_eq!(
+        again.display(t, CellRef::new(0, 0)).as_deref(),
+        book.display(s, CellRef::new(0, 0)).as_deref()
+    );
+}
+
 #[test]
 fn values_and_formulas_come_back() {
     let dir = tempfile::tempdir().unwrap();
