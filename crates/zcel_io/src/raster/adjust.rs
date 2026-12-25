@@ -465,19 +465,7 @@ impl Original {
                 .then(|| super::unpacked(&self.0))?
                 .map(|i| i.into_rgba8());
         }
-        let limits = jpeg_xr::Limits {
-            max_pixels: MOST_DOTS,
-            // Four planes, and some for what is rounded up to whole blocks.
-            max_work: MOST_DOTS * 5,
-        };
-        let image = jpeg_xr::decode_rgba8(&self.0, &limits).ok()?;
-        let mut data = image.data;
-        if image.premultiplied {
-            for pixel in data.as_chunks_mut::<4>().0 {
-                *pixel = super::unmultiplied(*pixel);
-            }
-        }
-        RgbaImage::from_raw(image.width, image.height, data)
+        from_jpeg_xr(&self.0)
     }
 
     /// The image as a file others read: itself, unless it is in JPEG XR.
@@ -487,6 +475,40 @@ impl Original {
             false => Picture::from_bytes(self.0.to_vec(), None),
         }
     }
+}
+
+/// What an image in JPEG XR may take to read: so many dots, and so many
+/// samples, of which the reader keeps four bytes each while it works. A dot
+/// has four at most, and some are for what is rounded up to whole blocks.
+const JPEG_XR: jpeg_xr::Limits = jpeg_xr::Limits {
+    max_pixels: MOST_DOTS,
+    max_work: MOST_DOTS * 5,
+};
+
+/// The dots of an image in JPEG XR, `None` for one that is damaged or
+/// larger than [`JPEG_XR`] lets one be. The reader (`jpeg-xr`, of 2026, in
+/// safe Rust) says it refuses such a file and never panics, and its source
+/// was read for that; all the same it works on a thread of its own, where
+/// a panic costs this image and not the program, and on one image at a
+/// time, so that what one may take is all that is taken.
+fn from_jpeg_xr(bytes: &[u8]) -> Option<RgbaImage> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    super::guard::guarded("jpeg-xr", None, || read_jpeg_xr(bytes))
+}
+
+/// [`from_jpeg_xr`] on this thread.
+fn read_jpeg_xr(bytes: &[u8]) -> Option<RgbaImage> {
+    #[cfg(test)]
+    assert!(bytes != hostile::PANICS, "a panic made for the test");
+    let image = jpeg_xr::decode_rgba8(bytes, &JPEG_XR).ok()?;
+    let mut data = image.data;
+    if image.premultiplied {
+        for pixel in data.as_chunks_mut::<4>().0 {
+            *pixel = super::unmultiplied(*pixel);
+        }
+    }
+    RgbaImage::from_raw(image.width, image.height, data)
 }
 
 fn written(image: RgbaImage) -> Option<Picture> {
@@ -530,6 +552,9 @@ pub fn with_effects(
 ) -> Option<Picture> {
     adjusted(&Original(original.bytes.clone()), effects, now)
 }
+
+#[cfg(test)]
+mod hostile;
 
 #[cfg(test)]
 mod tests {
