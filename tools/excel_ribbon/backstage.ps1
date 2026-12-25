@@ -15,12 +15,12 @@ function DumpDeep($e, $depth, $w, $max) {
   if ($depth -ge $max) { return }
   foreach ($k in (Kids $e)) { DumpDeep $k ($depth + 1) $w $max }
 }
-$xl = New-Object -ComObject Excel.Application
-$xl.Visible = $true
-$wb = $xl.Workbooks.Add()
-$hwnd = $xl.Hwnd
-$proc = (Get-Process | Where-Object { $_.MainWindowHandle -eq $hwnd }) | Select-Object -First 1
+. "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
+$xl = Start-OwnExcel -Seconds 3600
 try {
+  Show-OwnExcel $xl
+  $wb = $xl.Workbooks.Add()
+  $hwnd = $xl.Hwnd
   Start-Sleep 3
   $root = $A::FromHandle([IntPtr]$hwnd)
   $c0 = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, "Ribbon Display Options")
@@ -29,7 +29,7 @@ try {
   Start-Sleep 2
   $w = New-Object System.IO.StreamWriter("$Out\display-options.txt")
   $all = $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)
-  foreach ($m in $all) { if ($m.Current.ProcessId -eq $proc.Id) { DumpDeep $m 0 $w 7 } }
+  foreach ($m in $all) { if ($m.Current.ProcessId -eq $OwnExcelPid) { DumpDeep $m 0 $w 7 } }
   $w.Close()
   try { $rdo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch {}
   Start-Sleep 1
@@ -61,10 +61,5 @@ try {
     }
   }
 } finally {
-  $wb.Saved = $true
-  $xl.DisplayAlerts = $false
-  try { $xl.Quit() } catch {}
-  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null
-  Start-Sleep 3
-  if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+  Stop-OwnExcel $xl
 }

@@ -75,6 +75,12 @@ function Check([string] $f) {
             if ($no) { $no.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
         }
     }
+    # Another dialog may follow the one answered: no Excel is left on the
+    # desktop with a question in it.
+    if ($verdict -eq 'DIALOG' -and -not (Wait-Job $job -Timeout 15)) {
+        Stop-Process -Id $excel -Force -ErrorAction SilentlyContinue
+        Stop-Job $job
+    }
     if ($verdict -in 'TIMEOUT', 'PRINTER') {
         if ($excel) { Stop-Process -Id $excel -Force -ErrorAction SilentlyContinue }
         Stop-Job $job
@@ -83,7 +89,8 @@ function Check([string] $f) {
     # Give this file's Excel a moment to exit, then stop it if it has not.
     if ($excel) {
         $proc = Get-Process -Id $excel -ErrorAction SilentlyContinue
-        if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() }
+        # It may go at any moment, which is no error.
+        try { if ($proc -and -not $proc.WaitForExit(10000)) { $proc.Kill() } } catch {}
     }
     $result = $out | Where-Object { "$_" -notlike 'PID *' }
     if (-not $verdict) { $verdict = if ("$result" -like 'OPENED*') { 'CLEAN' } else { 'FAILED' } }

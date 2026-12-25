@@ -3,6 +3,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use zcel_core::{Book, CellRef};
 
 use super::*;
+use crate::test_folder::Folder;
 use crate::workbook::a11y_shell::seen;
 use crate::workbook::key_bindings;
 
@@ -14,12 +15,6 @@ fn fixture(name: &str) -> PathBuf {
         "/../zcel_io/tests/fixtures/encrypted"
     ))
     .join(name)
-}
-
-fn folder(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("zcel-{test}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn password(text: &str) -> Option<Password> {
@@ -69,7 +64,7 @@ fn a1(wb: &Workbook) -> Option<String> {
 
 #[gpui::test]
 fn an_encrypted_file_asks_for_its_password_until_it_is_right(cx: &mut TestAppContext) {
-    let dir = folder("ask-password");
+    let dir = Folder::new("ask-password");
     let path = dir.join("Secret.xlsx");
     std::fs::copy(fixture("ascii.xlsx"), &path).unwrap();
     let (wb, vcx) = open(cx);
@@ -134,7 +129,6 @@ fn an_encrypted_file_asks_for_its_password_until_it_is_right(cx: &mut TestAppCon
         saved.book.display(sheet, CellRef::new(0, 0)).as_deref(),
         Some("changed")
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]
@@ -155,7 +149,7 @@ fn a_password_not_given_opens_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn encrypt_with_password_sets_changes_and_takes_off_the_password(cx: &mut TestAppContext) {
-    let dir = folder("set-password");
+    let dir = Folder::new("set-password");
     let path = dir.join("Book.xlsx");
     let (wb, vcx) = open(cx);
     let save = |vcx: &mut VisualTestContext, path: &Path| {
@@ -214,7 +208,6 @@ fn encrypt_with_password_sets_changes_and_takes_off_the_password(cx: &mut TestAp
     });
     save(vcx, &path);
     assert!(!zcel_io::load(&path).unwrap().encrypted);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]
@@ -241,7 +234,7 @@ fn a_password_too_long_is_refused_and_none_is_copied(cx: &mut TestAppContext) {
 /// the workbook's own file still has the old one, which a save asks for.
 #[gpui::test]
 fn a_save_asks_for_the_password_of_a_file_it_cannot_open(cx: &mut TestAppContext) {
-    let dir = folder("source-password");
+    let dir = Folder::new("source-password");
     let path = dir.join("Book.xlsx");
     std::fs::copy(fixture("ascii.xlsx"), &path).unwrap();
     let copy = dir.join("0000000000000001.xlsx");
@@ -281,7 +274,6 @@ fn a_save_asks_for_the_password_of_a_file_it_cannot_open(cx: &mut TestAppContext
     vcx.run_until_parked();
     wb.read_with(vcx, |wb, _| assert!(!wb.is_dirty()));
     assert!(zcel_io::load_with_password(&path, password("zcel-test-2").as_ref()).is_ok());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A recovery copy written before the workbook had a password is not left
@@ -289,7 +281,7 @@ fn a_save_asks_for_the_password_of_a_file_it_cannot_open(cx: &mut TestAppContext
 /// is under it until the file is saved without.
 #[gpui::test]
 fn the_recovery_copy_is_never_plainer_than_the_file(cx: &mut TestAppContext) {
-    let dir = folder("recovery-plain");
+    let dir = Folder::new("recovery-plain");
     let path = dir.join("Book.xlsx");
     let (wb, vcx) = open(cx);
     let copy = wb.update(vcx, |wb, cx| {
@@ -337,14 +329,13 @@ fn the_recovery_copy_is_never_plainer_than_the_file(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     assert!(!copy.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The password reaches the disk nowhere: not in the recovery copy, its
 /// sidecar, the settings or the recent list.
 #[gpui::test]
 fn the_recovery_copy_is_encrypted_and_no_file_holds_the_password(cx: &mut TestAppContext) {
-    let dir = folder("recovery-password");
+    let dir = Folder::new("recovery-password");
     let path = dir.join("Book.xlsx");
     std::fs::copy(fixture("ascii.xlsx"), &path).unwrap();
     let (wb, vcx) = open(cx);
@@ -369,7 +360,10 @@ fn the_recovery_copy_is_encrypted_and_no_file_holds_the_password(cx: &mut TestAp
     ));
     assert!(zcel_io::load_with_password(&copy, password(KEY).as_ref()).is_ok());
     let wide: Vec<u8> = KEY.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let mut folders = vec![crate::workbook::recent::config_dir().unwrap(), dir.clone()];
+    let mut folders = vec![
+        crate::workbook::recent::config_dir().unwrap(),
+        dir.to_path_buf(),
+    ];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap().flatten() {
             let path = entry.path();
@@ -389,5 +383,4 @@ fn the_recovery_copy_is_encrypted_and_no_file_holds_the_password(cx: &mut TestAp
         }
     }
     wb.update(vcx, |wb, _| wb.clear_recovery());
-    let _ = std::fs::remove_dir_all(&dir);
 }

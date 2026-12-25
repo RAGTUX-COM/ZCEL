@@ -195,6 +195,25 @@ pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel mad
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
 ```
 
+Every script starts an Excel of its own through `own-excel.ps1` and closes
+that one only, by the process id taken when it started; `open-check.ps1`
+does the same in a job. They must reach nobody's printer, screen, keyboard
+or clipboard, so `own-excel.ps1` also holds what keeps them from it:
+
+- Excel stays hidden. A script that has to show it, or whose hidden Excel
+  opens dialogs (which stand on the desktop all the same), stops with a
+  message unless `ZCEL_ORACLE_ON_SCREEN` is 1. Set it for one run, when
+  nobody is using the machine. Excel's window is put back where it was.
+- Keys go to whatever window is in front, so a script that sends them
+  checks before each that a window of its own Excel is there.
+- A copy that goes through the clipboard is preceded by `Save-Clipboard`.
+  Nothing and plain text are put back at the end; with anything else on
+  the clipboard the script stops before it copies, and says so.
+- Nothing calls `PrintOut` or `PrintPreview`. A page is had with
+  `ExportAsFixedFormat`, which writes a PDF file.
+- Excel's settings are read and not set. What a script has to set for its
+  session (iterative calculation) it sets back.
+
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
 `groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
 `Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in 32

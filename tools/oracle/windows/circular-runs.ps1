@@ -12,6 +12,7 @@
 # and Worksheet.CircularReference of both sheets (- for none).
 . "$PSScriptRoot/own-excel.ps1"
 $x = Start-OwnExcel -Seconds 600
+$was = $null
 try {
     foreach ($line in Get-Content "$PSScriptRoot/circular-runs-cases.txt" -Encoding utf8) {
         if (-not $line) { continue }
@@ -20,6 +21,7 @@ try {
         $two = $book.Worksheets.Add([Type]::Missing, $one)
         $two.Name = 'Two'
         $one.Activate()
+        if (-not $was) { $was = $x.Iteration, $x.MaxIterations, $x.MaxChange }
         $x.Iteration = $false
         [void] $book.Names.Add('sw', '=Sheet1!$C$1=1')
         [void] $book.Names.Add('two', '=Two!$A$1:$A$3')
@@ -57,4 +59,7 @@ try {
         }
         $book.Close($false)
     }
-} finally { Stop-OwnExcel $x }
+} finally {
+    if ($was) { try { $x.MaxIterations = $was[1]; $x.MaxChange = $was[2]; $x.Iteration = $was[0] } catch {} }
+    Stop-OwnExcel $x
+}

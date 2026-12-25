@@ -13,8 +13,8 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     while ($wb.Sheets.Count -gt 1) { $wb.Sheets($wb.Sheets.Count).Delete() }
@@ -33,6 +33,5 @@ try {
     $wb.SaveAs("$Out\theme-office-2013.xlsx", 51)
     $wb.Close($false)
 } finally {
-    $x.Quit()
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x)
+    Stop-OwnExcel $x
 }

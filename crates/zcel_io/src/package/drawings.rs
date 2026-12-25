@@ -72,7 +72,7 @@ pub(crate) fn read(
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut linked: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
-    let mut room = crate::linked::ROOM;
+    let mut files = folder.map(|f| crate::linked::Linked::new(f, super::links::is_own_disk));
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(sheet_rels) = archive
@@ -109,10 +109,7 @@ pub(crate) fn read(
             if rel.external {
                 return linked
                     .entry(rel.target.clone())
-                    .or_insert_with(|| {
-                        let folder = Some(folder?);
-                        crate::linked::picture(&rel.target, folder, &mut room).map(Arc::new)
-                    })
+                    .or_insert_with(|| files.as_mut()?.picture(&rel.target).map(Arc::new))
                     .clone();
             }
             held(rel.part(dir_of(&part)))

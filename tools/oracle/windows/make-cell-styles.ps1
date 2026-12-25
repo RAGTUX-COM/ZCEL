@@ -13,16 +13,10 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-Add-Type -Namespace CellStyles -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 # An Excel of its own, hidden: others may be running on this desktop.
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[CellStyles.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-"Excel pid $ExcelPid"
-$x.Visible = $false
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
+"Excel pid $OwnExcelPid"
 function Show($what, $r) {
     $f = $r.Font
     "{0}: style '{1}' format '{2}' {3} {4} bold {5} italic {6} colour {7:X6} fill {8} {9:X6} align {10}/{11} wrap {12} locked {13} bottom {14}" -f $what,
@@ -111,6 +105,5 @@ try {
     $two.Close($false)
     $wb.Close($false)
 } finally {
-    $x.Quit()
-    [Runtime.InteropServices.Marshal]::ReleaseComObject($x) | Out-Null
+    Stop-OwnExcel $x
 }

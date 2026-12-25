@@ -12,13 +12,12 @@ param(
 $Out = [IO.Path]::GetFullPath($Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 trap {
     "FAILED: " + $_.Exception.Message
     $_.InvocationInfo.PositionMessage
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}
-    $x.Quit()
+    Stop-OwnExcel $x
     break
 }
 
@@ -41,4 +40,4 @@ $s.EnableSelection = 1   # xlUnlockedCells
 $wb.SaveAs("$Out\protection.xlsx", 51)
 $wb.Close($false)
 "protection.xlsx"
-$x.Quit()
+Stop-OwnExcel $x

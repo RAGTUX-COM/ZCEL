@@ -1954,11 +1954,11 @@ mod tests {
         s.note_at(at(cell)).map(|n| n.text.clone())
     }
 
-    fn saved_and_loaded(s: &GridState, name: &str) -> Book {
-        let path = std::env::temp_dir().join(format!("zcel-{name}-{}.xlsx", std::process::id()));
+    fn saved_and_loaded(s: &GridState) -> Book {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Book.xlsx");
         zcel_io::save(&s.book, s.sheet(), &path).unwrap();
         let loaded = zcel_io::load(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
         assert!(loaded.report.is_empty(), "{:?}", loaded.report.summary());
         loaded.book
     }
@@ -2024,7 +2024,7 @@ mod tests {
         s.undo();
 
         // Saved and opened again, the copies are there.
-        let again = saved_and_loaded(&s, "paste-objects");
+        let again = saved_and_loaded(&s);
         let sheet = again.first_sheet();
         assert_eq!(again.note_at(sheet, at("A4")).unwrap().text, "First");
         let thread = again.note_at(sheet, at("B4")).unwrap();
@@ -2085,7 +2085,7 @@ mod tests {
             sparklines(&s),
             [vec![("E6".to_owned(), "Sheet1!B6:D6".to_owned())]]
         );
-        let again = saved_and_loaded(&s, "cut-objects");
+        let again = saved_and_loaded(&s);
         let sheet = again.first_sheet();
         assert_eq!(again.note_at(sheet, at("B6")).unwrap().text, "First");
         assert_eq!(again.notes(sheet).unwrap().len(), 2);
@@ -2162,11 +2162,10 @@ mod tests {
         assert_eq!(links(&s), ["A1->a", "C1->a", "C3->c3"]);
 
         // Saved and opened again, they are where they were pasted.
-        let path =
-            std::env::temp_dir().join(format!("zcel-paste-links-{}.xlsx", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Book.xlsx");
         zcel_io::save(&s.book, s.sheet(), &path).unwrap();
         let again = zcel_io::load(&path).unwrap().book;
-        let _ = std::fs::remove_file(&path);
         let sheet = again.first_sheet();
         assert_eq!(
             again

@@ -64,9 +64,6 @@ param([Parameter(Mandatory)][string] $Cases)
 $ErrorActionPreference = 'Stop'
 # The cases hold more than the console's code page does.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Add-Type -Namespace DataTools -Name User32 -MemberDefinition '
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);'
 $text = Get-Content $Cases -Raw
 
 $Commands = 'Subtotal', 'RemoveSubtotal', 'Group', 'ClearOutline', 'PageBreak', 'Hide',
@@ -143,11 +140,8 @@ function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
 }
 
 # An Excel of its own, hidden: others may be running on this desktop.
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[DataTools.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-$x.Visible = $false
-$x.DisplayAlerts = $false
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
     $wb = $x.Workbooks.Add()
     $blocks = ($text -replace "`r", '') -split "`n`n+" | Where-Object { $_.Trim() }
@@ -226,9 +220,5 @@ try {
     }
     $wb.Close($false)
 } finally {
-    try { $x.Quit() } catch {}
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x)
-    Start-Sleep -Seconds 2
-    $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'EXCEL') { Stop-Process -Id $ExcelPid -Force }
+    Stop-OwnExcel $x
 }

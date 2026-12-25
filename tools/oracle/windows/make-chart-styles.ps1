@@ -36,10 +36,10 @@ $TS = [System.Windows.Automation.TreeScope]
 $CT = [System.Windows.Automation.ControlType]
 $Select = [System.Windows.Automation.SelectionItemPattern]::Pattern
 if ($Images) { New-Item -ItemType Directory -Force $Images | Out-Null }
-$x = New-Object -ComObject Excel.Application
-$x.DisplayAlerts = $false
-$x.Visible = $true
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 try {
+    Show-OwnExcel $x
     $root = $A::FromHandle([IntPtr]$x.Hwnd)
     function Find($name, $type) {
         $c = New-Object System.Windows.Automation.AndCondition(
@@ -136,6 +136,5 @@ try {
     $wb.SaveAs("$Fixtures\chart-styles-gallery.xlsx", 51)
     $wb.Close($false)
 } finally {
-    $x.Quit()
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x)
+    Stop-OwnExcel $x
 }

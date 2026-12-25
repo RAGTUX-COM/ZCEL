@@ -1847,3 +1847,67 @@ Each is made here and can be reversed by whoever disagrees.
 - Whether Excel uses Segoe UI or Segoe UI Variable Text cannot be told
   from widths; the conclusion in 5.1 rests on the 11 px labels and the
   Semibold strings.
+
+## 12. The size of the release program
+
+Since SVG pictures are drawn on a thread whose panics are caught
+(`crates/zcel_io/src/raster/svg.rs`), the release build unwinds, and the
+Windows program grew from 38 MB to 57 MB. Measured on 2026-12-25 with one
+source tree and `[profile.release]` changed in one setting at a time
+(sizes in MB of a million bytes; "packed" is LZMA2, as the installer
+packs it):
+
+| Build | Program | Code | Read-only data | `.pdata` | Packed |
+|---|---|---|---|---|---|
+| as it is: unwind, thin LTO, `opt-level` 3 | 57.5 | 43.2 | 12.6 | 1.4 | 14.3 |
+| `panic = "abort"` | 38.5 | 30.9 | 6.9 | 0.3 | 11.5 |
+| unwind, fat LTO | 55.5 | 42.2 | 11.7 | 1.3 | 14.1 |
+| unwind, `opt-level = "s"` | 43.5 | 29.8 | 11.8 | 1.4 | 10.8 |
+
+Unwinding costs 19.1 MB, 2.8 MB of a download. 12.3 MB of it is code,
+what drops each function's values when a panic passes through it, and
+6.8 MB the tables that say where that code is. All of the program pays,
+though only one thread uses it: the panic hook (`workbook/recovery.rs`)
+ends zcel on a panic anywhere else.
+
+What could be done:
+
+- **Leave it.** Costs nothing more; the installer grows by a quarter.
+- **Unwind in one crate only.** Not possible: Cargo has no `panic`
+  setting for one package, and a panic in usvg has to pass through the
+  standard library and zcel's own code.
+- **Abort, with the hook holding the thread.** The hook runs before the
+  program ends. On the thread that draws an SVG it could say that the
+  picture failed and then wait for ever, so that the program never gets
+  to its end. 38.5 MB, and no second process. Each picture that panics
+  leaves its thread behind, with what it had allocated and any lock it
+  held, so the drawing would have to own its bytes, share no lock with
+  the rest and be tried once for each picture. A program of thirty lines
+  built with `panic = "abort"` lived through 197 such panics and still
+  ended on one elsewhere; zcel was not built this way.
+- **Abort, with SVGs drawn in a child process.** Either zcel starts
+  itself with an argument (38.5 MB) or a small program goes with it: one
+  that only draws SVGs, `examples/fuzz_svg.rs`, is 4.1 MB with
+  unwinding. The only one that also survives a stack overflow or running
+  out of memory, which nothing in the program can catch, and the child
+  could be given fewer rights. It costs a process for each picture or
+  one kept waiting, a way to pass bytes and pixels, a time limit, and a
+  second file to sign if it is a program of its own.
+- **Abort, with checks so strict that nothing panics.** `weigh.rs` and
+  `measure.rs` check already, and catching is there for what they miss.
+  No list of checks can be shown to be complete for usvg, resvg and
+  tiny-skia, and the first miss would end zcel over a picture. As a
+  second line only.
+- **`opt-level = "s"`.** 14 MB less while still unwinding, and the
+  smallest download, but it makes calculation, opening files and drawing
+  slower by an amount not measured here; `perf_check` would have to be
+  run first. For the crates outside the calculation and the drawing
+  alone it would save less.
+- **Fat LTO.** 2 MB less. The last step alone took 18 minutes here, on a
+  machine shared with other builds, where the whole build with thin
+  LTO took 25.
+- **`strip`** is on already.
+
+If the size matters, the held thread is the least work and the child
+process the most protection. The profile is unchanged until that is
+decided.

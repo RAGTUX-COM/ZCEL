@@ -103,7 +103,7 @@ $excel = Start-OwnExcel -Seconds $Seconds
 $reader = $null
 $asExpected = 0
 try {
-    $excel.Visible = $true
+    Show-OwnExcel $excel
     $excel.DisplayAlerts = $false
     $sync.pid = $OwnExcelPid
     $reader = [powershell]::Create()

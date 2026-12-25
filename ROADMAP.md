@@ -8134,8 +8134,11 @@ under "Not planned" with its reason.
   (`linked.rs`). Left: conditional formats, validation lists and OLE and
   DDE links are held by tests on made parts only, as Excel would not make
   them over COM; symbolic links to another computer are tested on their
-  text only, where the person may not make one; a mapped network drive
-  counts as this computer; and a copy of a linked picture in another
+  text only, where the person may not make one; ~~a mapped network drive
+  counts as this computer~~ (2026-12-25: it is asked about like a server,
+  and pictures linked to it are not read, unless the workbook is on the
+  same drive; Windows is asked what a letter stands for through `winsafe`);
+  and a copy of a linked picture in another
   workbook was not looked at: it may hold the picture itself.
 - **M** ~~Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
   and resized, Convert to Comments. Done when moved boxes are written as

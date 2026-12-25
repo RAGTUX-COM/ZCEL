@@ -307,8 +307,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - A source on the web (an `http` or `https` address, such as
     OneDrive's) is not read; the values the file has stay. Nor is one
     with a password, unless it is open in zcel.
-  - A source on another computer (`\\server\share`) is read only after a
-    question that names that computer, once for each workbook opened.
+  - A source on another computer (`\\server\share`, or a drive letter
+    mapped to such a folder) is read only after a question that names that
+    computer or drive, once for each workbook opened. A drive the workbook
+    itself was opened from is not asked about.
     Excel asks once for all of a file's links and names nothing. A source
     larger than 1 GB is not read; opened in zcel, it can be.
   - A file set to update its links without asking ("Always refresh" in
@@ -1323,8 +1325,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or VoiceOver yet. The window itself is announced as a "region"
   (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
   a text field's caret and selection are not. A press of a control
-  behind an open dialog, or of a task pane behind the backstage view,
-  does nothing, where Excel's screen reader cannot reach it at all.
+  behind an open dialog, those of a dialog under another among them, or
+  of a task pane behind the backstage view, does nothing, where Excel's screen reader cannot reach it at all.
 - **Opening a file a window has open.** The window comes forward, and
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which
@@ -1623,9 +1625,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   shown. A
   diagram saved without that drawing shows as an outline with its name.
 - **Linked pictures and backgrounds.** A picture linked to a file is read
-  from this computer's drives (mapped ones among them) when the workbook is
-  opened, and not again until it is opened anew. One on a server
-  (`\\server\share`) or on the web is not asked for and shows Excel's box
+  from this computer's disks, and from the drive the workbook is on, when
+  the workbook is opened, and not again until it is opened anew. One on a
+  server (`\\server\share`, or another drive letter mapped or substituted to
+  such a folder) or on the web is not asked for and shows Excel's box
   for a picture that is not there, as do one that a link on the disk (a
   symbolic link or a junction) leads to on another computer, one larger
   than 64 MB, and what a workbook links to past 512 MB in all. A picture

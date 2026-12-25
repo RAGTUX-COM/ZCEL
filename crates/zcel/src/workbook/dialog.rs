@@ -38,7 +38,7 @@ use gpui::{
 
 use zcel_core::TextBuffer;
 
-use super::a11y_shell::{Access, Press, on_press, on_set, widget_id};
+use super::a11y_shell::{Access, Made, Press, on_press, on_set, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
 use super::formula_aids::ToggleAbsolute;
@@ -182,6 +182,11 @@ pub(super) struct Keys {
     /// The controls of each dialog the last frame drew, in the order they
     /// were made.
     dialogs: Vec<Vec<Stop>>,
+    /// The topmost of them that lies over a layer keeping clicks off
+    /// what is under it ([`backdrop`]).
+    covering: Option<usize>,
+    /// The names of the panels under that one.
+    covered: Vec<SharedString>,
     /// Whether a key has just moved the focus, so that the next frame
     /// scrolls the control into view where the dialog's body scrolls.
     reveal: bool,
@@ -290,6 +295,11 @@ struct Frame {
     dialogs: Vec<Vec<Stop>>,
     /// The dialogs being drawn now, innermost last.
     open: Vec<usize>,
+    /// The last of them to have a [`backdrop`], the panels of each, and
+    /// those another one covered in the frame before.
+    covering: Option<usize>,
+    panels: Vec<(usize, SharedString)>,
+    covered: Vec<SharedString>,
     /// How many sets of radio buttons and lists the frame has so far.
     sets: usize,
     /// Whether the focused control is to be scrolled into view.
@@ -346,6 +356,7 @@ pub(super) fn begin_frame(keys: &Keys, title_bar: f32) {
             moved: keys.moved.clone(),
             dragged: keys.drag.as_ref().map(|d| d.name.clone()),
             combo: keys.combo.clone(),
+            covered: keys.covered.clone(),
             ..Frame::default()
         };
     });
@@ -429,6 +440,12 @@ pub(super) fn scope_as<T>(part: Part, draw: impl FnOnce() -> T) -> T {
     let drawn = keyboard::drawing(part, draw);
     FRAME.with(|f| f.borrow_mut().open.pop());
     drawn
+}
+
+/// Which dialog is being drawn now, for a control made in it to know
+/// later whether another covers it ([`Workbook::is_covered`]).
+pub(super) fn drawn_now() -> Option<usize> {
+    FRAME.with(|f| f.borrow().open.last().copied())
 }
 
 /// Lists a control of the dialog being drawn: `press` is what a press of
@@ -593,10 +610,23 @@ impl Workbook {
     /// on to a control still there (see [`Keys::successor`]). Either way
     /// the window is drawn once more to show it.
     pub(super) fn end_dialog_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (drawn, names) = FRAME.with(|f| {
+        let (drawn, names, covering, panels) = FRAME.with(|f| {
             let mut f = f.borrow_mut();
-            (std::mem::take(&mut f.dialogs), std::mem::take(&mut f.drawn))
+            (
+                std::mem::take(&mut f.dialogs),
+                std::mem::take(&mut f.drawn),
+                f.covering.take(),
+                std::mem::take(&mut f.panels),
+            )
         });
+        self.dialog_keys.covering = covering;
+        let under = panels.into_iter().filter(|(d, _)| Some(*d) < covering);
+        let covered: Vec<SharedString> = under.map(|(_, name)| name).collect();
+        if covered != self.dialog_keys.covered {
+            // Drawn again, for the panels to know (see `panel`).
+            self.dialog_keys.covered = covered;
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
         let before = std::mem::replace(&mut self.dialog_keys.dialogs, drawn);
         self.dialog_keys.reveal = false;
         self.dialog_keys.closed_by_press = None;
@@ -698,17 +728,16 @@ impl Workbook {
         found.is_some()
     }
 
-    /// Whether the control `id` is of a dialog that another one is open
-    /// over, which holds the keyboard.
-    fn under_a_dialog(&self, id: &ElementId, window: &Window) -> bool {
-        let dialogs = &self.dialog_keys.dialogs;
-        let top = dialogs.iter().rposition(|stops| !stops.is_empty());
-        self.modal_part(window) == Some(Part::Dialog)
-            && dialogs
-                .iter()
-                .take(top.unwrap_or(0))
-                .flatten()
-                .any(|s| s.id == *id)
+    /// Whether another dialog is open over `dialog`, one of the frame
+    /// last drawn, and keeps the mouse off it.
+    pub(super) fn is_covered(&self, dialog: Option<usize>) -> bool {
+        dialog.is_some() && dialog < self.dialog_keys.covering
+    }
+
+    /// The panels another dialog lies over.
+    #[cfg(test)]
+    pub(super) fn covered_panels(&self) -> &[SharedString] {
+        &self.dialog_keys.covered
     }
 
     /// Every control of every dialog the last frame drew, for a test to
@@ -1015,6 +1044,10 @@ pub(super) fn backdrop(
     cx: &mut Context<Workbook>,
     on_click: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Div {
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        f.covering = f.covering.max(f.open.last().copied());
+    });
     div()
         .absolute()
         .top_0()
@@ -1048,13 +1081,18 @@ pub(super) fn panel(
     let name: SharedString = name.into();
     let viewport = window.viewport_size();
     let (wide, high) = (f32::from(viewport.width), f32::from(viewport.height));
-    let (moved, dragged, floor) = FRAME.with(|f| {
+    let (moved, dragged, floor, covered) = FRAME.with(|f| {
         let mut f = f.borrow_mut();
         f.drawn.push(name.clone());
+        if let Some(&dialog) = f.open.last() {
+            f.panels.push((dialog, name.clone()));
+        }
+        let covered = f.covered.contains(&name);
         (
             f.moved.get(&name).copied().unwrap_or_default(),
             f.dragged.as_ref() == Some(&name),
             f.title_bar,
+            covered,
         )
     });
     let Placed {
@@ -1067,6 +1105,13 @@ pub(super) fn panel(
     let panel = match FRAME.with(|f| f.borrow().open.last().copied()) {
         Some(dialog) => keyed(panel, dialog, cx),
         None => panel,
+    };
+    // GPUI gives a panel the keyboard when a screen reader asks, unless
+    // something here answers: under another dialog, nothing happens.
+    let panel = if covered {
+        panel.on_a11y_action(A11yAction::Focus, |_, _, _| {})
+    } else {
+        panel
     };
     Access::new(Role::Dialog, name.clone())
         .modal()
@@ -1386,8 +1431,9 @@ pub(super) fn focusable(
     cx: &mut Context<Workbook>,
 ) -> Stateful<Div> {
     let id = id.clone();
+    let made = Made::now();
     let focus = cx.listener(move |this, _: &(), window, cx| {
-        if !this.under_a_dialog(&id, window) {
+        if !this.is_out_of_reach(made, window) {
             this.focus_stop_by_id(&id, window, cx);
         }
     });
@@ -1411,9 +1457,6 @@ pub(super) fn typed_in(
         el,
         cx,
         Rc::new(move |this, text, window, cx| {
-            if this.under_a_dialog(&id, window) {
-                return;
-            }
             if !this.focus_stop_by_id(&id, window, cx) {
                 enter(this, window, cx);
             }
@@ -2048,10 +2091,8 @@ mod tests {
             let ran = ran.clone();
             Rc::new(move |_, _, _| ran.set(ran.get() + 1))
         };
-        // A control of the title bar, the ribbon or the status bar, and
-        // one of a dialog.
+        // A control of the title bar, the ribbon or the status bar.
         let behind = guarded(counter(&ran));
-        let inside = scope(|| guarded(counter(&ran)));
         let press = |vcx: &mut VisualTestContext, p: &Press| {
             let p = p.clone();
             vcx.update(|window, cx| wb.update(cx, |wb, cx| p(wb, window, cx)));
@@ -2062,11 +2103,13 @@ mod tests {
         vcx.run_until_parked();
         press(vcx, &behind);
         assert_eq!(ran.get(), 1, "the press behind the dialog waits");
-        press(vcx, &inside);
-        assert_eq!(ran.get(), 2, "the dialog's own control is pressed");
-        vcx.simulate_keystrokes("escape");
+        let own = seen::presses().into_iter().find(|(l, _)| l == "Cancel");
+        press(vcx, &own.unwrap().1);
+        vcx.run_until_parked();
+        let open = wb.read_with(vcx, |wb, _| !wb.dialog_stops().0.is_empty());
+        assert!(!open, "the dialog's own control is pressed");
         press(vcx, &behind);
-        assert_eq!(ran.get(), 3);
+        assert_eq!(ran.get(), 2);
     }
 
     #[test]

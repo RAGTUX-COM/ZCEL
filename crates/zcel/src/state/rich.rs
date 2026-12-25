@@ -693,7 +693,8 @@ mod tests {
                 row + 1
             );
         }
-        let out = std::env::temp_dir().join(format!("zcel-rich-edit-{}.xlsx", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let out = folder.path().join("Book.xlsx");
         for into in [None, Some(source.as_path())] {
             zcel_io::save_as(&s.book, s.sheet(), &out, into).unwrap();
             let back = zcel_io::load(&out).unwrap().book;
@@ -706,7 +707,6 @@ mod tests {
                 );
             }
         }
-        let _ = std::fs::remove_file(&out);
     }
 
     /// `rich-edit.xlsx`, Excel's book, and zcel with Excel's edits of

@@ -18,22 +18,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
-Add-Type -Namespace SeriesOracle -Name User32 -MemberDefinition '
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
-$x = New-Object -ComObject Excel.Application
-$ExcelPid = [uint32]0
-[SeriesOracle.User32]::GetWindowThreadProcessId([IntPtr]$x.Hwnd, [ref]$ExcelPid) | Out-Null
-$x.DisplayAlerts = $false
-
-function Stop-Excel {
-    try { foreach ($w in @($x.Workbooks)) { $w.Close($false) }; $x.Quit() } catch {}
-    Start-Sleep -Milliseconds 800
-    $p = Get-Process -Id $ExcelPid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'EXCEL') { Stop-Process -Id $ExcelPid -Force }
-}
+. "$PSScriptRoot\own-excel.ps1"
+$x = Start-OwnExcel -Seconds 3600
 
 # Should Excel stop answering, the run ends and takes its Excel with it.
-$watch = Start-Job -ArgumentList $ExcelPid {
+$watch = Start-Job -ArgumentList $OwnExcelPid {
     param($p)
     Start-Sleep 300
     $q = Get-Process -Id $p -ErrorAction SilentlyContinue
@@ -90,4 +79,4 @@ try {
     }
     [IO.File]::WriteAllLines($Out, $lines)
     "wrote $Out ($($lines.Count - 1) cases)"
-} finally { Stop-Excel; Remove-Job $watch -Force }
+} finally { Stop-OwnExcel $x; Remove-Job $watch -Force }
