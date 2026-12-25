@@ -40,7 +40,7 @@ pub(super) fn image(picture: &Picture) -> Option<Image> {
 /// A picture of another kind, decoded to eight-bit RGB samples and a soft
 /// mask when any pixel lets the page through.
 fn decoded(bytes: &[u8]) -> Option<Image> {
-    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let rgba = crate::raster::unpacked(bytes)?.into_rgba8();
     let (width, height) = rgba.dimensions();
     let mut rgb = Vec::with_capacity((width * height * 3) as usize);
     let mut alpha = Vec::with_capacity((width * height) as usize);
