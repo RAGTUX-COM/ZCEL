@@ -285,7 +285,7 @@ mod tests {
             }
             for (link, host) in &asked {
                 symlink_file(format!(r"\\{host}\share\x.xlsx"), link).unwrap();
-                assert_eq!(led_away(link).as_ref(), Some(host));
+                assert_eq!(led_away(link, is_own_disk).as_ref(), Some(host));
             }
             assert!(started.elapsed().as_secs() < 30, "nobody was asked");
             let near = dir.path().join("near.xlsx");
