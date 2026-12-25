@@ -45,10 +45,11 @@ pub(in crate::workbook) enum SaveFormat {
     Csv,
     Tsv,
     Pdf,
+    Ods,
 }
 
 impl SaveFormat {
-    pub(super) const ALL: [SaveFormat; 8] = [
+    pub(super) const ALL: [SaveFormat; 9] = [
         Self::Xlsx,
         Self::Xlsm,
         Self::Xltx,
@@ -57,6 +58,7 @@ impl SaveFormat {
         Self::Csv,
         Self::Tsv,
         Self::Pdf,
+        Self::Ods,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -69,6 +71,7 @@ impl SaveFormat {
             Self::Csv => "CSV (Comma delimited) (*.csv)",
             Self::Tsv => "Text (Tab delimited) (*.tsv)",
             Self::Pdf => "PDF (*.pdf)",
+            Self::Ods => "OpenDocument Spreadsheet (*.ods)",
         }
     }
 
@@ -81,6 +84,7 @@ impl SaveFormat {
             Self::CsvUtf8 | Self::Csv => "csv",
             Self::Tsv => "tsv",
             Self::Pdf => "pdf",
+            Self::Ods => "ods",
         }
     }
 
@@ -105,7 +109,7 @@ impl SaveFormat {
 
     /// The type a file at `path` is saved as again; `mark` is whether a
     /// delimited file had a byte order mark. A file zcel only reads
-    /// (xls, xlsb, ods) becomes an Excel Workbook.
+    /// (xls, xlsb) becomes an Excel Workbook.
     pub(super) fn of(path: &Path, mark: bool) -> Self {
         let tabs = path
             .extension()
@@ -114,6 +118,7 @@ impl SaveFormat {
             Ok(Format::Xlsm) => Self::Xlsm,
             Ok(Format::Xltx) => Self::Xltx,
             Ok(Format::Xltm) => Self::Xltm,
+            Ok(Format::Ods) => Self::Ods,
             Ok(Format::Csv) if tabs => Self::Tsv,
             Ok(Format::Csv) if mark => Self::CsvUtf8,
             Ok(Format::Csv) => Self::Csv,

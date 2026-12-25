@@ -12,9 +12,13 @@ mod functions;
 mod model;
 mod ods;
 mod reader;
+mod source;
 mod summary;
 mod xls;
 mod xlsb;
+mod xml;
+
+pub(crate) use ods::write as write_ods;
 
 use std::io::Write;
 

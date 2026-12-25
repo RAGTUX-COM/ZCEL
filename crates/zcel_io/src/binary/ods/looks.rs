@@ -10,8 +10,8 @@ use super::super::model::{
     ALIGNMENT, BORDER, Border, Color, FILL, FONT, Fill, Font, NUMBER, PROTECTION, StylesXml, Xf,
     attr, text_value,
 };
+use super::super::xml::Node;
 use super::numbers;
-use super::xml::Node;
 
 /// A length in inches.
 pub(super) fn inches(text: &str) -> Option<f64> {
@@ -193,7 +193,7 @@ impl Looks {
     pub(super) fn add(&mut self, list: Node, automatic: bool) {
         let space = usize::from(automatic);
         for child in list.children {
-            let super::xml::Child::Node(node) = child else {
+            let super::super::xml::Child::Node(node) = child else {
                 continue;
             };
             match node.tag.name.as_str() {
@@ -997,13 +997,14 @@ fn builtin_style(name: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     fn looks(named: &str, automatic: &str) -> Looks {
         let list = |xml: &str| {
             let whole = Pull::new(format!("<a>{xml}</a>").as_bytes()).all();
-            let super::super::xml::Child::Node(node) = whole.children.into_iter().next().unwrap()
+            let super::super::super::xml::Child::Node(node) =
+                whole.children.into_iter().next().unwrap()
             else {
                 panic!("no element");
             };

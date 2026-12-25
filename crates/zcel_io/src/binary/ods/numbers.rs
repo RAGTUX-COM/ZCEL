@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-use super::xml::Node;
+use super::super::xml::Node;
 
 /// Excel's longest format code, and the most digits it shows.
 const MAX_CODE: usize = 255;
@@ -137,6 +137,10 @@ fn section(style: &Node) -> String {
         }
     }
     if out.is_empty() {
+        // Excel's form for a section that shows nothing.
+        if kind == "number:text-style" {
+            return out;
+        }
         out.push_str("General");
     }
     let mut start = String::new();
@@ -167,6 +171,15 @@ fn color_name(rgb: &str) -> Option<&'static str> {
         "#ffff00" => "Yellow",
         _ => return None,
     })
+}
+
+/// The colour a code's name for one stands for.
+pub(super) fn color_rgb(name: &str) -> Option<&'static str> {
+    [
+        "#000000", "#0000ff", "#00ffff", "#00ff00", "#ff00ff", "#ff0000", "#ffffff", "#ffff00",
+    ]
+    .into_iter()
+    .find(|rgb| color_name(rgb).is_some_and(|n| n.eq_ignore_ascii_case(name)))
 }
 
 fn number(out: &mut String, node: &Node) {
@@ -324,6 +337,14 @@ fn language(node: &Node) -> Option<u32> {
         .map(|(_, id)| *id)
 }
 
+/// The language and country a number of Windows' stands for.
+pub(super) fn language_name(id: u32) -> Option<&'static str> {
+    LANGUAGES
+        .iter()
+        .find(|(_, n)| *n == id)
+        .map(|(name, _)| *name)
+}
+
 /// Languages by the numbers Windows has for them ([MS-LCID]).
 const LANGUAGES: &[(&str, u32)] = &[
     ("ar-AE", 0x3801),
@@ -406,7 +427,7 @@ const LANGUAGES: &[(&str, u32)] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     /// The codes of styles, the first by what it holds; the others are

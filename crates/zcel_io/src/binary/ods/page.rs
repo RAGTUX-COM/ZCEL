@@ -7,8 +7,8 @@ use std::fmt::Write;
 
 use super::super::formula::number;
 use super::super::model::{Page, attr, flag, text_value};
+use super::super::xml::{Child, Node};
 use super::looks::inches;
-use super::xml::{Child, Node};
 
 #[derive(Debug, Default)]
 pub(super) struct Pages {
@@ -393,23 +393,25 @@ fn codes(text: &Node) -> String {
     out
 }
 
+/// Papers by the number Windows has for them, in inches.
+pub(super) const PAPERS: [(u32, f64, f64); 12] = [
+    (1, 8.5, 11.),
+    (3, 11., 17.),
+    (5, 8.5, 14.),
+    (6, 5.5, 8.5),
+    (7, 7.25, 10.5),
+    (8, 11.693, 16.535),
+    (9, 8.268, 11.693),
+    (11, 5.827, 8.268),
+    (12, 10.118, 14.331),
+    (13, 7.165, 10.118),
+    (27, 4.331, 8.661),
+    (20, 4.125, 9.5),
+];
+
 /// The number Windows has for a paper of this size in inches, whichever
 /// way it is turned.
 fn paper(width: f64, height: f64) -> Option<u32> {
-    const PAPERS: [(u32, f64, f64); 12] = [
-        (1, 8.5, 11.),
-        (3, 11., 17.),
-        (5, 8.5, 14.),
-        (6, 5.5, 8.5),
-        (7, 7.25, 10.5),
-        (8, 11.693, 16.535),
-        (9, 8.268, 11.693),
-        (11, 5.827, 8.268),
-        (12, 10.118, 14.331),
-        (13, 7.165, 10.118),
-        (27, 4.331, 8.661),
-        (20, 4.125, 9.5),
-    ];
     let (short, long) = (width.min(height), width.max(height));
     PAPERS
         .iter()
@@ -419,7 +421,7 @@ fn paper(width: f64, height: f64) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     #[test]

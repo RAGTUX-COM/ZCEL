@@ -10,9 +10,9 @@ use zcel_core::formula::shift_references_wrapping;
 use zcel_core::{CellRef, MAX_COLS};
 
 use super::super::model::{Color, Rule, Validation, attr, flag, range_text, text_value};
+use super::super::xml::Node;
 use super::formula::{Foreign, arguments, expression, reference};
 use super::looks::{Looks, Map, rgb};
-use super::xml::Node;
 
 /// First and last row, first and last column.
 pub(super) type Rect = [u32; 4];
@@ -873,12 +873,13 @@ fn condition(node: &Node, column: &mut Column, lost: &mut bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::xml::Pull;
+    use super::super::super::xml::Pull;
     use super::*;
 
     fn node(xml: &str) -> Node {
         let whole = Pull::new(xml.as_bytes()).all();
-        let Some(super::super::xml::Child::Node(node)) = whole.children.into_iter().next() else {
+        let Some(super::super::super::xml::Child::Node(node)) = whole.children.into_iter().next()
+        else {
             panic!("no element");
         };
         node

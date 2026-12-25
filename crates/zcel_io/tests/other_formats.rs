@@ -101,13 +101,7 @@ fn an_ods_file_reads_its_cells_and_formulas() {
     out.finish().unwrap();
 
     let loaded = zcel_io::load(&path).unwrap();
-    assert!(
-        loaded
-            .report
-            .summary()
-            .unwrap()
-            .contains(".ods format is read only")
-    );
+    assert_eq!(loaded.report.summary(), None);
     let book = loaded.book;
     let s = book.first_sheet();
     assert_eq!(book.sheet_name(s), "Data");

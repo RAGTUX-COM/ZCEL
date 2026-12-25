@@ -54,6 +54,7 @@ const SPACES: &[(&str, &str)] = &[
         "loext",
     ),
     ("http://openoffice.org/2010/css3-text", "css3t"),
+    ("http://www.w3.org/TR/css3-text/", "css3t"),
 ];
 
 /// An element's name and attributes, each as `prefix:name`.
@@ -103,14 +104,14 @@ pub(super) enum Item {
     Over,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum Child {
     Node(Node),
     Text(String),
 }
 
 /// An element with all it holds.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Node {
     pub tag: Tag,
     pub children: Vec<Child>,

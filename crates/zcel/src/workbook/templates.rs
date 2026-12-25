@@ -49,17 +49,17 @@ impl Source {
     }
 }
 
-/// Writes `book` to `path` over what `source` holds.
-pub(super) fn write(
+/// Makes the file for `book` at `path` over what `source` holds.
+pub(super) fn prepare(
     book: &Book,
     sheet: SheetId,
     path: &Path,
     source: Option<&Source>,
     options: SaveOptions,
-) -> Result<(), zcel_io::Error> {
+) -> Result<zcel_io::Prepared, zcel_io::Error> {
     match source {
-        Some(Source::Package(bytes)) => zcel_io::save_from(book, sheet, path, bytes, options),
-        _ => zcel_io::save_with(book, sheet, path, source.and_then(Source::file), options),
+        Some(Source::Package(bytes)) => zcel_io::prepare_from(book, sheet, path, bytes, options),
+        _ => zcel_io::prepare_with(book, sheet, path, source.and_then(Source::file), options),
     }
 }
 
