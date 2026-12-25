@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use super::drawing_list::DrawingList;
 use super::{Book, Grid};
 use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
@@ -539,10 +540,14 @@ fn hides(xml: &str) -> bool {
 /// A sheet's drawings, back to front.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Drawings {
-    items: Vec<Drawing>,
+    items: DrawingList,
 }
 
 impl Drawings {
+    pub(super) fn list(&self) -> &DrawingList {
+        &self.items
+    }
+
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Drawing> {
         self.items.iter()
     }
@@ -584,7 +589,8 @@ impl Book {
     }
 
     pub fn drawing(&self, sheet: SheetId, id: DrawingId) -> Option<&Drawing> {
-        self.drawings(sheet).find(|d| d.id == id)
+        let items = &self.grid(sheet)?.drawings.items;
+        items.get(items.place(id)?)
     }
 
     /// Sets the drawings a sheet's file has, in the order of its drawing
@@ -618,7 +624,9 @@ impl Book {
             .collect();
         self.next_drawing = next;
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.drawings = Drawings { items };
+            grid.drawings = Drawings {
+                items: items.into(),
+            };
         }
     }
 
@@ -991,11 +999,7 @@ impl Book {
     }
 
     pub(super) fn drawing_mut(&mut self, sheet: SheetId, id: DrawingId) -> Option<&mut Drawing> {
-        self.grid_mut(sheet)?
-            .drawings
-            .items
-            .iter_mut()
-            .find(|d| d.id == id)
+        self.grid_mut(sheet)?.drawings.items.one_mut(id)
     }
 
     /// Puts every formula of every chart in the book, and the ones shapes
@@ -1156,7 +1160,7 @@ impl Book {
 
 /// Moves a sheet's drawings with its rows and columns.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         drawing.anchor.shift(edit);
     }
 }
@@ -1164,7 +1168,7 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 /// Makes ordinary charts of the PivotCharts of a copied sheet whose
 /// tables were on it, `from`: the copy has the tables' cells alone.
 pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         if let DrawingKind::Chart(chart) = &drawing.kind
             && let Some((on, _)) = chart.pivot.as_ref().and_then(|l| l.table.as_ref())
             && *on == from
@@ -1182,7 +1186,7 @@ pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
 pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     super::slicers::leave_behind(&mut grid.drawings.items);
     super::timelines::leave_behind(&mut grid.drawings.items);
-    for drawing in &mut grid.drawings.items {
+    for drawing in grid.drawings.items.iter_mut() {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
             drawing.kind = kind;
