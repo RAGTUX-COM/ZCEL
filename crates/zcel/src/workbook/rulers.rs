@@ -17,12 +17,14 @@
 //! is what a drag makes of a margin (`GridState::margin_dragged`); this
 //! file paints them and follows the pointer.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, Rgba, Role, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
-use super::a11y_shell::Access;
+use super::a11y_shell::{Access, on_set};
 use super::{Drag, Workbook, colors, styling, theme, tokens};
 use crate::state::{MarginGrip, Ruler};
 use zcel_core::Axis;
@@ -61,6 +63,23 @@ pub(super) fn margin_text(name: &str, inches: f64, metric: bool) -> String {
     } else {
         format!("{name}: {inches:.2} Inches")
     }
+}
+
+/// The inches of a margin's size as it is typed: a number in the region's
+/// unit, or with the unit after it, as [`margin_text`] says it.
+fn margin_inches(text: &str, metric: bool) -> Option<f64> {
+    let text = text.trim().to_lowercase();
+    let unit = text.trim_start_matches(|c: char| !c.is_alphabetic() && c != '"');
+    let number = text[..text.len() - unit.len()].trim();
+    let number: f64 = number.replace(',', ".").parse().ok()?;
+    let cm = match unit {
+        "" => metric,
+        "\"" | "in" | "inch" | "inches" => false,
+        "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => true,
+        _ => return None,
+    };
+    let per_inch = if cm { f64::from(CM_PER_INCH) } else { 1. };
+    Some(number / per_inch)
 }
 
 /// The margin `grip` has hold of, by name and in inches. The one before
@@ -246,11 +265,21 @@ impl Workbook {
                 .map_or_else(String::new, |v| v.1.to_owned());
             let el = Access::new(Role::Slider, name)
                 .value(value)
+                .editable()
                 .apply(div().id((
                     "margin-grip",
                     usize::from(across) * 2 + usize::from(leading),
                 )))
                 .absolute();
+            let el = on_set(
+                el,
+                cx,
+                Rc::new(move |this, text, _, cx| {
+                    if let Some(inches) = margin_inches(text, metric()) {
+                        this.apply(cx, |s| s.set_margin(grip, inches));
+                    }
+                }),
+            );
             let el = if across {
                 el.left(px(self.state.sheet_x(at) - GRIP / 2.))
                     .top_0()
@@ -515,5 +544,30 @@ mod tests {
         let marks = ticks(&small, false);
         assert!(marks.iter().all(|m| m.1 > 0));
         assert!(marks.iter().filter_map(|m| m.2).all(|n| n % 3 == 0));
+    }
+
+    #[test]
+    fn a_margins_size_is_read_as_it_is_said() {
+        for (text, metric, inches) in [
+            ("1.5", false, Some(1.5)),
+            ("2.54", true, Some(1.)),
+            ("2,54", true, Some(1.)),
+            ("0.70 Inches", true, Some(0.7)),
+            ("2.54 Centimeters", false, Some(1.)),
+            ("2.54cm", false, Some(1.)),
+            ("1\"", true, Some(1.)),
+            ("", false, None),
+            ("wide", false, None),
+            ("3 feet", false, None),
+        ] {
+            let read = margin_inches(text, metric);
+            assert!(
+                match (read, inches) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-6,
+                    (a, b) => a == b,
+                },
+                "{text}: {read:?}"
+            );
+        }
     }
 }

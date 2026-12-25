@@ -1238,7 +1238,7 @@ ordinary code changes meet the optimised build before a tag.
   next one, an empty sheet has a header and footer to type in on its
   first page, the page breaks a PivotTable asks for are kept, a margin
   taken hold of and let go keeps its size, and a screen reader can press
-  the space between pages.
+  the space between pages and set the margins on the rulers.
 
 ## [0.2.0] - 2026-12-15
 

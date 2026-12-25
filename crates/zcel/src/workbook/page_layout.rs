@@ -1160,6 +1160,22 @@ mod tests {
             assert_eq!(wb.drag, Drag::None);
         });
 
+        // A screen reader sets it, in the unit it is said in or another.
+        let (_, left, set) = seen::sets()
+            .into_iter()
+            .find(|(_, f, _)| f.label == "Left Margin")
+            .expect("the margin can be set");
+        assert!(!left.is_read_only());
+        for (text, inches) in [("0.5 Inches", 0.5), ("wide", 0.5), ("99 in", 7.3)] {
+            wb.update_in(vcx, |wb, window, cx| set(wb, text, window, cx));
+            vcx.run_until_parked();
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(wb.state.page_setup().margins.left, inches, "{text}");
+            });
+        }
+        wb.update_in(vcx, |wb, window, cx| set(wb, "1.7 in", window, cx));
+        vcx.run_until_parked();
+
         // A click between two pages closes them up, and the rulers go.
         assert!(named("Hide White Space", Role::Button).is_some());
         let gap = wb.read_with(vcx, |wb, _| {

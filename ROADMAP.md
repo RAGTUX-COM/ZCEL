@@ -6765,7 +6765,9 @@ right to left, zeros and headings) shows as the file has it.
   Reviewed 2026-12-25: a line wider than its page has paper as long as
   it takes; page 1 of an empty sheet has a header and footer; headers are
   held to 255 characters, the most Excel 365 opens; a PivotTable's page
-  breaks count.
+  breaks count. Done 2026-12-25: a margin on the ruler is set by a screen
+  reader too (`GridState::set_margin`), as a number in the ruler's unit or
+  with `in` or `cm` after it, within what a drag can make of it.
 - **S** ~~Zeros, headings, formula bar and ruler: `showZeros` and
   `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
   and Ruler options. Done when Excel's sheets with each setting show as
