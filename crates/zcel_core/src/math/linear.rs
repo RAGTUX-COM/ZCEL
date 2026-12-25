@@ -11,7 +11,7 @@ use super::{Element, Equation, FractionKind, Row, from_alphabet};
 
 mod build;
 
-pub use build::{build, named};
+pub use build::{Typed, build, build_typed, is_function, named};
 
 /// Marks the start and the end of an equation in the plain text of a
 /// shape; what is between them is its linear form.
@@ -19,7 +19,7 @@ pub const ZONE_START: char = '\u{FFF9}';
 pub const ZONE_END: char = '\u{FFFB}';
 
 /// Ends the name of a function, which is applied to what follows.
-pub(super) const APPLY: char = '\u{2061}';
+pub const APPLY: char = '\u{2061}';
 /// Invisible brackets around what belongs together.
 pub(super) const GROUP: (char, char) = ('〖', '〗');
 pub(super) const NARY_AND: char = '▒';
@@ -421,7 +421,7 @@ fn write_element(element: &Element, out: &mut String) {
             separator,
             parts,
         } => delimited(*open, *close, *separator, parts, out),
-        Element::Matrix { rows } => {
+        Element::Matrix { rows, .. } => {
             out.push_str("■(");
             for (i, cells) in rows.iter().enumerate() {
                 if i > 0 {
@@ -657,6 +657,7 @@ mod tests {
                     vec![vec![run("a")], vec![run("b")]],
                     vec![vec![], vec![run("d")]]
                 ],
+                places: false,
             }]),
             "■(a&b@&d)"
         );

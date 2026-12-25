@@ -1044,7 +1044,12 @@ impl Workbook {
         }
         let Some(text) = self
             .text_of(target)
-            .map(|b| b.selected_text().to_owned())
+            .map(|b| match (target, b.selection()) {
+                // An equation of a shape's text goes out in linear form,
+                // without the marks it is typed in with.
+                (TextTarget::Shape, Some(range)) => zcel_core::math::edit::plain(b.text(), range),
+                _ => b.selected_text().to_owned(),
+            })
             .filter(|t| !t.is_empty())
         else {
             return;

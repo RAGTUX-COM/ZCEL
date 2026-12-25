@@ -1,11 +1,11 @@
 //! Insert > Equation: an empty equation where text is being typed in a
 //! shape, in the selected shape, or in a text box made for it. An equation
-//! is typed in linear form (`a/b`, `x^2`, `\sqrt x`) between two marks in
-//! the shape's text, shows as typed while the shape is typed in, and is
-//! built up when the typing ends.
+//! is typed in linear form (`a/b`, `x^2`, `\sqrt x`) and built up at each
+//! space, the caret in what was built (`zcel_core::math::edit`).
 
 use gpui::{Context, Div, Window, actions, prelude::*};
-use zcel_core::math::linear::{ZONE_END, ZONE_START};
+use zcel_core::math::edit::ZONE_TREE;
+use zcel_core::math::linear::ZONE_END;
 use zcel_core::shape::gallery::TEXT_BOX;
 
 use super::Workbook;
@@ -68,7 +68,7 @@ impl Workbook {
             if in_equation(b.text(), b.cursor()) || b.selection().is_some() {
                 return;
             }
-            b.insert(&format!("{ZONE_START}{ZONE_END}"));
+            b.insert(&format!("{ZONE_TREE}{ZONE_END}"));
             b.move_to(b.cursor() - ZONE_END.len_utf8(), false);
         });
     }
@@ -79,6 +79,7 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::Book;
     use zcel_core::math::Element;
+    use zcel_core::math::linear::ZONE_START;
     use zcel_core::shape::ObjectKind;
     use zcel_core::{DrawingKind, math::Equation};
 
@@ -119,8 +120,8 @@ mod tests {
         assert!(equations[0].is_empty() && equations[0].display);
         assert!(wb.read_with(vcx, |wb, _| wb.typing_shape().is_some()));
 
-        // What is typed is its linear form; a space after a name makes the
-        // name its sign.
+        // What is typed is its linear form; a space builds up what is
+        // before it: a name to its sign, and nothing else yet.
         vcx.simulate_input("x=");
         vcx.simulate_input("\\alpha");
         vcx.simulate_input(" ");
@@ -128,29 +129,62 @@ mod tests {
         vcx.run_until_parked();
         let (text, equations) = wb.read_with(vcx, |wb, _| shape(wb));
         assert_eq!(text, format!("{ZONE_START}x=α/2{ZONE_END}"));
+        let fractions = |equation: &Equation| {
+            let all = equation.row.iter();
+            all.filter(|e| matches!(e, Element::Fraction { .. }))
+                .count()
+        };
+        assert_eq!(fractions(&equations[0]), 0);
+        // The next space builds the fraction, in place: the shape holds
+        // it built, and so does the text being typed, the caret after it.
+        vcx.simulate_input(" ");
+        vcx.run_until_parked();
+        let (_, equations) = wb.read_with(vcx, |wb, _| shape(wb));
         let [.., Element::Fraction { num, den, .. }] = &equations[0].row[..] else {
             panic!("{:?}", equations[0].row);
         };
         assert_eq!((num.len(), den.len()), (1, 1));
-        // While it is typed the letters typed stay as they are, though the
-        // equation is built up from them.
-        vcx.simulate_input(" ");
         vcx.simulate_input("+1");
         vcx.run_until_parked();
-        let typed = wb.read_with(vcx, |wb, _| {
+        let (typed, model) = wb.read_with(vcx, |wb, _| {
             let typing = wb.shape_tools.typing.as_ref().unwrap();
-            typing.text.text().to_owned()
+            let model = wb.state.shape_typed_text(typing.id).unwrap();
+            (typing.text.text().to_owned(), model)
         });
-        assert_eq!(typed, format!("{ZONE_START}x=α/2 +1{ZONE_END}"));
+        assert_eq!(typed, model);
+        assert!(typed.starts_with(ZONE_TREE) && typed.ends_with(ZONE_END));
         let (text, _) = wb.read_with(vcx, |wb, _| shape(wb));
         assert_eq!(text, format!("{ZONE_START}x=α/2+1{ZONE_END}"));
 
+        // The arrow keys go into the fraction: before the 1, before the
+        // plus, then the end of the denominator, where a 3 is typed.
+        vcx.simulate_keystrokes("left left left");
+        vcx.simulate_input("3");
+        vcx.run_until_parked();
+        let (text, equations) = wb.read_with(vcx, |wb, _| shape(wb));
+        assert_eq!(text, format!("{ZONE_START}x=α/23+1{ZONE_END}"));
+        assert_eq!(fractions(&equations[0]), 1);
+        // Backspace after the fraction selects it, and then takes it out.
+        vcx.simulate_keystrokes("right backspace");
+        vcx.run_until_parked();
+        let (text, selected) = wb.read_with(vcx, |wb, _| {
+            let typing = wb.shape_tools.typing.as_ref().unwrap();
+            (shape(wb).0, typing.text.selection().is_some())
+        });
+        assert_eq!(text, format!("{ZONE_START}x=α/23+1{ZONE_END}"));
+        assert!(selected);
+        vcx.simulate_keystrokes("backspace");
+        vcx.simulate_input("y");
+        vcx.run_until_parked();
+        let (text, _) = wb.read_with(vcx, |wb, _| shape(wb));
+        assert_eq!(text, format!("{ZONE_START}x=y+1{ZONE_END}"));
+
         // Past the mark at its end, text goes on after it.
-        vcx.simulate_keystrokes("right");
+        vcx.simulate_keystrokes("right right right");
         vcx.simulate_input(" so");
         vcx.run_until_parked();
         let (text, equations) = wb.read_with(vcx, |wb, _| shape(wb));
-        assert_eq!(text, format!("{ZONE_START}x=α/2+1{ZONE_END} so"));
+        assert_eq!(text, format!("{ZONE_START}x=y+1{ZONE_END} so"));
         assert!(!equations[0].display);
 
         // All of it is one step.
@@ -173,6 +207,7 @@ mod tests {
         // In the shape being typed in, at the caret; not within another.
         vcx.dispatch_action(InsertEquation);
         vcx.simulate_input("a^2");
+        vcx.simulate_input(" ");
         vcx.dispatch_action(InsertEquation);
         vcx.run_until_parked();
         let (text, equations) = wb.read_with(vcx, |wb, _| shape(wb));
@@ -181,5 +216,11 @@ mod tests {
         assert_eq!(equations.len(), 2);
         assert!(matches!(equations[1].row[..], [Element::Script { .. }]));
         assert_eq!(wb.read_with(vcx, |wb, _| wb.state.drawings().count()), 1);
+        // A screen reader is told the text, the equations in linear form
+        // and without the marks about them.
+        let words = wb.read_with(vcx, |wb, _| {
+            crate::workbook::drawings::shape_words(wb.state.drawings().next().unwrap())
+        });
+        assert_eq!(words.as_deref(), Some(" and a^2"));
     }
 }

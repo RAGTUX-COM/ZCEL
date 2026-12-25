@@ -209,7 +209,36 @@ impl Default for TextBody {
     }
 }
 
+/// An equation of a shape's text as it was drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedEquation {
+    /// Which of the text's equations, counted from none.
+    pub index: usize,
+    /// The way from the left end of its baseline to where the shape is
+    /// drawn.
+    pub to: Affine,
+    pub laid: Laid,
+    pub color: Rgba,
+    /// What was drawn of it, to tell it from the letters about it.
+    pub marks: Vec<Mark>,
+}
+
 impl TextBody {
+    /// The text as it is typed in, a line to a paragraph: each equation
+    /// as its tree between the marks of [`crate::math::edit`], where
+    /// [`Self::plain`] has its linear form.
+    pub fn typed(&self) -> String {
+        let line = |p: &Paragraph| -> String {
+            let runs = p.runs.iter().map(|r| match &r.math {
+                Some(equation) => crate::math::edit::zone(equation),
+                None => r.text.clone(),
+            });
+            runs.collect()
+        };
+        let lines: Vec<String> = self.paragraphs.iter().map(line).collect();
+        lines.join("\n")
+    }
+
     /// The text, a line to a paragraph.
     pub fn plain(&self) -> String {
         self.paragraphs
@@ -412,6 +441,7 @@ pub(super) fn draw(body: &TextBody, rect: [f64; 4], place: Affine, look: &Look<'
             (&faces, &maths),
             plane,
             clip,
+            look.equations,
             &mut out,
         );
     }
@@ -709,6 +739,7 @@ fn draw_line(
     (faces, maths): (&[Face], &[Laid]),
     plane: Affine,
     clip: Option<[Point; 4]>,
+    noted: Option<&std::cell::RefCell<Vec<PlacedEquation>>>,
     out: &mut Vec<Mark>,
 ) {
     let slack = room - line.width;
@@ -741,7 +772,17 @@ fn draw_line(
         }
         if let Kind::Math(n) = piece.kind {
             let to = Affine::translate(left + at, y).then(plane);
-            out.extend(maths[n].placed(to, clip));
+            let marks = maths[n].placed(to, clip);
+            if let Some(noted) = noted {
+                noted.borrow_mut().push(PlacedEquation {
+                    index: n,
+                    to,
+                    laid: maths[n].clone(),
+                    color: faces[piece.face].color,
+                    marks: marks.clone(),
+                });
+            }
+            out.extend(marks);
             continue;
         }
         let end = at + piece.width + if piece.kind == Kind::Space { each } else { 0. };
@@ -970,6 +1011,7 @@ mod tests {
             minor: "Body",
             family: None,
             text: Rgba::BLACK,
+            equations: None,
         };
         draw(body, [0., 0., w, h], Affine::IDENTITY, &look)
             .into_iter()

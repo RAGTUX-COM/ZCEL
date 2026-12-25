@@ -959,10 +959,32 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
         DrawingKind::Timeline(timeline) => timeline.caption.clone(),
         _ => drawing.name.clone(),
     };
-    Access::new(role, name)
+    let access = Access::new(role, name)
         .description(what)
         .selected(selected)
-        .current(selected)
+        .current(selected);
+    // The text of a shape is its value, an equation in linear form.
+    match shape_words(drawing) {
+        Some(words) => access.value(words),
+        None => access,
+    }
+}
+
+/// The text in a shape as it is read out: its equations in linear form,
+/// without the marks about them. `None` for a shape with no text.
+pub(super) fn shape_words(drawing: &Drawing) -> Option<String> {
+    let DrawingKind::Shape(object) = &drawing.kind else {
+        return None;
+    };
+    let zcel_core::shape::ObjectKind::Shape(shape) = &object.kind else {
+        return None;
+    };
+    let text = shape.text.as_ref()?.plain();
+    let words: String = text
+        .chars()
+        .filter(|c| !zcel_core::math::edit::is_zone_mark(*c))
+        .collect();
+    (!words.trim().is_empty()).then_some(words)
 }
 
 /// The outline of the selected drawing, `rect` large, and the handles on it.

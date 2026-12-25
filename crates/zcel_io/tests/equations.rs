@@ -626,3 +626,88 @@ fn a_drawing_part_that_cannot_be_read_is_reported() {
     );
     assert!(loaded.report.summary().unwrap().contains(&name));
 }
+
+/// An equation typed in as its tree keeps all the tree says: what the
+/// linear form cannot (where a sum's limits stand, which sides of a box
+/// are drawn, a phantom's options, letters upright by hand) too, when
+/// something else in the equation changes.
+#[test]
+fn an_equation_edited_as_its_tree_keeps_what_linear_form_cannot_say() {
+    use zcel_core::math::edit;
+    use zcel_core::math::{Run, Style};
+
+    let book = load();
+    let corpus = sheet(&book, "Corpus");
+    let first = &named(&book, corpus, "E1").clone();
+    let run = |text: &str| Element::Run(Run::new(text));
+    let upright = Element::Run(Run {
+        text: "d".to_owned(),
+        style: Style::plain(),
+    });
+    let row = vec![
+        Element::Nary {
+            op: '∑',
+            under_over: Some(false),
+            sub: Some(vec![run("𝑖")]),
+            sup: None,
+            body: vec![run("𝑖")],
+        },
+        Element::Nary {
+            op: '∫',
+            under_over: Some(true),
+            sub: Some(vec![run("0")]),
+            sup: Some(vec![run("1")]),
+            body: vec![run("𝑥"), upright.clone(), run("𝑥")],
+        },
+        Element::Border {
+            body: vec![run("𝑎")],
+            hidden: [true, false, false, true],
+            strikes: [false, false, true, false],
+        },
+        Element::Phantom {
+            body: vec![run("𝑏")],
+            show: true,
+            zero: [true, false, true],
+        },
+    ];
+    let equation = Equation {
+        display: true,
+        row,
+        ..Equation::default()
+    };
+    let typed = edit::zone(&equation);
+    let new = edited(first, &[ShapeEdit::Text(typed.clone())]).unwrap();
+    assert_eq!(equations(&new)[0].joined(), equation);
+    // Its text while it is typed in is the tree again, and typed back as
+    // it is the equation stays the element it was.
+    assert_eq!(text(&new).typed(), typed);
+    let same = edited(&new, &[ShapeEdit::Text(format!("{typed}\nmore"))]).unwrap();
+    assert_eq!(written(source(&same)), written(source(&new)));
+    // A letter typed in the sum: the rest is as it was.
+    let inside = edit::zones(&typed)[0].clone();
+    let (places, _) = edit::places(&typed[inside.clone()]);
+    let in_body = inside.start + places.iter().rfind(|p| p.row == 2).unwrap().at;
+    let mut changed = typed.clone();
+    changed.insert(in_body, '2');
+    let new = edited(&new, &[ShapeEdit::Text(changed)]).unwrap();
+    let now = equations(&new)[0].joined();
+    let Element::Nary {
+        body, under_over, ..
+    } = &now.row[0]
+    else {
+        panic!("{:?}", now.row);
+    };
+    assert_eq!((body, under_over), (&vec![run("𝑖2")], &Some(false)));
+    assert_eq!(now.row[1..], equation.row[1..]);
+    // Saved and read, it is the same; the fallback has its linear form.
+    let mut book = book;
+    assert!(book.set_drawing(corpus, new.clone()));
+    let back = again(&book);
+    let saved = named(&back, sheet(&back, "Corpus"), "E1");
+    assert_eq!(equations(saved)[0].joined(), now);
+    assert_eq!(fallback(source(saved)), linear::write(&now));
+    // Letters typed and not yet built up are a run as typed.
+    let unbuilt = format!("{}a/b{}", edit::ZONE_TREE, ZONE_END);
+    let new = edited(first, &[ShapeEdit::Text(unbuilt)]).unwrap();
+    assert_eq!(equations(&new)[0].joined().row, vec![run("a/b")]);
+}
