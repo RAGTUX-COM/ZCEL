@@ -2082,6 +2082,12 @@ pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 const MAX_FORMULA_CHARS: usize = 8192;
 /// How deep function calls may nest.
 const MAX_NESTING: usize = 64;
+/// How deep brackets may be inside one another: Excel's own limit.
+const MAX_BRACKETS: usize = 256;
+/// How many signs of a formula may have another right after them. Excel
+/// takes thousands in a row, but each is a level of a tree that is walked
+/// on the stack.
+const MAX_SIGNS: usize = 1024;
 /// Most arguments one call may take.
 const MAX_ARGS: usize = 255;
 
@@ -2092,6 +2098,10 @@ struct Parser<'a> {
     sheets: SheetLookup<'a>,
     /// How many function calls the parser is inside.
     depth: usize,
+    /// How many brackets it is inside.
+    brackets: usize,
+    /// How many signs were read that have another right after them.
+    signs: usize,
     /// The byte span of every node built, in the order they were built:
     /// children before parents, so a post-order walk of the result lines
     /// up with it.
@@ -2198,10 +2208,12 @@ impl Parser<'_> {
         let start = self.offset();
         match self.eat_op(&["-", "+"]) {
             Some("-") => {
+                self.another_sign(&[Token::Op("-"), Token::Op("+")])?;
                 let inner = self.unary()?;
                 Ok(self.node(Expr::Unary(UnaryOp::Neg, Box::new(inner)), start))
             }
             Some(_) => {
+                self.another_sign(&[Token::Op("-"), Token::Op("+")])?;
                 let inner = self.unary()?;
                 Ok(self.node(Expr::Unary(UnaryOp::Plus, Box::new(inner)), start))
             }
@@ -2209,10 +2221,22 @@ impl Parser<'_> {
         }
     }
 
+    /// Counts the sign just read if one of `more` comes right after it.
+    fn another_sign(&mut self, more: &[Token]) -> Result<(), FormulaError> {
+        if self.peek().is_some_and(|next| more.contains(next)) {
+            self.signs += 1;
+        }
+        if self.signs > MAX_SIGNS {
+            return err("The formula has too many signs in a row", self.offset());
+        }
+        Ok(())
+    }
+
     fn postfix(&mut self) -> Result<Expr, FormulaError> {
         let start = self.offset();
         let mut expr = self.intersection()?;
         while self.eat_op(&["%"]).is_some() {
+            self.another_sign(&[Token::Op("%")])?;
             expr = self.node(Expr::Unary(UnaryOp::Percent, Box::new(expr)), start);
         }
         Ok(expr)
@@ -2243,6 +2267,7 @@ impl Parser<'_> {
         let start = self.offset();
         if self.peek() == Some(&Token::At) {
             self.pos += 1;
+            self.another_sign(&[Token::At])?;
             let inner = self.implicit()?;
             return Ok(self.node(Expr::Call("SINGLE".into(), [inner].into()), start));
         }
@@ -2266,12 +2291,20 @@ impl Parser<'_> {
             Token::Text(s) => Ok(self.node(Expr::Text(s), at)),
             Token::Error(e) => Ok(self.node(Expr::Error(e), at)),
             Token::LParen => {
+                if self.brackets >= MAX_BRACKETS {
+                    return err(
+                        format!("Brackets can nest at most {MAX_BRACKETS} levels deep"),
+                        at,
+                    );
+                }
+                self.brackets += 1;
                 // `(A1:B2, D4)`: references joined into one.
                 let mut parts = vec![self.expr()?];
                 while self.peek() == Some(&Token::Comma) {
                     self.pos += 1;
                     parts.push(self.expr()?);
                 }
+                self.brackets -= 1;
                 match self.next() {
                     Some(Token::RParen) if parts.len() == 1 => Ok(parts.pop().expect("one part")),
                     Some(Token::RParen) => Ok(self.node(Expr::Union(parts.into()), at)),
@@ -2681,6 +2714,8 @@ pub fn parse_spanned(
         end: src.len(),
         sheets,
         depth: 0,
+        brackets: 0,
+        signs: 0,
         spans: Vec::new(),
     };
     if parser.peek().is_none() {
