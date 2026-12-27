@@ -6612,9 +6612,12 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   in Excel (`tests/fixtures/subtotal.txt`, recorded by
   `tools/oracle/windows/data-tools.ps1`), and `book/batch.rs` makes them
   as one step, all or none. The dialog is `workbook/subtotal.rs`, its
-  step in the grid `state/data_tools.rs`. Left: a long list with many
-  groups is slow, since each row goes in by itself
-  (`docs/limitations.md`).
+  step in the grid `state/data_tools.rs`. ~~Left: a long list with many
+  groups is slow, since each row goes in by itself.~~ Since 2026-12-27
+  the outline and the hidden rows move in one pass over a batch of rows
+  (`outline::shift_runs`), held by `runs_move_groups_as_the_edits_do_in_turn`
+  against the rows moved one at a time; times are in
+  `docs/limitations.md`.
 - **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique

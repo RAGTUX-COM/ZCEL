@@ -987,6 +987,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Replacing or removing the subtotals of a long list no longer takes
+  minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
+  and 65.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

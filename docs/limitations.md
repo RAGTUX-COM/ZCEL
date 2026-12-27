@@ -221,11 +221,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   written as separate characters, count as different here.
 - **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
   outline. On a list of five columns, one of them formulas, 20,000 rows
-  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 4
-  (release build, 2026-12-14). Replacing or removing the subtotals of a
-  list that has them moves its groups once for each subtotal row: 1.5
-  and 0.7 seconds for the smaller list, but 150 and 65 for the larger,
-  and the window waits meanwhile. Where subtotals by a second column are added above their rows and the two sets of groups
+  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 5,
+  and the window waits meanwhile. Replacing the subtotals of a list that
+  has them takes 0.5 and 7 seconds, removing them 0.3 and 2 (release
+  build, 2026-12-27, on a computer busy with other work). Where subtotals
+  by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
