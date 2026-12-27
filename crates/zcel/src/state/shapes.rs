@@ -954,9 +954,9 @@ pub fn group_of(drawing: &Drawing) -> Option<&[zcel_core::shape::Object]> {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::Book;
     use zcel_core::shape::color::ShapeColor;
     use zcel_core::shape::gallery::by_label;
+    use zcel_core::{Axis, Book, CellRef};
 
     use super::*;
 
@@ -1271,5 +1271,145 @@ mod tests {
             s.undo();
         }
         assert_eq!(rects(&s), was);
+    }
+
+    /// Whatever is done to drawings and in whatever order, on two sheets
+    /// and between edits of cells and lines, each command is one step at
+    /// the most, undoing them goes back through what there was, with what
+    /// was selected before a change to drawings, and doing them again comes
+    /// to the same.
+    #[test]
+    fn any_run_of_commands_on_drawings_is_undone_and_done_again() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut below = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 20) as usize % n
+        };
+        for run in 0..60 {
+            let mut s = state(&THREE);
+            s.add_sheet();
+            let sheets = s.book.sheet_ids();
+            s.switch_sheet(sheets[0]);
+            s.undo.clear();
+            let kept = |s: &GridState| (s.book.drawing_snapshot(), s.sheet, s.selected_drawings());
+            let (mut were, mut by) = (vec![kept(&s)], Vec::new());
+            let mut copied = None;
+            let mut did = Vec::new();
+            for _ in 0..40 {
+                let all: Vec<_> = s.drawings().map(|d| d.id).collect();
+                let (steps, before) = (s.undo.len(), kept(&s));
+                let what = below(17);
+                match what {
+                    0 | 1 => {
+                        let some: Vec<_> = all.into_iter().filter(|_| below(2) == 0).collect();
+                        s.select_drawings(&some);
+                    }
+                    2 | 3 => drop(s.group_drawings(None)),
+                    4 | 5 => drop(s.ungroup_drawings()),
+                    6 | 7 => drop(s.regroup_drawings(None)),
+                    8 => drop(s.move_drawings(3., 5.)),
+                    9 => drop(s.duplicate_drawing(None, None)),
+                    10 => copied = s.copy_drawing(None),
+                    11 => {
+                        if let Some(copied) = &copied {
+                            s.paste_drawing(copied, true);
+                        }
+                    }
+                    12 => drop(s.delete_drawing()),
+                    13 => s.switch_sheet(sheets[below(2)]),
+                    14 => {
+                        s.select(CellRef::new(1, 1), false);
+                        s.type_text(&below(9).to_string());
+                        s.commit();
+                    }
+                    15 => drop(s.insert_lines(Axis::Rows)),
+                    _ => drop(s.step_drawings(below(2) == 0)),
+                }
+                did.push(what);
+                let more = s.undo.len() - steps;
+                assert!(more <= 1, "run {run}: {did:?} took {more} steps");
+                let now = kept(&s);
+                if more == 1 {
+                    // With what was selected since the last step.
+                    *were.last_mut().unwrap() = before;
+                    were.push(now);
+                    by.push(what);
+                } else {
+                    assert_eq!(now.0, before.0, "run {run}: {did:?} left no step");
+                }
+            }
+            for pass in 0..2 {
+                for (n, (was, what)) in were.iter().zip(&by).enumerate().rev() {
+                    s.undo();
+                    let now = kept(&s);
+                    assert_eq!(now.0, was.0, "run {run}, undo {pass} to {n}: {did:?}");
+                    // A step of cells or lines goes back to the cells, and
+                    // one made with none selected leaves what is.
+                    if *what < 14 && !was.2.is_empty() {
+                        assert_eq!(now.2, was.2, "run {run}, undo {pass} to {n}: {did:?}");
+                    }
+                }
+                for (n, was) in were.iter().enumerate().skip(1) {
+                    s.redo();
+                    assert_eq!(kept(&s).0, was.0, "run {run}, redo {pass} to {n}: {did:?}");
+                }
+            }
+        }
+    }
+
+    /// None of the commands on drawings gets past Mark as Final or a
+    /// protected sheet, Regroup and a paste of what was copied before
+    /// among them.
+    #[test]
+    fn no_command_on_drawings_gets_past_protection_or_the_final_mark() {
+        type Command = fn(&mut GridState) -> bool;
+        let commands: [(&str, Command); 14] = [
+            ("group", |s| s.group_drawings(None)),
+            ("ungroup", GridState::ungroup_drawings),
+            ("regroup", |s| s.regroup_drawings(None)),
+            ("move", |s| s.move_drawings(5., 5.)),
+            ("size", |s| s.size_drawings(Some(90.), None)),
+            ("turn", |s| s.turn_shapes(90.)),
+            ("flip", |s| s.flip_shapes(true)),
+            ("step", |s| s.step_drawings(false)),
+            ("align", |s| s.align_drawings(AlignWay::Left)),
+            ("duplicate", |s| s.duplicate_drawing(None, None).is_some()),
+            ("cut", GridState::cut_drawing),
+            ("delete", GridState::delete_drawing),
+            ("hide", |s| s.show_drawings(false)),
+            ("insert", |s| {
+                let rect = Rect {
+                    x: 9.,
+                    y: 9.,
+                    w: 50.,
+                    h: 50.,
+                };
+                s.insert_shape(by_label("Oval").unwrap(), rect, (false, false))
+            }),
+        ];
+        for is_final in [true, false] {
+            for (what, command) in commands {
+                let mut s = state(&THREE);
+                // Two that were a group, and one that is.
+                select_all(&mut s);
+                assert!(s.group_drawings(None) && s.ungroup_drawings());
+                let copied = s.copy_drawing(None).unwrap();
+                match is_final {
+                    true => s.set_final(true),
+                    false => s.protect_sheet(zcel_core::SheetProtection::default(), ""),
+                }
+                select_all(&mut s);
+                let (was, steps) = (s.book.drawing_snapshot(), s.undo.len());
+                command(&mut s);
+                s.paste_drawing(&copied, true);
+                assert!(
+                    s.book.drawing_snapshot() == was,
+                    "{what}, final: {is_final}"
+                );
+                assert_eq!(s.undo.len(), steps, "{what}, final: {is_final}");
+            }
+        }
     }
 }

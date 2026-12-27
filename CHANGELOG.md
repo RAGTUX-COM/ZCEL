@@ -998,6 +998,8 @@ ordinary code changes meet the optimised build before a tag.
   under formatted cells no longer takes a minute to work out its pages.
 - A header's picture is saved without reading every image of the workbook
   for each sheet.
+- Undoing Regroup, or a paste of slicers with other objects, selects what
+  was selected before it, and doing it again all that it made.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
