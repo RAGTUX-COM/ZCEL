@@ -43,14 +43,15 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
-    CustomView, DEFAULT_ROW_POINTS, DefinedName, DynamicKind, ExternalBook, ExternalBookName,
-    ExternalSheet, ExternalTarget, FilterBounds, FilterOp, FilterSnapshot, HiddenView, Hyperlink,
-    KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate,
-    LinkUse, Links, Look, MAX_MERGE_CELLS, Mention, MergeError, NameError, Note, NoteBox,
-    NoteSnapshot, RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError,
-    SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
-    SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
-    ValidationSnapshot, ViewsSnapshot, compare_values,
+    CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind, ExternalBook,
+    ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList, FilterOp,
+    FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits,
+    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, MAX_MERGE_CELLS, Mention,
+    MergeError, NameError, NoButton, Note, NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight,
+    SavedLooks, SheetCustomView, SheetError, SheetFormats, SheetView, SheetViewMode,
+    SheetVisibility, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit,
+    Table, TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot,
+    ViewsSnapshot, compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,

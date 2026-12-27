@@ -339,7 +339,7 @@ fn sheet_view_xml(id: &str, shown: &SheetCustomView, dxfs: &mut Vec<String>) -> 
                 tag.set("filter", "1");
             }
             tag.set("showAutoFilter", "1");
-            inner.push_str(&package::filter_xml(filter, dxfs));
+            inner.push_str(&package::filter_xml(filter, true, dxfs));
         }
     }
     tag.to_xml(&inner)

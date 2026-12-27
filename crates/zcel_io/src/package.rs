@@ -27,8 +27,8 @@ use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, ColumnFilter, CommentMeta, Condition, Criteria, FilterOp,
-    Hyperlink, LinkTarget, Note, Person, SheetView,
+    AutoFilter, CellRange, CellRef, Color, ColumnFilter, CommentMeta, Condition, Criteria,
+    FilterOp, Hyperlink, LinkTarget, NoButton, Note, Person, SheetView, SortBy, SortState,
 };
 
 use crate::archive::Archive;
@@ -103,6 +103,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "cols",
     "sheetData",
     "autoFilter",
+    "sortState",
     "mergeCells",
     "conditionalFormatting",
     "dataValidations",
@@ -2113,13 +2114,19 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
 /// The generated package with each sheet's AutoFilter written in full:
 /// the writer puts in the range, and this adds the columns' criteria of
 /// every kind, the last sort, the filter mode and the formats colour
-/// filters refer to.
+/// filters refer to. Beside each filter goes the last sort of a block of
+/// the sheet apart from it.
 pub(crate) fn with_filters(
     generated: &[u8],
-    filters: &[Option<&AutoFilter>],
+    filters: &[(Option<&AutoFilter>, Option<&SortState>)],
 ) -> Result<Vec<u8>, Error> {
-    let wanted = |f: &&AutoFilter| !f.columns.is_empty() || f.sort_state.is_some();
-    if !filters.iter().any(|f| f.filter(wanted).is_some()) {
+    let wanted = |f: &&AutoFilter| {
+        !f.columns.is_empty() || f.sort_state.is_some() || !f.buttonless.is_empty()
+    };
+    if !filters
+        .iter()
+        .any(|(f, sort)| sort.is_some() || f.filter(wanted).is_some())
+    {
         return Ok(generated.to_vec());
     }
     let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
@@ -2133,37 +2140,20 @@ pub(crate) fn with_filters(
         .unwrap_or_default();
     let dxfs_before = dxfs.len();
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
-    for (sheet, filter) in sheet_entries(&workbook, &rels).iter().zip(filters) {
-        let Some(filter) = filter.filter(wanted) else {
+    for (sheet, (filter, sort)) in sheet_entries(&workbook, &rels).iter().zip(filters) {
+        let filter = filter.filter(wanted);
+        if filter.is_none() && sort.is_none() {
             continue;
-        };
+        }
         let doc = parse_part(&mut zip, &sheet.part)?;
-        let auto = filter_xml(filter, &mut dxfs);
-        let filtering = auto.contains("<filterColumn");
         let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        replace.insert("autoFilter", vec![auto]);
-        if let Some(sort) = &filter.sort_state {
-            let conditions: String = sort
-                .keys
-                .iter()
-                .map(|(range, descending)| {
-                    format!(
-                        r#"<sortCondition{} ref="{range}"/>"#,
-                        if *descending {
-                            r#" descending="1""#
-                        } else {
-                            ""
-                        }
-                    )
-                })
-                .collect();
-            replace.insert(
-                "sortState",
-                vec![format!(
-                    r#"<sortState ref="{}">{conditions}</sortState>"#,
-                    sort.range
-                )],
-            );
+        if let Some(sort) = sort {
+            replace.insert("sortState", vec![sort_xml(sort, &mut dxfs)]);
+        }
+        let mut filtering = false;
+        if let Some(filter) = filter {
+            replace.insert("autoFilter", vec![filter_xml(filter, true, &mut dxfs)]);
+            filtering = !filter.columns.is_empty();
         }
         if filtering {
             let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
@@ -2196,25 +2186,106 @@ pub(crate) fn with_filters(
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 
-/// The `<autoFilter>` for `filter`, adding the formats its colour filters
-/// refer to to `dxfs`.
-pub(crate) fn filter_xml(filter: &AutoFilter, dxfs: &mut Vec<String>) -> String {
-    let mut columns = String::new();
-    for (col, f) in &filter.columns {
-        if let Some(inner) = filter_column_xml(f, dxfs) {
-            columns.push_str(&format!(
-                r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
-                col - filter.range.start.col
-            ));
-        }
+/// The `<autoFilter>` for `filter`, with its last sort inside when `sorted`,
+/// adding the formats its colour filters refer to to `dxfs`.
+pub(crate) fn filter_xml(filter: &AutoFilter, sorted: bool, dxfs: &mut Vec<String>) -> String {
+    let mut inner = String::new();
+    let columns: std::collections::BTreeSet<u32> = filter
+        .columns
+        .keys()
+        .chain(filter.buttonless.keys())
+        .copied()
+        .collect();
+    for col in columns {
+        let content = filter
+            .columns
+            .get(&col)
+            .and_then(|f| filter_column_xml(f, dxfs));
+        let button = match filter.buttonless.get(&col) {
+            Some(NoButton::Hidden) => r#" hiddenButton="1""#,
+            Some(NoButton::Merged) => r#" showButton="0""#,
+            None if content.is_none() => continue,
+            None => "",
+        };
+        inner.push_str(&format!(
+            r#"<filterColumn colId="{}"{button}>{}</filterColumn>"#,
+            col - filter.range.start.col,
+            content.unwrap_or_default()
+        ));
     }
-    if columns.is_empty() {
+    if let Some(sort) = filter.sort_state.as_ref().filter(|_| sorted) {
+        inner.push_str(&sort_xml(sort, dxfs));
+    }
+    if inner.is_empty() {
         format!(r#"<autoFilter ref="{}"/>"#, filter.range)
     } else {
-        format!(
-            r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
-            filter.range
-        )
+        format!(r#"<autoFilter ref="{}">{inner}</autoFilter>"#, filter.range)
+    }
+}
+
+/// The `<sortState>` for `sort`, adding the formats keys by colour refer to
+/// to `dxfs`.
+pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
+    let mut out = String::from("<sortState");
+    if sort.left_to_right {
+        out.push_str(r#" columnSort="1""#);
+    }
+    if sort.case_sensitive {
+        out.push_str(r#" caseSensitive="1""#);
+    }
+    if let Some(method) = &sort.method {
+        out.push_str(&format!(r#" sortMethod="{}""#, escape(method)));
+    }
+    out.push_str(&format!(r#" ref="{}">"#, sort.range));
+    for key in &sort.keys {
+        out.push_str("<sortCondition");
+        if key.descending {
+            out.push_str(r#" descending="1""#);
+        }
+        match key.by {
+            SortBy::Value => {}
+            SortBy::Color { font, .. } => out.push_str(if font {
+                r#" sortBy="fontColor""#
+            } else {
+                r#" sortBy="cellColor""#
+            }),
+            SortBy::Icon { .. } => out.push_str(r#" sortBy="icon""#),
+        }
+        out.push_str(&format!(r#" ref="{}""#, key.range));
+        if let Some(list) = &key.custom_list {
+            out.push_str(&format!(r#" customList="{}""#, escape(list)));
+        }
+        match key.by {
+            SortBy::Value => {}
+            SortBy::Color { color, font } => {
+                dxfs.push(color_dxf(color, font));
+                out.push_str(&format!(r#" dxfId="{}""#, dxfs.len() - 1));
+            }
+            SortBy::Icon { style, index } => {
+                out.push_str(&format!(r#" iconSet="{}""#, style.name()));
+                if let Some(index) = index {
+                    out.push_str(&format!(r#" iconId="{index}""#));
+                }
+            }
+        }
+        out.push_str("/>");
+    }
+    out.push_str("</sortState>");
+    out
+}
+
+/// The format a filter or a sort by colour refers to, as Excel writes it:
+/// the colour, a font's too, as a solid fill's foreground over white; no
+/// fill as no pattern, the automatic font colour as an automatic
+/// foreground.
+fn color_dxf(color: Option<Color>, font: bool) -> String {
+    match (color, font) {
+        (Some(c), _) => format!(
+            r#"<dxf><fill><patternFill patternType="solid">{}<bgColor rgb="FFFFFFFF"/></patternFill></fill></dxf>"#,
+            crate::styles::color_xml(c).replacen("color", "fgColor", 1)
+        ),
+        (None, false) => r#"<dxf><fill><patternFill patternType="none"><fgColor indexed="64"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
+        (None, true) => r#"<dxf><fill><patternFill patternType="solid"><fgColor auto="1"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
     }
 }
 
@@ -2222,7 +2293,7 @@ pub(crate) fn filter_xml(filter: &AutoFilter, dxfs: &mut Vec<String>) -> String 
 /// colour filter refers to; `None` for a filter that shows everything.
 fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<String> {
     let Some(criteria) = &filter.criteria else {
-        if filter.values.is_empty() && !filter.blanks {
+        if filter.values.is_empty() && filter.dates.is_empty() && !filter.blanks {
             return None;
         }
         let mut xml = String::from(if filter.blanks {
@@ -2232,6 +2303,15 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
         });
         for value in &filter.values {
             xml.push_str(&format!(r#"<filter val="{}"/>"#, escape(value)));
+        }
+        for date in &filter.dates {
+            xml.push_str(&format!(r#"<dateGroupItem year="{}""#, date.year));
+            let levels = zcel_core::DateGroup::LEVELS;
+            for (part, n) in levels[1..].iter().zip(date.within()) {
+                xml.push_str(&format!(r#" {part}="{n}""#));
+            }
+            let level = levels[date.level()];
+            xml.push_str(&format!(r#" dateTimeGrouping="{level}"/>"#));
         }
         xml.push_str("</filters>");
         return Some(xml);
@@ -2282,18 +2362,7 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
             format!(r#"<dynamicFilter type="{}"{attrs}/>"#, kind.name())
         }
         Criteria::Color { color, font } => {
-            // As Excel writes them: the colour, a font's too, as a solid
-            // fill's foreground over white; no fill as no pattern, the
-            // automatic font colour as an automatic foreground.
-            let dxf = match (color, font) {
-                (Some(c), _) => format!(
-                    r#"<dxf><fill><patternFill patternType="solid">{}<bgColor rgb="FFFFFFFF"/></patternFill></fill></dxf>"#,
-                    crate::styles::color_xml(*c).replacen("color", "fgColor", 1)
-                ),
-                (None, false) => r#"<dxf><fill><patternFill patternType="none"><fgColor indexed="64"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
-                (None, true) => r#"<dxf><fill><patternFill patternType="solid"><fgColor auto="1"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
-            };
-            dxfs.push(dxf);
+            dxfs.push(color_dxf(*color, *font));
             format!(
                 r#"<colorFilter dxfId="{}"{}/>"#,
                 dxfs.len() - 1,

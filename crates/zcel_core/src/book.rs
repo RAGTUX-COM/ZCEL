@@ -162,8 +162,9 @@ pub use external::{
     Links,
 };
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
-    FilterOp, FilterScope, FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DateGroup, DynamicKind, FilterBounds,
+    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, SortBy,
+    SortCondition, SortState,
 };
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
@@ -523,6 +524,8 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The last sort of a block with no filter (see `filter.rs`).
+    sort_state: Option<Box<SortState>>,
     /// What Consolidate last did here (see `consolidate.rs`).
     consolidation: Option<Box<consolidate::Consolidation>>,
     /// The sheet's scenarios (see `scenarios.rs`).
@@ -781,6 +784,8 @@ struct Layout {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The last sort of a block with no filter (see `filter.rs`).
+    sort_state: Option<Box<SortState>>,
     ignored_errors: Vec<error_check::IgnoredError>,
     scenarios: Option<Box<scenarios::Scenarios>>,
     custom_views: BTreeMap<String, SheetCustomView>,
@@ -2534,6 +2539,7 @@ impl Book {
             protected_ranges: grid.protected_ranges.clone(),
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
+            sort_state: grid.sort_state.clone(),
             ignored_errors: grid.ignored_errors.clone(),
             custom_views: grid.custom_views.clone(),
             watches: grid.watches.clone(),
@@ -2636,6 +2642,7 @@ impl Book {
             grid.protected_ranges = layout.protected_ranges;
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
+            grid.sort_state = layout.sort_state;
             grid.ignored_errors = layout.ignored_errors;
             grid.custom_views = layout.custom_views;
             grid.watches = layout.watches;

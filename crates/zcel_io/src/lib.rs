@@ -1659,6 +1659,7 @@ fn read_package_in(
                     layout.summary_left,
                 );
                 book.set_auto_filter(sheet, layout.auto_filter.clone());
+                book.set_sheet_sort(sheet, layout.sheet_sort.clone());
                 if layout.auto_filter.is_none()
                     && let Some(&range) = filter_databases.get(name)
                 {
@@ -1807,6 +1808,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // Cells' rich text, in the order placeholders stand for it.
     let mut riches: Vec<zcel_core::RichText> = Vec::new();
+    let mut empty_text = false;
     // The colours the writer is given, each as a value of its own, so the
     // package can name by theme again those the book names so.
     let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
@@ -2043,6 +2045,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                             riches.push(rich.clone());
                             worksheet.write_string_with_format(row, col, &marker, &format)?;
                         }
+                        None if s.is_empty() => {
+                            empty_text = true;
+                            let marker = rich::EMPTY_TEXT;
+                            worksheet.write_string_with_format(row, col, marker, &format)?;
+                        }
                         None => {
                             worksheet.write_string_with_format(row, col, s, &format)?;
                         }
@@ -2074,7 +2081,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    let bytes = rich::with_rich_strings(&bytes, &riches)?;
+    let bytes = rich::with_rich_strings(&bytes, &riches, empty_text)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()
@@ -2110,10 +2117,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         .collect();
     let bytes = package::with_views(&bytes, &views, &areas)?;
     let bytes = panes::with_splits(&bytes, book)?;
-    let filters: Vec<Option<&zcel_core::AutoFilter>> = book
+    let filters: Vec<(
+        Option<&zcel_core::AutoFilter>,
+        Option<&zcel_core::SortState>,
+    )> = book
         .sheet_ids()
         .iter()
-        .map(|&s| book.auto_filter(s))
+        .map(|&s| (book.auto_filter(s), book.sheet_sort(s)))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
     let advanced: Vec<package::AdvancedFilterEntry> = book
@@ -3242,6 +3252,7 @@ mod tests {
         }
         book.add_auto_filter(s, CellRange::new(at("B2"), at("C6")));
         let only = |values: &[&str], blanks| ColumnFilter {
+            dates: Vec::new(),
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks,
             criteria: None,
@@ -3645,7 +3656,7 @@ mod tests {
     fn xlsx_round_trips_every_kind_of_filter_and_the_sort_state() {
         use zcel_core::{
             CellRange, Color, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, IconStyle,
-            SortState,
+            SortCondition, SortState,
         };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("criteria.xlsx");
@@ -3698,8 +3709,11 @@ mod tests {
         }
         let mut filter = book.auto_filter(s).unwrap().clone();
         filter.sort_state = Some(SortState {
-            range: CellRange::new(at("A2"), at("F4")),
-            keys: vec![(CellRange::new(at("B2"), at("B4")), true)],
+            keys: vec![SortCondition::by_value(
+                CellRange::new(at("B2"), at("B4")),
+                true,
+            )],
+            ..SortState::new(CellRange::new(at("A2"), at("F4")))
         });
         book.set_auto_filter(s, Some(filter.clone()));
         save(&book, s, &path).unwrap();
@@ -3721,7 +3735,7 @@ mod tests {
             r#"<colorFilter dxfId="0"/>"#,
             r#"<colorFilter dxfId="1" cellColor="0"/>"#,
             r#"<iconFilter iconSet="3Flags"/>"#,
-            r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState>"#,
+            r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState></autoFilter>"#,
         ] {
             assert!(xml.contains(part), "{part}\nin\n{xml}");
         }

@@ -9,8 +9,8 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellStyle, ColWidth, Color, ColumnFilter, Condition, Criteria,
-    DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetCustomView,
-    SheetView, SheetVisibility, SortState,
+    DateGroup, DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, NoButton,
+    RowHeight, SheetCustomView, SheetView, SheetVisibility, SortBy, SortCondition, SortState,
 };
 
 use crate::archive::Archive;
@@ -126,6 +126,13 @@ pub struct SheetLayout {
     /// Colour filters by column, with the `dxfId` naming the colour and
     /// whether it is the font's; resolved into the filter by [`read_layout`].
     pub(crate) color_filters: Vec<(u32, usize, bool)>,
+    /// The same for the keys of remembered sorts by colour: whether it is
+    /// the filter's sort, which key, the format and whether it is of fonts.
+    pub(crate) color_sorts: Vec<(bool, usize, usize, bool)>,
+    /// The last sort of a block of the sheet, apart from its filter's.
+    pub sheet_sort: Option<SortState>,
+    /// Whether the reader is inside `<autoFilter>`, whose sort is its own.
+    in_filter: bool,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -174,6 +181,7 @@ pub(crate) fn read_layout(
                 column.criteria = Some(Criteria::Color { color, font });
             }
         }
+        color_sorts(&mut layout, &dxfs);
         layouts.insert(name, layout);
     }
     Some(layouts)
@@ -707,6 +715,37 @@ struct OpenColumn {
     /// The comparisons of a custom filter, and whether both must hold.
     conditions: Vec<Condition>,
     and: bool,
+    /// It looks at a field of data types, which zcel does not filter by.
+    of_field: bool,
+}
+
+/// Gives the remembered sorts by colour the colours of their formats.
+fn color_sorts(layout: &mut SheetLayout, dxfs: &[Option<Color>]) {
+    for (of_filter, key, dxf, font) in std::mem::take(&mut layout.color_sorts) {
+        let sort = if of_filter {
+            layout
+                .auto_filter
+                .as_mut()
+                .and_then(|f| f.sort_state.as_mut())
+        } else {
+            layout.sheet_sort.as_mut()
+        };
+        if let Some(key) = sort.and_then(|s| s.keys.get_mut(key)) {
+            let color = dxfs.get(dxf).copied().flatten();
+            key.by = SortBy::Color { color, font };
+        }
+    }
+}
+
+/// A `<dateGroupItem>`: its parts down to the level it names.
+fn date_group(attrs: &HashMap<String, String>) -> Option<DateGroup> {
+    let level = attrs.get("dateTimeGrouping")?;
+    let level = DateGroup::LEVELS.iter().position(|l| l == level)?;
+    let within = DateGroup::LEVELS[1..=level]
+        .iter()
+        .map(|part| attrs.get(*part)?.parse().ok())
+        .collect::<Option<Vec<u32>>>()?;
+    Some(DateGroup::new(attrs.get("year")?.parse().ok()?, within))
 }
 
 /// Takes in an element of `<autoFilter>` or `<sortState>`.
@@ -725,19 +764,41 @@ fn read_filter(
             max: max.and_then(number),
         })
     };
+    if attrs.contains_key("key")
+        && let Some(c) = column
+    {
+        c.of_field = true;
+    }
     match tag {
         "autoFilter" => {
+            layout.in_filter = true;
             layout.auto_filter = attrs
                 .get("ref")
                 .and_then(|r| parse_range(r))
                 .map(AutoFilter::new);
         }
+        // Excel puts what older versions do not know, groups of dates among
+        // it, in an extension of the column: one in the other.
+        "filterColumn" if column.is_some() && !attrs.contains_key("colId") => {}
         "filterColumn" => {
             let id = attrs.get("colId").and_then(|c| c.parse::<u32>().ok());
             let first = layout.auto_filter.as_ref().map(|f| f.range.start.col);
             let col = id.zip(first).and_then(|(id, first)| first.checked_add(id));
+            if let (Some(col), Some(auto)) = (col, &mut layout.auto_filter)
+                && auto.range.contains_col(col)
+            {
+                if on("hiddenButton") {
+                    auto.buttonless.insert(col, NoButton::Hidden);
+                } else if matches!(
+                    attrs.get("showButton").map(String::as_str),
+                    Some("0" | "false")
+                ) {
+                    auto.buttonless.insert(col, NoButton::Merged);
+                }
+            }
             *column = col.map(|col| OpenColumn {
                 col,
+                // One without anything in it only says its button is hidden.
                 ..OpenColumn::default()
             });
         }
@@ -748,8 +809,18 @@ fn read_filter(
             }
         }
         "filter" => {
-            if let (Some(c), Some(value)) = (column, attrs.get("val")) {
-                c.filter.values.push(value.clone());
+            if let Some(c) = column {
+                c.filter.values.extend(attrs.get("val").cloned());
+                // Beside groups of dates Excel lists empty cells so.
+                c.filter.blanks |= on("blank");
+            }
+        }
+        "dateGroupItem" => {
+            if let Some(c) = column {
+                match date_group(attrs) {
+                    Some(group) => c.filter.dates.push(group),
+                    None => c.of_field = true,
+                }
             }
         }
         "customFilters" => {
@@ -820,26 +891,56 @@ fn read_filter(
             }
         }
         "sortState" => {
-            if let (Some(auto), Some(range)) = (
-                &mut layout.auto_filter,
-                attrs.get("ref").and_then(|r| parse_range(r)),
-            ) {
-                auto.sort_state = Some(SortState {
-                    range,
-                    keys: Vec::new(),
-                });
+            let Some(range) = attrs.get("ref").and_then(|r| parse_range(r)) else {
+                return;
+            };
+            let sort = SortState {
+                case_sensitive: on("caseSensitive"),
+                left_to_right: on("columnSort"),
+                method: attrs.get("sortMethod").filter(|m| *m != "none").cloned(),
+                ..SortState::new(range)
+            };
+            match &mut layout.auto_filter {
+                Some(auto) if layout.in_filter => auto.sort_state = Some(sort),
+                _ => layout.sheet_sort = Some(sort),
             }
         }
         "sortCondition" => {
-            if let (Some(sort), Some(range)) = (
+            let sort = match &mut layout.auto_filter {
+                Some(auto) if layout.in_filter => auto.sort_state.as_mut(),
+                _ => layout.sheet_sort.as_mut(),
+            };
+            let range = attrs.get("ref").and_then(|r| parse_range(r));
+            let (Some(sort), Some(range)) = (sort, range) else {
+                return;
+            };
+            let by = attrs.get("sortBy").map_or("value", String::as_str);
+            let font = by == "fontColor";
+            let by = match by {
+                "cellColor" | "fontColor" => SortBy::Color { color: None, font },
+                "icon" => match attrs.get("iconSet").and_then(|s| IconStyle::from_name(s)) {
+                    Some(style) => SortBy::Icon {
+                        style,
+                        index: attrs.get("iconId").and_then(|i| i.parse().ok()),
+                    },
+                    None => return,
+                },
+                "value" => SortBy::Value,
+                _ => return,
+            };
+            if let SortBy::Color { .. } = by
+                && let Some(dxf) = attrs.get("dxfId").and_then(|d| d.parse().ok())
+            {
                 layout
-                    .auto_filter
-                    .as_mut()
-                    .and_then(|a| a.sort_state.as_mut()),
-                attrs.get("ref").and_then(|r| parse_range(r)),
-            ) {
-                sort.keys.push((range, on("descending")));
+                    .color_sorts
+                    .push((layout.in_filter, sort.keys.len(), dxf, font));
             }
+            sort.keys.push(SortCondition {
+                range,
+                descending: on("descending"),
+                by,
+                custom_list: attrs.get("customList").cloned(),
+            });
         }
         _ => {}
     }
@@ -848,6 +949,11 @@ fn read_filter(
 /// Finishes an element of `<autoFilter>`: a column zcel could read joins
 /// the filter; one it could not is counted.
 fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColumn>) {
+    // A table's sort stands beside its filter and is the filter's all the
+    // same: `table_filter` says so.
+    if tag == "autoFilter" {
+        layout.in_filter = false;
+    }
     if tag != "filterColumn" {
         return;
     }
@@ -861,8 +967,14 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
             and: c.and,
         });
     }
-    if !c.known {
-        layout.skipped_filters += 1;
+    if !c.known || c.of_field {
+        let shows_all = layout
+            .auto_filter
+            .as_ref()
+            .is_some_and(|f| f.buttonless.contains_key(&c.col));
+        if c.of_field || !shows_all {
+            layout.skipped_filters += 1;
+        }
         return;
     }
     if let Some(auto) = &mut layout.auto_filter
@@ -967,6 +1079,15 @@ pub(crate) fn table_filter(xml: &str, dxfs: &[Option<Color>]) -> Option<AutoFilt
             _ => {}
         }
     }
+    if let Some(sort) = layout.sheet_sort.take()
+        && let Some(filter) = &mut layout.auto_filter
+    {
+        filter.sort_state = Some(sort);
+        for (of_filter, ..) in &mut layout.color_sorts {
+            *of_filter = true;
+        }
+    }
+    color_sorts(&mut layout, dxfs);
     let mut filter = layout.auto_filter?;
     for (col, dxf, font) in layout.color_filters {
         let color = dxfs.get(dxf).copied().flatten();
@@ -1334,6 +1455,7 @@ mod tests {
                 (
                     1,
                     ColumnFilter {
+                        dates: Vec::new(),
                         values: vec!["East".into(), "North & up".into()],
                         blanks: true,
                         criteria: None,
@@ -1343,6 +1465,7 @@ mod tests {
                 (
                     2,
                     ColumnFilter {
+                        dates: Vec::new(),
                         values: vec!["7".into()],
                         blanks: false,
                         criteria: None,

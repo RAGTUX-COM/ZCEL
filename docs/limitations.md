@@ -928,7 +928,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2-colour scale and the rules for ranked, average and duplicate values
   were checked). Pivot tables' rules are edited as rules of their cells;
   the dialog has no "Apply Rule To" choices.
-- **Filters.** The Custom Autofilter dialog's values are typed, not
+- **Filters.** A column of stocks or other data types that is filtered or
+  sorted by one of their fields is said to be left out when the file
+  opens. The Custom Autofilter dialog's values are typed, not
   picked from the column's values as Excel's boxes offer. Filter by
   Color shows a colour's swatch, not its name; a colour scale's colours
   count as fills there, unchecked against Excel. Equals… writes a condition,
@@ -1284,8 +1286,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *AutoFilter.* The flyout is Excel's in content and width. Sort by
     Color and Sheet View are shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
-    room for, and the list is flat where Excel groups dates by year and
-    month. Excel's colour submenus and its Date Filters submenu were not
+    room for. Ticks of dates are written in the form Excel 2007
+    introduced, which every Excel reads; today's Excel writes an
+    extension of it, and calls its own file damaged where blanks are
+    ticked beside dates. Excel's colour submenus and its Date Filters submenu were not
     measured: zcel's are its own arrangement of the same choices, and
     the items of a conditions submenu have no access keys. Custom
     AutoFilter's values are plain fields where Excel has combo boxes
