@@ -12,6 +12,7 @@ pub mod checkbox;
 pub mod conditional;
 pub mod control;
 pub mod delimited;
+pub mod diagram;
 mod editor;
 pub mod entry;
 pub mod fill;

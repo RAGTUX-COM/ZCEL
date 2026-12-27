@@ -820,6 +820,36 @@ impl Shape {
     }
 }
 
+impl TextBody {
+    /// The width of its widest word and the height of its lines, both with
+    /// the margins, when it is `width` wide; all in points. For text that
+    /// takes nothing from a shape's style.
+    pub(crate) fn room(&self, width: f64, measure: &dyn Measure, theme: &ShapeTheme) -> (f64, f64) {
+        const PIXELS: f64 = 96. / 72.;
+        let look = Look {
+            measure,
+            colors: &[],
+            major: &theme.major,
+            minor: &theme.minor,
+            family: None,
+            text: Rgba::BLACK,
+            equations: None,
+        };
+        let mut widest = 0f64;
+        for paragraph in &self.paragraphs {
+            let runs = paragraph.runs.iter().filter(|run| run.math.is_none());
+            let left = paragraph.left as f64 / EMU;
+            for word in runs.flat_map(|r| r.text.split_whitespace().map(move |w| (w, r))) {
+                let width = text::word_width(word.0, &word.1.look, self.font_scale, &look);
+                widest = widest.max(left + width);
+            }
+        }
+        let margins = (self.insets[0] + self.insets[2]) as f64 / EMU;
+        let (_, height) = text::needed(self, width * PIXELS, &look);
+        ((widest + margins) / PIXELS, height / PIXELS)
+    }
+}
+
 /// The widest line a file may ask for, in EMU.
 const WIDEST_LINE: f64 = 20_116_800.;
 

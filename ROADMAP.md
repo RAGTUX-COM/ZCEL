@@ -8768,8 +8768,28 @@ under "Not planned" with its reason.
   each platform.
 - **M** Signature line: the shape and its setup dialog; signing with the
   platform's certificates decided when it is started.
-- **XL** SmartArt made and edited: the layout gallery, the text pane,
-  layout by the diagram's rules. Split before starting.
+- SmartArt made and edited: the layout gallery, the text pane, layout by
+  the diagram's rules. Split 2026-12-27 into the four stages below, each
+  resting on the one before.
+  - **M** The data of a diagram: the points and connections of
+    `dgm:dataModel` read, changed and written without a window. Done when
+    the outline of every diagram in the fixture reads as Excel's text pane
+    has it, and a changed one reads back the same with what is not
+    understood of its points kept.
+  - **L** An engine for layout definitions (ECMA-376 Part 1, 21.4) in
+    `zcel_core::diagram`. Done when the diagrams of the fixture, laid out
+    by the definitions in the file, have their shapes where Excel's
+    drawing part has them, and crafted definitions end in bounded time,
+    memory and stack.
+  - **L** The text of an existing diagram edited: lines added, removed,
+    renamed, promoted and demoted, with the data and the drawing part both
+    written again. Done when Excel opens the file without repair and shows
+    the new text, and the change is one undo step.
+  - **L** Insert > SmartArt: a gallery of layouts and the text pane. Done
+    when each layout of the gallery can be inserted, typed in and saved,
+    and Excel opens and edits it. The layout definitions, colours and
+    styles are zcel's own, written from the standard: Excel's are
+    Microsoft's and stay out of the repository.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in
