@@ -1445,7 +1445,6 @@ its icon.
 | Insert | Sparklines | Win/Loss | draw our own |
 | Insert | Filters | Slicer... | drawn: `zcel_slicer` |
 | Insert | Filters | Timeline | compose: calendar + filter |
-| Insert | Text | Signature Line | compose: pen + line_horizontal_1 |
 | Insert | Text | Object... | compose: document + add |
 | Page Layout | Themes | Themes | compose: color + text_font |
 | Page Layout | Page Setup | Print Area | compose: print + select_object |
@@ -1582,8 +1581,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 400 run a zcel command, 38 are missing
-(16 shown disabled, 22 left out with their groups), and 28 are out of
+Counts over the 466 controls: 401 run a zcel command, 37 are missing
+(15 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1694,7 +1693,7 @@ KeyTip N.
 | 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
 | 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | `picture_tools::InsertWordArt`, the 20 styles; the words are selected in the new shape | yes | `text_effects` 24→32/20→16 |
-| 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
+| 34 |  | Signature Line | split | large | N, G | `signature_line::InsertSignatureLine`; menu: Microsoft Office Signature Line (the same command), Add Signature Services (missing) | yes | `signature` 32/16 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
 | 36 | Symbols | Equation | split | large | N, E | `InsertEquation`; menu: Insert New Equation (`InsertEquation`), Ink Equation (missing) | yes | `math_formula` 32/16 |
 | 37 |  | Symbol... | button | large | N, U | `symbol::InsertSymbol`; in an entry too, as in Excel | yes | `math_symbols` 32/16 |

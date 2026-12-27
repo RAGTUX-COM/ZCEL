@@ -483,6 +483,7 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+mod signature_line;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
@@ -4263,6 +4264,7 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::signature_line_actions(root, cx);
         let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);

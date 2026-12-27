@@ -467,10 +467,11 @@ pub const INSERT: Tab = Tab {
                     "Signature Line",
                     "G",
                     fluent("signature"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::InsertSignatureLine),
+                    ra::signature_menu,
                 )
-                .missing(),
+                .with(st::insert_wordart)
+                .says("Put in a line to sign on, saying who is asked to sign."),
                 button(
                     "insert.text.object",
                     "Object...",

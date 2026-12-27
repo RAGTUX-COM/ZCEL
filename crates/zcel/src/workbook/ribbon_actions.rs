@@ -122,6 +122,7 @@ pub use super::shape_tools::{
     align_menu, group_menu, inches, outline_menu, rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
+pub use super::signature_line::{InsertSignatureLine, signature_menu};
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
     FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,

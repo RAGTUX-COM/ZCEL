@@ -449,6 +449,13 @@ impl Book {
                 let object = Object::of_picture(embedded.picture.clone()?);
                 Some(self.shape_marks(sheet, &object, size, measure))
             }
+            DrawingKind::Signature(line) => Some(match &line.picture {
+                Some(picture) => {
+                    let object = Object::of_picture(picture.clone());
+                    self.shape_marks(sheet, &object, size, measure)
+                }
+                None => crate::signature::signature_marks(&line.setup, size),
+            }),
             _ => None,
         }
     }

@@ -76,6 +76,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert > Signature Line puts in a line to sign on, and asks who is to
+  sign, their title and e-mail address, what they are told, and whether
+  they may add comments and the date shows. A double click, or Signature
+  Setup in its menu, asks again. Lines in Excel's files are shown,
+  printed and kept, and Excel reads back the setup of zcel's. Signing
+  itself is not there yet.
+- A workbook that is digitally signed says so in a bar above the sheet
+  and opens to be read. Edit Anyway, and saving it, ask first, since the
+  file saved has no signatures.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The
@@ -987,6 +996,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Saving a digitally signed workbook left its signatures in the file,
+  which the save had broken: Excel said they were not valid. They are
+  taken out.
 - On a protected sheet a locked form control can no longer be hidden,
   shown or renamed in the Selection Pane, and Move Chart no longer puts a
   chart on a sheet whose objects are protected. The text of a locked shape

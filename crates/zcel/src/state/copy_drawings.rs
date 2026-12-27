@@ -99,7 +99,8 @@ impl GridState {
             // The part of a form control with what it is linked to is
             // the sheet's, not the drawing's (docs/limitations.md).
             // So is the object behind the picture of an embedded one.
-            DrawingKind::Control(_) | DrawingKind::Embedded(_) => false,
+            // A signature line is one place of the workbook to sign.
+            DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Signature(_) => false,
             // One zcel cannot read is named by a part of its own.
             DrawingKind::Other(_) => d
                 .source

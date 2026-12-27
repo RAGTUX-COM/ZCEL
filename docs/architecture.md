@@ -207,7 +207,9 @@ does to both. Its file has it three times, in its `ctrlProp` part, the
 sheet's `<control>` and the VML drawing, and a save patches all three
 (`package/controls.rs`). Embedded objects and ActiveX controls have the
 same places but for the first, and Excel goes by the sheet's element:
-`package/objects.rs` writes them.
+`package/objects.rs` writes them. A signature line
+(`crates/zcel_core/src/signature.rs`) is in the VML drawing alone
+(`package/signature_lines.rs`).
 
 ## Cell storage
 

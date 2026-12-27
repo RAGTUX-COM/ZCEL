@@ -92,6 +92,7 @@ mod hidden;
 mod inspect;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
+mod signature_lines;
 mod sizes;
 pub use sizes::{format_size, parse_size};
 mod merges;

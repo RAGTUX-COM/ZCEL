@@ -17,7 +17,7 @@ use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
     commands, copy_picture, create_names, custom_lists, custom_views, dialog, error_checking,
     forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages, series_dialog,
-    special_dialog, spelling, toolpak, what_if, working, zoom_dialog,
+    signature_line, special_dialog, spelling, toolpak, what_if, working, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -52,6 +52,7 @@ pub(super) enum Form {
     ArrangeWindows(arrange::ArrangeDialog),
     Control(Box<format_control::FormatControlDialog>),
     PickWindow(arrange::PickWindow),
+    Signature(Box<signature_line::SignatureDialog>),
     MoveOrCopy(commands::MoveOrCopyDialog),
     FillAcross(crate::state::FillAcross),
 }
@@ -100,6 +101,7 @@ impl FormsUi {
             Form::Control(d) => d.buffer(),
             Form::Forecast(d) => Some(d.buffer()),
             Form::Tool(d) => Some(d.buffer()),
+            Form::Signature(d) => d.buffer(),
             Form::Special(_)
             | Form::Tools(_)
             | Form::Working(_)
@@ -137,6 +139,7 @@ impl FormsUi {
             Form::Control(d) => d.buffer_ref(),
             Form::Forecast(d) => Some(d.buffer_ref()),
             Form::Tool(d) => Some(d.buffer_ref()),
+            Form::Signature(d) => d.buffer_ref(),
             Form::Special(_)
             | Form::Tools(_)
             | Form::Working(_)
@@ -160,6 +163,7 @@ impl FormsUi {
     pub(super) fn lines_active(&self) -> bool {
         match &self.dialog {
             Some(Form::CustomLists(d)) => d.in_lines(),
+            Some(Form::Signature(d)) => d.in_lines(),
             _ => false,
         }
     }
@@ -305,6 +309,7 @@ impl Workbook {
             Form::Control(d) => self.format_control_panel(d, window, cx),
             Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
             Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
+            Form::Signature(d) => self.signature_panel(d, window, cx),
             Form::MoveOrCopy(d) => self.move_or_copy_panel(d, window, cx),
             Form::FillAcross(what) => self.fill_across_panel(*what, window, cx),
         };

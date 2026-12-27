@@ -632,6 +632,9 @@ fn prepare_here(
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
+            if format == Format::Ods && package::signature_lines::any(book) {
+                left_out.push("signature lines");
+            }
             if matches!(format, Format::Xlsb | Format::Ods) {
                 let (unread, parts) = unread.unwrap_or_default();
                 left_out.extend(unread);

@@ -8769,8 +8769,43 @@ under "Not planned" with its reason.
     reader (it is given the linear form).
 - **M** Screenshot: a window or a clipping inserted as a picture, on
   each platform.
-- **M** Signature line: the shape and its setup dialog; signing with the
-  platform's certificates decided when it is started.
+- **M** ~~Signature line: the shape and its setup dialog; signing with the
+  platform's certificates decided when it is started.~~ Done 2026-12-27
+  but for signing: Insert > Signature Line asks who is to sign (the
+  signer, their title and e-mail address, instructions, whether comments
+  are allowed and the date shown) and puts the line at the active cell;
+  a double click or the menu's Signature Setup asks again
+  (`workbook/signature_line.rs`, `state/signature_lines.rs`), each one
+  step. It is drawn and printed as Excel draws it
+  (`zcel_core/src/signature.rs`).
+  - In the file it is a shape of the sheet's legacy drawing and nowhere
+    else (`package/signature_lines.rs`): one not changed stays as written,
+    with Excel's picture; one set up again gets a picture of zcel's.
+    Excel 365 (2026-12-27) opened a new `.xlsx`, a new `.xlsb` and a
+    changed file of its own without a repair and gave the setups back
+    over COM (`make-signature-lines.ps1 -Check`).
+  - A workbook whose file is digitally signed used to keep its
+    `_xmlsignatures` through a save, and so claimed signatures the save
+    had broken. A save now takes them out (`package/signatures.rs`), and
+    says so first: the workbook opens to be read, with a bar, and both
+    Edit Anyway and a save ask. Excel asks at Edit Anyway, as Microsoft
+    describes it; that was not measured, since it takes a certificate.
+    zcel leaves the file alone until it is saved.
+  - Left: signing, checking signatures and the Signatures pane. It would
+    take: the person's certificates and a signature made with a key that
+    may not leave its store or card, from each platform's own interface
+    (CNG on Windows, the Security framework on macOS, PKCS #11 or NSS on
+    Linux), none of which the crates zcel has reach without `unsafe`, so a
+    crate for each has to be judged first; XML signatures over a package
+    (ECMA-376 part 2: a manifest of every part's digest, the relationships
+    transform, C14N) with the XAdES properties and the
+    `SignatureInfoV1` Office adds, which names the line signed by its id
+    and holds its pictures; checking them, with the certificate's chain,
+    revocation and time stamp, which asks servers and so needs a yes
+    first; and a save order in which the signature comes last. An L of its
+    own, and only of use when Excel calls the result valid. Lines of other
+    providers are shown and kept, not set up. Copy and Cut leave lines
+    out, as form controls.
 - **XL** SmartArt made and edited: the layout gallery, the text pane,
   layout by the diagram's rules. Split before starting.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on

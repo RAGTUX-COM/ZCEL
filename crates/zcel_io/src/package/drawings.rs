@@ -102,6 +102,13 @@ pub(crate) fn read(
         let Some(sheet_rels) = shared_rels(&sheet.part) else {
             continue;
         };
+        // They are in the legacy drawing alone, and Excel puts them over
+        // the drawings of the drawing part.
+        let mut lines =
+            super::signature_lines::read(archive, &sheet.part, &sheet_rels, &mut |n| read.image(n));
+        if !lines.is_empty() {
+            out.insert(sheet.name.clone(), lines.clone());
+        }
         let Some(part) = sheet_rels
             .all()
             .into_iter()
@@ -164,7 +171,7 @@ pub(crate) fn read(
                 read.diagram(&drawn.part(dir_of(&part)))
             })
         };
-        let drawings: Vec<LoadedDrawing> = doc
+        let mut drawings: Vec<LoadedDrawing> = doc
             .children
             .iter()
             .map(|child| {
@@ -221,6 +228,7 @@ pub(crate) fn read(
                 }
             })
             .collect();
+        drawings.append(&mut lines);
         if !drawings.is_empty() {
             out.insert(sheet.name, drawings);
         }

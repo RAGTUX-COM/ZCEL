@@ -304,18 +304,21 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
     let sheets = book.sheet_ids();
     let mut zip = ZipArchive::new(Cursor::new(&package[..])).map_err(zip_error)?;
     let has_parts = zip.file_names().filter_map(Result::ok).any(|n| {
-        // An object linked and not embedded has a picture alone.
-        [
-            "xl/ctrlProps/",
-            "xl/embeddings/",
-            "xl/activeX/",
-            "xl/media/",
-        ]
-        .iter()
-        .any(|folder| n.starts_with(folder))
+        // An object linked and not embedded has a picture alone, and a
+        // signature line a shape.
+        n.ends_with(".vml")
+            || [
+                "xl/ctrlProps/",
+                "xl/embeddings/",
+                "xl/activeX/",
+                "xl/media/",
+            ]
+            .iter()
+            .any(|folder| n.starts_with(folder))
     });
     let has_any = |&s: &SheetId| controls(book, s).next().is_some();
-    if !has_parts && !sheets.iter().any(has_any) && !super::objects::any(book) {
+    let has_others = super::objects::any(book) || super::signature_lines::any(book);
+    if !has_parts && !sheets.iter().any(has_any) && !has_others {
         return Ok((package, numbers));
     }
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
@@ -339,6 +342,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
         if entry.kind.ends_with("/worksheet") {
             write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
             super::objects::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
+            super::signature_lines::write_sheet(&mut out, &entry.part, book, sheet)?;
         }
     }
     let Parts {
@@ -409,6 +413,22 @@ impl Parts<'_, '_> {
         if let Some(rel) = rels.by_id(id).filter(|r| !r.external) {
             self.dropped.insert(rel.part(dir_of(owner)));
         }
+    }
+
+    /// The part that holds `picture`, put in if none does.
+    pub fn add_image(&mut self, picture: &Arc<Picture>) -> String {
+        if let Some((_, name)) = self.media.iter().find(|(p, _)| p.bytes == picture.bytes) {
+            return name.clone();
+        }
+        let extension = picture.format.extension();
+        let name = self.fresh("xl/media/image", extension);
+        if self.types.type_of(&name).is_none() {
+            self.types.add_default(extension, picture.format.mime());
+        }
+        self.taken.insert(name.clone());
+        self.media.push((picture.clone(), name.clone()));
+        self.added.push((name.clone(), picture.bytes.to_vec()));
+        name
     }
 
     /// `stem`, a number no part has, and `extension`.
@@ -569,7 +589,7 @@ impl VmlPart {
 
     /// Takes the shape `number` out, with what it alone names.
     pub fn remove(&mut self, number: u32, out: &mut Parts<'_, '_>) {
-        let (Some(doc), Some(name)) = (&mut self.shapes, &self.name) else {
+        let Some(doc) = &mut self.shapes else {
             return;
         };
         let (gone, kept): (Vec<Child>, Vec<Child>) = std::mem::take(&mut doc.children)
@@ -577,13 +597,25 @@ impl VmlPart {
             .partition(|s| shape_number(&s.xml) == Some(number));
         doc.children = kept;
         self.changed |= !gone.is_empty();
-        let used = self.claimed();
         for id in gone.iter().flat_map(|s| relationship_ids(&s.xml)) {
-            if !used.contains(&id) {
-                out.drop_target(&self.rels, &id, name);
-                self.rels.remove(|r| r.id == id);
-            }
+            self.let_go(&id, out);
         }
+    }
+
+    /// Takes the relationship `id` out if no shape names it any more, with
+    /// what it alone leads to.
+    pub fn let_go(&mut self, id: &str, out: &mut Parts<'_, '_>) {
+        if let Some(name) = &self.name
+            && !self.claimed().contains(id)
+        {
+            out.drop_target(&self.rels, id, name);
+            self.rels.remove(|r| r.id == id);
+        }
+    }
+
+    /// Its shapes and their types.
+    pub fn shapes(&self) -> &[Child] {
+        self.shapes.as_ref().map_or(&[], |doc| &doc.children)
     }
 
     /// The relationships its shapes name.

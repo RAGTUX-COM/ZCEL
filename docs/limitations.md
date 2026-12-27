@@ -47,6 +47,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   there; zcel makes the whole array first and calls it circular, and the same
   goes for a cell among those a `FILTER` does not pick. On a
   circle Excel leaves the value a cell had, where zcel shows 0.
+- **Digital signatures** are not checked and cannot be made. A signed
+  workbook opens to be read, as one marked as final; Edit Anyway and Save
+  ask before the signatures go, and the file stays signed until it is
+  saved over. The signature of a VBA project is kept as it is.
 - **Mark as Final.** The bar that says a workbook is marked as final is
   under the formula bar and not under the ribbon. Excel greys the commands
   that would change the workbook; zcel leaves most of them on and says
@@ -1740,6 +1744,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   chosen in it, where Excel shows what its cell last said. The wheel over a list
   scrolls the sheet. ActiveX controls are kept in the file and show the
   picture they left of themselves, or a dashed outline without one.
+- **Signature lines** are put in, set up, printed and kept, but nothing
+  can be signed (Sign... in their menu is disabled), and a double click
+  opens the setup where Excel's opens the Sign dialog. A line without a
+  suggested signer shows none, as in Excel's picture. Lines are not
+  copied or cut, except with their sheet, and Copy as Picture takes them;
+  they open in front of the sheet's other drawings, whatever the order
+  they were given. An `.ods` leaves them out, and saving one says so.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, and a group's members are not selected or changed inside it.
   Regroup knows the groups taken apart since the workbook was opened, as
