@@ -13,7 +13,7 @@ use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
-use crate::shape::text::TextBody;
+use crate::shape::text::{TextBody, TextFit};
 use crate::shape::{Object, ObjectKind, Scene, ShapeTheme};
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
@@ -509,10 +509,16 @@ impl Drawing {
     /// chosen in a form control is no change.
     fn may_become(&self, now: &Self) -> bool {
         if let (DrawingKind::Control(a), DrawingKind::Control(b)) = (&self.kind, &now.kind)
-            && self.anchor == now.anchor
             && a.same_but_state(b)
         {
-            return true;
+            // Its name and whether it shows are changes like any other's.
+            let as_was = Self {
+                kind: self.kind.clone(),
+                ..now.clone()
+            };
+            if *self == as_was {
+                return true;
+            }
         }
         let same_text = self.texts() == now.texts();
         if !same_text && self.is_text_locked() {
@@ -526,6 +532,13 @@ impl Drawing {
             return false;
         };
         let mut object = Object::clone(object);
+        // A shape as high as its text grows with it.
+        let grows = matches!(&object.kind, ObjectKind::Shape(shape)
+            if shape.text.as_ref().is_some_and(|t| t.fit == TextFit::Grow));
+        let anchor = match grows && !same_text {
+            true => self.anchor,
+            false => now.anchor,
+        };
         if let (ObjectKind::Shape(shape), [text]) = (&mut object.kind, &self.texts()[..]) {
             shape.text = text.cloned();
         }
@@ -542,6 +555,7 @@ impl Drawing {
                 kind: DrawingKind::Shape(Arc::new(object)),
                 source: self.source.clone(),
                 carried: self.carried.clone(),
+                anchor,
                 ..now.clone()
             }
     }

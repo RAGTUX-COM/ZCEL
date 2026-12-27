@@ -584,7 +584,8 @@ impl Object {
     /// The size in pixels a shape of `size` has when it is made to fit its
     /// text (Resize shape to fit text): as high as its lines, or as wide
     /// where they run down; as wide too where they do not wrap. `None` for
-    /// anything whose text does not make its size.
+    /// anything whose text does not make its size, as a text with a
+    /// transform does not: that fills the size there is.
     pub fn grown(&self, (w, h): (f64, f64), scene: &Scene<'_>) -> Option<(f64, f64)> {
         let ObjectKind::Shape(shape) = &self.kind else {
             return None;
@@ -592,7 +593,7 @@ impl Object {
         let body = shape
             .text
             .as_ref()
-            .filter(|b| b.fit == text::TextFit::Grow)?;
+            .filter(|b| b.fit == text::TextFit::Grow && b.warp.is_none())?;
         let outline = shape.geometry.outline(w * EMU, h * EMU);
         let [l, t, r, b] = outline.text.map(|v| v / EMU);
         let (room_w, room_h) = ((r - l).max(1.), (b - t).max(1.));

@@ -244,6 +244,17 @@ impl GridState {
         false
     }
 
+    /// Whether nothing may be put on `sheet`, as its objects are kept from
+    /// being changed; refuses if so.
+    pub(super) fn refuse_objects_on(&mut self, sheet: zcel_core::SheetId) -> bool {
+        let kept = self.book.active_protection(sheet);
+        let kept = kept.is_some_and(|p| !p.edit_objects);
+        if kept {
+            self.refuse(OBJECTS);
+        }
+        kept
+    }
+
     /// Whether the active cell may not be typed into; refuses if so, or
     /// when an editable range's password would open it, asks for that
     /// and does `then` once it is given.
@@ -1040,6 +1051,72 @@ mod tests {
             assert!(s.next_drawing(true));
             assert_ne!(s.selected_drawing().unwrap().id, ids[0]);
         }
+    }
+
+    /// A locked form control can be used on a protected sheet, and that is
+    /// all: it is not renamed, nor hidden in the Selection Pane.
+    #[test]
+    fn a_locked_control_is_used_and_nothing_else() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle/form-controls.xlsx");
+        let mut s = GridState::new(zcel_io::load(&file).unwrap().book);
+        let spin = s.drawings().find(|d| d.name == "Spin").unwrap().id;
+        s.protect_sheet(SheetProtection::default(), "");
+        let refused = |s: &mut GridState| s.take_refusal().as_deref() == Some(OBJECTS);
+        assert!(!s.show_drawing(spin, false) && refused(&mut s));
+        assert!(!s.name_drawing(spin, "Else") && refused(&mut s));
+        assert!(!s.show_drawings(false) && refused(&mut s));
+        let now = s.book.drawing(s.sheet, spin).unwrap();
+        assert!(!now.hidden && now.name == "Spin");
+    }
+
+    /// Seen in Excel 365: the text of a locked shape that is free is
+    /// formatted too, and a shape as high as its text grows with it.
+    #[test]
+    fn a_locked_shape_grows_with_its_free_text() {
+        use zcel_io::shapes::{LetterEdit, ShapeEdit, wordart_styles};
+        let mut s = state();
+        assert!(s.insert_wordart(&wordart_styles()[0]));
+        let mut drawing = s.selected_drawing().unwrap().clone();
+        (drawing.rules.locked, drawing.rules.text_locked) = (true, false);
+        let id = drawing.id;
+        s.book.set_drawing(s.sheet, drawing);
+        s.protect_sheet(SheetProtection::default(), "");
+        s.select_drawing(Some(id));
+        let rect = |s: &GridState| s.anchor_rect(&s.selected_drawing().unwrap().anchor);
+        let first = rect(&s);
+        assert!(s.edit_shapes(&[ShapeEdit::Letters(LetterEdit::Size(80.))]));
+        let larger = rect(&s);
+        assert!(larger.h > first.h + 10. && s.take_refusal().is_none());
+        assert!(s.type_in_shape(id, "Your text here\nand here"));
+        assert!(rect(&s).h > larger.h + 10.);
+        // Its place and its size are still kept.
+        assert!(!s.move_drawings(10., 0.));
+        s.place_drawing(id, crate::state::Rect::default());
+        assert!(rect(&s).h > larger.h + 10.);
+        s.undo();
+        s.undo();
+        assert_eq!(rect(&s), first);
+    }
+
+    /// A chart does not get onto a protected sheet from another.
+    #[test]
+    fn a_chart_is_not_moved_to_a_protected_sheet() {
+        let mut s = state();
+        s.book.set_input(s.sheet, at("A1"), "1").unwrap();
+        let home = s.sheet;
+        let other = s.book.add_sheet(Some("Kept"), None).unwrap();
+        s.book
+            .set_sheet_protection(other, Some(SheetProtection::default()));
+        s.select(at("A1"), false);
+        s.select(at("A2"), true);
+        s.insert_chart(zcel_core::chart::ChartType::Column).unwrap();
+        let place = super::super::chart_design::ChartPlace::ObjectIn(other);
+        let _ = s.move_chart(place);
+        assert_eq!(s.take_refusal().as_deref(), Some(OBJECTS));
+        let count = |s: &GridState, sheet| s.book.drawings(sheet).count();
+        assert_eq!((count(&s, home), count(&s, other)), (1, 0));
+        assert_eq!(s.sheet, home);
     }
 
     #[test]

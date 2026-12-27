@@ -16,6 +16,12 @@ use crate::{CellError, CellRange, CellRef, CellValue, Drawing, DrawingId, Drawin
 /// The most items a list offers.
 const MAX_ITEMS: usize = 32_767;
 
+/// How many items a list of the cells of `range` offers: every row is
+/// one, the empty ones too.
+fn item_count(range: CellRange) -> usize {
+    ((range.end.row - range.start.row) as usize + 1).min(MAX_ITEMS)
+}
+
 /// How a press on an item of a list that takes several counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
@@ -91,7 +97,7 @@ impl Book {
             // A list that takes several is not read from its cell.
             ControlKind::List | ControlKind::Drop if now.picks == Picks::Single => {
                 if let Some(n) = self.linked_number(sheet, &link) {
-                    let count = self.control_items(sheet, &now).len();
+                    let count = self.control_item_count(sheet, &now);
                     now.value = (n as i32).clamp(0, count as i32);
                 }
             }
@@ -130,6 +136,18 @@ impl Book {
         self.contains_sheet(target.0).then_some(target)
     }
 
+    /// How many items a list offers, told without making them.
+    pub fn control_item_count(&self, sheet: SheetId, control: &Control) -> usize {
+        if !matches!(control.kind, ControlKind::List | ControlKind::Drop) {
+            return 0;
+        }
+        let range = control.range.as_deref();
+        match range.and_then(|f| self.control_target(sheet, f)) {
+            Some((_, range)) => item_count(range),
+            None => control.items.len(),
+        }
+    }
+
     /// The items a list offers: what the cells of its range show, its
     /// first column if there are more.
     pub fn control_items(&self, sheet: SheetId, control: &Control) -> Vec<String> {
@@ -145,7 +163,7 @@ impl Book {
         };
         // Every cell of the range is one, the empty ones too; past the
         // sheet's cells they need no looking up.
-        let count = ((range.end.row - range.start.row) as usize + 1).min(MAX_ITEMS);
+        let count = item_count(range);
         let last = self.used_range(s).map(|u| u.end.row);
         let mut items: Vec<String> = (range.start.row..=range.end.row)
             .take(count)
@@ -203,7 +221,7 @@ impl Book {
             return Vec::new();
         };
         let mut link = control.link.clone();
-        let count = self.control_items(sheet, &control).len() as i32;
+        let count = self.control_item_count(sheet, &control) as i32;
         // The number a list that takes several has from its cell.
         let number = link.as_deref().and_then(|f| self.linked_number(sheet, f));
         let number = number.map_or(0., |n| n.clamp(0., f64::from(count)));
@@ -300,7 +318,7 @@ impl Book {
         new.value = match new.kind {
             ControlKind::Spin | ControlKind::Scroll => new.clamped(new.value),
             ControlKind::List | ControlKind::Drop => {
-                let count = self.control_items(sheet, &new).len() as i32;
+                let count = self.control_item_count(sheet, &new) as i32;
                 new.picked.retain(|i| *i <= count);
                 new.value.min(count)
             }
@@ -713,6 +731,7 @@ mod tests {
         for (id, count) in [(1, 20), (2, 32_767), (3, 10), (4, 3)] {
             let control = book.control(sheet, DrawingId(id)).unwrap();
             assert_eq!(book.control_items(sheet, &control).len(), count, "{id}");
+            assert_eq!(book.control_item_count(sheet, &control), count, "{id}");
         }
         // An empty one can be chosen.
         book.work_control(sheet, DrawingId(1), Work::Item(12, Pick::Only));
