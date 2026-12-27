@@ -1,0 +1,506 @@
+//! What floats over a sheet: the boxes of notes, and the arrows of a
+//! filter, which are objects here ([MS-ODRAW]).
+
+use std::collections::HashMap;
+
+use super::super::super::source::{is_set, links, part};
+use super::super::super::xlsb::Range;
+use super::super::super::xml::Node;
+use super::Writer;
+use super::records::{MOST, Pieces, Put, Records, limited};
+use super::sheet::{Sizes, cell};
+use crate::cells::unescape_excel;
+use crate::package::threads::read_threads;
+
+/// The shapes one group of numbers has room for.
+const GROUP: u32 = 1024;
+/// The most objects of a sheet, which two bytes number.
+const MOST_OBJECTS: usize = 60_000;
+/// The kinds of objects.
+const LIST: u16 = 0x14;
+const NOTE: u16 = 0x19;
+
+/// The drawings of the workbook: which numbers their shapes have.
+#[derive(Default)]
+pub(super) struct Drawings {
+    /// Each group's drawing, and how many shapes are in it.
+    groups: Vec<(u32, u32)>,
+    count: u32,
+    shapes: u32,
+}
+
+impl Drawings {
+    /// The number of the first of a drawing's `shapes`, the one the others
+    /// are in among them.
+    fn add(&mut self, shapes: u32) -> (u32, u32) {
+        self.count += 1;
+        self.shapes += shapes;
+        let first = (self.groups.len() as u32 + 1) * GROUP;
+        let mut left = shapes;
+        while left > 0 {
+            let here = left.min(GROUP);
+            self.groups.push((self.count, here));
+            left -= here;
+        }
+        (self.count, first)
+    }
+
+    /// What the workbook says of all of them.
+    pub(super) fn write(&self, out: &mut Records) {
+        let Some((_, last)) = self.groups.last() else {
+            return;
+        };
+        let mut all = Vec::new();
+        all.u32(self.groups.len() as u32 * GROUP + last);
+        all.u32(self.groups.len() as u32 + 1);
+        all.u32(self.shapes);
+        all.u32(self.count);
+        for (drawing, count) in &self.groups {
+            all.u32(*drawing);
+            all.u32(*count);
+        }
+        let mut inside = shape_part(0, 0xF006, &all);
+        inside.extend(options(&[
+            (0x00BF, 0x0008_0008),
+            (0x0181, 0x0800_0041),
+            (0x01C0, 0x0800_0040),
+        ]));
+        // The colours offered last.
+        let mut colors = Vec::new();
+        for index in [13, 12, 23] {
+            colors.u32(0x0800_0000 | index);
+        }
+        colors.u32(0x1000_00F7);
+        inside.extend(shape_part(0x40, 0xF11E, &colors));
+        out.put(0x00EB, &shape_part(0x0F, 0xF000, &inside));
+    }
+}
+
+/// A part of a drawing: its version and instance, its kind and its size
+/// come first.
+fn shape_part(head: u16, kind: u16, data: &[u8]) -> Vec<u8> {
+    let mut out = part_of(head, kind, data.len());
+    out.extend(data);
+    out
+}
+
+fn part_of(head: u16, kind: u16, size: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.u16(head);
+    out.u16(kind);
+    out.u32(size as u32);
+    out
+}
+
+fn options(list: &[(u16, u32)]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (name, value) in list {
+        data.u16(*name);
+        data.u32(*value);
+    }
+    shape_part((list.len() as u16) << 4 | 3, 0xF00B, &data)
+}
+
+/// A shape's part, `kind` being what it is by its instance, but for what
+/// is written after its object.
+fn shape(kind: u16, number: u32, look: &[(u16, u32)], anchor: &[u16; 9], more: usize) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.u32(number);
+    // It has an anchor and is of a kind.
+    data.u32(0x0A00);
+    let mut inside = shape_part(kind << 4 | 2, 0xF00A, &data);
+    inside.extend(options(look));
+    let anchor: Vec<u8> = anchor.iter().flat_map(|n| n.to_le_bytes()).collect();
+    inside.extend(shape_part(0, 0xF010, &anchor));
+    // Its object comes after it, in a record of its own.
+    inside.extend(shape_part(0, 0xF011, &[]));
+    let mut out = part_of(0x0F, 0xF004, inside.len() + more);
+    out.extend(inside);
+    out
+}
+
+/// An object's record: what it is, and what else is said of its kind.
+fn object(kind: u16, number: u16, flags: u16, more: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.u16(0x15);
+    out.u16(18);
+    out.u16(kind);
+    out.u16(number);
+    out.u16(flags);
+    out.extend([0; 12]);
+    out.extend(more);
+    out.extend([0; 4]);
+    out
+}
+
+struct Note {
+    at: (u32, u32),
+    author: String,
+    text: super::styles::Text,
+    shown: bool,
+    anchor: [u16; 8],
+}
+
+/// Where a note's box is, and whether it is always shown.
+#[derive(Default)]
+struct Box {
+    corners: Option<[u32; 8]>,
+    shown: bool,
+}
+
+impl Writer<'_> {
+    pub(super) fn objects(
+        &mut self,
+        root: &Node,
+        part_name: &str,
+        sizes: &Sizes,
+        out: &mut Records,
+    ) {
+        let of_sheet = links(self.archive, part_name);
+        let drawing = root.child("drawing").and_then(|d| d.get("r:id"));
+        if let Some(link) = drawing.and_then(|id| of_sheet.get(id)) {
+            let drawing = part(self.archive, &link.target).unwrap_or_default();
+            drawing
+                .nodes()
+                .for_each(|anchor| self.unsaid_objects(anchor));
+        }
+        let notes = self.notes(part_name, sizes);
+        let arrows = arrows(root);
+        let count = notes.len() + arrows.len();
+        if count == 0 {
+            return;
+        }
+        let (drawing, first) = self.drawings.add(count as u32 + 1);
+        let mut shapes: Vec<Vec<u8>> = Vec::new();
+        for (i, (row, col)) in arrows.iter().enumerate() {
+            let look = [
+                (0x007F, 0x0104_0104),
+                (0x00BF, 0x0008_0008),
+                (0x01FF, 0x0008_0000),
+                (0x03BF, 0x0002_0000),
+            ];
+            let anchor = [1, *col, 0, *row, 0, col + 1, 0, row + 1, 0];
+            shapes.push(shape(201, first + 1 + i as u32, &look, &anchor, 0));
+        }
+        // The text of a box is a part of its shape, after its object.
+        const TEXT: [u8; 8] = [0, 0, 0x0D, 0xF0, 0, 0, 0, 0];
+        for (i, note) in notes.iter().enumerate() {
+            let number = first + 1 + (arrows.len() + i) as u32;
+            // The colours of tips, a shadow, and whether it is hidden.
+            let look = [
+                (0x0080, 0),
+                (0x008B, 2),
+                (0x00BF, 0x0008_0008),
+                (0x0158, 0),
+                (0x0181, 0x0800_0050),
+                (0x0183, 0x0800_0050),
+                (0x0185, 0x1000_00F4),
+                (0x01C0, 0x0800_0051),
+                (0x01C3, 0x1000_00F4),
+                (0x0201, 0x0800_0051),
+                (0x0203, 0x1000_00F4),
+                (0x023F, 0x0003_0003),
+                (0x03BF, 0x0002_0000 | u32::from(!note.shown) << 1),
+            ];
+            let mut anchor = [3; 9];
+            anchor[1..].copy_from_slice(&note.anchor);
+            shapes.push(shape(202, number, &look, &anchor, TEXT.len()));
+        }
+        // The first shape is the one the others are in.
+        let mut patriarch = shape_part(1, 0xF009, &[0; 16]);
+        let mut data = Vec::new();
+        data.u32(first);
+        data.u32(5);
+        patriarch.extend(shape_part(2, 0xF00A, &data));
+        let patriarch = shape_part(0x0F, 0xF004, &patriarch);
+        let size =
+            patriarch.len() + shapes.iter().map(Vec::len).sum::<usize>() + notes.len() * TEXT.len();
+        let mut data = Vec::new();
+        data.u32(count as u32 + 1);
+        data.u32(first + count as u32);
+        let about = shape_part((drawing.min(0xFFE) as u16) << 4, 0xF008, &data);
+        let mut start = part_of(0x0F, 0xF002, about.len() + 8 + size);
+        start.extend(about);
+        start.extend(part_of(0x0F, 0xF003, size));
+        start.extend(patriarch);
+
+        for (i, shape) in shapes.iter().enumerate() {
+            start.extend(shape);
+            out.put(0x00EC, &start);
+            start.clear();
+            let number = i as u16 + 1;
+            let Some(note) = i.checked_sub(arrows.len()).map(|i| &notes[i]) else {
+                out.put(0x005D, &object(LIST, number, 0x2101, &ARROW));
+                continue;
+            };
+            let mut more = Vec::new();
+            // What makes it a note's: an id, and nothing shared.
+            more.u16(0x0D);
+            more.u16(22);
+            more.extend([0; 22]);
+            out.put(0x005D, &object(NOTE, number, 0x4011, &more));
+            out.put(0x00EC, &TEXT);
+            put_text(&note.text, out);
+        }
+        for (i, note) in notes.iter().enumerate() {
+            let mut data = Vec::new();
+            data.u16(note.at.0 as u16);
+            data.u16(note.at.1 as u16);
+            data.u16(u16::from(note.shown) << 1);
+            data.u16((arrows.len() + i) as u16 + 1);
+            let units = limited(&note.author, 54);
+            // An author of no name is not one Excel reads.
+            let units = if units.is_empty() { vec![0x20] } else { units };
+            data.u16(units.len() as u16);
+            data.units(&units);
+            data.push(0);
+            out.put(0x001C, &data);
+        }
+    }
+
+    /// The notes of a sheet, in the order of their cells.
+    fn notes(&mut self, sheet: &str, sizes: &Sizes) -> Vec<Note> {
+        let of_sheet = links(self.archive, sheet);
+        let target = |kind: &str| {
+            let link = of_sheet.values().find(|link| link.kind == kind);
+            link.map(|link| link.target.as_str())
+        };
+        let Some(root) = target("comments").and_then(|name| part(self.archive, name)) else {
+            return Vec::new();
+        };
+        let boxes = self.boxes(target("vmlDrawing"));
+        let threads: HashMap<_, _> = target("threadedComment")
+            .and_then(|name| self.archive.read_entry(name))
+            .map_or_else(Vec::new, |xml| read_threads(&xml, &self.persons))
+            .into_iter()
+            .map(|(at, note)| ((at.row, at.col), note))
+            .collect();
+        let authors: Vec<String> = root
+            .child("authors")
+            .into_iter()
+            .flat_map(|a| a.all("author"))
+            .map(|a| unescape_excel(&a.text()).into_owned())
+            .collect();
+        let mut out = Vec::new();
+        for node in root
+            .child("commentList")
+            .into_iter()
+            .flat_map(|l| l.all("comment"))
+        {
+            let Some(at) = cell(node, "ref").filter(|_| out.len() < MOST_OBJECTS) else {
+                self.lost.add("some notes");
+                continue;
+            };
+            let at = (at.row, at.col);
+            let author = node.get("authorId").and_then(|id| id.parse::<usize>().ok());
+            let mut author = author.and_then(|id| authors.get(id)).cloned();
+            let place = boxes.get(&at);
+            let nothing = Node::default();
+            let text = node.child("text").unwrap_or(&nothing);
+            let mut text = self.styles.rich(text, true, &mut self.lost);
+            // Excel's own notes end their lines with one character.
+            text.text = text.text.replace("\r\n", "\n");
+            if let Some(thread) = threads.get(&at) {
+                text = super::styles::Text {
+                    text: as_note(thread),
+                    ..Default::default()
+                };
+                author.clone_from(&thread.author);
+            }
+            let corners = place.and_then(|p| p.corners).unwrap_or_else(|| {
+                let top = at.0.saturating_sub(1);
+                [at.1 + 1, 15, top, 10, at.1 + 3, 15, top + 4, 4]
+            });
+            out.push(Note {
+                at,
+                author: author.unwrap_or_default(),
+                text,
+                shown: place.is_some_and(|p| p.shown),
+                anchor: sizes.anchor(corners),
+            });
+        }
+        out.sort_by_key(|note| note.at);
+        out
+    }
+
+    /// Names what a drawing's `node` has in it, none of which is written.
+    fn unsaid_objects(&mut self, node: &Node) {
+        for node in node.nodes() {
+            match node.tag.name.as_str() {
+                "xdr:graphicFrame" => {
+                    let data = node
+                        .child("a:graphic")
+                        .and_then(|g| g.child("a:graphicData"));
+                    let of = data.and_then(|d| d.get("uri")).unwrap_or_default();
+                    let is_chart = of.ends_with("/chart") || of.ends_with("/chartex");
+                    self.lost.add(if is_chart { "charts" } else { "shapes" });
+                }
+                "xdr:pic" => self.lost.add("pictures"),
+                "xdr:sp" | "xdr:cxnSp" | "xdr:contentPart" => self.lost.add("shapes"),
+                "xdr:grpSp" | "mc:AlternateContent" | "mc:Choice" => self.unsaid_objects(node),
+                _ => {}
+            }
+        }
+    }
+
+    /// The boxes of the notes in a drawing, by their cells.
+    fn boxes(&mut self, name: Option<&str>) -> HashMap<(u32, u32), Box> {
+        let mut out = HashMap::new();
+        let Some(root) = name.and_then(|name| part(self.archive, name)) else {
+            return out;
+        };
+        for shape in root.all("v:shape") {
+            let Some(data) = shape
+                .child("x:ClientData")
+                .filter(|d| d.get("ObjectType") == Some("Note"))
+            else {
+                continue;
+            };
+            let number = |name: &str| data.child(name)?.text().trim().parse::<u32>().ok();
+            let (Some(row), Some(col)) = (number("x:Row"), number("x:Column")) else {
+                continue;
+            };
+            let fill = shape.get("fillcolor").unwrap_or("#ffffe1");
+            let usual = ["#ffffe1", "infobackground"]
+                .iter()
+                .any(|usual| fill.to_ascii_lowercase().starts_with(usual));
+            if !usual
+                || shape
+                    .child("v:fill")
+                    .is_some_and(|f| f.get("type").is_some())
+            {
+                self.lost.add("the colors of notes");
+            }
+            let corners: Option<Vec<u32>> = data
+                .child("x:Anchor")
+                .and_then(|a| a.text().split(',').map(|n| n.trim().parse().ok()).collect());
+            let shown = data
+                .child("x:Visible")
+                .is_some_and(|v| !v.text().trim().eq_ignore_ascii_case("false"));
+            let corners = corners.and_then(|c| c.try_into().ok());
+            out.insert((row, col), Box { corners, shown });
+        }
+        out
+    }
+}
+
+/// What a thread of comments says, as a note does: who said it before
+/// each.
+fn as_note(thread: &zcel_core::Note) -> String {
+    let said = |author: &Option<String>, text: &str| match author {
+        Some(author) if !author.is_empty() => format!("{author}:\n{text}"),
+        _ => text.to_owned(),
+    };
+    let first = said(&thread.author, &thread.text);
+    let replies = thread.replies.iter().map(|r| said(&r.author, &r.text));
+    [first]
+        .into_iter()
+        .chain(replies)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The rest of an arrow's object: a list of which 8 rows show.
+const ARROW: [u8; 44] = [
+    0x0C, 0, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x64, 0, 1, 0, 0x0A, 0, 0, 0, 0x10, 0, 1, 0, 0x13, 0,
+    0xEE, 0x1F, 0, 0, 0, 0, 4, 0, 1, 3, 0, 0, 2, 0, 8, 0, 0, 0,
+];
+
+/// The cells with an arrow: those of a filter's first row but the columns
+/// that show none.
+fn arrows(root: &Node) -> Vec<(u16, u16)> {
+    let Some(node) = root.child("autoFilter") else {
+        return Vec::new();
+    };
+    let Some([row, _, first, last]) = super::sheet::range(node, "ref") else {
+        return Vec::new();
+    };
+    let hidden: Vec<u32> = node
+        .all("filterColumn")
+        .filter(|c| is_set(c, "hiddenButton", false) || !is_set(c, "showButton", true))
+        .filter_map(|c| c.get("colId")?.parse().ok())
+        .collect();
+    (first..=last)
+        .filter(|col| !hidden.contains(&(col - first)))
+        .map(|col| (row as u16, col as u16))
+        .collect()
+}
+
+/// The text of a box, whose characters and fonts are in the records after.
+fn put_text(text: &super::styles::Text, out: &mut Records) {
+    let units = limited(&text.text, 32_767);
+    let mut runs: Vec<(u16, u16)> = text.runs.clone();
+    if units.is_empty() {
+        runs.clear();
+    } else if runs.first().is_none_or(|run| run.0 != 0) {
+        runs.insert(0, (0, 0));
+    }
+    runs.retain(|run| usize::from(run.0) < units.len());
+    // As many as one record has room for.
+    runs.truncate(MOST / 8 - 1);
+    if !runs.is_empty() {
+        runs.push((units.len() as u16, 0));
+    }
+    let mut data = Vec::new();
+    // To the left, from the top, and locked.
+    data.u16(0x0212);
+    data.extend([0; 8]);
+    data.u16(units.len() as u16);
+    data.u16(runs.len() as u16 * 8);
+    data.u32(0);
+    out.put(0x01B6, &data);
+    if units.is_empty() {
+        return;
+    }
+    let wide = units.iter().any(|unit| *unit > 0xFF);
+    let mut pieces = Pieces::new(vec![wide.into()]);
+    pieces.chars(&units);
+    for piece in &pieces.0 {
+        out.put(super::super::CONTINUE, piece);
+    }
+    let mut data = Vec::new();
+    for (at, font) in runs {
+        data.u16(at);
+        data.u16(font);
+        data.u32(0);
+    }
+    out.put(super::super::CONTINUE, &data);
+}
+
+/// How far in a cell something is, in the parts of it the records count.
+fn part_in(pixels: u32, size: u32, parts: u32) -> u16 {
+    if size == 0 {
+        return 0;
+    }
+    let value = f64::from(pixels) * f64::from(parts) / f64::from(size);
+    value.round().min(f64::from(parts - 1)) as u16
+}
+
+impl Sizes {
+    /// An anchor's corners in columns, rows and pixels, in the records'
+    /// parts of them.
+    fn anchor(&self, [c1, x1, r1, y1, c2, x2, r2, y2]: [u32; 8]) -> [u16; 8] {
+        let col = |c: u32, x: u32| {
+            let c = c.min(255);
+            [c as u16, part_in(x, self.width(c), 1024)]
+        };
+        let row = |r: u32, y: u32| {
+            let r = r.min(65_535);
+            [r as u16, part_in(y, self.height(r), 256)]
+        };
+        let ([a, b], [c, d], [e, f], [g, h]) = (col(c1, x1), row(r1, y1), col(c2, x2), row(r2, y2));
+        [a, b, c, d, e, f, g, h]
+    }
+}
+
+/// The cells of a filter, for its name.
+pub(super) fn name_of_filter(sheet: &str, [r1, r2, c1, c2]: Range) -> String {
+    format!(
+        "'{}'!${}${}:${}${}",
+        sheet.replace('\'', "''"),
+        zcel_core::column_name(c1),
+        r1 + 1,
+        zcel_core::column_name(c2),
+        r2 + 1
+    )
+}

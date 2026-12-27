@@ -8602,7 +8602,7 @@ under "Not planned" with its reason.
   below. In each stage what the file does not hold yet is named in the
   question zcel asks before it saves, as for `.xlsb` and `.ods`, and the
   Compatibility Checker stays where a format's limits are listed first.
-  - **L** (a) The compound file, the workbook and its sheets: values, text
+  - **L** ~~(a) The compound file, the workbook and its sheets: values, text
     with several fonts, fonts, number formats, fills, borders and
     alignment with the 56 colours and the exact ones beside them, named
     styles, widths, heights, outlines, merged cells, panes and views,
@@ -8611,12 +8611,27 @@ under "Not planned" with its reason.
     repair and reads the same values, formulas and formats as from the
     `.xlsx`, zcel's own reader brings them back, and cells past row
     65,536 or column IV and formulas the format has no tokens for become
-    what Excel makes of them, and are named.
-  - **L** (b) Hyperlinks, notes, validation, conditional formats, the
+    what Excel makes of them, and are named.~~ Done 2026-12-27:
+    `binary/xls/write.rs` and the files under it write BIFF8 from the
+    `.xlsx` package a save makes. Excel 365 opened, without repair, the
+    `.xls` of the 53 workbooks of the corpus and the twins and of all
+    other fixtures (548 files), and saved the 53 as `.xlsx` with the same
+    values, formulas and formats but for what `LOSSES` in `save_xls.rs`
+    lists, which zcel's reader finds too. Decided: a password to open is
+    refused, not left out; the exact colors are in the records Excel 2007
+    added beside the 56; WRITEACCESS is blank. Left: the color of a theme
+    in part of a cell's text is written as the color; a file written on
+    a screen of another scale gets that Excel's own default row height.
+  - **L** ~~(b) Hyperlinks, notes, validation, conditional formats, the
     AutoFilter, page setup, protection, ignored errors, watches and
     document properties. Done when Excel and zcel's reader find each as
     in the `.xlsx`, or the question names it. The format is offered in
-    Save As with this stage.
+    Save As with this stage.~~ Done 2026-12-27: `write/rules.rs`,
+    `filter.rs`, `objects.rs`, `page.rs` and `about.rs`, held by
+    `save_xls.rs`. Left, and named: rules that read other sheets, which
+    Excel drops too, and the passwords of protection, whose newer hash
+    the format has no room for. A filter by groups of dates is lost
+    before this writer sees it, as in a save as `.xlsx`.
   - **L** (c) Pictures and shapes, with their text. Done when Excel shows
     those of the corpus at the same place and size and with the same look,
     as far as a drawing of Excel 2003 can have it.

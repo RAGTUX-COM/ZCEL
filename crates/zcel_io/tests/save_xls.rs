@@ -1,0 +1,444 @@
+//! Workbooks saved as .xls and read again are the same workbooks, but for
+//! what the format has no room for.
+
+mod saved;
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use saved::{Alike, fixture, part};
+use zcel_core::{Book, CellRef};
+
+const ALIKE: Alike = Alike {
+    input: str::to_owned,
+    look: saved::without_font_numbers,
+    code: str::to_owned,
+};
+
+#[test]
+#[ignore = "reads what Excel made of the files"]
+fn what_excel_reads() {
+    saved::print_what_came_back("xls", &ALIKE);
+}
+
+#[test]
+fn values_and_formulas_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (found, all) = saved::all_differences(&saved::folder(&dir), "xls", &ALIKE);
+    assert_eq!(found, saved::listed(LOSSES), "\n{}", all.join("\n"));
+}
+
+/// What is not the same, by kind and workbook.
+#[rustfmt::skip]
+const LOSSES: &[(&str, &[(&str, usize)])] = &[
+    // What of data bars came after Excel 2007, and rules that read other sheets.
+    ("condition", &[
+        ("corpus-conditional.xlsx", 10),
+        ("twins-rules.ods.xlsx", 7),
+    ]),
+    // Charts, pictures and shapes, which are not written yet.
+    ("drawings", &[
+        ("corpus-charts.xlsx", 1),
+        ("corpus-images.xlsx", 1),
+        ("twins-objects.ods.xlsx", 1),
+        ("twins-objects.xls.xlsx", 1),
+        ("twins-objects.xlsx", 1),
+        ("twins-objects95.xls.xlsx", 1),
+    ]),
+    // LET, LAMBDA and what else has no older form is `=#VALUE!`; names of
+    // tables are their cells.
+    ("input", &[
+        ("corpus-functions2.xlsx", 6),
+        ("corpus-lambda.xlsx", 55),
+        ("corpus-structured.xlsx", 29),
+        ("corpus-tables.xlsx", 7),
+        ("twins-formulas.ods.xlsx", 1),
+        ("twins-formulas.xlsx", 10),
+    ]),
+    // A theme's color in part of a cell's text is the color itself.
+    ("runs", &[
+        ("corpus-rich-text.xlsx", 2),
+        ("twins-looks.ods.xlsx", 1),
+        ("twins-looks.xlsx", 1),
+    ]),
+    // As their values.
+    ("shows", &[
+        ("corpus-external.xlsx", 1),
+        ("corpus-functions2.xlsx", 8),
+        ("corpus-functions3.xlsx", 3),
+        ("corpus-lambda.xlsx", 51),
+        ("corpus-references.xlsx", 1),
+        ("corpus-structured.xlsx", 3),
+        ("corpus-values.xlsx", 1),
+        ("twins-formulas.ods.xlsx", 1),
+        ("twins-formulas.xlsx", 1),
+    ]),
+    // A list on another sheet, which Excel leaves out too.
+    ("validation", &[
+        ("corpus-validation.xlsx", 1),
+        ("twins-rules.ods.xlsx", 1),
+    ]),
+    // A blocked spill has the one value that an older Excel shows; a missing
+    // workbook's cell has no value to keep.
+    ("value", &[
+        ("corpus-external.xlsx", 1),
+        ("corpus-functions2.xlsx", 8),
+        ("corpus-functions3.xlsx", 3),
+        ("corpus-lambda.xlsx", 51),
+        ("corpus-references.xlsx", 1),
+        ("corpus-structured.xlsx", 3),
+        ("corpus-values.xlsx", 1),
+        ("twins-formulas.ods.xlsx", 1),
+        ("twins-formulas.xlsx", 1),
+    ]),
+];
+
+fn left_out(from: &Path) -> Vec<&'static str> {
+    let book = zcel_io::load(from).unwrap().book;
+    let options = zcel_io::SaveOptions::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xls");
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &path, Some(from), options);
+    let all = made.unwrap().left_out().to_vec();
+    assert!(!path.exists());
+    all
+}
+
+/// `from` saved as .xls, and that as .xlsx, to look into.
+fn there_and_back(from: &Path, dir: &Path) -> PathBuf {
+    let book = zcel_io::load(from).unwrap().book;
+    let path = dir.join("a.xls");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(from)).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let back = dir.join("back.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &back, Some(&path)).unwrap();
+    back
+}
+
+/// A copy of a fixture with other text in one of its parts.
+fn changed(fixture_name: &str, to: &Path, part: &str, change: impl Fn(String) -> String) {
+    let from = std::fs::File::open(fixture(fixture_name)).unwrap();
+    let mut from = zip::ZipArchive::new(from).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let mut found = false;
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if name == part {
+            found = true;
+            data = change(String::from_utf8(data).unwrap()).into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    assert!(found, "{part}");
+    out.finish().unwrap();
+}
+
+/// What the file will not hold is said before it is written: none of it
+/// goes without a word.
+#[test]
+fn each_thing_left_out_has_its_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "=1+1").unwrap();
+    let plain = saved::saved(&book, dir.path(), "plain.xlsx");
+    assert_eq!(left_out(&plain), Vec::<&str>::new());
+    for (name, what) in [
+        ("corpus/charts.xlsx", "charts"),
+        ("corpus/images.xlsx", "pictures"),
+        ("excel-oracle/smartart.xlsx", "shapes"),
+        // What an .xls has that is not read from it is named when the file
+        // is saved over.
+        ("twins/objects.xls", "charts"),
+        (
+            "excel-oracle/threads-src.xlsx",
+            "threads of comments, which become notes",
+        ),
+        (
+            "excel-oracle/cell-formats.xlsx",
+            "checkboxes, which become TRUE and FALSE",
+        ),
+        (
+            "excel-oracle/pivot-tabular.xlsx",
+            "PivotTables, whose cells become plain values",
+        ),
+        ("excel-oracle/slicers-table.xlsx", "slicers"),
+        (
+            "excel-oracle/header-picture.xlsx",
+            "pictures in headers and footers",
+        ),
+        ("excel-oracle/phonetic.xlsx", "phonetic guides"),
+        ("excel-oracle/views.xlsx", "custom views"),
+        (
+            "excel-oracle/outline-ops.xlsx",
+            "the sorting a table or a sheet remembers",
+        ),
+        ("metafiles/objects.xlsx", "embedded objects"),
+        (
+            "corpus/tables.xlsx",
+            "tables, whose cells become plain ones",
+        ),
+        (
+            "corpus/conditional.xlsx",
+            "the borders, axes and negative values of data bars",
+        ),
+        ("corpus/validation.xlsx", "some of the rules for input"),
+        (
+            "excel-oracle/rich-edit.xlsx",
+            "the exact colors of some text within cells",
+        ),
+    ] {
+        let all = left_out(&fixture(name));
+        assert!(all.contains(&what), "{name}: {all:?}");
+    }
+}
+
+/// A sheet larger than the format's 65,536 rows and 256 columns loses
+/// what is past them, and says so.
+#[test]
+fn what_is_past_the_last_row_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let last = CellRef::new(65_535, 255);
+    book.set_input(sheet, last, "in").unwrap();
+    book.set_input(sheet, CellRef::new(0, 0), "=A65536&A65537")
+        .unwrap();
+    let path = saved::saved(&book, dir.path(), "a.xlsx");
+    let all = left_out(&path);
+    assert!(
+        all.iter().any(|w| w.starts_with("references past")),
+        "{all:?}"
+    );
+    book.set_input(sheet, CellRef::new(0, 0), "=A65536")
+        .unwrap();
+    assert_eq!(
+        left_out(&saved::saved(&book, dir.path(), "a.xlsx")),
+        Vec::<&str>::new()
+    );
+    for far in [CellRef::new(65_536, 0), CellRef::new(0, 256)] {
+        let mut book = book.clone();
+        book.set_input(sheet, far, "out").unwrap();
+        let path = saved::saved(&book, dir.path(), "a.xlsx");
+        assert_eq!(left_out(&path), ["what is past row 65,536 or column IV"]);
+        let again = zcel_io::load(&saved::saved(&book, dir.path(), "a.xls"));
+        let again = again.unwrap().book;
+        let sheet = again.first_sheet();
+        assert_eq!(again.input(sheet, last).as_deref(), Some("in"));
+        assert_eq!(again.len(sheet), 2);
+    }
+}
+
+/// A workbook opened from an .xls goes back into it.
+#[test]
+fn a_file_is_saved_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xls");
+    std::fs::copy(fixture("twins/formulas.xls"), &path).unwrap();
+    let mut loaded = zcel_io::load(&path).unwrap();
+    let summary = loaded.report.summary().unwrap_or_default();
+    assert!(!summary.contains("read only"), "{summary}");
+    let sheet = loaded.book.first_sheet();
+    let far = CellRef::new(500, 20);
+    loaded.book.set_input(sheet, far, "=SUM(1,2)").unwrap();
+    zcel_io::save(&loaded.book, sheet, &path).unwrap();
+    // A compound file, not a package with another name.
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]));
+    let again = zcel_io::load(&path).unwrap().book;
+    assert_eq!(
+        again.input(again.first_sheet(), far).as_deref(),
+        Some("=SUM(1,2)")
+    );
+}
+
+/// Excel encrypts an .xls in ways of its own, which zcel does not write:
+/// it says so, and does not leave the password out.
+#[test]
+fn a_password_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("secret.xls");
+    let options = zcel_io::SaveOptions {
+        password: zcel_io::Password::new("secret".to_owned()),
+        ..zcel_io::SaveOptions::default()
+    };
+    let book = Book::new();
+    let refused = zcel_io::save_with(&book, book.first_sheet(), &path, None, options).unwrap_err();
+    assert!(
+        matches!(refused, zcel_io::Error::PasswordInLegacyWorkbook),
+        "{refused}"
+    );
+    assert!(!path.exists());
+}
+
+/// Every kind of filter comes back, the ones Excel 2007 added in the
+/// records it added for them.
+#[test]
+fn filters_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.xlsx");
+    let columns = [
+        r#"<filterColumn colId="0"><filters blank="1"><filter val="3"/><filter val="t1"/><filter val="t2"/></filters></filterColumn>"#,
+        r#"<filterColumn colId="1"><top10 val="3" filterVal="4"/></filterColumn>"#,
+        r#"<filterColumn colId="2"><top10 top="0" percent="1" val="20" filterVal="1"/></filterColumn>"#,
+        r#"<filterColumn colId="3"><filters blank="1"/></filterColumn>"#,
+        r#"<filterColumn colId="4"><customFilters><customFilter operator="notEqual" val=" "/></customFilters></filterColumn>"#,
+        r#"<filterColumn colId="5"><dynamicFilter type="aboveAverage" val="3"/></filterColumn>"#,
+        r#"<filterColumn colId="6"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn>"#,
+        r#"<filterColumn colId="7"><customFilters and="1"><customFilter operator="notEqual" val="t*"/><customFilter operator="lessThan" val="5"/></customFilters></filterColumn>"#,
+    ]
+    .concat();
+    let filter = format!(r#"<autoFilter ref="A1:H9">{columns}</autoFilter>"#);
+    changed(
+        "excel-oracle/watches.xlsx",
+        &from,
+        "xl/worksheets/sheet1.xml",
+        |xml| xml.replace("</sheetData>", &format!("</sheetData>{filter}")),
+    );
+    let book = zcel_io::load(&from).unwrap().book;
+    let as_xlsx = dir.path().join("as.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &as_xlsx, Some(&from)).unwrap();
+    let filters = |path: &Path| -> Vec<String> {
+        let xml = part(path, "xl/worksheets/sheet1.xml");
+        let at = xml.find("<autoFilter").unwrap();
+        let end = xml.find("</autoFilter>").unwrap();
+        xml[at..end]
+            .split("<filterColumn")
+            .map(str::to_owned)
+            .collect()
+    };
+    let expected = filters(&as_xlsx);
+    assert_eq!(expected.len(), 9);
+    assert_eq!(filters(&there_and_back(&from, dir.path())), expected);
+}
+
+/// A thread of comments becomes a note that has all of it.
+#[test]
+fn threads_become_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/threads-src.xlsx");
+    assert_eq!(left_out(&from), ["threads of comments, which become notes"]);
+    let back = zcel_io::load(&there_and_back(&from, dir.path()))
+        .unwrap()
+        .book;
+    let note = back
+        .note_at(back.first_sheet(), "B2".parse().unwrap())
+        .unwrap();
+    assert_eq!(note.text, "Is this right?\nExcel User:\nYes, checked.");
+}
+
+/// A line break in a header is the one character Excel has for it.
+#[test]
+fn headers_keep_their_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let back = there_and_back(&fixture("excel-oracle/header-pictures.xlsx"), dir.path());
+    let xml = part(&back, "xl/worksheets/sheet2.xml");
+    assert!(xml.contains("&amp;G\nBelow&amp;RPlain"), "{xml}");
+}
+
+/// An array of more numbers than a record holds is in the one after it.
+#[test]
+fn long_arrays_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let numbers: Vec<String> = (0..2000).map(|n| (n % 10).to_string()).collect();
+    let formula = format!("=SUM({{{}}})", numbers.join(";"));
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), &formula).unwrap();
+    let again = zcel_io::load(&saved::saved(&book, dir.path(), "a.xls"))
+        .unwrap()
+        .book;
+    let sheet = again.first_sheet();
+    assert_eq!(
+        again.input(sheet, CellRef::new(0, 0)).as_deref(),
+        Some(&*formula)
+    );
+}
+
+/// The author, the title and the rest of what a workbook says of itself.
+#[test]
+fn properties_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.xlsx");
+    changed(
+        "excel-oracle/watches.xlsx",
+        &from,
+        "docProps/core.xml",
+        |xml| {
+            let end = xml.find("</cp:coreProperties>").unwrap();
+            let start = xml.find("<cp:coreProperties").unwrap();
+            let open = start + xml[start..].find('>').unwrap() + 1;
+            format!(
+                "{}<dc:title>Žluté a 日本</dc:title><dc:subject>Of it</dc:subject><cp:keywords>one two</cp:keywords>{}",
+                &xml[..open],
+                &xml[end..]
+            )
+        },
+    );
+    let core = part(&there_and_back(&from, dir.path()), "docProps/core.xml");
+    for said in ["Žluté a 日本", "Of it", "one two"] {
+        assert!(core.contains(said), "{core}");
+    }
+}
+
+/// Files whose numbers are out of all bounds are refused or saved, and
+/// nothing stops.
+#[test]
+fn odd_workbooks_do_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.xlsx");
+    let to = dir.path().join("a.xls");
+    for (old, new) in [
+        (
+            "<sheetData",
+            r#"<cols><col min="1" max="4294967295" width="1e300"/></cols><sheetData"#,
+        ),
+        (
+            "<sheetData",
+            r#"<cols><col min="9" max="2" width="-5" style="99999"/></cols><sheetData"#,
+        ),
+        (
+            "</sheetData>",
+            r#"</sheetData><mergeCells><mergeCell ref="A1:XFD1048576"/></mergeCells>"#,
+        ),
+        (
+            "</sheetData>",
+            r#"</sheetData><autoFilter ref="IU1:XFD9"><filterColumn colId="4294967295"><filters/></filterColumn></autoFilter>"#,
+        ),
+        (
+            "</sheetData>",
+            r#"</sheetData><conditionalFormatting sqref="A1:XFD1048576 B2"><cfRule type="top10" priority="-1" dxfId="70000" rank="4000000000"/></conditionalFormatting>"#,
+        ),
+        (
+            "</sheetData>",
+            r#"</sheetData><dataValidations><dataValidation type="list" sqref="XFD1048576"><formula1>"a,b"</formula1></dataValidation></dataValidations>"#,
+        ),
+        (
+            "</sheetData>",
+            r#"</sheetData><rowBreaks count="1"><brk id="4294967295" man="1"/></rowBreaks>"#,
+        ),
+        (
+            "</sheetData>",
+            r#"<row r="1048576" ht="1e9" s="70000" customHeight="1"><c r="XFD1048576" s="70000" t="s"><v>70000</v></c></row></sheetData>"#,
+        ),
+    ] {
+        changed(
+            "excel-oracle/watches.xlsx",
+            &from,
+            "xl/worksheets/sheet1.xml",
+            |xml| xml.replacen(old, new, 1),
+        );
+        let Ok(loaded) = zcel_io::load(&from) else {
+            continue;
+        };
+        let sheet = loaded.book.first_sheet();
+        if zcel_io::save_as(&loaded.book, sheet, &to, Some(&from)).is_ok() {
+            zcel_io::load(&to).unwrap_or_else(|e| panic!("{new}: {e}"));
+        }
+    }
+}

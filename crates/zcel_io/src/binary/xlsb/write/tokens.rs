@@ -17,14 +17,14 @@ use super::classes::{Class, Takes};
 
 /// The tokens of a formula, and the arrays in it, which follow them.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Tokens {
+pub(in crate::binary) struct Tokens {
     pub tokens: Vec<u8>,
     pub arrays: Vec<u8>,
 }
 
 impl Tokens {
     /// Both after their sizes, as every record has them.
-    pub(super) fn put(&self, out: &mut Vec<u8>) {
+    pub(in crate::binary) fn put(&self, out: &mut Vec<u8>) {
         for part in [&self.tokens, &self.arrays] {
             out.extend((part.len() as u32).to_le_bytes());
             out.extend(part);
@@ -34,7 +34,7 @@ impl Tokens {
 
 /// Another workbook formulas refer to.
 #[derive(Debug, Default)]
-pub(super) struct OtherBook {
+pub(in crate::binary) struct OtherBook {
     pub sheets: Vec<String>,
     pub names: Vec<String>,
     /// It is no workbook, and formulas that refer to it are left out.
@@ -42,7 +42,7 @@ pub(super) struct OtherBook {
 }
 
 #[derive(Debug)]
-pub(super) struct Table {
+pub(in crate::binary) struct Table {
     pub id: u32,
     /// The place of its sheet.
     pub sheet: usize,
@@ -51,7 +51,7 @@ pub(super) struct Table {
 
 /// A name formulas refer to by its number.
 #[derive(Debug)]
-pub(super) struct Known {
+pub(in crate::binary) struct Known {
     pub name: String,
     /// The place of the sheet it belongs to.
     pub sheet: Option<usize>,
@@ -62,7 +62,7 @@ pub(super) struct Known {
 
 /// What formulas refer to by number, some of it only known from them.
 #[derive(Debug, Default)]
-pub(super) struct Links {
+pub(in crate::binary) struct Links {
     pub sheets: Vec<String>,
     pub books: Vec<OtherBook>,
     /// By name in lower case.
@@ -78,7 +78,7 @@ pub(super) struct Links {
 
 /// Where a formula is.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Place {
+pub(in crate::binary) enum Place {
     /// In a cell.
     Cell { sheet: usize, at: (u32, u32) },
     /// In a cell or cells, as an array formula.
@@ -219,7 +219,7 @@ impl Gives {
 
 impl Links {
     /// Adds a name of the workbook's own list.
-    pub(super) fn add_name(&mut self, name: &str, sheet: Option<usize>) {
+    pub(in crate::binary) fn add_name(&mut self, name: &str, sheet: Option<usize>) {
         self.put_name(name, sheet, false);
     }
 
@@ -238,7 +238,7 @@ impl Links {
 
     /// The place of the name a formula on `sheet` says as `name`. One the
     /// workbook does not have is added to be there, as Excel does.
-    fn name(&mut self, name: &str, sheet: Option<usize>) -> usize {
+    pub(in crate::binary) fn name(&mut self, name: &str, sheet: Option<usize>) -> usize {
         let lower = name.to_lowercase();
         let own = sheet.and_then(|s| self.places.get(&(Some(s), lower.clone())));
         match own.or_else(|| self.places.get(&(None, lower))) {
@@ -248,7 +248,7 @@ impl Links {
     }
 
     /// The number of a run of sheets.
-    pub(super) fn run(&mut self, run: (u32, i32, i32)) -> u16 {
+    pub(in crate::binary) fn run(&mut self, run: (u32, i32, i32)) -> u16 {
         let place = self.runs.iter().position(|r| *r == run);
         let place = place.unwrap_or_else(|| {
             self.runs.push(run);
@@ -276,7 +276,7 @@ impl Links {
 
     /// The tokens of the formula `text`, without its `=`; `None` for one
     /// the format has no tokens for.
-    pub(super) fn compile(&mut self, text: &str, place: Place) -> Option<Tokens> {
+    pub(in crate::binary) fn compile(&mut self, text: &str, place: Place) -> Option<Tokens> {
         let (sheet, at) = match place {
             Place::Cell { sheet, at }
             | Place::Array { sheet, at }
@@ -1037,7 +1037,7 @@ fn range(first: Node, more: Vec<(u8, Spaces, Node)>) -> Node {
     }
 }
 
-pub(super) const ERRORS: [(&str, u8); 8] = [
+pub(in crate::binary) const ERRORS: [(&str, u8); 8] = [
     ("#NULL!", 0x00),
     ("#DIV/0!", 0x07),
     ("#VALUE!", 0x0F),
@@ -1099,7 +1099,7 @@ fn brackets(text: &str) -> Option<usize> {
 /// Excel 97: `text` is cells of the book's `sheets`. Anything else, and
 /// cells its 65,536 rows and 256 columns do not have, is `#REF!`, as Excel
 /// writes it; nothing said is nothing.
-pub(super) fn older_reference(text: &str, sheets: &[String]) -> Vec<u8> {
+pub(in crate::binary) fn older_reference(text: &str, sheets: &[String]) -> Vec<u8> {
     let text = text.trim().trim_start_matches('=');
     if text.is_empty() {
         return Vec::new();

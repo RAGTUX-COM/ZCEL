@@ -410,6 +410,54 @@ fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
     assert_eq!(held().as_deref(), Some("second"));
 }
 
+/// An .xls is saved where it is without a question while it holds all there
+/// is; for what it cannot hold it says so first, and No leaves the file as
+/// it was.
+#[gpui::test]
+fn saving_as_xls_says_what_is_lost(cx: &mut TestAppContext) {
+    let (_dir, file) = file_in("xls", "Plan.xls");
+    let _ = std::fs::remove_file(&file);
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let save = |vcx: &mut VisualTestContext, cell: &str, value: &str, to: Option<&Path>| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select(cell.parse().unwrap(), false);
+                s.type_text(value);
+                s.commit();
+            });
+            match to {
+                Some(path) => wb.save_to(path.to_owned(), window, cx).detach(),
+                None => wb.save(false, window, cx).detach(),
+            }
+        });
+        vcx.run_until_parked();
+    };
+    let held = |at: &str| {
+        let book = zcel_io::load(&file).unwrap().book;
+        let input = book.input(book.first_sheet(), at.parse().unwrap());
+        input.map(|text| text.into_owned())
+    };
+    save(vcx, "A1", "first", Some(&file));
+    assert!(!vcx.has_pending_prompt());
+    save(vcx, "A1", "second", None);
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held("A1").as_deref(), Some("second"));
+
+    // Past the last column the format has.
+    save(vcx, "IW1", "far", None);
+    let (question, detail) = vcx.pending_prompt().unwrap();
+    assert!(question.starts_with("Plan.xls may contain features"));
+    assert!(detail.contains("column IV"), "{detail}");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    save(vcx, "A1", "third", None);
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert_eq!(held("A1").as_deref(), Some("third"));
+    assert_eq!(held("IW1"), None);
+}
+
 /// Before a save that writes a damaged part anew the question says what
 /// goes; No leaves the file as it was, and once saved it asks nothing.
 #[gpui::test]

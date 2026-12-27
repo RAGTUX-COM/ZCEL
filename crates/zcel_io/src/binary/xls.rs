@@ -6,6 +6,10 @@
 //! hold the nearest the format had. The records of older versions are
 //! rewritten as these before they are read (`older.rs`).
 
+mod write;
+
+pub(crate) use write::write;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::io::{Cursor, Read};

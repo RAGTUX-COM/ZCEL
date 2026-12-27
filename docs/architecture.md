@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, xls, ods, CSV, PDF
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -135,7 +135,13 @@ does not model and what was not understood, so the user is told once.
   `.xlsb`: a rule whose tokens have another kind, a name of another
   workbook without its cells, or an array one of whose cells is missing
   makes it refuse the file, or close.
-- .xls files are read-only.
+- **.xls** is made from the `.xlsx` package too (`binary/xls/write.rs` and
+  the files under it): BIFF8 records in a compound file. `tokens.rs`
+  shares the parser and the kinds of arguments with `.xlsb`; formats keep
+  the 56 colors of old and the exact ones in the records Excel 2007 added.
+  Excel refuses a file with a union in a conditional format, a data table
+  whose input cell is deleted but has a place, or a watch without its last
+  four bytes.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

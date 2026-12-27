@@ -2,7 +2,7 @@
 //! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
 //! the very parts an .xlsx file has.
 
-mod write;
+pub(super) mod write;
 
 pub(crate) use write::write;
 
@@ -2701,7 +2701,7 @@ impl View {
     }
 }
 
-const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
+pub(super) const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
 
 pub(super) fn pane(r: &mut Bytes) -> Option<String> {
     let (x, y) = (r.f64()?, r.f64()?);

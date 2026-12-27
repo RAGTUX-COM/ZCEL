@@ -110,8 +110,6 @@ pub enum Warning {
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
-    /// A format zcel reads but does not write, by extension.
-    ReadOnly(String),
 }
 
 impl fmt::Display for Warning {
@@ -178,10 +176,6 @@ impl fmt::Display for Warning {
             ),
             Self::Changed => f.write_str(
                 "the file was damaged or changed after it was encrypted, so what it holds may not be what was saved",
-            ),
-            Self::ReadOnly(ext) => write!(
-                f,
-                "the .{ext} format is read only in zcel; save as .xlsx to keep changes"
             ),
         }
     }
@@ -278,10 +272,6 @@ impl LoadReport {
         });
     }
 
-    pub(crate) fn read_only(&mut self, extension: &str) {
-        self.warnings.push(Warning::ReadOnly(extension.to_owned()));
-    }
-
     pub(crate) fn changed(&mut self) {
         self.warnings.push(Warning::Changed);
     }
@@ -327,7 +317,6 @@ impl LoadReport {
             | Warning::PartDamaged(_)
             | Warning::PartRepaired(_) => 4,
             Warning::Changed => 5,
-            Warning::ReadOnly(_) => 6,
         });
     }
 

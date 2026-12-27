@@ -862,12 +862,7 @@ impl Workbook {
         if self.is_busy() {
             return Task::ready(false);
         }
-        // A file in a format zcel only reads is saved as .xlsx instead.
-        let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
-        if !choose_path
-            && let Some(path) = self.path.clone()
-            && !read_only(&path)
-        {
+        if !choose_path && let Some(path) = self.path.clone() {
             return self.save_to(path, window, cx);
         }
         let directory = self
@@ -878,12 +873,6 @@ impl Workbook {
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
         let suggested = match &self.path {
-            Some(path) if read_only(path) => {
-                format!(
-                    "{}.xlsx",
-                    path.file_stem().unwrap_or_default().to_string_lossy()
-                )
-            }
             Some(path) => file_name(path),
             None if self.has_macros() => format!("{}.xlsm", self.unsaved_name()),
             None => format!("{}.xlsx", self.unsaved_name()),

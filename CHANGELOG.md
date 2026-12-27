@@ -76,6 +76,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Workbooks are saved as `.xls` (Excel 97 to 2003), in File > Save As and
+  in place: values, formulas with their results, formats and styles with
+  their exact colors, widths, heights and outlines, names, links to other
+  workbooks, hyperlinks, notes, validation, conditional formats, filters,
+  page setup, protection and document properties. What the file will not
+  hold is named before it is written: charts, pictures, shapes, tables,
+  PivotTables, controls and macros among it, and what is past row 65,536
+  or column IV. `.xls` files no longer open read only.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The

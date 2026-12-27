@@ -13,7 +13,7 @@ use super::records::{Put, Records};
 use crate::cells::unescape_excel;
 
 /// A colour's element.
-pub(super) fn color(node: Option<&Node>) -> Color {
+pub(in crate::binary) fn color(node: Option<&Node>) -> Color {
     let Some(node) = node else {
         return Color::None;
     };
@@ -43,7 +43,7 @@ fn position(names: impl Iterator<Item = Option<&'static str>>, name: &str) -> Op
 }
 
 /// The number of an underline.
-fn underline(node: &Node) -> u8 {
+pub(in crate::binary) fn underline(node: &Node) -> u8 {
     match node.get("val").unwrap_or("single") {
         "single" => 1,
         "double" => 2,
@@ -54,7 +54,7 @@ fn underline(node: &Node) -> u8 {
 }
 
 /// How text stands above or below the line.
-fn vertical(node: &Node) -> u16 {
+pub(in crate::binary) fn vertical(node: &Node) -> u16 {
     match node.get("val") {
         Some("superscript") => 1,
         Some("subscript") => 2,
@@ -63,7 +63,7 @@ fn vertical(node: &Node) -> u16 {
 }
 
 /// `<b/>` and its kin: `None` when the element is not there.
-fn on(node: &Node, name: &str) -> Option<bool> {
+pub(in crate::binary) fn on(node: &Node, name: &str) -> Option<bool> {
     node.child(name).map(|n| is_set(n, "val", true))
 }
 
@@ -107,13 +107,13 @@ fn font(node: &Node) -> Vec<u8> {
 }
 
 /// The text of a run, or of a string without runs.
-fn own_words(node: &Node) -> String {
+pub(in crate::binary) fn own_words(node: &Node) -> String {
     let text = node.child("t").map(Node::text).unwrap_or_default();
     unescape_excel(&text).into_owned()
 }
 
 /// The text of a string without its looks.
-pub(super) fn words(node: &Node) -> String {
+pub(in crate::binary) fn words(node: &Node) -> String {
     if node.child("r").is_none() {
         return own_words(node);
     }
@@ -247,7 +247,7 @@ fn gradient_head(node: &Node, out: &mut Vec<u8>) {
 }
 
 /// A side of a border: its line and its colour.
-fn side(node: Option<&Node>) -> (u8, Color) {
+pub(in crate::binary) fn side(node: Option<&Node>) -> (u8, Color) {
     let line = node.and_then(|n| n.get("style")).and_then(|style| {
         let place = position((1..=13).map(line_name), style)?;
         u8::try_from(place + 1).ok()
@@ -277,12 +277,12 @@ fn border(node: &Node) -> Vec<u8> {
     out
 }
 
-fn horizontal(node: &Node) -> u32 {
+pub(in crate::binary) fn horizontal(node: &Node) -> u32 {
     let name = node.get("horizontal").unwrap_or_default();
     position((0..=7).map(horizontal_name), name).unwrap_or(0) as u32
 }
 
-fn upright(node: &Node) -> u32 {
+pub(in crate::binary) fn upright(node: &Node) -> u32 {
     let name = node.get("vertical").unwrap_or_default();
     position((0..=4).map(vertical_name), name).unwrap_or(2) as u32
 }

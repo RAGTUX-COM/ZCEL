@@ -84,8 +84,6 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
-    /// A format zcel reads but does not write (.xls, .xlsb).
-    ReadOnlyFormat(String),
     /// The file is a zip archive larger than any workbook zcel can hold,
     /// as a zip bomb is.
     PackageTooLarge(PackageLimit),
@@ -99,6 +97,9 @@ pub enum Error {
     /// A sheet, the workbook or the file has a password, which an .ods file
     /// cannot hold.
     PasswordInOpenDocument,
+    /// The workbook has a password to open it, which zcel does not write
+    /// in an .xls file.
+    PasswordInLegacyWorkbook,
     /// The file is an Excel 97-2003 workbook under another extension.
     LegacyWorkbook,
     /// The file is neither a zip package nor a compound file: damaged, or
@@ -117,12 +118,6 @@ impl fmt::Display for Error {
                 "the data does not fit in {MAX_ROWS} rows by {MAX_COLS} columns"
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
-            Self::ReadOnlyFormat(ext) => {
-                write!(
-                    f,
-                    "zcel reads .{ext} files but cannot write them; save as .xlsx instead"
-                )
-            }
             Self::PackageTooLarge(limit) => write!(f, "{limit}"),
             Self::Encrypted => f.write_str("the workbook is protected by a password"),
             // Excel's words.
@@ -141,6 +136,10 @@ impl fmt::Display for Error {
                 "The workbook you are trying to save is password protected. Password protected \
                  workbooks cannot be saved in an OpenDocument Spreadsheet. To save this file as an \
                  OpenDocument Spreadsheet, you must first remove the password.",
+            ),
+            Self::PasswordInLegacyWorkbook => f.write_str(
+                "zcel can't save an Excel 97-2003 workbook with a password to open it; remove the \
+                 password, or save as .xlsx",
             ),
             Self::LegacyWorkbook => f.write_str(
                 "the file is an Excel 97-2003 workbook with an .xlsx name; rename it to .xls to \
@@ -181,7 +180,7 @@ pub enum Format {
     /// A template with a VBA project, under the same rule as
     /// [`Format::Xlsm`].
     Xltm,
-    /// Excel 97-2003, read only.
+    /// Excel 97-2003, which holds less than a workbook does.
     Xls,
     /// Excel binary: a package like .xlsx with its parts in records, which
     /// may hold a VBA project under the same rule as [`Format::Xlsm`].
@@ -205,11 +204,6 @@ impl Format {
             "ods" => Ok(Self::Ods),
             _ => Err(Error::UnsupportedFormat(ext)),
         }
-    }
-
-    /// Whether zcel reads the format but cannot write it.
-    pub fn is_read_only(self) -> bool {
-        self == Self::Xls
     }
 
     /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
@@ -359,29 +353,23 @@ fn load_here(
     // An encrypted workbook is a compound file whatever its extension.
     let opened = encryption::open(bytes, password)?;
     let mut loaded = match format {
-        Format::Xls | Format::Xlsb | Format::Ods => {
-            let mut loaded = match binary::convert(&opened.bytes)? {
-                Some(package) => {
-                    let mut loaded = read_package_in(package.bytes, Some(path), folder)?;
-                    for what in package.lost {
-                        loaded.report.unreadable(what);
-                    }
-                    for part in &package.damaged {
-                        loaded.report.part_damaged(part);
-                    }
-                    let controls = package.controls;
-                    loaded
-                        .report
-                        .unsupported(Unsupported::FormControls, controls);
-                    loaded
+        Format::Xls | Format::Xlsb | Format::Ods => match binary::convert(&opened.bytes)? {
+            Some(package) => {
+                let mut loaded = read_package_in(package.bytes, Some(path), folder)?;
+                for what in package.lost {
+                    loaded.report.unreadable(what);
                 }
-                None => read_other(opened.bytes, path)?,
-            };
-            if format.is_read_only() {
-                loaded.report.read_only(&extension_of(path));
+                for part in &package.damaged {
+                    loaded.report.part_damaged(part);
+                }
+                let controls = package.controls;
+                loaded
+                    .report
+                    .unsupported(Unsupported::FormControls, controls);
+                loaded
             }
-            loaded
-        }
+            None => read_other(opened.bytes, path)?,
+        },
         _ => read_package_in(opened.bytes, Some(path), folder)?,
     };
     loaded.encrypted = opened.encrypted;
@@ -588,9 +576,6 @@ fn prepare_here(
     source: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Result<Prepared, Error> {
     let format = Format::from_path(path)?;
-    if format.is_read_only() {
-        return Err(Error::ReadOnlyFormat(extension_of(path)));
-    }
     let mut left_out = Vec::new();
     let mut damaged = Vec::new();
     let bytes = match format {
@@ -603,12 +588,21 @@ fn prepare_here(
             };
             [bom, text.as_bytes()].concat()
         }
-        Format::Xls => {
-            unreachable!("the read-only format is refused above")
-        }
-        Format::Xlsx | Format::Xlsm | Format::Xltx | Format::Xltm | Format::Xlsb | Format::Ods => {
-            if format == Format::Ods && options.password.is_some() {
-                return Err(Error::PasswordInOpenDocument);
+        Format::Xlsx
+        | Format::Xlsm
+        | Format::Xltx
+        | Format::Xltm
+        | Format::Xls
+        | Format::Xlsb
+        | Format::Ods => {
+            match format {
+                Format::Ods if options.password.is_some() => {
+                    return Err(Error::PasswordInOpenDocument);
+                }
+                Format::Xls if options.password.is_some() => {
+                    return Err(Error::PasswordInLegacyWorkbook);
+                }
+                _ => {}
             }
             let file_ids: Vec<Option<u32>> = book
                 .sheet_ids()
@@ -627,7 +621,7 @@ fn prepare_here(
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
-            if matches!(format, Format::Xlsb | Format::Ods) {
+            if matches!(format, Format::Xls | Format::Xlsb | Format::Ods) {
                 let (unread, parts) = unread.unwrap_or_default();
                 left_out.extend(unread);
                 package::damage::add_lost(&parts, &mut damaged);
@@ -656,7 +650,13 @@ fn prepare_here(
                 Some(original) => {
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) => generated,
+                None if matches!(
+                    format,
+                    Format::Xlsx | Format::Xls | Format::Xlsb | Format::Ods
+                ) =>
+                {
+                    generated
+                }
                 None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
@@ -681,15 +681,18 @@ fn prepare_here(
                 original.as_deref(),
             )?;
             let file = match format {
-                Format::Ods | Format::Xlsb => {
-                    let written = if format == Format::Ods {
-                        damage.all_lost(&mut damaged);
-                        binary::write_ods(package)?
-                    } else {
+                Format::Xls | Format::Ods | Format::Xlsb => {
+                    let written = if format == Format::Xlsb {
                         // Its XML parts are those of an .xlsx file.
                         let mut written = binary::write_xlsb(package)?;
                         written.bytes = damage.put_back(written.bytes, &mut damaged)?;
                         written
+                    } else {
+                        damage.all_lost(&mut damaged);
+                        match format {
+                            Format::Xls => binary::write_xls(package)?,
+                            _ => binary::write_ods(package)?,
+                        }
                     };
                     for what in written.lost {
                         if !left_out.contains(&what) {

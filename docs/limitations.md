@@ -83,8 +83,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
   sheet is used; Excel saves all of it.
-- **Read-only format.** `.xls` opens read only. Saving in that format is
-  refused and zcel offers a `.xlsx` name instead.
+- **Data-loss risk: saving as `.xls`.** The format is that of Excel 97 to
+  2003, and zcel does not write all of it. Before the file is written zcel
+  asks, and names those of these that the workbook has:
+  - What the format holds and zcel does not write yet: charts and chart
+    sheets, pictures, shapes, form and ActiveX controls, embedded objects,
+    tables and PivotTables (their cells stay, as plain values and formats;
+    a formula that names a table's column reads its cells), macros,
+    connections, scenarios, custom views, the sort a sheet remembers,
+    pictures in headers and footers, phonetic guides and custom document
+    properties.
+  - What the format has no room for: cells past row 65,536 or column IV
+    and references to them (`#REF!`), formulas with LET, LAMBDA and what
+    else has no older form (`=#VALUE!`), errors such as `#SPILL!`
+    (`#VALUE!`), results that spill (an array formula in the cells they
+    fill now), slicers, timelines, sparklines, checkboxes, threads of
+    comments (a note with all their text), pictures and data types in
+    cells, rules for input and conditional formats that read other sheets,
+    what Excel 2010 added to data bars, and the newer kind of password on
+    protected sheets, ranges and the workbook (they stay protected,
+    without it). Excel leaves most of these out
+    too.
+  - The theme's color in part of a cell's text is written as the color it
+    is now, which zcel does not ask about.
+  - A password to open is refused: zcel reads the old encryption and does
+    not write it.
+  Functions newer than Excel 2003 are written as Excel writes them, and
+  work again in a newer Excel. The Compatibility Checker lists what older
+  versions of Excel would not show.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
   PivotTables (their cells stay, as plain values and formats), slicers and

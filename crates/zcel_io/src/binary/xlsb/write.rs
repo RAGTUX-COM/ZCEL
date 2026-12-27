@@ -11,8 +11,8 @@ mod classes;
 mod records;
 mod rules;
 mod sheet;
-mod styles;
-mod tokens;
+pub(in crate::binary) mod styles;
+pub(in crate::binary) mod tokens;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;

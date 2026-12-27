@@ -8,7 +8,7 @@
   <description>
     <p>
       zcel opens, edits and saves Excel workbooks (.xlsx and .xlsm) and CSV,
-      TSV, .xlsb and .ods files, and reads .xls. It keeps the parts of a
+      TSV, .xlsb, .xls and .ods files. It keeps the parts of a
       workbook it does not show, so saving does not lose them, and says when
       a file holds something it cannot keep.
     </p>
