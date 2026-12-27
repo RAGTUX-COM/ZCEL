@@ -1,7 +1,7 @@
-//! Home > Copy > Copy as Picture and Paste > Picture: the cells selected,
-//! or the drawings, as an image. The dialog asks how, as Excel's does; the
-//! image goes on the clipboard, and pasted in zcel it is as large as what
-//! it was made of.
+//! Home > Copy > Copy as Picture, Paste > Picture and Paste > Linked
+//! Picture: the cells selected, or the drawings, as an image. The dialog
+//! asks how, as Excel's does; the image goes on the clipboard, and pasted
+//! in zcel it is as large as what it was made of.
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use super::forms::Form;
 use super::office_clipboard::{self, Held};
 use super::{Cancel, Confirm, Workbook, dialog};
 
-actions!(zcel, [CopyAsPicture, PasteAsPicture]);
+actions!(zcel, [CopyAsPicture, PasteAsPicture, PasteAsLinkedPicture]);
 
 const DIALOG_W: f32 = 280.;
 
@@ -66,6 +66,9 @@ impl Workbook {
             this.open_copy_picture(window, cx);
         }))
         .on_action(cx.listener(|this, _: &PasteAsPicture, _, cx| this.paste_as_picture(cx)))
+        .on_action(cx.listener(|this, _: &PasteAsLinkedPicture, _, cx| {
+            this.paste_as_linked_picture(cx);
+        }))
     }
 
     fn open_copy_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -149,13 +152,32 @@ impl Workbook {
         zcel_io::picture_of_rasters(drawn, dots, how.is_bitmap(), FontBook::system())
     }
 
-    /// Paste > Picture: a picture of the cells copied, as they are now.
-    fn paste_as_picture(&mut self, cx: &mut Context<Self>) {
-        let clip = self.copy_on(cx.read_from_clipboard().as_ref(), cx);
-        let Some((sheet, range)) = clip
+    /// The cells of this workbook that are copied, for a picture of them.
+    fn cells_to_picture(&self, cx: &mut Context<Self>) -> Option<(SheetId, CellRange)> {
+        self.copy_on(cx.read_from_clipboard().as_ref(), cx)
             .filter(|c| self.state.has_source(c))
             .and_then(|c| c.pictured())
-        else {
+    }
+
+    /// Paste > Linked Picture: a picture that follows the cells copied.
+    fn paste_as_linked_picture(&mut self, cx: &mut Context<Self>) {
+        let Some((sheet, range)) = self.cells_to_picture(cx) else {
+            return;
+        };
+        let range = self.part_in_use(sheet, range);
+        let mut made = true;
+        self.notice = None;
+        self.update(cx, |s| made = s.insert_linked_picture(sheet, range));
+        // A refusal has said why by itself.
+        if !made && self.notice.is_none() {
+            self.notice = Some(Notice::error(NO_CELLS));
+            cx.notify();
+        }
+    }
+
+    /// Paste > Picture: a picture of the cells copied, as they are now.
+    fn paste_as_picture(&mut self, cx: &mut Context<Self>) {
+        let Some((sheet, range)) = self.cells_to_picture(cx) else {
             return;
         };
         let range = self.part_in_use(sheet, range);
@@ -369,6 +391,37 @@ mod tests {
         assert_eq!(pictures(&wb, vcx), [("Picture 1".into(), (161., 41.))]);
         // The copy is still there for the cells to be pasted.
         assert!(can(vcx));
+        // Linked, it is drawn again when its cells change.
+        wb.update(vcx, |wb, _| wb.state.select("H9".parse().unwrap(), false));
+        vcx.dispatch_action(PasteAsLinkedPicture);
+        let linked = |vcx: &mut VisualTestContext| {
+            wb.update(vcx, |wb, _| {
+                let drawing = wb.state.drawings().last().unwrap();
+                let cells = drawing.kind.pictured_cells().map(str::to_owned);
+                (cells, drawing.kind.image().unwrap().clone())
+            })
+        };
+        let (cells, was) = linked(vcx);
+        assert_eq!(cells.as_deref(), Some("$B$2:$C$3"));
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.select("B2".parse().unwrap(), false);
+                s.begin_edit();
+                s.edit_text(|b| *b = zcel_core::TextBuffer::new("changed"));
+                assert!(s.commit());
+            });
+        });
+        vcx.run_until_parked();
+        assert_ne!(linked(vcx).1, was);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.undo();
+                s.undo();
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(pictures(&wb, vcx).len(), 1);
+        vcx.dispatch_action(Copy);
         // A protected sheet takes no picture, though one can be made of it.
         wb.update(vcx, |wb, _| {
             wb.state.select("B2".parse().unwrap(), false);

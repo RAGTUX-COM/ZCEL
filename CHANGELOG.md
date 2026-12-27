@@ -76,6 +76,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert Picture and Format Picture work in the Header and Footer dialogs
+  of Page Setup.
+- Paste > Linked Picture: a picture of the copied cells that follows
+  them, on its own sheet or another. Linked pictures of Excel's files,
+  the Camera's too, follow their cells as well, and are saved as Excel
+  saves them.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The
@@ -1012,6 +1018,24 @@ ordinary code changes meet the optimised build before a tag.
   was selected before it, and doing it again all that it made.
 - Copying a sheet with a PivotChart whose labels a damaged file gives in
   uneven numbers no longer ends the program.
+- Undoing a paste from another workbook takes away the cell styles it
+  brought.
+- In a whole workbook printed, previewed or exported, the header and
+  footer for a different first page are on the first page of all and not
+  on each sheet's, headers for odd and even pages take turns over all the
+  pages, and a sheet after one that sets its first page number goes on
+  from it, all as in the PDFs Excel exports.
+- A new print area or new print titles keep the comment that the Name
+  Manager shows for `Print_Area` or `Print_Titles`, as in Excel.
+- While one window of a workbook has a dialog open, asks a question or
+  runs a tool, the workbook's other windows wait, as Excel's do. A row
+  inserted in one of them left the Analysis ToolPak, Solver and other
+  dialogs with the addresses typed before it, and running the tool again
+  could write over the wrong cells. A click in a window that waits brings
+  the one it waits for to the front.
+- Replacing or removing the subtotals of a long list no longer takes
+  minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
+  and 65.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

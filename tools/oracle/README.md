@@ -204,6 +204,7 @@ pwsh tools/oracle/windows/circular.ps1                    # which formulas of ci
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
+pwsh tools/oracle/windows/make-linked-pictures.ps1      # linked-pictures.xlsx: pictures of cells that follow them, as Paste > Linked Picture makes; -Check reads the formulas and sizes of those in a file zcel wrote
 pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbook and its source, updated, changed and broken by Excel (fixtures/links)
 pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook

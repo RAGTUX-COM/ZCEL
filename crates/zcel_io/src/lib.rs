@@ -64,7 +64,7 @@ pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::{file_has_macros, has_macros};
-pub use range_picture::{RangePicture, picture_of_range, picture_of_rasters};
+pub use range_picture::{LaidRange, RangePicture, picture_of_range, picture_of_rasters};
 pub use raster::{Raster, picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{

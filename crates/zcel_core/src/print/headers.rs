@@ -21,10 +21,19 @@ pub struct HeaderContext {
     pub path: String,
     pub date: String,
     pub time: String,
-    /// When several sheets print as one job: the number the sheet's
-    /// first page takes and the number of pages in all, as Excel numbers
-    /// a whole workbook's pages straight on.
-    pub run_on: Option<(i64, i64)>,
+    /// When several sheets print as one job, the sheet's place in it.
+    pub run_on: Option<RunOn>,
+}
+
+/// Where a sheet's pages stand in a job of several sheets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunOn {
+    /// The number the sheet's first page takes.
+    pub first_page: i64,
+    /// The pages printed before that one.
+    pub before: usize,
+    /// The pages of the job in all.
+    pub pages: i64,
 }
 
 impl HeaderContext {
