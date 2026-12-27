@@ -410,7 +410,7 @@ mod tests {
         // Ctrl+Shift+S hides it and shows it again.
         let hidden = |wb: &Workbook| wb.state.drawings().filter(|d| d.hidden).count();
         for left in [1, 0] {
-            vcx.simulate_keystrokes("ctrl-shift-s");
+            vcx.simulate_keystrokes(crate::workbook::primary("shift-s"));
             vcx.run_until_parked();
             assert_eq!(wb.read_with(vcx, |wb, _| hidden(wb)), left);
         }

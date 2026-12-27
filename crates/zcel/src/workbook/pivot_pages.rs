@@ -193,7 +193,7 @@ mod tests {
             })
         };
         assert_eq!(tabs(vcx), ["new", "old", "Sheet2", "Sheet1"]);
-        vcx.simulate_keystrokes("ctrl-z");
+        vcx.simulate_keystrokes(crate::workbook::primary("z"));
         vcx.run_until_parked();
         assert_eq!(tabs(vcx), ["Sheet2", "Sheet1"]);
     }

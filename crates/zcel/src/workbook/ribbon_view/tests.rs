@@ -76,7 +76,7 @@ fn stage(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, group: &str) -> Sta
 
 #[gpui::test]
 fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
-    let (_wb, vcx) = open(cx, 1900.);
+    let (wb, vcx) = open(cx, 1900.);
     assert_eq!(all(Role::Pane)[0].label, "Ribbon");
     assert_eq!(find(Role::TabList, "Ribbon Tabs").role, Role::TabList);
     let file = find(Role::Button, "File Tab");
@@ -177,7 +177,7 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert_eq!(options.popup, Some(HasPopup::Menu));
 
     // A command zcel lacks is there, disabled, and says why.
-    vcx.simulate_keystrokes("f10 n");
+    press(&wb, vcx, Item::Tab("insert"), Half::Main);
     let lacking = find(Role::Button, "SmartArt");
     assert!(lacking.disabled);
     assert_eq!(lacking.description.as_deref(), Some(MISSING));

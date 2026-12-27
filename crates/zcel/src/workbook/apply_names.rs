@@ -251,7 +251,7 @@ mod tests {
         vcx.simulate_keystrokes("alt-l enter");
         vcx.run_until_parked();
         assert_eq!(shown(vcx).0, "=Feb South");
-        vcx.simulate_keystrokes("ctrl-z");
+        vcx.simulate_keystrokes(crate::workbook::primary("z"));
         vcx.run_until_parked();
         assert_eq!(shown(vcx).0, "=C3");
     }

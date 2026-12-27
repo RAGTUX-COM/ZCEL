@@ -203,11 +203,12 @@ mod tests {
             ]
         );
         // One step.
-        vcx.simulate_keystrokes("ctrl-z");
+        vcx.simulate_keystrokes(crate::workbook::primary("z"));
         vcx.run_until_parked();
         assert!(names(&wb, vcx).is_empty());
         // Labels with no cells beside them: said, and nothing made.
-        vcx.simulate_keystrokes("ctrl-home shift-right ctrl-shift-f3");
+        vcx.simulate_keystrokes(crate::workbook::primary("home"));
+        vcx.simulate_keystrokes("shift-right ctrl-shift-f3");
         vcx.run_until_parked();
         assert_eq!(ticked("Left column"), Some(true));
         vcx.simulate_keystrokes("alt-t enter");
@@ -265,7 +266,8 @@ mod tests {
         assert_eq!(listed, ["First", "Rate"]);
         let menu = use_in_formula_menu(&listed);
         assert_eq!(menu.len(), 2);
-        vcx.simulate_keystrokes("ctrl-home right right");
+        vcx.simulate_keystrokes(crate::workbook::primary("home"));
+        vcx.simulate_keystrokes("right right");
         vcx.dispatch_action(UseName {
             name: "Rate".into(),
         });

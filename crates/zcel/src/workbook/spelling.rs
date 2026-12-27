@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(input(&wb, vcx, "B2"), "We recieved it");
         press(vcx, "alt-c escape");
         assert!(!is_open(&wb, vcx));
-        press(vcx, "ctrl-z");
+        press(vcx, crate::workbook::primary("z"));
         assert_eq!(input(&wb, vcx, "B2"), "We recieved it");
         wb.read_with(vcx, |wb, _| assert!(!wb.state.can_undo()));
     }

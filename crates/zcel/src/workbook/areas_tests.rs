@@ -103,7 +103,8 @@ fn shift_f8_adds_to_the_selection_and_the_status_bar_says_so(cx: &mut TestAppCon
     wb.read_with(vcx, |wb, _| assert_eq!(wb.state.mode_label(), "Ready"));
     assert_eq!(selected(&wb, vcx), "A1:A2,C1:C2");
     // What is typed with Ctrl+Enter fills both, and Delete clears both.
-    vcx.simulate_keystrokes("7 ctrl-enter");
+    vcx.simulate_keystrokes("7");
+    vcx.simulate_keystrokes(crate::workbook::primary("enter"));
     vcx.run_until_parked();
     let shown = |vcx: &mut VisualTestContext, cell: &str| {
         wb.read_with(vcx, |wb, _| wb.state.display(cell.parse().unwrap()))
