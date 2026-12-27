@@ -3,9 +3,12 @@
 //! undoable step. Which items, what a page holds and what its sheet is
 //! called are the engine's (`zcel_core`'s `book/pivot_pages.rs`).
 
-use zcel_core::CellRef;
+use zcel_core::{CellInput, CellRef, SheetId};
 
 use super::GridState;
+
+/// What cells held, to put back.
+type Before = Vec<(SheetId, CellRef, CellInput)>;
 
 impl GridState {
     /// Whether the pivot table at the active cell has a report filter to
@@ -34,16 +37,27 @@ impl GridState {
         let mut failed = None;
         let mut made = Vec::with_capacity(items.len());
         let done = self.one_step(|s| {
+            // The tables are held once for all the pages: each table lists
+            // every item, and held for each page they are more than there
+            // is memory for with a thousand.
+            let (tables, undo_len) = (s.book.pivot_snapshot(), s.undo.len());
+            let mut edits = Vec::new();
             // The last first, as Excel makes them.
             for item in items.iter().rev() {
                 match s.add_pivot_page(index, field, item) {
-                    Ok(page) => made.push(page),
+                    Ok((page, cells)) => {
+                        made.push(page);
+                        edits.extend(cells);
+                    }
                     Err(e) => {
                         failed = Some(e);
+                        s.book.restore_pivots(tables);
                         return false;
                     }
                 }
             }
+            // With the last sheet's step, undone before any sheet goes.
+            s.record_pivots(tables, edits, undo_len, made.clone());
             true
         });
         if !done {
@@ -55,11 +69,15 @@ impl GridState {
     }
 
     /// One page, on a new sheet before the last one made. Returns the
-    /// place of its table.
-    fn add_pivot_page(&mut self, index: usize, field: usize, item: &str) -> Result<usize, String> {
+    /// place of its table and what was in the cells it filled.
+    fn add_pivot_page(
+        &mut self,
+        index: usize,
+        field: usize,
+        item: &str,
+    ) -> Result<(usize, Before), String> {
         const REFUSED: &str = "A sheet for the PivotTable could not be added";
         let first = self.sheet;
-        let undo_len = self.undo.len();
         self.add_sheet();
         let sheet = self.sheet;
         if sheet == first {
@@ -72,19 +90,10 @@ impl GridState {
             let named = self.book.rename_sheet(sheet, &name);
             named.map_err(|e| e.to_string())?;
         }
-        let snapshot = self.book.pivot_snapshot();
         let page = self.book.pivot_page(index, field, item, sheet);
         let page = self.book.add_pivot_table(page.ok_or(REFUSED)?);
-        match self.book.refresh_pivot(page) {
-            Ok(edits) => {
-                self.record_pivots(snapshot, edits, undo_len, vec![page]);
-                Ok(page)
-            }
-            Err(e) => {
-                self.book.restore_pivots(snapshot);
-                Err(e.to_string())
-            }
-        }
+        let edits = self.book.refresh_pivot(page);
+        Ok((page, edits.map_err(|e| e.to_string())?))
     }
 }
 
@@ -230,5 +239,48 @@ mod tests {
         s.protect_workbook("");
         s.show_pivot_pages(0, 0).unwrap();
         assert_eq!((tabs(&s), s.undo.len()), (before, steps));
+    }
+
+    /// Each table lists every item: held with each page, the tables of a
+    /// thousand pages were gigabytes.
+    #[test]
+    fn the_tables_are_held_once_for_all_the_pages() {
+        let mut s = GridState::new(Book::new());
+        for row in 0..=300 {
+            let line = match row {
+                0 => ["Item".to_owned(), "Kind".to_owned(), "Amount".to_owned()],
+                n => [format!("Item {n}"), (n % 7).to_string(), n.to_string()],
+            };
+            for (col, text) in line.iter().enumerate() {
+                s.set_cell(CellRef::new(row, col as u32), text).unwrap();
+            }
+        }
+        s.select(at("A1"), false);
+        s.make_pivot_table("Sheet1!A1:C301", None, |p| {
+            p.filters = vec![(0, None)];
+            p.rows = vec![1];
+            p.data = vec![DataField {
+                field: 2,
+                name: "Sum of Amount".to_owned(),
+                function: Aggregate::Sum,
+                ..DataField::default()
+            }];
+        })
+        .unwrap();
+        let before = tabs(&s);
+        s.show_pivot_pages(0, 0).unwrap();
+        let made = tabs(&s);
+        assert_eq!(made.len(), before.len() + 300);
+        let parts = &s.undo.last().unwrap().parts;
+        assert_eq!(parts.len(), 300);
+        assert_eq!(parts.iter().filter(|p| p.pivots.is_some()).count(), 1);
+        for _ in 0..2 {
+            s.undo();
+            assert_eq!((tabs(&s), s.book.pivot_tables().len()), (before.clone(), 1));
+            s.redo();
+            assert_eq!((tabs(&s), s.book.pivot_tables().len()), (made.clone(), 301));
+            assert_eq!(shown(&s, "Item 1", "B1"), "Item 1");
+            assert_eq!(shown(&s, "Item 300", "B4"), "300");
+        }
     }
 }
