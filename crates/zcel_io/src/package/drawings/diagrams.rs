@@ -58,6 +58,21 @@ pub(super) fn parts(drawing: &Drawing) -> Option<&Arc<Carried>> {
     }
 }
 
+/// `xml`, the element of a diagram, declaring the `names` its drawing part
+/// did and the usual ones.
+pub(super) fn declared(xml: &str, names: &[(String, String)]) -> String {
+    let mut root = Doc::empty_drawing().root;
+    let usual = copies::with_namespaces(
+        xml,
+        &Tag {
+            name: String::new(),
+            attrs: names.to_vec(),
+        },
+    );
+    root.attrs.retain(|(key, _)| key.starts_with("xmlns"));
+    copies::with_namespaces(&usual, &root)
+}
+
 /// The lines of the diagram whose data part is `xml`.
 pub(super) fn outline(xml: &str) -> Outline {
     data::read(xml).map_or_else(Vec::new, |model| model.outline())
@@ -278,13 +293,15 @@ fn outlined(
         })?;
         let ids = data.set_shapes(&layout, &after, &definition.id);
         let looks = looks::Looks::read(&opened.text(2), &opened.text(3));
-        picture::write(&layout, &after, &data, &ids, &looks)
+        picture::write(&layout, &after, &data, &ids, &looks).ok_or(DiagramError::TooLarge)?
     } else if same {
         picture::retyped(&drawn, &before, &after).ok_or(DiagramError::Layout)?
     } else {
         return Err(DiagramError::Layout);
     };
-    opened.put(0, data.to_xml());
+    let new_data = data.to_xml();
+    opened.let_go(&xml, &new_data);
+    opened.put(0, new_data);
     if follows {
         opened.name_from_data(&new).ok_or(DiagramError::Damaged)?;
     }
@@ -297,6 +314,16 @@ fn outlined(
 impl Opened {
     fn put(&mut self, which: usize, xml: String) {
         self.carried.parts[self.at[which]].bytes = xml.into_bytes().into();
+    }
+
+    /// Takes from what the data names what only points it no longer has
+    /// did: `was` named it, and `now` does not.
+    fn let_go(&mut self, was: &str, now: &str) {
+        let now: HashSet<String> = relationship_ids(now).into_iter().collect();
+        let mut gone: HashSet<String> = relationship_ids(was).into_iter().collect();
+        gone.retain(|id| !now.contains(id));
+        let rels = &mut self.carried.parts[self.at[0]].rels;
+        rels.retain(|r| !gone.contains(&r.id));
     }
 
     /// Has the drawing name what the data names, a picture in a shape or
@@ -328,9 +355,13 @@ impl Opened {
             Picture::from_bytes(part.bytes.to_vec(), extension).map(Arc::new)
         })?;
         let (xml, was) = drawing.source.as_ref()?;
+        let names = match &drawing.kind {
+            DrawingKind::Diagram(diagram) => Arc::clone(&diagram.names),
+            _ => Arc::default(),
+        };
         let xml = match drawing.carried {
             Some(_) => Arc::clone(xml),
-            None => copies::with_namespaces(xml, &Doc::empty_drawing().root).into(),
+            None => declared(xml, &names).into(),
         };
         let parts = Arc::new(self.carried);
         Some(Drawing {
@@ -338,6 +369,7 @@ impl Opened {
                 object: Arc::new(object),
                 outline,
                 parts: Arc::clone(&parts),
+                names,
             })),
             source: Some((xml, *was)),
             carried: Some(parts),

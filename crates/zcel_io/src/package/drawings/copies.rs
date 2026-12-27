@@ -25,13 +25,10 @@ pub(crate) fn copied(
     if copy.carried.is_some() {
         return Some(copy);
     }
-    if let Some(parts) = diagrams::parts(drawing) {
-        let root = book
-            .drawings_file_sheet(sheet)
-            .and_then(|id| Some(Sources::open(package?).ok()?.drawing_part(id)?.doc.root));
-        let root = root.unwrap_or_else(|| Doc::empty_drawing().root);
+    if let (DrawingKind::Diagram(diagram), Some(parts)) = (&drawing.kind, diagrams::parts(drawing))
+    {
         copy.source = Some((
-            with_namespaces(xml, &root).into(),
+            diagrams::declared(xml, &diagram.names).into(),
             drawing.source.as_ref()?.1,
         ));
         copy.carried = Some(Arc::clone(parts));

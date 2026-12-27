@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use zcel_core::diagram::{Layout, Outline};
 
-use super::super::super::{escape, shapes};
+use super::super::super::{escape, shapes, unescape};
 use super::super::tree::{Element, Item};
 use super::definition::settings;
 use crate::charts::Node;
@@ -372,9 +372,10 @@ impl Data {
         let mut shown: HashMap<&str, usize> = HashMap::new();
         for (shape, id) in layout.shapes.iter().zip(&ids) {
             let mut shows: Vec<&str> = Vec::new();
+            let mut seen = HashSet::new();
             for &n in &shape.shows {
                 let point = model.points[n].id.as_str();
-                if !shows.contains(&point) {
+                if seen.insert(point) {
                     shows.push(point);
                 }
             }
@@ -421,16 +422,170 @@ fn set_text(point: &mut Element, text: &str, prefix: &str) {
     retype(t, text);
 }
 
-/// Makes `text` the one paragraph of a text body.
-pub(super) fn retype(body: &mut Element, text: &str) {
-    let first = body.child("p").cloned();
+/// Makes `text` what a text body says.
+fn retype(body: &mut Element, text: &str) {
+    let items = body.items.iter().filter_map(Item::element);
+    let was: Vec<Element> = items.filter(|e| e.name() == "p").cloned().collect();
     body.remove(&["p"]);
-    body.items
-        .push(Item::Element(paragraph(first.as_ref(), text)));
+    let new = retyped(&was, text).into_iter().map(Item::Element);
+    body.items.extend(new);
+}
+
+/// What the letters of a text are in: a run, a field or a break by its
+/// place in `pieces`, or the end of a paragraph, which has none.
+struct Letters<'a> {
+    text: Vec<(char, Option<usize>)>,
+    pieces: Vec<&'a Element>,
+}
+
+impl<'a> Letters<'a> {
+    fn of(paragraphs: &'a [Element]) -> Self {
+        let mut out = Self {
+            text: Vec::new(),
+            pieces: Vec::new(),
+        };
+        for (n, p) in paragraphs.iter().enumerate() {
+            if n > 0 {
+                out.text.push(('\n', None));
+            }
+            for e in p.items.iter().filter_map(Item::element) {
+                let said = match e.name() {
+                    "br" => "\n".to_owned(),
+                    "r" | "fld" => {
+                        let items = e.child("t").into_iter().flat_map(|t| &t.items);
+                        let raw = items.filter_map(|i| match i {
+                            Item::Raw(raw) => Some(unescape(raw)),
+                            Item::Element(_) => None,
+                        });
+                        raw.collect()
+                    }
+                    _ => continue,
+                };
+                let at = out.pieces.len();
+                out.pieces.push(e);
+                out.text.extend(said.chars().map(|c| (c, Some(at))));
+            }
+        }
+        out
+    }
+}
+
+/// Paragraphs that say `text` in the place of `was`. The words at its start
+/// and its end that are there already stay as they are, each in its look;
+/// what is between has the look of what it is typed over, or after.
+pub(super) fn retyped(was: &[Element], text: &str) -> Vec<Element> {
+    let old = Letters::of(was);
+    let new: Vec<char> = text.chars().collect();
+    if new.is_empty() || old.text.is_empty() {
+        return vec![paragraph(was.first(), text)];
+    }
+    let is_gap = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    let most = old.text.len().min(new.len());
+    let mut start = (0..most).take_while(|n| old.text[*n].0 == new[*n]).count();
+    // Whole words: letters that happen to be alike are not kept.
+    let (old_at, new_at) = (
+        |n: usize| old.text.get(n).map(|l| l.0),
+        |n: usize| new.get(n).copied(),
+    );
+    while start > 0
+        && !is_gap(old_at(start - 1))
+        && !(is_gap(old_at(start)) && is_gap(new_at(start)))
+    {
+        start -= 1;
+    }
+    let mut end = (0..most - start)
+        .take_while(|n| old.text[old.text.len() - 1 - n].0 == new[new.len() - 1 - n])
+        .count();
+    let before = |all: usize, end: usize| (all - end).checked_sub(1);
+    while end > 0
+        && !is_gap(old_at(old.text.len() - end))
+        && !(is_gap(before(old.text.len(), end).and_then(old_at))
+            && is_gap(before(new.len(), end).and_then(new_at)))
+    {
+        end -= 1;
+    }
+    let last = old.text.len() - end;
+    let near = old.text[start..last]
+        .iter()
+        .chain(old.text[..start].iter().rev());
+    let near = near.chain(&old.text[last..]).find_map(|l| l.1);
+    let Some(near) = near else {
+        return vec![paragraph(was.first(), text)];
+    };
+    let mut long = vec![0; old.pieces.len()];
+    old.text
+        .iter()
+        .filter_map(|l| l.1)
+        .for_each(|n| long[n] += 1);
+    // Each letter with its piece, and whether that is what it was in.
+    let mut letters: Vec<(char, Option<usize>, bool)> = Vec::with_capacity(new.len());
+    letters.extend(old.text[..start].iter().map(|l| (l.0, l.1, true)));
+    letters.extend(
+        new[start..new.len() - end]
+            .iter()
+            .map(|c| (*c, Some(near), false)),
+    );
+    letters.extend(old.text[last..].iter().map(|l| (l.0, l.1, true)));
+
+    let set = |n: usize| was[n].child("pPr").cloned();
+    let finish = |mut p: Element, n: usize| {
+        p.items
+            .extend(was[n].child("endParaRPr").cloned().map(Item::Element));
+        p
+    };
+    let begin = |n: usize| {
+        let mut p = Element::new("a:p");
+        p.items.extend(set(n).map(Item::Element));
+        p
+    };
+    // Which of the paragraphs there were the letters are in: those whose
+    // end was typed over are one with the first of them.
+    let ends = |letters: &[(char, Option<usize>)]| letters.iter().filter(|l| l.1.is_none()).count();
+    let skipped = ends(&old.text[start..last]);
+    let kept_first = ends(&old.text[..start]);
+    let (mut out, mut p, mut n) = (Vec::new(), begin(0), 0);
+    let mut at = 0;
+    while at < letters.len() {
+        let (letter, piece, _) = letters[at];
+        let Some(piece) = piece else {
+            out.push(finish(p, n));
+            n += 1;
+            if n == kept_first + 1 {
+                n += skipped;
+            }
+            p = begin(n);
+            at += 1;
+            continue;
+        };
+        let source = old.pieces[piece];
+        let look = source.child("rPr").cloned();
+        if letter == '\n' {
+            let mut br = Element::new("a:br");
+            br.items.extend(look.map(Item::Element));
+            p = p.holding(br);
+            at += 1;
+            continue;
+        }
+        let same = letters[at..]
+            .iter()
+            .take_while(|l| l.1 == Some(piece) && l.0 != '\n');
+        let same: Vec<_> = same.collect();
+        let said: String = same.iter().map(|l| l.0).collect();
+        at += same.len();
+        if same.iter().all(|l| l.2) && same.len() == long[piece] {
+            p = p.holding(source.clone());
+        } else {
+            let look = look.unwrap_or_else(|| Element::new("a:rPr"));
+            p = p.holding(run(&look, &said));
+        }
+    }
+    let last_one = was.len() - 1;
+    out.push(finish(p, last_one));
+    out
 }
 
 /// A paragraph that says `text` in the look of `was`.
-pub(super) fn paragraph(was: Option<&Element>, text: &str) -> Element {
+fn paragraph(was: Option<&Element>, text: &str) -> Element {
     let mut p = Element::new("a:p");
     let runs = was
         .into_iter()

@@ -15,6 +15,30 @@ const PROLOG: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\
 const DGM_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 const DSP_NS: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// The most a drawing part may come to, in bytes. A look the file has once
+/// is in every shape that has it.
+const MOST_BYTES: usize = 64 << 20;
+/// What a text body may hold besides how its text is fitted.
+const BODY: &[&[&str]] = &[
+    &["prstTxWarp"],
+    &["noAutofit", "normAutofit", "spAutoFit"],
+    &["scene3d"],
+    &["sp3d", "flatTx"],
+    &["extLst"],
+];
+/// What a paragraph may say of itself, as [`LOOK`] is for a shape.
+const PARAGRAPH: &[&[&str]] = &[
+    &["lnSpc"],
+    &["spcBef"],
+    &["spcAft"],
+    &["buClrTx", "buClr"],
+    &["buSzTx", "buSzPct", "buSzPts"],
+    &["buFontTx", "buFont"],
+    &["buNone", "buAutoNum", "buChar", "buBlip"],
+    &["tabLst"],
+    &["defRPr"],
+    &["extLst"],
+];
 /// How far apart tabs are for text of a point, in EMU.
 const TAB: f64 = 44_450.;
 
@@ -68,7 +92,7 @@ fn ours(e: &Element) -> Element {
         None => (k.clone(), v.clone()),
     });
     let items = e.items.iter().filter_map(|i| match i {
-        Item::Element(e) if e.name() == "extLst" => None,
+        Item::Element(e) if matches!(e.name(), "extLst" | "AlternateContent") => None,
         Item::Element(e) => Some(Item::Element(ours(e))),
         Item::Raw(raw) => Some(Item::Raw(raw.clone())),
     });
@@ -82,16 +106,21 @@ fn ours(e: &Element) -> Element {
 }
 
 /// The drawing part of `layout`, whose shapes are the points `ids` of
-/// `data`, which `model` was read from.
+/// `data`, which `model` was read from; `None` for one too large to make.
+///
+/// What was done by hand to the look of a shape is said of the point it
+/// shows, the first of several, and of the shape's own point only when it
+/// shows none, as a picture's frame does. Excel writes no more than that.
 pub(super) fn write(
     layout: &Layout,
     model: &Model,
     data: &Data,
     ids: &[String],
     looks: &Looks,
-) -> String {
+) -> Option<String> {
     let points = data.points();
-    let mut tree = Element::new("dsp:spTree")
+    let mut out = String::new();
+    let tree = Element::new("dsp:spTree")
         .holding(
             Element::new("dsp:nvGrpSpPr")
                 .holding(Element::new("dsp:cNvPr").with("id", "0").with("name", ""))
@@ -101,6 +130,8 @@ pub(super) fn write(
     for &n in &layout.drawn {
         let shape = &layout.shapes[n];
         let own = points.get(&ids[n]).copied();
+        let shown = shape.shows.first();
+        let shown = shown.and_then(|n| points.get(&model.points[*n].id).copied());
         let mut sp = Element::new("dsp:sp").with("modelId", escape(&ids[n]));
         sp = sp.holding(
             Element::new("dsp:nvSpPr")
@@ -114,11 +145,16 @@ pub(super) fn write(
             sppr.put(item, LOOK);
         }
         form(&mut sppr, shape);
-        let changes = own.and_then(|p| p.child("spPr"));
-        for change in changes.into_iter().flat_map(|c| &c.items) {
-            if let Some(e) = change.element()
-                && !matches!(e.name(), "xfrm" | "extLst")
-            {
+        let changes = [shown, own].into_iter().flatten();
+        let changes = changes.filter_map(|p| p.child("spPr"));
+        for e in changes.flat_map(|c| c.items.iter().filter_map(Item::element)) {
+            let is_apt = match shape.form {
+                Form::Shape(_) => !matches!(e.name(), "xfrm" | "extLst" | "AlternateContent"),
+                // A line has no inside, and no form but its own.
+                Form::Line { .. } => matches!(e.name(), "ln" | "effectLst" | "effectDag"),
+                Form::None => false,
+            };
+            if is_apt {
                 sppr.put(ours(e), LOOK);
             }
         }
@@ -131,7 +167,8 @@ pub(super) fn write(
             }
         }
         sp = sp.holding(sppr);
-        let style = match own.and_then(|p| p.child("style")) {
+        let said = |p: Option<&Element>| p.and_then(|p| p.child("style").cloned());
+        let style = match said(own).or_else(|| said(shown)).as_ref() {
             Some(own) => {
                 let mut own = ours(own);
                 own.tag.name = "dsp:style".to_owned();
@@ -141,19 +178,27 @@ pub(super) fn write(
         };
         sp = sp.holding(style);
         if let Some(text) = &shape.text {
-            sp = sp.holding(body(text, shape, model, &points));
+            let changes = shown.and_then(|p| p.child("t")?.child("bodyPr"));
+            sp = sp.holding(body(text, shape, model, &points, changes));
             let room = put_place(Element::new("dsp:txXfrm"), text.place, text.turn);
             sp = sp.holding(room);
         }
-        tree = tree.holding(sp);
+        out.push_str(&sp.to_xml());
+        if out.len() > MOST_BYTES {
+            return None;
+        }
     }
+    let tree = Element {
+        items: tree.items.into_iter().chain([Item::Raw(out)]).collect(),
+        ..tree
+    };
     let root = Element::new("dsp:drawing")
         .with("xmlns:dgm", DGM_NS)
         .with("xmlns:dsp", DSP_NS)
         .with("xmlns:a", A_NS)
         .with("xmlns:r", R_NS)
         .holding(tree);
-    PROLOG.to_owned() + &root.to_xml()
+    Some(PROLOG.to_owned() + &root.to_xml())
 }
 
 /// Puts the place and the form of `shape` into its properties.
@@ -227,6 +272,7 @@ fn body(
     shape: &LaidShape,
     model: &Model,
     points: &std::collections::HashMap<String, &Element>,
+    changes: Option<&Element>,
 ) -> Element {
     let mut set = Element::new("a:bodyPr")
         .with("spcFirstLastPara", "0")
@@ -238,12 +284,22 @@ fn body(
     {
         set = set.with(key, whole(value * 12_700.));
     }
-    let set = set
+    let mut set = set
         .with("numCol", "1")
         .with("spcCol", "1270")
         .with("anchor", text.anchor)
         .with("anchorCtr", if text.centered { "1" } else { "0" })
         .holding(Element::new("a:noAutofit"));
+    if let Some(own) = changes.map(ours) {
+        for (key, value) in own.tag.attrs {
+            set.tag.set(&key, value);
+        }
+        for e in own.items.iter().filter_map(Item::element) {
+            if !matches!(e.name(), "noAutofit" | "normAutofit" | "spAutoFit") {
+                set.put(e.clone(), BODY);
+            }
+        }
+    }
     let mut out = Element::new("dsp:txBody")
         .holding(set)
         .holding(Element::new("a:lstStyle"));
@@ -288,11 +344,14 @@ fn paragraph(line: &LaidParagraph, own: Option<&Element>, own_sizes: bool) -> El
             false => Element::new("a:buNone"),
         });
     // What the text itself says comes first.
-    if let Some(said) = own.and_then(|p| p.child("pPr")) {
-        for key in ["algn", "rtl"] {
-            if let Some(value) = said.tag.get(key) {
-                set.tag.set(key, escape(&value));
+    if let Some(said) = own.and_then(|p| p.child("pPr")).map(ours) {
+        for (key, value) in said.tag.attrs {
+            if key != "lvl" {
+                set.tag.set(&key, value);
             }
+        }
+        for e in said.items.iter().filter_map(Item::element) {
+            set.put(e.clone(), PARAGRAPH);
         }
     }
     let mut out = Element::new("a:p").holding(set);
@@ -367,12 +426,16 @@ pub(super) fn retyped(xml: &str, before: &Model, after: &Model) -> Option<String
             return None;
         }
         for (_, body, at) in found {
-            let first = body.items[at[0]].element().cloned();
-            let new = data::paragraph(first.as_ref(), &new.text.plain());
-            body.items[at[0]] = Item::Element(new);
-            for n in at[1..].iter().rev() {
+            let was: Vec<Element> = at
+                .iter()
+                .filter_map(|n| body.items[*n].element().cloned())
+                .collect();
+            let new = data::retyped(&was, &new.text.plain());
+            for n in at.iter().rev() {
                 body.items.remove(*n);
             }
+            let new = new.into_iter().map(Item::Element);
+            body.items.splice(at[0]..at[0], new);
         }
     }
     Some(PROLOG.to_owned() + &root.to_xml())

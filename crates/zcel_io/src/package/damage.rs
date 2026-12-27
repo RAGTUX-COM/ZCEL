@@ -31,6 +31,15 @@ pub(crate) enum Reading {
     Nothing,
 }
 
+/// Whether `read` is what a save, which works on parts that can be read,
+/// has in the place of the damaged part `name` whose bytes are `was`.
+pub(crate) fn stands_for(name: &str, read: &[u8], was: &[u8]) -> bool {
+    match self::read(name, &crate::archive::lenient(was.to_vec()).0) {
+        Reading::Cut(text) | Reading::Empty(text) => text.as_bytes() == read,
+        Reading::Whole | Reading::Nothing => false,
+    }
+}
+
 /// Whether a part called `name` is XML.
 pub(crate) fn is_xml(name: &str) -> bool {
     let name = name.to_ascii_lowercase();

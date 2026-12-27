@@ -680,6 +680,9 @@ pub struct Diagram {
     /// What its element names: its data, layout, colours, style and
     /// drawing. Empty when some of it is missing from the file.
     pub parts: Arc<Carried>,
+    /// The namespaces the drawing part it was read from declares, which
+    /// its element may use.
+    pub names: Arc<Vec<(String, String)>>,
 }
 
 impl PartialEq for Diagram {

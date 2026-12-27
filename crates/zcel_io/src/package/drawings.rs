@@ -159,6 +159,9 @@ pub(crate) fn read(
         // The drawing of a diagram is named by its data, which the frame
         // names, as a relationship of this part.
         let mut diagrams = HashMap::new();
+        let names = doc.root.attrs.iter();
+        let names = names.filter(|(key, _)| key == "xmlns" || key.starts_with("xmlns:"));
+        let names: Arc<Vec<(String, String)>> = Arc::new(names.cloned().collect());
         let mut diagram = |rid: &str, xml: &str| -> Option<Arc<Diagram>> {
             once(&mut diagrams, rid, || {
                 let data = part_rels.get(rid).filter(|r| !r.external)?;
@@ -173,6 +176,7 @@ pub(crate) fn read(
                     object,
                     outline: diagrams::outline(&data),
                     parts: Arc::new(parts.unwrap_or_default()),
+                    names: Arc::clone(&names),
                 }))
             })
         };
@@ -852,9 +856,37 @@ pub(crate) fn apply(
                 && drawing.kind.pictured_cells().is_none()
                 && super::linked_pictures::camera(xml).is_some()
         };
+        // Diagrams whose ids are now those of other parts: one deleted, and
+        // put back after a save gave its ids to a new one, or one on a copy
+        // of its sheet.
+        let mut strangers: HashSet<zcel_core::DrawingId> = HashSet::new();
+        for drawing in book.drawings(sheet).filter(|d| d.carried.is_none()) {
+            let Some(parts) = diagrams::parts(drawing) else {
+                continue;
+            };
+            let is_own = parts.rels.iter().all(|rel| {
+                let there = part_rels.by_id(&rel.id).filter(|r| r.kind == rel.kind);
+                match &rel.target {
+                    CarriedTarget::External(target) => {
+                        there.is_some_and(|r| r.external && r.target == *target)
+                    }
+                    CarriedTarget::Part(at) => there.filter(|r| !r.external).is_some_and(|r| {
+                        let name = r.part(dir_of(&part));
+                        let ours = &parts.parts[*at].bytes;
+                        bytes_of(&mut zip, &name).is_ok_and(|b| {
+                            b[..] == ours[..] || super::damage::stands_for(&name, &b, ours)
+                        })
+                    }),
+                }
+            });
+            if !is_own {
+                strangers.insert(drawing.id);
+            }
+        }
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && !strangers.contains(&drawing.id)
                     && camera(drawing).is_none()
                     && !was_linked(drawing, xml)
                     && drawing.carried.is_none()
@@ -867,8 +899,13 @@ pub(crate) fn apply(
         let mut claimed: HashSet<String> = book
             .drawings(sheet)
             .filter(|d| keeps(d))
-            .filter_map(|d| d.source.as_ref())
-            .flat_map(|(xml, _)| relationship_ids(xml))
+            .filter_map(|d| Some((d, d.source.as_ref()?)))
+            .flat_map(|(d, (xml, _))| {
+                // No element names the drawing of a diagram: its data does.
+                let parts = diagrams::parts(d).into_iter();
+                let parts = parts.flat_map(|p| p.rels.iter().map(|r| r.id.clone()));
+                relationship_ids(xml).into_iter().chain(parts)
+            })
             .collect();
         let mut anchors: Vec<Child> = Vec::new();
         for drawing in book.drawings(sheet).filter(|d| can_be_written(book, d)) {
@@ -938,11 +975,10 @@ pub(crate) fn apply(
                 // element, which a drawing part declares the names for.
                 let declared = match drawing.carried {
                     Some(_) => None,
-                    None => {
-                        let root = original.as_ref().map(|doc| &doc.root);
-                        let usual = Doc::empty_drawing().root;
-                        Some(copies::with_namespaces(xml, root.unwrap_or(&usual)))
-                    }
+                    None => match &drawing.kind {
+                        DrawingKind::Diagram(d) => Some(diagrams::declared(xml, &d.names)),
+                        _ => None,
+                    },
                 };
                 let xml = declared.as_deref().unwrap_or(xml);
                 let mut new = match *was == drawing.anchor {
