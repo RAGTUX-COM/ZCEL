@@ -178,7 +178,7 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
 
     // A command zcel lacks is there, disabled, and says why.
     press(&wb, vcx, Item::Tab("insert"), Half::Main);
-    let lacking = find(Role::Button, "SmartArt");
+    let lacking = find(Role::Button, "Screenshot");
     assert!(lacking.disabled);
     assert_eq!(lacking.description.as_deref(), Some(MISSING));
 }
@@ -777,9 +777,9 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
             badges.map(|(k, _, on)| (k, on)).find(|(k, _)| *k == keys)
         })
     };
-    assert_eq!(badge("M1", vcx), Some(("M1", false)));
+    assert_eq!(badge("SC", vcx), Some(("SC", false)));
     // The keys of a disabled command do nothing.
-    vcx.simulate_keystrokes("m 1");
+    vcx.simulate_keystrokes("s c");
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     vcx.simulate_keystrokes("escape h");
     assert_eq!(all(Role::TabPanel)[0].label, "Home");

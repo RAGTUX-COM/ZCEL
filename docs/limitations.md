@@ -1751,8 +1751,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   copied together, other applications are given the image of the last one
   selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
-  the file. It cannot be made, and its text, layout and colours cannot be
-  changed. When it is sized zcel does not lay it out anew, as Excel does: the
+  the file. zcel makes five layouts of its own (Block List, Vertical List,
+  Process, Cycle and Hierarchy), which Excel opens and edits under those
+  names; it has none of Excel's own. The text of any diagram is changed in
+  a dialog and not in the shapes: a line's formatting is kept but cannot
+  be changed, and Tab goes to the next control, Alt+Shift+Right setting a
+  line in. The layout, colours and style of a diagram, and a single shape
+  of it, cannot be changed. zcel lays a changed diagram out by the rules
+  in the file, and a few of Excel's layouts come out some hundredths from
+  where Excel has them, or more; Excel lays them out its own way at its
+  next change. Of a layout zcel does not follow, retyped text keeps the
+  size the old had, and lines cannot be added, removed or moved. No more
+  than 999 lines are taken. A diagram that is sized is laid out anew when
+  its text is next changed, and not at once as in Excel: until then the
   shapes keep their size, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not

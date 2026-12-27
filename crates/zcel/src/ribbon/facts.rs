@@ -1824,8 +1824,8 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let smartart = shown("insert.illustrations.smartart", &facts);
-        assert!(!smartart.enabled);
+        let screenshot = shown("insert.illustrations.screenshot", &facts);
+        assert!(!screenshot.enabled);
     }
 
     #[test]

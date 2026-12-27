@@ -42,6 +42,7 @@ use zcel_core::{
 mod find;
 
 pub use cell_styles::NORMAL;
+pub use diagrams::{LEVEL, typed_lines};
 pub use find::Replaced;
 
 mod advanced_filter;
@@ -99,6 +100,7 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod copy_drawings;
+mod diagrams;
 mod drawings;
 pub mod metrics;
 mod notes;

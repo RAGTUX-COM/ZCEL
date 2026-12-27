@@ -106,10 +106,10 @@ pub const INSERT: Tab = Tab {
                     "insert.illustrations.smartart",
                     "SmartArt...",
                     "M1",
-                    Icon::None,
-                    Run::Missing,
+                    zcel("smartart"),
+                    act!(ra::InsertSmartArt),
                 )
-                .missing(),
+                .says("Show a list, a process, a cycle or a hierarchy as a diagram."),
                 dropdown(
                     "insert.illustrations.screenshot",
                     "Screenshot",

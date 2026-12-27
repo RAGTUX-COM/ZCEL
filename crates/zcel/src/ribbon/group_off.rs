@@ -26,6 +26,7 @@ pub const OFF_IN_GROUP: &[&str] = &[
     "insert.tables.table",      // TableInsertExcel
     "insert.illustrations.pictures", // PictureInsertFromFile
     "insert.illustrations.shapes", // ShapesInsertGallery
+    "insert.illustrations.smartart", // as the group's others
     "insert.charts.recommended_charts", // ChartInsert, the group's dialog
     "insert.charts.column",     // ChartTypeColumnInsertGallery
     "insert.charts.line",       // ChartTypeLineInsertGallery

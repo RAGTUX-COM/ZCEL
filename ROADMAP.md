@@ -8769,27 +8769,63 @@ under "Not planned" with its reason.
 - **M** Signature line: the shape and its setup dialog; signing with the
   platform's certificates decided when it is started.
 - SmartArt made and edited: the layout gallery, the text pane, layout by
-  the diagram's rules. Split 2026-12-27 into the four stages below, each
-  resting on the one before.
-  - **M** The data of a diagram: the points and connections of
+  the diagram's rules. Split 2026-12-27 into the stages below, each
+  resting on the one before; the last two are what the first four left.
+  - **M** ~~The data of a diagram: the points and connections of
     `dgm:dataModel` read, changed and written without a window. Done when
     the outline of every diagram in the fixture reads as Excel's text pane
     has it, and a changed one reads back the same with what is not
-    understood of its points kept.
-  - **L** An engine for layout definitions (ECMA-376 Part 1, 21.4) in
+    understood of its points kept.~~ Done 2026-12-27: the model and its
+    outline in `zcel_core/src/diagram.rs`, read and changed in place in
+    `zcel_io/src/package/drawings/diagrams/data.rs`. A diagram is held
+    with its parts, so a copied sheet and one put back after a save have
+    it whole, and the parts of a deleted one leave the file. Tests in
+    `zcel_io/tests/smartart.rs`.
+  - **L** ~~An engine for layout definitions (ECMA-376 Part 1, 21.4) in
     `zcel_core::diagram`. Done when the diagrams of the fixture, laid out
     by the definitions in the file, have their shapes where Excel's
     drawing part has them, and crafted definitions end in bounded time,
-    memory and stack.
-  - **L** The text of an existing diagram edited: lines added, removed,
+    memory and stack.~~ Done 2026-12-27: `zcel_core/src/diagram/`, for
+    lines, rows, cycles, hierarchies, pyramids, composites and connectors.
+    Of 49 diagrams Excel made for this, 46 have every shape within 2% of
+    the diagram's size, in a theme font this computer lacks; of 35 of them
+    made in Calibri, 34 do and the last is 2.4% off. Of the 176 layouts
+    Excel offers, each with its empty shapes, 98 do. At most 1,000 points
+    are laid out. Tests in `zcel_core/src/diagram/tests.rs` and
+    `zcel_io/src/package/drawings/diagrams/tests.rs`, whose ignored one
+    compares any file. No file but the fixture there was holds Excel's
+    definitions; the rest was measured outside the repository.
+  - **L** ~~The text of an existing diagram edited: lines added, removed,
     renamed, promoted and demoted, with the data and the drawing part both
     written again. Done when Excel opens the file without repair and shows
-    the new text, and the change is one undo step.
-  - **L** Insert > SmartArt: a gallery of layouts and the text pane. Done
+    the new text, and the change is one undo step.~~ Done 2026-12-27: F2,
+    a double click or Edit Text on a diagram opens its lines
+    (`workbook/diagrams.rs`, `state/diagrams.rs`,
+    `zcel_io/src/package/drawings/diagrams.rs`). Decided: before a change
+    the diagram is laid out as it is, and where that is not what the file
+    has, retyped text goes in the shapes there are, without a new size;
+    lines are added or moved by zcel's layout if it makes the same
+    shapes, and refused if not (9 of Excel's 176 layouts). Excel opened
+    every diagram of the four files so changed without a repair, and read
+    the 35 of the one asked back as SmartArt with the new lines.
+  - **L** ~~Insert > SmartArt: a gallery of layouts and the text pane. Done
     when each layout of the gallery can be inserted, typed in and saved,
-    and Excel opens and edits it. The layout definitions, colours and
-    styles are zcel's own, written from the standard: Excel's are
-    Microsoft's and stay out of the repository.
+    and Excel opens and edits it.~~ Done 2026-12-27 for Block List,
+    Vertical List, Process, Cycle and Hierarchy: one dialog with the
+    layouts, the text and a preview. Decided: the definitions, colours and
+    style are zcel's own, written from the standard with ids of their own
+    (`urn:zcel.org/diagram/...`), as Excel's are Microsoft's and stay out
+    of the repository. Excel opens the five, edits them and lays them out
+    as zcel does, to 0.05%. Two doubts: Excel shows them under zcel's
+    names and not among its own layouts, and other programs were not
+    tried. The text pane is a dialog, so what is typed is one undo step,
+    and Tab goes to the next control and does not set a line in.
+  - **M** More of SmartArt: pyramid, matrix, relationship and picture
+    layouts of zcel's own, and Excel's layouts nearer than now. Done when
+    the gallery has each of Excel's groups.
+  - **M** SmartArt Design: a diagram given another layout, other colours or
+    another style, turned right to left, and laid out anew when it is
+    sized. Done when Excel reads each change back.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

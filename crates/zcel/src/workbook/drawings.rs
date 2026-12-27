@@ -624,6 +624,12 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let diagram = self.state.selected_diagram().map(|_| {
+            [
+                MenuItem::action("Edit Text\u{2026}", super::diagrams::EditSmartArt),
+                MenuItem::separator(),
+            ]
+        });
         let format = self.state.is_control(id).then(|| {
             [
                 MenuItem::action(
@@ -678,6 +684,7 @@ impl Workbook {
         self.open_menu(
             edit.into_iter()
                 .chain(format)
+                .chain(diagram)
                 .flatten()
                 .chain(copies.into_iter().flatten())
                 .chain(picture.into_iter().flatten())
@@ -802,6 +809,9 @@ impl Workbook {
         // A double click on a chart opens it for editing.
         if handle.is_none() && event.click_count == 2 && self.state.selected_chart().is_some() {
             self.open_chart_dialog(window, cx);
+            return;
+        }
+        if handle.is_none() && event.click_count == 2 && self.edit_smartart(id, window, cx) {
             return;
         }
         // On a shape that has or takes text, it goes in the text.

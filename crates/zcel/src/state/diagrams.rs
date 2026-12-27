@@ -1,0 +1,233 @@
+//! SmartArt made and changed: a new diagram of one of zcel's layouts, and
+//! the lines of one there is. Each is one undoable step.
+
+use std::sync::Arc;
+
+use zcel_core::diagram::{Outline, matched};
+use zcel_core::{Anchor, Diagram, Drawing, DrawingId, DrawingKind, Follows, Marker};
+use zcel_io::FontBook;
+use zcel_io::diagrams::{DiagramError, OwnLayout, new_diagram, with_outline};
+
+use super::GridState;
+use super::drawings::Rect;
+
+/// The size Excel makes a diagram at, in EMU: five inches by three.
+const SIZE: (i64, i64) = (4_572_000, 2_743_200);
+/// What a level is typed as at the start of a line.
+pub const LEVEL: &str = "    ";
+/// What a break within a line is typed as.
+const BREAK: &str = "\u{21b5}";
+
+/// A diagram's lines as they are typed: one to a line, each level set in.
+pub fn typed_lines(outline: &Outline) -> String {
+    let line = |(level, text): (usize, String)| LEVEL.repeat(level) + &text;
+    let lines = outline.iter().map(|e| line((e.level, shown(&e.text))));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The text of a point as its line shows it.
+fn shown(text: &str) -> String {
+    text.trim().replace('\n', BREAK)
+}
+
+/// The lines `typed` over `was`. What is set in further is a level lower,
+/// and a tab is as good as four spaces. Empty lines at the end are none.
+pub fn lines_of(typed: &str, was: &Outline) -> Outline {
+    let mut lines: Vec<(usize, String)> = typed
+        .trim_end()
+        .split('\n')
+        .map(|line| {
+            let text = line.trim_start();
+            let set_in = &line[..line.len() - text.len()];
+            let columns: usize = set_in
+                .chars()
+                .map(|c| if c == '\t' { LEVEL.len() } else { 1 })
+                .sum();
+            (columns.div_ceil(LEVEL.len()), text.trim_end().to_owned())
+        })
+        .collect();
+    if lines.is_empty() {
+        lines.push((0, String::new()));
+    }
+    let mut old = was.clone();
+    for entry in &mut old {
+        entry.text = shown(&entry.text);
+    }
+    let mut new = matched(&old, &lines);
+    for entry in &mut new {
+        // One not retyped says what it did, spaces and all.
+        let same = was
+            .iter()
+            .find(|e| entry.id.is_some() && e.id == entry.id && shown(&e.text) == entry.text);
+        entry.text = match same {
+            Some(same) => same.text.clone(),
+            None => entry.text.replace(BREAK, "\n"),
+        };
+    }
+    new
+}
+
+fn why(error: DiagramError) -> &'static str {
+    match error {
+        DiagramError::Damaged => "Part of this SmartArt is missing or damaged",
+        DiagramError::Layout => {
+            "zcel does not follow this layout: its lines can be retyped, but not added, \
+             removed or moved"
+        }
+        DiagramError::TooLarge => "SmartArt cannot have so many lines",
+        DiagramError::Empty => "SmartArt has one line at least",
+    }
+}
+
+impl GridState {
+    /// The diagram that is selected, alone.
+    pub fn selected_diagram(&self) -> Option<(DrawingId, Arc<Diagram>)> {
+        if self.selected_drawings().len() != 1 {
+            return None;
+        }
+        let drawing = self.selected_drawing()?;
+        match &drawing.kind {
+            DrawingKind::Diagram(diagram) => Some((drawing.id, Arc::clone(diagram))),
+            _ => None,
+        }
+    }
+
+    /// A new diagram that says the lines `typed`, in the middle of what
+    /// shows of the sheet.
+    pub fn new_diagram(&self, layout: OwnLayout, typed: &str) -> Result<Drawing, &'static str> {
+        let (w, h) = (self.emu_to_pixels(SIZE.0), self.emu_to_pixels(SIZE.1));
+        let (sx, sy) = self.scrolled();
+        let rect = Rect {
+            x: (sx + (self.viewport_width() - w) / 2.).max(0.),
+            y: (sy + (self.viewport_height() - h) / 2.).max(0.),
+            w,
+            h,
+        };
+        // It moves and sizes with its cells, as Excel's do.
+        let like = Anchor::TwoCell {
+            from: Marker::default(),
+            to: Marker::default(),
+            follows: Follows::MoveAndSize,
+            size: None,
+        };
+        let named = ("Diagram 0".to_owned(), self.anchor_at(&like, rect));
+        let lines = lines_of(typed, &Outline::new());
+        let fonts = FontBook::system();
+        new_diagram(&self.book, self.sheet, layout, &lines, named, fonts).map_err(why)
+    }
+
+    /// Puts [`Self::new_diagram`] on the sheet and selects it.
+    pub fn insert_diagram(&mut self, layout: OwnLayout, typed: &str) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
+        let new = self.new_diagram(layout, typed)?;
+        self.drawing_step(|s| {
+            let id = s.book.paste_drawing(s.sheet, new);
+            s.select_drawing(id);
+        });
+        Ok(())
+    }
+
+    /// The diagram `id` as it is with the lines `typed`.
+    pub fn retyped_diagram(&self, id: DrawingId, typed: &str) -> Result<Drawing, &'static str> {
+        let drawing = self.book.drawing(self.sheet, id);
+        let Some((drawing, DrawingKind::Diagram(diagram))) = drawing.map(|d| (d, &d.kind)) else {
+            return Err(why(DiagramError::Damaged));
+        };
+        let lines = lines_of(typed, &diagram.outline);
+        if lines == diagram.outline {
+            return Ok(drawing.clone());
+        }
+        with_outline(&self.book, self.sheet, drawing, &lines, FontBook::system()).map_err(why)
+    }
+
+    /// Gives the diagram `id` the lines `typed`. The same lines change
+    /// nothing, and a protected sheet refuses.
+    pub fn retype_diagram(&mut self, id: DrawingId, typed: &str) -> Result<(), &'static str> {
+        if !self.may_change_all(&[id]) {
+            return Ok(());
+        }
+        let new = self.retyped_diagram(id, typed)?;
+        self.drawing_step(|s| {
+            s.book.set_drawing(s.sheet, new);
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::Book;
+
+    use super::*;
+
+    fn outline(s: &GridState) -> Outline {
+        s.selected_diagram().unwrap().1.outline.clone()
+    }
+
+    #[test]
+    fn lines_are_typed_with_their_levels_set_in() {
+        let lines = lines_of(
+            "One\n\tTwo\n        Three\n    a\u{21b5}b\n\n\n",
+            &Vec::new(),
+        );
+        let said: Vec<(usize, &str)> = lines.iter().map(|e| (e.level, &*e.text)).collect();
+        assert_eq!(said, [(0, "One"), (1, "Two"), (2, "Three"), (1, "a\nb")]);
+        assert_eq!(
+            typed_lines(&lines),
+            "One\n    Two\n        Three\n    a\u{21b5}b"
+        );
+        // Nothing typed is one line that says nothing.
+        assert_eq!(lines_of("", &Vec::new()).len(), 1);
+    }
+
+    #[test]
+    fn a_line_not_retyped_keeps_its_spaces() {
+        let mut was = lines_of("One\nTwo", &Vec::new());
+        for (n, entry) in was.iter_mut().enumerate() {
+            entry.id = Some(n.to_string());
+        }
+        was[0].text = "  One ".to_owned();
+        assert_eq!(lines_of(&typed_lines(&was), &was), was);
+        let now = lines_of("One\nThree", &was);
+        assert_eq!((&*now[0].text, &*now[1].text), ("  One ", "Three"));
+        assert_eq!(now[1].id, was[1].id);
+    }
+
+    #[test]
+    fn a_diagram_is_made_and_retyped_in_a_step_each() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Steps, "Plan\nBuild").unwrap();
+        let (id, _) = s.selected_diagram().unwrap();
+        let drawing = s.selected_drawing().unwrap().clone();
+        assert_eq!(drawing.name, "Diagram 1");
+        s.retype_diagram(id, "Plan\n    Ask\nBuild").unwrap();
+        assert_eq!(typed_lines(&outline(&s)), "Plan\n    Ask\nBuild");
+        // The same again is no step.
+        s.retype_diagram(id, "Plan\n    Ask\nBuild").unwrap();
+        s.undo();
+        s.select_drawing(Some(id));
+        assert_eq!(typed_lines(&outline(&s)), "Plan\nBuild");
+        s.redo();
+        s.select_drawing(Some(id));
+        assert_eq!(outline(&s).len(), 3);
+        s.undo();
+        s.undo();
+        assert_eq!(s.drawings().count(), 0);
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_its_diagrams() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Cycle, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        s.retype_diagram(id, "Other").unwrap();
+        assert!(s.take_refusal().is_some());
+        let now = s.book.drawing(s.sheet(), id).unwrap();
+        assert_eq!(now.kind, DrawingKind::Diagram(was));
+        s.insert_diagram(OwnLayout::Cycle, "More").unwrap();
+        assert_eq!(s.drawings().count(), 1);
+    }
+}
