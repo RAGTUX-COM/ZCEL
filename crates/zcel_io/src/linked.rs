@@ -145,12 +145,15 @@ mod tests {
             "\\\\?\\UNC\\server\\a.png",
             "\\\\.\\pipe\\a",
             "a.png:stream",
-            "nul.png",
-            "pictures/COM1",
             "#a",
             "",
         ] {
             assert_eq!(at(elsewhere), None, "{elsewhere}");
+        }
+        // Devices to Windows, and files like others elsewhere.
+        for device in ["nul.png", "pictures/COM1"] {
+            let file = (!cfg!(windows)).then(|| folder.join(device));
+            assert_eq!(at(device), file, "{device}");
         }
         let whole = at("file:///C:\\pictures\\a.png");
         let slashed = at("file:///C:/pictures/a.png");
