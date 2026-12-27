@@ -1472,8 +1472,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   one colour; an inner shadow, a bevel and the light on a contour are not
   drawn, nor is a picture used as a fill, which leaves the series' own
   colour; patterns of dots and shapes are one colour between their two;
-  letters are not spaced out, and the labels of an axis are level however
-  Excel has them turned (axis titles and data labels are turned). The theme's dark 2
+  letters are not spaced out, and letters one under another are drawn
+  level. The theme's dark 2
   and light 2 are Office's whatever the workbook's. An element shown on
   a chart that did not have it has the chart's plain text until the chart
   is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
@@ -1557,30 +1557,46 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A legend entry can be selected and not deleted.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. A part takes a solid
-  fill or none, an outline's colour, weight and dashes, and for its text
-  bold, italics, underline, a font, a size and a colour: no gradients,
-  pictures or effects. A single point of a line takes no outline of its
+  fill, a gradient or none, an outline's colour, weight and dashes, and
+  for its text bold, italics, underline, a font, a size, a colour and an
+  angle: no pictures or patterns. A shadow and a glow are set on the
+  chart area, the plot area, the legend, a series and a point, not on
+  words or lines alone, nor on what is in three dimensions. What is seen
+  through a part is the ground of the chart, not the gridlines behind it.
+  A gradient of a file whose colours are not the theme's accents keeps
+  them as plain colours once it is changed. A single point of a line takes no outline of its
   own. The plot area of a 3-D or a surface chart cannot be dragged, and a
   place Excel gave it is met roughly. A legend entry cannot be dragged on
   its own, as in Excel.
 - **The Format pane of a chart's part** shows what Excel's does, and what
-  zcel does not have there is off: the Effects pages, transparency,
-  gradients, pictures and patterns, compound lines, caps and joins, text
-  outlines, how a title, labels or an axis' text sit, the Top Right place
-  of a legend, the type of a category axis and the intervals of its marks
-  and labels, the angle and explosion of a pie, labels from cells, legend
-  keys in labels, the borders of a data table, and custom error bars'
-  cells. Automatic, as the choice of a fill, is offered for a series of
+  zcel does not have there is off: soft edges and shadows inside a part,
+  the effects of text, gradient lines, how much of text is seen through,
+  pictures and patterns, compound lines, caps and joins, text
+  outlines, letters one under another, the Top Right place
+  of a legend, the units and intervals of an axis of dates or words,
+  legend keys in labels, the borders of a data table, and custom error
+  bars' cells. Automatic, as the choice of a fill, is offered for a series of
   bars or slices only; for other parts the pane says what is drawn, where
   Excel's says Automatic until a fill is set. What a bound of an axis is
   worked out from is a check box beside it, where Excel has a button that
   says Auto or Reset. A number format is typed or picked by its kind, with
-  no list of the formats of a kind and no Add. One label of a series
-  cannot say something else than the others. The markers of a line have
-  no page. Charts of the kinds Excel 2016 brought show their options and
+  no list of the formats of a kind and no Add. What a label says of its
+  own is typed in the pane (Label Text), and
+  the cells labels are read from in a box under Value From Cells, where
+  Excel has the chart itself and a dialog; a label linked to a cell shows
+  what the file says of it. The explosion set on a pie is that of every
+  slice. Markers have no gradients, pictures or automatic choice, and a
+  single one of a line cannot be formatted. Charts of the kinds Excel 2016 brought show their options and
   cannot change them there.
-- **Chart elements.** There are no data callouts (a label takes a fill
-  and an outline, but no shape of its own). Data tables are drawn in the default look and leave out text
+- **Axes of dates** have a place for each day, month or year, whichever
+  the dates are apart, in flat charts without a data table; the bounds,
+  units and base unit a file sets are kept and not followed, but for the
+  base unit of an axis told to be of dates. How many labels there are may
+  differ from Excel's. A trendline runs by the points' order, not by
+  their dates.
+- **Chart elements.** Data Callout gives labels the rectangular callout
+  alone; other shapes of labels are kept from a file and drawn as boxes.
+  Data tables are drawn in the default look and leave out text
   wider than a cell. An element added to a chart in a dark style is
   written in the default style's look. Quick Layout lists the layouts by
   number and by what they show, where Excel has a picture of each; the

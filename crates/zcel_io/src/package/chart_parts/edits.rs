@@ -1323,10 +1323,14 @@ fn patch_axis(
     if values && (old.units, old.units_label) != (new.units, new.units_label) {
         put("dispUnits", super::display_units(new));
     }
-    if !changed {
-        return None;
+    let axis = match changed {
+        true => rebuilt(xml, &kids),
+        false => None,
+    };
+    if values || old.kind == new.kind {
+        return axis;
     }
-    rebuilt(xml, &kids)
+    super::of_kind(axis.as_deref().unwrap_or(xml), new.kind, data, ctx.decls).or(axis)
 }
 
 /// An element rebuilt from `kids`, which may be none.

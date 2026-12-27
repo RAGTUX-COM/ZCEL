@@ -120,6 +120,16 @@ ordinary code changes meet the optimised build before a tag.
   gradient fills with their stops. Pies and doughnuts are now drawn with
   their slices pulled out, the markers X, star, plus, dot and dash are
   drawn as themselves, and a rectangular gradient is drawn as one.
+- Data labels can say words of their own, or the text of cells (Value From
+  Cells), and Add Chart Element has Data Callout, labels in boxes that
+  point at what they are of.
+- The text of titles, axes and data labels is turned in the Format pane
+  (Alignment), and the labels of an axis Excel has turned are drawn so.
+- A category axis can be one of dates or of words (Axis Type). Dates are
+  drawn as far apart as they are, with room for the days between, as Excel
+  draws them.
+- A chart's area, plot area, legend, series and points take a shadow and a
+  glow from the Effects page of the Format pane.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, Italic, Underline, the font, its size and

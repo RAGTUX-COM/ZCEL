@@ -155,13 +155,14 @@ pub struct Shadow {
     pub offset: (f32, f32),
 }
 
-/// What a part is painted with: its fill, the line round it and the
-/// shadow under it.
+/// What a part is painted with: its fill, the line round it, and the
+/// shadow and the glow under it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Surface {
     pub fill: Paint,
     pub line: Option<Stroke>,
     pub shadow: Option<Shadow>,
+    pub glow: Option<Shadow>,
 }
 
 impl Surface {
@@ -169,7 +170,13 @@ impl Surface {
         fill: Paint::None,
         line: None,
         shadow: None,
+        glow: None,
     };
+
+    /// Its shadow and its glow.
+    pub(super) fn casts(&self) -> impl Iterator<Item = &Shadow> {
+        self.shadow.iter().chain(&self.glow)
+    }
 
     /// It in one colour, with no shadow.
     pub(super) fn flat(&self, under: u32) -> Self {
@@ -180,6 +187,7 @@ impl Surface {
             },
             line: self.line,
             shadow: None,
+            glow: None,
         }
     }
 
@@ -188,6 +196,7 @@ impl Surface {
             fill: Paint::Solid(Shade::solid(rgb)),
             line: None,
             shadow: None,
+            glow: None,
         }
     }
 }
@@ -306,8 +315,8 @@ pub struct Lettering {
     pub size: f32,
     pub face: Face,
     pub caps: bool,
-    /// Degrees clockwise, where its file says so. Followed by axis titles
-    /// and data labels.
+    /// Degrees clockwise, where its file says so. Followed by titles, data
+    /// labels and the labels of the axes of a flat chart.
     pub turn: Option<f32>,
 }
 
@@ -390,6 +399,69 @@ impl Lettering {
             self.mark(x, y - self.line() / 2., text, Align::Center)
         } else {
             self.turned(x, y, text, degrees)
+        }
+    }
+
+    /// A label of an axis above (`outward` -1) or below (1) the plot, whose
+    /// labels start at `from`, for the place `at` along it. Turned, it
+    /// starts or ends there.
+    pub(super) fn level(
+        &self,
+        at: f32,
+        from: f32,
+        outward: f32,
+        text: &str,
+        measure: &dyn Fn(&str, f32, Face) -> f32,
+    ) -> Mark {
+        let turn = self.turn.unwrap_or(0.);
+        if turn == 0. {
+            let y = from + 15.9 * outward - self.line() / 2.;
+            return self.mark(at, y, text, Align::Center);
+        }
+        let wide = self.width(text, measure);
+        let high = Self::turned_box((wide, self.line()), turn).1;
+        let y = from + (15.9 - self.line() / 2. + high / 2.) * outward;
+        // The end nearest the axis is the one at its place.
+        let off = match turn.abs() >= 89.99 {
+            true => 0.,
+            false => wide / 2. * turn.to_radians().cos() * turn.signum() * outward,
+        };
+        self.turned(at + off, y, text, turn)
+    }
+
+    /// A label of an axis beside the plot, the side of it at `x` with the
+    /// label to the right (`outward` 1) or to the left (-1) of it.
+    pub(super) fn aside(
+        &self,
+        x: f32,
+        middle: f32,
+        outward: f32,
+        text: &str,
+        measure: &dyn Fn(&str, f32, Face) -> f32,
+    ) -> Mark {
+        let turn = self.turn.unwrap_or(0.);
+        if turn == 0. {
+            let align = if outward > 0. {
+                Align::Start
+            } else {
+                Align::End
+            };
+            return self.mark(x, middle - self.line() / 2., text, align);
+        }
+        let wide = Self::turned_box((self.width(text, measure), self.line()), turn).0;
+        self.turned(x + wide / 2. * outward, middle, text, turn)
+    }
+
+    /// How wide the widest of `texts` is, turned as they are.
+    pub(super) fn reach<'a>(
+        &self,
+        texts: impl IntoIterator<Item = &'a String>,
+        measure: &dyn Fn(&str, f32, Face) -> f32,
+    ) -> f32 {
+        let wide = self.widest(texts, measure);
+        match self.turn {
+            Some(turn) if turn != 0. => Self::turned_box((wide, self.line()), turn).0,
+            _ => wide,
         }
     }
 
@@ -704,6 +776,7 @@ impl Chart {
             fill: Paint::None,
             line: (!series.no_line).then_some(Stroke { width, ..line }),
             shadow: look.and_then(|l| l.body.shadow),
+            glow: look.and_then(|l| l.body.glow),
         }
     }
 
@@ -901,7 +974,7 @@ pub(super) fn cast_rect(
         cast_line(&round, surface, under, marks);
         return;
     }
-    if let Some(shadow) = &surface.shadow {
+    for shadow in surface.casts() {
         let (dx, dy) = shadow.offset;
         let under = seen(marks, (x + w / 2. + dx, y + h + dy + 1.), under);
         // Fainter the further out, down to nothing at the blur's edge.
@@ -989,7 +1062,7 @@ pub(super) fn paint(points: &Points, surface: &Surface, under: u32, marks: &mut 
     if points.len() < 3 {
         return;
     }
-    if let Some(shadow) = &surface.shadow {
+    for shadow in surface.casts() {
         let (l, t, r, b) = bounds(points);
         let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
         let (dx, dy) = shadow.offset;
@@ -1190,7 +1263,7 @@ pub(super) fn cast_line(points: &Points, body: &Surface, under: u32, marks: &mut
     if points.len() < 2 {
         return;
     }
-    if let Some(shadow) = &body.shadow {
+    for shadow in body.casts() {
         let steps = 4;
         for i in 0..steps {
             let share = faded((i + 1) as f32 / (steps + 1) as f32);

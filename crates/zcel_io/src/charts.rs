@@ -10,10 +10,10 @@ use quick_xml::events::Event;
 
 use zcel_core::chart::solid::{BarShape, View3d};
 use zcel_core::chart::{
-    AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, Datum, ErrorAmount, ErrorBars,
-    FieldButtons, Grouping, LabelPos, LabelSide, LegendPos, PivotLink, Plot, PlotKind, PlotLines,
-    Series, SeriesDetail, SeriesExtras, Source, TickMark, TrendKind, Trendline, UNITS, UpDownBars,
-    by_point,
+    AxisKind, AxisOptions, Blanks, Chart, Crossing, DataLabels, DataTable, DateUnit, Datum,
+    ErrorAmount, ErrorBars, FieldButtons, Grouping, LabelField, LabelPiece, LabelPos, LabelSide,
+    LegendPos, PivotLink, Plot, PlotKind, PlotLines, Series, SeriesDetail, SeriesExtras, Source,
+    TickMark, TrendKind, Trendline, UNITS, UpDownBars, by_point,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -396,6 +396,18 @@ pub(crate) fn read_within(
             Some("high") => LabelSide::High,
             Some("none") => LabelSide::None,
             _ => LabelSide::Near,
+        },
+        kind: match (node.name.as_str(), node.flag("auto")) {
+            ("catAx" | "dateAx", Some(true)) => AxisKind::Auto,
+            ("dateAx", _) => AxisKind::Date,
+            ("catAx", _) => AxisKind::Text,
+            _ => AxisKind::Auto,
+        },
+        base_unit: match node.val("baseTimeUnit") {
+            Some("days") => Some(DateUnit::Days),
+            Some("months") => Some(DateUnit::Months),
+            Some("years") => Some(DateUnit::Years),
+            _ => None,
         },
     };
     // The category axis is the first that is not a value axis; a scatter
@@ -894,7 +906,79 @@ fn labels(node: &Node) -> Option<DataLabels> {
                 .filter(|l| l.flag("delete") == Some(true))
                 .filter_map(|l| l.val("idx")?.parse().ok()),
         ),
+        cells: None,
+        callout: extended(node, "spPr")
+            .and_then(|sp| sp.child("prstGeom"))
+            .is_some_and(|shape| shape.attr("prst") == Some("wedgeRectCallout")),
+        from_cells: node.child("extLst").is_some_and(|list| {
+            list.all("ext")
+                .any(|ext| ext.flag("showDataLabelsRange") == Some(true))
+        }),
+        own: by_point(
+            node.all("dLbl")
+                .filter(|l| l.flag("delete") != Some(true))
+                .filter_map(|l| Some((l.val("idx")?.parse().ok()?, own_words(l)?)))
+                .collect(),
+        ),
     })
+}
+
+/// The element `name` that a later edition of the format has put among the
+/// extensions of `node`.
+fn extended<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
+    let list = node.child("extLst")?;
+    list.all("ext").find_map(|ext| ext.child(name))
+}
+
+/// What the label `node` says of its own; `None` when that is what every
+/// label can say, a field of it after another, which Excel writes out for
+/// each once they say what cells do.
+fn own_words(node: &Node) -> Option<Vec<LabelPiece>> {
+    let tx = node.child("tx")?;
+    let Some(rich) = tx.child("rich") else {
+        // Read from a cell.
+        let cache = tx.at(&["strRef", "strCache"])?;
+        let text: Vec<&str> = cache
+            .all("pt")
+            .filter_map(|pt| Some(pt.child("v")?.text.as_str()))
+            .collect();
+        return Some(vec![LabelPiece::Text(text.join(" "))]);
+    };
+    let mut out = Vec::new();
+    for (n, line) in rich.all("p").enumerate() {
+        if n > 0 {
+            out.push(LabelPiece::Text("\n".to_owned()));
+        }
+        for run in &line.children {
+            let field = match (run.name.as_str(), run.attr("type")) {
+                ("r", _) => None,
+                ("br", _) => {
+                    out.push(LabelPiece::Text("\n".to_owned()));
+                    continue;
+                }
+                ("fld", Some("CELLRANGE")) => Some(LabelField::Cells),
+                ("fld", Some("SERIESNAME")) => Some(LabelField::Series),
+                ("fld", Some("CATEGORYNAME" | "XVALUE")) => Some(LabelField::Category),
+                ("fld", Some("VALUE" | "YVALUE")) => Some(LabelField::Value),
+                ("fld", Some("PERCENTAGE")) => Some(LabelField::Percent),
+                // That of a cell, as it was last seen.
+                ("fld", _) => None,
+                _ => continue,
+            };
+            let text = || run.child("t").map(|t| t.text.clone()).unwrap_or_default();
+            out.push(match field {
+                Some(field) => LabelPiece::Field(field),
+                None => LabelPiece::Text(text()),
+            });
+        }
+    }
+    let between = |text: &str| matches!(text, "," | ";" | "." | "" | "\n");
+    let common = out.iter().any(|p| matches!(p, LabelPiece::Field(_)))
+        && out.iter().all(|piece| match piece {
+            LabelPiece::Text(text) => between(text) || between(text.trim_matches(' ')),
+            LabelPiece::Field(_) => true,
+        });
+    (!common && !out.is_empty()).then_some(out)
 }
 
 /// The points of `of`, each once and in order.
@@ -1076,6 +1160,20 @@ fn series(
                 Some(own) => labels(own),
                 None => plot_labels.cloned(),
             }
+            .map(|labels| DataLabels {
+                cells: extended(node, "datalabelsRange").map(|range| {
+                    let f = range.child("f");
+                    let cache = range.child("dlblRangeCache");
+                    let text = |t: &str| Datum::Text(t.to_owned());
+                    Source {
+                        formula: f.map(|f| f.text.trim().to_owned()),
+                        slot: f.map(Node::slot),
+                        cached: cache.map_or_else(Vec::new, |c| points(c, c, room, text)),
+                        format: None,
+                    }
+                }),
+                ..labels
+            })
             .filter(DataLabels::shows),
             trendlines: node
                 .all("trendline")

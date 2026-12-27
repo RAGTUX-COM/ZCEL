@@ -4,8 +4,8 @@
 //! them and the chart keeps stays as the file wrote it.
 
 use zcel_core::chart::{
-    Chart, DataLabels, ErrorAmount, ErrorBars, LabelPos, Plot, PlotKind, Series, TrendKind,
-    Trendline,
+    Chart, DataLabels, Datum, ErrorAmount, ErrorBars, LabelField, LabelPiece, LabelPos, Plot,
+    PlotKind, Series, TrendKind, Trendline, of_point,
 };
 
 use super::super::{Child, children, local};
@@ -135,7 +135,16 @@ fn new_labels(labels: &DataLabels, pie: bool) -> String {
         .collect();
     let lines = looks::LEADER_LINES;
     // Only a pie's leader lines are in the format's first edition.
-    let (leader, ext) = if pie {
+    let (leader, ext) = if labels.callout {
+        let more = match pie {
+            true => "",
+            false => r#"<c15:showLeaderLines val="0"/>"#,
+        };
+        (
+            r#"<c:showLeaderLines val="0"/>"#.to_owned(),
+            looks::CALLOUT_SHAPE.to_owned() + more,
+        )
+    } else if pie {
         (
             format!(r#"<c:showLeaderLines val="1"/><c:leaderLines>{lines}</c:leaderLines>"#),
             String::new(),
@@ -156,7 +165,10 @@ fn new_labels(labels: &DataLabels, pie: bool) -> String {
         ),
         hidden = hidden,
         format = format,
-        look = looks::DATA_LABELS,
+        look = match labels.callout {
+            true => looks::CALLOUTS,
+            false => looks::DATA_LABELS,
+        },
         position = position,
         shows = shows,
         separator = separator,
@@ -188,7 +200,13 @@ fn set_format(kids: &mut Vec<Child>, format: Option<&str>, before: &[&str], ctx:
 /// The labels `xml` (a series' or a plot's `dLbls`) showing what `labels`
 /// do where they do, in the look they have; `reformat` when their number
 /// format is another too.
-fn relabelled(xml: &str, labels: &DataLabels, reformat: bool, ctx: &Ctx<'_>) -> Option<String> {
+fn relabelled(
+    xml: &str,
+    labels: &DataLabels,
+    reformat: bool,
+    of: Option<&Labelled<'_>>,
+    ctx: &Ctx<'_>,
+) -> Option<String> {
     let mut kids = children(xml);
     kids.retain(|k| local(&k.name) != "delete");
     // The labels taken away on their own, and those that are back.
@@ -217,7 +235,274 @@ fn relabelled(xml: &str, labels: &DataLabels, reformat: bool, ctx: &Ctx<'_>) -> 
         }
     }
     say(&mut kids, labels, reformat, ctx);
+    if let Some(of) = of {
+        if labels.callout && !of.was.is_some_and(|w| w.callout) {
+            kids.retain(|k| !matches!(local(&k.name), "spPr" | "txPr"));
+            let at = after(&kids, &["dLbl", "numFmt"], 0);
+            let look = children(&format!("<c:x>{}</c:x>", looks::CALLOUTS));
+            let look = look.into_iter().map(|k| ctx.el(&k.name.clone(), k.xml));
+            kids.splice(at..at, look);
+            extend(&mut kids, LATER, ctx, &|inner| {
+                inner.retain(|k| local(&k.name) != "spPr");
+                let shape = looks::CALLOUT_SHAPE.to_owned();
+                inner.insert(0, super::child("c15:spPr", shape));
+            });
+        }
+        write_words(&mut kids, labels, of, ctx);
+    }
     rebuilt(xml, &kids)
+}
+
+/// Whose labels are written: the series and how many points it has, what
+/// its labels were and whether they are of slices or of x and y values.
+struct Labelled<'a> {
+    series: &'a Series,
+    was: Option<&'a DataLabels>,
+    pie: bool,
+    by_x: bool,
+}
+
+/// What Excel 2013 added to labels and its extension's namespace.
+const LATER: &str = "{CE6537A1-D6FC-4f65-9D91-7224C49458BB}";
+/// The cells of a series' labels.
+const LABEL_CELLS: &str = "{02D57815-91ED-43cb-92C2-25804820EDAC}";
+const C15: &str = r#"xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart""#;
+
+/// Changes what the extension `uri` of an element with the children
+/// `kids` holds, which goes when that is nothing.
+fn extend(kids: &mut Vec<Child>, uri: &str, ctx: &Ctx<'_>, change: &dyn Fn(&mut Vec<Child>)) {
+    let list = find(kids, "extLst");
+    let mut exts = list.map(|i| children(&kids[i].xml)).unwrap_or_default();
+    let at = exts.iter().position(|e| e.xml.contains(uri));
+    let was = at.map(|i| exts[i].xml.clone());
+    let xml = was.unwrap_or_else(|| {
+        let ext = format!(r#"<c:ext uri="{uri}" {C15}></c:ext>"#);
+        ctx.el("c:ext", ext).xml
+    });
+    let mut inner = children(&xml);
+    change(&mut inner);
+    match (at, rebuilt(&xml, &inner)) {
+        (Some(i), _) if inner.is_empty() => _ = exts.remove(i),
+        (None, _) if inner.is_empty() => return,
+        (Some(i), Some(xml)) => exts[i].xml = xml,
+        // Before what later editions than it added.
+        (None, Some(xml)) => exts.insert(0, super::child("c:ext", xml)),
+        (_, None) => return,
+    }
+    let all: String = exts.iter().map(|e| e.xml.as_str()).collect();
+    match list {
+        Some(i) if exts.is_empty() => _ = kids.remove(i),
+        Some(i) => kids[i].xml = rebuilt(&kids[i].xml, &exts).unwrap_or_default(),
+        None => kids.push(ctx.el("c:extLst", format!("<c:extLst>{all}</c:extLst>"))),
+    }
+}
+
+/// Says in the extension of labels, or of one, whether they say what cells
+/// do; `None` leaves that unsaid.
+fn say_cells(kids: &mut Vec<Child>, on: Option<bool>, one: bool, ctx: &Ctx<'_>) {
+    extend(kids, LATER, ctx, &|inner| {
+        inner.retain(|k| {
+            !matches!(
+                local(&k.name),
+                "dlblFieldTable" | "xForSave" | "showDataLabelsRange"
+            )
+        });
+        let Some(on) = on else { return };
+        let mut at = after(inner, &["spPr", "xForSave", "layout"], 0);
+        let mut add = |name: &str, xml: String| {
+            inner.insert(at, super::child(name, xml));
+            at += 1;
+        };
+        if one && on {
+            add("c15:dlblFieldTable", "<c15:dlblFieldTable/>".to_owned());
+            add("c15:xForSave", r#"<c15:xForSave val="1"/>"#.to_owned());
+        }
+        let xml = format!(r#"<c15:showDataLabelsRange val="{}"/>"#, flag(on));
+        add("c15:showDataLabelsRange", xml);
+    });
+}
+
+/// The text of the label of `point`: `pieces`, in the look the first run
+/// of `old`, what it said, has.
+fn rich(pieces: &[LabelPiece], old: Option<&str>, of: &Labelled<'_>, point: u32) -> String {
+    let old = old.map(children).unwrap_or_default();
+    let old = find(&old, "rich").map(|i| children(&old[i].xml));
+    let old = old.unwrap_or_default();
+    let kept = |kids: &[Child], name: &str| find(kids, name).map(|i| kids[i].xml.clone());
+    let body = kept(&old, "bodyPr").unwrap_or_else(|| "<a:bodyPr/>".to_owned());
+    let list = kept(&old, "lstStyle").unwrap_or_else(|| "<a:lstStyle/>".to_owned());
+    let line = kept(&old, "p").map(|p| children(&p)).unwrap_or_default();
+    let look = kept(&line, "pPr").unwrap_or_default();
+    let run = line.iter().find(|k| matches!(local(&k.name), "r" | "fld"));
+    let run = run.and_then(|r| kept(&children(&r.xml), "rPr"));
+    let run = run.unwrap_or_else(|| r#"<a:rPr lang="en-US"/>"#.to_owned());
+    let mut lines = vec![String::new()];
+    for (n, piece) in pieces.iter().enumerate() {
+        let (kind, shown) = match piece {
+            LabelPiece::Text(text) => {
+                for (n, text) in text.split('\n').enumerate() {
+                    if n > 0 {
+                        lines.push(String::new());
+                    }
+                    if let (Some(line), false) = (lines.last_mut(), text.is_empty()) {
+                        *line += &format!("<a:r>{run}<a:t>{}</a:t></a:r>", esc(text));
+                    }
+                }
+                continue;
+            }
+            LabelPiece::Field(field) => match (field, of.by_x) {
+                (LabelField::Cells, _) => ("CELLRANGE", "CELLRANGE"),
+                (LabelField::Series, _) => ("SERIESNAME", "SERIES NAME"),
+                (LabelField::Category, false) => ("CATEGORYNAME", "CATEGORY NAME"),
+                (LabelField::Category, true) => ("XVALUE", "X VALUE"),
+                (LabelField::Value, false) => ("VALUE", "VALUE"),
+                (LabelField::Value, true) => ("YVALUE", "Y VALUE"),
+                (LabelField::Percent, _) => ("PERCENTAGE", "PERCENTAGE"),
+            },
+        };
+        // Any number does that no other field of the chart has.
+        let id = format!(
+            "{{{:08X}-{n:04X}-4000-8000-0000{point:08X}}}",
+            of.series.index
+        );
+        if let Some(line) = lines.last_mut() {
+            *line += &format!(
+                r#"<a:fld id="{id}" type="{kind}">{run}<a:pPr/><a:t>[{shown}]</a:t></a:fld>"#
+            );
+        }
+    }
+    // As Excel ends a line that ends in a field.
+    if let (Some(LabelPiece::Field(_)), Some(line)) = (pieces.last(), lines.last_mut()) {
+        *line += &run.replace("a:rPr", "a:endParaRPr");
+    }
+    let lines: String = lines
+        .iter()
+        .map(|line| format!("<a:p>{look}{line}</a:p>"))
+        .collect();
+    format!("<c:tx><c:rich>{body}{list}{lines}</c:rich></c:tx>")
+}
+
+/// The labels `kids` of a series with what `labels` have single points
+/// say, and each what cells do once they say that.
+fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ctx: &Ctx<'_>) {
+    let from_cells = labels.from_cells && labels.cells.is_some();
+    let was = of.was;
+    let was_cells = was.is_some_and(|w| w.from_cells);
+    if from_cells || was_cells {
+        say_cells(kids, from_cells.then_some(true), false, ctx);
+    }
+    // One field after another, as Excel has them for each point.
+    let separator = labels.separator.clone();
+    let separator = separator.unwrap_or_else(|| if of.pie { "\n" } else { ", " }.to_owned());
+    let mut all = Vec::new();
+    for field in labels.fields() {
+        if !all.is_empty() {
+            all.push(LabelPiece::Text(separator.clone()));
+        }
+        all.push(LabelPiece::Field(field));
+    }
+    let own_was = |p: u32| was.and_then(|w| of_point(&w.own, p));
+    let mut points: Vec<u32> = labels.own.iter().map(|(p, _)| *p).collect();
+    points.extend(was.into_iter().flat_map(|w| &w.own).map(|(p, _)| *p));
+    if from_cells {
+        let count = of.series.values.as_ref().map_or(0, |v| v.cached.len());
+        points.extend(0..count as u32);
+    }
+    // Those written out for the cells the labels no longer say.
+    points.extend(
+        kids.iter()
+            .filter(|k| local(&k.name) == "dLbl")
+            .filter_map(|k| index_of(&k.xml)),
+    );
+    points.sort_unstable();
+    points.dedup();
+    points.retain(|p| labels.hidden.binary_search(p).is_err());
+    let mut all_kids = std::mem::take(kids);
+    let mut single: Vec<Child> = Vec::new();
+    all_kids.retain(|k| {
+        let one = local(&k.name) == "dLbl";
+        if one {
+            single.push(k.clone());
+        }
+        !one
+    });
+    single.sort_by_key(|k| index_of(&k.xml));
+    for p in points {
+        let own = of_point(&labels.own, p);
+        let at = single.binary_search_by_key(&Some(p), |k| index_of(&k.xml));
+        let wanted = own.or(from_cells.then_some(&all));
+        // What the file says stays as it is when it says that still.
+        if own.is_some() && own == own_was(p) {
+            continue;
+        }
+        let at = match (at, wanted) {
+            (Ok(at), _) => at,
+            (Err(_), None) => continue,
+            (Err(at), Some(_)) => {
+                single.insert(at, super::formats::new_label(&all_kids, p));
+                at
+            }
+        };
+        let mut parts = children(&single[at].xml);
+        let old = find(&parts, "tx").map(|i| parts.remove(i));
+        if old.is_none() && wanted.is_none() {
+            continue;
+        }
+        if let Some(pieces) = wanted {
+            let old = old.as_ref().map(|k| k.xml.as_str());
+            let tx = ctx.el("c:tx", rich(pieces, old, of, p));
+            let to = after(&parts, &["idx", "layout"], 1);
+            parts.insert(to, tx);
+        }
+        say_cells(&mut parts, wanted.map(|_| own.is_none()), true, ctx);
+        // One left with nothing but what the others say is one of them.
+        let bare = wanted.is_none()
+            && !["layout", "spPr", "txPr"]
+                .iter()
+                .any(|name| find(&parts, name).is_some());
+        match rebuilt(&single[at].xml, &parts) {
+            _ if bare => _ = single.remove(at),
+            Some(xml) => single[at].xml = xml,
+            None => {}
+        }
+    }
+    single.append(&mut all_kids);
+    *kids = single;
+}
+
+/// The cells the labels of a series say, written among the `kids` of its
+/// element, or taken out of them.
+fn write_cells(kids: &mut Vec<Child>, labels: Option<&DataLabels>, ctx: &Ctx<'_>) {
+    let cells = labels.and_then(|l| l.cells.as_ref());
+    let formula = cells.and_then(|c| c.formula.as_deref());
+    extend(kids, LABEL_CELLS, ctx, &|inner| {
+        inner.clear();
+        let (Some(formula), Some(cells)) = (formula, cells) else {
+            return;
+        };
+        let points: String = cells
+            .cached
+            .iter()
+            .enumerate()
+            .filter_map(|(i, text)| {
+                let text = match text.as_ref()? {
+                    Datum::Text(text) => esc(text),
+                    Datum::Number(n) => num(*n),
+                };
+                Some(format!(r#"<c:pt idx="{i}"><c:v>{text}</c:v></c:pt>"#))
+            })
+            .collect();
+        let xml = format!(
+            concat!(
+                "<c15:datalabelsRange><c15:f>{}</c15:f><c15:dlblRangeCache>",
+                r#"<c:ptCount val="{}"/>{}</c15:dlblRangeCache></c15:datalabelsRange>"#
+            ),
+            esc(formula),
+            cells.cached.len(),
+            points
+        );
+        inner.push(ctx.el("c15:datalabelsRange", xml));
+    });
 }
 
 /// Makes `kids`, those of a series' labels or of one of them, say what
@@ -276,7 +561,7 @@ fn say(kids: &mut Vec<Child>, labels: &DataLabels, reformat: bool, ctx: &Ctx<'_>
 
 /// A plot's own `dLbls` with nothing shown.
 fn cleared(xml: &str, ctx: &Ctx<'_>) -> Option<String> {
-    relabelled(xml, &DataLabels::default(), false, ctx)
+    relabelled(xml, &DataLabels::default(), false, None, ctx)
 }
 
 fn new_trendline(t: &Trendline, chart: &Chart, plot: &Plot, s: &Series, ctx: &Ctx<'_>) -> String {
@@ -569,7 +854,14 @@ pub(super) fn patch_labels(
         let ser = &mut kids[sers[k]];
         let mut parts = children(&ser.xml);
         let own = find(&parts, "dLbls");
-        let same = there(k) == of(s);
+        let was = there(k);
+        let same = was == of(s);
+        let labelled = Labelled {
+            series: s,
+            was: was.as_ref(),
+            pie,
+            by_x: plot.kind.has_x_values(),
+        };
         match (of(s), own) {
             (None, None) => continue,
             (None, Some(i)) => {
@@ -579,15 +871,26 @@ pub(super) fn patch_labels(
             // Labels deleted on their own have no look left to keep.
             (Some(labels), Some(i)) if there(k).is_some() => {
                 let reformat = there(k).is_some_and(|was| was.format != labels.format);
-                if let Some(xml) = relabelled(&parts[i].xml, &labels, reformat, ctx) {
+                let xml = relabelled(&parts[i].xml, &labels, reformat, Some(&labelled), ctx);
+                if let Some(xml) = xml {
                     parts[i].xml = xml;
                 }
             }
             (Some(labels), _) => {
                 let xml = new_labels(&labels, pie);
+                // With what single ones say.
+                let xml = match labels.own.is_empty() && !labels.from_cells {
+                    true => xml,
+                    false => {
+                        let mut all = children(&ctx.el("c:dLbls", xml.clone()).xml);
+                        write_words(&mut all, &labels, &labelled, ctx);
+                        rebuilt(&xml, &all).unwrap_or(xml)
+                    }
+                };
                 put(&mut parts, "dLbls", std::iter::once(Err(xml)), ctx);
             }
         }
+        write_cells(&mut parts, of(s).as_ref(), ctx);
         if let Some(xml) = rebuilt(&ser.xml, &parts) {
             ser.xml = xml;
         }
@@ -595,12 +898,29 @@ pub(super) fn patch_labels(
     // The plot's own say what every series shows, or nothing.
     if let Some(i) = find(kids, "dLbls") {
         let first = plot.series.first().and_then(of);
+        // Of callouts Excel leaves it to the series.
+        if first.as_ref().is_some_and(|l| l.callout) {
+            let mut all = children(&kids[i].xml);
+            if let Some(at) = find(&all, "showLeaderLines") {
+                all[at].xml = with_val(&all[at].xml, "0");
+                if let Some(xml) = rebuilt(&kids[i].xml, &all) {
+                    kids[i].xml = xml;
+                }
+            }
+            return;
+        }
         let all = plot.series.iter().all(|s| of(s) == first);
         let xml = match first.filter(|_| all) {
             // Each series says which of its own are gone.
             Some(labels) => {
                 let hidden = Vec::new();
-                relabelled(&kids[i].xml, &DataLabels { hidden, ..labels }, false, ctx)
+                relabelled(
+                    &kids[i].xml,
+                    &DataLabels { hidden, ..labels },
+                    false,
+                    None,
+                    ctx,
+                )
             }
             None => cleared(&kids[i].xml, ctx),
         };

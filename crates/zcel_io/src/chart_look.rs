@@ -222,18 +222,21 @@ fn stroke(ln: &Node, accents: &[u32; 6]) -> Option<Option<Stroke>> {
     }))
 }
 
-/// The shadow or glow of an `spPr`.
+/// The glow of an `spPr`.
+fn glow(node: &Node, accents: &[u32; 6]) -> Option<Shadow> {
+    let glow = node.at(&["effectLst", "glow"])?;
+    let reach = number(glow, "rad").unwrap_or(0.).clamp(0., FAR) / EMU;
+    Some(Shadow {
+        shade: shade(glow, accents)?,
+        blur: reach * 2.,
+        offset: (0., 0.),
+    })
+}
+
+/// The shadow of an `spPr`.
 fn shadow(node: &Node, accents: &[u32; 6]) -> Option<Shadow> {
-    let effects = node.child("effectLst")?;
     let pixels = |n: &Node, name: &str| number(n, name).unwrap_or(0.).clamp(-FAR, FAR) / EMU;
-    if let Some(glow) = effects.child("glow") {
-        return Some(Shadow {
-            shade: shade(glow, accents)?,
-            blur: pixels(glow, "rad") * 2.,
-            offset: (0., 0.),
-        });
-    }
-    let cast = effects.child("outerShdw")?;
+    let cast = node.at(&["effectLst", "outerShdw"])?;
     let far = pixels(cast, "dist");
     let angle = number(cast, "dir").unwrap_or(0.) / 60_000.;
     let (sin, cos) = angle.to_radians().sin_cos();
@@ -256,6 +259,7 @@ fn surface(owner: &Node, accents: &[u32; 6], default: &Surface) -> Surface {
             .and_then(|l| stroke(l, accents))
             .unwrap_or(default.line),
         shadow: shadow(node, accents),
+        glow: glow(node, accents),
     }
 }
 

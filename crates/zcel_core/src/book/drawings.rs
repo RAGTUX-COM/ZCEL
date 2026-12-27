@@ -895,7 +895,9 @@ impl Book {
                     &mut series.values,
                     &mut series.sizes,
                 ];
-                for source in sources.into_iter().flatten() {
+                let labels = series.detail.labels.as_mut();
+                let notes = labels.and_then(|l| l.cells.as_mut());
+                for source in sources.into_iter().flatten().chain(notes) {
                     source.cached.truncate(points);
                 }
             }

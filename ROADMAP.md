@@ -7432,7 +7432,7 @@ and every chart element Excel can add can be added.
   and the layouts of columns, lines and pies are written as in Excel's
   own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: the Format pane, data callouts, and in some layouts the label of
+  Left: the Format pane, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
 - **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
@@ -7568,12 +7568,12 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
-- **L** Parts of a chart selected and formatted as in Excel: a click on
+- **L** ~~Parts of a chart selected and formatted as in Excel: a click on
   the selected chart picks the part under it, the Chart Elements box of
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. Done 2026-12-25 but for what is left below: every part
+  Excel reads it back.~~ Done 2026-12-27, the first of it 2026-12-25: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7672,9 +7672,29 @@ and every chart element Excel can add can be added.
   open first, as from Excel's Format Selection; the Size launcher selects
   the chart area; overlay of a title is not in the pane, because it is not
   in Excel's (Add Chart Element has it); a bound's Auto button is a check
-  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
-  of which effects, transparency, the angle and explosion of a pie, the
-  markers of a line and labels that say something of their own matter most.
+  box.
+  What the pane had off, 2026-12-27: markers (kind, size, fill, border), the
+  angle and explosion of a pie, transparency, gradients, labels with words
+  of their own and from cells, turned text, the type of a category axis,
+  shadows and glows, and Data Callout in Add Chart Element.
+  `zcel_io/tests/chart_part_looks.rs` holds 40 looks against charts Excel
+  set them on (`chart-part-looks.xlsx`, `make-chart-part-looks.ps1`): drawn
+  alike, written alike and read back alike. Excel 365, hidden, opened the
+  file zcel wrote (`ZCEL_ORACLE_DIR`, then `-Check`) and read all 40 as of
+  its own.
+  New in the model: `chart/dates.rs` (an axis of dates has a place for each
+  day, month or year), `LabelPiece`, `Cast`, `Fade`, `MarkerEdit`. Before
+  that the work on dragging, the remaining formats and the pane was
+  reviewed; what was found is held by `zcel_io/tests/chart_part_kept.rs`
+  (labels of their own following the others, a format changed twice between
+  saves, numbers of a crafted file past any chart). Decisions, all
+  reversible: the explosion set on a pie takes the place of those of its
+  slices; the words of a label and the range of labels are typed in the
+  pane, since zcel does not edit text on the chart; an axis left to the
+  data is one of dates when its cells are; the places are months
+  when no two dates are nearer than 28 days, and years from 365. Left: what
+  `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
+  patterns, and the units of an axis of dates matter most.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.

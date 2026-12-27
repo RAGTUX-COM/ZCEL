@@ -375,14 +375,17 @@ fn the_options_of_data_labels() {
     assert_eq!(labels.separator.as_deref(), Some("; "));
     assert_eq!(labels.position, Some(LabelPos::InsideEnd));
     assert_eq!(labels.format.as_deref(), Some("0.0"));
-    // A single one shows what all say, and cannot say another thing.
+    // A single one shows what all say, and takes words of its own.
     p.on(P::DataLabel {
         series: 0,
         point: 1,
     });
     assert_eq!(p.s.format_title(), "Format Data Label");
     let sections = p.sections(FormatPage::Options);
-    assert!(sections.iter().flat_map(|s| &s.rows).all(|r| !r.enabled));
+    // Of one alone, what it says.
+    let set = sections.iter().flat_map(|s| &s.rows).filter(|r| r.enabled);
+    let set: Vec<What> = set.map(|r| r.what).collect();
+    assert_eq!(set, [What::Chart(ChartWhat::LabelText)]);
     p.on(P::DataLabels(0));
     // Labels that say nothing are none.
     p.put(ChartWhat::SaysSeries, Value::On(false));
@@ -582,4 +585,91 @@ fn a_part_is_filled_with_a_gradient() {
             Paint::Solid(_)
         ));
     }
+}
+
+#[test]
+fn labels_say_words_of_their_own_and_what_cells_do() {
+    let mut pane = Pane::new(ChartType::Column);
+    pane.change(|c| {
+        c.plots[0].series[0].detail.labels = Some(DataLabels {
+            value: true,
+            ..DataLabels::default()
+        })
+    });
+    let says = |pane: &Pane, point| {
+        let data = pane.s.book.chart_data(pane.s.sheet(), &pane.chart());
+        pane.chart().label_says(&data, 0, point).unwrap()
+    };
+    let one = P::DataLabel {
+        series: 0,
+        point: 1,
+    };
+    pane.on(one);
+    let text = pane.option(ChartWhat::LabelText);
+    assert!(text.enabled);
+    assert_eq!(text.control, Control::Edit("30".to_owned()));
+    assert!(!pane.option(ChartWhat::ResetText).enabled);
+    pane.put(ChartWhat::LabelText, Value::Text("Peak".to_owned()));
+    assert_eq!([0, 1, 2].map(|p| says(&pane, p)), ["10", "Peak", "50"]);
+    pane.put(ChartWhat::ResetText, Value::Press);
+    assert_eq!(says(&pane, 1), "30");
+
+    pane.on(P::DataLabels(0));
+    assert!(!pane.option(ChartWhat::SaysCells).enabled);
+    let cells = Value::Text("=$A$2:$A$4".to_owned());
+    pane.put(ChartWhat::LabelCells, cells);
+    pane.put(ChartWhat::SaysValue, Value::On(false));
+    assert_eq!([0, 1, 2].map(|p| says(&pane, p)), ["Jan", "Feb", "Mar"]);
+    // They follow the cells.
+    pane.s.set_cell(CellRef::new(2, 0), "Spring").unwrap();
+    assert_eq!(says(&pane, 1), "Spring");
+    let none = Value::Text("no cells".to_owned());
+    let what = What::Chart(ChartWhat::LabelCells);
+    assert!(!pane.s.set_format(&mut pane.memory, what, none));
+}
+
+#[test]
+fn text_is_turned() {
+    let mut pane = Pane::new(ChartType::Column);
+    pane.on(P::Axis(0));
+    let what = What::Chart(ChartWhat::TextAngle);
+    assert_eq!(amount(&pane.row(FormatPage::Size, what)), 0.);
+    let c = pane.set(what, Value::Number(-45.));
+    assert_eq!(c.part_text(P::Axis(0)).unwrap().turn, Some(-45.));
+    let way = What::Chart(ChartWhat::TextWay);
+    assert_eq!(choice(&pane.row(FormatPage::Size, way)), None);
+    pane.set(way, Value::Choice(1));
+    assert_eq!(amount(&pane.row(FormatPage::Size, what)), 90.);
+    pane.on(P::Legend);
+    let legend = pane.sections(FormatPage::Size);
+    let mut rows = legend.iter().flat_map(|s| &s.rows);
+    assert!(rows.all(|r| r.what != what || !r.enabled));
+}
+
+#[test]
+fn a_part_casts_a_shadow_and_glows() {
+    let mut pane = Pane::new(ChartType::Column);
+    let page = FormatPage::Effects;
+    let preset = What::EffectPreset(EffectKind::Shadow);
+    for part in [P::Series(0), P::ChartArea] {
+        pane.on(part);
+        assert_eq!(choice(&pane.row(page, preset)), Some(0));
+        let c = pane.set(preset, Value::Choice(1));
+        assert!(c.part_surface(part).unwrap().shadow.is_some());
+        assert_eq!(choice(&pane.row(page, preset)), Some(1));
+        let blur = What::Effect(EffectKind::Shadow, EffectPart::Blur);
+        pane.set(blur, Value::Number(12.));
+        assert_eq!(amount(&pane.row(page, blur)), 12.);
+        let red = Value::Color(ShapeColor::rgb(0xFF0000));
+        let c = pane.set(What::EffectColor(EffectKind::Glow), red);
+        let surface = c.part_surface(part).unwrap();
+        assert_eq!(surface.glow.unwrap().shade.rgb, 0xFF0000);
+        assert!(surface.shadow.is_some());
+        let c = pane.set(preset, Value::Choice(0));
+        assert!(c.part_surface(part).unwrap().shadow.is_none());
+        let soft = What::EffectPreset(EffectKind::SoftEdges);
+        assert!(!pane.row(page, soft).enabled);
+    }
+    pane.on(P::Title);
+    assert!(!pane.row(page, preset).enabled);
 }

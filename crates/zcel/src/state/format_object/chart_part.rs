@@ -11,19 +11,21 @@ use std::sync::Arc;
 use zcel_core::DrawingId;
 use zcel_core::chart::look::{Paint, Stroke, Symbol};
 use zcel_core::chart::{
-    self, AxisOptions, AxisPart, Chart, ChartElement, Crossing, Dash, DataLabels, ErrorAmount,
-    Fade, FormatEdit, LabelPos, LabelSide, LegendPos, MarkerEdit, PlotKind, TickMark, TrendKind,
-    Trendline, UNITS,
+    self, AxisKind, AxisOptions, AxisPart, Cast, Chart, ChartElement, Crossing, Dash, DataLabels,
+    ErrorAmount, Fade, FormatEdit, Ink, LabelPos, LabelSide, LegendPos, MarkerEdit, PlotKind,
+    TickMark, TrendKind, Trendline, UNITS,
 };
-use zcel_core::shape::color::ShapeColor;
+use zcel_core::shape::color::{Rgba, ShapeColor};
+use zcel_core::shape::effect::{Effects, Shadow};
 use zcel_core::shape::{Gradient, GradientWay};
-use zcel_io::shapes::{LetterEdit, ShapeEdit};
+use zcel_io::shapes::{EffectKind, EffectPart, LetterEdit, ShapeEdit, effects_of};
 
 use super::super::GridState;
+use super::effects::{effect_section, number_of, presets};
 use super::paint::{DASHES, dash_combo, gradient_rows, preset, with_opaque};
 use super::{
-    Control, FormatMemory, FormatPage, Part, Row, Section, Unit, Value, What, missing, number, row,
-    slider,
+    Control, FormatMemory, FormatPage, POINT, Part, Row, Section, Unit, Value, What, missing,
+    number, row, slider,
 };
 
 /// Pixels to the point.
@@ -46,6 +48,12 @@ pub enum ChartWhat {
     SaysPercent,
     Separator,
     LabelPlace,
+    /// Whether labels say what cells do, and which cells.
+    SaysCells,
+    LabelCells,
+    /// What the label selected says, and to say what the others do again.
+    LabelText,
+    ResetText,
     /// The number format of an axis, of labels or of a trendline's label:
     /// by its kind, by its code, or that of the cells.
     FormatKind,
@@ -85,6 +93,11 @@ pub enum ChartWhat {
     ErrorPercent,
     ErrorDeviations,
     TableKeys,
+    /// What the categories along an axis are taken for.
+    AxisType,
+    /// How the text of a part is turned.
+    TextWay,
+    TextAngle,
     /// Of a pie: how far round its first slice starts, and how far the
     /// slices, or the one selected, are pulled out.
     FirstAngle,
@@ -130,6 +143,12 @@ const SIDES: [(&str, LabelSide); 4] = [
     ("High", LabelSide::High),
     ("Low", LabelSide::Low),
     ("None", LabelSide::None),
+];
+/// Excel has a fourth, letters one under another.
+const WAYS: [(&str, f32); 3] = [
+    ("Horizontal", 0.),
+    ("Rotate all text 90°", 90.),
+    ("Rotate all text 270°", -90.),
 ];
 /// The names a screen reader is given for the pictures of Excel's list.
 const MARKERS: [(&str, Symbol); 9] = [
@@ -246,24 +265,99 @@ fn number_section(code: &str, linked: bool) -> Section {
 }
 
 /// How a title, labels or an axis' text sit, which zcel does not change.
-fn alignment() -> Vec<Section> {
+fn alignment(chart: &Chart, part: chart::Part) -> Vec<Section> {
+    let turn = chart.part_text(part).map(|text| {
+        // The titles beside a plot run up it.
+        let upright = matches!(part, chart::Part::AxisTitle(_)) && !chart.lies_level(part);
+        text.turn.unwrap_or(if upright { -90. } else { 0. })
+    });
+    let turn = f64::from(turn.unwrap_or(0.));
+    let takes = chart.part_takes(part).turn;
+    let mut rows = missing(&[(
+        "Vertical alignment",
+        Control::Combo(vec!["Middle Centered"], Some(0)),
+    )]);
+    rows.push(
+        set(
+            ChartWhat::TextWay,
+            "Text direction",
+            Control::Combo(
+                names(&WAYS),
+                WAYS.iter().position(|(_, way)| f64::from(*way) == turn),
+            ),
+        )
+        .enabled(takes),
+    );
+    rows.push(
+        set(
+            ChartWhat::TextAngle,
+            "Custom angle",
+            number(Some(turn), Unit::Degrees, (-90., 90.), 1.),
+        )
+        .enabled(takes),
+    );
     vec![Section {
         title: "Alignment",
-        rows: missing(&[
-            (
-                "Vertical alignment",
-                Control::Combo(vec!["Middle Centered"], Some(0)),
-            ),
-            (
-                "Text direction",
-                Control::Combo(vec!["Horizontal"], Some(0)),
-            ),
-            (
-                "Custom angle",
-                number(Some(0.), Unit::Degrees, (-90., 90.), 1.),
-            ),
-        ]),
+        rows,
     }]
+}
+
+/// The presets of a kind of effect a part of a chart is drawn with: no
+/// shadows inside it, nor any of another size or slant.
+fn plain_presets(kind: EffectKind) -> Vec<(&'static str, Effects)> {
+    let plain = |e: &Effects| {
+        let cast = e.shadow.as_ref();
+        e.glow.is_some() || cast.is_some_and(|s| s.scale == (1., 1.) && s.skew == (0., 0.))
+    };
+    let looks = presets(kind, false).into_iter();
+    looks
+        .map(|look| (look.name, effects_of(&look)))
+        .filter(|(_, e)| plain(e))
+        .collect()
+}
+
+/// The section of the shadow or the glow of a part that has `now`.
+fn part_effect_section(kind: EffectKind, now: &Effects) -> Section {
+    let mut section = effect_section(kind, std::slice::from_ref(now), false);
+    let looks = plain_presets(kind);
+    let same = |e: &Effects| {
+        let numbers = [
+            EffectPart::Transparency,
+            EffectPart::Size,
+            EffectPart::Blur,
+            EffectPart::Angle,
+            EffectPart::Distance,
+        ];
+        let near = |part| {
+            let (a, b) = (number_of(e, kind, part), number_of(now, kind, part));
+            (a - b).abs() < 0.6
+        };
+        let color = |e: &Effects| match kind {
+            EffectKind::Shadow => e.shadow.as_ref().map(|s| s.color.base),
+            _ => e.glow.as_ref().map(|g| g.1.base),
+        };
+        color(e) == color(now) && numbers.into_iter().all(near)
+    };
+    let none = now.shadow.is_none() && kind == EffectKind::Shadow
+        || now.glow.is_none() && kind == EffectKind::Glow;
+    let at = match none {
+        true => Some(0),
+        false => looks.iter().position(|(_, e)| same(e)).map(|n| n + 1),
+    };
+    let first = match kind {
+        EffectKind::Shadow => "No Shadow",
+        _ => "No Glow",
+    };
+    for row in &mut section.rows {
+        if row.what == What::EffectPreset(kind) {
+            let names = std::iter::once(first).chain(looks.iter().map(|l| l.0));
+            row.control = Control::Combo(names.collect(), at);
+        }
+        if row.what == What::Effect(EffectKind::Shadow, EffectPart::Size) {
+            row.enabled = false;
+        }
+    }
+    section
 }
 
 /// What a part is called in the pane's title and in the name of the list
@@ -402,6 +496,16 @@ impl GridState {
             FormatPage::FillLine => self.part_fill_line(&chart, part, memory),
             FormatPage::Effects => {
                 let mut sections = off(self.effect_sections());
+                if chart.part_takes(part).effects {
+                    let now = self.part_effects(&chart, part);
+                    let own = [EffectKind::Shadow, EffectKind::Glow]
+                        .map(|kind| part_effect_section(kind, &now));
+                    for section in own {
+                        if let Some(at) = sections.iter().position(|s| s.title == section.title) {
+                            sections[at] = section;
+                        }
+                    }
+                }
                 let kept: &[&str] = match part {
                     chart::Part::Legend => &["Shadow", "Glow", "Soft Edges"],
                     _ => &["Shadow", "Glow", "Soft Edges", "3-D Format"],
@@ -411,7 +515,7 @@ impl GridState {
             }
             // The chart's own size.
             FormatPage::Size if part == chart::Part::ChartArea => return None,
-            FormatPage::Size => alignment(),
+            FormatPage::Size => alignment(&chart, part),
             FormatPage::TextFill => self.part_text_fill(&chart, part),
             FormatPage::TextEffects => off(self.text_effect_sections()),
             FormatPage::TextBox => off(vec![self.text_box_section()]),
@@ -831,8 +935,8 @@ impl GridState {
             P::Series(index) | P::Point { series: index, .. } => {
                 vec![series_section(chart, index, part.point())]
             }
-            P::DataLabels(index) => self.label_sections(chart, index, false),
-            P::DataLabel { series, .. } => self.label_sections(chart, series, true),
+            P::DataLabels(index) => self.label_sections(chart, index, None),
+            P::DataLabel { series, point } => self.label_sections(chart, series, Some(point)),
             P::Axis(n) => self.axis_sections(chart, n % 4),
             P::Trendline { series, n } => trendline(chart, series, n)
                 .map(|t| trend_section(&self.series_name(chart, series), t))
@@ -894,7 +998,8 @@ impl GridState {
         format.map_or_else(|| "General".to_owned(), |f| f.code().to_owned())
     }
 
-    fn label_sections(&self, chart: &Chart, index: u32, single: bool) -> Vec<Section> {
+    /// Of the labels of a series, or of the one of `point`.
+    fn label_sections(&self, chart: &Chart, index: u32, point: Option<u32>) -> Vec<Section> {
         let Some(labels) = chart.series_of(index).and_then(|s| s.labels()) else {
             return Vec::new();
         };
@@ -902,11 +1007,27 @@ impl GridState {
             .series_at(index)
             .is_some_and(|(p, _)| matches!(chart.plots[p].kind, PlotKind::Pie { .. }));
         let mut rows = vec![heading("Label Contains")];
-        if !single {
-            rows.extend(missing(&[(
-                "Value From Cells",
-                Control::Check(Some(false)),
-            )]));
+        if let Some(point) = point {
+            // Typed on the chart itself in Excel.
+            let data = self.book.chart_data(self.sheet, chart);
+            let says = chart.label_says(&data, index, point).unwrap_or_default();
+            rows.push(set(ChartWhat::LabelText, "Label Text", Control::Edit(says)));
+        } else {
+            // Excel asks for the cells in a dialog when it is ticked.
+            let cells = labels.cells.as_ref();
+            rows.push(
+                check(
+                    ChartWhat::SaysCells,
+                    "Value From Cells",
+                    labels.from_cells && cells.is_some(),
+                )
+                .enabled(cells.is_some()),
+            );
+            rows.push(set(
+                ChartWhat::LabelCells,
+                "Select Data Label Range",
+                Control::Edit(cells.map(chart::Source::input).unwrap_or_default()),
+            ));
         }
         rows.extend([
             check(ChartWhat::SaysSeries, "Series Name", labels.series),
@@ -932,7 +1053,11 @@ impl GridState {
                 SEPARATORS.iter().position(|(_, s)| *s == own),
             ),
         ));
-        rows.extend(missing(&[("Reset Label Text", Control::Button)]));
+        let own = match point {
+            Some(point) => chart::of_point(&labels.own, point).is_some(),
+            None => !labels.own.is_empty(),
+        };
+        rows.push(set(ChartWhat::ResetText, "Reset Label Text", Control::Button).enabled(own));
         let (places, at) = chart.label_places(index);
         if !places.is_empty() {
             let named: Vec<&'static str> = places.iter().map(|p| place_name(*p)).collect();
@@ -955,10 +1080,13 @@ impl GridState {
             },
             number_section(&code, labels.format.is_none()),
         ];
-        if single {
-            // What a label says is said of all of its series.
+        if point.is_some() {
+            // What else a label says is said of all of its series.
             for row in sections.iter_mut().flat_map(|s| &mut s.rows) {
-                row.enabled = false;
+                row.enabled &= matches!(
+                    row.what,
+                    What::Chart(ChartWhat::LabelText | ChartWhat::ResetText)
+                );
             }
         }
         sections
@@ -1047,12 +1175,24 @@ impl GridState {
                 ),
             ]);
         } else {
-            let kinds = [
-                ("Automatically select based on data", false),
-                ("Text axis", false),
-                ("Date axis", false),
-            ];
-            options = missing(&[("Axis Type", Control::Radios(kinds.into(), Some(0)))]);
+            options = Vec::new();
+            options.push(
+                radios(
+                    ChartWhat::AxisType,
+                    "Axis Type",
+                    &[
+                        "Automatically select based on data",
+                        "Text axis",
+                        "Date axis",
+                    ],
+                    match axis.kind {
+                        AxisKind::Auto => Some(0),
+                        AxisKind::Text => Some(1),
+                        AxisKind::Date => Some(2),
+                    },
+                )
+                .enabled(chart.has_axes() && chart.pivot.is_none() && n == 0),
+            );
             options.push(radios(
                 ChartWhat::Crosses,
                 crossing,
@@ -1223,6 +1363,14 @@ impl GridState {
             let fade = Fade::new(gradient, &self.book.theme().colors.colors);
             return Some(self.format_chart_part(&[FormatEdit::Gradient(fade)]));
         }
+        if matches!(
+            what,
+            What::EffectPreset(_) | What::EffectColor(_) | What::Effect(..)
+        ) {
+            let now = self.part_effects(&chart, part);
+            let edit = self.effect_edit(&now, what, value);
+            return Some(edit.is_some_and(|edit| self.format_chart_part(&[edit])));
+        }
         let edit = match (what, value) {
             (What::Chart(what), _) => return Some(self.set_part_option(part, what, value)),
             (What::Paint(Part::Fill), Value::Choice(5)) => {
@@ -1270,6 +1418,156 @@ impl GridState {
         Some(edit.is_some_and(|edit| self.format_chart_part(&[edit])))
     }
 
+    /// Has the labels of the series of `index` say the cells `typed`
+    /// names; nothing for a reference that is none.
+    fn label_cells(&mut self, index: u32, typed: &str) -> bool {
+        let typed = typed.trim();
+        let formula = typed.strip_prefix('=').unwrap_or(typed).trim();
+        if formula.is_empty() {
+            return self.set_on_chart(|chart| {
+                let labels = labels_mut(chart, index);
+                labels.is_some_and(|labels| {
+                    let had = labels.cells.is_some();
+                    labels.read_cells(None);
+                    had
+                })
+            });
+        }
+        if !self.book.chart_formula_reads_cells(self.sheet, formula) {
+            return false;
+        }
+        let mut source = chart::Source::reading(formula);
+        let said = self.book.chart_source(self.sheet, &source, false).0;
+        source.cached = said
+            .into_iter()
+            .map(|(_, text)| (!text.is_empty()).then_some(chart::Datum::Text(text)))
+            .collect();
+        self.set_on_chart(|chart| {
+            let Some(labels) = labels_mut(chart, index) else {
+                return false;
+            };
+            labels.read_cells(Some(source));
+            true
+        })
+    }
+
+    /// The shadow and the glow a part has, as those of a shape are said.
+    fn part_effects(&self, chart: &Chart, part: chart::Part) -> Effects {
+        let Some(now) = chart.part_surface(part) else {
+            return Effects::default();
+        };
+        let format = chart.part_format(part);
+        let color = |shade: chart::look::Shade, ink: Option<&Ink>| {
+            let theme = ink.filter(|ink| ink.rgb == shade.rgb);
+            let color = theme.and_then(|ink| ink.theme.clone());
+            let color = color.unwrap_or_else(|| ShapeColor::rgb(shade.rgb));
+            with_opaque(&color, f64::from(shade.alpha))
+        };
+        let emu = |px: f32| (f64::from(px) * 9525.).round();
+        let cast = format.and_then(|f| f.shadow.as_ref()?.as_ref());
+        let glow = format.and_then(|f| f.glow.as_ref()?.as_ref());
+        Effects {
+            shadow: now.shadow.map(|s| Shadow {
+                color: color(s.shade, cast.map(|c| &c.ink)),
+                blur: emu(s.blur),
+                distance: emu(s.offset.0.hypot(s.offset.1)),
+                way: match cast {
+                    // One not moved keeps the way it would be.
+                    Some(cast) => f64::from(cast.angle),
+                    None => f64::from(s.offset.1.atan2(s.offset.0).to_degrees()).rem_euclid(360.),
+                },
+                scale: (1., 1.),
+                skew: (0., 0.),
+                fixed: (0.5, 0.5),
+                turns: false,
+            }),
+            glow: now
+                .glow
+                .map(|g| (emu(g.blur / 2.), color(g.shade, glow.map(|g| &g.0)))),
+            ..Effects::default()
+        }
+    }
+
+    /// What setting `what`, a control of a shadow or of a glow, to `value`
+    /// is on a part that has `now`.
+    fn effect_edit(&self, now: &Effects, what: What, value: &Value) -> Option<FormatEdit> {
+        let (What::EffectPreset(kind) | What::EffectColor(kind) | What::Effect(kind, _)) = what
+        else {
+            return None;
+        };
+        let mut next = now.clone();
+        // As a shape gets one when a number of it is set.
+        let shadow = next.shadow.clone().unwrap_or(Shadow {
+            color: with_opaque(&ShapeColor::rgb(0), 0.43),
+            blur: 4. * POINT,
+            distance: 4. * POINT,
+            way: 90.,
+            scale: (1., 1.),
+            skew: (0., 0.),
+            fixed: (0.5, 0.5),
+            turns: false,
+        });
+        let glow = next.glow.clone();
+        let glow = glow.unwrap_or((10. * POINT, with_opaque(&ShapeColor::theme(4), 0.4)));
+        let shadowed = kind == EffectKind::Shadow;
+        match (what, value) {
+            (What::EffectPreset(_), Value::Choice(0)) => match shadowed {
+                true => next.shadow = None,
+                false => next.glow = None,
+            },
+            (What::EffectPreset(_), Value::Choice(n)) => {
+                let (_, preset) = plain_presets(kind).into_iter().nth(n - 1)?;
+                match shadowed {
+                    true => next.shadow = preset.shadow,
+                    false => next.glow = preset.glow,
+                }
+            }
+            (What::EffectColor(_), Value::Color(color)) => {
+                let was = if shadowed {
+                    &now.shadow.as_ref().map(|s| &s.color)
+                } else {
+                    &now.glow.as_ref().map(|g| &g.1)
+                };
+                let seen = was.map_or(1., |c| f64::from(c.resolve(&[], Rgba::BLACK).alpha));
+                let color = with_opaque(color, seen);
+                match shadowed {
+                    true => next.shadow = Some(Shadow { color, ..shadow }),
+                    false => next.glow = Some((glow.0, color)),
+                }
+            }
+            (What::Effect(_, part), Value::Number(v)) if shadowed => {
+                let mut to = shadow;
+                match part {
+                    EffectPart::Transparency => to.color = with_opaque(&to.color, 1. - v / 100.),
+                    EffectPart::Blur => to.blur = v * POINT,
+                    EffectPart::Angle => to.way = *v,
+                    EffectPart::Distance => to.distance = v * POINT,
+                    EffectPart::Size => return None,
+                }
+                next.shadow = Some(to);
+            }
+            (What::Effect(_, part), Value::Number(v)) => {
+                let (size, color) = glow;
+                next.glow = Some(match part {
+                    EffectPart::Transparency => (size, with_opaque(&color, 1. - v / 100.)),
+                    EffectPart::Size => (v * POINT, color),
+                    _ => return None,
+                });
+            }
+            _ => return None,
+        }
+        let points = |emu: f64| (emu / POINT) as f32;
+        Some(match shadowed {
+            true => FormatEdit::Shadow(next.shadow.map(|s| Cast {
+                ink: self.ink(&s.color),
+                blur: points(s.blur),
+                distance: points(s.distance),
+                angle: s.way as f32,
+            })),
+            false => FormatEdit::Glow(next.glow.map(|(size, c)| (self.ink(&c), points(size)))),
+        })
+    }
+
     /// The one colour the fill or the outline of a part has, as it was
     /// picked, and how much of it is seen.
     fn part_shade(&self, chart: &Chart, part: chart::Part, of: Part) -> Option<(ShapeColor, f64)> {
@@ -1285,10 +1583,23 @@ impl GridState {
 
     fn set_part_option(&mut self, part: chart::Part, what: ChartWhat, value: &Value) -> bool {
         use chart::Part as P;
+        let turn = match (what, value) {
+            (ChartWhat::TextWay, Value::Choice(to)) => WAYS.get(*to).map(|way| way.1),
+            (ChartWhat::TextAngle, Value::Number(degrees)) => Some(*degrees as f32),
+            _ => None,
+        };
+        if let Some(turn) = turn {
+            return self.format_chart_part(&[FormatEdit::Turn(turn)]);
+        }
         if let (P::Series(index), Some((_, chart, _))) = (part, self.part_shown())
             && let Some(edit) = self.marker_edit(&chart, index, what, value)
         {
             return self.format_chart_part(&[FormatEdit::Marker(edit)]);
+        }
+        if let (ChartWhat::LabelCells, Value::Text(typed), P::DataLabels(index)) =
+            (what, value, part)
+        {
+            return self.label_cells(index, typed);
         }
         // What the cells say is what a format of its own starts from, and
         // a trendline's own name.
@@ -1308,6 +1619,18 @@ impl GridState {
                 set_series(chart, (index, part.point()), what, value)
             }
             P::DataLabels(index) => set_labels(chart, index, what, value, source),
+            P::DataLabel { series, point } => {
+                let Some(labels) = labels_mut(chart, series) else {
+                    return false;
+                };
+                match (what, value) {
+                    (ChartWhat::LabelText, Value::Text(text)) => {
+                        labels.say(point, Some(text.as_str()).filter(|t| !t.is_empty()))
+                    }
+                    (ChartWhat::ResetText, _) => labels.say(point, None),
+                    _ => false,
+                }
+            }
             P::Axis(n) => set_axis(chart, n % 4, what, value, source),
             P::Trendline { series, n } | P::TrendlineLabel { series, n } => {
                 set_trendline(chart, series, n as usize, what, value, &source)
@@ -1742,6 +2065,14 @@ fn set_series(
     }
 }
 
+/// The labels of the series of `index`, to be changed.
+fn labels_mut(chart: &mut Chart, index: u32) -> Option<&mut DataLabels> {
+    let (plot, at) = chart.series_at(index)?;
+    let series = &mut chart.plots[plot].series[at];
+    series.labels()?;
+    series.detail.labels.as_mut()
+}
+
 fn set_labels(
     chart: &mut Chart,
     index: u32,
@@ -1758,6 +2089,14 @@ fn set_labels(
         return false;
     };
     let changed = match (what, value) {
+        (ChartWhat::SaysCells, Value::On(on)) if labels.cells.is_some() => {
+            put(&mut labels.from_cells, *on)
+        }
+        (ChartWhat::ResetText, _) => {
+            let had = !labels.own.is_empty();
+            labels.own.clear();
+            had
+        }
         (ChartWhat::SaysSeries, Value::On(on)) => put(&mut labels.series, *on),
         (ChartWhat::SaysCategory, Value::On(on)) => put(&mut labels.category, *on),
         (ChartWhat::SaysValue, Value::On(on)) => put(&mut labels.value, *on),
@@ -1826,6 +2165,10 @@ fn set_axis(chart: &mut Chart, n: usize, what: ChartWhat, value: &Value, source:
         (ChartWhat::Log, Value::On(on)) => put(&mut axis.log, on.then_some(10.)),
         (ChartWhat::LogBase, Value::Number(v)) => put(&mut axis.log, Some(*v)),
         (ChartWhat::Reversed, Value::On(on)) => put(&mut axis.reversed, *on),
+        (ChartWhat::AxisType, Value::Choice(to)) => {
+            let kinds = [AxisKind::Auto, AxisKind::Text, AxisKind::Date];
+            kinds.get(*to).is_some_and(|to| put(&mut axis.kind, *to))
+        }
         (ChartWhat::MajorTicks | ChartWhat::MinorTicks, Value::Choice(to)) => {
             let slot = match what {
                 ChartWhat::MajorTicks => &mut axis.ticks,

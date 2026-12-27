@@ -6,8 +6,9 @@ use super::look::{self, Lettering, Stroke, Surface};
 use super::parts::{self, Part};
 use super::places::Place;
 use super::{
-    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LabelPos, Mark, Plot,
-    PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit, fit::Fit, series_color,
+    Align, Chart, ChartData, DataLabels, DataTable, ErrorBars, Grouping, LabelField, LabelPiece,
+    LabelPos, Mark, Plot, PlotKind, SeriesData, Span, TrendKind, Trendline, error_extents, fit,
+    fit::Fit, of_point, series_color,
 };
 use crate::{NumberFormat, format_general};
 
@@ -27,7 +28,11 @@ pub(super) struct Frame {
     /// A scatter chart's x axis: where it starts and ends.
     pub x_scale: Option<(f64, f64)>,
     pub x_log: Option<f64>,
+    /// How many places a category axis has: one for each category, or
+    /// those of [`Self::places`].
     pub count: usize,
+    /// The place of each category, on an axis of dates.
+    pub places: Option<Vec<usize>>,
     /// Whether the categories of each group run the other way.
     pub category_reversed: [bool; 2],
     /// The first and last categories are on the edges of the plot, as an
@@ -78,7 +83,9 @@ impl Frame {
         let bars = 1. + (count.max(1) - 1) as f32 * step;
         let width = self.band() / (bars + gap.max(0.));
         let inset = (self.band() - width * bars) / 2.;
-        let starts: Vec<f32> = (0..self.count).map(|i| self.band_start(group, i)).collect();
+        let starts: Vec<f32> = (0..self.points())
+            .map(|i| self.band_start(group, i))
+            .collect();
         let reversed = self.category_reversed[group];
         move |i, n| {
             let slot = if reversed { count - 1 - n } else { n };
@@ -118,9 +125,20 @@ impl Frame {
         v >= v0.min(v1) - slack && v <= v0.max(v1) + slack
     }
 
-    /// Where category `i` (from 0) starts along its axis. Bars run top to
-    /// bottom from the last category, as Excel draws them.
+    /// How many categories there are.
+    pub fn points(&self) -> usize {
+        self.places.as_ref().map_or(self.count, Vec::len)
+    }
+
+    /// Where category `i` (from 0) starts along its axis.
     pub fn band_start(&self, group: usize, i: usize) -> f32 {
+        let place = self.places.as_ref().map_or(i, |p| p[i]);
+        self.slot_start(group, place)
+    }
+
+    /// Where place `i` (from 0) starts along a category axis. Bars run top
+    /// to bottom from the last category, as Excel draws them.
+    pub fn slot_start(&self, group: usize, i: usize) -> f32 {
         let i = if self.category_reversed[group] {
             self.count - 1 - i
         } else {
@@ -138,6 +156,15 @@ impl Frame {
     /// The middle of category `x`, counting from 1, and between two.
     pub fn category_at(&self, group: usize, x: f64) -> f32 {
         let mut i = x - 1.;
+        if let Some(places) = &self.places {
+            // Between the places of the two it is between.
+            let last = places.len().saturating_sub(1);
+            let before = (i.max(0.) as usize).min(last);
+            let place = |n: usize| places[n.min(last)] as f64;
+            let step = place(before + 1) - place(before);
+            let step = if before == last { 1. } else { step };
+            i = place(before) + (i - before as f64) * step;
+        }
         if self.category_reversed[group] {
             i = (self.count as f64 - 1.) - i;
         }
@@ -467,7 +494,7 @@ pub(super) fn draw_plot_lines(
     let line_like = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Stock);
     let drop = lines.drop && (line_like || matches!(plot.kind, PlotKind::Area { .. }));
     let at = |v: f64| frame.value_at(group, frame.clamp(group, v));
-    for i in 0..frame.count {
+    for i in 0..frame.points() {
         let x = frame.band_start(group, i) + frame.band() / 2.;
         let ends = || spans.iter().filter_map(|s| Some(s.get(i).copied()??.1));
         let high = ends().fold(f64::NEG_INFINITY, f64::max);
@@ -640,7 +667,7 @@ pub(super) fn draw_table(
             if plot.kind.is_lined() {
                 body = Surface::solid(super::series_color(chart, plot, s));
             }
-            body.shadow = None;
+            (body.shadow, body.glow) = (None, None);
             look::paint_rect((x, y, 8., 8.), &body, ground, marks);
             x += 12.;
         }
@@ -872,42 +899,64 @@ pub(super) fn label_text(
         .map(NumberFormat::new)
         .or_else(|| d.format.clone())
         .filter(|f| !f.is_general());
-    let mut parts: Vec<String> = Vec::new();
-    if labels.series {
-        parts.push(d.name.clone());
-    }
-    if labels.category {
-        parts.push(d.categories.get(i).cloned().unwrap_or_default());
-    }
-    if labels.value {
-        parts.push(match &format {
-            Some(f) => f.format(value),
-            None => format_general(value),
-        });
-    }
-    if labels.percent
-        && let Some(share) = share
-    {
-        parts.push(match &format {
-            Some(f) if f.code().contains('%') && !labels.value => f.format(share),
-            _ => format!("{}%", (share * 100.).round()),
-        });
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    // Excel's own separator is a new line on a pie, else a comma.
-    let separator = labels
-        .separator
-        .clone()
-        .unwrap_or_else(|| if pie { "\n" } else { ", " }.to_owned());
+    let says = |field: LabelField| {
+        Some(match field {
+            LabelField::Cells => d.notes.get(i).filter(|t| !t.is_empty())?.clone(),
+            LabelField::Series => d.name.clone(),
+            LabelField::Category => d.categories.get(i).cloned().unwrap_or_default(),
+            LabelField::Value => match &format {
+                Some(f) => f.format(value),
+                None => format_general(value),
+            },
+            LabelField::Percent => match &format {
+                Some(f) if f.code().contains('%') && !labels.value => f.format(share?),
+                _ => format!("{}%", (share? * 100.).round()),
+            },
+        })
+    };
+    let said = match of_point(&labels.own, i as u32) {
+        Some(own) => own
+            .iter()
+            .map(|piece| match piece {
+                LabelPiece::Text(text) => text.clone(),
+                LabelPiece::Field(field) => says(*field).unwrap_or_default(),
+            })
+            .collect(),
+        None => {
+            let parts: Vec<String> = labels.fields().filter_map(says).collect();
+            if parts.is_empty() {
+                return None;
+            }
+            // Excel's own separator is a new line on a pie, else a comma.
+            let separator = labels
+                .separator
+                .clone()
+                .unwrap_or_else(|| if pie { "\n" } else { ", " }.to_owned());
+            parts.join(&separator)
+        }
+    };
     Some(
-        parts
-            .join(&separator)
-            .split('\n')
+        said.split('\n')
             .map(|l| l.trim_end_matches('\r').to_owned())
             .collect(),
     )
+}
+
+impl Chart {
+    /// What the label of `point` of the series of `index` says, its lines
+    /// after one another; `None` for a point with none.
+    pub fn label_says(&self, data: &ChartData, index: u32, point: u32) -> Option<String> {
+        let (plot, at) = self.series_at(index)?;
+        let labels = self.plots[plot].series[at].labels()?;
+        let d = data.plots.get(plot)?.get(at)?;
+        let pie = matches!(self.plots[plot].kind, PlotKind::Pie { .. });
+        let share = pie.then(|| {
+            let whole: f64 = d.values.iter().flatten().map(|v| v.abs()).sum();
+            let own = d.values.get(point as usize).copied().flatten();
+            own.unwrap_or(0.).abs() / whole
+        });
+        label_text(labels, d, point as usize, share, pie).map(|lines| lines.join("\n"))
+    }
 }
 
 /// How wide and high the lines of a label are, turned as they are.
@@ -938,6 +987,8 @@ fn draw_label(
     marks: &mut Vec<Mark>,
     part: Part,
     own: Option<&Place>,
+    // What the box points at, if it does.
+    tip: Option<(f32, f32)>,
 ) {
     let (w, h) = label_size(lines, text, measure);
     let left = match align {
@@ -954,7 +1005,10 @@ fn draw_label(
     };
     let place = (left - PAD.0, y - PAD.1, w + PAD.0 * 2., h + PAD.1 * 2.);
     parts::note_box(part, place);
-    if *surface != Surface::NONE {
+    let pointed = tip.and_then(|tip| wedge(place, tip));
+    if let Some(corners) = pointed {
+        look::paint(&corners, surface, ground, marks);
+    } else if *surface != Surface::NONE {
         look::paint_rect(place, surface, ground, marks);
     }
     let turn = text.turn.unwrap_or(0.);
@@ -971,6 +1025,41 @@ fn draw_label(
     for (n, line) in lines.iter().enumerate() {
         marks.push(text.mark(x, y + n as f32 * text.line(), line, align));
     }
+}
+
+/// The corners of the box `(x, y, w, h)` with a wedge from its side to
+/// `tip`, as `wedgeRectCallout` has them; `None` for a tip inside it.
+fn wedge((x, y, w, h): (f32, f32, f32, f32), tip: (f32, f32)) -> Option<Vec<(f32, f32)>> {
+    let (dx, dy) = (tip.0 - (x + w / 2.), tip.1 - (y + h / 2.));
+    if w <= 0. || h <= 0. || (dx.abs() <= w / 2. && dy.abs() <= h / 2.) {
+        return None;
+    }
+    let (r, b) = (x + w, y + h);
+    // It leaves the half of a side that is nearer to the tip.
+    let foot = |from: f32, length: f32, on: bool| {
+        let start = if on { 7. } else { 2. };
+        [start, start + 3.].map(|n| from + length * n / 12.)
+    };
+    let [left, right] = foot(x, w, dx > 0.);
+    let [upper, lower] = foot(y, h, dy > 0.);
+    let upright = dy.abs() * w > dx.abs() * h;
+    let mut out = vec![(x, y)];
+    if upright && dy < 0. {
+        out.extend([(left, y), tip, (right, y)]);
+    }
+    out.push((r, y));
+    if !upright && dx > 0. {
+        out.extend([(r, upper), tip, (r, lower)]);
+    }
+    out.push((r, b));
+    if upright && dy > 0. {
+        out.extend([(right, b), tip, (left, b)]);
+    }
+    out.push((x, b));
+    if !upright && dx <= 0. {
+        out.extend([(x, lower), tip, (x, upper)]);
+    }
+    Some(out)
 }
 
 /// The room between a label's text and its box.
@@ -1001,7 +1090,9 @@ pub(super) fn draw_labels(
         // The room at the ends of a label's lines is wider than that over
         // them, and is what lies next to the bar once it is turned.
         let turn = look.0.turn.unwrap_or(0.).to_radians();
-        let gap = 3. + 4.5 * turn.sin().abs();
+        // A callout's box is clear of what it points at.
+        let clear = if labels.callout { 3. } else { 0. };
+        let gap = 3. + 4.5 * turn.sin().abs() + clear;
         let (x, y, align) = match at.anchor {
             Anchor::Bar { base, end, across } if horizontal => {
                 // Rightwards for a positive value, unless reversed: the
@@ -1032,7 +1123,7 @@ pub(super) fn draw_labels(
                 (across, y, Align::Center)
             }
             Anchor::Point { x, y, centred } => {
-                let away = 6.;
+                let away = 6. + clear * 4. / 3.;
                 match if centred { LabelPos::Center } else { position } {
                     LabelPos::Right => (x + away, y - height / 2., Align::Start),
                     LabelPos::Left => (x - away, y - height / 2., Align::End),
@@ -1047,8 +1138,18 @@ pub(super) fn draw_labels(
             point: at.point as u32,
         };
         let own = chart.place(part);
+        // As far into a bar as the box is high, but no further than its
+        // middle; and a point itself.
+        let high = height + PAD.1 * 2.;
+        let into = |base: f32, end: f32| end + (base - end).clamp(-high * 2., high * 2.) / 2.;
+        let tip = match at.anchor {
+            Anchor::Bar { base, end, across } if horizontal => (into(base, end), across),
+            Anchor::Bar { base, end, across } => (across, into(base, end)),
+            Anchor::Point { x, y, .. } => (x, y),
+        };
+        let tip = labels.callout.then_some(tip);
         draw_label(
-            &lines, x, y, align, &look, ground, measure, marks, part, own,
+            &lines, x, y, align, &look, ground, measure, marks, part, own, tip,
         );
     }
 }
@@ -1129,6 +1230,9 @@ pub(super) fn pie_labels(
                 ),
             },
             half,
+            tip: labels
+                .callout
+                .then_some((cx + radius * dir.0, cy + radius * dir.1 * squash)),
             lines,
             look,
             part: Part::DataLabel {
@@ -1147,7 +1251,7 @@ pub(super) fn pie_labels(
     // A line to its slice for a label that is away from `home`.
     let lead = |label: &PieLabel, home: (f32, f32), marks: &mut Vec<Mark>| {
         let moved = (label.middle.0 - home.0).hypot(label.middle.1 - home.1);
-        if moved > 10. {
+        if moved > 10. && label.tip.is_none() {
             let far = radius + label.out;
             let edge = (cx + far * label.dir.0, cy + far * label.dir.1);
             // To the side of the label nearest the slice.
@@ -1200,6 +1304,8 @@ struct PieLabel {
     out: f32,
     middle: (f32, f32),
     half: (f32, f32),
+    /// Where a callout points: the edge of its slice.
+    tip: Option<(f32, f32)>,
     lines: Vec<String>,
     look: (Lettering, Surface),
     part: Part,
@@ -1219,6 +1325,7 @@ impl PieLabel {
             marks,
             self.part,
             None,
+            self.tip,
         );
     }
 }

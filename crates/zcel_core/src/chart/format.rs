@@ -214,6 +214,29 @@ impl MarkerFormat {
 /// The size in points of the markers Excel gives a line.
 const MARKER: f32 = 5.;
 
+/// A shadow cast behind a part: its colour, how far its edge is spread and
+/// how far it is moved, in points, and which way, in degrees clockwise
+/// from the right.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cast {
+    pub ink: Ink,
+    pub blur: f32,
+    pub distance: f32,
+    pub angle: f32,
+}
+
+impl Cast {
+    fn shadow(&self) -> look::Shadow {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let far = self.distance * PX;
+        look::Shadow {
+            shade: self.ink.shade(),
+            blur: self.blur * PX,
+            offset: (far * cos, far * sin),
+        }
+    }
+}
+
 /// One thing set on a part.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FormatEdit {
@@ -235,6 +258,13 @@ pub enum FormatEdit {
     Size(f32),
     /// The colour of its text.
     Color(Ink),
+    /// How its text is turned, in degrees clockwise from level, up to 90
+    /// either way.
+    Turn(f32),
+    /// Its shadow, or none.
+    Shadow(Option<Cast>),
+    /// The colour of its glow and how far it reaches in points, or none.
+    Glow(Option<(Ink, f32)>),
     /// Of the points of a line.
     Marker(MarkerEdit),
 }
@@ -255,8 +285,11 @@ pub struct PartFormat {
     pub family: Option<Option<Family>>,
     pub size: Option<f32>,
     pub color: Option<Ink>,
+    pub turn: Option<f32>,
     /// In the place of `fill`.
     pub gradient: Option<Fade>,
+    pub shadow: Option<Option<Cast>>,
+    pub glow: Option<Option<(Ink, f32)>>,
     pub marker: MarkerFormat,
 }
 
@@ -286,6 +319,9 @@ impl PartFormat {
             FormatEdit::Family(family) => self.family = Some(family),
             FormatEdit::Size(size) => self.size = Some(size),
             FormatEdit::Color(color) => self.color = Some(color),
+            FormatEdit::Turn(turn) => self.turn = Some(turn),
+            FormatEdit::Shadow(cast) => self.shadow = Some(cast),
+            FormatEdit::Glow(glow) => self.glow = Some(glow),
             FormatEdit::Marker(edit) => self.marker.set(edit),
         }
     }
@@ -314,6 +350,9 @@ impl PartFormat {
             self.family.map(FormatEdit::Family),
             self.size.map(FormatEdit::Size),
             self.color.clone().map(FormatEdit::Color),
+            self.turn.map(FormatEdit::Turn),
+            self.shadow.clone().map(FormatEdit::Shadow),
+            self.glow.clone().map(FormatEdit::Glow),
         ]
         .into_iter()
         .flatten()
@@ -328,6 +367,8 @@ impl PartFormat {
             || self.line.is_some()
             || self.weight.is_some()
             || self.dash.is_some()
+            || self.shadow.is_some()
+            || self.glow.is_some()
     }
 
     /// Whether it says anything of text.
@@ -338,6 +379,7 @@ impl PartFormat {
             || self.family.is_some()
             || self.size.is_some()
             || self.color.is_some()
+            || self.turn.is_some()
     }
 }
 
@@ -347,7 +389,10 @@ pub struct Takes {
     pub fill: bool,
     pub line: bool,
     pub text: bool,
+    pub turn: bool,
     pub marker: bool,
+    /// A shadow and a glow.
+    pub effects: bool,
 }
 
 impl Takes {
@@ -355,7 +400,9 @@ impl Takes {
         fill: false,
         line: false,
         text: false,
+        turn: false,
         marker: false,
+        effects: false,
     };
 
     fn takes(self, edit: &FormatEdit) -> bool {
@@ -363,6 +410,8 @@ impl Takes {
             FormatEdit::Fill(_) | FormatEdit::Gradient(_) => self.fill,
             FormatEdit::Line(_) | FormatEdit::Weight(_) | FormatEdit::Dash(_) => self.line,
             FormatEdit::Marker(_) => self.marker,
+            FormatEdit::Turn(_) => self.turn,
+            FormatEdit::Shadow(_) | FormatEdit::Glow(_) => self.effects,
             _ => self.text,
         }
     }
@@ -399,6 +448,14 @@ fn shape(surface: &mut Surface, edit: &FormatEdit) {
     match edit {
         FormatEdit::Fill(ink) => fill(surface, ink.as_ref()),
         FormatEdit::Gradient(fade) => surface.fill = fade.paint(),
+        FormatEdit::Shadow(cast) => surface.shadow = cast.as_ref().map(Cast::shadow),
+        FormatEdit::Glow(glow) => {
+            surface.glow = glow.as_ref().map(|(ink, reach)| look::Shadow {
+                shade: ink.shade(),
+                blur: reach * PX * 2.,
+                offset: (0., 0.),
+            });
+        }
         _ => surface.line = outline(surface.line, edit),
     }
 }
@@ -424,6 +481,7 @@ fn letters(text: &mut Lettering, edit: &FormatEdit) {
         FormatEdit::Family(family) => text.face.family = *family,
         FormatEdit::Size(points) => text.size = points * 96. / 72.,
         FormatEdit::Color(ink) => text.color = ink.rgb,
+        FormatEdit::Turn(degrees) => text.turn = Some(degrees.clamp(-90., 90.)),
         _ => {}
     }
 }
@@ -502,11 +560,30 @@ impl Chart {
             Part::Series(_) => line && !fill,
             _ => false,
         };
+        let turn = match part {
+            Part::Title | Part::AxisTitle(_) | Part::DataLabels(_) | Part::DataLabel { .. } => true,
+            // The names round a net and those in depth lie level.
+            Part::Axis(_) => {
+                let flat = |p: &super::Plot| {
+                    !matches!(p.kind, PlotKind::Radar { .. } | PlotKind::Surface { .. })
+                };
+                self.view.is_none() && self.plots.iter().all(flat)
+            }
+            _ => false,
+        };
         Takes {
             fill,
             line,
             text,
+            turn,
             marker,
+            // Those of words alone are not drawn.
+            effects: match part {
+                Part::ChartArea | Part::PlotArea | Part::Legend => true,
+                Part::UpBars | Part::DownBars => true,
+                Part::Series(_) | Part::Point { .. } => line && self.view.is_none(),
+                _ => false,
+            },
         }
     }
 
@@ -1075,6 +1152,47 @@ impl Chart {
     /// of a part it did not have. (Excel's stays dark on a chart area
     /// darkened by hand: `chart-part-formats-more.xlsx`, `DarkTitles`.)
     pub(crate) fn settle_parts(&mut self, was: &Self) {
+        self.settle_kept(was);
+        self.dress_callouts(was);
+    }
+
+    /// Gives labels that have become callouts Excel's look of them: grey
+    /// words in a white box with a grey line round it.
+    fn dress_callouts(&mut self, was: &Self) {
+        let called = |chart: &Self, index: u32| {
+            let labels = chart.series_of(index).and_then(Series::labels);
+            labels.is_some_and(|l| l.callout)
+        };
+        let new: Vec<u32> = self.all_series().map(|s| s.index).collect();
+        let new = new
+            .into_iter()
+            .filter(|i| called(self, *i) && !called(was, *i));
+        let new: Vec<u32> = new.collect();
+        if new.is_empty() {
+            return;
+        }
+        let mut look = self.look().clone();
+        for index in new {
+            let Some((plot, at)) = self.series_at(index) else {
+                continue;
+            };
+            let text = Lettering {
+                turn: Some(0.),
+                ..Lettering::new(0x59_5959, 9. * PX)
+            };
+            let around = Surface {
+                line: Some(Stroke::new(0xBF_BFBF, 1.)),
+                ..Surface::solid(0xFF_FFFF)
+            };
+            self.series_entry(&mut look, plot, at).labels = Some((text, around));
+            self.formats
+                .retain(|(part, _)| *part != Part::DataLabels(index));
+        }
+        self.painted = Painted::new(look);
+    }
+
+    /// [`Self::settle_parts`] but for callouts.
+    fn settle_kept(&mut self, was: &Self) {
         let formats = std::mem::take(&mut self.formats);
         self.formats = formats
             .into_iter()

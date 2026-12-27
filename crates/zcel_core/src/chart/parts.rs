@@ -500,6 +500,24 @@ impl Chart {
         })
     }
 
+    /// Whether the title `part` of an axis lies above or below the plot,
+    /// and not up beside it.
+    pub fn lies_level(&self, part: Part) -> bool {
+        let Part::AxisTitle(n) = part else {
+            return false;
+        };
+        let bars = |p: &super::Plot| {
+            matches!(
+                p.kind,
+                PlotKind::Bar {
+                    horizontal: true,
+                    ..
+                }
+            )
+        };
+        matches!(n % 4, 1 | 2) == self.plots.first().is_some_and(bars)
+    }
+
     /// The series of `index`.
     pub fn series_of(&self, index: u32) -> Option<&Series> {
         self.all_series().find(|s| s.index == index)

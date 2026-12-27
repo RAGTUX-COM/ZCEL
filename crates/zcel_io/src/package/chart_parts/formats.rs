@@ -263,6 +263,17 @@ fn reached(kids: &[Child], steps: &[Step], chart: &Chart) -> Option<String> {
 /// Puts a label of its own for `point` among `kids`, those of a series'
 /// `dLbls`, saying what the others do; where it is.
 fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
+    let label = new_label(kids, point);
+    let before =
+        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+    kids.insert(at, label);
+    at
+}
+
+/// A label for `point` of the series whose labels `kids` are, saying what
+/// the others do.
+pub(super) fn new_label(kids: &[Child], point: u32) -> Child {
     let same: String = kids
         .iter()
         .filter(|k| {
@@ -274,11 +285,7 @@ fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
         .collect();
     let prefix = prefix(kids);
     let xml = format!(r#"<{prefix}:dLbl><{prefix}:idx val="{point}"/>{same}</{prefix}:dLbl>"#);
-    let before =
-        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
-    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
-    kids.insert(at, child(&format!("{prefix}:dLbl"), xml));
-    at
+    child(&format!("{prefix}:dLbl"), xml)
 }
 
 /// The elements `names` of `kids`, one after another.
@@ -602,7 +609,83 @@ fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str)
             }
         }
     }
+    if format.shadow.is_some() || format.glow.is_some() {
+        effects(&mut kids, format, decls);
+    }
     rebuilt(&xml, &kids)
+}
+
+/// A shadow before its numbers are set.
+const NEW_SHADOW: &str = r#"<a:outerShdw blurRad="0" dist="0" dir="0" rotWithShape="0"/>"#;
+
+/// The order of an `effectLst`.
+const EFFECTS: &[&str] = &[
+    "blur",
+    "fillOverlay",
+    "glow",
+    "innerShdw",
+    "outerShdw",
+    "prstShdw",
+    "reflection",
+    "softEdge",
+];
+
+/// The children `kids` of an `spPr` with the shadow and the glow `format`
+/// says; what other effects there are stay.
+fn effects(kids: &mut Vec<Child>, format: &PartFormat, decls: &str) {
+    let was = find(kids, "effectLst");
+    let mut list = was.map(|i| children(&kids[i].xml)).unwrap_or_default();
+    let emu = |points: f32| ((f64::from(points) * 12_700.).round() as i64).to_string();
+    let shade = |ink: &Ink| {
+        let fill = color(ink);
+        let inner = fill.strip_prefix("<a:solidFill>").unwrap_or_default();
+        inner
+            .strip_suffix("</a:solidFill>")
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let add = |list: &mut Vec<Child>, name: &str, xml: String| {
+        let end = EFFECTS.iter().position(|n| *n == name).unwrap_or(0);
+        let at = after(list, &EFFECTS[..end], 0);
+        list.insert(at, child(&format!("a:{name}"), declared(&xml, decls)));
+    };
+    if let Some(glow) = &format.glow {
+        list.retain(|k| local(&k.name) != "glow");
+        if let Some((ink, reach)) = glow {
+            let xml = format!(r#"<a:glow rad="{}">{}</a:glow>"#, emu(*reach), shade(ink));
+            add(&mut list, "glow", xml);
+        }
+    }
+    if let Some(shadow) = &format.shadow {
+        // One of another size or slant keeps those.
+        let old = find(&list, "outerShdw").and_then(|i| Tag::parse(&list[i].xml));
+        list.retain(|k| !matches!(local(&k.name), "innerShdw" | "outerShdw" | "prstShdw"));
+        if let Some(cast) = shadow {
+            let new = || Tag::parse(NEW_SHADOW);
+            if let Some(mut tag) = old.or_else(new) {
+                let angle = f64::from(cast.angle).rem_euclid(360.) * 60_000.;
+                tag.set("blurRad", emu(cast.blur));
+                tag.set("dist", emu(cast.distance));
+                tag.set("dir", (angle.round() as i64).to_string());
+                add(&mut list, "outerShdw", tag.to_xml(&shade(&cast.ink)));
+            }
+        }
+    }
+    let inner: String = list.iter().map(|k| k.xml.as_str()).collect();
+    let xml = match inner.is_empty() {
+        true => "<a:effectLst/>".to_owned(),
+        false => format!("<a:effectLst>{inner}</a:effectLst>"),
+    };
+    let el = child("a:effectLst", declared(&xml, decls));
+    match was {
+        Some(i) => kids[i] = el,
+        None => {
+            kids.retain(|k| local(&k.name) != "effectDag");
+            let before = [&["xfrm", "custGeom", "prstGeom"][..], &FILLS[..], &["ln"]].concat();
+            let at = after(kids, &before, 0);
+            kids.insert(at, el);
+        }
+    }
 }
 
 /// A marker as Excel gives a line one, in the colour `made`, a fill.
@@ -762,6 +845,32 @@ const PLAIN_TEXT: &str = concat!(
     r#"<a:endParaRPr lang="en-US"/></a:p></c:txPr>"#
 );
 
+/// `xml`, text or its properties, turned so many degrees clockwise.
+fn turned(xml: &str, degrees: Option<f32>) -> String {
+    let open = xml.find("<a:bodyPr");
+    let end = open.and_then(|at| Some(at + xml[at..].find('>')? + 1));
+    let (Some(degrees), Some(open), Some(end)) = (degrees, open, end) else {
+        return xml.to_owned();
+    };
+    let Some(mut tag) = Tag::parse(&xml[open..end]) else {
+        return xml.to_owned();
+    };
+    let turn = (f64::from(degrees.clamp(-90., 90.)) * 60_000.).round() as i64;
+    tag.set("rot", turn.to_string());
+    // Letters one under another are not turned as well.
+    if tag.get("vert").is_some_and(|vert| vert != "horz") {
+        tag.set("vert", "horz".to_owned());
+    }
+    let body = match xml[..end].ends_with("/>") {
+        true => tag.to_xml(""),
+        false => {
+            let whole = tag.to_xml("-");
+            whole[..whole.find('>').map_or(0, |i| i + 1)].to_owned()
+        }
+    };
+    format!("{}{body}{}", &xml[..open], &xml[end..])
+}
+
 /// The children of a part's element with what `format` says of its text:
 /// in its text properties and, for a title that says its text itself, in
 /// that text.
@@ -776,12 +885,12 @@ fn letters(kids: &mut Vec<Child>, order: &[&str], format: &PartFormat, decls: &s
     for name in ["tx", "txPr"] {
         if let Some(i) = find(kids, name) {
             let (xml, count) = runs(&kids[i].xml, format);
-            kids[i].xml = xml;
+            kids[i].xml = turned(&xml, format.turn);
             found += count;
         }
     }
     if found == 0 {
-        let (xml, _) = runs(PLAIN_TEXT, format);
+        let (xml, _) = runs(&turned(PLAIN_TEXT, format.turn), format);
         let el = child("c:txPr", declared(&xml, decls));
         put(kids, &["txPr"], &[el], order, "");
     }
