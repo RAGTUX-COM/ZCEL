@@ -34,7 +34,7 @@ impl PasswordHash {
     /// with a fresh salt, spun [`SPIN_COUNT`] times.
     pub fn new(password: &str) -> Self {
         let mut salt = [0u8; 16];
-        if getrandom::getrandom(&mut salt).is_err() {
+        if getrandom::fill(&mut salt).is_err() {
             // No randomness to be had: a salt from the clock still differs
             // from file to file.
             let now = std::time::SystemTime::now()

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use aes::cipher::BlockEncrypt;
+use aes::cipher::BlockCipherEncrypt;
 
 use super::*;
 

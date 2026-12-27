@@ -12,12 +12,12 @@ publish = false
 workspace = true
 
 [dependencies]
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-regex = "1.13.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+regex = "1.13.2"
 # Reads Hunspell dictionaries for the spelling checker (`spelling.rs`): pure
 # Rust, MPL-2.0, and all it needs (hashbrown, foldhash) was in the graph.
 spellbook = "0.4.2"
-base64 = "0.22.1"
-getrandom = "0.2.17"
-md-5 = "0.10.6"
-sha2 = "0.10.9"
+base64 = "0.23.1"
+getrandom = "0.4.3"
+md-5 = "0.11.0"
+sha2 = "0.11.3"

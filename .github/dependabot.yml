@@ -11,3 +11,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The MSRV job names the Rust it installs, which follows `rust-version`
+      # in the root Cargo.toml and not the newest there is.
+      - dependency-name: dtolnay/rust-toolchain

@@ -358,7 +358,7 @@ fn fresh_mention_ids(kept: &str) -> String {
 /// A fresh GUID in braces, as Excel writes comment and person ids.
 pub fn new_comment_id() -> String {
     let mut bytes = [0u8; 16];
-    if getrandom::getrandom(&mut bytes).is_err() {
+    if getrandom::fill(&mut bytes).is_err() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());

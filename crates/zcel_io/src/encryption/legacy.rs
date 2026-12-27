@@ -7,7 +7,6 @@
 use std::io::{Cursor, Read, Write};
 
 use md5::Md5;
-use rc4::consts::{U5, U6, U7, U8, U9, U10, U11, U12, U13, U14, U15, U16};
 use rc4::{KeyInit, Rc4, StreamCipher};
 use sha1::{Digest, Sha1};
 use zeroize::Zeroizing;
@@ -210,15 +209,9 @@ impl Rc4Info {
 
 /// Encrypts or decrypts `data` in place: RC4 does the same for both.
 fn rc4(key: &[u8], data: &mut [u8]) {
-    macro_rules! run {
-        ($($size:literal $of:ty),*) => {
-            match key.len() {
-                $($size => Rc4::<$of>::new(key.into()).apply_keystream(data),)*
-                size => unreachable!("an RC4 key of {size} bytes"),
-            }
-        };
-    }
-    run!(5 U5, 6 U6, 7 U7, 8 U8, 9 U9, 10 U10, 11 U11, 12 U12, 13 U13, 14 U14, 15 U15, 16 U16);
+    Rc4::new_from_slice(key)
+        .expect("an RC4 key of 5 to 16 bytes")
+        .apply_keystream(data);
 }
 
 #[cfg(test)]

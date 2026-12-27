@@ -56,4 +56,4 @@ gpui = { workspace = true, features = ["test-support"] }
 tempfile = "3.27.0"
 # Reads the parts of a saved package, to compare two saves
 # (`workbook/integration_tests.rs`): what zcel_io reads packages with.
-zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

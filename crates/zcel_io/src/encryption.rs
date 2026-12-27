@@ -19,7 +19,7 @@ use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
 
 use aes::cipher::block_padding::NoPadding;
-use aes::cipher::{BlockDecrypt, BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit};
+use aes::cipher::{BlockCipherDecrypt, BlockModeDecrypt, BlockModeEncrypt, KeyInit, KeyIvInit};
 use aes::{Aes128, Aes192, Aes256};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -264,7 +264,8 @@ impl Hash {
                 hash.update(part);
             }
             let mut out = Zeroizing::new(vec![0; <D as Digest>::output_size()]);
-            hash.finalize_into(out.as_mut_slice().into());
+            let whole = out.as_mut_slice().try_into().expect("the hash's own size");
+            hash.finalize_into(whole);
             out
         }
         match self {
@@ -282,10 +283,11 @@ impl Hash {
             let mut last = Zeroizing::new(first.to_vec());
             // Each turn is written over the last, so none is left behind.
             for turn in 0..spins {
-                D::new()
+                let hash = D::new()
                     .chain_update(turn.to_le_bytes())
-                    .chain_update(last.as_slice())
-                    .finalize_into(last.as_mut_slice().into());
+                    .chain_update(last.as_slice());
+                let whole = last.as_mut_slice().try_into().expect("the hash's own size");
+                hash.finalize_into(whole);
             }
             last
         }
@@ -303,7 +305,7 @@ impl Hash {
         macro_rules! run {
             ($d:ty) => {{
                 // A key of any length is taken.
-                let mut mac = <Hmac<$d> as Mac>::new_from_slice(key).expect("an HMAC key");
+                let mut mac = <Hmac<$d> as KeyInit>::new_from_slice(key).expect("an HMAC key");
                 mac.update(data);
                 mac.finalize().into_bytes().to_vec()
             }};
@@ -321,7 +323,7 @@ impl Hash {
     fn hmac_is(self, key: &[u8], data: &[u8], tag: &[u8]) -> bool {
         macro_rules! run {
             ($d:ty) => {{
-                let mut mac = <Hmac<$d> as Mac>::new_from_slice(key).expect("an HMAC key");
+                let mut mac = <Hmac<$d> as KeyInit>::new_from_slice(key).expect("an HMAC key");
                 mac.update(data);
                 mac.verify_slice(tag).is_ok()
             }};
@@ -350,7 +352,7 @@ fn cbc_decrypt(key: &[u8], iv: &[u8], data: &mut [u8]) -> Result<(), Error> {
         ($aes:ty) => {
             cbc::Decryptor::<$aes>::new_from_slices(key, iv)
                 .ok()
-                .and_then(|c| c.decrypt_padded_mut::<NoPadding>(data).ok().map(|_| ()))
+                .and_then(|c| c.decrypt_padded::<NoPadding>(data).ok().map(|_| ()))
         };
     }
     match key.len() {
@@ -367,7 +369,7 @@ fn cbc_encrypt(key: &[u8], iv: &[u8], data: &mut [u8]) {
     let len = data.len();
     cbc::Encryptor::<Aes256>::new_from_slices(key, iv)
         .expect("a key and an IV of AES-256's sizes")
-        .encrypt_padded_mut::<NoPadding>(data, len)
+        .encrypt_padded::<NoPadding>(data, len)
         .expect("whole blocks");
 }
 
@@ -698,7 +700,7 @@ fn ecb_decrypt(key: &[u8], data: &mut [u8]) -> Result<(), Error> {
         ($aes:ty) => {
             <$aes>::new_from_slice(key).ok().map(|cipher| {
                 for block in data.chunks_exact_mut(16) {
-                    cipher.decrypt_block(block.into());
+                    cipher.decrypt_block(block.try_into().expect("a whole block"));
                 }
             })
         };
@@ -715,7 +717,7 @@ fn ecb_decrypt(key: &[u8], data: &mut [u8]) -> Result<(), Error> {
 /// Fresh random bytes from the system.
 fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, Error> {
     let mut out = Zeroizing::new([0; N]);
-    getrandom::getrandom(out.as_mut_slice())
+    getrandom::fill(out.as_mut_slice())
         .map_err(|e| Error::Io(std::io::Error::other(format!("no random numbers: {e}"))))?;
     Ok(out)
 }

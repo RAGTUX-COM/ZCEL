@@ -11,7 +11,7 @@ impl Random {
         }
         let mut bytes = [0; 8];
         // Without the system's randomness any fixed start will do.
-        if getrandom::getrandom(&mut bytes).is_err() {
+        if getrandom::fill(&mut bytes).is_err() {
             return Self(0x9e37_79b9);
         }
         Self(u64::from_le_bytes(bytes))
