@@ -40,6 +40,9 @@ const DRAWING: &str = "/diagramDrawing";
 /// move shapes by some hundredths.
 const NEAR: f64 = 0.06;
 
+/// What a part another diagram names too counts for, in bytes.
+const SHARED: u64 = 1 << 10;
+
 /// Whether a relationship is to a part of a diagram.
 pub(super) fn is_part(kind: &str) -> bool {
     kind.ends_with(DRAWING) || RELS.iter().any(|(_, end)| kind.ends_with(end))
@@ -101,6 +104,11 @@ fn carried_rel(
         if let Some(at) = done.get(&index) {
             CarriedTarget::Part(*at)
         } else {
+            // Its bytes are shared by all that name it, what is kept of it
+            // besides is not.
+            if read.kept.borrow().contains_key(&index) {
+                read.archive.repeat(&name, SHARED).ok()?;
+            }
             let bytes = read.part(&read.kept, &name, || {
                 let bytes = read.archive.stream(&name, |r| {
                     let mut bytes = Vec::new();
@@ -260,6 +268,10 @@ fn outlined(
     }
     let follows = drawn_in.is_some();
     let new = if let Some(size) = drawn_in {
+        // One made larger or smaller since it was drawn is laid out anew.
+        let sized = |now: f64, was: f64| !(0.85..1.15).contains(&(now / was));
+        let is_sized = sized(setting.size.0, size.0) || sized(setting.size.1, size.1);
+        let size = if is_sized { setting.size } else { size };
         let layout = lay(&after, size).map_err(|e| match e {
             LayoutError::Empty => DiagramError::Damaged,
             LayoutError::TooLarge => DiagramError::TooLarge,
@@ -365,7 +377,7 @@ fn size_of(
             if by.is_finite() { by } else { 1. }
         };
         size = (size.0 * by(0), size.1 * by(1));
-        let sane = |now: f64, was: f64| (0.5..2.).contains(&(now / was));
+        let sane = |now: f64, was: f64| (0.2..5.).contains(&(now / was));
         if !sane(size.0, first.0) || !sane(size.1, first.1) {
             return None;
         }

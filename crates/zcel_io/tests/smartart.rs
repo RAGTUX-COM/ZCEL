@@ -345,6 +345,36 @@ fn a_new_diagram_is_saved_whole_and_can_be_changed() {
     }
 }
 
+/// How far to the right and down the shapes of a diagram go.
+fn reach(drawing: &Drawing) -> (f64, f64) {
+    let zcel_core::shape::ObjectKind::Group { members, .. } = &diagram(drawing).object.kind else {
+        panic!("no shapes");
+    };
+    members.iter().fold((0., 0.), |(x, y), m| {
+        let p = m.place;
+        (f64::max(x, p.x + p.w), f64::max(y, p.y + p.h))
+    })
+}
+
+#[test]
+fn a_diagram_that_was_sized_is_laid_out_in_its_new_size() {
+    let book = with_own(&some_lines());
+    let was = named(&book, "Block List");
+    let mut wide = was.clone();
+    let Anchor::OneCell { size, .. } = &mut wide.anchor else {
+        panic!("{:?}", wide.anchor);
+    };
+    *size = (size.0 * 2, size.1 * 2);
+    let mut lines = diagram(&was).outline.clone();
+    lines[0].text = "Retyped".into();
+    // In the size it had, nothing moves far; in twice that, it all grows.
+    let ((w, h), kept) = (reach(&was), reach(&changed(&book, &was, &lines).unwrap()));
+    assert!((kept.0 / w - 1.).abs() < 0.02 && (kept.1 / h - 1.).abs() < 0.02);
+    let grown = reach(&changed(&book, &wide, &lines).unwrap());
+    assert!((grown.0 / w - 2.).abs() < 0.05, "{grown:?} of {w}");
+    assert!(grown.1 > h * 1.5, "{grown:?} of {h}");
+}
+
 #[test]
 fn a_new_diagram_may_say_nothing() {
     let book = with_own(&vec![line(0, "")]);

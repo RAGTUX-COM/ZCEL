@@ -168,11 +168,10 @@ pub(crate) fn read(
                 let mut named = relationship_ids(xml);
                 named.push(id.to_string());
                 let parts = diagrams::carried(&read, &part_rels, &part, &named);
+                let data = read.archive.read_shared(&data.part(dir_of(&part)))?;
                 Some(Arc::new(Diagram {
                     object,
-                    outline: diagrams::outline(
-                        &read.archive.read_entry(&data.part(dir_of(&part)))?,
-                    ),
+                    outline: diagrams::outline(&data),
                     parts: Arc::new(parts.unwrap_or_default()),
                 }))
             })
