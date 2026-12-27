@@ -162,11 +162,11 @@ mod tests {
     use super::*;
 
     fn said(marks: &[Mark]) -> Vec<&str> {
-        let text = |m| match m {
-            &Mark::Text { ref text, .. } => Some(text.as_str()),
+        let texts = marks.iter().filter_map(|m| match m {
+            Mark::Text { text, .. } => Some(text.as_str()),
             _ => None,
-        };
-        marks.iter().filter_map(text).collect()
+        });
+        texts.collect()
     }
 
     #[test]
