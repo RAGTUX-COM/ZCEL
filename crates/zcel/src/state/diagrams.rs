@@ -31,11 +31,15 @@ fn shown(text: &str) -> String {
 }
 
 /// The lines `typed` over `was`. What is set in further is a level lower,
-/// and a tab is as good as four spaces. Empty lines at the end are none.
+/// and a tab is as good as four spaces. Empty lines at the end are none,
+/// but for as many as `was` ends with, which are shapes yet to be typed in.
 pub fn lines_of(typed: &str, was: &Outline) -> Outline {
-    let mut lines: Vec<(usize, String)> = typed
-        .trim_end()
-        .split('\n')
+    let is_empty = |line: &&str| line.trim().is_empty();
+    let all: Vec<&str> = typed.split('\n').collect();
+    let empty = all.iter().rev().take_while(|l| is_empty(l)).count();
+    let had = was.iter().rev().take_while(|e| is_empty(&&*e.text)).count();
+    let mut lines: Vec<(usize, String)> = all[..all.len() - empty + empty.min(had)]
+        .iter()
         .map(|line| {
             let text = line.trim_start();
             let set_in = &line[..line.len() - text.len()];
@@ -180,6 +184,26 @@ mod tests {
         );
         // Nothing typed is one line that says nothing.
         assert_eq!(lines_of("", &Vec::new()).len(), 1);
+    }
+
+    #[test]
+    fn empty_shapes_at_the_end_stay_unless_they_are_taken_out() {
+        let mut was = lines_of("One", &Vec::new());
+        was[0].id = Some("1".to_owned());
+        for (id, level) in [("2", 0), ("3", 1)] {
+            was.push(zcel_core::diagram::Entry {
+                id: Some(id.to_owned()),
+                level,
+                ..Default::default()
+            });
+        }
+        // OK with nothing typed changes nothing.
+        assert_eq!(lines_of(&typed_lines(&was), &was), was);
+        let now = lines_of(&typed_lines(&was).replace("One", "Two"), &was);
+        assert_eq!(now.len(), 3);
+        assert_eq!(now[2], was[2]);
+        assert_eq!(lines_of("One", &was).len(), 1);
+        assert_eq!(lines_of("One\n\n\n\n\n", &was).len(), 3);
     }
 
     #[test]
