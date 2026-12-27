@@ -248,3 +248,79 @@ fn cells_holding_empty_text_are_not_saved_empty() {
         assert_eq!(read.get(s, at("A2")), empty.as_ref(), "{how}");
     }
 }
+
+/// `date-filters.xlsx` with a pivot cache that reads two ranges of the file
+/// `own` and one of another, as Excel writes them of a PivotTable made
+/// before its workbook had a name.
+fn with_own_ranges(at: &Path, own: &str) {
+    use std::io::{Read, Write};
+    let mut source = zip::ZipArchive::new(std::fs::File::open(fixture()).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(at).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    let rel = |id: u32, target: &str| {
+        format!(
+            r#"<Relationship Id="rId{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="{target}" TargetMode="External"/>"#
+        )
+    };
+    let rels = [rel(1, own), rel(2, "own.xlsx"), rel(3, "other.xlsx")].concat();
+    out.start_file(
+        "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels",
+        options,
+    )
+    .unwrap();
+    out.write_all(
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>"#
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    out.finish().unwrap();
+}
+
+#[test]
+fn ranges_of_the_workbook_itself_follow_a_save_as() {
+    let dir = tempfile::tempdir().unwrap();
+    let (own, moved) = (
+        dir.path().join("own.xlsx"),
+        dir.path().join("new name.xlsx"),
+    );
+    let target = |path: &Path| {
+        let path = path.to_string_lossy().into_owned();
+        format!(
+            "file:///{}",
+            path.trim_start_matches('/').replace(' ', "%20")
+        )
+    };
+    with_own_ranges(&own, &target(&own));
+    let book = load(&own);
+    let targets = |path: &Path| -> Vec<String> {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip
+                .by_name("xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels")
+                .unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        xml.split("Target=\"")
+            .skip(1)
+            .map(|t| t.split('"').next().unwrap().to_owned())
+            .collect()
+    };
+    zcel_io::save_as(&book, book.first_sheet(), &moved, Some(&own)).unwrap();
+    let new = target(&moved);
+    assert_eq!(targets(&moved), [new.clone(), new, "other.xlsx".to_owned()]);
+    // Saved in place it stays what it was.
+    zcel_io::save(&book, book.first_sheet(), &own).unwrap();
+    assert_eq!(targets(&own)[0], target(&own));
+}

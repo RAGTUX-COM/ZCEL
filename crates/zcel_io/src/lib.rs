@@ -501,7 +501,7 @@ pub fn prepare_with(
     source: Option<&Path>,
     options: SaveOptions,
 ) -> Result<Prepared, Error> {
-    prepare_over(book, sheet, path, options, || {
+    prepare_over(book, sheet, path, source, options, || {
         std::fs::read(source.unwrap_or(path)).ok()
     })
 }
@@ -514,7 +514,7 @@ pub fn prepare_from(
     source: &[u8],
     options: SaveOptions,
 ) -> Result<Prepared, Error> {
-    prepare_over(book, sheet, path, options, || Some(source.to_vec()))
+    prepare_over(book, sheet, path, None, options, || Some(source.to_vec()))
 }
 
 /// Like [`save_with`], for a book read from a package that is not a file
@@ -569,21 +569,23 @@ pub mod shapes {
 }
 
 /// Makes the file, into the package `source` gives when the book was
-/// loaded from one.
+/// loaded from one, which was the file `from`.
 fn prepare_over(
     book: &Book,
     sheet: SheetId,
     path: &Path,
+    from: Option<&Path>,
     options: SaveOptions,
     source: impl FnOnce() -> Option<Vec<u8>> + Send,
 ) -> Result<Prepared, Error> {
-    with_room(|| prepare_here(book, sheet, path, options, source))
+    with_room(|| prepare_here(book, sheet, path, from, options, source))
 }
 
 fn prepare_here(
     book: &Book,
     sheet: SheetId,
     path: &Path,
+    from: Option<&Path>,
     options: SaveOptions,
     source: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Result<Prepared, Error> {
@@ -674,6 +676,7 @@ fn prepare_here(
             let package = package::timelines::apply(package, book)?;
             let package = package::themes::apply(package, book.theme())?;
             let package = package::links::apply(package, book, path)?;
+            let package = package::links::follow_own_file(package, from, path)?;
             let package = package::properties::apply(
                 package,
                 book,
