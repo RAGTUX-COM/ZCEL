@@ -358,6 +358,7 @@ fn load_here(
     }
     // An encrypted workbook is a compound file whatever its extension.
     let opened = encryption::open(bytes, password)?;
+    let is_signed = package::signatures::are_in(&opened.bytes);
     let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
@@ -387,6 +388,10 @@ fn load_here(
     loaded.encrypted = opened.encrypted;
     if opened.changed {
         loaded.report.changed();
+    }
+    if is_signed {
+        loaded.report.signed();
+        loaded.book.set_signed(true);
     }
     Ok(loaded)
 }
@@ -637,6 +642,8 @@ fn prepare_here(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(&original)?;
+                    // They were over the file as it was.
+                    let original = package::signatures::without(original)?;
                     let (original, damage) = package::damage::Damage::of(original)?;
                     (Some(original), damage)
                 }

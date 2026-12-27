@@ -918,7 +918,7 @@ pub struct Workbook {
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
     siblings: Option<windows::Siblings>,
-    synced: (u64, usize, usize, bool),
+    synced: (u64, usize, usize, bool, bool),
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's),
@@ -1123,7 +1123,7 @@ impl Workbook {
             break_preview: Default::default(),
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
-            synced: (0, 0, 0, false),
+            synced: (0, 0, 0, false, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),

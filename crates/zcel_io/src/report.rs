@@ -110,6 +110,8 @@ pub enum Warning {
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
+    /// The file carries digital signatures, which a save leaves out.
+    Signed,
     /// A format zcel reads but does not write, by extension.
     ReadOnly(String),
 }
@@ -178,6 +180,10 @@ impl fmt::Display for Warning {
             ),
             Self::Changed => f.write_str(
                 "the file was damaged or changed after it was encrypted, so what it holds may not be what was saved",
+            ),
+            Self::Signed => f.write_str(
+                "the file is digitally signed; zcel does not check the signatures, and saving \
+                 removes them",
             ),
             Self::ReadOnly(ext) => write!(
                 f,
@@ -286,6 +292,11 @@ impl LoadReport {
         self.warnings.push(Warning::Changed);
     }
 
+    pub(crate) fn signed(&mut self) {
+        self.warnings.push(Warning::Signed);
+        self.finish();
+    }
+
     pub(crate) fn unreadable(&mut self, what: &'static str) {
         let warning = Warning::Unreadable(what);
         if !self.warnings.contains(&warning) {
@@ -327,7 +338,8 @@ impl LoadReport {
             | Warning::PartDamaged(_)
             | Warning::PartRepaired(_) => 4,
             Warning::Changed => 5,
-            Warning::ReadOnly(_) => 6,
+            Warning::Signed => 6,
+            Warning::ReadOnly(_) => 7,
         });
     }
 

@@ -490,10 +490,17 @@ impl Workbook {
                 )],
             )
         };
-        let is_final = self.state.is_final();
+        let (is_final, is_signed) = (self.state.is_final(), self.state.is_signed());
         let final_block = Self::info_block(
-            "Mark as Final",
-            if is_final {
+            if is_signed {
+                "Signed Workbook"
+            } else {
+                "Mark as Final"
+            },
+            if is_signed {
+                "This workbook is digitally signed. zcel does not check the signatures, and \
+                 editing or saving the workbook removes them."
+            } else if is_final {
                 "This workbook is marked as final: it can\u{2019}t be changed until someone \
                  chooses Edit Anyway."
             } else {

@@ -56,6 +56,7 @@ pub(crate) mod pivots;
 mod privacy;
 pub(crate) mod properties;
 pub(crate) mod shapes;
+pub(crate) mod signatures;
 pub(crate) mod slicers;
 pub(crate) mod sparklines;
 pub(crate) mod themes;
