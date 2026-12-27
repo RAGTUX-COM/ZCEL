@@ -7402,8 +7402,12 @@ dashed outline.
   and footers: read from and written to the sheet's own VML
   (`package/header_pictures.rs`), laid out at the places Excel's PDF has
   them (`zcel_io/tests/header_pictures.rs`), shown in Page Layout view,
-  put in and formatted from the Header & Footer tab. Left: SVG pictures;
-  the picture buttons of Page Setup's Header and Footer dialogs.
+  put in and formatted from the Header & Footer tab. The picture
+  buttons of Page Setup's Header and Footer dialogs done 2026-12-27
+  (`workbook/header_picture.rs`; test
+  `headers_are_chosen_ready_made_or_written_in_the_header_dialog`): the
+  picture is the setup's being made, so Cancel in either dialog leaves
+  the sheet's as it was. Left: SVG pictures.
 - **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
   inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >

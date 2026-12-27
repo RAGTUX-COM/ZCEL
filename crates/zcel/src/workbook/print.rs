@@ -19,9 +19,9 @@ use gpui::{
     actions, div, prelude::*, px,
 };
 use zcel_core::print::{
-    HeaderContext, Orientation, PageOrder, PageSetup, PrintErrors, absolute_range, cols_of,
-    cols_range, join_sections, paper_size, parse_range, parse_ranges, rows_of, rows_range,
-    split_sections,
+    HeaderContext, HeaderPages, HeaderPicture, HeaderSlot, Orientation, PageOrder, PageSetup,
+    PrintErrors, absolute_range, cols_of, cols_range, join_sections, paper_size, parse_range,
+    parse_ranges, render_section, rows_of, rows_range, split_sections,
 };
 use zcel_core::{SheetId, TextBuffer};
 use zcel_io::Exported;
@@ -425,6 +425,58 @@ impl PageSetupDialog {
     fn hf_now(&self, footer: bool) -> String {
         let (header, footer_text) = self.hf_fields();
         if footer { footer_text } else { header }
+    }
+
+    /// Where the picture of the section typed in goes, in the Header or
+    /// Footer dialog.
+    pub(super) fn section_slot(&self) -> Option<HeaderSlot> {
+        let footer = self.custom.as_ref()?.footer;
+        let field = self.typing()?;
+        let section = self.open_fields().iter().position(|f| *f == field)?;
+        let pages = match self.hf_pages {
+            HfPages::Odd => HeaderPages::Odd,
+            HfPages::First => HeaderPages::First,
+            HfPages::Even => HeaderPages::Even,
+        };
+        Some(HeaderSlot {
+            pages,
+            footer,
+            section,
+        })
+    }
+
+    /// Whether the text of the section typed in shows a picture.
+    fn shows_picture(&self) -> bool {
+        let text = self.buffer_ref().map(TextBuffer::text);
+        text.is_some_and(|text| {
+            let lines = render_section(text, &HeaderContext::default());
+            lines.iter().flatten().any(|run| run.picture)
+        })
+    }
+
+    /// The picture the section typed in shows, for Format Picture.
+    pub(super) fn section_picture(&self) -> Option<(HeaderSlot, &HeaderPicture)> {
+        let slot = self.section_slot().filter(|_| self.shows_picture())?;
+        Some((slot, self.setup.header_footer.picture(slot)?))
+    }
+
+    pub(super) fn set_picture(&mut self, slot: HeaderSlot, picture: HeaderPicture) {
+        self.setup.header_footer.pictures.insert(slot, picture);
+    }
+
+    /// Puts a picture chosen for the section at `slot` there, with its code
+    /// at the caret when the text has none; not if another section is typed
+    /// in by now.
+    pub(super) fn put_picture(&mut self, slot: HeaderSlot, picture: HeaderPicture) {
+        if self.section_slot() != Some(slot) {
+            return;
+        }
+        self.set_picture(slot, picture);
+        if !self.shows_picture()
+            && let Some(buffer) = self.buffer()
+        {
+            buffer.insert("&G");
+        }
     }
 
     /// Makes `text` the header (or footer) of the pages edited.
@@ -1644,8 +1696,22 @@ impl Workbook {
                 });
             })
         };
+        let picture = |label: &'static str,
+                       run: fn(&mut Self, &mut Window, &mut Context<Self>),
+                       cx: &mut Context<Self>| {
+            dialog::button(label, cx, move |this, window, cx| {
+                window.focus(&this.print_ui.focus, cx);
+                this.dialog_keys.enter_field();
+                run(this, window, cx);
+            })
+        };
+        let insert_picture = picture("&Insert Picture", Self::choose_setup_picture, cx);
+        let format_picture = match d.section_picture() {
+            Some(_) => picture("F&ormat Picture", Self::format_setup_picture, cx),
+            None => dialog::disabled_button("F&ormat Picture"),
+        };
         // Excel's ten buttons are pictures; zcel names them. Formatting
-        // text and pictures it has not.
+        // text it has not.
         let tools = div()
             .flex()
             .flex_wrap()
@@ -1658,8 +1724,8 @@ impl Workbook {
             .child(insert("File &Path", "&Z", cx))
             .child(insert("Fil&e Name", "&F", cx))
             .child(insert("Sheet N&ame", "&A", cx))
-            .child(dialog::disabled_button("&Insert Picture"))
-            .child(dialog::disabled_button("F&ormat Picture"));
+            .child(insert_picture)
+            .child(format_picture);
         let fields = if footer {
             [Field::FooterLeft, Field::FooterCenter, Field::FooterRight]
         } else {
@@ -1698,8 +1764,14 @@ impl Workbook {
                          appropriate button.",
                     )
                     .child(
+                        "To insert picture: press the Insert Picture button.  To format your \
+                         picture, place the cursor in the edit box and press the Format Picture \
+                         button.",
+                    )
+                    .child(
                         "A code stands for each: &P the page number, &N the number of pages, \
-                         &D the date, &T the time, &Z the path, &F the file and &A the sheet.",
+                         &D the date, &T the time, &Z the path, &F the file, &A the sheet \
+                         and &G the picture.",
                     ),
             )
             .child(tools)
@@ -2375,11 +2447,43 @@ mod tests {
             keys(vcx, "alt-d");
             assert_eq!(setup(&wb, vcx, |d| d.hf_now(true)), "&LDraft &D");
             assert!(of(Role::Button, "Format Text").disabled);
-            assert!(of(Role::Button, "Insert Picture").disabled);
+            // A picture goes in at the caret, and is formatted in a dialog
+            // over this one.
+            assert!(!of(Role::Button, "Insert Picture").disabled);
+            assert!(of(Role::Button, "Format Picture").disabled);
+            wb.update(vcx, |wb, cx| {
+                let bytes = include_bytes!("../../../zcel_io/examples/data/dot.png");
+                let dot = zcel_core::Picture::from_bytes(bytes.to_vec(), None).unwrap();
+                let d = wb.print_ui.dialog.as_mut().unwrap();
+                let slot = d.section_slot().unwrap();
+                assert_eq!((slot.footer, slot.section), (true, 0));
+                d.put_picture(slot, HeaderPicture::new(dot.into(), "dot".into()));
+                // Another in its place adds no second code.
+                let again = d.setup.header_footer.picture(slot).unwrap().clone();
+                d.put_picture(slot, again);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert_eq!(setup(&wb, vcx, |d| d.hf_now(true)), "&LDraft &D&G");
+            keys(vcx, "alt-o");
+            assert_eq!(
+                of(Role::TextInput, "Height").value.as_deref(),
+                Some("0.25\"")
+            );
+            vcx.simulate_input("36 pt");
+            keys(vcx, "enter");
+            let height = |d: &PageSetupDialog| d.section_picture().map(|(_, p)| p.height);
+            assert_eq!(setup(&wb, vcx, height), Some(36.));
+            assert_eq!(current(), "Left section");
             // Escape leaves the footer as it was; Page Setup stays.
             keys(vcx, "escape");
             assert!(setup(&wb, vcx, |d| d.custom.is_none()));
             assert_eq!(setup(&wb, vcx, |d| d.hf_now(true)), "");
+            assert!(setup(&wb, vcx, |d| d
+                .setup
+                .header_footer
+                .pictures
+                .is_empty()));
             // Again, with OK: the footer is kept and listed.
             keys(vcx, "alt-u");
             vcx.simulate_input("Mine");

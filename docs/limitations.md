@@ -1226,11 +1226,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
-    the Header and Footer dialogs, Format Text and the picture buttons
-    are disabled (pictures are put in and formatted from the Header &
-    Footer tab). A header's sections are typed on one line each, with
-    Excel's codes shown as codes. The margins' picture does not show
-    the margins moving.
+    the Header and Footer dialogs, Format Text are disabled. A header's
+    sections are typed on one line each, with Excel's codes shown as
+    codes. The margins' picture does not show the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
   - *Copy as Picture, Paste > Picture.* The picture is an image of two

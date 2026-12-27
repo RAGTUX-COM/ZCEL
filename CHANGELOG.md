@@ -76,6 +76,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert Picture and Format Picture work in the Header and Footer dialogs
+  of Page Setup.
 - Paste > Linked Picture: a picture of the copied cells that follows
   them, on its own sheet or another. Linked pictures of Excel's files,
   the Camera's too, follow their cells as well, and are saved as Excel
