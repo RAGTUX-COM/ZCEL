@@ -114,10 +114,11 @@ pub const INSERT: Tab = Tab {
                     "insert.illustrations.screenshot",
                     "Screenshot",
                     "SC",
-                    Icon::None,
-                    no_menu,
+                    zcel("screenshot"),
+                    ra::screenshot_menu,
                 )
-                .missing(),
+                .with(st::insert_wordart)
+                .says("Put a picture of another window, or of a part of the screen, on the sheet."),
             ],
             launcher: None,
             templates: &[

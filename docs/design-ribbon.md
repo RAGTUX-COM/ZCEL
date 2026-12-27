@@ -1437,7 +1437,6 @@ its icon.
 | Home | Styles | Conditional Formatting | compose: table + data_bar_horizontal |
 | Insert | Tables | PivotTable | compose: table + arrow_rotate_clockwise |
 | Insert | Illustrations | SmartArt... | draw our own |
-| Insert | Illustrations | Screenshot | compose: window + camera |
 | Insert | Charts | Recommended Charts | compose: data_bar_vertical + lightbulb |
 | Insert | Charts | Insert Combo Chart | compose: data_bar_vertical + data_line |
 | Insert | Sparklines | Line | draw our own |
@@ -1581,8 +1580,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 401 run a zcel command, 37 are missing
-(15 shown disabled, 22 left out with their groups), and 28 are out of
+Counts over the 466 controls: 402 run a zcel command, 36 are missing
+(14 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1669,7 +1668,7 @@ KeyTip N.
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
 | 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
-| 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
+| 10 |  | Screenshot | dropdown | small | N, S C | menu: Available Windows... (`screenshot::ScreenshotWindow`), Screen Clipping (`screenshot::ScreenClipping`) | yes | `zcel_screenshot` 32/16 |
 | 11 | Controls | Checkbox | button | large | N, C B | `checkboxes::InsertCheckbox` | yes | `checkbox_checked` 24→32/16 |
 | 12 | Charts | Recommended Charts | button | large | N, R | `insert_chart::InsertChartDialog` (the Insert Chart dialog; zcel has no Recommended Charts page) | yes | compose: data_bar_vertical + lightbulb |
 | 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |

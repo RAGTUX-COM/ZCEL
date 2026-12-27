@@ -213,7 +213,7 @@ on Microsoft's list is in zcel.
 | SmartArt made and edited | the layout gallery and text pane | none | the layouts and their layout rules | XL | SmartArt shown | Insert > SmartArt | 0.4-K |
 | ~~Symbol~~ Done 2026-12-24 | a dialog of characters by font and subset | the dialog, with recently used symbols and special characters (`workbook/symbol.rs`, `zcel_io/src/characters.rs`) | a font for the symbol in a text box | S | none | Insert > Symbols | 0.4-G |
 | ~~Equations~~ Done 2026-12-25 | equations in text boxes, typed in linear form or built | drawn, and typed in linear form after Insert > Equation (`zcel_core/src/math/`, `workbook/equation.rs`) | the Equation tab and its galleries, build-up in place at each space | L | none | Insert > Symbols > Equation | 0.4-K |
-| Screenshot | a picture of another window or a clipping | inserting pictures | capture on each platform | M | none | Insert > Screenshot | 0.4-K |
+| ~~Screenshot~~ Done 2026-12-27 but for the rest of this row | a picture of another window or a clipping | both (`workbook/screenshot.rs`, `workbook/screen.rs`) | capture tried by hand on each platform | S | none | Insert > Screenshot | 0.4-K |
 | ~~Signature line~~ Done 2026-12-27 but for the rest of this row | a signature line shape, signed with a certificate | the shape and its setup (`workbook/signature_line.rs`) | signing with the platform's certificates; checking signatures | L | shapes drawn | Insert > Signature Line | 0.4-K |
 | Pictures in headers, footers and SVG in print | drawn on the page | kept, not printed | drawing them in print and PDF | S | none | none (`docs/limitations.md`) | 0.4-G |
 

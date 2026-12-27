@@ -8767,8 +8767,26 @@ under "Not planned" with its reason.
     Excel's with "Type equation here."; glyph variants and the measures
     of a font's MATH table; a spoken form of an equation for a screen
     reader (it is given the linear form).
-- **M** Screenshot: a window or a clipping inserted as a picture, on
-  each platform.
+- **M** ~~Screenshot: a window or a clipping inserted as a picture, on
+  each platform.~~ Done 2026-12-27, the capture itself not yet tried on a
+  real screen on any platform (`workbook/screenshot.rs`, and
+  `workbook/screen.rs` for what each system is asked).
+  - The menu names no window: Available Windows... reads the titles once
+    it is chosen, and a window's pixels only once that window is. A
+    sheet that takes no picture (protected, a final workbook) captures
+    nothing. No file is left: macOS's and the portal's is deleted once
+    read.
+  - Looked at and not taken: GPUI's `screen-capture` feature (whole
+    displays alone, none on Wayland, and `unsafe` to read a frame on
+    macOS) and `xcap` (PipeWire's system library on Linux and another
+    version of the `windows` crate). Windows has `win-screenshot` (MIT OR
+    Apache-2.0, a few hundred lines over the `windows` crate already in
+    the graph) for the pixels and `winsafe`, already used, for the list;
+    macOS its `/usr/sbin/screencapture`; Linux the portal through
+    `ashpd`, already in the graph.
+  - Left: trying it on Windows, macOS, and Linux under X11 and Wayland;
+    marking a part with the keyboard; pictures of the windows in the
+    list.
 - **M** ~~Signature line: the shape and its setup dialog; signing with the
   platform's certificates decided when it is started.~~ Done 2026-12-27
   but for signing: Insert > Signature Line asks who is to sign (the

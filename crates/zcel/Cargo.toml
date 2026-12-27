@@ -22,7 +22,31 @@ same-file = "1.0.6"
 # does the one a workbook is saved under.
 zeroize = "1.9.1"
 
+[target."cfg(target_os = \"linux\")".dependencies]
+# Asks the desktop's portal for a screenshot (`workbook/screen.rs`): already
+# in the graph through gpui-pre, with its screenshot portal switched on.
+ashpd = { version = "0.13.13", default-features = false, features = [
+    "async-io",
+    "screenshot",
+] }
+
+[target."cfg(target_os = \"macos\")".dependencies]
+# The folder macOS's `screencapture` puts its picture in, gone once it is
+# read (`workbook/screen.rs`): already in the graph through zcel_io.
+tempfile = "3.27.0"
+
 [target."cfg(windows)".dependencies]
+# The pixels of a window and of the screen, for Insert > Screenshot
+# (`workbook/screen.rs`): safe functions, where `unsafe` is denied. MIT OR
+# Apache-2.0, a few hundred lines over the `windows` crate, which is already
+# in the graph at this version.
+win-screenshot = "4.0.14"
+# Which windows are open, and how large each is without the borders it does
+# not draw: safe calls, as zcel_io has it for. MIT.
+winsafe = { version = "0.0.29", default-features = false, features = [
+    "dwm",
+    "user",
+] }
 # Reads the contrast theme and the animation setting (`workbook/system.rs`):
 # already in the graph through gpui-pre, and safe, where `unsafe` is denied.
 windows-registry = "0.6.1"

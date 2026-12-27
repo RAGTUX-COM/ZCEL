@@ -82,6 +82,10 @@ ordinary code changes meet the optimised build before a tag.
   Setup in its menu, asks again. Lines in Excel's files are shown,
   printed and kept, and Excel reads back the setup of zcel's. Signing
   itself is not there yet.
+- Insert > Screenshot puts in a picture of another window, chosen by its
+  title, or of the part of the screen you drag over. On macOS and Linux
+  the system's own picker asks which, and for the permission. Nothing is
+  captured before you choose, and only the picture inserted is kept.
 - A workbook that is digitally signed says so in a bar above the sheet
   and opens to be read. Edit Anyway, and saving it, ask first, since the
   file saved has no signatures.

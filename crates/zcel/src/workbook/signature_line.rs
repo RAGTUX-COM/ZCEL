@@ -121,7 +121,7 @@ impl Workbook {
         root.on_action(cx.listener(|this, _: &InsertSignatureLine, window, cx| {
             let mut may = !this.is_modal();
             if may {
-                this.update(cx, |s| may = s.may_insert_signature_line());
+                this.update(cx, |s| may = s.may_insert_object());
             }
             if may {
                 let dialog = SignatureDialog::of(None, SignatureSetup::default());
@@ -316,7 +316,7 @@ mod tests {
             comments: true,
             date: false,
         };
-        assert_eq!(setups(&wb, vcx), [set.clone()]);
+        assert_eq!(setups(&wb, vcx), std::slice::from_ref(&set));
         // The line on the sheet is told by its alternative text.
         vcx.run_until_parked();
         assert!(seen::last_frame().iter().any(|a| a.role == Role::Image
@@ -331,7 +331,7 @@ mod tests {
             signer: "Grace".to_owned(),
             ..set.clone()
         };
-        assert_eq!(setups(&wb, vcx), [again.clone()]);
+        assert_eq!(setups(&wb, vcx), std::slice::from_ref(&again));
         // Escape changes nothing, and each was one step.
         vcx.dispatch_action(SignatureSetupAgain);
         vcx.simulate_input("Nobody");

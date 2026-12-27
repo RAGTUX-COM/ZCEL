@@ -471,6 +471,8 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod screen;
+mod screenshot;
 mod select_objects;
 mod selection_pane;
 mod series_dialog;
@@ -4265,6 +4267,7 @@ impl Workbook {
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
         let root = Self::signature_line_actions(root, cx);
+        let root = Self::screenshot_actions(root, cx);
         let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);

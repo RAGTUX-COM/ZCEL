@@ -211,6 +211,12 @@ same places but for the first, and Excel goes by the sheet's element:
 (`crates/zcel_core/src/signature.rs`) is in the VML drawing alone
 (`package/signature_lines.rs`).
 
+Insert > Screenshot (`workbook/screenshot.rs`) knows the system by two
+traits in `workbook/screen.rs`: one that lists windows and takes them
+(Windows), and one whose own picker does both (macOS, the portals of
+Linux). A test gives one of its own as a GPUI global and otherwise has
+none, so no test captures a real screen.
+
 ## Cell storage
 
 A `Book` (`crates/zcel_core/src/book.rs`) holds sheets in tab order as

@@ -13,8 +13,9 @@ use super::GridState;
 const NOT_OURS: &str = "This signature line belongs to another program, which sets it up.";
 
 impl GridState {
-    /// Whether a signature line may be put on the sheet; says why not.
-    pub fn may_insert_signature_line(&mut self) -> bool {
+    /// Whether a signature line or another picture may be put on the
+    /// sheet, before the person is asked about it; says why not.
+    pub fn may_insert_object(&mut self) -> bool {
         self.commit() && self.may_add_drawing() && !self.refuse_final()
     }
 

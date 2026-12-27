@@ -1748,9 +1748,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   can be signed (Sign... in their menu is disabled), and a double click
   opens the setup where Excel's opens the Sign dialog. A line without a
   suggested signer shows none, as in Excel's picture. Lines are not
-  copied or cut, except with their sheet, and Copy as Picture takes them;
-  they open in front of the sheet's other drawings, whatever the order
+  copied or cut, as a picture either, except with their sheet; they open
+  in front of the sheet's other drawings, whatever the order
   they were given. An `.ods` leaves them out, and saving one says so.
+- **Screenshot** lists the titles of the open windows in a dialog, where
+  Excel shows small pictures of them as soon as its list opens. On
+  Windows, Screen Clipping shows the screen in a dialog to drag over,
+  where Excel dims the screen itself; the keyboard alone can take the
+  whole screen and no part of it, and a window that is minimized is not
+  listed. On macOS and Linux both items open the system's picker, and a
+  Linux desktop without a screenshot portal has none. A window that
+  protects its content comes out black.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, and a group's members are not selected or changed inside it.
   Regroup knows the groups taken apart since the workbook was opened, as

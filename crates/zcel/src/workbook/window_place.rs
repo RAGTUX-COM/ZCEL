@@ -46,6 +46,11 @@ impl Native {
         }
     }
 
+    /// The handle as a number.
+    pub(super) fn id(self) -> isize {
+        self.0
+    }
+
     fn hwnd(self) -> HWND {
         self.0 as HWND
     }
