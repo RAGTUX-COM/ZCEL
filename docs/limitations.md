@@ -90,14 +90,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     sheets, pictures, shapes, form and ActiveX controls, embedded objects,
     tables and PivotTables (their cells stay, as plain values and formats;
     a formula that names a table's column reads its cells), macros,
-    connections, scenarios, custom views, the sort a sheet remembers,
-    pictures in headers and footers, phonetic guides and custom document
-    properties.
+    connections, scenarios, how sheets were consolidated, custom views,
+    the sort a sheet remembers, pictures in headers and footers and behind
+    a sheet, phonetic guides, custom document properties, custom XML data,
+    XML maps, the history of changes of a shared workbook, digital
+    signatures, toolbars, and the macros of Excel 4 and dialog sheets.
   - What the format has no room for: cells past row 65,536 or column IV
     and references to them (`#REF!`), formulas with LET, LAMBDA and what
     else has no older form (`=#VALUE!`), errors such as `#SPILL!`
     (`#VALUE!`), results that spill (an array formula in the cells they
-    fill now), slicers, timelines, sparklines, checkboxes, threads of
+    fill now), fonts past 510, number formats past 206 and cell formats
+    past 4,050 (as many as Excel reads), slicers, timelines, sparklines, checkboxes, threads of
     comments (a note with all their text), pictures and data types in
     cells, rules for input and conditional formats that read other sheets,
     what Excel 2010 added to data bars, and the newer kind of password on
@@ -171,8 +174,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
   shapes and controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views, the
-  sort a sheet remembers and phonetic guides. The message shown on
+  values and formats), macros, connections and queries, custom views,
+  scenarios, how sheets were consolidated, the sort a sheet remembers,
+  phonetic guides, pictures in headers and footers and behind a sheet,
+  embedded objects, dialog sheets, custom document properties, custom XML
+  data, XML maps, digital signatures, toolbars and the history of changes
+  of a shared workbook. The message shown on
   opening names those the file has. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.

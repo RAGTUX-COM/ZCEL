@@ -460,11 +460,43 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     .map(|name| stream_of(&mut file, name).unwrap_or_default());
     let about = super::summary::parts(&summary, &more);
     let mut converted = read(&stream, version, bytes.len(), about)?;
-    let macros = ["/_VBA_PROJECT_CUR", "/_VBA_PROJECT"];
-    if macros.into_iter().any(|name| file.is_storage(name)) && !converted.lost.contains(&"macros") {
-        converted.lost.insert(0, "macros");
+    let mut beside = Vec::new();
+    if super::summary::has_own(&more) {
+        beside.push("custom document properties");
+    }
+    if let Ok(entries) = file.read_storage("/") {
+        beside.extend(entries.filter_map(|entry| beside_the_book(entry.name())));
+    }
+    for what in beside {
+        if converted.lost.contains(&what) {
+            continue;
+        }
+        // Macros are what matters most of a file that has them.
+        let place = if what == "macros" {
+            0
+        } else {
+            converted.lost.len()
+        };
+        converted.lost.insert(place, what);
     }
     Ok(Some(converted))
+}
+
+/// What the streams and storages of a file called `name` hold beside the
+/// workbook, if it is a part of it that is not read.
+fn beside_the_book(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "_VBA_PROJECT_CUR" | "_VBA_PROJECT" => "macros",
+        "Ctls" => "ActiveX controls",
+        "MsoDataStore" => "custom XML data",
+        "XML" => "XML maps",
+        "Revision Log" => CHANGES,
+        "XCB" => "toolbars",
+        "_signatures" | "_xmlsignatures" => "digital signatures",
+        // One storage for each object, named by a number.
+        _ if name.starts_with("MBD") || name.starts_with("LNK") => "embedded objects",
+        _ => return None,
+    })
 }
 
 /// The workbook in the stream `stream` of a file of `size` bytes.
@@ -617,6 +649,13 @@ struct Converter {
 /// The relationships' and content types' names.
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const XML: &str = "application/vnd.openxmlformats-officedocument.";
+
+/// The relationship of a page to its printer's settings.
+const PRINTER: &str = "printer";
+
+const OLD_MACROS: &str = "macros of Excel 4, whose sheets are plain ones now,";
+const CHANGES: &str = "the history of changes";
+const PUBLISHED: &str = "what is published as web pages";
 
 impl Converter {
     fn lose(&mut self, what: &'static str) {
@@ -785,8 +824,11 @@ impl Converter {
                 // Dialogs and old macros are in cells too.
                 let kept = matches!(kind, 0 | 1).then_some(self.kept);
                 self.kept += usize::from(kept.is_some());
-                if kind == 2 {
-                    self.lose("charts");
+                match kind {
+                    1 => self.lose(OLD_MACROS),
+                    2 => self.lose("charts"),
+                    6 => self.lose("macros"),
+                    _ => {}
                 }
                 self.tabs.push(Tab {
                     name,
@@ -798,7 +840,7 @@ impl Converter {
             0x01AE => {
                 let count = r.u16()?;
                 let len = r.u16()?;
-                self.books.push(match len {
+                let book = match len {
                     0x0401 => Book::default(),
                     0x3A01 => Book {
                         add_in: true,
@@ -806,6 +848,10 @@ impl Converter {
                     },
                     _ => {
                         let target = r.chars(len.into())?;
+                        // A program and what it is asked for, or an object.
+                        if !target.starts_with('\u{1}') && target.contains('\u{3}') {
+                            self.lose("links to other programs");
+                        }
                         let sheets = (0..count).map_while(|_| text(r)).collect();
                         Book {
                             target: Some(external_path(&target)),
@@ -813,7 +859,8 @@ impl Converter {
                             ..Book::default()
                         }
                     }
-                });
+                };
+                self.books.push(book);
             }
             0x0023 => {
                 r.take(6)?;
@@ -897,6 +944,7 @@ impl Converter {
                 self.out.table_styles += "/>";
             }
             0x01A9 => self.lose("custom views"),
+            0x0801 => self.lose(PUBLISHED),
             _ => {}
         }
         Some(())
@@ -1356,6 +1404,16 @@ impl Converter {
                 );
                 sheet.xml.legacy_drawing = r#"<legacyDrawing r:id="boxes"/>"#.into();
             }
+            if !sheet.printer.is_empty() && sheet.page.is_some() {
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="{PRINTER}" Type="{OFFICE}printerSettings" Target="../printerSettings/printerSettings{n}.bin"/>"#
+                );
+                more.push((
+                    format!("xl/printerSettings/printerSettings{n}.bin"),
+                    std::mem::take(&mut sheet.printer),
+                ));
+            }
             if !links.is_empty() {
                 more.push((
                     format!("xl/worksheets/_rels/sheet{n}.xml.rels"),
@@ -1468,7 +1526,7 @@ impl Converter {
             more.push((part.into(), data.clone().into_bytes()));
         }
         let types = format!(
-            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{XML}vmlDrawing"/>{kinds}</Types>"#
+            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{XML}vmlDrawing"/><Default Extension="bin" ContentType="{XML}spreadsheetml.printerSettings"/>{kinds}</Types>"#
         );
         let root = relationships(&top);
         let head = [
@@ -1930,6 +1988,7 @@ struct Sheet {
     pane: String,
     selections: String,
     margins: [f64; 6],
+    printer: Vec<u8>,
     print: u16,
     page: Option<Vec<u8>>,
     texts: [Option<String>; 6],
@@ -2193,7 +2252,12 @@ impl Sheet {
                 let (rows, columns) = (r.u16()?, r.u16()?);
                 self.levels = [rows, columns].map(|l| l.saturating_sub(1).min(7) as u8);
             }
-            0x0081 => self.properties = r.u16()?,
+            0x0081 => {
+                self.properties = r.u16()?;
+                if self.properties & 0x10 != 0 {
+                    book.lose("dialog sheets");
+                }
+            }
             0x009B => self.filtered = true,
             0x01BA => self.code = Some(text(r)?),
             0x0862 => {
@@ -2286,7 +2350,9 @@ impl Sheet {
             }
             0x01B8 => {
                 let range = read_range(r)?;
-                self.link(range, r)?;
+                if self.link(range, r).is_none() {
+                    book.lose("some hyperlinks");
+                }
             }
             // The tip of the link before.
             0x0800 => {
@@ -2348,8 +2414,10 @@ impl Sheet {
                 match kind {
                     0x05 => book.lose("charts"),
                     0x08 => book.lose("pictures"),
-                    // A note's box, and the arrow of a filter or a list.
-                    0x19 | 0x14 => {}
+                    // A note's box, and the arrow of a filter or a list,
+                    // which says that it is only the program's.
+                    0x19 => {}
+                    0x14 if r.u16()? & 0x100 != 0 => {}
                     _ => book.lose("shapes and controls"),
                 }
             }
@@ -2394,6 +2462,12 @@ impl Sheet {
                     self.allowed = Some(r.u32()?);
                 }
             }
+            // The printer's own settings, which only it can read.
+            0x004D => {
+                if r.u16()? == 0 {
+                    self.printer = joined(r.0, &record.more).into_owned();
+                }
+            }
             0x086C => {
                 r.take(4)?;
                 let cell = attr("r", range_of(read_range(r)?));
@@ -2401,6 +2475,11 @@ impl Sheet {
             }
             0x0868 => self.feature(r)?,
             // Tables.
+            0x00AF => book.lose("scenarios"),
+            0x0050 | 0x0051 | 0x0052 | 0x01B5 => book.lose("how sheets were consolidated"),
+            0x00E9 => book.lose("the picture behind a sheet"),
+            0x0866 => book.lose("pictures in headers and footers"),
+            0x0801 => book.lose(PUBLISHED),
             0x0872 | 0x0878 => book.lose("tables, whose cells are plain ones now,"),
             0x01AD | 0x0876 => book.lose("connections to outside data"),
             0x0090 | 0x0895 => book.lose(super::xlsb::SORTING),
@@ -3158,7 +3237,11 @@ impl Sheet {
         }
         let _ = sheet_end(xml, 476, &mut wide.bytes());
         let _ = sheet_end(xml, 477, &mut new().u16(self.print).bytes());
-        if let Some(wide) = self.page.as_deref().and_then(page) {
+        if let Some(wide) = self
+            .page
+            .as_deref()
+            .and_then(|data| page(data, !self.printer.is_empty()))
+        {
             let _ = sheet_end(xml, 478, &mut wide.bytes());
         }
         if self.texts.iter().any(Option::is_some) || self.header_flags.is_some_and(|f| f != 12) {
@@ -3181,8 +3264,9 @@ struct Open {
     shared: Option<(u32, u32)>,
 }
 
-/// The page's settings as .xlsb has them.
-fn page(data: &[u8]) -> Option<Wide> {
+/// The page's settings as .xlsb has them; `printer` when the file has the
+/// printer's own too.
+fn page(data: &[u8], printer: bool) -> Option<Wide> {
     let mut r = Bytes(data);
     let (paper, scale, first) = (r.u16()?, r.u16()?, r.i16()?);
     let (wide, tall) = (r.u16()?, r.u16()?);
@@ -3213,7 +3297,7 @@ fn page(data: &[u8]) -> Option<Wide> {
             .u32(wide.into())
             .u32(tall.into())
             .u16(bits)
-            .u32(u32::MAX),
+            .text_or_none(printer.then_some(PRINTER)),
     )
 }
 
@@ -3454,10 +3538,19 @@ mod tests {
         for (kind, what) in [
             (0x01AD, "connections to outside data"),
             (0x0090, "the sorting a table or a sheet remembers"),
+            (0x00AF, "scenarios"),
+            (0x0050, "how sheets were consolidated"),
+            (0x00E9, "the picture behind a sheet"),
+            (0x0866, "pictures in headers and footers"),
+            (0x0801, "what is published as web pages"),
+            // A list to choose from, which is no arrow of a filter.
+            (0x005D, "shapes and controls"),
+            // A link whose address is cut off.
+            (0x01B8, "some hyperlinks"),
         ] {
             let sheet = [
                 record(BEGIN, &[0, 6, 16, 0]),
-                record(kind, &[0; 8]),
+                record(kind, &[0, 0, 0, 0, 0x14, 0, 0, 0, 0, 0]),
                 record(END, &[]),
             ];
             let stream = stream(&[], &[0], &sheet.concat());
@@ -3465,6 +3558,34 @@ mod tests {
             converter.workbook(&stream);
             let lost = converter.finish(&stream, [None, None]).unwrap().lost;
             assert_eq!(lost, [what]);
+        }
+    }
+
+    #[test]
+    fn what_a_workbook_loses_is_said() {
+        let tab = |kind: u8| {
+            let head = Wide::default().u32(9).u8(0).u8(kind).u8(1).0;
+            (0x0085, [head, narrow("M")].concat())
+        };
+        let link = |target: &str| {
+            let head = Wide::default().u16(0).u16(target.len() as u16).0;
+            (0x01AE, [head, narrow(target)].concat())
+        };
+        for ((kind, data), what) in [
+            (
+                tab(1),
+                &["macros of Excel 4, whose sheets are plain ones now,"][..],
+            ),
+            (tab(2), &["charts"]),
+            (tab(6), &["macros"]),
+            (link("Word\u{3}a.doc"), &["links to other programs"]),
+            (link("\u{1}folder\u{3}a.xls"), &[]),
+        ] {
+            let stream = stream(&record(kind, &data), &[0], &sheet(1.));
+            let mut converter = Converter::default();
+            converter.workbook(&stream);
+            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            assert_eq!(lost, what);
         }
     }
 

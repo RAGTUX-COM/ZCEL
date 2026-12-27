@@ -995,6 +995,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Opening an `.xls` file now says that scenarios, consolidation settings,
+  pictures in headers and behind sheets, embedded objects, drop-down
+  lists, dialog sheets, macros of Excel 4, links to other programs,
+  custom document properties, custom XML data, XML maps, toolbars, digital
+  signatures and the history of changes are not read. They were left out
+  without a word. The settings of a printer are read and kept.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

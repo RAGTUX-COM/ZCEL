@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use saved::{Alike, fixture, part};
-use zcel_core::{Book, CellRef};
+use zcel_core::{Book, CellRange, CellRef};
 
 const ALIKE: Alike = Alike {
     input: str::to_owned,
@@ -441,4 +441,115 @@ fn odd_workbooks_do_not_panic() {
             zcel_io::load(&to).unwrap_or_else(|e| panic!("{new}: {e}"));
         }
     }
+}
+
+/// The records of an .xls file.
+fn records(path: &Path) -> Vec<(u16, Vec<u8>)> {
+    let mut stream = Vec::new();
+    let mut file = cfb::open(path).unwrap();
+    let mut book = file.open_stream("/Workbook").unwrap();
+    book.read_to_end(&mut stream).unwrap();
+    let mut rest = &stream[..];
+    let mut out = Vec::new();
+    while let Some((head, data)) = rest.split_first_chunk::<4>() {
+        let [a, b, c, d] = *head;
+        let (data, after) = data.split_at(usize::from(u16::from_le_bytes([c, d])));
+        out.push((u16::from_le_bytes([a, b]), data.to_vec()));
+        rest = after;
+    }
+    out
+}
+
+/// What a file has beside the workbook is gone from it once it is saved
+/// over, and is named before.
+#[test]
+fn what_is_beside_the_workbook_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "1").unwrap();
+    let path = saved::saved(&book, dir.path(), "a.xls");
+    assert_eq!(left_out(&path), Vec::<&str>::new());
+    let mut file = cfb::open_rw(&path).unwrap();
+    for storage in ["/_VBA_PROJECT_CUR", "/MBD0001A2B3", "/MsoDataStore"] {
+        file.create_storage(storage).unwrap();
+    }
+    for stream in ["/Ctls", "/Revision Log", "/XML", "/XCB"] {
+        file.create_stream(stream).unwrap();
+    }
+    file.flush().unwrap();
+    drop(file);
+    let mut found = left_out(&path);
+    assert_eq!(found[0], "macros");
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        [
+            "ActiveX controls",
+            "XML maps",
+            "custom XML data",
+            "embedded objects",
+            "macros",
+            "the history of changes",
+            "toolbars",
+        ]
+    );
+}
+
+/// Cells merged over the last column are merged as far as there are any,
+/// and one cell is none.
+#[test]
+fn merges_end_at_the_last_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "1").unwrap();
+    for (from, to) in [("IU1", "IX1"), ("IV3", "IX3"), ("B65536", "B65540")] {
+        let cells = CellRange::new(from.parse().unwrap(), to.parse().unwrap());
+        book.merge(sheet, cells).unwrap();
+    }
+    let records = records(&saved::saved(&book, dir.path(), "a.xls"));
+    let merged: Vec<_> = records.iter().filter(|(kind, _)| *kind == 0xE5).collect();
+    // How many there are, and the rows and columns of the one.
+    let one = [1, 0, 0, 0, 0, 0, 254, 0, 255, 0].to_vec();
+    assert_eq!(merged, [&(0xE5, one)]);
+}
+
+/// What the printer says of itself goes through, as it is.
+#[test]
+fn printer_settings_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(0, 0), "1").unwrap();
+    let path = saved::saved(&book, dir.path(), "a.xls");
+    // Before the page's settings, longer than a record.
+    let settings: Vec<u8> = (0..9000_u32).map(|n| (n % 251) as u8).collect();
+    let whole = [&[0, 0], &settings[..]].concat();
+    let (first, rest) = whole.split_at(8224);
+    let printer = [(0x4D, first.to_vec()), (0x3C, rest.to_vec())];
+    let mut all = records(&path);
+    let at = all.iter().position(|(kind, _)| *kind == 0xA1).unwrap();
+    all.splice(at..at, printer.clone());
+    let stream: Vec<u8> = all
+        .iter()
+        .flat_map(|(kind, data)| {
+            let size = data.len() as u16;
+            [&kind.to_le_bytes(), &size.to_le_bytes(), &data[..]].concat()
+        })
+        .collect();
+    let mut file = cfb::open_rw(&path).unwrap();
+    let mut book = file.create_stream("/Workbook").unwrap();
+    book.write_all(&stream).unwrap();
+    drop(book);
+    file.flush().unwrap();
+    drop(file);
+
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(1, 0), "2").unwrap();
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let all = records(&path);
+    let at = all.iter().position(|(kind, _)| *kind == 0xA1).unwrap();
+    assert_eq!(all[at - 2..at], printer);
 }
