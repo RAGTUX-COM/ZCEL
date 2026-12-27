@@ -94,7 +94,7 @@ fn kept(near: f64, far: f64, side: u32) -> Option<Kept> {
     let from = start.max(0.).floor();
     let to = end.min(long).ceil();
     let len = to - from;
-    (len >= 1.).then(|| Kept {
+    (len >= 1.).then_some(Kept {
         from: from as u32,
         len: len as u32,
         crop: ((start - from) / len, (to - end) / len),

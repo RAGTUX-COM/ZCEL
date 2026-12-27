@@ -99,7 +99,7 @@ pub(crate) fn read_within(
             matches!(d.name.as_str(), "strDim" | "numDim")
                 && d.attr("type").is_some_and(|t| kinds.contains(&t))
         })?;
-        let mut source = dim.child("f").map(&formula).unwrap_or_default();
+        let mut source = dim.child("f").map(formula).unwrap_or_default();
         // The innermost level is the first.
         if let Some(level) = dim.child("lvl") {
             source.format = level.attr("formatCode").map(str::to_owned);
