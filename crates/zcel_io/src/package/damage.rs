@@ -7,15 +7,17 @@
 //! damaged part back, byte for byte, where nothing was written over it.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
+use std::io::{Cursor, Write};
+use std::rc::Rc;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use zip::ZipArchive;
 
+use super::mend::{OF_THE_PACKAGE, mend};
 use super::{
-    CONTENT_TYPES, Doc, MAX_NESTING, Rels, Tag, Types, WORKBOOK, bytes_of, entry_names, local,
-    rels_part, rewrite_zip, text, vml,
+    CONTENT_TYPES, Child, Doc, MAX_NESTING, Tag, Types, bytes_of, entry_names, escape, local,
+    rels_part, text, vml,
 };
 use crate::Error;
 
@@ -194,66 +196,128 @@ pub(crate) fn read(name: &str, xml: &str) -> Reading {
 /// A damaged part of the package a save goes into.
 struct Damaged {
     name: String,
-    /// As the file has it.
-    bytes: Vec<u8>,
+    /// As the file has it; `None` where not even that can be unpacked.
+    bytes: Option<Vec<u8>>,
     /// What stands in for it.
     stand_in: Vec<u8>,
 }
 
 /// The damaged parts of the package a save goes into.
 #[derive(Default)]
-pub(crate) struct Damage(Vec<Damaged>);
+pub(crate) struct Damage {
+    parts: Vec<Damaged>,
+    /// The package itself, where a part cannot be unpacked: it is copied
+    /// from here packed as it is.
+    package: Option<Vec<u8>>,
+    /// Entries of which not even the packed bytes can be found.
+    gone: Vec<String>,
+}
 
 impl Damage {
-    /// `package` with a stand-in for each part that is damaged.
+    /// `package` with a stand-in for each part that is damaged, and with
+    /// the parts that say where the others are made anew where they must
+    /// be, which nothing puts back: Excel opens no file with those damaged.
     pub(crate) fn of(package: Vec<u8>) -> Result<(Vec<u8>, Self), Error> {
         let mut zip =
             ZipArchive::new(Cursor::new(&package[..])).map_err(crate::archive::zip_error)?;
-        let names = entry_names(&mut zip)?;
-        let mut all = Vec::new();
+        let mut names = Vec::with_capacity(zip.len());
+        let mut found = Self::default();
         // The properties are left as they are where they cannot be read
         // (`properties::apply`).
-        let mine = |n: &&String| is_xml(n) && !n.starts_with("docProps/");
-        for name in names.iter().filter(mine) {
-            let Some(xml) = text(&mut zip, name) else {
+        let mine = |n: &str| is_xml(n) && !n.starts_with("docProps/");
+        for i in 0..zip.len() {
+            let name = zip.name_for_index(i).transpose();
+            let Some(name) = name.map_err(crate::archive::zip_error)? else {
                 continue;
             };
-            if let Reading::Cut(xml) | Reading::Empty(xml) = read(name, &xml) {
-                all.push(Damaged {
-                    bytes: bytes_of(&mut zip, name)?,
-                    name: name.clone(),
-                    stand_in: xml.into_bytes(),
+            let name = name.into_owned();
+            names.push(name.clone());
+            if zip.by_index_raw(i).is_err() {
+                found.gone.push(name);
+            } else if !mine(&name) && zip.by_index(i).is_err() {
+                // Packed in a way that is not known, or encrypted: it is
+                // kept as it is packed, and nothing need look into it.
+                found.package.get_or_insert_with(|| package.clone());
+                found.parts.push(Damaged {
+                    name,
+                    bytes: None,
+                    stand_in: Vec::new(),
                 });
             }
         }
-        if all.is_empty() {
+        let mut stand_ins: HashMap<String, Rc<str>> = HashMap::new();
+        let gone: HashSet<&String> = found.gone.iter().collect();
+        for name in names.iter().filter(|n| mine(n) && !gone.contains(n)) {
+            let bytes = bytes_of(&mut zip, name).ok();
+            let xml = bytes.as_ref().map(|b| crate::archive::lenient(b.clone()).0);
+            let stand_in = match read(name, xml.as_deref().unwrap_or_default()) {
+                Reading::Cut(xml) | Reading::Empty(xml) => xml,
+                Reading::Whole | Reading::Nothing => continue,
+            };
+            if bytes.is_none() {
+                found.package.get_or_insert_with(|| package.clone());
+            }
+            stand_ins.insert(name.clone(), Rc::from(&*stand_in));
+            found.parts.push(Damaged {
+                bytes,
+                name: name.clone(),
+                stand_in: stand_in.into_bytes(),
+            });
+        }
+        let mended = mend(
+            &names,
+            |name| match stand_ins.get(name) {
+                Some(xml) => Some(xml.clone()),
+                // As loading has it, the properties too.
+                None => text(&mut zip, name).and_then(|xml| match read(name, &xml) {
+                    Reading::Whole => Some(Rc::from(xml)),
+                    Reading::Cut(xml) | Reading::Empty(xml) => Some(Rc::from(xml)),
+                    Reading::Nothing => None,
+                }),
+            },
+            |name| stand_ins.contains_key(name),
+            &found.gone,
+        );
+        if found.parts.is_empty() && found.gone.is_empty() && mended.parts.is_empty() {
             drop(zip);
-            return Ok((package, Self::default()));
+            return Ok((package, found));
         }
-        for part in &mut all {
-            if part.name == CONTENT_TYPES
-                && let Some(mut types) = Types::parse(&String::from_utf8_lossy(&part.stand_in))
-            {
-                add_types(&mut types, &names);
-                part.stand_in = types.to_xml().into_bytes();
+        let made: HashSet<&String> = mended.parts.iter().map(|(name, _)| name).collect();
+        let renamed: HashSet<String> = mended.renamed.into_iter().collect();
+        (found.parts).retain(|p| !made.contains(&p.name) && !renamed.contains(&p.name));
+        let stand_ins = (found.parts.iter()).map(|p| (p.name.clone(), p.stand_in.clone()));
+        let mut replaced: HashMap<String, Vec<u8>> = stand_ins.collect();
+        replaced.extend(
+            mended
+                .parts
+                .into_iter()
+                .map(|(n, xml)| (n, xml.into_bytes())),
+        );
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..zip.len() {
+            let Ok(entry) = zip.by_index_raw(i) else {
+                continue;
+            };
+            let name = entry_name(&entry)?;
+            if renamed.contains(&name) {
+                continue;
             }
-            if part.name == "_rels/.rels"
-                && let Some(mut rels) = Rels::parse(&String::from_utf8_lossy(&part.stand_in))
-            {
-                for (kind, target) in PACKAGE_RELS {
-                    let end = kind.rsplit('/').next().unwrap_or(kind);
-                    let listed = (rels.all().iter()).any(|r| r.kind.ends_with(end));
-                    if !listed && names.iter().any(|n| n == target) {
-                        let id = rels.fresh_id();
-                        rels.add(&id, kind, target);
-                    }
-                }
-                part.stand_in = rels.to_xml().into_bytes();
+            match replaced.remove(&name) {
+                Some(bytes) => put(&mut out, name, &bytes)?,
+                None => out
+                    .raw_copy_file(entry)
+                    .map_err(crate::archive::zip_error)?,
             }
         }
-        let replaced = all.iter().map(|p| (p.name.clone(), p.stand_in.clone()));
-        let package = rewrite_zip(&mut zip, replaced.collect(), &HashSet::new(), Vec::new())?;
-        Ok((package, Self(all)))
+        for (name, bytes) in replaced {
+            put(&mut out, name, &bytes)?;
+        }
+        drop(zip);
+        let package = out
+            .finish()
+            .map_err(crate::archive::zip_error)?
+            .into_inner();
+        Ok((package, found))
     }
 
     /// `package`, made over the stand-ins, with the damaged parts back
@@ -264,79 +328,116 @@ impl Damage {
         package: Vec<u8>,
         lost: &mut Vec<String>,
     ) -> Result<Vec<u8>, Error> {
-        if self.0.is_empty() {
+        add_lost(&self.gone, lost);
+        if self.parts.is_empty() {
             return Ok(package);
         }
         let mut zip =
             ZipArchive::new(Cursor::new(&package[..])).map_err(crate::archive::zip_error)?;
         let names: HashSet<String> = entry_names(&mut zip)?.into_iter().collect();
-        let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
-        // Those that say what is there are written whole: without them Excel
-        // opens nothing.
-        let of_package = |part: &&Damaged| OF_THE_PACKAGE.contains(&&*part.name);
-        for part in self.0.iter().filter(|part| !of_package(part)) {
-            let there = names.contains(&part.name);
+        let with_rels: HashSet<String> = names.iter().map(|n| rels_part(n)).collect();
+        let mut kept_parts: HashMap<&str, Option<&[u8]>> = HashMap::new();
+        let mut not_kept = Vec::new();
+        for part in &self.parts {
             // Relationships a save found none of are dropped with their
             // part; what they are of is there still.
-            let of = names.iter().find(|n| rels_part(n) == part.name);
-            let kept = match there {
+            let kept = match names.contains(&part.name) {
                 true => is_same(&bytes_of(&mut zip, &part.name)?, &part.stand_in),
-                false => of.is_some(),
+                false => with_rels.contains(&part.name),
             };
             if kept {
-                replaced.insert(part.name.clone(), part.bytes.clone());
+                kept_parts.insert(&part.name, part.bytes.as_deref());
             }
             // A sheet is written without the links and tables it named by
             // the relationships that are not there.
             let sheets = part.name.starts_with("xl/worksheets/_rels/");
             if !kept || sheets {
-                add_lost([&part.name], lost);
+                not_kept.push(&part.name);
             }
         }
-        rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+        add_lost(not_kept, lost);
+        let mut original = match &self.package {
+            Some(package) => {
+                let zip = ZipArchive::new(Cursor::new(&package[..]));
+                Some(zip.map_err(crate::archive::zip_error)?)
+            }
+            None => None,
+        };
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i).map_err(crate::archive::zip_error)?;
+            let name = entry_name(&entry)?;
+            match (kept_parts.remove(&*name), &mut original) {
+                (Some(Some(bytes)), _) => put(&mut out, name, bytes)?,
+                (Some(None), Some(original)) => copy(&mut out, original, &name)?,
+                _ => out
+                    .raw_copy_file(entry)
+                    .map_err(crate::archive::zip_error)?,
+            }
+        }
+        for part in &self.parts {
+            match (kept_parts.get(&*part.name), &mut original) {
+                (Some(Some(bytes)), _) => put(&mut out, part.name.clone(), bytes)?,
+                (Some(None), Some(original)) => copy(&mut out, original, &part.name)?,
+                _ => {}
+            }
+        }
+        Ok(out
+            .finish()
+            .map_err(crate::archive::zip_error)?
+            .into_inner())
     }
 
     /// What is lost of all damaged parts in a file of another format, into
     /// which the package with the stand-ins is made.
     pub(crate) fn all_lost(&self, lost: &mut Vec<String>) {
-        add_lost(self.0.iter().map(|part| &part.name), lost);
+        add_lost(&self.gone, lost);
+        add_lost(self.parts.iter().map(|part| &part.name), lost);
     }
 }
 
-/// The parts that say what is in the package.
-const OF_THE_PACKAGE: &[&str] = &[CONTENT_TYPES, "_rels/.rels", "META-INF/manifest.xml"];
+fn entry_name<R: std::io::Read + ?Sized>(
+    entry: &zip::read::ZipFile<'_, R>,
+) -> Result<String, Error> {
+    let name = entry.name().map_err(crate::archive::zip_error)?;
+    Ok(name.into_owned())
+}
+
+/// Copies the part `name` packed as it is, which it need not unpack from.
+fn copy(
+    out: &mut zip::ZipWriter<Cursor<Vec<u8>>>,
+    from: &mut super::Zip<'_>,
+    name: &str,
+) -> Result<(), Error> {
+    let index = from.index_for_name(name);
+    let index = index.ok_or_else(|| Error::Xlsx(format!("the package has no {name}")))?;
+    let entry = from
+        .by_index_raw(index)
+        .map_err(crate::archive::zip_error)?;
+    out.raw_copy_file(entry).map_err(crate::archive::zip_error)
+}
+
+/// Writes the part `name`.
+fn put(out: &mut zip::ZipWriter<Cursor<Vec<u8>>>, name: String, bytes: &[u8]) -> Result<(), Error> {
+    out.start_file(name, zip::write::SimpleFileOptions::default())
+        .map_err(crate::archive::zip_error)?;
+    out.write_all(bytes)?;
+    Ok(())
+}
 
 /// Adds what is lost of the damaged `parts` to `lost`, as the question
 /// before a save has it: nothing of those that only say what is there,
 /// which are written anew whole.
 pub(crate) fn add_lost<'a>(parts: impl IntoIterator<Item = &'a String>, lost: &mut Vec<String>) {
+    let mut listed: HashSet<String> = lost.iter().cloned().collect();
     for name in parts {
         let held = format!("what could not be read in {name}, which is damaged");
-        if !OF_THE_PACKAGE.contains(&&**name) && !lost.contains(&held) {
+        let says_only = OF_THE_PACKAGE.contains(&&**name) || name == "META-INF/manifest.xml";
+        if !says_only && listed.insert(held.clone()) {
             lost.push(held);
         }
     }
 }
-
-/// What the package's own relationships lead to.
-const PACKAGE_RELS: &[(&str, &str)] = &[
-    (
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
-        WORKBOOK,
-    ),
-    (
-        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
-        "docProps/core.xml",
-    ),
-    (
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties",
-        "docProps/app.xml",
-    ),
-    (
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties",
-        "docProps/custom.xml",
-    ),
-];
 
 /// Whether two parts say the same, however the elements directly in them
 /// are set apart.
@@ -362,7 +463,7 @@ pub(crate) fn types_for(xml: &str, names: &[String]) -> String {
 
 /// Gives each part of `names` that has no type the one a part of its place
 /// has, without which Excel does not open the file.
-fn add_types(types: &mut Types, names: &[String]) {
+pub(super) fn add_types(types: &mut Types, names: &[String]) {
     const SHEET: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
     const DRAWING: &str = "application/vnd.openxmlformats-officedocument.drawingml";
     const EXCEL: &str = "application/vnd.ms-excel";
@@ -371,6 +472,14 @@ fn add_types(types: &mut Types, names: &[String]) {
         ("xl/worksheets/", SHEET, ".worksheet+xml"),
         ("xl/chartsheets/", SHEET, ".chartsheet+xml"),
         ("xl/dialogsheets/", SHEET, ".dialogsheet+xml"),
+        ("xl/macrosheets/", EXCEL, ".macrosheet+xml"),
+        ("xl/connections.xml", SHEET, ".connections+xml"),
+        ("xl/queryTables/", SHEET, ".queryTable+xml"),
+        (
+            "xl/volatileDependencies.xml",
+            SHEET,
+            ".volatileDependencies+xml",
+        ),
         ("xl/styles.xml", SHEET, ".styles+xml"),
         ("xl/sharedStrings.xml", SHEET, ".sharedStrings+xml"),
         ("xl/metadata.xml", SHEET, ".sheetMetadata+xml"),
@@ -455,6 +564,16 @@ fn add_types(types: &mut Types, names: &[String]) {
             "application/vnd.openxmlformats-package",
             ".core-properties+xml",
         ),
+        (
+            "docProps/custom.xml",
+            "application/vnd.openxmlformats-officedocument",
+            ".custom-properties+xml",
+        ),
+        (
+            "customXml/itemProps",
+            "application/vnd.openxmlformats-officedocument",
+            ".customXmlProperties+xml",
+        ),
     ];
     const DEFAULTS: &[(&str, &str)] = &[
         (
@@ -470,11 +589,33 @@ fn add_types(types: &mut Types, names: &[String]) {
         ("jpeg", "image/jpeg"),
         ("jpg", "image/jpeg"),
         ("gif", "image/gif"),
+        ("bmp", "image/bmp"),
+        ("tif", "image/tiff"),
+        ("tiff", "image/tiff"),
+        ("svg", "image/svg+xml"),
+        ("wdp", "image/vnd.ms-photo"),
         ("emf", "image/x-emf"),
         ("wmf", "image/x-wmf"),
         (
             "bin",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings",
+        ),
+        (
+            "xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+        ("xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"),
+        (
+            "docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        (
+            "pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ),
+        (
+            "data",
+            "application/vnd.openxmlformats-officedocument.model+data",
         ),
     ];
     const BINARY: &[(&str, &str)] = &[
@@ -485,31 +626,42 @@ fn add_types(types: &mut Types, names: &[String]) {
             "application/vnd.openxmlformats-officedocument.oleObject",
         ),
     ];
+    let listed = types.by_part();
+    let mut extensions: HashMap<String, &str> = HashMap::new();
+    let mut overrides = Vec::new();
     for name in names.iter().filter(|n| *n != CONTENT_TYPES) {
-        if types.override_of(name).is_some() {
+        if listed.overrides.contains_key(&format!("/{name}")) {
             continue;
         }
         let known = KNOWN.iter().find(|(start, _, _)| name.starts_with(start));
-        if name.ends_with(".xml")
-            && let Some((_, family, kind)) = known
-        {
-            types.add_override(name, &format!("{family}{kind}"));
-            continue;
-        }
         let binary = BINARY.iter().find(|(start, _)| name.starts_with(start));
-        if name.ends_with(".bin")
-            && let Some((_, kind)) = binary
-        {
-            types.add_override(name, kind);
-            continue;
-        }
-        let Some((_, extension)) = name.rsplit_once('.') else {
-            continue;
+        let extension = (name.rsplit_once('.')).map(|(_, end)| end.to_ascii_lowercase());
+        let kind = match (extension.as_deref(), known, binary) {
+            (Some("xml"), Some((_, family, kind)), _) => format!("{family}{kind}"),
+            (Some("bin"), _, Some((_, kind))) => (*kind).to_owned(),
+            (Some(extension), _, _) if !extension.contains('/') => {
+                if !listed.defaults.contains_key(extension) {
+                    let kind = DEFAULTS.iter().find(|(e, _)| *e == extension);
+                    // A part without a type keeps Excel from the file.
+                    let kind = kind.map_or("application/octet-stream", |(_, kind)| *kind);
+                    extensions.insert(extension.to_owned(), kind);
+                }
+                continue;
+            }
+            _ => "application/octet-stream".to_owned(),
         };
-        if types.type_of(name).is_none()
-            && let Some((_, kind)) = DEFAULTS.iter().find(|(e, _)| *e == extension)
-        {
-            types.add_default(extension, kind);
-        }
+        overrides.push(Child {
+            name: "Override".to_owned(),
+            xml: format!(
+                r#"<Override PartName="/{}" ContentType="{kind}"/>"#,
+                escape(name)
+            ),
+        });
     }
+    let mut extensions: Vec<_> = extensions.into_iter().collect();
+    extensions.sort_unstable();
+    for (extension, kind) in extensions {
+        types.add_default(&extension, kind);
+    }
+    types.doc.children.extend(overrides);
 }
