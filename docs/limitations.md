@@ -319,7 +319,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     (`=[Plan.xlsx]Sheet1!A1`) needs that workbook to be open and saved.
     Excel links to an unsaved one too, and asks for a file it cannot
     find. Cells of another workbook are typed, not pointed at: clicking
-    in the other window while typing a formula writes nothing.
+    in the other window while typing a formula writes nothing. Nor can a
+    dialog's cells be pointed at in another window of the workbook, which
+    waits until the dialog is closed.
   - `SUMIF`, `COUNTIF` and the other functions that take only a range
     give `#VALUE!` for another workbook's cells, as Excel does for a
     closed source; Excel calculates them while the source is open.

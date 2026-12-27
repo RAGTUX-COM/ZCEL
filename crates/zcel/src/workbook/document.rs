@@ -797,11 +797,15 @@ impl Workbook {
                         // One window on a book asks for them all. A
                         // question already on screen is answered first: one
                         // drawn in the window would be replaced, and its
-                        // asker told nothing was chosen.
+                        // asker told nothing was chosen. So is a dialog, in
+                        // this window or another: it speaks of the cells
+                        // of the book it was opened on.
                         if wb.saving
                             || wb.loading.is_some()
                             || wb.reload_prompt_open
                             || window.has_active_prompt()
+                            || wb.modal_dialog_open()
+                            || wb.waits_for_sibling()
                             || !wb.leads_siblings()
                         {
                             return false;

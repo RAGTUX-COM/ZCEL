@@ -281,11 +281,7 @@ pub(super) fn shifted(lines: &LineSet, edit: &LineEdit) -> LineSet {
 
 /// [`shifted`] for edits made in one pass, all of them insertions or all
 /// deletions, in the order [`LinesMap`] has them.
-pub(super) fn shifted_runs(
-    lines: &LineSet,
-    edits: &[LineEdit],
-    moves: &impl LinesMap,
-) -> LineSet {
+pub(super) fn shifted_runs(lines: &LineSet, edits: &[LineEdit], moves: &impl LinesMap) -> LineSet {
     let axis = moves.axis();
     let end = axis.size() - 1;
     let mut out = LineSet::new();

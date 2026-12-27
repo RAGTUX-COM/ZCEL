@@ -1597,7 +1597,17 @@ The one item left open is the accessibility tree, which waits on GPUI.
   columns are inserted, so zcel leaves it too, and undo has no panes
   to put back. Quit with several windows on an unsaved book was run on
   screen and fixed: it asks once, Cancel keeps every window, and Quit
-  now runs deferred so the key window is not skipped.
+  now runs deferred so the key window is not skipped. Since 2026-12-27
+  the other windows wait while one has a dialog, a question or a running
+  tool (`hold_siblings` in `workbook/windows.rs`): a dialog keeps
+  addresses as typed, and a change made elsewhere moved the cells from
+  under them. Measured in Excel 365 with two windows on a book: the Sort
+  dialog disables every window; Goal Seek and Consolidate leave them
+  enabled for pointing at cells, but a click and keys sent to the other
+  window changed nothing. The ToolPak's and Solver's own dialogs could not
+  be measured. Decided: only the same workbook's windows wait, not those
+  of other workbooks. Held by the tests of `windows.rs`, one of which
+  opens every dialog the ribbon has.
 - **M** ~~Rich text runs in cells (read, render, write; editing later).~~
   Done 2026-11-09. `zcel_core::rich` has `RichText` (runs, with
   phonetic guides kept as raw XML) and `RunFont` (font name, size,

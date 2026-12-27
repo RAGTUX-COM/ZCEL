@@ -493,8 +493,12 @@ impl Workbook {
     /// above it is open (a dialog over the backstage view or a pane, any
     /// of them over the bars and the grid), while a file is read (which
     /// holds the bars and the grid), and any while the
-    /// question box asks.
+    /// question box asks or another window of the workbook has a dialog
+    /// open.
     pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
+        if self.waits_for_sibling() && !window.has_active_prompt() {
+            return true;
+        }
         let reading = self.loading.is_some().then_some(Part::TaskPane);
         keyboard::press_waits(part, self.modal_part(window).or(reading))
     }
