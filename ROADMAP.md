@@ -8598,9 +8598,34 @@ under "Not planned" with its reason.
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
   `.ods` with its cells or its values; the questions name the rest. Left:
   phonetic guides in notes of an `.xlsb` are not named.
-- **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
-  compatibility losses reported first as Excel's checker does). Split
-  before starting.
+- **XL** Saving as `.xls` (BIFF8 in a compound file), split 2026-12-27 as
+  below. In each stage what the file does not hold yet is named in the
+  question zcel asks before it saves, as for `.xlsb` and `.ods`, and the
+  Compatibility Checker stays where a format's limits are listed first.
+  - **L** (a) The compound file, the workbook and its sheets: values, text
+    with several fonts, fonts, number formats, fills, borders and
+    alignment with the 56 colours and the exact ones beside them, named
+    styles, widths, heights, outlines, merged cells, panes and views,
+    names, links to other workbooks, formulas and arrays with their
+    results. Done when Excel opens zcel's `.xls` of the corpus without
+    repair and reads the same values, formulas and formats as from the
+    `.xlsx`, zcel's own reader brings them back, and cells past row
+    65,536 or column IV and formulas the format has no tokens for become
+    what Excel makes of them, and are named.
+  - **L** (b) Hyperlinks, notes, validation, conditional formats, the
+    AutoFilter, page setup, protection, ignored errors, watches and
+    document properties. Done when Excel and zcel's reader find each as
+    in the `.xlsx`, or the question names it. The format is offered in
+    Save As with this stage.
+  - **L** (c) Pictures and shapes, with their text. Done when Excel shows
+    those of the corpus at the same place and size and with the same look,
+    as far as a drawing of Excel 2003 can have it.
+  - **L** (d) Charts, on sheets and as sheets, by the chart records of
+    Excel 2003. Done when Excel reads back the same kinds, series, axes
+    and titles from the corpus's charts.
+  - **L** (e) Tables, sparklines left aside, PivotTables with their
+    caches, form controls and macros. Done when Excel lists each again and
+    macros run after a save as `.xls`.
 - **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.~~ Done 2026-12-25, but for what is under "Left".
