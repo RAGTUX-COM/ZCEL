@@ -173,7 +173,7 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
 /// loads behind it.
 ///
 /// A template starts a workbook made from it, as Excel's "New" verb for
-/// the file does; so do those [`open_handed_off`] is given.
+/// the file does; so do those `open_handed_off` is given.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
     if templates::is_template(&path) {
         templates::new_from(cx, path, None);

@@ -492,7 +492,7 @@ fn end_pair(cx: &mut App) {
     })
     .detach();
     #[cfg(not(windows))]
-    drop(pair);
+    let _ = pair;
     redraw_all(cx);
 }
 

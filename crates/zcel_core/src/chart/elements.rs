@@ -272,7 +272,7 @@ impl Chart {
 
     /// Whether a title that says nothing of its own shows a series' name:
     /// the only series', or the first of a pie's, if it has one. The
-    /// others' says [`CHART_TITLE`], as do the kinds Excel 2016 brought.
+    /// others' says `CHART_TITLE`, as do the kinds Excel 2016 brought.
     pub fn takes_series_name(&self) -> bool {
         let pie = matches!(
             self.plots.as_slice(),
@@ -294,7 +294,7 @@ impl Chart {
     }
 
     /// Whether the title is the one Excel gives a chart by itself: a
-    /// series' name, or [`CHART_TITLE`].
+    /// series' name, or `CHART_TITLE`.
     pub fn has_automatic_title(&self) -> bool {
         !self.auto_title_deleted
             && match &self.title {

@@ -8,7 +8,7 @@
 //! `docs/limitations.md` says what zcel does instead.
 //!
 //! The statistics are the worksheet functions' own, through
-//! [`call_function`], so a result agrees with the formula a user would
+//! `call_function`, so a result agrees with the formula a user would
 //! write to check it.
 
 use std::cell::{Cell, RefCell};

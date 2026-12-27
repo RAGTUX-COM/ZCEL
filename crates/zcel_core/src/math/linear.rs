@@ -3,7 +3,7 @@
 //! typed: `a/b` for a fraction, `x^2` and `x_i` for scripts, `√(n&x)` for
 //! a root, `∑_(i=1)^n▒i^2` for a sum, `■(a&b@c&d)` for a matrix.
 //!
-//! [`write`] gives the linear form of an equation, which is how the text
+//! [`write()`] gives the linear form of an equation, which is how the text
 //! of a shape holds it while it is typed in. Letters stand as plain
 //! letters there: the italic `𝑥` Office stores is written `x`.
 

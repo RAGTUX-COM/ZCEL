@@ -190,7 +190,7 @@ fn shorten(points: &mut Vec<Point>, by: f64) -> Option<(Point, Point)> {
     // The head points the way the line comes to its end.
     let from = if by > 0. { points[0] } else { *points.get(1)? };
     let d = dist(tip, from);
-    (d > 1e-9).then(|| (tip, ((tip.0 - from.0) / d, (tip.1 - from.1) / d)))
+    (d > 1e-9).then_some((tip, ((tip.0 - from.0) / d, (tip.1 - from.1) / d)))
 }
 
 /// Strokes `path` with `pen`, its open ends taking the arrowheads.

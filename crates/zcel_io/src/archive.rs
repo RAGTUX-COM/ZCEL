@@ -60,7 +60,7 @@ pub enum PackageLimit {
     /// This entry inflates to more bytes than the archive says it holds.
     Undeclared(String),
     /// This part and others before it are read again for more of those that
-    /// name them than [`MAX_REPEATED`] bytes make.
+    /// name them than `MAX_REPEATED` bytes make.
     Repeated(String),
 }
 
