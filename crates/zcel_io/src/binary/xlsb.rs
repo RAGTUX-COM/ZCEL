@@ -4,6 +4,7 @@
 
 mod pivots;
 mod slicers;
+mod sorts;
 mod write;
 
 pub(crate) use write::write;
@@ -13,6 +14,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 use slicers::Kept;
+use sorts::{Scenarios, Sorting};
 
 use super::Converted;
 use super::extended::{Extended, guid};
@@ -88,7 +90,9 @@ impl<'a> Iterator for Known<'a> {
             match kind {
                 35 | 37 => self.depth += 1,
                 36 | 38 => self.depth = self.depth.saturating_sub(1),
-                _ if self.depth == 0 || kind == COMPLEMENT => return Some((kind, data)),
+                _ if self.depth == 0 || kind == COMPLEMENT || kind == ICON_KEY => {
+                    return Some((kind, data));
+                }
                 _ => {}
             }
         }
@@ -98,6 +102,9 @@ impl<'a> Iterator for Known<'a> {
 /// What a cell's format has besides, a checkbox: written among what older
 /// programs skip.
 const COMPLEMENT: u16 = 5116;
+/// A key of a sort by icons that came after Excel 2007, written the same
+/// way.
+const ICON_KEY: u16 = 1152;
 
 /// The parts of a package by name, in its order.
 #[derive(Default)]
@@ -1344,6 +1351,11 @@ impl Converter {
         let mut columns: Vec<(String, String)> = Vec::new();
         let mut look = String::new();
         let mut filter: Option<Filter> = None;
+        // The filter's records are not at their end.
+        let mut filtering = false;
+        let mut sorting: Option<Sorting> = None;
+        let mut sorted = true;
+        let mut table_sorting = String::new();
         let mut start = (0, 0);
         for (kind, mut r) in known(&data) {
             let _ = (|| -> Option<()> {
@@ -1398,7 +1410,11 @@ impl Converter {
                         }
                         out.push('>');
                     }
-                    161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
+                    161 => {
+                        filter = Some(Filter::new(range_of(read_range(&mut r)?)));
+                        filtering = true;
+                    }
+                    162 => filtering = false,
                     163..=175 => {
                         if let Some(filter) = &mut filter {
                             filter.record(kind, r);
@@ -1464,8 +1480,16 @@ impl Converter {
                         columns.last_mut()?.1 +=
                             &format!("<{tag}{array}>{}</{tag}>", text_value(&text));
                     }
-                    530 => {
-                        self.missing.insert(SORTING);
+                    530 => sorting = Some(Sorting::new(&mut r)?),
+                    532 | ICON_KEY => sorting.as_mut()?.key(&mut r, kind == ICON_KEY),
+                    531 => {
+                        let done = sorting.take().filter(|s| !s.broken);
+                        sorted &= done.is_some();
+                        let done = done.map(Sorting::xml).unwrap_or_default();
+                        match &mut filter {
+                            Some(filter) if filtering => filter.sorted(&done),
+                            _ => table_sorting = done,
+                        }
                     }
                     513 => {
                         let flags = r.u16()?;
@@ -1489,13 +1513,16 @@ impl Converter {
             })();
         }
         let filter = filter.map(Filter::xml).unwrap_or_default();
+        if !sorted {
+            self.missing.insert(SORTING);
+        }
         let count = columns.len();
         let columns: String = columns
             .into_iter()
             .map(|(tag, inner)| format!("<tableColumn{tag}>{inner}</tableColumn>"))
             .collect();
         format!(
-            r#"{DECLARATION}{out}{filter}<tableColumns count="{count}">{columns}</tableColumns>{look}</table>"#
+            r#"{DECLARATION}{out}{filter}{table_sorting}<tableColumns count="{count}">{columns}</tableColumns>{look}</table>"#
         )
     }
 
@@ -1821,6 +1848,9 @@ impl Converter {
         let mut version = 0;
         let mut view = View::default();
         let mut filter: Option<Filter> = None;
+        let mut sorting: Option<Sorting> = None;
+        let mut sorted = true;
+        let mut scenarios = Scenarios::default();
         let mut rules = Conditional::default();
         let mut extended = Extended::default();
         // The ranges with a hash come again without it.
@@ -1941,8 +1971,17 @@ impl Converter {
                         }
                         sheet.links += &format!("<hyperlink{out}/>");
                     }
-                    530 => {
-                        self.missing.insert(SORTING);
+                    kind if Scenarios::KINDS.contains(&kind) => scenarios.record(kind, &mut r),
+                    530 => sorting = Some(Sorting::new(&mut r)?),
+                    532 | ICON_KEY => sorting.as_mut()?.key(&mut r, kind == ICON_KEY),
+                    531 => {
+                        let done = sorting.take().filter(|s| !s.broken);
+                        sorted &= done.is_some();
+                        let done = done.map(Sorting::xml).unwrap_or_default();
+                        match &mut filter {
+                            Some(filter) => filter.sorted(&done),
+                            _ => sheet.sorting = done,
+                        }
                     }
                     607 => {
                         let (row, col) = (r.u32()?, r.u32()?);
@@ -1971,6 +2010,13 @@ impl Converter {
         }
         sheet.conditional = rules.xml();
         sheet.extensions = extended.xml();
+        if !sorted {
+            self.missing.insert(SORTING);
+        }
+        if scenarios.broken {
+            self.missing.insert("scenarios");
+        }
+        sheet.scenarios = scenarios.xml();
         named
     }
 }

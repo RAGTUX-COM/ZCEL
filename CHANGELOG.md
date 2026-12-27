@@ -470,6 +470,8 @@ ordinary code changes meet the optimised build before a tag.
 - Slicers and timelines of `.xlsb` workbooks, with styles of the
   workbook's own for them, are read, and written when a workbook is saved
   as `.xlsb`.
+- Scenarios, and the sorting a table or sheet remembers, are read from
+  `.xlsb` workbooks and written to them.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -998,6 +1000,9 @@ ordinary code changes meet the optimised build before a tag.
 
 - Saving as `.xlsb` and opening such a file say when phonetic guides in
   notes are left out, which went without a word.
+- Scenarios and the settings of Data > Consolidate are read from every
+  sheet: on one with cells they were passed over, and the next save left
+  them out of the file.
 - A colour of the theme in a conditional format is no longer black when
   Excel opens an `.xlsb` file zcel saved.
 - A conditional format of a PivotTable that covers no cells just now is

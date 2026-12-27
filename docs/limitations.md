@@ -89,13 +89,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   would, except for these, which Excel's own `.xlsb` files do hold:
   PivotTables on outside data or a Data Model (their cells stay, as plain
   values and formats) with their slicers and timelines, data
-  connections, scenarios, custom views, the sort a table or sheet
-  remembers, embedded objects, links to other programs, pictures
-  and data types in cells and the errors newer than the format, such as
+  connections, custom views, embedded objects, links to other programs,
+  pictures and data types in cells and the errors newer than the format, such as
   `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
   the cells of an array formula past the two million a sheet's arrays are
-  written out for (they keep their values), sheets of macros and dialogs, and the newer kind of password on a chart
-  sheet. zcel says which of them a workbook has and asks before it saves,
+  written out for (they keep their values), scenarios with more than 32
+  cells or 255 letters, sheets of macros and dialogs, and the newer kind
+  of password on a chart sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
   saves into; Excel, which loses nothing, does not ask.
 - **Refreshing PivotTables of an `.xlsb` file.** A PivotTable zcel made or
@@ -168,10 +168,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   shapes and macros, except for these, which the `.xlsx` you save does
   not contain: PivotTables on outside data or a Data Model (their cells
   stay, as plain values and formats) with their slicers and timelines,
-  connections
-  and queries, custom views, the sort a table or sheet remembers, phonetic
-  guides, and
-  which Windows accounts may edit a protected range without its password.
+  connections and queries, custom views, phonetic guides, and which
+  Windows accounts may edit a protected range without its password.
   Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
   them, and Excel shows them. A formula zcel cannot decode keeps its
   value. The message shown on opening names those the file has.

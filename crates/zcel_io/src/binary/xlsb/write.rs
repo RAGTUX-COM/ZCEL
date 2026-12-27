@@ -13,6 +13,7 @@ mod records;
 mod rules;
 mod sheet;
 mod slicers;
+mod sorts;
 mod styles;
 mod tokens;
 
@@ -949,11 +950,9 @@ impl Writer<'_> {
         }
         out.put(343, &data);
         if let Some(node) = root.child("autoFilter") {
-            rules::filter(node, &mut out);
+            rules::filter(node, &mut out, &mut self.lost);
         }
-        if root.child("sortState").is_some() {
-            self.lost.add(super::SORTING);
-        }
+        rules::remembered(root, &mut out, &mut self.lost);
         let list = root.child("tableColumns").into_iter();
         let columns: Vec<&Node> = list.flat_map(|c| c.all("tableColumn")).collect();
         out.put(345, &(columns.len() as u32).to_le_bytes());

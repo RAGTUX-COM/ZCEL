@@ -13,10 +13,10 @@ use super::super::super::xml::{Child, Item, Node, Pull};
 use super::super::slicers::Kept;
 use super::super::{IGNORED, PANES, Range, rk};
 use super::records::{Put, Records};
-use super::rules::{Rules, filter};
+use super::rules::{Rules, filter, remembered};
 use super::styles::{color, words};
 use super::tokens::{ERRORS, Place, Tokens};
-use super::{SOME_FORMULAS, Writer, Zip, slicers};
+use super::{SOME_FORMULAS, Writer, Zip, slicers, sorts};
 use crate::Error;
 use crate::cells::unescape_excel;
 
@@ -502,7 +502,6 @@ impl Writer<'_> {
             editable(node, out);
         }
         for (name, what) in [
-            ("scenarios", "scenarios"),
             ("customSheetViews", "custom views"),
             ("oleObjects", "embedded objects"),
         ] {
@@ -510,15 +509,15 @@ impl Writer<'_> {
                 self.lost.add(what);
             }
         }
+        if let Some(node) = root.child("scenarios")
+            && !sorts::scenarios(node, out)
+        {
+            self.lost.add("some scenarios");
+        }
         if let Some(node) = root.child("autoFilter") {
-            if node.child("sortState").is_some() {
-                self.lost.add(super::super::SORTING);
-            }
-            filter(node, out);
+            filter(node, out, &mut self.lost);
         }
-        if root.child("sortState").is_some() {
-            self.lost.add(super::super::SORTING);
-        }
+        remembered(root, out, &mut self.lost);
         let merges: Vec<Range> = root
             .child("mergeCells")
             .into_iter()

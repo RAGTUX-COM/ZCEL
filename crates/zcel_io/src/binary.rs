@@ -132,16 +132,18 @@ mod tests {
     }
 
     /// Those with PivotTables, slicers and timelines, in their own folder.
-    const PIVOTS: [&str; 5] = [
+    const EXCELS: [&str; 7] = [
         "formatted-pivot",
         "pivot-filter2-two-raw",
         "pivots-odd",
         "pivots-ranges",
+        "scenarios",
         "slicers-timelines",
+        "sorts",
     ];
 
     fn folder_of(name: &str) -> &'static str {
-        if PIVOTS.contains(&name) {
+        if EXCELS.contains(&name) {
             "xlsb"
         } else {
             "twins"
@@ -159,7 +161,7 @@ mod tests {
     #[test]
     fn damaged_binary_parts_are_read_as_far_as_they_go() {
         let mut random = randoms();
-        for name in ["looks", "rules", "formulas"].into_iter().chain(PIVOTS) {
+        for name in ["looks", "rules", "formulas"].into_iter().chain(EXCELS) {
             let path = format!(
                 "{}/tests/fixtures/{}/{name}.xlsb",
                 env!("CARGO_MANIFEST_DIR"),
@@ -373,7 +375,7 @@ mod tests {
         let mut random = randoms();
         let started = std::time::Instant::now();
         let names = ["looks", "rules", "formulas", "objects"];
-        for name in names.into_iter().chain(PIVOTS) {
+        for name in names.into_iter().chain(EXCELS) {
             let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
             let path = format!("{folder}/{}/{name}.xlsb", folder_of(name));
             let whole = parts(&std::fs::read(path).unwrap());

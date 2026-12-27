@@ -5947,10 +5947,11 @@ found") come back from zcel's save with nothing dropped, and
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
   Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
-  Slicers and timelines since the same day (`binary/xlsb/slicers.rs`).
+  Slicers and timelines since the same day (`binary/xlsb/slicers.rs`),
+  scenarios and remembered sorts too (`binary/xlsb/sorts.rs`).
   Left: connections, drawing form controls
-  (they are only in the VML, which a save keeps), custom views, a remembered
-  sort, checkboxes in cells, phonetic guides, the accounts of protected
+  (they are only in the VML, which a save keeps), custom views,
+  checkboxes in cells, phonetic guides, the accounts of protected
   ranges.
 - **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
   with the item above).~~ Done 2026-12-24 but for drawings and tables:
@@ -8585,8 +8586,12 @@ under "Not planned" with its reason.
   Excel repairs what it cannot follow. Slicers and timelines with their
   styles are read and written too, 9 workbooks alike in both directions,
   and over COM as in the `.xlsx`; those of a table that is left out go
-  with it, out of the drawing too (`tests/xlsb_slicers.rs`). Left:
-  PivotTables on outside data or a Data Model.
+  with it, out of the drawing too (`tests/xlsb_slicers.rs`). Scenarios
+  and remembered sorts are written in the records Excel writes, byte for
+  byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
+  on outside data or a Data Model, data connections, custom views,
+  phonetic guides, and the sort the AutoFilter of a sheet remembers, which
+  zcel's `.xlsx` loses as well.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the

@@ -699,7 +699,9 @@ fn filter(node: &Node, out: &mut Records) -> Option<()> {
                 if !columns().all(|n| known.iter().any(|k| n.is(k))) {
                     return None;
                 }
-                rules::filter(inner, out)?;
+                let mut lost = Lost::default();
+                rules::filter(inner, out, &mut lost)?;
+                lost.0.is_empty().then_some(())?;
             }
             "extLst" => {}
             _ => return None,

@@ -5,11 +5,12 @@ use super::super::super::filters::{DYNAMIC, operator};
 use super::super::super::model::{comparison_name, icon_set_name};
 use super::super::super::source::{is_set, number, rects, whole};
 use super::super::super::xml::{Child, Node};
+use super::super::SORTING;
 use super::super::{Range, top_left};
 use super::records::{Put, Records};
 use super::styles::{color, dxf};
 use super::tokens::{Links, Place, Tokens};
-use super::{Lost, SOME_RULES};
+use super::{Lost, SOME_RULES, sorts};
 use crate::cells::unescape_excel;
 
 /// The cells an element is for.
@@ -20,8 +21,17 @@ fn ranges(text: &str) -> Vec<Range> {
         .collect()
 }
 
+/// The sorting `node`, a sheet, a filter or a table, remembers.
+pub(super) fn remembered(node: &Node, out: &mut Records, lost: &mut Lost) {
+    if let Some(sort) = node.child("sortState")
+        && sorts::sorting(sort, out).is_none()
+    {
+        lost.add(SORTING);
+    }
+}
+
 /// An AutoFilter, a sheet's or a table's.
-pub(super) fn filter(node: &Node, out: &mut Records) -> Option<()> {
+pub(super) fn filter(node: &Node, out: &mut Records, lost: &mut Lost) -> Option<()> {
     let mut data = Vec::new();
     data.range(*ranges(node.get("ref")?).first()?);
     out.put(161, &data);
@@ -37,6 +47,7 @@ pub(super) fn filter(node: &Node, out: &mut Records) -> Option<()> {
         }
         out.mark(164);
     }
+    remembered(node, out, lost);
     out.mark(162);
     Some(())
 }
@@ -132,7 +143,7 @@ fn condition(node: &Node, out: &mut Records) {
 }
 
 /// The number of a set of icons; `NoIcons` has none.
-fn icon_set(name: Option<&str>) -> u32 {
+pub(super) fn icon_set(name: Option<&str>) -> u32 {
     let name = name.unwrap_or("3TrafficLights1");
     (0..20)
         .find(|i| icon_set_name(*i) == Some(name))

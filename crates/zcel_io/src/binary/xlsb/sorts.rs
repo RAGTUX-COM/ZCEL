@@ -1,0 +1,183 @@
+//! The sorting a sheet, a filter or a table remembers, and the scenarios of
+//! a sheet, written as the XML .xlsx has.
+
+use std::fmt::Write;
+
+use super::super::model::{attr, flag, icon_set_name};
+use super::super::reader::Bytes;
+use super::{range_of, ranges_of, read_range, read_ranges};
+use crate::rich::escape_excel;
+
+/// The settings of a sort, by their place among its flags.
+pub(super) const SETTINGS: [&str; 3] = ["columnSort", "caseSensitive", "sortMethod"];
+/// The one way of sorting there is a flag for besides the usual.
+pub(super) const STROKES: &str = "stroke";
+/// What is sorted by, by number: the values, or how the cells look.
+pub(super) const BY: [&str; 4] = ["value", "cellColor", "fontColor", "icon"];
+
+/// A sort while its records are read.
+#[derive(Default)]
+pub(super) struct Sorting {
+    out: String,
+    /// One of its keys could not be read.
+    pub broken: bool,
+}
+
+impl Sorting {
+    pub(super) fn new(r: &mut Bytes) -> Option<Self> {
+        let flags = r.u16()?;
+        let mut out = String::from("<sortState");
+        for (at, name) in SETTINGS.into_iter().enumerate() {
+            if flags >> at & 1 != 0 {
+                out += &if at == 2 {
+                    attr(name, STROKES)
+                } else {
+                    attr(name, 1)
+                };
+            }
+        }
+        out += &attr("ref", range_of(read_range(r)?));
+        out.push('>');
+        Some(Self { out, broken: false })
+    }
+
+    /// Adds a key; a `newer` one sorts by a set of icons Excel 2007 does
+    /// not have.
+    pub(super) fn key(&mut self, r: &mut Bytes, newer: bool) {
+        match key(r, newer) {
+            Some(key) => self.out += &key,
+            None => self.broken = true,
+        }
+    }
+
+    pub(super) fn xml(self) -> String {
+        self.out + "</sortState>"
+    }
+}
+
+fn key(r: &mut Bytes, newer: bool) -> Option<String> {
+    let flags = r.u16()?;
+    let by = usize::from(flags >> 1 & 15);
+    let cells = read_range(r)?;
+    let (first, second) = (r.u32()?, r.u32()?);
+    let list = r.wide_or_none()?;
+    let mut out = flag("descending", flags & 1 != 0);
+    if by > 0 {
+        out += &attr("sortBy", BY.get(by)?);
+    }
+    out += &attr("ref", range_of(cells));
+    match by {
+        1 | 2 => out += &attr("dxfId", first),
+        // Those with no icon name no set.
+        3 if first != u32::MAX => {
+            out += &attr("iconSet", icon_set_name(first)?);
+            if second != u32::MAX {
+                out += &attr("iconId", second);
+            }
+        }
+        _ => {}
+    }
+    if let Some(list) = list {
+        out += &attr("customList", escape_excel(&list, &[]));
+    }
+    Some(if newer {
+        format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:sortCondition{out}/></mc:Choice></mc:AlternateContent>"#
+        )
+    } else {
+        format!("<sortCondition{out}/>")
+    })
+}
+
+/// The scenarios of a sheet while their records are read.
+#[derive(Default)]
+pub(super) struct Scenarios {
+    out: String,
+    /// A scenario is begun and not ended.
+    open: bool,
+    /// Something of them could not be read.
+    pub broken: bool,
+}
+
+impl Scenarios {
+    /// The records there are of them.
+    pub(super) const KINDS: std::ops::RangeInclusive<u16> = 500..=504;
+
+    pub(super) fn record(&mut self, kind: u16, r: &mut Bytes) {
+        self.broken |= self.read(kind, r).is_none();
+    }
+
+    fn end(&mut self) {
+        if std::mem::take(&mut self.open) {
+            self.out += "</scenario>";
+        }
+    }
+
+    fn read(&mut self, kind: u16, r: &mut Bytes) -> Option<()> {
+        match kind {
+            500 => {
+                let mut out = String::from("<scenarios");
+                for name in ["current", "show"] {
+                    let place = r.u16()?;
+                    if place != u16::MAX {
+                        out += &attr(name, place);
+                    }
+                }
+                // Without cells to compare there is no count of them.
+                let mut ahead = *r;
+                if ahead.u32()? != u32::MAX {
+                    let cells = read_ranges(r)?;
+                    if !cells.is_empty() {
+                        out += &attr("sqref", ranges_of(&cells));
+                    }
+                }
+                self.out = out + ">";
+            }
+            502 if !self.out.is_empty() => {
+                self.end();
+                let count = r.u16()?;
+                let (locked, hidden) = (r.u32()? != 0, r.u32()? != 0);
+                let (name, comment, user) = (r.wide()?, r.wide()?, r.wide()?);
+                let mut out = format!("<scenario{}", attr("name", escape_excel(&name, &[])));
+                out += &flag("locked", locked);
+                out += &flag("hidden", hidden);
+                out += &attr("count", count);
+                for (name, text) in [("user", user), ("comment", comment)] {
+                    if !text.is_empty() {
+                        out += &attr(name, escape_excel(&text, &[]));
+                    }
+                }
+                self.out += &(out + ">");
+                self.open = true;
+            }
+            503 => self.end(),
+            504 if self.open => {
+                let (row, col) = (r.u32()?, r.u32()?);
+                r.take(8)?;
+                let format = r.u16()?;
+                let value = r.wide()?;
+                let _ = write!(
+                    self.out,
+                    "<inputCells{}{}",
+                    attr("r", range_of([row, row, col, col])),
+                    attr("val", escape_excel(&value, &[]))
+                );
+                if format != 0 {
+                    self.out += &attr("numFmtId", format);
+                }
+                self.out += "/>";
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    /// `<scenarios>`, or nothing without one.
+    pub(super) fn xml(mut self) -> String {
+        self.end();
+        if !self.out.contains("<scenario ") {
+            return String::new();
+        }
+        self.out + "</scenarios>"
+    }
+}
