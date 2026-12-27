@@ -496,6 +496,10 @@ impl<'a> Record<'a> {
     }
 }
 
+/// Most records inside one another; Excel's are eight deep. What reads
+/// them goes down into each.
+const MAX_DEPTH: usize = 32;
+
 /// The record `first` a part consists of, and whether there is something
 /// newer in it that is not known; `None` when that is so of its own.
 fn tree(part: &[u8], first: u16) -> Option<(Record<'_>, bool)> {
@@ -529,6 +533,9 @@ fn tree(part: &[u8], first: u16) -> Option<(Record<'_>, bool)> {
         } else if open.last().is_some_and(|(_, end)| *end == kind) {
             open.pop()?.0
         } else if let Some((_, end)) = PAIRS.iter().find(|(begin, _)| *begin == kind) {
+            if open.len() == MAX_DEPTH {
+                return None;
+            }
             open.push((record, *end));
             continue;
         } else if SINGLE.contains(&kind) {
@@ -1257,7 +1264,7 @@ pub(super) fn cache(part: &[u8], from: f64, refs: &mut Refs) -> Option<Cache> {
         if let Some(tokens) = field.formula {
             let names = field.names.iter();
             let names: Option<_> = names
-                .map(|at| Some(quoted(&fields.get(*at)?.name)))
+                .map(|at| named(refs, quoted(&fields.get(*at)?.name)))
                 .collect();
             out += &text_attr("formula", &formula_of(refs, tokens, names?)?);
         }
@@ -1281,6 +1288,12 @@ pub(super) fn cache(part: &[u8], from: f64, refs: &mut Refs) -> Option<Cache> {
         stored,
         unknown,
     })
+}
+
+/// A name a formula lists, out of the room there is for the text of all
+/// formulas: a file could list a long one as often as it likes.
+fn named(refs: &Refs, name: String) -> Option<String> {
+    refs.use_room(name.len()).map(|()| name)
 }
 
 /// The text of a formula whose names are `names`.
@@ -1611,7 +1624,7 @@ fn calculated_item(record: &Record, fields: &[CacheField], refs: &mut Refs) -> O
             247 => area = rule(part)?,
             253 => {
                 for name in &part.inner {
-                    names.push(item_name(name, fields)?);
+                    names.push(named(refs, item_name(name, fields)?)?);
                 }
             }
             _ => return None,
@@ -1719,4 +1732,79 @@ pub(super) fn records(part: &[u8], stored: &[Stored]) -> Option<Vec<u8>> {
         )
         .into_bytes(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{numbers, records as made, text};
+    use super::*;
+
+    /// A file can nest records as deep as it is long, and what reads them
+    /// or lets go of them goes down into each.
+    #[test]
+    fn records_nested_without_end_are_no_table() {
+        let deep = |begin: u16, end: u16| {
+            let mut part = made(&[(280, &[])]);
+            part.extend(made(&[(begin, &[])]).repeat(300_000));
+            part.extend(made(&[(end, &[])]).repeat(300_000));
+            part.extend(made(&[(315, &[])]));
+            part
+        };
+        assert!(table(&deep(161, 162)).is_none());
+        assert!(table(&deep(251, 252)).is_none());
+    }
+
+    /// Two long names, of a field or of one with its item, that a formula
+    /// lists by the thousand come out of the room of the whole file.
+    #[test]
+    fn the_names_of_a_formula_come_out_of_one_room() {
+        let head = [
+            vec![8, 3, 8, 1],
+            numbers(&[u32::MAX]),
+            vec![0; 8],
+            vec![0],
+            numbers(&[0]),
+        ]
+        .concat();
+        let mut source = vec![0, 0, 2];
+        source.extend(text("Data"));
+        source.extend(numbers(&[0, 1, 0, 1]));
+        let field = |name: &str, formula: bool| {
+            let mut data = vec![if formula { 0 } else { 4 }, u8::from(formula)];
+            data.extend([0; 4]);
+            data.extend([0; 2]);
+            data.extend(numbers(&[0, 0, 0]));
+            data.extend(text(name));
+            if formula {
+                // The number 1.
+                data.extend([3, 0, 0, 0, 0x1E, 1, 0, 0, 0, 0, 0]);
+            }
+            data
+        };
+        let part = |name: &str, count: usize| {
+            let mut out = made(&[
+                (179, &head),
+                (185, &numbers(&[0, 0])),
+                (187, &source),
+                (188, &[]),
+                (186, &[]),
+                (181, &numbers(&[2])),
+                (183, &field(name, false)),
+                (184, &[]),
+                (183, &field("b", true)),
+                (253, &numbers(&[count as u32])),
+            ]);
+            let named = [numbers(&[0]), vec![1, 0]].concat();
+            out.extend(made(&[(255, &named), (256, &[])]).repeat(count));
+            out.extend(made(&[(254, &[]), (184, &[]), (182, &[]), (180, &[])]));
+            out
+        };
+        let refs = || Refs {
+            wide: true,
+            room: Refs::room_for(1000),
+            ..Refs::default()
+        };
+        assert!(cache(&part("a", 3), 0., &mut refs()).is_some());
+        assert!(cache(&part(&"a".repeat(100_000), 2000), 0., &mut refs()).is_none());
+    }
 }

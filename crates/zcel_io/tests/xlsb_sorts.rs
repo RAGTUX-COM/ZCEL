@@ -146,10 +146,27 @@ fn what_does_not_fit_is_named() {
     changed(&fixture("scenarios.xlsx"), &odd, |_, text| {
         text.replace(r#"val="abc""#, &long)
     });
-    assert_eq!(save_as(&odd, &made), ["some scenarios"]);
+    assert_eq!(
+        save_as(&odd, &made),
+        ["the ends of long values in scenarios"]
+    );
     let again = dir.path().join("b.xlsx");
     save_as(&made, &again);
     let left = remembered(&again);
     let scenarios = left.iter().filter(|e| e.contains(": scenario "));
-    assert_eq!(scenarios.count(), 3, "{left:?}");
+    assert_eq!(scenarios.count(), 4, "{left:?}");
+    let cut = format!("val={}", "x".repeat(255));
+    assert!(left.iter().any(|e| e.ends_with(&cut)), "{left:?}");
+
+    // One of more cells than Excel's 32, which refuses such a file.
+    changed(&fixture("scenarios.xlsx"), &odd, |_, text| {
+        let more: String = (1..=33)
+            .map(|row| format!(r#"<inputCells r="F{row}" val="1"/>"#))
+            .collect();
+        match text.find("</scenario>") {
+            Some(at) => format!("{}{more}{}", &text[..at], &text[at..]),
+            None => text,
+        }
+    });
+    assert_eq!(save_as(&odd, &made), ["some scenarios"]);
 }

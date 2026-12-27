@@ -71,7 +71,14 @@ pub(super) struct PivotNames {
     pub items: Option<(Vec<Vec<Option<String>>>, usize)>,
     /// What the formula at hand names, in the order of its tokens.
     pub found: Vec<PivotName>,
+    /// How many bytes of names were gone through to find those named.
+    pub looked: usize,
 }
+
+/// Most bytes of names gone through for the formulas of one cache: a file
+/// can have thousands of names in a formula and of fields to find them
+/// among.
+const MAX_LOOKED: usize = 64 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum PivotName {
@@ -86,6 +93,19 @@ pub(super) enum PivotName {
 }
 
 impl PivotNames {
+    /// Counts what one more name is looked for among; `None` when that is
+    /// more than any workbook asks for.
+    fn look(&mut self) -> Option<()> {
+        let items = self.items.iter().flat_map(|(lists, _)| lists.iter());
+        let items: usize = items
+            .flatten()
+            .map(|item| 1 + item.as_ref().map_or(0, String::len))
+            .sum();
+        let fields: usize = self.fields.iter().map(|name| 1 + name.len()).sum();
+        self.looked = self.looked.saturating_add(items).saturating_add(fields);
+        (self.looked <= MAX_LOOKED).then_some(())
+    }
+
     fn field(&self, name: &str) -> Option<usize> {
         let name = name.to_lowercase();
         self.fields.iter().position(|f| f.to_lowercase() == name)
@@ -670,6 +690,7 @@ impl<'a> Parser<'a> {
     /// A function, `TRUE` or `FALSE`, or a field or an item of a PivotTable,
     /// in quotes unless its name is plain.
     fn pivot_name(&mut self) -> Option<What> {
+        self.links.pivot.as_mut()?.look()?;
         let word = if self.rest.starts_with('\'') {
             self.quoted()?
         } else {

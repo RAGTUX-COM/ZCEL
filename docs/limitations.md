@@ -94,7 +94,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
   the cells of an array formula past the two million a sheet's arrays are
   written out for (they keep their values), scenarios with more than 32
-  cells or 255 letters, sheets of macros and dialogs, and the newer kind
+  cells and what a value in one has past 255 letters (Excel refuses
+  the first in an `.xlsx` too, and cuts the second), sheets of macros and dialogs, and the newer kind
   of password on a chart sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
   saves into; Excel, which loses nothing, does not ask.

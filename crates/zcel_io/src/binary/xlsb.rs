@@ -620,6 +620,11 @@ impl Converter {
         let mut views = String::new();
         let mut calculation = String::new();
         let mut caches = String::new();
+        // The parts the workbook names, by the relationship.
+        let mut relations: HashMap<String, Option<String>> = HashMap::new();
+        for r in self.parts.relationships(&main) {
+            relations.entry(r.id).or_insert(r.part);
+        }
         let mut books: Vec<Option<String>> = Vec::new();
         let mut names: Vec<NameRecord> = Vec::new();
         let mut externs = Vec::new();
@@ -752,9 +757,8 @@ impl Converter {
                     386 => {
                         let id = r.u32()?;
                         let relation = r.wide()?;
-                        let mut links = self.parts.relationships(&main).into_iter();
-                        let part = links.find(|link| link.id == relation)?.part?;
-                        if self.has_pivot(&part) {
+                        let part = relations.get(&relation)?.as_deref()?;
+                        if self.has_pivot(part) {
                             caches += &format!(
                                 "<pivotCache{}{}/>",
                                 attr("cacheId", id),
@@ -775,10 +779,6 @@ impl Converter {
 
         // What sheet references go to, then the names' formulas, which
         // may use any of them and each other.
-        let mut relations: HashMap<String, Option<String>> = HashMap::new();
-        for r in self.parts.relationships(&self.main) {
-            relations.entry(r.id).or_insert(r.part);
-        }
         // How many books there are, and the parts read for one: a file has
         // each book once.
         let mut count = 0;
@@ -1173,6 +1173,9 @@ impl Converter {
             0.
         };
         let mut unknown = false;
+        // The records are those of one cache: a file could give one long
+        // list to as many as it likes.
+        let mut lists = HashSet::new();
         for name in of(self, "pivotCacheDefinition") {
             let Some(part) = self.parts.get(&name) else {
                 continue;
@@ -1181,6 +1184,9 @@ impl Converter {
                 continue;
             };
             if let Some(list) = self.part_of(&name, "pivotCacheRecords") {
+                if !lists.insert(list.to_ascii_lowercase()) {
+                    continue;
+                }
                 let part = self.parts.get(&list).unwrap_or_default();
                 let Some(records) = pivots::records(part, &cache.stored) else {
                     continue;
@@ -1257,7 +1263,10 @@ impl Converter {
                 out.cache(&cache);
             }
         }
-        let links = self.parts.relationships(&self.main);
+        let links = self.parts.relationships(&self.main).into_iter();
+        let mut sheets: HashMap<String, String> = links
+            .filter_map(|link| Some((link.id, link.part?)))
+            .collect();
         for (kind, mut r) in known(self.parts.get(&self.main).unwrap_or_default()) {
             if kind != 156 {
                 continue;
@@ -1266,11 +1275,11 @@ impl Converter {
             let (Some(id), Some(relation)) = (r.u32(), r.wide()) else {
                 continue;
             };
-            let sheet = links.iter().find(|link| link.id == relation);
-            let Some(sheet) = sheet.and_then(|link| link.part.as_deref()) else {
+            // Each is one sheet's.
+            let Some(sheet) = sheets.remove(&relation) else {
                 continue;
             };
-            for part in self.parts.relationships(sheet) {
+            for part in self.parts.relationships(&sheet) {
                 if part.kind.ends_with("/pivotTable")
                     && let Some(table) = part.part.as_deref().and_then(xml)
                 {
@@ -3169,11 +3178,11 @@ impl Conditional {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// The records `list`, each a kind and what it holds.
-    fn records(list: &[(u16, &[u8])]) -> Vec<u8> {
+    pub(super) fn records(list: &[(u16, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
         for (kind, data) in list {
             if *kind < 0x80 {
@@ -3192,11 +3201,11 @@ mod tests {
         out
     }
 
-    fn numbers(values: &[u32]) -> Vec<u8> {
+    pub(super) fn numbers(values: &[u32]) -> Vec<u8> {
         values.iter().flat_map(|v| v.to_le_bytes()).collect()
     }
 
-    fn text(s: &str) -> Vec<u8> {
+    pub(super) fn text(s: &str) -> Vec<u8> {
         let units: Vec<u16> = s.encode_utf16().collect();
         let mut out = (units.len() as u32).to_le_bytes().to_vec();
         out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
@@ -3347,5 +3356,73 @@ mod tests {
         assert!(!converter.missing.contains(SORTING));
         converter.sheet("xl/part.bin");
         assert!(converter.missing.contains(SORTING));
+    }
+
+    /// A workbook can name a cache or a sheet as often as it likes: what
+    /// the name leads to is looked for once.
+    #[test]
+    fn caches_and_sheets_named_often_are_looked_for_once() {
+        let started = std::time::Instant::now();
+        let mut converter = converter(Vec::new());
+        let sheet = [numbers(&[0, 1]), text("rId1"), text("One")].concat();
+        let cache = [numbers(&[1]), text("rId2")].concat();
+        let mut main = records(&[(156, &sheet)]).repeat(20_000);
+        main.extend(records(&[(386, &cache)]).repeat(20_000));
+        converter.parts.add("xl/workbook.bin".into(), main);
+        let mut links = String::from("<Relationships>");
+        for i in 0..2000 {
+            let _ = write!(
+                links,
+                r#"<Relationship Id="rId{i}" Type="t/pivotTable" Target="p{i}.bin"/>"#
+            );
+        }
+        links += "</Relationships>";
+        let links = links.into_bytes();
+        converter
+            .parts
+            .add("xl/_rels/workbook.bin.rels".into(), links.clone());
+        converter.parts.add("xl/_rels/p1.bin.rels".into(), links);
+        converter.pivots.insert(
+            "xl/p2.bin".into(),
+            b"<pivotTableDefinition name=\"a\"/>".to_vec(),
+        );
+        assert_eq!(converter.pivots_there().tables.len(), 1);
+        converter.workbook();
+        let took = started.elapsed();
+        assert!(took.as_secs() < 10, "{took:?}");
+    }
+
+    /// Records are those of one cache: a file could give one long list to
+    /// a thousand of them.
+    #[test]
+    fn a_list_of_records_is_read_for_one_cache() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/xlsb/pivots-ranges.xlsb"
+        );
+        let bytes = std::fs::read(path).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).unwrap();
+        let mut parts = Parts::default();
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+            parts.add(name, data);
+        }
+        let one = "xl/pivotCache/pivotCacheDefinition1.bin";
+        let (data, links) = (
+            parts.get(one).unwrap().to_vec(),
+            parts.get(&relationships_of(one)).unwrap().to_vec(),
+        );
+        let copy = "xl/pivotCache/copy.bin";
+        parts.add(copy.into(), data);
+        parts.add(relationships_of(copy), links);
+        let mut converter = Converter::new(parts, "xl/workbook.bin".into(), bytes.len());
+        let kind = format!("{BINARY}pivotCacheDefinition");
+        converter.types.insert(copy.to_ascii_lowercase(), kind);
+        converter.read_pivots();
+        let caches = [one.to_ascii_lowercase(), copy.to_owned()];
+        assert_eq!(caches.map(|name| converter.has_pivot(&name)), [true, false]);
     }
 }

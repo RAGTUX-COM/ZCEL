@@ -1,12 +1,13 @@
 //! The sorting a sheet, a filter or a table remembers and the scenarios of
 //! a sheet as records: the way back from `../sorts.rs`.
 
-use super::super::super::source::{is_set, rect, rects, whole};
+use super::super::super::source::{Lost, is_set, rect, rects, whole};
 use super::super::super::xml::Node;
 use super::super::sorts::{BY, SETTINGS, STROKES};
 use super::records::{Put, Records};
 use super::rules::icon_set;
 use crate::cells::unescape_excel;
+use zcel_core::MAX_SCENARIO_CELLS;
 
 /// The sort `node`; `None`, with nothing written, when there is something
 /// in it that no record says.
@@ -70,14 +71,22 @@ fn key(node: &Node) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// The scenarios of a sheet; `false` when one had to be left out for being
-/// more than the format holds.
-pub(super) fn scenarios(node: &Node, out: &mut Records) -> bool {
+/// Most letters of a value in a scenario: Excel cuts one that is longer,
+/// in either format.
+const MAX_VALUE: usize = 255;
+
+/// The scenarios of a sheet, with what is lost of them: one that has more
+/// cells than Excel lets it have, and what a value has past [`MAX_VALUE`]
+/// letters.
+pub(super) fn scenarios(node: &Node, out: &mut Records, lost: &mut Lost) {
     let all: Vec<&Node> = node.all("scenario").collect();
-    let made: Vec<Records> = all.iter().filter_map(|node| scenario(node)).collect();
+    let made: Vec<Records> = all.iter().filter_map(|node| scenario(node, lost)).collect();
     let whole_list = made.len() == all.len();
+    if !whole_list {
+        lost.add("some scenarios");
+    }
     if made.is_empty() {
-        return whole_list;
+        return;
     }
     let mut data = Vec::new();
     for name in ["current", "show"] {
@@ -96,15 +105,13 @@ pub(super) fn scenarios(node: &Node, out: &mut Records) -> bool {
         out.0.extend(scenario.0);
     }
     out.mark(501);
-    whole_list
 }
 
-fn scenario(node: &Node) -> Option<Records> {
+fn scenario(node: &Node, lost: &mut Lost) -> Option<Records> {
     let text = |name: &str| unescape_excel(node.get(name).unwrap_or_default()).into_owned();
-    let fits = |text: &str| text.encode_utf16().count() < 256;
     let cells: Vec<&Node> = node.all("inputCells").collect();
     let (name, comment, user) = (text("name"), text("comment"), text("user"));
-    if !(1..=32).contains(&cells.len()) || !fits(&name) || !fits(&comment) {
+    if !(1..=MAX_SCENARIO_CELLS).contains(&cells.len()) {
         return None;
     }
     let mut out = Records::default();
@@ -118,9 +125,17 @@ fn scenario(node: &Node) -> Option<Records> {
     out.put(502, &data);
     for cell in cells {
         let [row, _, col, _] = rect(cell.get("r")?)?;
-        let value = unescape_excel(cell.get("val").unwrap_or_default());
-        if !fits(&value) {
-            return None;
+        let whole_value = unescape_excel(cell.get("val").unwrap_or_default());
+        let mut size = 0;
+        let value: String = whole_value
+            .chars()
+            .take_while(|c| {
+                size += c.len_utf16();
+                size <= MAX_VALUE
+            })
+            .collect();
+        if value.len() < whole_value.len() {
+            lost.add("the ends of long values in scenarios");
         }
         let mut data = Vec::new();
         data.u32(row);

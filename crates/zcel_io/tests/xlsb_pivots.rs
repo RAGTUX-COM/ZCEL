@@ -246,7 +246,7 @@ fn a_table_that_is_not_understood_is_left_out_whole() {
     let dir = tempfile::tempdir().unwrap();
     let odd = dir.path().join("odd.xlsx");
     let made = dir.path().join("a.xlsb");
-    let changes: [(&str, &str, &str); 4] = [
+    let changes: [(&str, &str, &str); 6] = [
         (
             "xl/pivotTables/pivotTable",
             "<location ",
@@ -263,6 +263,13 @@ fn a_table_that_is_not_understood_is_left_out_whole() {
             r#"</cacheFields><cacheHierarchies count="0"/>"#,
         ),
         ("xl/pivotCache/pivotCacheRecords", "<r>", r#"<r><x v="0"/>"#),
+        // One that breaks off, or is longer than what is read at once.
+        ("xl/pivotTables/pivotTable", "</pivotTableDefinition>", ""),
+        (
+            "xl/pivotCache/pivotCacheDefinition",
+            "</pivotCacheDefinition>",
+            "",
+        ),
     ];
     for (part, old, new) in changes {
         changed(&twin("pivot-group-months"), &odd, |name, text| {
@@ -325,5 +332,22 @@ fn charts_stay_with_their_tables() {
     };
     save_as(&twin("pivot-charts"), &made);
     assert!(charts(&made) > 0);
+    assert_eq!(charts(&made), charts(&twin("pivot-charts")));
+
+    // The name comes after a `!`, and may have one itself.
+    let odd = dir.path().join("odd.xlsx");
+    changed(&twin("pivot-charts"), &odd, |name, text| {
+        let text = if name.starts_with("xl/pivotTables/pivotTable") {
+            text.replacen(" name=\"", " name=\"Sales!", 1)
+        } else {
+            text
+        };
+        let Some(at) = text.find("<c:pivotSource>") else {
+            return text;
+        };
+        let at = at + text[at..].find('!').unwrap();
+        format!("{}!Sales{}", &text[..at], &text[at..])
+    });
+    save_as(&odd, &made);
     assert_eq!(charts(&made), charts(&twin("pivot-charts")));
 }

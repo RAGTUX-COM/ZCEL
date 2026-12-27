@@ -137,7 +137,9 @@ impl Scenarios {
                 self.end();
                 let count = r.u16()?;
                 let (locked, hidden) = (r.u32()? != 0, r.u32()? != 0);
-                let (name, comment, user) = (r.wide()?, r.wide()?, r.wide()?);
+                // Each may be missing, which Excel tells from an empty one.
+                let mut text = || Some(r.wide_or_none()?.unwrap_or_default());
+                let (name, comment, user) = (text()?, text()?, text()?);
                 let mut out = format!("<scenario{}", attr("name", escape_excel(&name, &[])));
                 out += &flag("locked", locked);
                 out += &flag("hidden", hidden);
@@ -179,5 +181,37 @@ impl Scenarios {
             return String::new();
         }
         self.out + "</scenarios>"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{numbers, text};
+    use super::*;
+
+    /// Excel says of a scenario that never had a comment that there is
+    /// none, which is not the empty one.
+    #[test]
+    fn a_scenario_without_a_comment_is_read() {
+        let mut scenarios = Scenarios::default();
+        let head = [vec![0; 4], numbers(&[u32::MAX])].concat();
+        let none = numbers(&[u32::MAX]);
+        let named = [
+            vec![1, 0],
+            numbers(&[1, 0]),
+            text("Date"),
+            none.clone(),
+            none,
+        ]
+        .concat();
+        let cell = [vec![0; 18], text("5")].concat();
+        for (kind, data) in [(500, &head), (502, &named), (504, &cell)] {
+            scenarios.record(kind, &mut Bytes(data));
+        }
+        assert!(!scenarios.broken);
+        assert_eq!(
+            scenarios.xml(),
+            r#"<scenarios current="0" show="0"><scenario name="Date" locked="1" count="1"><inputCells r="A1" val="5"/></scenario></scenarios>"#
+        );
     }
 }

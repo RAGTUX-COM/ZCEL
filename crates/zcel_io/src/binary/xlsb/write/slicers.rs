@@ -1,7 +1,7 @@
 //! Slicers, their caches and the styles for them and for timelines as
 //! records: the way back from `../slicers.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::super::source::{Link, is_set, links, part, whole};
 use super::super::super::xml::Node;
@@ -50,11 +50,15 @@ pub(super) fn read(
     }
     let books = links(archive, main);
     let sheets = book.and_then(|book| book.child("sheets")).into_iter();
+    let mut read = HashSet::new();
     for sheet in sheets.flat_map(Node::nodes) {
         let target = sheet.get("r:id").and_then(|id| books.get(id));
         let (Some(target), Some(id)) = (target, whole::<u32>(sheet, "sheetId")) else {
             continue;
         };
+        if !read.insert(target.target.to_ascii_lowercase()) {
+            continue;
+        }
         for link in links(archive, &target.target).into_values() {
             if link.kind == "pivotTable"
                 && pivots.has(&link.target)

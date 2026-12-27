@@ -509,10 +509,8 @@ impl Writer<'_> {
                 self.lost.add(what);
             }
         }
-        if let Some(node) = root.child("scenarios")
-            && !sorts::scenarios(node, out)
-        {
-            self.lost.add("some scenarios");
+        if let Some(node) = root.child("scenarios") {
+            sorts::scenarios(node, out, &mut self.lost);
         }
         if let Some(node) = root.child("autoFilter") {
             filter(node, out, &mut self.lost);

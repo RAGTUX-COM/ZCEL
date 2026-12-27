@@ -540,7 +540,7 @@ fn copy(
                 } else {
                     // The table a chart is of, when that is left out.
                     !child.name.ends_with(":pivotSource")
-                        || pivot_of(&child.xml).is_some_and(|name| parts.pivots.has_table(&name))
+                        || pivots_of(&child.xml).any(|name| parts.pivots.has_table(&name))
                 }
             });
             let xml = if doc.children.len() < before {
@@ -557,12 +557,16 @@ fn copy(
     Ok(())
 }
 
-/// The PivotTable a chart's `pivotSource` names.
-fn pivot_of(source: &str) -> Option<String> {
-    let source = root(Pull::new(source.as_bytes()).all())?;
-    let name = source.nodes().find(|n| n.tag.name.ends_with(":name"))?;
-    let name = name.text();
-    Some(name.rsplit('!').next()?.to_owned())
+/// What the PivotTable a chart's `pivotSource` names may be called: the
+/// name is what follows a `!`, and may have others itself.
+fn pivots_of(source: &str) -> impl Iterator<Item = String> {
+    let source = root(Pull::new(source.as_bytes()).all()).unwrap_or_default();
+    let name = source.nodes().find(|n| n.tag.name.ends_with(":name"));
+    let name = name.map(Node::text).unwrap_or_default();
+    // No table's name has more than Excel's 255 letters.
+    let from = name.char_indices().rev().take(256);
+    let from: Vec<usize> = from.filter(|(_, c)| *c == '!').map(|(at, _)| at).collect();
+    from.into_iter().map(move |at| name[at + 1..].to_owned())
 }
 
 /// The metadata that says a cell's formula spills.

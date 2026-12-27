@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 
-use super::super::super::source::{Lost, is_set, links, part, rect};
+use super::super::super::source::{Lost, is_set, links, part, rect, root};
 use super::super::super::xml::{Item, Node, Pull};
 use super::super::pivots::{
     ALL_ITEMS, AREA, AREA_TYPES, AXES, BOUNDS, Bit, CACHE, CACHE_EXT, CACHE_FIELD, DATA_EXT, DATES,
@@ -46,10 +46,12 @@ impl Pivots {
                 .filter(move |(_, k)| k.ends_with(&format!(".{kind}+xml")))
                 .map(|(name, _)| name)
         };
+        // The records are those of one cache.
+        let mut lists = HashSet::new();
         for name in of("pivotCacheDefinition") {
             let mut unknown = false;
             let Some((definition, stored)) =
-                part(archive, name).and_then(|root| cache(&root, from, &mut unknown))
+                whole_part(archive, name).and_then(|root| cache(&root, from, &mut unknown))
             else {
                 continue;
             };
@@ -57,6 +59,9 @@ impl Pivots {
                 .into_values()
                 .find(|link| link.kind == "pivotCacheRecords" && !link.external);
             if let Some(list) = list {
+                if !lists.insert(list.target.to_ascii_lowercase()) {
+                    continue;
+                }
                 let records = archive.stream(&list.target, |r| records(Pull::new(r), &stored));
                 let Some(records) = records.flatten() else {
                     continue;
@@ -71,10 +76,17 @@ impl Pivots {
                 .into_values()
                 .find(|link| link.kind == "pivotCacheDefinition" && !link.external)
                 .filter(|link| out.has(&link.target));
-            let root = part(archive, name).unwrap_or_default();
+            let root = whole_part(archive, name);
+            let (root, whole) = match root {
+                Some(root) => (root, true),
+                None => (part(archive, name).unwrap_or_default(), false),
+            };
             let title = unescape_excel(root.get("name").unwrap_or_default()).into_owned();
             let mut unknown = false;
-            match cache.and_then(|_| table(&root, &mut unknown)) {
+            match cache
+                .filter(|_| whole)
+                .and_then(|_| table(&root, &mut unknown))
+            {
                 Some(records) => {
                     out.unknown |= unknown;
                     out.tables.insert(title);
@@ -105,6 +117,17 @@ impl Pivots {
             lost.add("some settings of PivotTables");
         }
     }
+}
+
+/// The root of a part that is read to its end: one that breaks off, or has
+/// more elements than are read at once, is not half a table.
+fn whole_part(archive: &Archive, name: &str) -> Option<Node> {
+    let read = archive.stream(name, |r| {
+        let mut pull = Pull::new(r);
+        let all = pull.all();
+        (!pull.damaged).then_some(all)
+    });
+    root(read.flatten()?)
 }
 
 /// An element whose attributes have all to be asked for.
@@ -1277,4 +1300,39 @@ fn record(row: &Node, stored: &[Stored], out: &mut Records) -> Option<()> {
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::slicers::parsed;
+    use super::*;
+
+    fn fields(count: usize, formulas: &[String]) -> Node {
+        let plain: String = (0..count)
+            .map(|i| format!(r#"<cacheField name="f{i}"><sharedItems/></cacheField>"#))
+            .collect();
+        let own: String = formulas
+            .iter()
+            .enumerate()
+            .map(|(i, f)| format!(r#"<cacheField name="own{i}" formula="{f}" databaseField="0"/>"#))
+            .collect();
+        let xml = format!(
+            r#"<pivotCacheDefinition><cacheSource type="worksheet"><worksheetSource ref="A1:B2" sheet="S"/></cacheSource><cacheFields>{plain}{own}</cacheFields></pivotCacheDefinition>"#
+        );
+        parsed(&xml).unwrap()
+    }
+
+    /// Each name in a formula is looked for among all there are: a file
+    /// can have thousands of both.
+    #[test]
+    fn many_names_among_many_fields_are_no_formula() {
+        let started = std::time::Instant::now();
+        let ordinary = fields(3, &["f0*'f1'+f2".into()]);
+        assert!(cache(&ordinary, 0., &mut false).is_some());
+        let last = vec!["f15999"; 1000].join("+");
+        let crafted = fields(16_000, &vec![last; 40]);
+        assert!(cache(&crafted, 0., &mut false).is_none());
+        let took = started.elapsed();
+        assert!(took.as_secs() < 30, "{took:?}");
+    }
 }

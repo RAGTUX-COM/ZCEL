@@ -8591,7 +8591,14 @@ under "Not planned" with its reason.
   byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
   on outside data or a Data Model, data connections, custom views,
   phonetic guides, and the sort the AutoFilter of a sheet remembers, which
-  zcel's `.xlsx` loses as well.
+  zcel's `.xlsx` loses as well. Read a second time the same day, and
+  fixed: records nested without end overflowed the stack; names a
+  formula lists, records several caches share and caches and sheets the
+  workbook names over and over are read once or come out of a room of the
+  whole file; a scenario without a comment was lost; a PivotChart whose
+  table has a `!` in its name became a plain one without a word. Of
+  scenarios, Excel cuts values after 255 letters and refuses more than 32
+  cells, in `.xlsx` too; it takes names and comments of any length.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the
