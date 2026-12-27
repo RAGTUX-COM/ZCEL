@@ -51,7 +51,7 @@ pub use book::{
     NoteSnapshot, RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError,
     SheetFormats, SheetView, SheetViewMode, SheetVisibility, SortError, SortKey, SortState,
     SortUndo, StyleEdit, Table, TableColumn, TableError, TableStyleInfo, ValidationRule,
-    ValidationSnapshot, ViewsSnapshot, compare_values,
+    ValidationSnapshot, ViewsSnapshot, compare_values, new_guid,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -105,9 +105,9 @@ pub use book::{
     RecommendedPivot, ShowAs, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
-    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
-    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing, Marker, Picture,
-    PictureFormat, Rules,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
+    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
+    Marker, Picture, PictureFormat, Rules,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,

@@ -315,9 +315,8 @@ pub enum DrawingKind {
     Shape(Arc<Object>),
     /// A form control.
     Control(Arc<Control>),
-    /// A SmartArt diagram: the shapes the program that saved it drew, a
-    /// group in EMU from the corner of the diagram's box.
-    Diagram(Arc<Object>),
+    /// A SmartArt diagram.
+    Diagram(Arc<Diagram>),
     /// Another program's document or control in the sheet.
     Embedded(Arc<Embedded>),
     /// Something zcel does not draw: the element's name in the file
@@ -632,6 +631,29 @@ pub struct Embedded {
     pub shape_type: Option<Arc<str>>,
     /// What the shape names.
     pub shape_carried: Carried,
+}
+
+/// A SmartArt diagram: what it says, how that was last drawn, and the
+/// parts of the file both are in. It keeps those so that one changed, one
+/// deleted and put back after a save, or one on a copy of its sheet is
+/// written whole.
+#[derive(Debug, Clone)]
+pub struct Diagram {
+    /// The shapes the program that saved it drew, a group in EMU from the
+    /// corner of the diagram's box.
+    pub object: Arc<Object>,
+    /// Its text, line by line; empty when its data cannot be read.
+    pub outline: crate::diagram::Outline,
+    /// What its element names: its data, layout, colours, style and
+    /// drawing. Empty when some of it is missing from the file.
+    pub parts: Arc<Carried>,
+}
+
+impl PartialEq for Diagram {
+    /// Whether they show the same: a save may name their parts otherwise.
+    fn eq(&self, other: &Self) -> bool {
+        self.object == other.object && self.outline == other.outline
+    }
 }
 
 /// Whether an anchor element says of its object, in the first properties

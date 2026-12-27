@@ -568,6 +568,13 @@ pub mod shapes {
     pub use crate::package::drawings::edits::*;
 }
 
+/// SmartArt diagrams changed.
+pub mod diagrams {
+    pub use crate::package::drawings::diagrams::{
+        DiagramError, OwnLayout, new_diagram, with_outline,
+    };
+}
+
 /// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn prepare_over(

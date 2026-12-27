@@ -120,10 +120,28 @@ pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
     object.is_drawn().then_some(object)
 }
 
-/// A shape of a diagram, whose text has a place of its own, `room`: turned
-/// and flipped with the shape, in whose plane it lies.
-fn with_text_apart(mut object: Object, room: Place) -> Object {
+/// A shape of a diagram, whose text has a place of its own, `room`. The
+/// middle of that is where it is seen, with the shape turned; how it is
+/// turned is besides the shape.
+fn with_text_apart(mut object: Object, mut room: Place) -> Object {
     let own = object.place;
+    // The group the two make is flipped and turned about its middle, which
+    // brings the text back to where it is said to be.
+    let middle = (own.x + own.w / 2., own.y + own.h / 2.);
+    let (dx, dy) = (
+        room.x + room.w / 2. - middle.0,
+        room.y + room.h / 2. - middle.1,
+    );
+    let (sin, cos) = own.turn.to_radians().sin_cos();
+    let mut back = (dx * cos + dy * sin, dy * cos - dx * sin);
+    if own.flip_h {
+        back.0 = -back.0;
+    }
+    if own.flip_v {
+        back.1 = -back.1;
+    }
+    room.x = middle.0 + back.0 - room.w / 2.;
+    room.y = middle.1 + back.1 - room.h / 2.;
     let level = Place {
         turn: 0.,
         flip_h: false,
@@ -852,7 +870,7 @@ fn color(node: &Node) -> Option<ShapeColor> {
     Some(ShapeColor { base, changes })
 }
 
-fn body(node: &Node) -> TextBody {
+pub(super) fn body(node: &Node) -> TextBody {
     let none = Node::default();
     let props = node.child("bodyPr").unwrap_or(&none);
     let list = node.child("lstStyle").unwrap_or(&none);

@@ -552,9 +552,8 @@ impl Workbook {
         };
         let members = match &drawing.kind {
             DrawingKind::Control(_) => self.control_options(id, rect, cx),
-            DrawingKind::Shape(object) | DrawingKind::Diagram(object) => {
-                members_told(object, (rect.w, rect.h))
-            }
+            DrawingKind::Shape(object) => members_told(object, (rect.w, rect.h)),
+            DrawingKind::Diagram(diagram) => members_told(&diagram.object, (rect.w, rect.h)),
             _ => Vec::new(),
         };
         let frame = frame

@@ -25,6 +25,18 @@ pub(crate) fn copied(
     if copy.carried.is_some() {
         return Some(copy);
     }
+    if let Some(parts) = diagrams::parts(drawing) {
+        let root = book
+            .drawings_file_sheet(sheet)
+            .and_then(|id| Some(Sources::open(package?).ok()?.drawing_part(id)?.doc.root));
+        let root = root.unwrap_or_else(|| Doc::empty_drawing().root);
+        copy.source = Some((
+            with_namespaces(xml, &root).into(),
+            drawing.source.as_ref()?.1,
+        ));
+        copy.carried = Some(Arc::clone(parts));
+        return Some(copy);
+    }
     let carried = book
         .drawings_file_sheet(sheet)
         .and_then(|id| carry(package?, id, drawing))
@@ -138,7 +150,7 @@ pub(super) fn carried(
 }
 
 /// `xml` declaring the namespaces that `root`, which it was in, declares.
-fn with_namespaces(xml: &str, root: &Tag) -> String {
+pub(super) fn with_namespaces(xml: &str, root: &Tag) -> String {
     let Some((mut tag, inner)) = split_element(xml) else {
         return xml.to_owned();
     };

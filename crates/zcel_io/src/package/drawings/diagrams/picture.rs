@@ -1,0 +1,429 @@
+//! The drawing part of a diagram (`dsp:drawing`): the shapes a layout made,
+//! in the colours and the style of the diagram, as Excel writes them.
+
+use zcel_core::diagram::{Form, LaidParagraph, LaidShape, LaidText, Layout, Model};
+use zcel_core::shape::geometry::Geometry;
+
+use super::super::edits::{LINE, LOOK};
+use super::super::tree::{Element, Item};
+use super::super::{A_NS, Tag, escape, local};
+use super::data::{self, Data};
+use super::looks::Looks;
+use crate::charts::Node;
+
+const PROLOG: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+const DGM_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+const DSP_NS: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// How far apart tabs are for text of a point, in EMU.
+const TAB: f64 = 44_450.;
+
+/// The places of the shapes of the drawing part `xml`.
+pub(super) fn places(xml: &str) -> Option<Vec<[f64; 4]>> {
+    let root = Node::parse(xml)?;
+    let tree = root.at(&["drawing", "spTree"])?;
+    let place = |sp: &Node| {
+        let xfrm = sp.at(&["spPr", "xfrm"])?;
+        let (off, ext) = (xfrm.child("off")?, xfrm.child("ext")?);
+        let n = |e: &Node, key: &str| e.attr(key)?.parse::<f64>().ok();
+        Some([n(off, "x")?, n(off, "y")?, n(ext, "cx")?, n(ext, "cy")?])
+    };
+    tree.all("sp").map(place).collect()
+}
+
+fn whole(value: f64) -> String {
+    format!(
+        "{:.0}",
+        if value.is_finite() {
+            value.round() + 0.
+        } else {
+            0.
+        }
+    )
+}
+
+fn angle(degrees: f64) -> String {
+    whole(degrees.rem_euclid(360.) * 60_000.)
+}
+
+fn put_place(mut e: Element, [x, y, w, h]: [f64; 4], turn: f64) -> Element {
+    if angle(turn) != "0" && angle(turn) != "21600000" {
+        e = e.with("rot", angle(turn));
+    }
+    let off = Element::new("a:off")
+        .with("x", whole(x))
+        .with("y", whole(y));
+    let ext = Element::new("a:ext")
+        .with("cx", whole(w.max(0.)))
+        .with("cy", whole(h.max(0.)));
+    e.holding(off).holding(ext)
+}
+
+/// `e` of another part, with the names this one declares and without what
+/// it does not.
+fn ours(e: &Element) -> Element {
+    let attrs = e.tag.attrs.iter().filter(|(k, _)| !k.starts_with("xmlns"));
+    let attrs = attrs.map(|(k, v)| match k.split_once(':') {
+        Some((_, name)) => (format!("r:{name}"), v.clone()),
+        None => (k.clone(), v.clone()),
+    });
+    let items = e.items.iter().filter_map(|i| match i {
+        Item::Element(e) if e.name() == "extLst" => None,
+        Item::Element(e) => Some(Item::Element(ours(e))),
+        Item::Raw(raw) => Some(Item::Raw(raw.clone())),
+    });
+    Element {
+        tag: Tag {
+            name: format!("a:{}", e.name()),
+            attrs: attrs.collect(),
+        },
+        items: items.collect(),
+    }
+}
+
+/// The drawing part of `layout`, whose shapes are the points `ids` of
+/// `data`, which `model` was read from.
+pub(super) fn write(
+    layout: &Layout,
+    model: &Model,
+    data: &Data,
+    ids: &[String],
+    looks: &Looks,
+) -> String {
+    let points = data.points();
+    let mut tree = Element::new("dsp:spTree")
+        .holding(
+            Element::new("dsp:nvGrpSpPr")
+                .holding(Element::new("dsp:cNvPr").with("id", "0").with("name", ""))
+                .holding(Element::new("dsp:cNvGrpSpPr")),
+        )
+        .holding(Element::new("dsp:grpSpPr"));
+    for &n in &layout.drawn {
+        let shape = &layout.shapes[n];
+        let own = points.get(&ids[n]).copied();
+        let mut sp = Element::new("dsp:sp").with("modelId", escape(&ids[n]));
+        sp = sp.holding(
+            Element::new("dsp:nvSpPr")
+                .holding(Element::new("dsp:cNvPr").with("id", "0").with("name", ""))
+                .holding(Element::new("dsp:cNvSpPr")),
+        );
+        let look = shape.style.as_deref().unwrap_or("node1");
+        let (style, adds) = looks.of(look, shape.index, shape.count);
+        let mut sppr = Element::new("dsp:spPr");
+        for item in adds.iter().map(ours) {
+            sppr.put(item, LOOK);
+        }
+        form(&mut sppr, shape);
+        let changes = own.and_then(|p| p.child("spPr"));
+        for change in changes.into_iter().flat_map(|c| &c.items) {
+            if let Some(e) = change.element()
+                && !matches!(e.name(), "xfrm" | "extLst")
+            {
+                sppr.put(ours(e), LOOK);
+            }
+        }
+        if let Form::Line { heads, .. } = shape.form {
+            let ln = sppr.child_or("a:ln", LOOK);
+            for (has, name) in [(heads.0, "a:headEnd"), (heads.1, "a:tailEnd")] {
+                if has && ln.child(local(name)).is_none() {
+                    ln.put(Element::new(name).with("type", "arrow"), LINE);
+                }
+            }
+        }
+        sp = sp.holding(sppr);
+        let style = match own.and_then(|p| p.child("style")) {
+            Some(own) => {
+                let mut own = ours(own);
+                own.tag.name = "dsp:style".to_owned();
+                own
+            }
+            None => style,
+        };
+        sp = sp.holding(style);
+        if let Some(text) = &shape.text {
+            sp = sp.holding(body(text, shape, model, &points));
+            let room = put_place(Element::new("dsp:txXfrm"), text.place, text.turn);
+            sp = sp.holding(room);
+        }
+        tree = tree.holding(sp);
+    }
+    let root = Element::new("dsp:drawing")
+        .with("xmlns:dgm", DGM_NS)
+        .with("xmlns:dsp", DSP_NS)
+        .with("xmlns:a", A_NS)
+        .with("xmlns:r", R_NS)
+        .holding(tree);
+    PROLOG.to_owned() + &root.to_xml()
+}
+
+/// Puts the place and the form of `shape` into its properties.
+fn form(sppr: &mut Element, shape: &LaidShape) {
+    let mut xfrm = Element::new("a:xfrm");
+    for (flipped, key) in [(shape.flips.0, "flipH"), (shape.flips.1, "flipV")] {
+        if flipped {
+            xfrm = xfrm.with(key, "1");
+        }
+    }
+    sppr.put(put_place(xfrm, shape.place, shape.turn), LOOK);
+    let geometry = match &shape.form {
+        Form::Shape(Geometry::Preset { name, adjusts }) => {
+            let mut list = Element::new("a:avLst");
+            for (name, value) in adjusts {
+                let gd = Element::new("a:gd").with("name", escape(name));
+                list = list.holding(gd.with("fmla", format!("val {}", whole(*value))));
+            }
+            Element::new("a:prstGeom")
+                .with("prst", escape(name))
+                .holding(list)
+        }
+        Form::Line { points, arc, .. } => path(points, arc.as_ref()),
+        // It is there for its text.
+        Form::None | Form::Shape(Geometry::Custom(_)) => {
+            sppr.put(Element::new("a:noFill"), LOOK);
+            let none = Element::new("a:ln").holding(Element::new("a:noFill"));
+            sppr.put(none, LOOK);
+            let rect = Element::new("a:prstGeom").with("prst", "rect");
+            rect.holding(Element::new("a:avLst"))
+        }
+    };
+    sppr.put(geometry, LOOK);
+}
+
+/// A line of its own through `points`, or along an arc.
+fn path(points: &[(f64, f64)], arc: Option<&[f64; 5]>) -> Element {
+    let point = |(x, y): (f64, f64)| Element::new("a:pt").with("x", whole(x)).with("y", whole(y));
+    let mut path = Element::new("a:path");
+    if let Some([x, y, r, first, through]) = arc {
+        let (sin, cos) = first.to_radians().sin_cos();
+        let start = point((x + r * cos, y + r * sin));
+        let arc = Element::new("a:arcTo")
+            .with("wR", whole(*r))
+            .with("hR", whole(*r))
+            .with("stAng", angle(*first))
+            .with("swAng", whole(through * 60_000.));
+        path = path
+            .holding(Element::new("a:moveTo").holding(start))
+            .holding(arc);
+    } else {
+        for (n, at) in points.iter().enumerate() {
+            let step = if n == 0 { "a:moveTo" } else { "a:lnTo" };
+            path = path.holding(Element::new(step).holding(point(*at)));
+        }
+    }
+    let rect = ["l", "t", "r", "b"]
+        .into_iter()
+        .fold(Element::new("a:rect"), |e, key| e.with(key, "0"));
+    Element::new("a:custGeom")
+        .holding(Element::new("a:avLst"))
+        .holding(Element::new("a:gdLst"))
+        .holding(Element::new("a:ahLst"))
+        .holding(Element::new("a:cxnLst"))
+        .holding(rect)
+        .holding(Element::new("a:pathLst").holding(path))
+}
+
+fn body(
+    text: &LaidText,
+    shape: &LaidShape,
+    model: &Model,
+    points: &std::collections::HashMap<String, &Element>,
+) -> Element {
+    let mut set = Element::new("a:bodyPr")
+        .with("spcFirstLastPara", "0")
+        .with("vert", "horz")
+        .with("wrap", "square");
+    for (key, value) in ["lIns", "tIns", "rIns", "bIns"]
+        .into_iter()
+        .zip(text.margins)
+    {
+        set = set.with(key, whole(value * 12_700.));
+    }
+    let set = set
+        .with("numCol", "1")
+        .with("spcCol", "1270")
+        .with("anchor", text.anchor)
+        .with("anchorCtr", if text.centered { "1" } else { "0" })
+        .holding(Element::new("a:noAutofit"));
+    let mut out = Element::new("dsp:txBody")
+        .holding(set)
+        .holding(Element::new("a:lstStyle"));
+    for line in &text.paragraphs {
+        let own = points
+            .get(&model.points[line.point].id)
+            .and_then(|p| p.child("t"))
+            .and_then(|t| {
+                let all = t.items.iter().filter_map(Item::element);
+                all.filter(|e| e.name() == "p").nth(line.paragraph)
+            });
+        out = out.holding(paragraph(line, own, shape.custom.own_sizes));
+    }
+    if text.paragraphs.is_empty() {
+        out = out.holding(Element::new("a:p"));
+    }
+    out
+}
+
+fn paragraph(line: &LaidParagraph, own: Option<&Element>, own_sizes: bool) -> Element {
+    let share = |name: &str, value: f64| {
+        let share = Element::new("a:spcPct").with("val", whole(value * 100_000.));
+        Element::new(name).holding(share)
+    };
+    let left = if line.bullet {
+        line.indent * line.level.max(1) as i64
+    } else {
+        0
+    };
+    let first = if line.bullet { -line.indent } else { 0 };
+    let mut set = Element::new("a:pPr")
+        .with("marL", left.to_string())
+        .with("lvl", line.level.min(8).to_string())
+        .with("indent", first.to_string())
+        .with("algn", line.align)
+        .with("defTabSz", whole(line.size * TAB))
+        .holding(share("a:lnSpc", line.line))
+        .holding(share("a:spcBef", 0.))
+        .holding(share("a:spcAft", line.after))
+        .holding(match line.bullet {
+            true => Element::new("a:buChar").with("char", "\u{2022}"),
+            false => Element::new("a:buNone"),
+        });
+    // What the text itself says comes first.
+    if let Some(said) = own.and_then(|p| p.child("pPr")) {
+        for key in ["algn", "rtl"] {
+            if let Some(value) = said.tag.get(key) {
+                set.tag.set(key, escape(&value));
+            }
+        }
+    }
+    let mut out = Element::new("a:p").holding(set);
+    let size = whole(line.size * 100.);
+    let sized = |look: &mut Element| {
+        if !own_sizes || !look.tag.has("sz") {
+            look.tag.set("sz", size.clone());
+        }
+        look.tag.set("kern", "1200");
+    };
+    let mut is_empty = true;
+    for item in own
+        .into_iter()
+        .flat_map(|p| p.items.iter().filter_map(Item::element))
+    {
+        if !matches!(item.name(), "r" | "br" | "fld") {
+            continue;
+        }
+        let mut item = ours(item);
+        if item.child("rPr").is_none() {
+            item.items.insert(0, Item::Element(Element::new("a:rPr")));
+        }
+        if let Some(look) = item.child_mut("rPr") {
+            sized(look);
+        }
+        out = out.holding(item);
+        is_empty = false;
+    }
+    if is_empty {
+        let end = own.and_then(|p| p.child("endParaRPr")).map(ours);
+        let mut end = end.unwrap_or_else(|| Element::new("a:endParaRPr").with("lang", "en-US"));
+        sized(&mut end);
+        out = out.holding(end);
+    }
+    out
+}
+
+/// The drawing part `xml` with the texts that `after` has other than
+/// `before` in the place of those, all else as it was. `None` when a text
+/// is not found in it.
+pub(super) fn retyped(xml: &str, before: &Model, after: &Model) -> Option<String> {
+    let mut root = Element::parse(xml)?;
+    for (old, new) in before.points.iter().zip(&after.points) {
+        if old.text == new.text {
+            continue;
+        }
+        let was: Vec<String> = old.text.plain().split('\n').map(str::to_owned).collect();
+        let shown: Vec<&str> = before
+            .links
+            .iter()
+            .filter(|l| l.kind == zcel_core::diagram::LinkKind::PresOf && l.from == old.id)
+            .map(|l| l.to.as_str())
+            .collect();
+        // The shape said to show it, or for one whose text is drawn in
+        // another the one shape that says the same.
+        let shapes = root.child_mut("spTree")?.items.iter_mut();
+        let shapes = shapes.filter_map(Item::element_mut);
+        let mut found: Vec<(bool, &mut Element, Vec<usize>)> = shapes
+            .filter_map(|sp| {
+                let is_said = sp
+                    .tag
+                    .get("modelId")
+                    .is_some_and(|id| shown.contains(&&*id));
+                let body = sp.child_mut("txBody")?;
+                let at = lines_saying(body, &was)?;
+                Some((is_said, body, at))
+            })
+            .collect();
+        if found.iter().any(|f| f.0) {
+            found.retain(|f| f.0);
+        } else if found.len() != 1 {
+            return None;
+        }
+        for (_, body, at) in found {
+            let first = body.items[at[0]].element().cloned();
+            let new = data::paragraph(first.as_ref(), &new.text.plain());
+            body.items[at[0]] = Item::Element(new);
+            for n in at[1..].iter().rev() {
+                body.items.remove(*n);
+            }
+        }
+    }
+    Some(PROLOG.to_owned() + &root.to_xml())
+}
+
+/// Where in a text body the paragraphs are that say `text`, when they are
+/// there once.
+fn lines_saying(body: &Element, text: &[String]) -> Option<Vec<usize>> {
+    let lines: Vec<(usize, String)> = body
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(n, i)| Some((n, i.element().filter(|e| e.name() == "p")?)))
+        .map(|(n, p)| (n, plain(p)))
+        .collect();
+    let whole = text.join("\n");
+    let mut found = (0..lines.len()).filter_map(|from| {
+        // A break in a paragraph is a line of the text as well.
+        let mut said = String::new();
+        for to in from..lines.len() {
+            if to > from {
+                said.push('\n');
+            }
+            said.push_str(&lines[to].1);
+            if said == whole {
+                return Some(lines[from..=to].iter().map(|l| l.0).collect());
+            }
+            if said.len() > whole.len() {
+                break;
+            }
+        }
+        None
+    });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+fn plain(p: &Element) -> String {
+    let mut out = String::new();
+    for e in p.items.iter().filter_map(Item::element) {
+        match e.name() {
+            "br" => out.push('\n'),
+            "r" | "fld" => {
+                for item in e.child("t").into_iter().flat_map(|t| &t.items) {
+                    if let Item::Raw(raw) = item {
+                        out.push_str(&super::super::super::unescape(raw));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}

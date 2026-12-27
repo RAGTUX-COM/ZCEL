@@ -95,7 +95,7 @@ struct LookSnapshot {
 }
 
 /// A new GUID as files write them.
-fn new_id() -> String {
+pub fn new_guid() -> String {
     // The standard library's hasher is keyed at random.
     let random = || std::hash::RandomState::new().build_hasher().finish();
     let (a, b) = (random(), random());
@@ -182,7 +182,7 @@ impl Book {
         if let Some(old) = self.custom_views.iter().find(same).map(|v| v.id.clone()) {
             self.delete_custom_view(&old);
         }
-        let id = new_id();
+        let id = new_guid();
         for sheet in self.sheet_ids() {
             if let Some(view) = self.capture_view(sheet, print, hidden) {
                 self.set_sheet_custom_view(sheet, &id, view);

@@ -178,7 +178,7 @@ fn a_diagram_that_many_anchors_name_is_held_once() {
     let diagrams: Vec<_> = kinds(&load(&path))
         .into_iter()
         .map(|kind| match kind {
-            DrawingKind::Diagram(object) => object,
+            DrawingKind::Diagram(diagram) => diagram,
             other => panic!("{other:?}"),
         })
         .collect();
