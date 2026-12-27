@@ -238,7 +238,7 @@ fn a_new_print_area_is_saved_with_the_comment_of_the_old_one() {
     let mut book = zcel_io::load(&print_xlsx()).unwrap().book;
     let sheet = book.first_sheet();
     let was = book.print_setup(sheet).into_owned();
-    book.define_name("Print_Area", Some(sheet), "'Q1 Print'!$A$1:$B$3")
+    book.define_name("Print_Area", Some(sheet), "Print!$A$1:$B$3")
         .unwrap();
     book.set_name_details("Print_Area", Some(sheet), false, Some("for the board"));
     let mut setup = was;
@@ -247,13 +247,22 @@ fn a_new_print_area_is_saved_with_the_comment_of_the_old_one() {
     let saved = dir.path().join("commented.xlsx");
     zcel_io::save_as(&book, sheet, &saved, Some(&print_xlsx())).unwrap();
     let workbook = entry(&saved, "xl/workbook.xml").unwrap();
-    let whole = r#"<definedName name="_xlnm.Print_Area" comment="for the board" localSheetId="0">'Q1 Print'!$A$1:$B$10</definedName>"#;
+    let whole = r#"<definedName name="_xlnm.Print_Area" comment="for the board" localSheetId="0">Print!$A$1:$B$10</definedName>"#;
     assert!(workbook.contains(whole), "{workbook}");
     let again = zcel_io::load(&saved).unwrap().book;
     let sheet = again.first_sheet();
     assert_eq!(again.print_setup(sheet).print_area, setup.print_area);
     let name = again.names().iter().find(|n| n.name() == "Print_Area");
     assert_eq!(name.and_then(|n| n.comment()), Some("for the board"));
+    // One a file has keeps it too when the area changes.
+    let mut book = again;
+    setup.print_area = vec![parse_range("A2:B9").unwrap()];
+    assert!(book.change_print_setup(sheet, setup));
+    let third = dir.path().join("again.xlsx");
+    zcel_io::save_as(&book, sheet, &third, Some(&saved)).unwrap();
+    let workbook = entry(&third, "xl/workbook.xml").unwrap();
+    let whole = r#"comment="for the board" localSheetId="0">Print!$A$2:$B$9</definedName>"#;
+    assert!(workbook.contains(whole), "{workbook}");
 }
 
 #[test]

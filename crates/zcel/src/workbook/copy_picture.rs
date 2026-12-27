@@ -1,7 +1,7 @@
 //! Home > Copy > Copy as Picture, Paste > Picture and Paste > Linked
-//! Picture: the cells selected, or the drawings, as an image. The dialog asks how, as Excel's does; the
-//! image goes on the clipboard, and pasted in zcel it is as large as what
-//! it was made of.
+//! Picture: the cells selected, or the drawings, as an image. The dialog
+//! asks how, as Excel's does; the image goes on the clipboard, and pasted
+//! in zcel it is as large as what it was made of.
 
 use std::sync::Arc;
 
