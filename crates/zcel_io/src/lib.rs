@@ -472,6 +472,15 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// Whether the file the book came from is not in what is made, as it was
+    /// not there, could not be read or is no workbook any more.
+    /// [`Self::damaged`] says so too.
+    pub fn without_source(&self) -> bool {
+        self.damaged
+            .iter()
+            .any(|d| d == NO_PACKAGE || d == NOT_READ)
+    }
+
     /// What the workbook has that the file does not, each in a few words;
     /// empty for the formats Excel keeps everything in.
     pub fn left_out(&self) -> &[&'static str] {
@@ -615,11 +624,12 @@ fn prepare_here(
                 .map(|&s| book.file_sheet_id(s))
                 .collect();
             // Only a book loaded from a package has one to save into.
-            let original = file_ids
-                .iter()
-                .any(Option::is_some)
-                .then(source)
-                .flatten()
+            let from_file = file_ids.iter().any(Option::is_some);
+            let source = from_file.then(source).flatten();
+            if from_file && source.is_none() {
+                damaged.push(NOT_READ.to_owned());
+            }
+            let original = source
                 .map(|bytes| open_source(bytes, &options))
                 .transpose()?;
             // One that something wrote over or cut short since it was read.
@@ -662,8 +672,13 @@ fn prepare_here(
                 Some(original) => {
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) => generated,
-                None => package::of_format(&generated, format)?,
+                None => {
+                    let generated = package::numbered(generated, &file_ids)?;
+                    match format {
+                        Format::Xlsx | Format::Xlsb | Format::Ods => generated,
+                        _ => package::of_format(&generated, format)?,
+                    }
+                }
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
@@ -723,6 +738,11 @@ fn prepare_here(
 /// workbook any more.
 const NO_PACKAGE: &str =
     "what zcel does not show of the workbook, such as macros, since its file is damaged";
+
+/// The same when that file is not there or cannot be read, as on a drive
+/// that is away for the moment.
+const NOT_READ: &str =
+    "what zcel does not show of the workbook, such as macros, since its file could not be read";
 
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.

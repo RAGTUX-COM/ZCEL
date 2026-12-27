@@ -746,6 +746,8 @@ impl Workbook {
                             wb.path = Some(path.clone());
                             wb.template = None;
                             wb.saved_revision = wb.state.revision();
+                            // The changes there were are given up.
+                            wb.clear_recovery();
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);

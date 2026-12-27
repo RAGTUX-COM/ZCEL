@@ -250,9 +250,10 @@ fn meta_of(source: Option<&Source>) -> String {
 /// what is encrypted is nowhere on the disk as plain cells. When the file
 /// the workbook came from opens with none of its passwords, the copy holds
 /// what the book does and leaves the rest to the file, which a save asks
-/// for. When the file is gone, the copy there is already stands in for it,
-/// and when it cannot be written into, the book is kept all the same. What
-/// the copy lacks is noted beside it.
+/// for. When the file is gone, cannot be read or is no workbook any more, the
+/// copy there is already stands in for it, and when neither can be written
+/// into, the book is kept all the same. What the copy lacks is noted beside
+/// it.
 fn write_copy(
     book: &Book,
     sheet: SheetId,
@@ -262,23 +263,20 @@ fn write_copy(
 ) {
     use zcel_io::Error;
     let encrypted = options.password.is_some();
-    let from_file = (book.sheet_ids().iter()).any(|&s| book.file_sheet_id(s).is_some());
-    let gone = from_file
-        && match source {
-            Some(Source::File(file)) => !file.exists(),
-            Some(Source::Package(_)) => false,
-            None => true,
-        };
-    let before = (gone.then(|| std::fs::read(copy).ok()).flatten())
-        .map(|bytes| Source::Package(std::sync::Arc::new(bytes)));
-    let mut lacks = match (gone, &before) {
-        (true, Some(_)) => lacks_of(copy),
-        (true, None) => vec![THE_REST.to_owned()],
-        (false, _) => Vec::new(),
-    };
-    let source = before.as_ref().or(source);
-    let file = match prepare(book, sheet, copy, source, options.clone()) {
-        Ok(file) => {
+    let made = prepare(book, sheet, copy, source, options.clone());
+    let mut lacks = Vec::new();
+    // A file that is there is asked for its password when it is saved.
+    let asked = matches!(made, Err(Error::Encrypted | Error::WrongPassword))
+        && matches!(source, Some(Source::File(_)));
+    let made = made.ok().filter(|file| !file.without_source());
+    let made = made.or_else(|| {
+        let before = Source::Package(std::sync::Arc::new(std::fs::read(copy).ok()?));
+        let made = prepare(book, sheet, copy, Some(&before), options.clone()).ok()?;
+        lacks = lacks_of(copy);
+        (!made.without_source()).then_some(made)
+    });
+    let file = match made {
+        Some(file) => {
             for lost in file.damaged() {
                 if !lacks.contains(lost) {
                     lacks.push(lost.clone());
@@ -286,13 +284,11 @@ fn write_copy(
             }
             Ok(file)
         }
-        Err(e) => {
-            // A file that is there is asked for its password when it is saved.
-            let asked = matches!(e, Error::Encrypted | Error::WrongPassword)
-                && matches!(source, Some(Source::File(_)));
-            if !asked {
-                lacks = vec![THE_REST.to_owned()];
-            }
+        None => {
+            lacks = match asked {
+                true => Vec::new(),
+                false => vec![THE_REST.to_owned()],
+            };
             zcel_io::prepare_from(book, sheet, copy, &[], options)
         }
     };
@@ -403,9 +399,12 @@ impl Workbook {
     /// workbook's password has changed: one written before the workbook
     /// had a password can be read by anybody.
     pub(super) fn rewrite_recovery(&mut self, cx: &mut Context<Self>) {
-        let Some(copy) = self.recovery_path().filter(|_| {
-            // One may be on its way.
+        let Some(copy) = self.recovery_path().filter(|copy| {
+            // One may be on its way, or be there from an earlier launch, in
+            // which a version before may have written it.
             ordered(self.recovery_id).is_some()
+                || copy.exists()
+                || copy.with_extension("xlsx").exists()
         }) else {
             return;
         };
@@ -864,18 +863,16 @@ mod tests {
         book.set_input(sheet, zcel_core::CellRef::new(0, 0), "kept")
             .unwrap();
         book.set_file_sheet_id(sheet, Some(1));
-        let macros = "what zcel does not show of the workbook, such as macros, since its file \
-                      is damaged";
         // The start of a package and no more.
         let bytes = b"PK\x03\x04 and the rest is gone".to_vec();
         let source = Source::Package(std::sync::Arc::new(bytes));
-        for (source, lacks) in [(Some(&source), macros), (None, THE_REST)] {
+        for source in [Some(&source), None] {
             let _ = std::fs::remove_file(&copy);
             write_copy(&book, sheet, &copy, source, SaveOptions::default());
             let read = zcel_io::load(&copy).unwrap().book;
             let first = read.display(read.first_sheet(), zcel_core::CellRef::new(0, 0));
             assert_eq!(first.as_deref(), Some("kept"));
-            assert_eq!(lacks_of(&copy), [lacks]);
+            assert_eq!(lacks_of(&copy), [THE_REST]);
         }
         // A copy that lacks nothing says nothing of the one before.
         book.set_file_sheet_id(sheet, None);
@@ -911,5 +908,121 @@ mod tests {
         );
         remove(&new);
         assert_eq!(pending_in(&dir).len(), 2);
+    }
+
+    /// A launch after a crash has ordered no copy yet, and the one it found
+    /// is as open as it was: a password closes that one too.
+    #[gpui::test]
+    fn a_password_closes_the_copy_an_earlier_launch_left(cx: &mut gpui::TestAppContext) {
+        let window = changed(cx);
+        let copy = window
+            .update(cx, |wb, _, cx| {
+                wb.autosave_now(cx);
+                wb.recovery_path().unwrap()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let id = window.update(cx, |wb, _, _| wb.recovery_id).unwrap();
+        ORDERS.lock().unwrap().remove(&id);
+        let (wb, mut vcx) = recover(cx, &copy, None);
+        wb.update(&mut vcx, |wb, cx| {
+            wb.set_password(password("zcel-test-1"), cx).unwrap();
+        });
+        vcx.run_until_parked();
+        assert!(matches!(
+            zcel_io::load(&copy),
+            Err(zcel_io::Error::Encrypted)
+        ));
+        wb.update(&mut vcx, |wb, _| wb.clear_recovery());
+    }
+
+    /// Reading the file again gives the changes up, and the copy with them.
+    #[gpui::test]
+    fn changes_given_up_by_reloading_are_not_recovered(cx: &mut gpui::TestAppContext) {
+        let dir = crate::test_folder::Folder::new("recover-reload");
+        let file = dir.join("Book.xlsx");
+        std::fs::copy(fixture("corpus/values.xlsx"), &file).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        let from = file.clone();
+        wb.update_in(vcx, |wb, window, cx| wb.load_in_place(from, window, cx));
+        vcx.run_until_parked();
+        let copy = change(&wb, vcx);
+        wb.update_in(vcx, |wb, window, cx| wb.load_in_place(file, window, cx));
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| assert!(!wb.is_dirty()));
+        assert!(!copy.exists() && !meta_path(&copy).exists());
+        // What is changed after that is in a copy again.
+        assert_eq!(change(&wb, vcx), copy);
+        wb.update(vcx, |wb, _| wb.clear_recovery());
+    }
+
+    /// A file cut short, or one that is there and cannot be read, has less
+    /// than the copy made from it before, which stays as good as it was.
+    #[test]
+    fn a_copy_is_not_written_over_by_one_that_holds_less() {
+        let dir = crate::test_folder::Folder::new("recover-less");
+        let (file, copy) = (dir.join("Book.xlsm"), dir.join("0000000000000001.xlsm"));
+        std::fs::copy(fixture("corpus/macros.xlsm"), &file).unwrap();
+        let mut book = zcel_io::load(&file).unwrap().book;
+        let sheet = book.first_sheet();
+        let source = Source::File(file.clone());
+        let write = |book: &Book| {
+            write_copy(book, sheet, &copy, Some(&source), SaveOptions::default());
+            assert!(zcel_io::file_has_macros(&copy, None));
+            assert!(lacks_of(&copy).is_empty(), "{:?}", lacks_of(&copy));
+            let read = zcel_io::load(&copy).unwrap().book;
+            let first = zcel_core::CellRef::new(0, 0);
+            assert_eq!(
+                read.display(read.first_sheet(), first),
+                book.display(sheet, first)
+            );
+        };
+        write(&book);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+        for text in ["one", "two"] {
+            book.set_input(sheet, zcel_core::CellRef::new(0, 0), text)
+                .unwrap();
+            write(&book);
+        }
+        // A folder of the name is there, and reads no more than a file that
+        // another program holds.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        book.set_input(sheet, zcel_core::CellRef::new(0, 0), "three")
+            .unwrap();
+        write(&book);
+    }
+
+    /// A copy made without the workbook's file, which was away, and the next
+    /// made over it: each sheet keeps its own notes, whatever the order the
+    /// file numbered the sheets in.
+    #[test]
+    fn copies_made_over_one_another_keep_each_sheets_notes() {
+        let dir = crate::test_folder::Folder::new("recover-notes");
+        let (file, copy) = (dir.join("Book.xlsx"), dir.join("0000000000000001.xlsm"));
+        let from = fixture("excel-oracle/direction.xlsx");
+        let mut book = zcel_io::load(&from).unwrap().book;
+        let at = zcel_core::CellRef::new(0, 0);
+        for sheet in book.sheet_ids() {
+            let text = format!("note of {}", book.sheet_name(sheet));
+            book.set_note(sheet, at, Some(zcel_core::Note::new(text, None::<&str>)));
+        }
+        zcel_io::save_as(&book, book.first_sheet(), &file, Some(&from)).unwrap();
+        let book = zcel_io::load(&file).unwrap().book;
+        std::fs::remove_file(&file).unwrap();
+        let source = Source::File(file);
+        for _ in 0..3 {
+            let options = SaveOptions::default();
+            write_copy(&book, book.first_sheet(), &copy, Some(&source), options);
+            let read = zcel_io::load(&copy).unwrap().book;
+            assert_eq!(read.sheet_count(), 3);
+            for sheet in read.sheet_ids() {
+                let note = read.notes(sheet).and_then(|n| n.get(&at)).unwrap();
+                let own = format!("note of {}", read.sheet_name(sheet));
+                assert_eq!(note.text, own);
+            }
+            assert_eq!(lacks_of(&copy)[0], THE_REST);
+        }
     }
 }

@@ -314,6 +314,55 @@ pub(crate) fn sheet_file_ids(archive: &Archive) -> Vec<(String, u32)> {
         .collect()
 }
 
+/// `generated`, which goes into no file, with the numbers `file_ids` the
+/// book's sheets have from theirs in place of its own: a workbook read from
+/// it, as from a recovery copy, may be saved into that file yet, or this be
+/// saved into for a book of that file, and neither is to take one sheet for
+/// another.
+pub(crate) fn numbered(generated: Vec<u8>, file_ids: &[Option<u32>]) -> Result<Vec<u8>, Error> {
+    if file_ids.iter().all(Option::is_none) {
+        return Ok(generated);
+    }
+    let mut next = zcel_core::free_number(file_ids.iter().flatten().copied());
+    let mut taken = HashSet::new();
+    let ids: Vec<u32> = (file_ids.iter())
+        .map(|id| {
+            let own = id.filter(|&id| id > 0 && taken.insert(id));
+            own.unwrap_or_else(|| {
+                next += 1;
+                next - 1
+            })
+        })
+        .collect();
+    // The writer numbers them by their order, from 1.
+    let of = |was: u32| ids.get((was as usize).checked_sub(1)?).copied();
+    crate::patched(&generated, |name, xml| {
+        if name != WORKBOOK {
+            return None;
+        }
+        let mut doc = Doc::parse(xml)?;
+        for child in &mut doc.children {
+            match local(&child.name) {
+                "sheets" => {
+                    let sheets = children(&child.xml).into_iter().map(|sheet| {
+                        let mut tag = Tag::parse(&sheet.xml)?;
+                        let id = of(tag.get("sheetId")?.parse().ok()?)?;
+                        tag.set("sheetId", id.to_string());
+                        Some(tag.to_xml(""))
+                    });
+                    let sheets = sheets.collect::<Option<String>>()?;
+                    child.xml = format!("<sheets>{sheets}</sheets>");
+                }
+                "customWorkbookViews" => {
+                    child.xml = crate::custom_views::renumbered(&child.xml, of);
+                }
+                _ => {}
+            }
+        }
+        Some(doc.to_xml())
+    })
+}
+
 /// The `original` package with the parts of `generated` the book models
 /// merged in. `file_ids` gives, for each of the book's sheets in tab order
 /// (the order the generated package has them), the `sheetId` the original

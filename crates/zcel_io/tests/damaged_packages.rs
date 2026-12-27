@@ -806,3 +806,49 @@ fn every_part_that_does_not_unpack_is_named() {
         }
     }
 }
+
+/// A file that cannot be read when it is saved over, on a drive that is away
+/// say, holds what the save would be without.
+#[test]
+fn a_file_that_cannot_be_read_when_it_is_saved_is_told_of() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("book.xlsm");
+    std::fs::copy(fixtures().join("corpus/macros.xlsm"), &file).unwrap();
+    let book = zcel_io::load(&file).unwrap().book;
+    std::fs::remove_file(&file).unwrap();
+    let options = SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &file, None, options).unwrap();
+    assert!(
+        made.damaged().iter().any(|what| what.contains("macros")),
+        "{:?}",
+        made.damaged()
+    );
+}
+
+/// A book written without the file it came from keeps the numbers that file
+/// gave its sheets, by which a later save into that file, of the workbook
+/// read back from what was written, finds each sheet's part.
+#[test]
+fn sheets_written_without_their_file_find_their_parts_in_it_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (copy, out) = (dir.path().join("copy.xlsx"), dir.path().join("out.xlsx"));
+    for name in ["direction.xlsx", "header-pictures.xlsx"] {
+        let file = fixtures().join("excel-oracle").join(name);
+        let book = zcel_io::load(&file).unwrap().book;
+        let ids = |book: &Book| -> Vec<Option<u32>> {
+            let sheets = book.sheet_ids().into_iter();
+            sheets.map(|s| book.file_sheet_id(s)).collect()
+        };
+        let options = SaveOptions::default();
+        zcel_io::prepare_from(&book, book.first_sheet(), &copy, &[], options)
+            .and_then(|made| made.write(&copy))
+            .unwrap();
+        let back = zcel_io::load(&copy).unwrap();
+        assert!(back.report.is_empty(), "{name}: {:?}", back.report);
+        assert!(shown(&back.book) == shown(&book), "{name}");
+        assert_eq!(ids(&back.book), ids(&book), "{name}");
+        // Each sheet's part is where it was.
+        save(&back.book, &file, &out);
+        assert_eq!(used(&parts(&out)), used(&parts(&file)), "{name}");
+    }
+}

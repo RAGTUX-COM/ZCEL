@@ -304,7 +304,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   another program may have numbered them otherwise. A sheet whose part is
   gone is empty, as in Excel. A file whose `xl/workbook.xml` cannot be
   read at all is not opened, nor is an `.xlsb` file whose
-  `xl/_rels/workbook.bin.rels` is damaged.
+  `xl/_rels/workbook.bin.rels` is damaged. Where the workbook's part has
+  another name than that, which Excel takes, zcel shows the cells but not
+  what is beside them, such as column widths and notes, says so, and a save
+  leaves them out. A file that names its sheets' parts in another case than
+  they have opens, but cannot be saved.
 - **Links to other workbooks** are typed, updated from their sources,
   led to another file and broken (Data > Workbook Links), with these
   differences from Excel:

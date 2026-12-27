@@ -6052,20 +6052,30 @@ found") come back from zcel's save with nothing dropped, and
   whose part is gone and the parts no sheet is left for. Parts that do not
   unpack, or whose entry in the zip is overwritten, no longer fail the load
   or the save. A save into a file that is no workbook any more says that
-  what zcel does not show goes with it. Measured in Excel 365: without either of the first two it
-  refuses the file, without the third it repairs it to empty sheets; it
-  opens what zcel saves of them without repair. Recovery copies are
+  what zcel does not show goes with it. Measured in Excel 365: without
+  either of the first two it refuses the file, without the third it repairs
+  it to empty sheets; it opens what zcel saves of them without repair. It
+  also opens files with a byte order mark or UTF-16 in the lists, and with
+  backslashes or another case in targets and names, and so does zcel,
+  which takes none of these for damaged. Recovery copies are
   `.xlsm`, so they keep macros, those of a template too; those of versions
   before (`.xlsx`) are still found. What a copy lacks is noted beside it
   (`.lacks`; for an encrypted workbook without naming parts) and said when
   it is recovered, and where the workbook's file is gone, the copy stands
-  in for it. Tests: `zcel_io/tests/damaged_packages.rs` (also ids twice,
+  in for it, as it does where that file cannot be read or is cut short. A
+  copy made without the file has the sheet numbers of the file
+  (`package::numbered`), by which later copies and saves find each sheet's
+  parts. Tests: `zcel_io/tests/damaged_packages.rs` (also ids twice,
   targets outside the package or in a circle, and a thousand sheets with ten
   thousand relationships, with a limit on the time), `damaged_parts.rs`,
   `workbook/recovery.rs`. Left: a file whose `xl/workbook.xml` cannot be
   read at all is refused, as is an `.xlsb` file with a damaged
-  `workbook.bin.rels`; copying a chart or shape zcel does not make out of
-  a file with a damaged list does not read the mended one.
+  `workbook.bin.rels`; a workbook part of a name other than
+  `xl/workbook.xml` loads without what is beside the cells, and a save
+  writes the file from scratch; a file whose sheets are named in another
+  case than their parts opens and cannot be saved; copying a chart
+  or shape zcel does not make out of a file with a damaged list does not
+  read the mended one.
 
 ### 0.4-C. Everyday editing
 
