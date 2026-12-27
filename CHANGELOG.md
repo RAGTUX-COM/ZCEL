@@ -1000,6 +1000,8 @@ ordinary code changes meet the optimised build before a tag.
   for each sheet.
 - Undoing Regroup, or a paste of slicers with other objects, selects what
   was selected before it, and doing it again all that it made.
+- Copying a sheet with a PivotChart whose labels a damaged file gives in
+  uneven numbers no longer ends the program.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
