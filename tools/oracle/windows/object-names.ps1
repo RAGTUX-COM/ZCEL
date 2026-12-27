@@ -4,14 +4,12 @@
 # SmartArt graphic, each with its members. zcel says the same
 # (crates/zcel/src/workbook/drawings.rs, drawing_access).
 #
-#   pwsh tools/oracle/windows/object-names.ps1
+#   pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/object-names.ps1 -Log <file>
 #
-# Excel is shown for this on a desktop of its own, which is on no screen
-# (own-desktop.ps1). PowerShell 7 and a desktop Excel.
+# Excel is shown for this, on the private desktop rundesk.ps1 makes, and the
+# script refuses to run elsewhere. PowerShell 7 and a desktop Excel.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
-. "$PSScriptRoot\own-desktop.ps1"
-if (-not (Test-OwnDesktop)) { Invoke-OnOwnDesktop $PSCommandPath; return }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
@@ -43,9 +41,9 @@ function Find-Sheet($root) {
 }
 
 $picture = "$PSScriptRoot\..\..\..\assets\icon\hicolor\32.png"
-$x = Start-OwnExcel -Seconds 300
+$x = Start-OwnExcel -Seconds 300 -PrivateDesktop
 try {
-    Show-OnOwnDesktop $x
+    Show-OwnExcel $x
     $x.WindowState = -4143
     $x.Width = 1200; $x.Height = 700
     $wb = $x.Workbooks.Add()

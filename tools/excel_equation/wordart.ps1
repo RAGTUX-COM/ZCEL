@@ -122,4 +122,4 @@ try {
         $c.GetCurrentPattern($IV).Invoke(); Start-Sleep -Milliseconds 700
     }
     Save 'wordart-cleared.xlsx'
-} catch { "ERROR: $_ at line " + $_.InvocationInfo.ScriptLineNumber } finally { Stop-OwnExcel $x }
+} catch { "ERROR: $_ at line " + $_.InvocationInfo.ScriptLineNumber; throw } finally { Stop-OwnExcel $x }

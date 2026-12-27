@@ -4,18 +4,16 @@
 # their linked cell, locked or not. zcel does the same
 # (crates/zcel/src/state/protection.rs, crates/zcel_core/src/book/drawings.rs).
 #
-#   pwsh tools/oracle/windows/protected-objects.ps1
+#   pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/protected-objects.ps1 -Log <file>
 #
 # The presses are posted to the sheet's window, so the real pointer stays
-# where it is, and Excel is shown on a desktop of its own, which is on no
-# screen (own-desktop.ps1). A line reads what was pressed, what is selected
+# where it is, and Excel is shown on the private desktop rundesk.ps1 makes:
+# elsewhere the script refuses. A line reads what was pressed, what is selected
 # after it, and what the linked cells hold. With its alerts off Excel shows
 # no refusal: a cell or a text that stays as it was tells of one.
 # PowerShell 7 and a desktop Excel.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
-. "$PSScriptRoot\own-desktop.ps1"
-if (-not (Test-OwnDesktop)) { Invoke-OnOwnDesktop $PSCommandPath; return }
 Add-Type -AssemblyName Microsoft.VisualBasic
 Add-Type -Namespace ZcelProtected -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -31,9 +29,9 @@ public struct Place { public int x; public int y; }
 # Excel's own pixels, not those of a scaled view of the screen.
 [void] [ZcelProtected.Win32]::SetThreadDpiAwarenessContext([IntPtr] (-4))
 
-$x = Start-OwnExcel -Seconds 500
+$x = Start-OwnExcel -Seconds 500 -PrivateDesktop
 try {
-    Show-OnOwnDesktop $x
+    Show-OwnExcel $x
     $x.WindowState = -4143
     $x.Width = 1000; $x.Height = 600
     $wb = $x.Workbooks.Add()
