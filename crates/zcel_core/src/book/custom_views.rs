@@ -230,7 +230,13 @@ impl Book {
             if shown.print
                 && let Some(setup) = &view.print
             {
-                self.change_print_setup(sheet, (**setup).clone());
+                let mut setup = (**setup).clone();
+                // The pictures of headers are the sheet's in every view:
+                // one put in since the view was made stays.
+                let pictures = &self.page_setup(sheet).header_footer.pictures;
+                let now = pictures.iter().map(|(slot, p)| (*slot, p.clone()));
+                setup.header_footer.pictures.extend(now);
+                self.change_print_setup(sheet, setup);
             }
             match view.hidden.filter(|_| shown.hidden) {
                 Some(_) if self.active_protection(sheet).is_some() => whole = false,

@@ -987,6 +987,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Showing a custom view no longer takes away the pictures put in a sheet's
+  headers since the view was made, or brings back the ones they replaced.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
