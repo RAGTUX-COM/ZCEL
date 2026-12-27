@@ -12,6 +12,9 @@ use super::{Change, GridState};
 const NO_LIST: &str = "This can't be applied to the selected range. Select a single cell in a \
                        range and try again.";
 
+/// Subtotal in a table, where the ribbon greys it as Excel's does.
+const IN_TABLE: &str = "Subtotals can't be added to a table. Convert it to a range first.";
+
 impl GridState {
     /// The list a data tool works on: the cells selected, or around a
     /// single one the block of filled cells it is in.
@@ -34,6 +37,9 @@ impl GridState {
     pub fn subtotal_list(&self) -> Result<(CellRange, bool), &'static str> {
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
+        }
+        if self.active_table().is_some() {
+            return Err(IN_TABLE);
         }
         let list = self.tool_list();
         if list.rows() < 2 {

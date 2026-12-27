@@ -987,6 +987,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Data > Subtotal no longer puts its rows in a table when it is started
+  other than from the ribbon, which greys it there; it says why instead.
 - Formatting one series of a chart no longer writes the others anew: a
   bar's outline or a line turned off is changed where the file has it, and
   the rest of the chart keeps the look Excel gave it. What was set on a

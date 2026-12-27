@@ -410,6 +410,25 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_table_takes_no_subtotals(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx, &LIST);
+        wb.update(vcx, |wb, cx| {
+            let list = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 1));
+            wb.update(cx, |s| {
+                s.insert_table(list, true).unwrap();
+                s.select(CellRef::new(1, 0), false);
+            });
+        });
+        vcx.dispatch_action(SubtotalDialog);
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.data_ui.dialog.is_none());
+            assert!(wb.notice.is_some());
+            assert_eq!(text(wb, "A4"), "West");
+        });
+    }
+
+    #[gpui::test]
     fn nothing_ticked_is_refused_in_the_dialog(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx, &LIST);
         vcx.dispatch_action(SubtotalDialog);
