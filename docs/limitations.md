@@ -1589,11 +1589,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   single one of a line cannot be formatted. Charts of the kinds Excel 2016 brought show their options and
   cannot change them there.
 - **Axes of dates** have a place for each day, month or year, whichever
-  the dates are apart, in flat charts without a data table; the bounds,
-  units and base unit a file sets are kept and not followed, but for the
-  base unit of an axis told to be of dates. How many labels there are may
-  differ from Excel's. A trendline runs by the points' order, not by
-  their dates.
+  the dates are apart, in flat charts without a data table; with a table
+  or in 3-D the dates stand side by side, where Excel keeps them apart. In
+  a few narrow charts the labels are turned less or more than Excel turns
+  them. A label with spaces stays on one line, where Excel breaks it. The
+  intervals between labels and tick marks a file sets for an axis of words
+  are kept and not followed, also where its cells are dates. Of the
+  secondary axes' dates none are read: their points go by the primary
+  axis. An exponential or power trendline over dates of today is not
+  drawn, as in Excel, and its equation is not shown, where Excel shows
+  one of zeros. Lines start half a category in, and areas at the edge,
+  also where a file has it the other way (Axis position).
 - **Chart elements.** Data Callout gives labels the rectangular callout
   alone; other shapes of labels are kept from a file and drawn as boxes.
   Data tables are drawn in the default look and leave out text

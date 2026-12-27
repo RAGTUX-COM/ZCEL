@@ -685,12 +685,13 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
         axis_common(CATEGORY_AXIS, opts, side, data),
         ticks(opts, VALUE_AXIS)
     );
-    of_kind(&xml, opts.kind, data, "").unwrap_or(xml)
+    of_kind(&xml, opts, data, "").unwrap_or(xml)
 }
 
 /// A category axis as one of `kind`: of dates when it is told to be or its
 /// categories are.
-fn of_kind(xml: &str, kind: AxisKind, data: &Data<'_>, decls: &str) -> Option<String> {
+fn of_kind(xml: &str, opts: &AxisOptions, data: &Data<'_>, decls: &str) -> Option<String> {
+    let kind = opts.kind;
     let (mut tag, _) = super::split_element(xml)?;
     let unit = data
         .chart
@@ -714,12 +715,31 @@ fn of_kind(xml: &str, kind: AxisKind, data: &Data<'_>, decls: &str) -> Option<St
     let auto = u8::from(kind == AxisKind::Auto);
     let mut own = vec![("auto", auto.to_string())];
     if dated {
-        let unit = match unit.unwrap_or(DateUnit::Days) {
-            DateUnit::Days => "days",
-            DateUnit::Months => "months",
-            DateUnit::Years => "years",
+        let named = |unit: DateUnit| match unit {
+            DateUnit::Days => "days".to_owned(),
+            DateUnit::Months => "months".to_owned(),
+            DateUnit::Years => "years".to_owned(),
         };
-        own.push(("baseTimeUnit", unit.to_owned()));
+        own.push(("baseTimeUnit", named(unit.unwrap_or(DateUnit::Days))));
+        for (size, unit, of, time) in [
+            (
+                "majorUnit",
+                opts.major_unit,
+                opts.major_time,
+                "majorTimeUnit",
+            ),
+            (
+                "minorUnit",
+                opts.minor_unit,
+                opts.minor_time,
+                "minorTimeUnit",
+            ),
+        ] {
+            if let Some(unit) = unit {
+                own.push((size, num(unit)));
+                own.extend(of.map(|of| (time, named(of))));
+            }
+        }
     } else {
         own.push(("lblAlgn", "ctr".to_owned()));
         own.push(("noMultiLvlLbl", "0".to_owned()));

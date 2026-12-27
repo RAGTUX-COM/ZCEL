@@ -2,6 +2,7 @@
 //! labels, placed as Excel 365 places them.
 
 use super::Face;
+use super::dates::Dates;
 use super::look::{self, Lettering, Stroke, Surface};
 use super::parts::{self, Part};
 use super::places::Place;
@@ -29,10 +30,10 @@ pub(super) struct Frame {
     pub x_scale: Option<(f64, f64)>,
     pub x_log: Option<f64>,
     /// How many places a category axis has: one for each category, or
-    /// those of [`Self::places`].
+    /// those of [`Self::dates`].
     pub count: usize,
-    /// The place of each category, on an axis of dates.
-    pub places: Option<Vec<usize>>,
+    /// Where each category is, on an axis of dates.
+    pub dates: Option<Dates>,
     /// Whether the categories of each group run the other way.
     pub category_reversed: [bool; 2],
     /// The first and last categories are on the edges of the plot, as an
@@ -127,20 +128,55 @@ impl Frame {
 
     /// How many categories there are.
     pub fn points(&self) -> usize {
-        self.places.as_ref().map_or(self.count, Vec::len)
+        self.dates.as_ref().map_or(self.count, |d| d.places.len())
     }
 
     /// Where category `i` (from 0) starts along its axis.
     pub fn band_start(&self, group: usize, i: usize) -> f32 {
-        let place = self.places.as_ref().map_or(i, |p| p[i]);
+        let place = self.dates.as_ref().map_or(i as i64, |d| d.places[i]);
         self.slot_start(group, place)
+    }
+
+    /// Whether category `i` is on the axis, whose bounds may leave it out.
+    pub fn shows(&self, i: usize) -> bool {
+        self.dates.as_ref().is_none_or(|d| d.shows(i))
+    }
+
+    /// `points` of a line, or of a shape when `closed`, as far as they are
+    /// between the ends of an axis of dates.
+    pub fn cut(&self, points: Vec<(f32, f32)>, closed: bool) -> Vec<(f32, f32)> {
+        let Some(dates) = &self.dates else {
+            return points;
+        };
+        if (0..dates.places.len()).all(|i| dates.shows(i)) {
+            return points;
+        }
+        let (from, to) = (self.l.min(self.r), self.l.max(self.r));
+        let mut points = points;
+        for (edge, side) in [(from, 1.), (to, -1.)] {
+            let within = |p: (f32, f32)| (p.0 - edge) * side >= -0.01;
+            let mut out = Vec::with_capacity(points.len() + 2);
+            let mut before = points.last().copied().filter(|_| closed);
+            for &p in &points {
+                if let Some(q) = before.filter(|q| within(*q) != within(p)) {
+                    let share = (edge - q.0) / (p.0 - q.0);
+                    out.push((edge, q.1 + (p.1 - q.1) * share));
+                }
+                if within(p) {
+                    out.push(p);
+                }
+                before = Some(p);
+            }
+            points = out;
+        }
+        points
     }
 
     /// Where place `i` (from 0) starts along a category axis. Bars run top
     /// to bottom from the last category, as Excel draws them.
-    pub fn slot_start(&self, group: usize, i: usize) -> f32 {
+    pub fn slot_start(&self, group: usize, i: i64) -> f32 {
         let i = if self.category_reversed[group] {
-            self.count - 1 - i
+            self.count as i64 - 1 - i
         } else {
             i
         };
@@ -153,18 +189,10 @@ impl Frame {
         start - if self.edges { self.band() / 2. } else { 0. }
     }
 
-    /// The middle of category `x`, counting from 1, and between two.
+    /// The middle of category `x`, counting from 1, or of the day `x` on an
+    /// axis of dates, and between two.
     pub fn category_at(&self, group: usize, x: f64) -> f32 {
-        let mut i = x - 1.;
-        if let Some(places) = &self.places {
-            // Between the places of the two it is between.
-            let last = places.len().saturating_sub(1);
-            let before = (i.max(0.) as usize).min(last);
-            let place = |n: usize| places[n.min(last)] as f64;
-            let step = place(before + 1) - place(before);
-            let step = if before == last { 1. } else { step };
-            i = place(before) + (i - before as f64) * step;
-        }
+        let mut i = self.dates.as_ref().map_or(x - 1., |d| d.place(x));
         if self.category_reversed[group] {
             i = (self.count as f64 - 1.) - i;
         }
@@ -188,6 +216,9 @@ impl Frame {
     }
 
     fn x_in_range(&self, x: f64) -> bool {
+        if let Some(dates) = &self.dates {
+            return (-0.5..self.count as f64 - 0.5).contains(&dates.place(x));
+        }
         self.x_scale.is_none_or(|(x0, x1)| {
             let x = powers(x, self.x_log);
             let slack = (x1 - x0).abs() * 1e-9;
@@ -196,7 +227,7 @@ impl Frame {
     }
 
     /// A point by its place along the category (or x) axis, counting
-    /// categories from 1, and its value on axis `group`.
+    /// categories from 1 or by their days, and its value on axis `group`.
     fn point(&self, group: usize, x: f64, v: f64) -> (f32, f32) {
         let along = if self.scatter {
             self.x_at(x)
@@ -261,25 +292,36 @@ impl TrendDraw {
     }
 }
 
-/// The points of series `d`: x (the category's number from 1, or the x
-/// value of a scatter point) and value.
-fn points(d: &SeriesData, scatter: bool) -> Vec<(f64, f64)> {
-    d.values
+/// The points of series `d`: x (the category's number from 1, its day on
+/// an axis of dates, or the x value of a scatter point) and value.
+fn points(d: &SeriesData, scatter: bool, dates: Option<&Dates>) -> Vec<(f64, f64)> {
+    let mut points: Vec<(f64, f64)> = d
+        .values
         .iter()
         .enumerate()
         .filter_map(|(i, y)| {
-            let x = match d.xs.get(i) {
-                Some(x) if scatter => (*x)?,
+            let x = match (d.xs.get(i), dates) {
+                (Some(x), _) if scatter => (*x)?,
+                (_, Some(dates)) => dates.day(i)?,
                 _ => (i + 1) as f64,
             };
             Some((x, (*y)?))
         })
-        .collect()
+        .collect();
+    if dates.is_some() {
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    points
 }
 
 /// The trendlines of each series that has them and can draw them: not on
 /// a stacked plot, which Excel does not allow either.
-pub(super) fn trend_fits(chart: &Chart, data: &ChartData, scatter: bool) -> Vec<TrendDraw> {
+pub(super) fn trend_fits(
+    chart: &Chart,
+    data: &ChartData,
+    scatter: bool,
+    dates: Option<&Dates>,
+) -> Vec<TrendDraw> {
     let mut out = Vec::new();
     for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
         if plot.kind.grouping() != Grouping::Standard || matches!(plot.kind, PlotKind::Pie { .. }) {
@@ -290,12 +332,16 @@ pub(super) fn trend_fits(chart: &Chart, data: &ChartData, scatter: bool) -> Vec<
             if shown == 0 || spec.detail.trendlines.is_empty() {
                 continue;
             }
-            let points = points(d, scatter);
+            let points = points(d, scatter, dates);
             let (lo, hi) = points
                 .iter()
                 .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
                     (lo.min(p.0), hi.max(p.0))
                 });
+            let past = |x: f64, by: f64| match dates {
+                Some(dates) if by != 0. => dates.after(x, by),
+                _ => x + by,
+            };
             for (k, trend) in spec.detail.trendlines.iter().take(shown).enumerate() {
                 let Some(fit) = fit(trend, &points) else {
                     continue;
@@ -305,8 +351,8 @@ pub(super) fn trend_fits(chart: &Chart, data: &ChartData, scatter: bool) -> Vec<
                     series: s,
                     trend: k,
                     fit,
-                    from: lo - trend.backward.max(0.),
-                    to: hi + trend.forward.max(0.),
+                    from: past(lo, -trend.backward.max(0.)),
+                    to: past(hi, trend.forward.max(0.)),
                 });
             }
         }
@@ -494,7 +540,7 @@ pub(super) fn draw_plot_lines(
     let line_like = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Stock);
     let drop = lines.drop && (line_like || matches!(plot.kind, PlotKind::Area { .. }));
     let at = |v: f64| frame.value_at(group, frame.clamp(group, v));
-    for i in 0..frame.points() {
+    for i in (0..frame.points()).filter(|i| frame.shows(*i)) {
         let x = frame.band_start(group, i) + frame.band() / 2.;
         let ends = || spans.iter().filter_map(|s| Some(s.get(i).copied()??.1));
         let high = ends().fold(f64::NEG_INFINITY, f64::max);
@@ -557,6 +603,9 @@ pub(super) fn draw_plot_lines(
                 let (Some((_, before)), Some((_, after))) = (span[i - 1], span[i]) else {
                     continue;
                 };
+                if !frame.shows(i - 1) || !frame.shows(i) {
+                    continue;
+                }
                 // Between the sides of the two bars that face each other.
                 let (a, z) = (bars(i - 1, n), bars(i, n));
                 let (a, z) = if a.0 < z.0 {

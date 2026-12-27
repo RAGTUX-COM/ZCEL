@@ -348,6 +348,12 @@ pub(crate) fn read_within(
             .map(|t| source(t, &room))
             .unwrap_or_else(|| literal(&t.rich_text()))
     };
+    let time_unit = |node: &Node, name: &str| match node.val(name)? {
+        "days" => Some(DateUnit::Days),
+        "months" => Some(DateUnit::Months),
+        "years" => Some(DateUnit::Years),
+        _ => None,
+    };
     let axis = |node: &Node| AxisOptions {
         title: node
             .child("title")
@@ -398,17 +404,14 @@ pub(crate) fn read_within(
             _ => LabelSide::Near,
         },
         kind: match (node.name.as_str(), node.flag("auto")) {
-            ("catAx" | "dateAx", Some(true)) => AxisKind::Auto,
-            ("dateAx", _) => AxisKind::Date,
-            ("catAx", _) => AxisKind::Text,
+            // Left out it is on, as Excel reads it.
+            ("dateAx", Some(false)) => AxisKind::Date,
+            ("catAx", Some(false)) => AxisKind::Text,
             _ => AxisKind::Auto,
         },
-        base_unit: match node.val("baseTimeUnit") {
-            Some("days") => Some(DateUnit::Days),
-            Some("months") => Some(DateUnit::Months),
-            Some("years") => Some(DateUnit::Years),
-            _ => None,
-        },
+        base_unit: time_unit(node, "baseTimeUnit"),
+        major_time: time_unit(node, "majorTimeUnit"),
+        minor_time: time_unit(node, "minorTimeUnit"),
     };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.

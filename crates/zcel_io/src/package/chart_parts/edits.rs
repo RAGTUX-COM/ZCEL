@@ -1330,7 +1330,7 @@ fn patch_axis(
     if values || old.kind == new.kind {
         return axis;
     }
-    super::of_kind(axis.as_deref().unwrap_or(xml), new.kind, data, ctx.decls).or(axis)
+    super::of_kind(axis.as_deref().unwrap_or(xml), new, data, ctx.decls).or(axis)
 }
 
 /// An element rebuilt from `kids`, which may be none.

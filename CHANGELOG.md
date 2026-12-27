@@ -127,7 +127,10 @@ ordinary code changes meet the optimised build before a tag.
   (Alignment), and the labels of an axis Excel has turned are drawn so.
 - A category axis can be one of dates or of words (Axis Type). Dates are
   drawn as far apart as they are, with room for the days between, as Excel
-  draws them.
+  draws them. The axis has the labels Excel gives it, by the day, week,
+  month or year, turned where there is no room for them level; it follows
+  the bounds, the units, the base unit and the number format a file sets,
+  and a trendline over dates is fitted by the days.
 - A chart's area, plot area, legend, series and points take a shadow and a
   glow from the Effects page of the Format pane.
 - The selected part of a chart can be formatted. Shape Fill and Shape

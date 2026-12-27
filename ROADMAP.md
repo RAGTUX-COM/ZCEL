@@ -7695,6 +7695,12 @@ and every chart element Excel can add can be added.
   when no two dates are nearer than 28 days, and years from 365. Left: what
   `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
   patterns, and the units of an axis of dates matter most.
+  Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
+  `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
+  (`make-chart-dates.ps1`). How Excel picks labels was worked out from
+  sweeps of lengths, widths, fonts and formats and is written down at
+  `Dates::marked`. Left of it: dates under a data table and in 3-D, labels
+  on more lines, and Axis position.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
