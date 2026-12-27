@@ -279,7 +279,7 @@ impl SubtotalFunction {
         let variance = |less: f64| {
             let mean = sum / n;
             let squares: f64 = numbers.iter().map(|x| (x - mean).powi(2)).sum();
-            (n > less).then(|| squares / (n - less))
+            (n > less).then_some(squares / (n - less))
         };
         let result = match self {
             Self::Sum => Some(sum),

@@ -582,7 +582,7 @@ impl PartialEq for Painted {
 }
 
 impl Painted {
-    /// `look`, its series and points put in order for [`Look::of`].
+    /// `look`, its series and points put in order for `Look::of`.
     pub fn new(mut look: Look) -> Self {
         look.series.sort_by_key(|l| (l.index, l.point));
         look.parts.sort_by_key(|l| l.part);
