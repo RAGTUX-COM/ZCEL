@@ -987,6 +987,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In a whole workbook printed, previewed or exported, the header and
+  footer for a different first page are on the first page of all and not
+  on each sheet's, headers for odd and even pages take turns over all the
+  pages, and a sheet after one that sets its first page number goes on
+  from it, all as in the PDFs Excel exports.
 - A new print area or new print titles keep the comment that the Name
   Manager shows for `Print_Area` or `Print_Titles`, as in Excel.
 - While one window of a workbook has a dialog open, asks a question or

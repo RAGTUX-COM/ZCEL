@@ -1550,7 +1550,12 @@ The one item left open is the accessibility tree, which waits on GPUI.
   page item of its own, written with a text matrix); data bars and
   icon sets; printing the selection or the whole workbook from a
   choice in the preview, the workbook's pages numbered straight on as
-  Excel numbers them; View > Page Breaks, which draws automatic breaks
+  Excel numbers them (since 2026-12-27 Different First Page and Different
+  Odd & Even Pages count over the whole job too, and the pages after a
+  sheet with its own first page number go on from it: seven books exported
+  to PDF by Excel 365 are the cases of
+  `first_and_even_pages_count_over_the_whole_job` in `print/job.rs`);
+  View > Page Breaks, which draws automatic breaks
   dashed and manual ones solid in the cell area, paginating once per
   change; and the first-page and even-page headers and footers in Page
   Setup. Gaps: SVG pictures are left out of the page; rotated text is
