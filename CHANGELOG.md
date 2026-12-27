@@ -994,6 +994,8 @@ ordinary code changes meet the optimised build before a tag.
 - A formula with thousands of references that have only a space between
   them is refused, as in Excel, where it ended the program, and one whose
   unions stand for more areas than there is memory for is #VALUE!.
+- Printing, previewing or exporting a sheet with very many hidden rows
+  under formatted cells no longer takes a minute to work out its pages.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

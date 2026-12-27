@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use super::{Book, Grid, NameError};
 use crate::formula;
 use crate::print::{PageSetup, absolute_range, cols_of, cols_range, rows_of, rows_range};
-use crate::{CellRange, CellRef, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
+use crate::{Axis, CellRange, CellRef, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
 
 /// The name of a sheet that is its print area, where a formula gives it.
 pub const PRINT_AREA_NAME: &str = "Print_Area";
@@ -405,12 +405,15 @@ impl Book {
             let Some(b) = block.intersection(&area) else {
                 return true;
             };
-            let rows = (b.start.row..=b.end.row).rfind(|r| !self.is_row_hidden(sheet, *r));
-            let cols = (b.start.col..=b.end.col).rfind(|c| !self.is_col_hidden(sheet, *c));
-            let first = (b.start.row..=b.end.row).find(|r| !self.is_row_hidden(sheet, *r));
-            let left = (b.start.col..=b.end.col).find(|c| !self.is_col_hidden(sheet, *c));
-            match (first, left, rows, cols) {
-                (Some(r0), Some(c0), Some(r1), Some(c1)) => {
+            // Of each axis by its runs: a million rows may be hidden, and
+            // many blocks lie among them.
+            let rows = grid.hidden(Axis::Rows);
+            let cols = grid.hidden(Axis::Cols);
+            match (
+                rows.ends_outside(b.start.row, b.end.row),
+                cols.ends_outside(b.start.col, b.end.col),
+            ) {
+                (Some((r0, r1)), Some((c0, c1))) => {
                     seen(CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1)))
                 }
                 _ => true,
