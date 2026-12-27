@@ -993,6 +993,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Undoing a paste from another workbook takes away the cell styles it
+  brought.
 - In a whole workbook printed, previewed or exported, the header and
   footer for a different first page are on the first page of all and not
   on each sheet's, headers for odd and even pages take turns over all the

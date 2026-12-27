@@ -181,9 +181,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   differences. The Normal style (the book's default font) cannot be
   changed. Pointing at a style does not show it on the cells first. A
   built-in style that is deleted is gone until the book is closed; a
-  saved file does not say so, and the style is offered again. Undoing a
-  paste from another workbook leaves the style it brought in the book. A
-  style's tint is kept to a millionth.
+  saved file does not say so, and the style is offered again. A style's
+  tint is kept to a millionth.
 - **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
   of a selection of up to 100,000 cells; of a larger one, such as whole
   columns, only as far as the sheet is used, where Excel fills every row.

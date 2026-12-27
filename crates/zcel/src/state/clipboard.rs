@@ -1216,11 +1216,10 @@ impl GridState {
         if let Some(merges) = merges {
             self.book.set_merges(sheet, merges);
         }
+        let mut brings_styles = false;
         if let Some((formats, options)) = paints {
             self.book.paint_copied(formats, sheet, dest, options)?;
-            if options.styles {
-                self.bring_named_styles(&clip);
-            }
+            brings_styles = options.styles;
         }
         let refusals = self.refusal_count();
         if cut_from == Some(sheet) {
@@ -1235,6 +1234,16 @@ impl GridState {
             before.restore(&mut self.book);
         }
         let landed = special.what.inputs() && self.refusal_count() == refusals;
+        if brings_styles
+            && self.refusal_count() == refusals
+            && let Some(names) = self.bring_named_styles(&clip)
+            && let Some(change) = self.undo.last_mut()
+        {
+            change.formats = Some(match change.formats.take() {
+                Some(was) => was.then(names),
+                None => names,
+            });
+        }
         if !rich.is_empty() && self.refusal_count() == refusals {
             let mut inverse = self.book.apply_inputs(&rich);
             if let Some(change) = self.undo.last_mut() {
@@ -1657,10 +1666,13 @@ impl GridState {
         let previous = FormatLayers::capture(&self.book, sheet);
         self.book
             .paint_copied(formats, sheet, dest, PaintOptions::ALL)?;
-        self.bring_named_styles(clip);
+        let mut step = FormatStep::Layers(previous);
+        if let Some(names) = self.bring_named_styles(clip) {
+            step = step.then(names);
+        }
         self.revision += 1;
         self.push_change(Change {
-            formats: Some(FormatStep::Layers(previous)),
+            formats: Some(step),
             ..Change::at(view)
         });
         self.select_pasted(dest);
@@ -1669,15 +1681,16 @@ impl GridState {
 
     /// Cells of another book bring their named styles with them. Where
     /// this one has a style of the name, it stays as it is and the cells
-    /// keep the look they had, as in Excel.
-    fn bring_named_styles(&mut self, clip: &Clip) {
-        if clip.sheet.is_none()
-            && let Some(formats) = &clip.formats
-        {
-            for style in formats.named_styles() {
-                self.book.add_named_style(style);
-            }
+    /// keep the look they had, as in Excel. Returns what takes those that
+    /// came away again, if any did.
+    fn bring_named_styles(&mut self, clip: &Clip) -> Option<FormatStep> {
+        let formats = clip.formats.as_ref().filter(|_| clip.sheet.is_none())?;
+        let was = self.book.styles_snapshot();
+        let had = self.book.named_styles().len();
+        for style in formats.named_styles() {
+            self.book.add_named_style(style);
         }
+        (self.book.named_styles().len() > had).then_some(FormatStep::Names(was))
     }
 
     /// Selects the cells a paste filled.
@@ -2282,6 +2295,23 @@ mod tests {
             .unwrap();
         assert_eq!(to.active_cell_style(), Some(mine.name));
         assert_eq!(to.book.named_style("mine"), Some(mine.clone()));
+        // It goes with them when the paste is undone, and comes back; so it
+        // does when formats alone are pasted.
+        let formats = PasteSpecial::formats();
+        for paste in [&special, &formats] {
+            let mut to = GridState::new(Book::new());
+            let steps = to.undo_len();
+            to.try_paste_from(Some(clip.clone()), None, paste).unwrap();
+            assert_eq!(to.undo_len(), steps + 1);
+            to.undo();
+            assert_eq!(to.book.named_styles(), []);
+            assert_ne!(to.active_cell_style(), Some(mine.name));
+            to.redo();
+            assert_eq!(to.active_cell_style(), Some(mine.name));
+            assert_eq!(to.book.named_style("mine"), Some(mine.clone()));
+            to.undo();
+            assert_eq!(to.book.named_styles(), []);
+        }
         // A style of that name is left, and the cells keep their look.
         let other = NamedStyle::new("Mine", CellStyle::default(), NumberFormat::general());
         let mut to = GridState::new(Book::new());
