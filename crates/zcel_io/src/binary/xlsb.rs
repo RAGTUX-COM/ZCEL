@@ -3,6 +3,7 @@
 //! the very parts an .xlsx file has.
 
 mod pivots;
+mod slicers;
 mod write;
 
 pub(crate) use write::write;
@@ -10,6 +11,8 @@ pub(crate) use write::write;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
+
+use slicers::Kept;
 
 use super::Converted;
 use super::extended::{Extended, guid};
@@ -21,9 +24,10 @@ use super::model::*;
 use super::reader::Bytes;
 use crate::Error;
 use crate::archive::zip_error;
+use crate::cells::unescape_excel;
 use crate::layout::elements;
 use crate::package::damage::{Reading, read, types_for};
-use crate::package::{CONTENT_TYPES, escape};
+use crate::package::{CONTENT_TYPES, Doc, escape};
 
 const PHONETIC: &str = "phonetic guides";
 pub(super) const SORTING: &str = "the sorting a table or a sheet remembers";
@@ -262,6 +266,8 @@ pub(super) struct Converter {
     /// The parts of PivotTables that could be read, as they are in .xlsx,
     /// by their name in lower case.
     pivots: HashMap<String, Vec<u8>>,
+    /// The slicers and timelines that hang on them or on tables.
+    slicers: Kept,
     /// Formulas were left out.
     lost: bool,
     /// What else the file has that is not read, as the load report says it.
@@ -329,6 +335,7 @@ impl Converter {
             fonts: Vec::new(),
             dynamic: Vec::new(),
             pivots: HashMap::new(),
+            slicers: Kept::default(),
             lost: false,
             missing: BTreeSet::new(),
         }
@@ -374,6 +381,8 @@ impl Converter {
                 "pivotTable" => 315,
                 "pivotCacheDefinition" => 180,
                 "pivotCacheRecords" => 194,
+                "slicerCache" => 1076,
+                "slicer" => 1116,
                 "worksheet" | "chartsheet" => 130,
                 // Those zcel does not read, or that it has seen too few of.
                 kind if new_type(kind).is_none() => return true,
@@ -392,6 +401,7 @@ impl Converter {
     fn new_name(&self, name: &str) -> Option<String> {
         self.parts.get(name)?;
         match self.binary(name) {
+            _ if self.slicer_part(name).is_some() && !self.slicers.has(name) => None,
             None => Some(name.to_owned()),
             // A table without its cache is none, nor one half read.
             Some(kind) if kind.starts_with("pivot") && !self.has_pivot(name) => None,
@@ -407,6 +417,7 @@ impl Converter {
         self.read_metadata();
         self.read_tables();
         self.read_pivots();
+        self.read_slicers();
         let workbook = self.workbook();
         let styles_part = self.part_of(&self.main, "styles");
         let styles = styles_part.as_deref().map(|name| self.styles(name));
@@ -423,7 +434,11 @@ impl Converter {
             };
             let kind = self.binary(name).map(str::to_owned);
             let data = match kind.as_deref() {
-                None => self.parts.take(name),
+                _ if self.slicer_part(name).is_some() => {
+                    let part = self.slicers.parts.get_mut(&name.to_ascii_lowercase());
+                    part.map(std::mem::take).unwrap_or_default().into_bytes()
+                }
+                None => self.copied(name),
                 Some("main") => workbook.clone().into_bytes(),
                 Some("styles") => styles.clone().unwrap_or_default().into_bytes(),
                 Some("sharedStrings") => self.strings(name).into_bytes(),
@@ -445,6 +460,7 @@ impl Converter {
                 } else {
                     format!("{XML}sheet.main+xml")
                 }),
+                Some(kind) if kind.starts_with("slicer") => Some(format!("{BINARY}{kind}+xml")),
                 Some(kind) => new_type(kind).map(|k| format!("{XML}{k}+xml")),
             };
             if let Some(kind) = kind {
@@ -482,13 +498,6 @@ impl Converter {
         }
         lost.extend(&self.missing);
         let has = |kind: &str| names.iter().any(|n| self.binary(n) == Some(kind));
-        if names
-            .iter()
-            .filter_map(|n| self.binary(n))
-            .any(|kind| kind.starts_with("slicer"))
-        {
-            lost.push("slicers");
-        }
         if has("connections") || has("queryTable") {
             lost.push("connections to outside data");
         }
@@ -754,6 +763,7 @@ impl Converter {
                 Some(())
             })();
         }
+        let extensions = self.slicer_references(&main, slicers::all_named(&data));
         self.parts.put(&main, data);
 
         // What sheet references go to, then the names' formulas, which
@@ -897,6 +907,7 @@ impl Converter {
             &wrap("definedNames", &defined),
             &calculation,
             &wrap("pivotCaches", &caches),
+            &wrap("extLst", &extensions),
             "</workbook>",
         ]
         .concat()
@@ -1067,6 +1078,7 @@ impl Converter {
         }
         out.table_styles =
             format!("<tableStyles{table_style_defaults}>{table_styles}</tableStyles>");
+        out.extensions = slicers::styles(data);
         let xml = out.xml();
         self.fonts = out.fonts;
         xml
@@ -1189,6 +1201,109 @@ impl Converter {
         if unknown {
             self.missing.insert("some settings of PivotTables");
         }
+    }
+
+    // Slicers and timelines.
+
+    fn slicer_part(&self, name: &str) -> Option<slicers::Part> {
+        slicers::Part::of(self.types.get(&name.to_ascii_lowercase())?)
+    }
+
+    /// Reads the slicers and timelines, those whose tables could be read.
+    fn read_slicers(&mut self) {
+        let names = self.parts.list.iter().map(|(name, _)| name);
+        let found: Vec<_> = names
+            .filter_map(|name| Some((name.clone(), self.slicer_part(name)?)))
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        let parts = found.into_iter().map(|(name, kind)| {
+            let data = self.parts.get(&name).unwrap_or_default();
+            let xml = match kind {
+                slicers::Part::SlicerCache => slicers::cache(data),
+                slicers::Part::Slicers => slicers::slicers(data),
+                _ => Some(self.parts.text(&name).to_owned()),
+            };
+            (name, kind, xml)
+        });
+        self.slicers = Kept::new(parts.collect(), &self.pivots_there());
+        if self.slicers.lost_slicers {
+            self.missing.insert("slicers");
+        }
+        if self.slicers.lost_timelines {
+            self.missing.insert("timelines");
+        }
+    }
+
+    /// The PivotTables that could be read and the sheets they are on.
+    fn pivots_there(&self) -> slicers::Tables {
+        let mut out = slicers::Tables::default();
+        let xml = |name: &str| {
+            let data = self.pivots.get(&name.to_ascii_lowercase())?;
+            slicers::parsed(std::str::from_utf8(data).ok()?)
+        };
+        for (name, _) in &self.parts.list {
+            if self.binary(name) == Some("pivotCacheDefinition")
+                && let Some(cache) = xml(name)
+            {
+                out.cache(&cache);
+            }
+        }
+        let links = self.parts.relationships(&self.main);
+        for (kind, mut r) in known(self.parts.get(&self.main).unwrap_or_default()) {
+            if kind != 156 {
+                continue;
+            }
+            r.u32();
+            let (Some(id), Some(relation)) = (r.u32(), r.wide()) else {
+                continue;
+            };
+            let sheet = links.iter().find(|link| link.id == relation);
+            let Some(sheet) = sheet.and_then(|link| link.part.as_deref()) else {
+                continue;
+            };
+            for part in self.parts.relationships(sheet) {
+                if part.kind.ends_with("/pivotTable")
+                    && let Some(table) = part.part.as_deref().and_then(xml)
+                {
+                    let name = unescape_excel(table.get("name").unwrap_or_default());
+                    out.tables.insert((id, name.into_owned()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Those of `found`, named by the part `from`, that are kept, as the
+    /// extensions of a workbook or a sheet.
+    fn slicer_references(&self, from: &str, mut found: Vec<(usize, bool, String)>) -> String {
+        if found.is_empty() {
+            return String::new();
+        }
+        let links = self.parts.relationships(from);
+        let there: HashSet<&str> = links
+            .iter()
+            .filter(|link| link.part.as_deref().is_some_and(|p| self.slicers.has(p)))
+            .map(|link| link.id.as_str())
+            .collect();
+        found.retain(|(_, _, id)| there.contains(id.as_str()));
+        slicers::references(&found)
+    }
+
+    /// A part that is the same in both formats: a drawing without the
+    /// slicers that are left out.
+    fn copied(&mut self, name: &str) -> Vec<u8> {
+        let gone = self.slicers.lost_slicers || self.slicers.lost_timelines;
+        let kind = self.types.get(&name.to_ascii_lowercase());
+        if gone && kind.is_some_and(|k| k.ends_with(".drawing+xml")) {
+            let doc = Doc::parse(self.parts.text(name));
+            if let Some(mut doc) = doc {
+                doc.children.retain(|c| !self.slicers.is_gone(&c.xml));
+                return doc.to_xml().into_bytes();
+            }
+        }
+        self.parts.take(name)
     }
 
     // Tables.
@@ -1568,7 +1683,8 @@ impl Converter {
         let data = self.parts.take(name);
         let mut sheet = SheetXml::default();
         self.read_cells(&data, &mut sheet);
-        self.read_sheet(&data, &mut sheet);
+        let named = self.read_sheet(&data, &mut sheet);
+        sheet.extensions += &self.slicer_references(name, named);
         self.parts.put(name, data);
         sheet.xml()
     }
@@ -1698,7 +1814,11 @@ impl Converter {
     }
 
     /// Everything but the cells.
-    fn read_sheet(&mut self, data: &[u8], sheet: &mut SheetXml) {
+    ///
+    /// Gives the parts of slicers and timelines it names.
+    fn read_sheet(&mut self, data: &[u8], sheet: &mut SheetXml) -> Vec<(usize, bool, String)> {
+        let mut named = Vec::new();
+        let mut version = 0;
         let mut view = View::default();
         let mut filter: Option<Filter> = None;
         let mut rules = Conditional::default();
@@ -1713,12 +1833,16 @@ impl Converter {
                     145 => in_rows = false,
                     146 => in_rows = true,
                     _ if !in_rows => {}
-                    35 => newer = true,
+                    35 => {
+                        newer = true;
+                        version = r.u8()?;
+                    }
                     36 => newer = false,
                     1146 if newer => {
                         r.u32()?;
                         rules.rule.id = guid(&mut r);
                     }
+                    1081 | 2089 if newer => named.extend(slicers::named(kind, version, r)),
                     _ if newer => extended.record(self, kind, r)?,
                     147 => sheet.properties = sheet_properties(&mut r)?,
                     137 => view = View::read(&mut r)?,
@@ -1847,6 +1971,7 @@ impl Converter {
         }
         sheet.conditional = rules.xml();
         sheet.extensions = extended.xml();
+        named
     }
 }
 
@@ -2039,6 +2164,8 @@ fn new_type(kind: &str) -> Option<&'static str> {
         "pivotTable" => "pivotTable",
         "pivotCacheDefinition" => "pivotCacheDefinition",
         "pivotCacheRecords" => "pivotCacheRecords",
+        "slicerCache" => "slicerCache",
+        "slicer" => "slicer",
         _ => return None,
     })
 }
@@ -2261,7 +2388,7 @@ pub(super) fn dxf_xml(mut r: Bytes) -> Option<String> {
                     let position = p.f64()?;
                     stops.push((read_color(&mut p)?, position));
                 }
-                5 => font.push((7, read_color(&mut p)?.xml("color"))),
+                5 => font.push((8, read_color(&mut p)?.xml("color"))),
                 6..=12 => {
                     let (order, side) = [
                         (3, "top"),
@@ -2310,7 +2437,7 @@ pub(super) fn dxf_xml(mut r: Bytes) -> Option<String> {
                 31 => font.push((4, on("shadow", p.u8()?))),
                 36 => {
                     let size = f64::from(p.u32()?) / 20.;
-                    font.push((8, format!(r#"<sz val="{size}"/>"#)));
+                    font.push((7, format!(r#"<sz val="{size}"/>"#)));
                 }
                 38 => {
                     let count = p.u16()?;

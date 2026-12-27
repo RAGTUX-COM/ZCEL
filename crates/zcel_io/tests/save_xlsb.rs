@@ -46,10 +46,10 @@ fn what_is_left_out_is_said_first() {
     assert_eq!(left_out(None, &book), Vec::<&str>::new());
     assert!(!path.exists());
 
-    let from = fixture("excel-oracle/slicers-table.xlsx");
+    let from = fixture("excel-oracle/pictures-in-cells.xlsx");
     let book = zcel_io::load(&from).unwrap().book;
     let all = left_out(Some(&from), &book);
-    assert!(all.iter().any(|what| what.contains("slicers")), "{all:?}");
+    assert!(all.iter().any(|what| what.contains("pictures")), "{all:?}");
     let from = fixture("excel-oracle/pivot-tabular.xlsx");
     let book = zcel_io::load(&from).unwrap().book;
     assert_eq!(left_out(Some(&from), &book), Vec::<&str>::new());

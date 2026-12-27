@@ -1,12 +1,14 @@
 # Has Excel for Windows save as .xlsb some of the workbooks with PivotTables,
 # slicers and timelines of crates/zcel_io/tests/fixtures/excel-oracle, into
 # crates/zcel_io/tests/fixtures/xlsb (or $Out), so that a test can load the
-# one and the other and compare what zcel holds of them. Two more are made
+# one and the other and compare what zcel holds of them. Three more are made
 # here, saved as .xlsx and .xlsb:
 #   pivots-odd     dates counted from 1904, a field of every kind of value,
 #                  one with a name of its own, formulas of fields and items
 #                  whose names need quotes, one item found by its place
 #   pivots-ranges  a table of several ranges
+#   slicers-styles slicers and timelines with styles of the workbook's own,
+#                  sorted, and with items without data hidden or first
 # Personal information is left out by Excel; run scrub.py and check before
 # committing. PowerShell 7 and a desktop Excel.
 param(
@@ -108,5 +110,28 @@ try {
         $cache = $w.PivotCaches().Create(3, $ranges, 6)
         [void] $cache.CreatePivotTable('Table!R3C1', 'Ranges', $true, 6)
         Save-Both $w 'pivots-ranges'
+    }
+
+    if ('slicers-styles' -like $Only) {
+        $w = $x.Workbooks.Open([IO.Path]::GetFullPath("$from\slicers-timelines.xlsx"), 0, $true)
+        $w.RemovePersonalInformation = $true
+        $style = $w.TableStyles.Item('SlicerStyleLight2').Duplicate('My slicer')
+        $style.TableStyleElements(1).Font.Bold = $true
+        $style.TableStyleElements(28).Interior.Color = 255
+        $style = $w.TableStyles.Item('TimeSlicerStyleLight2').Duplicate('My timeline')
+        $style.TableStyleElements(1).Font.Bold = $true
+        $w.DefaultSlicerStyle = 'SlicerStyleDark3'
+        $place = 0
+        foreach ($cache in $w.SlicerCaches) {
+            if ($cache.SlicerCacheType -eq 2) {
+                $cache.Slicers(1).Style = 'My timeline'
+                continue
+            }
+            $cache.Slicers(1).Style = 'My slicer'
+            $cache.SortUsingCustomLists = $false
+            $cache.SortItems = 3
+            $cache.CrossFilterType = @(4, 3, 1)[$place++ % 3]
+        }
+        Save-Both $w 'slicers-styles'
     }
 } finally { Stop-OwnExcel $x }

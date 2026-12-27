@@ -10,6 +10,7 @@ use super::super::super::source::{is_set, number, whole};
 use super::super::super::xml::Node;
 use super::super::table_element_name;
 use super::records::{Put, Records};
+use super::slicers;
 use crate::cells::unescape_excel;
 
 /// A colour's element.
@@ -391,6 +392,8 @@ pub(super) fn dxf(node: &Node) -> Vec<u8> {
         }
     }
     if let Some(border) = node.child("border") {
+        let inner = ["vertical", "horizontal"];
+        let inner = inner.iter().any(|name| border.child(name).is_some());
         for (kind, names) in [
             (6, ["top", "top"]),
             (7, ["bottom", "bottom"]),
@@ -404,8 +407,9 @@ pub(super) fn dxf(node: &Node) -> Vec<u8> {
                 continue;
             };
             let (line, color) = side(Some(node));
-            // `<left/>` says nothing of the side.
-            if node.get("style").is_some() {
+            // `<left/>` says nothing of the side, but where the lines between
+            // cells are named too, it says that there is none.
+            if node.get("style").is_some() || inner {
                 list.push((
                     kind,
                     made(&|out| {
@@ -557,6 +561,7 @@ pub(super) fn styles(root: &Node, fonts: &Fonts) -> Vec<u8> {
         out.mark(566);
         out.mark(474);
     }
+    slicers::styles(root, &mut out);
     out.mark(279);
     out.0
 }

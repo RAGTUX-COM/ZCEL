@@ -724,6 +724,8 @@ pub(super) struct StylesXml {
     pub table_styles: String,
     /// The file's own palette, `RRGGBB` each.
     pub palette: Vec<String>,
+    /// The `<ext>` elements.
+    pub extensions: String,
 }
 
 impl StylesXml {
@@ -763,6 +765,11 @@ impl StylesXml {
             &list("dxfs", &self.conditional),
             &self.table_styles,
             &palette,
+            &if self.extensions.is_empty() {
+                String::new()
+            } else {
+                format!("<extLst>{}</extLst>", self.extensions)
+            },
             "</styleSheet>",
         ]
         .concat()

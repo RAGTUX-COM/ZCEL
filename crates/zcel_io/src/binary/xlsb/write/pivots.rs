@@ -108,32 +108,36 @@ impl Pivots {
 }
 
 /// An element whose attributes have all to be asked for.
-struct Given<'a> {
-    node: &'a Node,
+pub(super) struct Given<'a> {
+    pub node: &'a Node,
     asked: Vec<&'static str>,
 }
 
 impl<'a> Given<'a> {
-    fn new(node: &'a Node) -> Self {
+    pub(super) fn new(node: &'a Node) -> Self {
         Self {
             node,
             asked: Vec::new(),
         }
     }
 
-    fn get(&mut self, name: &'static str) -> Option<&'a str> {
+    pub(super) fn get(&mut self, name: &'static str) -> Option<&'a str> {
         self.asked.push(name);
         self.node.get(name)
     }
 
     /// The text of an attribute there may be none of.
-    fn text(&mut self, name: &'static str) -> Option<String> {
+    pub(super) fn text(&mut self, name: &'static str) -> Option<String> {
         self.get(name).map(|t| unescape_excel(t).into_owned())
     }
 
     /// A number, or `usual` when there is none; `None` for one that makes
     /// no sense.
-    fn number<T: std::str::FromStr>(&mut self, name: &'static str, usual: T) -> Option<T> {
+    pub(super) fn number<T: std::str::FromStr>(
+        &mut self,
+        name: &'static str,
+        usual: T,
+    ) -> Option<T> {
         match self.get(name) {
             Some(text) => text.trim().parse().ok(),
             None => Some(usual),
@@ -171,11 +175,13 @@ impl<'a> Given<'a> {
     }
 
     /// `None` when it has an attribute that was not asked for.
-    fn done(&self) -> Option<()> {
+    pub(super) fn done(&self) -> Option<()> {
         let known = |name: &str| {
             self.asked.contains(&name)
                 || name == "xmlns"
-                || name.starts_with("xr:")
+                || name.starts_with("xmlns:")
+                // The ids of revisions.
+                || name.starts_with("xr") && name.contains(':')
                 || name.starts_with("mc:")
         };
         let attrs = &self.node.tag.attrs;

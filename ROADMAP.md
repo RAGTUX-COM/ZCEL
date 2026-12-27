@@ -5947,7 +5947,8 @@ found") come back from zcel's save with nothing dropped, and
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
   Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
-  Left: slicers, connections, drawing form controls
+  Slicers and timelines since the same day (`binary/xlsb/slicers.rs`).
+  Left: connections, drawing form controls
   (they are only in the VML, which a save keeps), custom views, a remembered
   sort, checkboxes in cells, phonetic guides, the accounts of protected
   ranges.
@@ -8581,8 +8582,11 @@ under "Not planned" with its reason.
   sample of them as in the `.xlsx`, before and after a refresh
   (`tests/xlsb_pivots.rs`, `make-xlsb-pivots.ps1`). Decided: a table with
   anything the writer does not know is left out whole and named, since
-  Excel repairs what it cannot follow. Left: PivotTables on outside data
-  or a Data Model.
+  Excel repairs what it cannot follow. Slicers and timelines with their
+  styles are read and written too, 9 workbooks alike in both directions,
+  and over COM as in the `.xlsx`; those of a table that is left out go
+  with it, out of the drawing too (`tests/xlsb_slicers.rs`). Left:
+  PivotTables on outside data or a Data Model.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the

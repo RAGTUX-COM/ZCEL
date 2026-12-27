@@ -8,14 +8,15 @@ use base64::Engine as _;
 use zcel_core::formula::shift_references_wrapping;
 use zcel_core::{CellRef, MAX_COLS, MAX_ROWS};
 
-use super::super::super::source::{is_set, number, rect, whole};
+use super::super::super::source::{is_set, links, number, rect, whole};
 use super::super::super::xml::{Child, Item, Node, Pull};
+use super::super::slicers::Kept;
 use super::super::{IGNORED, PANES, Range, rk};
 use super::records::{Put, Records};
 use super::rules::{Rules, filter};
 use super::styles::{color, words};
 use super::tokens::{ERRORS, Place, Tokens};
-use super::{SOME_FORMULAS, Writer, Zip};
+use super::{SOME_FORMULAS, Writer, Zip, slicers};
 use crate::Error;
 use crate::cells::unescape_excel;
 
@@ -97,15 +98,30 @@ fn twips(points: f64) -> u16 {
 
 impl Writer<'_> {
     /// Writes the worksheet `part`, the one at `place`.
-    pub(super) fn sheet(&mut self, part: &str, place: usize, zip: &mut Zip) -> Result<(), Error> {
+    pub(super) fn sheet(
+        &mut self,
+        part: &str,
+        place: usize,
+        slicers: &Kept,
+        zip: &mut Zip,
+    ) -> Result<(), Error> {
         self.read_texts(part);
         let archive = self.archive;
-        let written = archive.stream(part, |r| self.stream(r, place, zip));
+        let links = links(archive, part);
+        let named = |root: &Node| slicers::references(root, &links, |part| slicers.has(part));
+        let written = archive.stream(part, |r| self.stream(r, place, &named, zip));
         written.transpose()?;
         Ok(())
     }
 
-    fn stream(&mut self, r: &mut dyn BufRead, place: usize, zip: &mut Zip) -> Result<(), Error> {
+    /// `named` gives the records for the slicers and timelines a sheet has.
+    fn stream(
+        &mut self,
+        r: &mut dyn BufRead,
+        place: usize,
+        named: &dyn Fn(&Node) -> Records,
+        zip: &mut Zip,
+    ) -> Result<(), Error> {
         let mut pull = Pull::new(r);
         let mut root = Node::default();
         let mut out = Records::default();
@@ -147,6 +163,8 @@ impl Writer<'_> {
             self.before(&root, place, &mut out);
         }
         self.after(&root, place, &mut out);
+        out.0.extend(named(&root).0);
+        out.mark(130);
         zip.write_all(&out.0)?;
         Ok(())
     }
@@ -613,7 +631,6 @@ impl Writer<'_> {
             }
         }
         rules.newer_conditional(&newer, out);
-        out.mark(130);
     }
 
     /// A sheet that is all one chart.

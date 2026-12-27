@@ -87,9 +87,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
-  slicers and timelines, PivotTables on outside data or a Data Model
-  (their cells stay, as plain values and formats), data connections, scenarios, custom views, the sort a table
-  or sheet remembers, embedded objects, links to other programs, pictures
+  PivotTables on outside data or a Data Model (their cells stay, as plain
+  values and formats) with their slicers and timelines, data
+  connections, scenarios, custom views, the sort a table or sheet
+  remembers, embedded objects, links to other programs, pictures
   and data types in cells and the errors newer than the format, such as
   `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
   the cells of an array formula past the two million a sheet's arrays are
@@ -165,8 +166,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
-  not contain: slicers and timelines, PivotTables on outside data or a
-  Data Model (their cells stay, as plain values and formats), connections
+  not contain: PivotTables on outside data or a Data Model (their cells
+  stay, as plain values and formats) with their slicers and timelines,
+  connections
   and queries, custom views, the sort a table or sheet remembers, phonetic
   guides, and
   which Windows accounts may edit a protected range without its password.

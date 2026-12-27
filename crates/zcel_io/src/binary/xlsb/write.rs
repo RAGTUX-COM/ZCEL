@@ -12,6 +12,7 @@ mod pivots;
 mod records;
 mod rules;
 mod sheet;
+mod slicers;
 mod styles;
 mod tokens;
 
@@ -24,6 +25,7 @@ use super::super::source::{
     Link, Lost, Written, failed, is_set, links, number, part, rich_values, root, whole,
 };
 use super::super::xml::{Item, Node, Pull};
+use super::slicers::{Kept, Part, parsed};
 use super::{BINARY, DAYS_TO_1904, XML, relationships_of};
 use crate::Error;
 use crate::archive::Archive;
@@ -77,11 +79,16 @@ fn becomes(kind: &str) -> Becomes {
             None => Becomes::Nothing,
         };
     }
+    // Timelines are the same in both formats.
+    match Part::of(kind) {
+        Some(Part::SlicerCache) => return Becomes::Binary("slicerCache"),
+        Some(Part::Slicers) => return Becomes::Binary("slicer"),
+        Some(Part::TimelineCache | Part::Timelines) => return Becomes::Same,
+        None => {}
+    }
     // What Excel has records for that are not written here, and the forms'
     // controls, which .xlsb has in the drawing with the notes' boxes.
     let left_out = [
-        "slicer",
-        "timeline",
         "controlproperties",
         "rdrichvalue",
         "richvalue",
@@ -106,6 +113,7 @@ struct Parts {
     /// Their names in the new package, by those in lower case.
     renamed: HashMap<String, String>,
     pivots: Pivots,
+    slicers: Kept,
 }
 
 impl Parts {
@@ -139,19 +147,23 @@ impl Parts {
         let main = kinds
             .iter()
             .find(|(_, k)| becomes(k) == Becomes::Binary("main"));
-        let main = main.and_then(|(name, _)| part(archive, name));
+        let main_name = main.map(|(name, _)| name.clone());
+        let main = main_name.as_deref().and_then(|name| part(archive, name));
         let later = main
             .as_ref()
             .and_then(|root| root.child("workbookPr"))
             .is_some_and(|node| is_set(node, "date1904", false));
         let from = if later { DAYS_TO_1904 } else { 0. };
         let pivots = Pivots::read(archive, &kinds, from);
+        let book = main_name.as_deref().unwrap_or_default();
+        let slicers = slicers::read(archive, &kinds, (book, main.as_ref()), &pivots);
         let mut list = Vec::new();
         let mut renamed = HashMap::new();
         for (name, kind) in kinds {
             let becomes = becomes(&kind);
             let new = match becomes {
                 Becomes::Nothing => continue,
+                _ if Part::of(&kind).is_some() && !slicers.has(&name) => continue,
                 // A table or a cache that cannot be written whole.
                 Becomes::Binary(binary) if binary.starts_with("pivot") && !pivots.has(&name) => {
                     continue;
@@ -171,6 +183,7 @@ impl Parts {
             list,
             renamed,
             pivots,
+            slicers,
         };
         out.leave_out_orphans(archive);
         out
@@ -283,6 +296,12 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let mut lost = Lost::default();
     unsaid(&archive, &mut lost);
     parts.pivots.lost(&mut lost);
+    if parts.slicers.lost_slicers {
+        lost.add("slicers");
+    }
+    if parts.slicers.lost_timelines {
+        lost.add("timelines");
+    }
 
     // The sheets, and each one's place among those written by its place in
     // the workbook.
@@ -362,14 +381,27 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         }
         zip.start_file(new, packed).map_err(failed)?;
         match binary {
-            "" => copy(&archive, name, kind, &parts.pivots, &mut zip)?,
+            "" => match parts.slicers.parts.get(&name.to_ascii_lowercase()) {
+                Some(timelines) => zip.write_all(timelines.as_bytes())?,
+                None => copy(&archive, name, kind, &parts, &mut zip)?,
+            },
+            "slicer" | "slicerCache" => {
+                let xml = parts.slicers.parts.get(&name.to_ascii_lowercase());
+                let root = xml.and_then(|xml| parsed(xml)).unwrap_or_default();
+                let data = if binary == "slicer" {
+                    slicers::slicers(&root)
+                } else {
+                    slicers::cache(&root)
+                };
+                zip.write_all(&data.unwrap_or_default())?;
+            }
             pivot if pivot.starts_with("pivot") => {
                 let part = parts.pivots.parts.get(&name.to_ascii_lowercase());
                 zip.write_all(part.map_or(&[], Vec::as_slice))?;
             }
             "worksheet" => {
                 let place = places_of.get(&name.to_ascii_lowercase());
-                writer.sheet(name, place.copied().unwrap_or(0), &mut zip)?;
+                writer.sheet(name, place.copied().unwrap_or(0), &parts.slicers, &mut zip)?;
             }
             "sharedStrings" => writer.strings(name, &mut zip)?,
             binary => {
@@ -396,14 +428,11 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             zip.write_all(rels.as_bytes())?;
         }
     }
-    let book = writer.workbook(
-        &workbook,
-        &sheets,
-        &places,
-        &books,
-        names,
-        &caches(&workbook, &book_links, &parts.pivots),
-    );
+    let mut end = caches(&workbook, &book_links, &parts.pivots);
+    let kept = |part: &str| parts.slicers.has(part);
+    let named = slicers::references(&workbook, &book_links, kept);
+    end.0.extend(named.0);
+    let book = writer.workbook(&workbook, &sheets, &places, &books, names, &end);
     for (new, binary, old) in last {
         let is_main = binary == "main";
         let data = if is_main {
@@ -452,8 +481,6 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
     for (start, what) in [
         ("xl/macrosheets/", "sheets of macros and dialogs"),
         ("xl/dialogsheets/", "sheets of macros and dialogs"),
-        ("xl/slicers/", "slicers"),
-        ("xl/timelines/", "timelines"),
         ("xl/activeX/", "ActiveX controls"),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
@@ -493,7 +520,7 @@ fn copy(
     archive: &Archive,
     name: &str,
     kind: &str,
-    pivots: &Pivots,
+    parts: &Parts,
     zip: &mut Zip,
 ) -> Result<(), Error> {
     let drawing = kind.ends_with(".drawing+xml");
@@ -504,17 +531,15 @@ fn copy(
             let before = doc.children.len();
             doc.children.retain(|child| {
                 if drawing {
-                    // Slicers, timelines, and the forms' controls, which
+                    // Slicers and timelines that are left out, and the forms' controls, which
                     // the drawing beside this one holds.
-                    !["slicer", "timeslicer"].iter().any(|kind| {
-                        child.xml.contains(&format!("drawing/2010/{kind}\""))
-                            || child.xml.contains(&format!("drawing/2012/{kind}\""))
-                    }) && !(child.name.ends_with("AlternateContent")
-                        && child.xml.contains(r#"spid="_x0000_s"#))
+                    !parts.slicers.is_gone(&child.xml)
+                        && !(child.name.ends_with("AlternateContent")
+                            && child.xml.contains(r#"spid="_x0000_s"#))
                 } else {
                     // The table a chart is of, when that is left out.
                     !child.name.ends_with(":pivotSource")
-                        || pivot_of(&child.xml).is_some_and(|name| pivots.has_table(&name))
+                        || pivot_of(&child.xml).is_some_and(|name| parts.pivots.has_table(&name))
                 }
             });
             let xml = if doc.children.len() < before {
@@ -1007,7 +1032,8 @@ impl Writer<'_> {
         out.0
     }
 
-    /// `workbook.bin`, once all formulas have said what they refer to.
+    /// `workbook.bin`, once all formulas have said what they refer to. `end`
+    /// is what it ends with: the caches of PivotTables and of slicers.
     fn workbook(
         &mut self,
         root: &Node,
@@ -1015,7 +1041,7 @@ impl Writer<'_> {
         places: &[Option<usize>],
         books: &[String],
         names: Vec<Name>,
-        caches: &Records,
+        end: &Records,
     ) -> Vec<u8> {
         let nothing = Node::default();
         let mut out = Records::default();
@@ -1190,7 +1216,7 @@ impl Writer<'_> {
         }
         data.u16(flags);
         out.put(157, &data);
-        out.0.extend(&caches.0);
+        out.0.extend(&end.0);
         out.mark(132);
         out.0
     }
