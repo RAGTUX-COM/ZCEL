@@ -370,6 +370,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Signs in a row.** A formula with more than 1,024 signs that have
   another right after them (`--1`, `1%%`) is refused; Excel takes more.
+  So is one with more than 1,024 spaces in a row between references
+  (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
+  reference to more than 1,048,576 areas is `#VALUE!`.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512

@@ -991,6 +991,9 @@ ordinary code changes meet the optimised build before a tag.
   headers since the view was made, or brings back the ones they replaced.
 - Show Report Filter Pages for a filter of hundreds of items no longer
   takes gigabytes of memory and many seconds.
+- A formula with thousands of references that have only a space between
+  them is refused, as in Excel, where it ended the program, and one whose
+  unions stand for more areas than there is memory for is #VALUE!.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

@@ -290,6 +290,9 @@ pub struct Spilled {
 /// How many names deep a name may refer to other names. Deeper than this
 /// is taken to be a name that (indirectly) refers to itself.
 const MAX_NAME_DEPTH: u8 = 32;
+/// The most areas a reference has. A few unions with only a space between
+/// them, or names of unions of names, make any number of them.
+pub(crate) const MOST_AREAS: usize = 1 << 20;
 
 /// Longest text a cell can hold, as in other spreadsheets.
 const MAX_TEXT: usize = 32_767;
@@ -979,6 +982,9 @@ impl Eval<'_> {
                 for part in parts {
                     match self.arg(part) {
                         Arg::Range(sheet, r) => areas.push((sheet, r)),
+                        Arg::Union(more) if areas.len() + more.len() > MOST_AREAS => {
+                            return Arg::Value(Value::Error(CellError::Value));
+                        }
                         Arg::Union(more) => areas.extend(more),
                         Arg::Value(Value::Error(e)) => return Arg::Value(Value::Error(e)),
                         Arg::Value(_) => return Arg::Value(Value::Error(CellError::Value)),
@@ -1074,6 +1080,9 @@ impl Eval<'_> {
             (Ok(l), Ok(r)) => (l, r),
             (Err(e), _) | (_, Err(e)) => return Arg::Value(Value::Error(e)),
         };
+        if l.len().saturating_mul(r.len()) > MOST_AREAS {
+            return Arg::Value(Value::Error(CellError::Value));
+        }
         let mut shared: Vec<(SheetId, CellRange)> = l
             .iter()
             .flat_map(|(sheet, a)| {
