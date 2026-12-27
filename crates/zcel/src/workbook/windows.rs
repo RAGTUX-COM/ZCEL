@@ -315,12 +315,14 @@ impl Workbook {
             first
                 .update(cx, |wb, _| {
                     wb.state.store_views();
+                    wb.state.redraw_all_linked_pictures();
                     wb.state.book.clone()
                 })
                 .ok()
         });
         book.unwrap_or_else(|| {
             self.state.store_views();
+            self.state.redraw_all_linked_pictures();
             self.state.book.clone()
         })
     }

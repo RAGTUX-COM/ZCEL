@@ -76,6 +76,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Paste > Linked Picture: a picture of the copied cells that follows
+  them, on its own sheet or another. Linked pictures of Excel's files,
+  the Camera's too, follow their cells as well, and are saved as Excel
+  saves them.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The

@@ -100,6 +100,7 @@ pub use links::Followed;
 use links::LinkStep;
 mod copy_drawings;
 mod drawings;
+mod linked_pictures;
 pub mod metrics;
 mod notes;
 mod pivot_charts;
@@ -682,6 +683,7 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
+    linked_pictures: linked_pictures::LinkedPictures,
     /// A theme the workbook is shown in and does not have, and how many
     /// there have been.
     theme_preview: Option<Box<theme::ThemePreview>>,
@@ -827,6 +829,7 @@ impl GridState {
             clip: None,
             painter: None,
             revision: 0,
+            linked_pictures: Default::default(),
             theme_preview: None,
             theme_previews: 0,
             resizes: 0,

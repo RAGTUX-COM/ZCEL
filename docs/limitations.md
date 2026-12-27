@@ -1240,8 +1240,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     as far as the sheet is used, and cells more than 16,384 pixels wide or
     tall not at all; what Excel does with those was not measured. Controls
     are left out of a picture of drawings. Paste > Picture is for cells
-    copied in the same workbook, and there is no Linked Picture: one of a
-    file shows the image Excel saved in it and does not follow its cells.
+    copied in the same workbook.
+  - *Linked Picture.* Paste > Linked Picture is for cells copied in the
+    same workbook, and there is no Camera button. The cells a linked
+    picture shows cannot be changed: the formula bar does not show its
+    formula. One of a file, the Camera's too, shows the image saved in it
+    until something in the workbook changes. One whose cells are deleted,
+    are in another workbook, or are more than sixteen million pixels
+    stays as it was drawn last. On another sheet than the one shown it is
+    drawn again when that sheet is shown, and before a save, a print or
+    an export. An `.xlsb` file has linked pictures for Excel, but
+    zcel does not show those of one it opens; an `.ods` file is saved
+    without them, which the save says.
   - *Create from Selection, Define Name, Use in Formula.* A name
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it

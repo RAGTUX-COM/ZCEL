@@ -883,6 +883,7 @@ impl Workbook {
         if self.print_ui.running.is_some() {
             return;
         }
+        self.state.redraw_all_linked_pictures();
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let context = header_context(self, sheet);

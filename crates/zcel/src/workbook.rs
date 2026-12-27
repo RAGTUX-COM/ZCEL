@@ -2610,6 +2610,10 @@ impl Workbook {
         {
             self.sync_siblings(cx);
         }
+        // Linked pictures show what their cells do now.
+        if self.state.redraw_linked_pictures() {
+            cx.notify();
+        }
         // The outline bars, where the sheet has groups, lie outside the
         // grid: left of the row headers and above the column headers.
         let (bar_w, bar_h) = self.outline_gutter();

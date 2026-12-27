@@ -6524,11 +6524,21 @@ Names groups runs; none is shown disabled.
   Picture done 2026-12-25: `zcel_io/src/range_picture.rs` draws what
   `print::layout_range` lays out, and `workbook/copy_picture.rs` has the
   dialog; the size, the gridlines and what a fill covers are as in the
-  metafiles `Range.CopyPicture` made. Left: Linked Picture, which needs a
-  picture that is drawn again when its cells change and, to be saved, the
-  `a14:cameraTool` picture with its legacy VML shape (`x:FmlaPict`,
-  `x:Camera`); links to another window's workbook; a cut leaves its formats and conditional formats
-  behind.
+  metafiles `Range.CopyPicture` made. Linked Picture done 2026-12-27: a picture
+  keeps the formula of the cells it shows (`DrawingKind::pictured_cells`),
+  which follows them as a formula does; `state/linked_pictures.rs` draws
+  it again when the cells look different, which is no step to undo;
+  `package/linked_pictures.rs` reads and writes the `a14:cameraTool`
+  picture and its legacy VML shape, the Camera's too. Excel made the
+  fixture (`tools/oracle/windows/make-linked-pictures.ps1`) and, with
+  `-Check`, read each formula and size back from files zcel wrote, once
+  a sheet was copied with its notes too. Tests:
+  `zcel_io/tests/linked_pictures.rs`, `state::linked_pictures`,
+  `workbook::copy_picture`. Decided: what a file has shows until
+  something in the workbook changes, so that opening one changes nothing.
+  Left: changing the formula of a linked picture in the formula bar, and
+  the Camera button; links to another window's workbook; a cut leaves its
+  formats and conditional formats behind.
 - **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.~~
