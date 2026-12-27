@@ -52,11 +52,7 @@ fn what_is_left_out_is_said_first() {
     assert!(all.iter().any(|what| what.contains("slicers")), "{all:?}");
     let from = fixture("excel-oracle/pivot-tabular.xlsx");
     let book = zcel_io::load(&from).unwrap().book;
-    let all = left_out(Some(&from), &book);
-    assert!(
-        all.iter().any(|what| what.contains("PivotTable")),
-        "{all:?}"
-    );
+    assert_eq!(left_out(Some(&from), &book), Vec::<&str>::new());
 }
 
 /// A workbook opened from an .xlsb goes back into it: the second file says
@@ -395,6 +391,29 @@ fn small_things_left_out_are_named() {
     let made = zcel_io::prepare_with(&book, sheet, &to, Some(&path), Default::default()).unwrap();
     assert!(
         made.left_out().contains(&"custom views"),
+        "{:?}",
+        made.left_out()
+    );
+}
+
+/// So are the readings over the letters of a note, which are not written.
+#[test]
+fn phonetic_guides_in_notes_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsx");
+    changed(&fixture("twins/rules.xlsx"), &path, |name, text| {
+        if name.starts_with("xl/comments") {
+            let guide = r#"<rPh sb="0" eb="1"><t>a</t></rPh></text>"#;
+            return text.replacen("</text>", guide, 1);
+        }
+        text
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    let sheet = book.first_sheet();
+    let made = zcel_io::prepare_with(&book, sheet, &to, Some(&path), Default::default()).unwrap();
+    assert!(
+        made.left_out().contains(&"phonetic guides"),
         "{:?}",
         made.left_out()
     );

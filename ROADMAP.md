@@ -5946,7 +5946,8 @@ found") come back from zcel's save with nothing dropped, and
   finds the books alike in every part zcel writes, as they were for 92
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
-  Left: PivotTables and slicers, connections, drawing form controls
+  Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
+  Left: slicers, connections, drawing form controls
   (they are only in the VML, which a save keeps), custom views, a remembered
   sort, checkboxes in cells, phonetic guides, the accounts of protected
   ranges.
@@ -8571,7 +8572,17 @@ under "Not planned" with its reason.
   said before saving: PivotTables, slicers and timelines, data
   connections, scenarios, custom views, remembered sorts, embedded
   objects, links to other programs, pictures and data types in cells,
-  phonetic guides, sheets of macros and dialogs.
+  phonetic guides, sheets of macros and dialogs. Done 2026-12-27:
+  PivotTables with their caches and records, formulas of fields and items
+  and charts, read and written. zcel's reading of 403 files Excel saved in
+  both formats is alike in both but for three, of which Excel itself kept
+  other things in each; Excel opened zcel's `.xlsb` of the 403 without
+  repair, and over COM read the fields, items, options and values of a
+  sample of them as in the `.xlsx`, before and after a refresh
+  (`tests/xlsb_pivots.rs`, `make-xlsb-pivots.ps1`). Decided: a table with
+  anything the writer does not know is left out whole and named, since
+  Excel repairs what it cannot follow. Left: PivotTables on outside data
+  or a Data Model.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the
@@ -8596,8 +8607,8 @@ under "Not planned" with its reason.
   refill; the `.xlsb` holds `fileSharing`, the workbook's flags and what a
   name is besides its formula, in the records Excel 365 writes
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
-  `.ods` with its cells or its values; the questions name the rest. Left:
-  phonetic guides in notes of an `.xlsb` are not named.
+  `.ods` with its cells or its values; the questions name the rest.
+  Phonetic guides in notes of an `.xlsb` are named since 2026-12-27.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

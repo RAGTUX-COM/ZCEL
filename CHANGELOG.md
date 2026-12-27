@@ -459,8 +459,14 @@ ordinary code changes meet the optimised build before a tag.
   names and merges were: formats and styles, widths and heights, notes,
   hyperlinks, tables, conditional formats, validation, filters,
   protection, print settings, sparklines, charts, pictures and macros.
-  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  Saving one as `.xlsx` keeps them. Slicers and connections are still
   left out, which the message on opening says.
+- PivotTables of `.xlsb` workbooks are read, where only the values of
+  their cells were, and are written when a workbook is saved as `.xlsb`,
+  with their fields, items, filters, formulas, options, formats and the
+  data they keep. PivotCharts stay with their tables. One on outside data
+  or a Data Model still becomes plain values, which the question before
+  the save says.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -987,6 +993,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Saving as `.xlsb` and opening such a file say when phonetic guides in
+  notes are left out, which went without a word.
+- A conditional format of a PivotTable that covers no cells just now is
+  kept in `.xlsb` files.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

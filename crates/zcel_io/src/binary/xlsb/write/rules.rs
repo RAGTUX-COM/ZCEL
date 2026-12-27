@@ -307,7 +307,9 @@ impl Rules<'_> {
         let mut newer = Vec::new();
         for node in root.all("conditionalFormatting") {
             let cells = ranges(node.get("sqref").unwrap_or_default());
-            if cells.is_empty() {
+            // One of a PivotTable may have no cells just now.
+            let pivot = is_set(node, "pivot", false);
+            if cells.is_empty() && !pivot {
                 continue;
             }
             let at = top_left(&cells);
@@ -331,8 +333,12 @@ impl Rules<'_> {
             }
             let mut data = Vec::new();
             data.u32(count);
-            data.u32(u32::from(is_set(node, "pivot", false)));
-            data.ranges(&cells);
+            data.u32(u32::from(pivot));
+            if cells.is_empty() {
+                data.u32(u32::MAX);
+            } else {
+                data.ranges(&cells);
+            }
             out.put(461, &data);
             out.0.extend(written.0);
             out.mark(462);

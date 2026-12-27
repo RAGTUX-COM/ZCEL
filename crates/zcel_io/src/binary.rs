@@ -131,6 +131,23 @@ mod tests {
         file.into_inner().into_inner()
     }
 
+    /// Those with PivotTables, slicers and timelines, in their own folder.
+    const PIVOTS: [&str; 5] = [
+        "formatted-pivot",
+        "pivot-filter2-two-raw",
+        "pivots-odd",
+        "pivots-ranges",
+        "slicers-timelines",
+    ];
+
+    fn folder_of(name: &str) -> &'static str {
+        if PIVOTS.contains(&name) {
+            "xlsb"
+        } else {
+            "twins"
+        }
+    }
+
     fn try_it(bytes: &[u8]) {
         if let Ok(Some(package)) = convert(bytes) {
             let _ = crate::read_package(package.bytes, None);
@@ -142,10 +159,11 @@ mod tests {
     #[test]
     fn damaged_binary_parts_are_read_as_far_as_they_go() {
         let mut random = randoms();
-        for name in ["looks", "rules", "formulas"] {
+        for name in ["looks", "rules", "formulas"].into_iter().chain(PIVOTS) {
             let path = format!(
-                "{}/tests/fixtures/twins/{name}.xlsb",
-                env!("CARGO_MANIFEST_DIR")
+                "{}/tests/fixtures/{}/{name}.xlsb",
+                env!("CARGO_MANIFEST_DIR"),
+                folder_of(name)
             );
             let whole = parts(&std::fs::read(path).unwrap());
             for round in 0..150 {
@@ -354,9 +372,11 @@ mod tests {
     fn rearranged_records_are_read_as_far_as_they_go() {
         let mut random = randoms();
         let started = std::time::Instant::now();
-        for name in ["looks", "rules", "formulas", "objects"] {
-            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
-            let whole = parts(&std::fs::read(format!("{folder}/{name}.xlsb")).unwrap());
+        let names = ["looks", "rules", "formulas", "objects"];
+        for name in names.into_iter().chain(PIVOTS) {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+            let path = format!("{folder}/{}/{name}.xlsb", folder_of(name));
+            let whole = parts(&std::fs::read(path).unwrap());
             for _ in 0..60 {
                 let mut parts = whole.clone();
                 for (name, data) in &mut parts {

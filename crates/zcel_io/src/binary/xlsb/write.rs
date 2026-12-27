@@ -8,6 +8,7 @@
 //! time.
 
 mod classes;
+mod pivots;
 mod records;
 mod rules;
 mod sheet;
@@ -20,14 +21,15 @@ use std::io::{BufRead, Cursor, Write as _};
 
 use super::super::model::{DECLARATION, attr};
 use super::super::source::{
-    Lost, Written, failed, is_set, links, number, part, rich_values, whole,
+    Link, Lost, Written, failed, is_set, links, number, part, rich_values, root, whole,
 };
 use super::super::xml::{Item, Node, Pull};
-use super::{BINARY, XML, relationships_of};
+use super::{BINARY, DAYS_TO_1904, XML, relationships_of};
 use crate::Error;
 use crate::archive::Archive;
 use crate::cells::unescape_excel;
 use crate::package::Doc;
+use pivots::Pivots;
 use records::{Put, Records};
 use sheet::{hash, password};
 use styles::Fonts;
@@ -66,6 +68,9 @@ fn becomes(kind: &str) -> Becomes {
             "comments",
             "table",
             "externalLink",
+            "pivotTable",
+            "pivotCacheDefinition",
+            "pivotCacheRecords",
         ];
         return match known.iter().find(|k| **k == name) {
             Some(known) => Becomes::Binary(known),
@@ -100,6 +105,7 @@ struct Parts {
     list: Vec<(String, String, Becomes)>,
     /// Their names in the new package, by those in lower case.
     renamed: HashMap<String, String>,
+    pivots: Pivots,
 }
 
 impl Parts {
@@ -116,8 +122,7 @@ impl Parts {
         };
         let usual = by("Default", "Extension");
         let own = by("Override", "PartName");
-        let mut list = Vec::new();
-        let mut renamed = HashMap::new();
+        let mut kinds = Vec::new();
         for name in archive.names() {
             let lower = name.to_ascii_lowercase();
             if name.ends_with('/') || lower.ends_with(".rels") || lower == "[content_types].xml" {
@@ -127,12 +132,30 @@ impl Parts {
                 let (_, extension) = lower.rsplit_once('.')?;
                 usual.get(extension)
             });
-            let Some(kind) = kind.cloned() else {
-                continue;
-            };
+            if let Some(kind) = kind.cloned() {
+                kinds.push((name, kind));
+            }
+        }
+        let main = kinds
+            .iter()
+            .find(|(_, k)| becomes(k) == Becomes::Binary("main"));
+        let main = main.and_then(|(name, _)| part(archive, name));
+        let later = main
+            .as_ref()
+            .and_then(|root| root.child("workbookPr"))
+            .is_some_and(|node| is_set(node, "date1904", false));
+        let from = if later { DAYS_TO_1904 } else { 0. };
+        let pivots = Pivots::read(archive, &kinds, from);
+        let mut list = Vec::new();
+        let mut renamed = HashMap::new();
+        for (name, kind) in kinds {
             let becomes = becomes(&kind);
             let new = match becomes {
                 Becomes::Nothing => continue,
+                // A table or a cache that cannot be written whole.
+                Becomes::Binary(binary) if binary.starts_with("pivot") && !pivots.has(&name) => {
+                    continue;
+                }
                 Becomes::Same => name.clone(),
                 Becomes::Binary(_) => {
                     let stem = name
@@ -141,10 +164,14 @@ impl Parts {
                     format!("{stem}.bin")
                 }
             };
-            renamed.insert(lower, new);
+            renamed.insert(name.to_ascii_lowercase(), new);
             list.push((name, kind, becomes));
         }
-        let mut out = Self { list, renamed };
+        let mut out = Self {
+            list,
+            renamed,
+            pivots,
+        };
         out.leave_out_orphans(archive);
         out
     }
@@ -255,6 +282,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let book_links = links(&archive, &main);
     let mut lost = Lost::default();
     unsaid(&archive, &mut lost);
+    parts.pivots.lost(&mut lost);
 
     // The sheets, and each one's place among those written by its place in
     // the workbook.
@@ -334,7 +362,11 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         }
         zip.start_file(new, packed).map_err(failed)?;
         match binary {
-            "" => copy(&archive, name, kind, &mut zip)?,
+            "" => copy(&archive, name, kind, &parts.pivots, &mut zip)?,
+            pivot if pivot.starts_with("pivot") => {
+                let part = parts.pivots.parts.get(&name.to_ascii_lowercase());
+                zip.write_all(part.map_or(&[], Vec::as_slice))?;
+            }
             "worksheet" => {
                 let place = places_of.get(&name.to_ascii_lowercase());
                 writer.sheet(name, place.copied().unwrap_or(0), &mut zip)?;
@@ -364,7 +396,14 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             zip.write_all(rels.as_bytes())?;
         }
     }
-    let book = writer.workbook(&workbook, &sheets, &places, &books, names);
+    let book = writer.workbook(
+        &workbook,
+        &sheets,
+        &places,
+        &books,
+        names,
+        &caches(&workbook, &book_links, &parts.pivots),
+    );
     for (new, binary, old) in last {
         let is_main = binary == "main";
         let data = if is_main {
@@ -413,10 +452,6 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
     for (start, what) in [
         ("xl/macrosheets/", "sheets of macros and dialogs"),
         ("xl/dialogsheets/", "sheets of macros and dialogs"),
-        (
-            "xl/pivotTables/",
-            "PivotTables, whose cells become plain values",
-        ),
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
         ("xl/activeX/", "ActiveX controls"),
@@ -429,8 +464,38 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
     }
 }
 
+/// Which PivotTables' caches the workbook has.
+fn caches(root: &Node, links: &HashMap<String, Link>, pivots: &Pivots) -> Records {
+    let mut out = Records::default();
+    let list = root.child("pivotCaches").into_iter();
+    let list: Vec<_> = list
+        .flat_map(|list| list.all("pivotCache"))
+        .filter_map(|cache| Some((whole::<u32>(cache, "cacheId")?, cache.get("r:id")?)))
+        .filter(|(_, relation)| links.get(*relation).is_some_and(|l| pivots.has(&l.target)))
+        .collect();
+    if list.is_empty() {
+        return out;
+    }
+    out.mark(384);
+    for (id, relation) in list {
+        let mut data = Vec::new();
+        data.u32(id);
+        data.wide(relation);
+        out.put(386, &data);
+        out.mark(387);
+    }
+    out.mark(385);
+    out
+}
+
 /// Copies a part, without what stands for things that are left out.
-fn copy(archive: &Archive, name: &str, kind: &str, zip: &mut Zip) -> Result<(), Error> {
+fn copy(
+    archive: &Archive,
+    name: &str,
+    kind: &str,
+    pivots: &Pivots,
+    zip: &mut Zip,
+) -> Result<(), Error> {
     let drawing = kind.ends_with(".drawing+xml");
     if drawing || kind.ends_with(".chart+xml") {
         if let Some(xml) = archive.read_entry(name)
@@ -447,7 +512,9 @@ fn copy(archive: &Archive, name: &str, kind: &str, zip: &mut Zip) -> Result<(), 
                     }) && !(child.name.ends_with("AlternateContent")
                         && child.xml.contains(r#"spid="_x0000_s"#))
                 } else {
+                    // The table a chart is of, when that is left out.
                     !child.name.ends_with(":pivotSource")
+                        || pivot_of(&child.xml).is_some_and(|name| pivots.has_table(&name))
                 }
             });
             let xml = if doc.children.len() < before {
@@ -462,6 +529,14 @@ fn copy(archive: &Archive, name: &str, kind: &str, zip: &mut Zip) -> Result<(), 
     let copied = archive.stream(name, |r| std::io::copy(r, zip));
     copied.transpose()?;
     Ok(())
+}
+
+/// The PivotTable a chart's `pivotSource` names.
+fn pivot_of(source: &str) -> Option<String> {
+    let source = root(Pull::new(source.as_bytes()).all())?;
+    let name = source.nodes().find(|n| n.tag.name.ends_with(":name"))?;
+    let name = name.text();
+    Some(name.rsplit('!').next()?.to_owned())
 }
 
 /// The metadata that says a cell's formula spills.
@@ -802,6 +877,9 @@ impl Writer<'_> {
             data.extend([0; 16]);
             out.put(635, &data);
             if let Some(text) = note.child("text") {
+                if text.child("rPh").is_some() {
+                    self.lost.add(super::PHONETIC);
+                }
                 out.put(637, &self.fonts.rich(text, true));
             }
             out.mark(636);
@@ -937,6 +1015,7 @@ impl Writer<'_> {
         places: &[Option<usize>],
         books: &[String],
         names: Vec<Name>,
+        caches: &Records,
     ) -> Vec<u8> {
         let nothing = Node::default();
         let mut out = Records::default();
@@ -1111,6 +1190,7 @@ impl Writer<'_> {
         }
         data.u16(flags);
         out.put(157, &data);
+        out.0.extend(&caches.0);
         out.mark(132);
         out.0
     }

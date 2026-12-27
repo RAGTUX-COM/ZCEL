@@ -2,6 +2,7 @@
 //! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
 //! the very parts an .xlsx file has.
 
+mod pivots;
 mod write;
 
 pub(crate) use write::write;
@@ -258,6 +259,9 @@ pub(super) struct Converter {
     fonts: Vec<Font>,
     /// Which cells' metadata say their formula spills.
     dynamic: Vec<bool>,
+    /// The parts of PivotTables that could be read, as they are in .xlsx,
+    /// by their name in lower case.
+    pivots: HashMap<String, Vec<u8>>,
     /// Formulas were left out.
     lost: bool,
     /// What else the file has that is not read, as the load report says it.
@@ -324,6 +328,7 @@ impl Converter {
             sheets: Vec::new(),
             fonts: Vec::new(),
             dynamic: Vec::new(),
+            pivots: HashMap::new(),
             lost: false,
             missing: BTreeSet::new(),
         }
@@ -366,6 +371,9 @@ impl Converter {
                 "sheetMetadata" => 333,
                 "comments" => 629,
                 "table" => 344,
+                "pivotTable" => 315,
+                "pivotCacheDefinition" => 180,
+                "pivotCacheRecords" => 194,
                 "worksheet" | "chartsheet" => 130,
                 // Those zcel does not read, or that it has seen too few of.
                 kind if new_type(kind).is_none() => return true,
@@ -385,6 +393,8 @@ impl Converter {
         self.parts.get(name)?;
         match self.binary(name) {
             None => Some(name.to_owned()),
+            // A table without its cache is none, nor one half read.
+            Some(kind) if kind.starts_with("pivot") && !self.has_pivot(name) => None,
             Some(kind) => new_type(kind).map(|_| {
                 let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
                 format!("{stem}.xml")
@@ -396,6 +406,7 @@ impl Converter {
         let damaged = self.damaged();
         self.read_metadata();
         self.read_tables();
+        self.read_pivots();
         let workbook = self.workbook();
         let styles_part = self.part_of(&self.main, "styles");
         let styles = styles_part.as_deref().map(|name| self.styles(name));
@@ -421,6 +432,10 @@ impl Converter {
                 Some("table") => self.table(name).into_bytes(),
                 Some("externalLink") => self.external(name).into_bytes(),
                 Some("chartsheet") => self.chart_sheet(name).into_bytes(),
+                Some(kind) if kind.starts_with("pivot") => {
+                    let part = self.pivots.get_mut(&name.to_ascii_lowercase());
+                    part.map(std::mem::take).unwrap_or_default()
+                }
                 Some(_) => self.sheet(name).into_bytes(),
             };
             let kind = match kind.as_deref() {
@@ -467,9 +482,6 @@ impl Converter {
         }
         lost.extend(&self.missing);
         let has = |kind: &str| names.iter().any(|n| self.binary(n) == Some(kind));
-        if has("pivotTable") {
-            lost.push("PivotTables, whose cells are plain values now,");
-        }
         if names
             .iter()
             .filter_map(|n| self.binary(n))
@@ -591,6 +603,7 @@ impl Converter {
         let mut sharing = String::new();
         let mut views = String::new();
         let mut calculation = String::new();
+        let mut caches = String::new();
         let mut books: Vec<Option<String>> = Vec::new();
         let mut names: Vec<NameRecord> = Vec::new();
         let mut externs = Vec::new();
@@ -720,6 +733,19 @@ impl Converter {
                         }
                     }
                     39 => names.push(NameRecord::read(r)?),
+                    386 => {
+                        let id = r.u32()?;
+                        let relation = r.wide()?;
+                        let mut links = self.parts.relationships(&main).into_iter();
+                        let part = links.find(|link| link.id == relation)?.part?;
+                        if self.has_pivot(&part) {
+                            caches += &format!(
+                                "<pivotCache{}{}/>",
+                                attr("cacheId", id),
+                                attr("r:id", relation)
+                            );
+                        }
+                    }
                     397 => {
                         self.missing.insert("custom views");
                     }
@@ -870,6 +896,7 @@ impl Converter {
             &wrap("externalReferences", &references),
             &wrap("definedNames", &defined),
             &calculation,
+            &wrap("pivotCaches", &caches),
             "</workbook>",
         ]
         .concat()
@@ -1061,7 +1088,8 @@ impl Converter {
 
     // Notes.
 
-    fn comments(&self, name: &str) -> String {
+    fn comments(&mut self, name: &str) -> String {
+        let mut phonetic = false;
         let mut authors = String::new();
         let mut list = String::new();
         let mut open = false;
@@ -1084,6 +1112,7 @@ impl Converter {
                     );
                 }
                 637 if open => {
+                    phonetic |= r.0.first().is_some_and(|flags| flags & 2 != 0);
                     let text = read_rich(&mut r).unwrap_or_default();
                     let _ = write!(list, "<text>{}</text>", text.xml(&self.fonts));
                 }
@@ -1094,9 +1123,72 @@ impl Converter {
         if open {
             list += "</comment>";
         }
+        if phonetic {
+            self.missing.insert(PHONETIC);
+        }
         format!(
             "{DECLARATION}<comments {MAIN}><authors>{authors}</authors><commentList>{list}</commentList></comments>"
         )
+    }
+
+    // PivotTables.
+
+    fn has_pivot(&self, name: &str) -> bool {
+        self.pivots.contains_key(&name.to_ascii_lowercase())
+    }
+
+    /// Reads the caches of the PivotTables and then those whose cache could
+    /// be read.
+    fn read_pivots(&mut self) {
+        let of = |converter: &Self, kind: &str| -> Vec<String> {
+            let names = converter.parts.list.iter().map(|(name, _)| name);
+            let names = names.filter(|name| converter.binary(name) == Some(kind));
+            names.cloned().collect()
+        };
+        let main = self.parts.get(&self.main).unwrap_or_default();
+        let mut properties = known(main).filter(|(kind, _)| *kind == 153);
+        let later = properties.next().and_then(|(_, mut r)| r.u32());
+        let from = if later.is_some_and(|flags| flags & 1 != 0) {
+            DAYS_TO_1904
+        } else {
+            0.
+        };
+        let mut unknown = false;
+        for name in of(self, "pivotCacheDefinition") {
+            let Some(part) = self.parts.get(&name) else {
+                continue;
+            };
+            let Some(cache) = pivots::cache(part, from, &mut self.refs) else {
+                continue;
+            };
+            if let Some(list) = self.part_of(&name, "pivotCacheRecords") {
+                let part = self.parts.get(&list).unwrap_or_default();
+                let Some(records) = pivots::records(part, &cache.stored) else {
+                    continue;
+                };
+                self.pivots.insert(list.to_ascii_lowercase(), records);
+            }
+            unknown |= cache.unknown;
+            self.pivots
+                .insert(name.to_ascii_lowercase(), cache.xml.into_bytes());
+        }
+        for name in of(self, "pivotTable") {
+            let cache = self.part_of(&name, "pivotCacheDefinition");
+            let table = cache
+                .filter(|cache| self.has_pivot(cache))
+                .and_then(|_| pivots::table(self.parts.get(&name)?));
+            let Some(table) = table else {
+                self.missing
+                    .insert("PivotTables, whose cells are plain values now,");
+                continue;
+            };
+            unknown |= table.unknown;
+            self.pivots
+                .insert(name.to_ascii_lowercase(), table.xml.into_bytes());
+        }
+        if unknown {
+            self.missing.insert("some settings of PivotTables");
+        }
     }
 
     // Tables.
@@ -1944,6 +2036,9 @@ fn new_type(kind: &str) -> Option<&'static str> {
         "comments" => "comments",
         "table" => "table",
         "externalLink" => "externalLink",
+        "pivotTable" => "pivotTable",
+        "pivotCacheDefinition" => "pivotCacheDefinition",
+        "pivotCacheRecords" => "pivotCacheRecords",
         _ => return None,
     })
 }
@@ -1976,6 +2071,10 @@ pub(super) fn ranges_of(ranges: &[Range]) -> String {
     let texts: Vec<String> = ranges.iter().map(|&r| range_of(r)).collect();
     texts.join(" ")
 }
+
+/// How many days after that of 1900 the first day of a workbook is that
+/// counts from 1904.
+pub(super) const DAYS_TO_1904: f64 = 1462.;
 
 /// The cell the formulas of a rule for these ranges are written for.
 pub(super) fn top_left(ranges: &[Range]) -> (u32, u32) {
@@ -2780,11 +2879,19 @@ impl Conditional {
                 self.end();
                 r.u32()?;
                 let pivot = r.u32()?;
-                let ranges = read_ranges(&mut r)?;
+                // One of a PivotTable may have no cells just now.
+                let none = pivot != 0 && matches!(r.clone().u32(), Some(0 | u32::MAX));
+                let ranges = if none {
+                    Vec::new()
+                } else {
+                    read_ranges(&mut r)?
+                };
                 self.at = top_left(&ranges);
                 self.out += "<conditionalFormatting";
                 self.out += &flag("pivot", pivot != 0);
-                self.out += &attr("sqref", ranges_of(&ranges));
+                if !none {
+                    self.out += &attr("sqref", ranges_of(&ranges));
+                }
                 self.out.push('>');
                 self.open = true;
             }
@@ -3048,6 +3155,11 @@ mod tests {
             let mut converter = converter(records(&[(19, &string(flags))]));
             converter.strings("xl/part.bin");
             assert_eq!(converter.missing.contains(PHONETIC), missed);
+            // The same in a note.
+            let note = [(635, &[0; 36][..]), (637, &string(flags)), (636, &[])];
+            let mut notes = self::converter(records(&note));
+            notes.comments("xl/part.bin");
+            assert_eq!(notes.missing.contains(PHONETIC), missed);
         }
     }
 

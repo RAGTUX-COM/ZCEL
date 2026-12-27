@@ -87,8 +87,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
-  PivotTables (their cells stay, as plain values and formats), slicers and
-  timelines, data connections, scenarios, custom views, the sort a table
+  slicers and timelines, PivotTables on outside data or a Data Model
+  (their cells stay, as plain values and formats), data connections, scenarios, custom views, the sort a table
   or sheet remembers, embedded objects, links to other programs, pictures
   and data types in cells and the errors newer than the format, such as
   `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
@@ -97,8 +97,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet. zcel says which of them a workbook has and asks before it saves,
   each time, also for what it left out when it opened the `.xlsb` it
   saves into; Excel, which loses nothing, does not ask.
-- **Data-loss risk: what the `.xlsb` question does not name.** Phonetic
-  guides in notes are left out of an `.xlsb` without a word.
+- **Refreshing PivotTables of an `.xlsb` file.** A PivotTable zcel made or
+  changed is refreshed when Excel opens the file. In an `.xlsx` zcel notes
+  whether you asked for that yourself; an `.xlsb` has no place for the
+  note, so there PivotTable Options shows Refresh data when opening the
+  file as chosen.
 - **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
   the format, for Excel either. Not in the file are: shapes, text boxes,
   form controls and embedded objects, PivotTables, slicers and what-if
@@ -162,9 +165,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
   read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
-  not contain: PivotTables (their cells stay, as plain values and
-  formats) and slicers, connections and queries, custom views, the sort a
-  table or sheet remembers, phonetic guides, and
+  not contain: slicers and timelines, PivotTables on outside data or a
+  Data Model (their cells stay, as plain values and formats), connections
+  and queries, custom views, the sort a table or sheet remembers, phonetic
+  guides, and
   which Windows accounts may edit a protected range without its password.
   Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
   them, and Excel shows them. A formula zcel cannot decode keeps its

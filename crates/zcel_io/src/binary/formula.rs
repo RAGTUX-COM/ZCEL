@@ -36,6 +36,9 @@ pub(super) struct Refs {
     pub others: HashMap<(usize, u32), String>,
     /// The tables, by their ids.
     pub tables: HashMap<u32, TableNames>,
+    /// The fields and items the formula of a PivotTable at hand names, by
+    /// their number in it.
+    pub pivot: Vec<String>,
     /// How many bytes of tokens and of text there is still room for, when
     /// that is counted.
     pub room: Shared<Option<usize>>,
@@ -273,6 +276,10 @@ pub(super) fn decode(refs: &Refs, rgce: &[u8], extra: &[u8], at: (u32, u32)) -> 
                 0x19 if refs.wide => {
                     let table = table_reference(refs, r.take(12)?)?;
                     pieces.add(&[&std::mem::take(&mut before), &table])?
+                }
+                0x1D if refs.wide => {
+                    let name = refs.pivot.get(r.u32()? as usize)?;
+                    pieces.add(&[&std::mem::take(&mut before), name])?
                 }
                 _ => return None,
             },
