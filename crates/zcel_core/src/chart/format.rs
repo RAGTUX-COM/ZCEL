@@ -5,11 +5,12 @@
 //! with it, which is what is drawn.
 
 use super::look::{
-    Family, Lettering, Look, Paint, Painted, PartLook, SeriesLook, Shade, Stroke, Surface,
+    Family, Lettering, Look, Paint, Painted, PartLook, SeriesLook, Shade, Stroke, Surface, Symbol,
 };
 use super::parts::mark_box;
 use super::{Chart, Face, Mark, Part, PlotKind, PlotLines, Series, look};
-use crate::shape::color::ShapeColor;
+use crate::shape::color::{Rgba, ShapeColor};
+use crate::shape::{Gradient, GradientWay};
 
 /// Pixels to the point.
 const PX: f32 = 96. / 72.;
@@ -75,20 +76,151 @@ impl Dash {
 pub struct Ink {
     /// `0xRRGGBB`.
     pub rgb: u32,
+    /// How opaque it is, from 0 to 1; one of the theme's says it too.
+    pub alpha: f32,
     pub theme: Option<ShapeColor>,
 }
 
 impl Ink {
     pub const fn rgb(rgb: u32) -> Self {
-        Self { rgb, theme: None }
+        Self {
+            rgb,
+            alpha: 1.,
+            theme: None,
+        }
+    }
+
+    /// Whether a colour alone says it, as a series keeps its own.
+    pub fn is_plain(&self) -> bool {
+        self.theme.is_none() && self.alpha >= 1.
+    }
+
+    fn shade(&self) -> Shade {
+        Shade {
+            rgb: self.rgb,
+            alpha: self.alpha,
+        }
     }
 }
+
+/// A gradient set by hand, and its stops as the theme at the time shows
+/// them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fade {
+    pub gradient: Gradient,
+    stops: look::Stops,
+}
+
+impl Fade {
+    /// `colors` are the theme's.
+    pub fn new(gradient: Gradient, colors: &[u32]) -> Self {
+        let stops = gradient.stops.iter().map(|(at, color)| {
+            let seen = color.resolve(colors, Rgba::BLACK);
+            let shade = Shade {
+                rgb: seen.rgb,
+                alpha: seen.alpha,
+            };
+            (*at as f32, shade)
+        });
+        Self {
+            stops: stops.collect(),
+            gradient,
+        }
+    }
+
+    /// As it is drawn, and as a reader has it.
+    fn paint(&self) -> Paint {
+        let stops = self.stops.clone();
+        match self.gradient.way {
+            GradientWay::Linear { angle, .. } => Paint::Linear {
+                angle: angle as f32,
+                stops,
+            },
+            GradientWay::Rect([l, t, r, b])
+            | GradientWay::Circle([l, t, r, b])
+            | GradientWay::Outline([l, t, r, b]) => Paint::Radial {
+                center: ((l + r) as f32 / 2., (t + b) as f32 / 2.),
+                square: !matches!(self.gradient.way, GradientWay::Circle(_)),
+                stops,
+            },
+        }
+    }
+}
+
+/// One thing set on the markers of a series.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarkerEdit {
+    /// No markers.
+    None,
+    Kind(Symbol),
+    /// How wide they are, in points.
+    Size(f32),
+    Fill(Option<Ink>),
+    Line(Option<Ink>),
+    /// The weight of their outline in points.
+    Weight(f32),
+}
+
+/// What is set on the markers of a series: nothing of what is `None`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MarkerFormat {
+    pub kind: Option<Symbol>,
+    pub size: Option<f32>,
+    pub fill: Option<Option<Ink>>,
+    pub line: Option<Option<Ink>>,
+    pub weight: Option<f32>,
+}
+
+impl MarkerFormat {
+    fn set(&mut self, edit: MarkerEdit) {
+        match edit {
+            MarkerEdit::None => *self = Self::default(),
+            MarkerEdit::Kind(kind) => self.kind = Some(kind),
+            MarkerEdit::Size(size) => self.size = Some(size),
+            MarkerEdit::Fill(fill) => self.fill = Some(fill),
+            MarkerEdit::Line(line) => self.line = Some(line),
+            MarkerEdit::Weight(weight) => {
+                self.weight = Some(weight);
+                if self.line == Some(None) {
+                    self.line = Some(Some(Ink::rgb(0)));
+                }
+            }
+        }
+    }
+
+    fn edits(&self) -> impl Iterator<Item = MarkerEdit> {
+        [
+            self.kind.map(MarkerEdit::Kind),
+            self.size.map(MarkerEdit::Size),
+            self.fill.clone().map(MarkerEdit::Fill),
+            self.weight.map(MarkerEdit::Weight),
+            self.line.clone().map(MarkerEdit::Line),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// What it says of a shape, as a part's format says it.
+    pub fn shape(&self) -> PartFormat {
+        PartFormat {
+            fill: self.fill.clone(),
+            line: self.line.clone(),
+            weight: self.weight,
+            ..PartFormat::default()
+        }
+    }
+}
+
+/// The size in points of the markers Excel gives a line.
+const MARKER: f32 = 5.;
 
 /// One thing set on a part.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FormatEdit {
     /// A colour inside it, or no fill.
     Fill(Option<Ink>),
+    /// A gradient inside it.
+    Gradient(Fade),
     /// The colour of its outline, or no outline.
     Line(Option<Ink>),
     /// The outline's weight in points.
@@ -103,6 +235,8 @@ pub enum FormatEdit {
     Size(f32),
     /// The colour of its text.
     Color(Ink),
+    /// Of the points of a line.
+    Marker(MarkerEdit),
 }
 
 /// What is set on a part: nothing of what is `None`.
@@ -121,12 +255,22 @@ pub struct PartFormat {
     pub family: Option<Option<Family>>,
     pub size: Option<f32>,
     pub color: Option<Ink>,
+    /// In the place of `fill`.
+    pub gradient: Option<Fade>,
+    pub marker: MarkerFormat,
 }
 
 impl PartFormat {
     fn set(&mut self, edit: FormatEdit) {
         match edit {
-            FormatEdit::Fill(fill) => self.fill = Some(fill),
+            FormatEdit::Fill(fill) => {
+                self.fill = Some(fill);
+                self.gradient = None;
+            }
+            FormatEdit::Gradient(fade) => {
+                self.fill = None;
+                self.gradient = Some(fade);
+            }
             FormatEdit::Line(line) => self.line = Some(line),
             FormatEdit::Weight(weight) => {
                 self.weight = Some(weight);
@@ -142,6 +286,7 @@ impl PartFormat {
             FormatEdit::Family(family) => self.family = Some(family),
             FormatEdit::Size(size) => self.size = Some(size),
             FormatEdit::Color(color) => self.color = Some(color),
+            FormatEdit::Marker(edit) => self.marker.set(edit),
         }
     }
 
@@ -157,6 +302,7 @@ impl PartFormat {
     fn edits(&self) -> Vec<FormatEdit> {
         [
             self.fill.clone().map(FormatEdit::Fill),
+            self.gradient.clone().map(FormatEdit::Gradient),
             // The weight and dashes of a line that was turned off since
             // do not turn it on.
             self.weight.map(FormatEdit::Weight),
@@ -171,12 +317,17 @@ impl PartFormat {
         ]
         .into_iter()
         .flatten()
+        .chain(self.marker.edits().map(FormatEdit::Marker))
         .collect()
     }
 
     /// Whether it says anything of a shape: its fill or its outline.
     pub fn shapes(&self) -> bool {
-        self.fill.is_some() || self.line.is_some() || self.weight.is_some() || self.dash.is_some()
+        self.fill.is_some()
+            || self.gradient.is_some()
+            || self.line.is_some()
+            || self.weight.is_some()
+            || self.dash.is_some()
     }
 
     /// Whether it says anything of text.
@@ -196,6 +347,7 @@ pub struct Takes {
     pub fill: bool,
     pub line: bool,
     pub text: bool,
+    pub marker: bool,
 }
 
 impl Takes {
@@ -203,31 +355,31 @@ impl Takes {
         fill: false,
         line: false,
         text: false,
+        marker: false,
     };
 
     fn takes(self, edit: &FormatEdit) -> bool {
         match edit {
-            FormatEdit::Fill(_) => self.fill,
+            FormatEdit::Fill(_) | FormatEdit::Gradient(_) => self.fill,
             FormatEdit::Line(_) | FormatEdit::Weight(_) | FormatEdit::Dash(_) => self.line,
+            FormatEdit::Marker(_) => self.marker,
             _ => self.text,
         }
     }
 }
 
 fn fill(surface: &mut Surface, fill: Option<&Ink>) {
-    surface.fill = fill.map_or(Paint::None, |ink| Paint::Solid(Shade::solid(ink.rgb)));
+    surface.fill = fill.map_or(Paint::None, |ink| Paint::Solid(ink.shade()));
 }
 
 /// `line` after `edit`. A weight or dashes given to no line make one, in
 /// black.
 fn outline(line: Option<Stroke>, edit: &FormatEdit) -> Option<Stroke> {
-    // One seen through is one that was turned off.
-    let line = line.filter(|l| l.shade.alpha > 0.);
     let drawn = line.unwrap_or(Stroke::new(0, 0.75 * PX));
     match edit {
         FormatEdit::Line(None) => None,
         FormatEdit::Line(Some(ink)) => Some(Stroke {
-            shade: Shade::solid(ink.rgb),
+            shade: ink.shade(),
             ..drawn
         }),
         FormatEdit::Weight(points) => Some(Stroke {
@@ -246,13 +398,16 @@ fn outline(line: Option<Stroke>, edit: &FormatEdit) -> Option<Stroke> {
 fn shape(surface: &mut Surface, edit: &FormatEdit) {
     match edit {
         FormatEdit::Fill(ink) => fill(surface, ink.as_ref()),
+        FormatEdit::Gradient(fade) => surface.fill = fade.paint(),
         _ => surface.line = outline(surface.line, edit),
     }
 }
 
 /// A line that is always there: with no outline it is seen through.
 fn rule(stroke: &mut Stroke, edit: &FormatEdit) {
-    *stroke = outline(Some(*stroke), edit).unwrap_or(Stroke {
+    // One seen through is one that was turned off.
+    let was = Some(*stroke).filter(|l| l.shade.alpha > 0.);
+    *stroke = outline(was, edit).unwrap_or(Stroke {
         shade: Shade {
             alpha: 0.,
             ..stroke.shade
@@ -343,7 +498,16 @@ impl Chart {
                 None => (false, false, false),
             },
         };
-        Takes { fill, line, text }
+        let marker = match part {
+            Part::Series(_) => line && !fill,
+            _ => false,
+        };
+        Takes {
+            fill,
+            line,
+            text,
+            marker,
+        }
     }
 
     /// Fills the series of `index` with the colour its place gives it, as
@@ -543,6 +707,11 @@ impl Chart {
         if !self.part_takes(part).takes(edit) || !self.has_part(part) {
             return false;
         }
+        if let FormatEdit::Marker(MarkerEdit::Kind(kind)) = edit
+            && let Some(fill) = self.marker_fill_with(part, *kind)
+        {
+            self.format_part(part, &FormatEdit::Marker(MarkerEdit::Fill(fill)));
+        }
         let mut look = self.look().clone();
         match part {
             Part::ChartArea => shape(&mut look.area, edit),
@@ -589,7 +758,7 @@ impl Chart {
             }
             Part::DataTable => {
                 letters(&mut look.table.0, edit);
-                if let FormatEdit::Fill(_) = edit {
+                if let FormatEdit::Fill(_) | FormatEdit::Gradient(_) = edit {
                     let mut body = look.body_of(part);
                     shape(&mut body, edit);
                     look.part_mut(part).body = Some(body);
@@ -647,9 +816,9 @@ impl Chart {
         };
         let own = match edit {
             FormatEdit::Fill(Some(ink)) => {
-                matches!(part, Part::Series(_) | Part::Point { .. }) && ink.theme.is_none()
+                matches!(part, Part::Series(_) | Part::Point { .. }) && ink.is_plain()
             }
-            FormatEdit::Line(ink) => lined() && ink.as_ref().is_none_or(|i| i.theme.is_none()),
+            FormatEdit::Line(ink) => lined() && ink.as_ref().is_none_or(Ink::is_plain),
             FormatEdit::Weight(_) => lined(),
             _ => false,
         };
@@ -663,7 +832,7 @@ impl Chart {
         let format = &mut self.formats[at].1;
         match (own, edit) {
             // No fill set before does not outlive a colour.
-            (true, FormatEdit::Fill(_)) => format.fill = None,
+            (true, FormatEdit::Fill(_)) => (format.fill, format.gradient) = (None, None),
             (true, FormatEdit::Line(_)) => format.line = None,
             (true, _) => {}
             (false, _) => format.set(edit.clone()),
@@ -684,10 +853,10 @@ impl Chart {
             self.point_body(plot, &plot.series[at], point as usize, count, vary)
         };
         shape(&mut body, edit);
-        if let FormatEdit::Fill(fill) = edit {
+        if matches!(edit, FormatEdit::Fill(_) | FormatEdit::Gradient(_)) {
             let fills = &mut self.plots[plot].series[at].point_fills;
             fills.retain(|(i, _)| *i != point);
-            if let Some(ink) = fill {
+            if let FormatEdit::Fill(Some(ink)) = edit {
                 let to = fills.partition_point(|(i, _)| *i < point);
                 fills.insert(to, (point, ink.rgb));
             }
@@ -738,6 +907,9 @@ impl Chart {
         let Some((plot, at)) = self.series_at(index) else {
             return;
         };
+        if let FormatEdit::Marker(edit) = edit {
+            return self.format_marker(look, (plot, at), edit);
+        }
         let lined = self.is_lined(&self.plots[plot]);
         let mut body = self.series_entry(look, plot, at).body.clone();
         {
@@ -746,7 +918,7 @@ impl Chart {
                 FormatEdit::Fill(Some(ink)) => series.fill = Some(ink.rgb),
                 // With no fill it has no colour of its own, as a reader
                 // has it.
-                FormatEdit::Fill(None) => series.fill = None,
+                FormatEdit::Fill(None) | FormatEdit::Gradient(_) => series.fill = None,
                 FormatEdit::Line(Some(ink)) if lined => {
                     series.line = Some(ink.rgb);
                     series.no_line = false;
@@ -772,9 +944,87 @@ impl Chart {
         if lined && matches!(body.fill, Paint::Solid(_)) {
             body.fill = Paint::Solid(Shade::solid(color));
         }
+        // A line's colour goes round its markers too, unless they were
+        // given one.
+        let index = p.series[at].index;
+        let own = self
+            .part_format(Part::Series(index))
+            .is_some_and(|f| f.marker.line.is_some());
         let entry = self.series_entry(look, plot, at);
         entry.body = body;
         entry.color = Some(color);
+        if let (true, false, FormatEdit::Line(Some(ink)), Some(marker)) =
+            (lined, own, edit, &mut entry.marker)
+            && let Some(line) = &mut marker.2.line
+        {
+            line.shade = Shade::solid(ink.rgb);
+        }
+    }
+
+    /// The markers of the series of `index` as they are drawn: their
+    /// shape, their size in pixels and their look. `None` for a series
+    /// with none.
+    pub fn markers_of(&self, index: u32) -> Option<(Symbol, f32, Surface)> {
+        let (plot, at) = self.series_at(index)?;
+        let plot = &self.plots[plot];
+        self.marker(plot, &plot.series[at], plot.kind.marked())
+    }
+
+    /// What fill the markers of `part`, a series, take when they become
+    /// `kind`, if another than they have: those of lines alone have none,
+    /// and one of a shape again the series' colour.
+    fn marker_fill_with(&self, part: Part, kind: Symbol) -> Option<Option<Ink>> {
+        let index = part.series()?;
+        let was = self.markers_of(index);
+        let strokes = was.as_ref().is_some_and(|m| m.0.is_strokes());
+        if strokes == kind.is_strokes() {
+            return None;
+        }
+        if kind.is_strokes() {
+            return Some(None);
+        }
+        let empty = was.is_some_and(|m| m.2.fill == Paint::None);
+        let (plot, at) = self.series_at(index)?;
+        let plot = &self.plots[plot];
+        let rgb = self.drawn_color(plot, &plot.series[at]);
+        let accent = self.accents.iter().position(|a| *a == rgb);
+        empty.then(|| {
+            Some(Ink {
+                theme: accent.map(|n| ShapeColor::theme(4 + n as u8)),
+                ..Ink::rgb(rgb)
+            })
+        })
+    }
+
+    fn format_marker(&mut self, look: &mut Look, (plot, at): (usize, usize), edit: &MarkerEdit) {
+        let shown = !matches!(edit, MarkerEdit::None);
+        self.plots[plot].series[at].markers = Some(shown);
+        let p = &self.plots[plot];
+        let color = self.drawn_color(p, &p.series[at]);
+        let entry = self.series_entry(look, plot, at);
+        if !shown {
+            entry.marker = None;
+            return;
+        }
+        // As Excel gives a line markers.
+        let marker = entry.marker.get_or_insert_with(|| {
+            let line = Some(Stroke::new(color, 0.75 * PX));
+            let surface = Surface {
+                line,
+                ..Surface::solid(color)
+            };
+            (Symbol::Circle, MARKER * PX, surface)
+        });
+        match edit {
+            MarkerEdit::None => {}
+            MarkerEdit::Kind(kind) => marker.0 = *kind,
+            MarkerEdit::Size(points) => marker.1 = points.round().clamp(2., 72.) * PX,
+            MarkerEdit::Fill(ink) => fill(&mut marker.2, ink.as_ref()),
+            MarkerEdit::Line(ink) => {
+                shape(&mut marker.2, &FormatEdit::Line(ink.clone()));
+            }
+            MarkerEdit::Weight(points) => shape(&mut marker.2, &FormatEdit::Weight(*points)),
+        }
     }
 
     /// Whether the chart has `part` for a format to be kept for: an axis
@@ -951,6 +1201,9 @@ impl Chart {
         };
         if !shown(&format.fill, fill) {
             format.fill = None;
+        }
+        if !self.is_lined(&self.plots[plot]) || series.markers == Some(false) {
+            format.marker = MarkerFormat::default();
         }
         if point.is_none() && self.is_lined(&self.plots[plot]) {
             let line = series.line.filter(|_| !series.no_line);

@@ -63,9 +63,11 @@ pub enum Paint {
         stops: Stops,
     },
     /// Outwards from `center`, in shares of the width and height, to the
-    /// corner furthest from it.
+    /// corner furthest from it: in circles, or `square` in boxes of the
+    /// part's own shape.
     Radial {
         center: (f32, f32),
+        square: bool,
         stops: Stops,
     },
     Pattern {
@@ -407,6 +409,50 @@ pub enum Symbol {
     Square,
     Diamond,
     Triangle,
+    X,
+    Star,
+    Dot,
+    Dash,
+    Plus,
+}
+
+impl Symbol {
+    /// In the order of the Type list of Excel's Format pane.
+    pub const ALL: [Self; 9] = [
+        Self::Square,
+        Self::Diamond,
+        Self::Triangle,
+        Self::X,
+        Self::Star,
+        Self::Dot,
+        Self::Dash,
+        Self::Circle,
+        Self::Plus,
+    ];
+
+    /// The file's name for it (`ST_MarkerStyle`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Circle => "circle",
+            Self::Square => "square",
+            Self::Diamond => "diamond",
+            Self::Triangle => "triangle",
+            Self::X => "x",
+            Self::Star => "star",
+            Self::Dot => "dot",
+            Self::Dash => "dash",
+            Self::Plus => "plus",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// Whether it is lines and no shape: Excel gives such a one no fill.
+    pub fn is_strokes(self) -> bool {
+        matches!(self, Self::X | Self::Star | Self::Plus)
+    }
 }
 
 /// How a series, or one point of it, is painted.
@@ -1014,7 +1060,11 @@ fn fill(points: &Points, paint: &Paint, under: u32, marks: &mut Vec<Mark>) {
                 push(part, color);
             }
         }
-        Paint::Radial { center, stops } => {
+        Paint::Radial {
+            center,
+            square,
+            stops,
+        } => {
             let (w, h) = ((r - l).max(0.01), (b - t).max(0.01));
             let (cx, cy) = (l + w * center.0, t + h * center.1);
             // A circle reaches the corner furthest away.
@@ -1029,7 +1079,20 @@ fn fill(points: &Points, paint: &Paint, under: u32, marks: &mut Vec<Mark>) {
                     push(points.to_vec(), color);
                     continue;
                 }
-                let share = far * (i + 1) as f32 / count as f32;
+                let share = (i + 1) as f32 / count as f32;
+                if *square {
+                    let near = |at: f32, end: f32| at + (end - at) * share;
+                    let (x, y) = (near(cx, l), near(cy, t));
+                    let (w, h) = (near(cx, r) - x, near(cy, b) - y);
+                    let (x2, y2) = (x + w, y + h);
+                    let mut part = cut(points, |p| p.0 - x);
+                    part = cut(&part, |p| x2 - p.0);
+                    part = cut(&part, |p| p.1 - y);
+                    part = cut(&part, |p| y2 - p.1);
+                    push(part, color);
+                    continue;
+                }
+                let share = far * share;
                 let mut part: Vec<(f32, f32)> = (0..72)
                     .map(|n| {
                         let angle = n as f32 / 72. * std::f32::consts::TAU;
@@ -1091,7 +1154,34 @@ pub(super) fn paint_marker(
     under: u32,
     marks: &mut Vec<Mark>,
 ) {
-    paint(&marker(at, *symbol, *size), surface, under, marks);
+    let shape = marker(at, *symbol, *size);
+    if !symbol.is_strokes() {
+        return paint(&shape, surface, under, marks);
+    }
+    // A fill given to one of lines fills the square they are in.
+    let square = Surface {
+        line: None,
+        ..surface.clone()
+    };
+    if square.fill != Paint::None {
+        paint(&shape, &square, under, marks);
+    }
+    let Some(line) = &surface.line else { return };
+    let half = size / 2.;
+    let mut across = |dx: f32, dy: f32| {
+        let ends = [(at.0 - dx, at.1 - dy), (at.0 + dx, at.1 + dy)];
+        stroke(&ends, line, under, marks);
+    };
+    if *symbol != Symbol::Plus {
+        across(half, half);
+        across(half, -half);
+    }
+    if *symbol != Symbol::X {
+        across(0., half);
+    }
+    if *symbol == Symbol::Plus {
+        across(half, 0.);
+    }
 }
 
 /// The shadow of a series' line, which lies under every line.
@@ -1166,7 +1256,12 @@ fn marker((x, y): (f32, f32), symbol: Symbol, size: f32) -> Vec<(f32, f32)> {
                 (x + half * angle.cos(), y + half * angle.sin())
             })
             .collect(),
-        Symbol::Square => corners(x - half, y - half, size, size).to_vec(),
+        Symbol::Square | Symbol::X | Symbol::Star | Symbol::Plus => {
+            corners(x - half, y - half, size, size).to_vec()
+        }
+        // A fifth as high as wide, a dot the right half of a dash.
+        Symbol::Dash => corners(x - half, y - size * 0.1, size, size * 0.2).to_vec(),
+        Symbol::Dot => corners(x, y - size * 0.1, half, size * 0.2).to_vec(),
         Symbol::Diamond => vec![(x, y - half), (x + half, y), (x, y + half), (x - half, y)],
         Symbol::Triangle => vec![(x, y - half), (x + half, y + half), (x - half, y + half)],
     }
@@ -1235,6 +1330,7 @@ mod tests {
             fill: Paint::Radial {
                 center: (0.5, 0.5),
                 stops: vec![(0., Shade::solid(0xFFFFFF)), (1., Shade::solid(0))],
+                square: false,
             },
             ..Surface::NONE
         };

@@ -113,6 +113,13 @@ ordinary code changes meet the optimised build before a tag.
   the chart, and the legend and the plot area are sized by their handles.
   Each drag is one undo step, saved as Excel saves it, and places set in
   Excel are drawn.
+- The Format pane sets more of a chart's parts, each as one undo step and
+  saved as Excel saves it: the markers of a line (their kind, size, fill
+  and border), the angle of a pie's first slice and how far its slices or
+  one of them are pulled out, the transparency of fills and lines, and
+  gradient fills with their stops. Pies and doughnuts are now drawn with
+  their slices pulled out, the markers X, star, plus, dot and dash are
+  drawn as themselves, and a rectangular gradient is drawn as one.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, Italic, Underline, the font, its size and

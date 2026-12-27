@@ -11,9 +11,9 @@
 //! `edits.rs` write; one picked from the theme is written over it here,
 //! by its name.
 
-use zcel_core::chart::{Chart, Ink, Part, PartFormat};
+use zcel_core::chart::{Chart, Ink, MarkerFormat, Part, PartFormat, PlotKind};
 
-use super::super::drawings::paint_xml;
+use super::super::drawings::{gradient_text, paint_xml};
 use super::super::{Child, Doc, Tag, children, local};
 use super::edits::{FILLS, after, find, index_of, primary_axes, secondary_axes};
 use super::looks::{DATA_LABELS, ERROR_BARS, TRENDLINE_LABEL};
@@ -79,6 +79,7 @@ const POINT: &[&str] = &[
     "pictureOptions",
     "extLst",
 ];
+const MARKER: &[&str] = &["symbol", "size", "spPr", "extLst"];
 const ENTRY: &[&str] = &["idx", "delete", "txPr", "extLst"];
 const TRENDLINE: &[&str] = &[
     "name",
@@ -381,6 +382,14 @@ pub(super) fn changed(
 fn color(ink: &Ink) -> String {
     match &ink.theme {
         Some(theme) => paint_xml(theme),
+        None if ink.alpha < 1. => format!(
+            concat!(
+                r#"<a:solidFill><a:srgbClr val="{:06X}"><a:alpha val="{}"/>"#,
+                "</a:srgbClr></a:solidFill>"
+            ),
+            ink.rgb & 0xFF_FFFF,
+            (f64::from(ink.alpha) * 100.).round() as i64 * 1000,
+        ),
         None => format!(
             r#"<a:solidFill><a:srgbClr val="{:06X}"/></a:solidFill>"#,
             ink.rgb & 0xFF_FFFF
@@ -568,6 +577,16 @@ fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str)
         let at = after(&kids, &geometry, 0);
         set_fill(&mut kids, fill.as_ref(), at, decls);
     }
+    if let Some(fade) = &format.gradient {
+        forget_fill(&mut kids);
+        let at = after(&kids, &geometry, 0);
+        let was = kids.iter().position(|k| FILLS.contains(&local(&k.name)));
+        if let Some(was) = was {
+            kids.remove(was);
+        }
+        let xml = declared(&gradient_text(&fade.gradient), decls);
+        kids.insert(was.unwrap_or(at), child("a:gradFill", xml));
+    }
     if format.line.is_some() || format.weight.is_some() || format.dash.is_some() {
         match &format.line {
             Some(None) => keep_line(&mut kids, accents, decls),
@@ -584,6 +603,71 @@ fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str)
         }
     }
     rebuilt(&xml, &kids)
+}
+
+/// A marker as Excel gives a line one, in the colour `made`, a fill.
+pub(super) fn new_marker(made: &str, decls: &str) -> String {
+    let marker = format!(
+        concat!(
+            r#"<c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr>{made}"#,
+            r#"<a:ln w="9525">{made}</a:ln><a:effectLst/></c:spPr></c:marker>"#
+        ),
+        made = made
+    );
+    declared(&marker, decls)
+}
+
+/// The children `kids` of a series' `ser` with its markers as `format`
+/// says: `made` is the colour of those Excel gives a line that has none.
+fn markers(
+    kids: &mut Vec<Child>,
+    format: &MarkerFormat,
+    made: &str,
+    accents: &[u32; 6],
+    decls: &str,
+) {
+    let was = find(kids, "marker");
+    let there = was.map(|i| children(&kids[i].xml)).filter(|parts| {
+        let symbol = find(parts, "symbol").and_then(|i| super::val_of(&parts[i].xml));
+        symbol.as_deref() != Some("none")
+    });
+    let mut parts = there.unwrap_or_else(|| children(&new_marker(made, decls)));
+    let mut say = |name: &str, value: String, before: &[&str]| {
+        let xml = declared(&format!(r#"<c:{name} val="{value}"/>"#), decls);
+        let el = child(&format!("c:{name}"), xml);
+        match find(&parts, name) {
+            Some(i) => parts[i] = el,
+            None => {
+                let at = after(&parts, before, 0);
+                parts.insert(at, el);
+            }
+        }
+    };
+    if let Some(kind) = format.kind {
+        say("symbol", kind.name().to_owned(), &[]);
+    }
+    if let Some(size) = format.size {
+        let size = size.round().clamp(2., 72.) as u32;
+        say("size", size.to_string(), &["symbol"]);
+    }
+    let look = format.shape();
+    if look.shapes() {
+        let sp = find(&parts, "spPr");
+        let shape = shape(sp.map(|i| parts[i].xml.as_str()), &look, accents, decls);
+        // Nothing is kept of what a marker had before.
+        let shape = shape.and_then(|xml| {
+            let mut kids = children(&xml);
+            forget_fill(&mut kids);
+            forget_line(&mut kids);
+            rebuilt(&xml, &kids)
+        });
+        if let Some(xml) = shape {
+            put(&mut parts, &["spPr"], &[child("c:spPr", xml)], MARKER, "");
+        }
+    }
+    let inner: String = parts.iter().map(|k| k.xml.as_str()).collect();
+    let el = declared(&format!("<c:marker>{inner}</c:marker>"), decls);
+    put(kids, &["marker"], &[child("c:marker", el)], SERIES, "");
 }
 
 /// A run's properties (`a:defRPr`, `a:rPr`) with what `format` says of
@@ -745,6 +829,49 @@ fn default_look(chart: &Chart, part: Part) -> Option<String> {
     })
 }
 
+/// The colour the series of `index` is drawn in, as a fill.
+pub(super) fn drawn_fill(chart: &Chart, index: u32) -> String {
+    let at = chart.series_at(index);
+    let color = at.map(|(p, n)| {
+        let plot = &chart.plots[p];
+        chart.drawn_color(plot, &plot.series[n])
+    });
+    match color {
+        Some(rgb) if rgb != chart.automatic_color(index) => {
+            super::edits::solid(rgb, &chart.accents)
+        }
+        _ => super::edits::toned(chart.automatic_tone(index)),
+    }
+}
+
+/// Says of a plot of lines that it has markers, as Excel does once one of
+/// its series has: `kids` are the plot's. Not where another series would
+/// take them, one that does not say.
+fn mark_plot(kids: &mut Vec<Child>, chart: &Chart, index: u32, decls: &str) {
+    let lines = chart
+        .series_at(index)
+        .is_some_and(|(plot, _)| matches!(chart.plots[plot].kind, PlotKind::Line { .. }));
+    let mut series = kids.iter().filter(|k| local(&k.name) == "ser");
+    if !lines
+        || find(kids, "marker").is_some()
+        || !series.all(|k| find(&children(&k.xml), "marker").is_some())
+    {
+        return;
+    }
+    let before = [
+        "grouping",
+        "varyColors",
+        "ser",
+        "dLbls",
+        "dropLines",
+        "hiLowLines",
+        "upDownBars",
+    ];
+    let at = after(kids, &before, 0);
+    let el = declared(r#"<c:marker val="1"/>"#, decls);
+    kids.insert(at, child("c:marker", el));
+}
+
 /// The text typed in the title `kids` are the children of, in the look
 /// `theirs` with nothing of its own.
 fn plain_title(kids: &mut Vec<Child>, theirs: &[Child], decls: &str) {
@@ -881,7 +1008,23 @@ pub(super) fn apply(
             if format.letters() {
                 letters(kids, order, format, decls);
             }
+            if let (Part::Series(index), true) = (part, format.marker != MarkerFormat::default()) {
+                let made = drawn_fill(chart, *index);
+                markers(kids, &format.marker, &made, &chart.accents, decls);
+            }
         });
+        if let Part::Series(index) = part
+            && format.marker != MarkerFormat::default()
+        {
+            changed(
+                &mut doc.children,
+                &steps[..steps.len() - 1],
+                chart,
+                &|kids| {
+                    mark_plot(kids, chart, *index, decls);
+                },
+            );
+        }
     }
     any.then(|| doc.to_xml())
 }

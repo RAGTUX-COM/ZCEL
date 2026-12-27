@@ -310,6 +310,9 @@ fn patch_series(
             || (plot.vary_colors && plot.series.len() == 1);
         changed |= patch_points(&mut kids, old, new, varies, points, ctx);
     }
+    if matches!(plot.kind, PlotKind::Pie { .. }) {
+        changed |= patch_explosion(&mut kids, old, new, ctx);
+    }
     changed |= details::patch_series(&mut kids, (was, old), (plot, new), ctx);
     if !changed {
         return None;
@@ -449,6 +452,66 @@ fn patch_points(
     changed
 }
 
+/// How far the slices of a pie series' `kids` are pulled out, as `new`
+/// has it. `true` if that changed anything.
+fn patch_explosion(kids: &mut Vec<Child>, old: &Series, new: &Series, ctx: &Ctx<'_>) -> bool {
+    let (was, now) = (&old.detail, &new.detail);
+    if (was.explosion, &was.exploded) == (now.explosion, &now.exploded) {
+        return false;
+    }
+    let by = |by: u32| {
+        ctx.el(
+            "c:explosion",
+            format!(r#"<c:explosion val="{}"/>"#, by.min(400)),
+        )
+    };
+    let set = |kids: &mut Vec<Child>, value: Option<u32>, before: &[&str], from: usize| {
+        kids.retain(|k| local(&k.name) != "explosion");
+        if let Some(value) = value {
+            let at = after(kids, before, from);
+            kids.insert(at, by(value));
+        }
+    };
+    let whole = Some(now.explosion).filter(|by| *by > 0);
+    set(kids, whole, &["idx", "order", "tx", "spPr"], 0);
+    let mut there = Vec::new();
+    for kid in kids.iter_mut().filter(|k| local(&k.name) == "dPt") {
+        let Some(point) = index_of(&kid.xml) else {
+            continue;
+        };
+        there.push(point);
+        let own = of_point(&now.exploded, point).copied();
+        if of_point(&was.exploded, point).copied() == own {
+            continue;
+        }
+        let mut parts = children(&kid.xml);
+        set(
+            &mut parts,
+            own,
+            &["idx", "invertIfNegative", "marker", "bubble3D"],
+            1,
+        );
+        if let Some(xml) = rebuilt(&kid.xml, &parts) {
+            kid.xml = xml;
+        }
+    }
+    for &(point, out) in &now.exploded {
+        if there.contains(&point) {
+            continue;
+        }
+        let start = after(kids, &["idx", "order", "tx", "spPr", "explosion"], 0);
+        let before = kids[start..]
+            .iter()
+            .take_while(|k| local(&k.name) == "dPt" && index_of(&k.xml) < Some(point));
+        let at = start + before.count();
+        let xml = format!(
+            r#"<c:dPt><c:idx val="{point}"/><c:bubble3D val="0"/><c:explosion val="{out}"/></c:dPt>"#
+        );
+        kids.insert(at, ctx.el("c:dPt", xml));
+    }
+    true
+}
+
 /// A line or scatter series' marker: shown or not, and its colours
 /// following the series' (the fill for points with no line, the outline
 /// for a line's).
@@ -487,9 +550,18 @@ fn patch_marker(
                     ctx.el("c:symbol", format!(r#"<c:symbol val="{want}"/>"#)),
                 ),
             }
-            if shown && find(&parts, "size").is_none() {
-                let at = after(&parts, &["symbol"], 0);
-                parts.insert(at, ctx.el("c:size", r#"<c:size val="5"/>"#.to_owned()));
+            if shown {
+                // The size and the look Excel makes them in.
+                let made = formats::drawn_fill(ctx.chart, new.index);
+                for part in children(&formats::new_marker(&made, ctx.decls)) {
+                    let name = local(&part.name).to_owned();
+                    if find(&parts, &name).is_none() {
+                        let at = after(&parts, &["symbol", "size"], 0);
+                        parts.insert(at, part);
+                    }
+                }
+            } else {
+                parts.retain(|p| !matches!(local(&p.name), "size" | "spPr"));
             }
         }
     }
@@ -757,6 +829,7 @@ fn patch_lines(xml: &str, was: &Plot, plot: &Plot, ctx: &Ctx<'_>) -> Option<Stri
     let settings = [
         ("gapWidth", gap(was), gap(plot)),
         ("overlap", overlap(was), overlap(plot)),
+        ("firstSliceAng", angle(was), angle(plot)),
         ("holeSize", hole(was), hole(plot)),
     ];
     before.push("firstSliceAng");
@@ -817,14 +890,28 @@ pub(super) fn hole(plot: &Plot) -> Option<i32> {
     }
 }
 
+/// How far round a pie's first slice starts.
+fn angle(plot: &Plot) -> Option<i32> {
+    match plot.kind {
+        PlotKind::Pie { first_angle, .. } => Some(first_angle.round().clamp(0., 360.) as i32),
+        _ => None,
+    }
+}
+
 /// Whether two plots are of one kind, but for how far apart their bars
-/// are and the size of their hole, which can be set where they are.
+/// are, where their first slice starts and the size of their hole, which
+/// can be set where they are.
 fn same_kind(a: &Plot, b: &Plot) -> bool {
     let bare = |p: &Plot| {
         let mut kind = p.kind.clone();
         match &mut kind {
             PlotKind::Bar { gap, overlap, .. } => (*gap, *overlap) = (0., 0.),
-            PlotKind::Pie { hole, .. } if *hole > 0. => *hole = 1.,
+            PlotKind::Pie { hole, first_angle } => {
+                *first_angle = 0.;
+                if *hole > 0. {
+                    *hole = 1.;
+                }
+            }
             _ => {}
         }
         kind

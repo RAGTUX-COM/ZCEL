@@ -95,8 +95,10 @@ fn theme(index: u8, light: Option<(f64, f64)>) -> Ink {
         }
     }
     let of = zcel_io::load(&source()).unwrap().book.theme().colors.colors;
+    let seen = color.resolve(&of, Rgba::BLACK);
     Ink {
-        rgb: color.resolve(&of, Rgba::BLACK).rgb,
+        rgb: seen.rgb,
+        alpha: seen.alpha,
         theme: Some(color),
     }
 }

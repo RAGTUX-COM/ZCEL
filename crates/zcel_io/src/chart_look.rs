@@ -116,6 +116,7 @@ fn paint(node: &Node, accents: &[u32; 6]) -> Option<Paint> {
                         (side("l") + 1. - side("r")) / 2.,
                         (side("t") + 1. - side("b")) / 2.,
                     ),
+                    square: path.attr("path") != Some("circle"),
                     stops,
                 }
             }
@@ -583,10 +584,7 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
             let marker = ser.child("marker").and_then(|m| {
                 let symbol = match m.val("symbol")? {
                     "none" => return None,
-                    "square" => Symbol::Square,
-                    "diamond" => Symbol::Diamond,
-                    "triangle" => Symbol::Triangle,
-                    _ => Symbol::Circle,
+                    name => Symbol::named(name).unwrap_or(Symbol::Circle),
                 };
                 // From 2 to 72, as Excel takes them.
                 let size = m.child("size").and_then(|s| number(s, "val"));

@@ -209,7 +209,7 @@ fn shade(accent: u8, part: f64, more: f64) -> ShapeColor {
 }
 
 /// The `n`th of the preset gradients: five kinds in six accents.
-fn preset(n: usize) -> Gradient {
+pub(super) fn preset(n: usize) -> Gradient {
     let accent = 4 + (n % 6) as u8;
     let of = |stops: &[(f64, f64, f64)]| {
         let stops = stops.iter();
@@ -798,9 +798,21 @@ impl GridState {
             What::TurnsWithShape => Part::Fill,
             _ => return None,
         };
-        let Some(Fill::Gradient(mut gradient)) = self.paints(part).into_iter().next() else {
+        let Some(Fill::Gradient(gradient)) = self.paints(part).into_iter().next() else {
             return None;
         };
+        let gradient = self.gradient_after(gradient, memory, what, value)?;
+        Some(part.edit(Fill::Gradient(gradient)))
+    }
+
+    /// `gradient` as a control of it changes it.
+    pub(super) fn gradient_after(
+        &self,
+        mut gradient: Gradient,
+        memory: &mut FormatMemory,
+        what: What,
+        value: &Value,
+    ) -> Option<Gradient> {
         let at = memory.stop.min(gradient.stops.len().checked_sub(1)?);
         match (what, value) {
             (What::GradientPreset(_), Value::Choice(to)) => {
@@ -893,7 +905,7 @@ impl GridState {
             (What::TurnsWithShape, Value::On(on)) => gradient.turns = *on,
             _ => return None,
         }
-        Some(part.edit(Fill::Gradient(gradient)))
+        Some(gradient)
     }
 }
 
@@ -919,7 +931,7 @@ pub(super) fn dash_combo(chosen: Option<usize>) -> Control {
     Control::Combo(names(&DASHES), chosen)
 }
 
-fn gradient_rows(part: Part, gradient: &Gradient, memory: &FormatMemory) -> Vec<Row> {
+pub(super) fn gradient_rows(part: Part, gradient: &Gradient, memory: &FormatMemory) -> Vec<Row> {
     let (kind, directions, direction, angle) = match gradient.way {
         GradientWay::Linear { angle, .. } => (
             0,

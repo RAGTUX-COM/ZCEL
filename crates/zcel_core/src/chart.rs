@@ -43,7 +43,7 @@ pub use elements::{
 };
 pub use extended::{Bins, BoxOptions, Extended, ParentLabels};
 pub use fit::{Fit, error_extents, fit};
-pub use format::{Dash, FormatEdit, Ink, PartFormat, Takes};
+pub use format::{Dash, Fade, FormatEdit, Ink, MarkerEdit, MarkerFormat, PartFormat, Takes};
 pub use forms::{ChartChoice, ChartForm, Combo, SeriesForm, set_series_form};
 pub use look::Face;
 pub use parts::{Handles, Part, Parts, Step};
@@ -307,6 +307,28 @@ impl SeriesDetail {
     pub fn pulled(&self, point: u32) -> u32 {
         let own = of_point(&self.exploded, point);
         own.map_or(self.explosion, |by| *by).min(400)
+    }
+
+    /// Pulls slice `point` out so far, or every slice with none; says
+    /// whether that changes anything.
+    pub fn pull(&mut self, point: Option<u32>, by: u32) -> bool {
+        let by = by.min(400);
+        let was = (self.explosion, self.exploded.clone());
+        match point {
+            None => {
+                self.explosion = by;
+                self.exploded.clear();
+            }
+            Some(point) if self.pulled(point) != by => {
+                self.exploded.retain(|(i, _)| *i != point);
+                if by != self.explosion {
+                    let at = self.exploded.partition_point(|(i, _)| *i < point);
+                    self.exploded.insert(at, (point, by));
+                }
+            }
+            Some(_) => {}
+        }
+        was != (self.explosion, self.exploded.clone())
     }
 }
 
@@ -1694,9 +1716,16 @@ fn pie(
         true => 0.9,
         false => 1.,
     };
-    let radius = ((r - l).min(b - t) / 2. * share).max(4.);
+    // Smaller with every slice of a series pulled out, not with one alone.
+    let drawn = match hole > 0. {
+        true => &chart.plots[0].series[..],
+        false => chart.plots[0].series.get(..1).unwrap_or_default(),
+    };
+    let out = drawn.iter().map(|s| s.detail.explosion.min(400)).max();
+    let whole = ((r - l).min(b - t) / 2. * share).max(4.);
+    let radius = whole / (1. + out.unwrap_or(0) as f32 / 100.);
     let inner = radius * hole.clamp(0., 0.95);
-    let around = own.unwrap_or((cx - radius, cy - radius, radius * 2., radius * 2.));
+    let around = own.unwrap_or((cx - whole, cy - whole, whole * 2., whole * 2.));
     parts::note_box(Part::PlotArea, around);
     // One shadow for the whole, under every slice.
     let plot = &chart.plots[0];
@@ -1712,7 +1741,8 @@ fn pie(
             line: None,
             shadow,
         };
-        if shadow.shadow.is_some() {
+        // Slices apart are not one, and have none here.
+        if shadow.shadow.is_some() && radius == whole {
             look::paint(&circle((cx, cy), radius), &shadow, chart.ground(), marks);
         }
     }
@@ -1784,10 +1814,10 @@ fn ring(
     }
     let ground = chart.ground();
     // Angles run clockwise from the top.
-    let at = |angle: f64, radius: f32| {
+    let from_middle = |(x, y): (f32, f32), angle: f64, radius: f32| {
         (
-            cx + radius * angle.sin() as f32,
-            cy - radius * angle.cos() as f32,
+            x + radius * angle.sin() as f32,
+            y - radius * angle.cos() as f32,
         )
     };
     let first = f64::from(first_angle).to_radians();
@@ -1808,7 +1838,11 @@ fn ring(
         };
         let start = first + from * std::f64::consts::TAU;
         let sweep = (to - from) * std::f64::consts::TAU;
-        slices.push((i, start + sweep / 2.));
+        // Pulled out along its middle.
+        let out = radius * spec.detail.pulled(i as u32) as f32 / 100.;
+        let middle = from_middle((cx, cy), start + sweep / 2., out);
+        let at = |angle: f64, radius: f32| from_middle(middle, angle, radius);
+        slices.push((i, start + sweep / 2., out));
         let steps = ((sweep / 0.05).ceil() as usize).max(2);
         let arc = |radius: f32| (0..=steps).map(move |s| (s, radius));
         let mut points: Vec<(f32, f32)> = arc(radius)
@@ -1821,7 +1855,7 @@ fn ring(
                     .map(|(s, radius)| at(start + sweep * s as f64 / steps as f64, radius)),
             );
         } else {
-            points.push((cx, cy));
+            points.push(middle);
         }
         parts::note(
             Part::Point {
@@ -1832,7 +1866,7 @@ fn ring(
                 let outer = [points[0], points[steps]];
                 let within = match inner > 0. {
                     true => vec![points[steps + 1], points[points.len() - 1]],
-                    false => vec![(cx, cy)],
+                    false => vec![middle],
                 };
                 parts::Shape::Area {
                     points: points.clone(),

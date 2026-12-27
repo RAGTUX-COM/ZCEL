@@ -9,18 +9,21 @@
 use std::sync::Arc;
 
 use zcel_core::DrawingId;
-use zcel_core::chart::look::{Paint, Stroke};
+use zcel_core::chart::look::{Paint, Stroke, Symbol};
 use zcel_core::chart::{
     self, AxisOptions, AxisPart, Chart, ChartElement, Crossing, Dash, DataLabels, ErrorAmount,
-    FormatEdit, LabelPos, LabelSide, LegendPos, PlotKind, TickMark, TrendKind, Trendline, UNITS,
+    Fade, FormatEdit, LabelPos, LabelSide, LegendPos, MarkerEdit, PlotKind, TickMark, TrendKind,
+    Trendline, UNITS,
 };
 use zcel_core::shape::color::ShapeColor;
+use zcel_core::shape::{Gradient, GradientWay};
 use zcel_io::shapes::{LetterEdit, ShapeEdit};
 
 use super::super::GridState;
-use super::paint::{DASHES, dash_combo};
+use super::paint::{DASHES, dash_combo, gradient_rows, preset, with_opaque};
 use super::{
-    Control, FormatPage, Part, Row, Section, Unit, Value, What, missing, number, row, slider,
+    Control, FormatMemory, FormatPage, Part, Row, Section, Unit, Value, What, missing, number, row,
+    slider,
 };
 
 /// Pixels to the point.
@@ -82,6 +85,22 @@ pub enum ChartWhat {
     ErrorPercent,
     ErrorDeviations,
     TableKeys,
+    /// Of a pie: how far round its first slice starts, and how far the
+    /// slices, or the one selected, are pulled out.
+    FirstAngle,
+    Explosion,
+    /// The markers of a line: whether there are any, which, how large, and
+    /// their fill and outline.
+    Markers,
+    MarkerKind,
+    MarkerSize,
+    MarkerFill,
+    MarkerFillColor,
+    MarkerFillClear,
+    MarkerLine,
+    MarkerLineColor,
+    MarkerLineClear,
+    MarkerWeight,
 }
 
 /// What of an axis is a number or worked out from the values.
@@ -111,6 +130,18 @@ const SIDES: [(&str, LabelSide); 4] = [
     ("High", LabelSide::High),
     ("Low", LabelSide::Low),
     ("None", LabelSide::None),
+];
+/// The names a screen reader is given for the pictures of Excel's list.
+const MARKERS: [(&str, Symbol); 9] = [
+    ("Square", Symbol::Square),
+    ("Diamond", Symbol::Diamond),
+    ("Triangle", Symbol::Triangle),
+    ("X", Symbol::X),
+    ("Star", Symbol::Star),
+    ("Short Line", Symbol::Dot),
+    ("Long Line", Symbol::Dash),
+    ("Circle", Symbol::Circle),
+    ("Plus", Symbol::Plus),
 ];
 const LEGENDS: [LegendPos; 4] = [
     LegendPos::Top,
@@ -355,7 +386,11 @@ impl GridState {
 
     /// What `page` shows of the selected part of a chart; `None` for what
     /// the page of any object shows.
-    pub(super) fn part_sections(&self, page: FormatPage) -> Option<Vec<Section>> {
+    pub(super) fn part_sections(
+        &self,
+        page: FormatPage,
+        memory: &FormatMemory,
+    ) -> Option<Vec<Section>> {
         let (_, chart, part) = self.part_shown()?;
         let off = |mut sections: Vec<Section>| {
             for row in sections.iter_mut().flat_map(|s| &mut s.rows) {
@@ -364,7 +399,7 @@ impl GridState {
             sections
         };
         Some(match page {
-            FormatPage::FillLine => self.part_fill_line(&chart, part),
+            FormatPage::FillLine => self.part_fill_line(&chart, part, memory),
             FormatPage::Effects => {
                 let mut sections = off(self.effect_sections());
                 let kept: &[&str] = match part {
@@ -418,7 +453,59 @@ impl GridState {
             .unwrap_or_else(|| ShapeColor::rgb(drawn))
     }
 
-    fn part_fill_line(&self, chart: &Chart, part: chart::Part) -> Vec<Section> {
+    /// The gradient a part is filled with, its colours by their names in
+    /// the theme where they were picked there or are its accents.
+    fn part_gradient(&self, chart: &Chart, part: chart::Part) -> Option<Gradient> {
+        let (stops, way) = match chart.part_surface(part)?.fill {
+            Paint::Linear { angle, stops } => {
+                let way = GradientWay::Linear {
+                    angle: f64::from(angle),
+                    scaled: true,
+                };
+                (stops, way)
+            }
+            Paint::Radial {
+                center,
+                square,
+                stops,
+            } => {
+                let (x, y) = (f64::from(center.0), f64::from(center.1));
+                let focus = [x, y, x, y];
+                let way = match square {
+                    true => GradientWay::Rect(focus),
+                    false => GradientWay::Circle(focus),
+                };
+                (stops, way)
+            }
+            _ => return None,
+        };
+        let set = chart.part_format(part).and_then(|f| f.gradient.as_ref());
+        if let Some(fade) = set {
+            return Some(fade.gradient.clone());
+        }
+        let color = |shade: &chart::look::Shade| {
+            let accent = chart.accents.iter().position(|a| *a == shade.rgb);
+            let color = accent.map_or(ShapeColor::rgb(shade.rgb), |n| {
+                ShapeColor::theme(4 + n as u8)
+            });
+            with_opaque(&color, f64::from(shade.alpha))
+        };
+        Some(Gradient {
+            stops: stops
+                .iter()
+                .map(|(at, shade)| (f64::from(*at), color(shade)))
+                .collect(),
+            way,
+            turns: true,
+        })
+    }
+
+    fn part_fill_line(
+        &self,
+        chart: &Chart,
+        part: chart::Part,
+        memory: &FormatMemory,
+    ) -> Vec<Section> {
         let takes = chart.part_takes(part);
         let surface = chart.part_surface(part);
         let mut sections = Vec::new();
@@ -438,7 +525,7 @@ impl GridState {
                 _ => None,
             };
             let chosen = match fill {
-                _ if automatic == Some(true) && !matches!(fill, Some(Paint::None)) => 5,
+                Some(Paint::Solid(_)) if automatic == Some(true) => 5,
                 None | Some(Paint::None) => 0,
                 Some(Paint::Solid(_)) => 1,
                 Some(Paint::Pattern { .. }) => 4,
@@ -447,7 +534,7 @@ impl GridState {
             let ways = [
                 ("No fill", true),
                 ("Solid fill", true),
-                ("Gradient fill", chosen == 2),
+                ("Gradient fill", true),
                 ("Picture or texture fill", false),
                 ("Pattern fill", chosen == 4),
                 ("Automatic", automatic.is_some()),
@@ -470,7 +557,13 @@ impl GridState {
                     )
                     .enabled(takes.fill),
                 );
-                rows.extend(clear(shade.alpha));
+                let what = What::Transparency(Part::Fill);
+                rows.push(clear(what, shade.alpha).enabled(takes.fill));
+            }
+            if let (2, Some(gradient)) = (chosen, self.part_gradient(chart, part)) {
+                let mut more = gradient_rows(Part::Fill, &gradient, memory);
+                more.iter_mut().for_each(|row| row.enabled &= takes.fill);
+                rows.extend(more);
             }
             sections.push(Section {
                 title: "Fill",
@@ -507,11 +600,188 @@ impl GridState {
                 )
                 .enabled(takes.line),
             );
-            rows.extend(clear(line.shade.alpha));
+            let what = What::Transparency(Part::Line);
+            rows.push(clear(what, line.shade.alpha).enabled(takes.line));
             rows.extend(line_rows(&line, takes.line));
         }
         sections.push(Section { title, rows });
+        if takes.marker {
+            sections.extend(self.marker_sections(chart, part));
+        }
         sections
+    }
+
+    /// The colour of the markers of a series, their fill's or their
+    /// outline's, as it was picked.
+    fn marker_color(&self, chart: &Chart, index: u32, fill: bool, drawn: u32) -> ShapeColor {
+        let part = chart::Part::Series(index);
+        let set = chart.part_format(part).map(|f| &f.marker);
+        let ink = set.and_then(|m| match fill {
+            true => m.fill.as_ref()?.as_ref(),
+            false => m.line.as_ref()?.as_ref(),
+        });
+        ink.filter(|ink| ink.rgb == drawn)
+            .and_then(|ink| ink.theme.clone())
+            .or_else(|| {
+                let own = drawn == chart.automatic_color(index);
+                let of = chart.accents.iter().position(|a| own && *a == drawn)?;
+                Some(ShapeColor::theme(4 + of as u8))
+            })
+            .unwrap_or_else(|| ShapeColor::rgb(drawn))
+    }
+
+    /// What Excel has behind the Marker tab beside Line.
+    fn marker_sections(&self, chart: &Chart, part: chart::Part) -> Vec<Section> {
+        let Some(index) = part.series() else {
+            return Vec::new();
+        };
+        let marker = chart.markers_of(index);
+        // Whether they were chosen or are those of the style the file
+        // does not say.
+        let ways = [("Automatic", false), ("None", true), ("Built-in", true)];
+        let at = if marker.is_some() { 2 } else { 1 };
+        let mut rows = vec![set(
+            ChartWhat::Markers,
+            "Marker Options",
+            Control::Radios(ways.into(), Some(at)),
+        )];
+        let Some((symbol, size, surface)) = marker else {
+            return vec![Section {
+                title: "Marker Options",
+                rows,
+            }];
+        };
+        let at = MARKERS.iter().position(|(_, s)| *s == symbol);
+        let points = f64::from(size / PX).round();
+        rows.extend([
+            set(
+                ChartWhat::MarkerKind,
+                "Type",
+                Control::Combo(names(&MARKERS), at),
+            ),
+            set(
+                ChartWhat::MarkerSize,
+                "Size",
+                number(Some(points), Unit::Count, (2., 72.), 1.),
+            ),
+        ]);
+        let mut fill = Vec::new();
+        let chosen = match surface.fill {
+            Paint::None => 0,
+            Paint::Solid(_) => 1,
+            _ => 2,
+        };
+        let ways = [
+            ("No fill", true),
+            ("Solid fill", true),
+            ("Gradient fill", false),
+        ];
+        fill.push(set(
+            ChartWhat::MarkerFill,
+            "Marker Fill",
+            Control::Radios(ways.into(), Some(chosen)),
+        ));
+        if let Paint::Solid(shade) = surface.fill {
+            let color = self.marker_color(chart, index, true, shade.rgb);
+            fill.push(set(
+                ChartWhat::MarkerFillColor,
+                "Fill Color",
+                Control::Color(Some(color)),
+            ));
+            fill.push(clear(What::Chart(ChartWhat::MarkerFillClear), shade.alpha));
+        }
+        let mut border = Vec::new();
+        let ways = [("No line", true), ("Solid line", true)];
+        border.push(set(
+            ChartWhat::MarkerLine,
+            "Marker Border",
+            Control::Radios(ways.into(), Some(usize::from(surface.line.is_some()))),
+        ));
+        if let Some(line) = surface.line {
+            let color = self.marker_color(chart, index, false, line.shade.rgb);
+            border.push(set(
+                ChartWhat::MarkerLineColor,
+                "Outline color",
+                Control::Color(Some(color)),
+            ));
+            let what = What::Chart(ChartWhat::MarkerLineClear);
+            border.push(clear(what, line.shade.alpha));
+            let points = f64::from((line.width / PX * 100.).round() / 100.);
+            border.push(set(
+                ChartWhat::MarkerWeight,
+                "Width",
+                number(Some(points), Unit::Points, (0., 1584.), 0.25),
+            ));
+        }
+        vec![
+            Section {
+                title: "Marker Options",
+                rows,
+            },
+            Section {
+                title: "Marker Fill",
+                rows: fill,
+            },
+            Section {
+                title: "Marker Border",
+                rows: border,
+            },
+        ]
+    }
+
+    /// What a control of the markers sets on those of the series of
+    /// `index`; `None` for the controls of something else.
+    fn marker_edit(
+        &self,
+        chart: &Chart,
+        index: u32,
+        what: ChartWhat,
+        value: &Value,
+    ) -> Option<MarkerEdit> {
+        let now = chart.markers_of(index);
+        let fill = now.as_ref().and_then(|m| match m.2.fill {
+            Paint::Solid(shade) => Some(shade),
+            _ => None,
+        });
+        let line = now.as_ref().and_then(|m| m.2.line).map(|l| l.shade);
+        let own = || chart::Part::Series(index);
+        let drawn = || {
+            let line = chart.part_surface(own()).and_then(|s| s.line);
+            line.map_or(chart.automatic_color(index), |l| l.shade.rgb)
+        };
+        let picked = |of_fill: bool, rgb: u32| self.marker_color(chart, index, of_fill, rgb);
+        let ink = |color: ShapeColor| Some(self.ink(&color));
+        let seen = |now: Option<chart::look::Shade>| now.map_or(1., |s| f64::from(s.alpha));
+        Some(match (what, value) {
+            (ChartWhat::Markers, Value::Choice(1)) => MarkerEdit::None,
+            (ChartWhat::Markers, Value::Choice(2)) if now.is_none() => {
+                MarkerEdit::Kind(Symbol::Circle)
+            }
+            (ChartWhat::MarkerKind, Value::Choice(to)) => MarkerEdit::Kind(MARKERS.get(*to)?.1),
+            (ChartWhat::MarkerSize, Value::Number(v)) => MarkerEdit::Size(*v as f32),
+            (ChartWhat::MarkerFill, Value::Choice(0)) => MarkerEdit::Fill(None),
+            (ChartWhat::MarkerFill, Value::Choice(1)) if fill.is_none() => {
+                MarkerEdit::Fill(ink(picked(true, drawn())))
+            }
+            (ChartWhat::MarkerFillColor, Value::Color(c)) => {
+                MarkerEdit::Fill(ink(with_opaque(c, seen(fill))))
+            }
+            (ChartWhat::MarkerFillClear, Value::Number(v)) => {
+                MarkerEdit::Fill(ink(cleared(&picked(true, fill?.rgb), *v)))
+            }
+            (ChartWhat::MarkerLine, Value::Choice(0)) => MarkerEdit::Line(None),
+            (ChartWhat::MarkerLine, Value::Choice(1)) if line.is_none() => {
+                MarkerEdit::Line(ink(picked(false, drawn())))
+            }
+            (ChartWhat::MarkerLineColor, Value::Color(c)) => {
+                MarkerEdit::Line(ink(with_opaque(c, seen(line))))
+            }
+            (ChartWhat::MarkerLineClear, Value::Number(v)) => {
+                MarkerEdit::Line(ink(cleared(&picked(false, line?.rgb), *v)))
+            }
+            (ChartWhat::MarkerWeight, Value::Number(v)) => MarkerEdit::Weight(*v as f32),
+            _ => return None,
+        })
     }
 
     fn part_text_fill(&self, chart: &Chart, part: chart::Part) -> Vec<Section> {
@@ -535,7 +805,7 @@ impl GridState {
                 "Fill Color",
                 Control::Color(Some(color)),
             ));
-            fill.extend(clear(1.));
+            fill.push(clear(What::Words, 1.).enabled(false));
         }
         let ways = [
             ("No line", false),
@@ -559,7 +829,7 @@ impl GridState {
         match part {
             P::Legend => vec![legend_section(chart)],
             P::Series(index) | P::Point { series: index, .. } => {
-                vec![series_section(chart, index)]
+                vec![series_section(chart, index, part.point())]
             }
             P::DataLabels(index) => self.label_sections(chart, index, false),
             P::DataLabel { series, .. } => self.label_sections(chart, series, true),
@@ -915,8 +1185,44 @@ impl GridState {
     /// Does what the user did with a control to the selected part of a
     /// chart, as one undoable step. `None` when it is for something else:
     /// no chart is selected alone, or it is of the chart as an object.
-    pub(super) fn set_part_format(&mut self, what: What, value: &Value) -> Option<bool> {
+    pub(super) fn set_part_format(
+        &mut self,
+        memory: &mut FormatMemory,
+        what: What,
+        value: &Value,
+    ) -> Option<bool> {
         let (_, chart, part) = self.part_shown()?;
+        let now = self.part_gradient(&chart, part);
+        let gradient = match (what, value, now) {
+            (What::Paint(Part::Fill), Value::Choice(2), None) => {
+                memory.stop = 0;
+                Some(preset(0))
+            }
+            (
+                What::GradientPreset(Part::Fill)
+                | What::GradientType(Part::Fill)
+                | What::GradientDirection(Part::Fill)
+                | What::GradientAngle(Part::Fill)
+                | What::Stop(Part::Fill)
+                | What::AddStop(Part::Fill)
+                | What::RemoveStop(Part::Fill)
+                | What::StopColor(Part::Fill)
+                | What::StopPosition(Part::Fill)
+                | What::StopTransparency(Part::Fill)
+                | What::StopBrightness(Part::Fill)
+                | What::TurnsWithShape,
+                _,
+                Some(now),
+            ) => match self.gradient_after(now, memory, what, value) {
+                Some(gradient) => Some(gradient),
+                None => return Some(false),
+            },
+            _ => None,
+        };
+        if let Some(gradient) = gradient {
+            let fade = Fade::new(gradient, &self.book.theme().colors.colors);
+            return Some(self.format_chart_part(&[FormatEdit::Gradient(fade)]));
+        }
         let edit = match (what, value) {
             (What::Chart(what), _) => return Some(self.set_part_option(part, what, value)),
             (What::Paint(Part::Fill), Value::Choice(5)) => {
@@ -927,25 +1233,27 @@ impl GridState {
             }
             (What::Paint(of @ (Part::Fill | Part::Line)), Value::Choice(to @ (0 | 1))) => {
                 // One already solid stays as it is.
-                let fill = of == Part::Fill;
-                let now = chart.part_surface(part)?;
-                let drawn = match (fill, &now.fill, now.line) {
-                    (true, Paint::Solid(shade), _) => Some(shade.rgb),
-                    (false, _, Some(line)) => Some(line.shade.rgb),
-                    _ => None,
-                };
-                let color = (*to == 1).then(|| {
-                    drawn.map_or(ShapeColor::theme(4), |rgb| {
-                        self.picked(&chart, part, of, rgb)
-                    })
-                });
-                match fill {
-                    true => ShapeEdit::Fill(color),
-                    false => ShapeEdit::Line(color),
+                let drawn = self.part_shade(&chart, part, of);
+                match (to, of) {
+                    (0, Part::Fill) => ShapeEdit::Fill(None),
+                    (0, _) => ShapeEdit::Line(None),
+                    _ => paint_of(
+                        of,
+                        drawn.map_or(ShapeColor::theme(4), |(c, seen)| with_opaque(&c, seen)),
+                    ),
                 }
             }
-            (What::Color(Part::Fill), Value::Color(c)) => ShapeEdit::Fill(Some(c.clone())),
-            (What::Color(Part::Line), Value::Color(c)) => ShapeEdit::Line(Some(c.clone())),
+            // As much shows through a colour as did through the last.
+            (What::Color(of @ (Part::Fill | Part::Line)), Value::Color(c)) => {
+                let seen = self.part_shade(&chart, part, of).map_or(1., |s| s.1);
+                paint_of(of, with_opaque(c, seen))
+            }
+            (What::Transparency(of @ (Part::Fill | Part::Line)), Value::Number(v)) => {
+                let Some((color, _)) = self.part_shade(&chart, part, of) else {
+                    return Some(false);
+                };
+                paint_of(of, cleared(&color, *v))
+            }
             (What::Color(Part::TextFill), Value::Color(c)) => {
                 ShapeEdit::Letters(LetterEdit::Color(Some(c.clone())))
             }
@@ -962,8 +1270,26 @@ impl GridState {
         Some(edit.is_some_and(|edit| self.format_chart_part(&[edit])))
     }
 
+    /// The one colour the fill or the outline of a part has, as it was
+    /// picked, and how much of it is seen.
+    fn part_shade(&self, chart: &Chart, part: chart::Part, of: Part) -> Option<(ShapeColor, f64)> {
+        let now = chart.part_surface(part)?;
+        let shade = match (of, now.fill, now.line) {
+            (Part::Fill, Paint::Solid(shade), _) => shade,
+            (Part::Line, _, Some(line)) => line.shade,
+            _ => return None,
+        };
+        let color = self.picked(chart, part, of, shade.rgb);
+        Some((color, f64::from(shade.alpha)))
+    }
+
     fn set_part_option(&mut self, part: chart::Part, what: ChartWhat, value: &Value) -> bool {
         use chart::Part as P;
+        if let (P::Series(index), Some((_, chart, _))) = (part, self.part_shown())
+            && let Some(edit) = self.marker_edit(&chart, index, what, value)
+        {
+            return self.format_chart_part(&[FormatEdit::Marker(edit)]);
+        }
         // What the cells say is what a format of its own starts from, and
         // a trendline's own name.
         let source = match (part, self.part_shown()) {
@@ -979,7 +1305,7 @@ impl GridState {
         self.set_on_chart(|chart| match part {
             P::Legend => set_legend(chart, what, value),
             P::Series(index) | P::Point { series: index, .. } => {
-                set_series(chart, index, what, value)
+                set_series(chart, (index, part.point()), what, value)
             }
             P::DataLabels(index) => set_labels(chart, index, what, value, source),
             P::Axis(n) => set_axis(chart, n % 4, what, value, source),
@@ -999,13 +1325,24 @@ impl GridState {
     }
 }
 
-/// The transparency of a colour, which zcel does not set on a chart.
-fn clear(alpha: f32) -> Vec<Row> {
+/// The transparency of a colour `alpha` of which is seen.
+fn clear(what: What, alpha: f32) -> Row {
     let percent = f64::from(((1. - alpha) * 100.).round());
-    missing(&[(
-        "Transparency",
-        slider(Some(percent), Unit::Percent, (0., 100.), 1.),
-    )])
+    let control = slider(Some(percent), Unit::Percent, (0., 100.), 1.);
+    row(what, "Transparency", control)
+}
+
+/// `color` given to the fill or to the outline.
+fn paint_of(of: Part, color: ShapeColor) -> ShapeEdit {
+    match of {
+        Part::Fill => ShapeEdit::Fill(Some(color)),
+        _ => ShapeEdit::Line(Some(color)),
+    }
+}
+
+/// `color` as much of which is seen as `clear` percent leaves.
+fn cleared(color: &ShapeColor, clear: f64) -> ShapeColor {
+    with_opaque(color, 1. - clear.clamp(0., 100.) / 100.)
 }
 
 fn line_rows(line: &Stroke, enabled: bool) -> Vec<Row> {
@@ -1070,34 +1407,41 @@ fn legend_section(chart: &Chart) -> Section {
     }
 }
 
-fn series_section(chart: &Chart, index: u32) -> Section {
+/// Of a series, or of its slice `point`.
+fn series_section(chart: &Chart, index: u32, point: Option<u32>) -> Section {
     let mut rows = Vec::new();
     let percent = |share: f32| Some(f64::from((share * 100.).round()));
     if let Some((plot, _)) = chart.series_at(index) {
         let plot = &chart.plots[plot];
         let forms = chart.series_forms();
         if let PlotKind::Pie { hole, first_angle } = plot.kind {
-            rows.extend(missing(&[
-                (
-                    "Angle of first slice",
-                    slider(Some(f64::from(first_angle)), Unit::Degrees, (0., 359.), 1.),
+            // One in three dimensions is turned as a whole.
+            let angle = chart.view.map_or(first_angle, |view| view.turn);
+            let out = chart.series_of(index).map(|s| {
+                f64::from(match point {
+                    Some(point) => s.detail.pulled(point),
+                    None => s.detail.explosion,
+                })
+            });
+            rows.push(set(
+                ChartWhat::FirstAngle,
+                "Angle of first slice",
+                slider(
+                    Some(f64::from(angle).rem_euclid(360.)),
+                    Unit::Degrees,
+                    (0., 360.),
+                    1.,
                 ),
-                (
-                    if hole > 0. {
-                        "Doughnut Explosion"
-                    } else {
-                        "Pie Explosion"
-                    },
-                    slider(
-                        chart
-                            .series_of(index)
-                            .map(|s| f64::from(s.detail.explosion)),
-                        Unit::Percent,
-                        (0., 400.),
-                        1.,
-                    ),
-                ),
-            ]));
+            ));
+            rows.push(set(
+                ChartWhat::Explosion,
+                match point {
+                    Some(_) => "Point Explosion",
+                    None if hole > 0. => "Doughnut Explosion",
+                    None => "Pie Explosion",
+                },
+                slider(out, Unit::Percent, (0., 400.), 1.),
+            ));
             if hole > 0. {
                 rows.push(set(
                     ChartWhat::Hole,
@@ -1346,8 +1690,13 @@ fn set_legend(chart: &mut Chart, what: ChartWhat, value: &Value) -> bool {
     }
 }
 
-fn set_series(chart: &mut Chart, index: u32, what: ChartWhat, value: &Value) -> bool {
-    let Some((plot, _)) = chart.series_at(index) else {
+fn set_series(
+    chart: &mut Chart,
+    (index, point): (u32, Option<u32>),
+    what: ChartWhat,
+    value: &Value,
+) -> bool {
+    let Some((plot, at)) = chart.series_at(index) else {
         return false;
     };
     match (what, value) {
@@ -1375,6 +1724,19 @@ fn set_series(chart: &mut Chart, index: u32, what: ChartWhat, value: &Value) -> 
                 }
                 _ => false,
             }
+        }
+        (ChartWhat::FirstAngle, Value::Number(v)) => {
+            let angle = (*v).round() as f32;
+            match (&mut chart.view, &mut chart.plots[plot].kind) {
+                (Some(view), PlotKind::Pie { .. }) => put(&mut view.turn, angle),
+                (None, PlotKind::Pie { first_angle, .. }) => put(first_angle, angle),
+                _ => false,
+            }
+        }
+        (ChartWhat::Explosion, Value::Number(v)) => {
+            let pie = matches!(chart.plots[plot].kind, PlotKind::Pie { .. });
+            let detail = &mut chart.plots[plot].series[at].detail;
+            pie && detail.pull(point, v.round().max(0.) as u32)
         }
         _ => false,
     }

@@ -36,7 +36,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 mod adjust;
 pub(crate) mod copies;
 pub mod edits;
-pub(crate) use edits::paint_xml;
+pub(crate) use edits::{gradient_text, paint_xml};
 mod looks;
 mod mend;
 mod omml;

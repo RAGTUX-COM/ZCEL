@@ -1065,7 +1065,7 @@ pub(super) fn pie_labels(
     (cx, cy): (f32, f32),
     (radius, inner): (f32, f32),
     squash: f32,
-    slices: &[(usize, f64)],
+    slices: &[(usize, f64, f32)],
     room: (f32, f32, f32, f32),
     measure: &dyn Fn(&str, f32, Face) -> f32,
     marks: &mut Vec<Mark>,
@@ -1079,7 +1079,7 @@ pub(super) fn pie_labels(
     let mut around: Vec<PieLabel> = Vec::new();
     // Those put somewhere by hand.
     let mut put: Vec<PieLabel> = Vec::new();
-    for &(i, angle) in slices {
+    for &(i, angle, out) in slices {
         let share = d.values.get(i).copied().flatten().map(|v| v.abs() / total);
         let Some(lines) = label_text(labels, d, i, share, true) else {
             continue;
@@ -1088,6 +1088,8 @@ pub(super) fn pie_labels(
         let (wide, high) = label_size(&lines, &look.0, measure);
         let half = (wide / 2. + PAD.0, high / 2. + PAD.1);
         let dir = (angle.sin() as f32, -angle.cos() as f32);
+        // The middle of a slice pulled out goes with it.
+        let (cx, cy) = (cx + out * dir.0, cy + out * dir.1 * squash);
         // How far out a label inside the edge has its middle.
         let within = radius - half.0.hypot(half.1);
         let r = match position {
@@ -1118,6 +1120,7 @@ pub(super) fn pie_labels(
         };
         let label = PieLabel {
             dir,
+            out,
             middle: match r {
                 Some(r) => (cx + r * dir.0, cy + r * dir.1 * squash),
                 None => (
@@ -1145,7 +1148,8 @@ pub(super) fn pie_labels(
     let lead = |label: &PieLabel, home: (f32, f32), marks: &mut Vec<Mark>| {
         let moved = (label.middle.0 - home.0).hypot(label.middle.1 - home.1);
         if moved > 10. {
-            let edge = (cx + radius * label.dir.0, cy + radius * label.dir.1);
+            let far = radius + label.out;
+            let edge = (cx + far * label.dir.0, cy + far * label.dir.1);
             // To the side of the label nearest the slice.
             let (mx, my) = label.middle;
             let side = if (mx - edge.0).abs() > label.half.0 {
@@ -1174,7 +1178,7 @@ pub(super) fn pie_labels(
         }
         // Over its slice it needs none.
         let (dx, dy) = (label.middle.0 - cx, (label.middle.1 - cy) / squash);
-        let outside = dx.hypot(dy) > radius;
+        let outside = dx.hypot(dy) > radius + label.out;
         if outside {
             lead(&label, home, marks);
         }
@@ -1187,10 +1191,13 @@ pub(super) fn pie_labels(
     }
 }
 
-/// A label of a slice: which way from the middle of the pie the slice is,
+/// A label of a slice (its place in the series, which way it is and how
+/// far it is pulled out): which way from the middle of the pie the slice is,
 /// where the label's middle is and how far its box reaches from there.
 struct PieLabel {
     dir: (f32, f32),
+    /// How far the slice is pulled out.
+    out: f32,
     middle: (f32, f32),
     half: (f32, f32),
     lines: Vec<String>,

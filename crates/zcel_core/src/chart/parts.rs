@@ -336,6 +336,14 @@ impl Part {
     }
 
     /// The index of the series it is of, or a part of.
+    pub fn point(self) -> Option<u32> {
+        match self {
+            Self::Point { point, .. } | Self::DataLabel { point, .. } => Some(point),
+            _ => None,
+        }
+    }
+
+    /// The series it is of, by its index.
     pub fn series(self) -> Option<u32> {
         match self {
             Self::Series(series)
