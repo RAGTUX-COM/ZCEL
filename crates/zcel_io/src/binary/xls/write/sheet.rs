@@ -233,7 +233,7 @@ impl Writer<'_> {
         place: usize,
     ) -> Vec<u8> {
         let mut out = Records::default();
-        self.before(&root, place, &mut out);
+        self.before(&root, part, place, &mut out);
         let used = rows.as_ref().and_then(|rows| rows.used);
         let [r1, r2, c1, c2] = used.map_or([0; 4], |[r1, r2, c1, c2]| [r1, r2 + 1, c1, c2 + 1]);
         let mut data = Vec::new();
@@ -251,7 +251,7 @@ impl Writer<'_> {
     }
 
     /// Everything up to the first row.
-    fn before(&mut self, root: &Node, place: usize, out: &mut Records) {
+    fn before(&mut self, root: &Node, part: &str, place: usize, out: &mut Records) {
         out.put(BEGIN, &super::beginning(0x10));
         out.0.extend(&self.calculation);
         let nothing = Node::default();
@@ -276,7 +276,7 @@ impl Writer<'_> {
         data.u16(twips(number(format, "defaultRowHeight").unwrap_or(15.)));
         out.put(0x0225, &data);
         out.number(0x0081, properties(root.child("sheetPr")));
-        self.page(root, out);
+        self.page(root, part, out);
         self.protection(root, out);
         out.number(0x0055, whole(format, "baseColWidth").unwrap_or(8));
         for node in root.child("cols").into_iter().flat_map(|c| c.all("col")) {
@@ -632,6 +632,8 @@ impl Writer<'_> {
             .into_iter()
             .flat_map(|m| m.all("mergeCell"))
             .filter_map(|m| range(m, "ref"))
+            // One of which only a cell is left is none.
+            .filter(|[r1, r2, c1, c2]| r1 < r2 || c1 < c2)
             .collect();
         // As many as a record has room for.
         for some in merges.chunks((MOST - 2) / 8) {
@@ -796,7 +798,7 @@ fn pixels(points: f64) -> u32 {
 }
 
 impl Sizes {
-    fn new(root: &Node, heights: HashMap<u32, u32>) -> Self {
+    pub(super) fn new(root: &Node, heights: HashMap<u32, u32>) -> Self {
         // Digits are seven pixels wide in the usual font.
         let of = |node: &Node, name: &str| {
             let width = number(node, name)?;

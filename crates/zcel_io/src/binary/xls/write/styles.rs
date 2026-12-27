@@ -30,11 +30,18 @@ const PALETTE: [u32; 56] = [
 const USUAL: usize = 15;
 /// The most cell formats Excel takes in a file of this kind.
 const MOST_FORMATS: usize = 4_050;
-/// The numbers formats of the workbook's own may have.
-const OWN_NUMBERS: std::ops::RangeInclusive<u16> = 164..=382;
+/// The first number a number format of the workbook's own has.
+const OWN_NUMBERS: u16 = 164;
+/// The most number formats Excel reads, its own among them where the file
+/// says those too.
+const MOST_NUMBERS: usize = 206;
+/// The most fonts Excel reads. It shows the text of those past it in the
+/// first one, and refuses a file with thousands.
+const MOST_FONTS: usize = 510;
 
 const MANY_FORMATS: &str = "some cell formats, of which this format holds 4,050";
-const MANY_NUMBERS: &str = "some number formats, of which this format holds 219";
+const MANY_NUMBERS: &str = "some number formats, of which this format holds 206";
+const MANY_FONTS: &str = "some fonts, of which this format holds 510";
 const LOOSE_COLORS: &str = "the exact colors of some text within cells";
 
 /// The 56 colours of the workbook and the theme's.
@@ -175,11 +182,32 @@ impl Styles {
         if fonts.is_empty() {
             fonts.push(&nothing);
         }
+        let mut places: Vec<usize> = Vec::new();
+        let mut like_first = None;
         for node in &fonts {
             let font = out.font(node);
-            let place = out.fonts.len() as u16;
-            out.known.entry(font.clone()).or_insert(place);
-            out.fonts.push(font);
+            // The first is the workbook's own, and what a newer record says
+            // of it holds for texts too: one like it is another.
+            let known = match out.known.get(&font) {
+                Some(0) => like_first,
+                other => other.copied(),
+            };
+            let place = match known {
+                Some(place) => place,
+                None if out.fonts.len() >= MOST_FONTS => {
+                    lost.add(MANY_FONTS);
+                    out.near(&font)
+                }
+                None => {
+                    let place = out.fonts.len() as u16;
+                    if *out.known.entry(font.clone()).or_insert(place) != place {
+                        like_first = Some(place);
+                    }
+                    out.fonts.push(font);
+                    place
+                }
+            };
+            places.push(place.into());
         }
         // Number 4 is never used, and those before it are always there.
         while out.fonts.len() < 4 {
@@ -193,7 +221,7 @@ impl Styles {
             let place = whole::<usize>(node, "fontId").unwrap_or(0);
             let number = whole::<u16>(node, "numFmtId").unwrap_or(0);
             let look = Look {
-                font: place.min(fonts.len() - 1),
+                font: places[place.min(fonts.len() - 1)],
                 font_node: fonts.get(place).copied().unwrap_or(&nothing),
                 number: numbers.get(&number).copied().unwrap_or(number),
                 fill: fill.unwrap_or(&nothing),
@@ -257,7 +285,8 @@ impl Styles {
     /// another here, of which there are fewer.
     fn numbers_of(&mut self, root: &Node, lost: &mut Lost) -> HashMap<u16, u16> {
         let mut out = HashMap::new();
-        let mut next = *OWN_NUMBERS.start();
+        let mut next = OWN_NUMBERS;
+        let mut count = 0;
         for node in root
             .child("numFmts")
             .into_iter()
@@ -267,12 +296,14 @@ impl Styles {
             else {
                 continue;
             };
-            let number = if id < *OWN_NUMBERS.start() {
-                id
-            } else if next > *OWN_NUMBERS.end() {
+            if count == MOST_NUMBERS {
                 lost.add(MANY_NUMBERS);
-                out.insert(id, 0);
+                out.insert(id, if id < OWN_NUMBERS { id } else { 0 });
                 continue;
+            }
+            count += 1;
+            let number = if id < OWN_NUMBERS {
+                id
             } else {
                 next += 1;
                 next - 1
@@ -323,6 +354,20 @@ impl Styles {
         Font(out)
     }
 
+    /// The place of the font nearest in size to `font` of those with its
+    /// name and weight, or of the first.
+    fn near(&self, font: &Font) -> u16 {
+        let alike = |other: &Font| {
+            other.0[2..4] == font.0[2..4]
+                && other.0[6..8] == font.0[6..8]
+                && other.0[14..] == font.0[14..]
+        };
+        let size = |font: &Font| i32::from(u16::from_le_bytes([font.0[0], font.0[1]]));
+        let alike = (0..self.fonts.len()).filter(|place| alike(&self.fonts[*place]));
+        let nearest = alike.min_by_key(|place| (size(&self.fonts[*place]) - size(font)).abs());
+        nearest.unwrap_or(0) as u16
+    }
+
     /// The number of the font a piece of text has as `node`.
     fn font_of_text(&mut self, node: &Node, lost: &mut Lost) -> u16 {
         let color = color(node.child("color"));
@@ -332,7 +377,10 @@ impl Styles {
         let font = self.font(node);
         let place = match self.known.get(&font) {
             Some(place) => *place,
-            None if self.fonts.len() >= usize::from(u16::MAX) => 0,
+            None if self.fonts.len() >= MOST_FONTS => {
+                lost.add(MANY_FONTS);
+                self.near(&font)
+            }
             None => {
                 let place = self.fonts.len() as u16;
                 self.fonts.push(font.clone());
@@ -356,7 +404,11 @@ impl Styles {
             // Text before the first change has the cell's font.
             if look.is_some() || !out.runs.is_empty() || always {
                 let font = look.map_or(0, |look| self.font_of_text(look, lost));
-                if let Ok(at) = u16::try_from(place)
+                let at = u16::try_from(place);
+                // The run before had no text: Excel refuses a file where two
+                // fonts start at one place.
+                out.runs.pop_if(|(last, _)| Ok(*last) == at);
+                if let Ok(at) = at
                     && out.runs.last().is_none_or(|(_, last)| *last != font)
                 {
                     out.runs.push((at, font));
@@ -695,4 +747,84 @@ fn checksum<'a>(bytes: impl Iterator<Item = &'a u8>) -> u32 {
     bytes.fold(0, |sum, byte| {
         sum << 8 ^ table[usize::from((sum >> 24) as u8 ^ byte)]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::xml::Pull;
+    use super::*;
+
+    fn node(xml: &str) -> Node {
+        super::super::super::super::source::root(Pull::new(&mut xml.as_bytes()).all()).unwrap()
+    }
+
+    /// Excel refuses a file where two fonts start at one place.
+    #[test]
+    fn a_run_without_text_starts_no_font() {
+        let mut lost = Lost::default();
+        let nothing = Node::default();
+        let mut styles = Styles::new(&nothing, &nothing, &mut lost);
+        let run = |look: &str, text: &str| format!("<r><rPr><{look}/></rPr><t>{text}</t></r>");
+        for (runs, places) in [
+            (vec![run("b", ""), run("i", "abc")], vec![0]),
+            (
+                vec![run("b", "ab"), run("i", ""), run("u", "c")],
+                vec![0, 2],
+            ),
+            (vec![run("b", "ab"), run("i", ""), run("b", "c")], vec![0]),
+        ] {
+            let text = node(&format!("<si>{}</si>", runs.concat()));
+            let text = styles.rich(&text, false, &mut lost);
+            let found: Vec<u16> = text.runs.iter().map(|run| run.0).collect();
+            assert_eq!(found, places);
+        }
+    }
+
+    /// No more fonts are written than Excel reads, and the texts of the
+    /// others are in one like theirs.
+    #[test]
+    fn there_are_as_many_fonts_as_excel_reads() {
+        let font = |i: usize| {
+            let name = if i.is_multiple_of(2) {
+                "Arial"
+            } else {
+                "Calibri"
+            };
+            format!(r#"<font><sz val="{}"/><name val="{name}"/></font>"#, 5 + i)
+        };
+        // Each of them twice.
+        let fonts: String = (0..2 * MOST_FONTS).map(|i| font(i / 2)).collect();
+        let root = node(&format!("<styleSheet><fonts>{fonts}</fonts></styleSheet>"));
+        let mut lost = Lost::default();
+        let mut styles = Styles::new(&root, &Node::default(), &mut lost);
+        assert_eq!(styles.fonts.len(), MOST_FONTS);
+        // The first is the workbook's own, whatever is like it.
+        assert_eq!(lost.0, [MANY_FONTS]);
+        let mut lost = Lost::default();
+        let text =
+            node(r#"<si><r><rPr><sz val="4"/><rFont val="Calibri"/></rPr><t>a</t></r></si>"#);
+        let text = styles.rich(&text, false, &mut lost);
+        assert_eq!(lost.0, [MANY_FONTS]);
+        assert_eq!(styles.fonts.len(), MOST_FONTS);
+        // The second and the third are those like the first.
+        assert_eq!(text.runs, [(0, 2)]);
+    }
+
+    #[test]
+    fn there_are_as_many_number_formats_as_excel_reads() {
+        let codes: String = (0..300)
+            .map(|i| if i < 4 { 5 + i } else { 200 + i })
+            .map(|id| format!(r#"<numFmt numFmtId="{id}" formatCode="0.0"/>"#))
+            .collect();
+        let root = node(&format!(
+            "<styleSheet><numFmts>{codes}</numFmts></styleSheet>"
+        ));
+        let nothing = Node::default();
+        let mut lost = Lost::default();
+        let mut styles = Styles::new(&nothing, &nothing, &mut lost);
+        let numbers = styles.numbers_of(&root, &mut lost);
+        assert_eq!(lost.0, [MANY_NUMBERS]);
+        assert_eq!((numbers[&5], numbers[&204], numbers[&405]), (5, 164, 365));
+        assert_eq!(numbers[&406], 0);
+    }
 }

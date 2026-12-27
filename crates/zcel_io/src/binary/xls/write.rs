@@ -297,6 +297,16 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     })
 }
 
+/// A part that is no XML.
+fn bytes(archive: &Archive, name: &str) -> Option<Vec<u8>> {
+    let read = |r: &mut dyn BufRead| {
+        let mut out = Vec::new();
+        r.read_to_end(&mut out).ok()?;
+        Some(out)
+    };
+    archive.stream(name, read)?
+}
+
 fn too_large() -> Error {
     Error::from(std::io::Error::other(
         "the workbook is too large for an .xls file",
@@ -350,6 +360,11 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
         ("customXml/", "custom XML data"),
         ("xl/xmlMaps", "XML maps"),
         ("docProps/custom.xml", "custom document properties"),
+        ("xl/model/", "the data model"),
+        ("xl/revisions/", "the history of changes"),
+        ("xl/webextensions/", "add-ins of the web"),
+        ("customUI/", "changes to the ribbon"),
+        ("userCustomization/", "changes to the ribbon"),
     ] {
         if names.iter().any(|n| n.starts_with(start)) {
             lost.add(what);
@@ -357,6 +372,9 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
     }
     if workbook.child("customWorkbookViews").is_some() {
         lost.add("custom views");
+    }
+    if workbook.child("webPublishObjects").is_some() {
+        lost.add("what is published as web pages");
     }
     let styles = part(archive, "xl/styles.xml").unwrap_or_default();
     let formats = styles.child("cellXfs").into_iter().flat_map(Node::nodes);
@@ -542,19 +560,22 @@ impl Writer<'_> {
         }
         // Formulas with a name whose own formula the format cannot hold
         // cannot be held either, and nor can names with such names.
-        loop {
-            let before = self.formulas.gone.len();
-            for (place, name) in self.names.iter().enumerate() {
-                let of = Place::Name { sheet: name.sheet };
-                if !self.formulas.gone.contains(&place)
-                    && let Some(found) = self.formulas.compile(&name.formula, of)
-                    && found.gone
-                {
-                    self.formulas.gone.insert(place);
-                }
+        let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut gone = Vec::new();
+        for (place, name) in self.names.iter().enumerate() {
+            let of = Place::Name { sheet: name.sheet };
+            self.formulas.asked.clear();
+            let found = self.formulas.compile(&name.formula, of);
+            if found.is_some_and(|found| found.gone) {
+                gone.push(place);
             }
-            if self.formulas.gone.len() == before {
-                break;
+            for used in std::mem::take(&mut self.formulas.asked) {
+                users.entry(used).or_default().push(place);
+            }
+        }
+        while let Some(place) = gone.pop() {
+            if self.formulas.gone.insert(place) {
+                gone.extend(users.remove(&place).unwrap_or_default());
             }
         }
     }
@@ -961,6 +982,47 @@ fn other_book(address: &str, node: &Node, book: &OtherBook, out: &mut Records) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Names each of which is said with the next, the last with what the
+    /// format cannot hold, are each looked at once.
+    #[test]
+    fn a_chain_of_names_is_followed_once() {
+        const COUNT: usize = 60_000;
+        let names: String = (0..COUNT)
+            .map(|i| match i + 1 {
+                COUNT => format!(
+                    r#"<definedName name="n_{i}">_xlfn.LAMBDA(_xlpm.x,_xlpm.x)</definedName>"#
+                ),
+                next => format!(r#"<definedName name="n_{i}">n_{next}</definedName>"#),
+            })
+            .collect();
+        let of = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let link = |kind: &str, target: &str| {
+            format!(
+                r#"<Relationships><Relationship Id="a" Type="{of}/{kind}" Target="{target}"/></Relationships>"#
+            )
+        };
+        let parts = [
+            ("_rels/.rels", link("officeDocument", "xl/workbook.xml")),
+            (
+                "xl/_rels/workbook.xml.rels",
+                link("worksheet", "worksheets/sheet1.xml"),
+            ),
+            (
+                "xl/workbook.xml",
+                format!(
+                    r#"<workbook xmlns:r="{of}"><sheets><sheet name="S" r:id="a"/></sheets><definedNames>{names}</definedNames></workbook>"#
+                ),
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row r="1"><c r="A1"><f>n_0</f></c></row></sheetData></worksheet>"#.to_owned(),
+            ),
+        ];
+        let parts = parts.map(|(name, xml)| (name.to_owned(), xml.into_bytes()));
+        let package = super::super::super::zip_parts(parts.into_iter()).unwrap();
+        assert_eq!(write(package).unwrap().lost, [GONE]);
+    }
 
     #[test]
     fn an_address_is_written_folder_by_folder() {

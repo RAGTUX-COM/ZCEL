@@ -103,6 +103,8 @@ impl Pieces {
     /// change.
     pub(super) fn text(&mut self, text: &str, runs: &[(u16, u16)]) {
         let units = limited(text, 32_767);
+        // Nor does a font start where the text ends.
+        let runs = &runs[..runs.partition_point(|(at, _)| usize::from(*at) < units.len())];
         let mut head = Vec::new();
         head.u16(units.len() as u16);
         head.push(u8::from(is_wide(&units)) | u8::from(!runs.is_empty()) << 3);

@@ -480,6 +480,10 @@ impl Sizes {
     /// An anchor's corners in columns, rows and pixels, in the records'
     /// parts of them.
     fn anchor(&self, [c1, x1, r1, y1, c2, x2, r2, y2]: [u32; 8]) -> [u16; 8] {
+        // One that reaches past the last cell is moved until it does not.
+        let (right, down) = (c2.saturating_sub(255), r2.saturating_sub(65_535));
+        let (c1, c2) = (c1.saturating_sub(right), c2 - right);
+        let (r1, r2) = (r1.saturating_sub(down), r2 - down);
         let col = |c: u32, x: u32| {
             let c = c.min(255);
             [c as u16, part_in(x, self.width(c), 1024)]
@@ -503,4 +507,17 @@ pub(super) fn name_of_filter(sheet: &str, [r1, r2, c1, c2]: Range) -> String {
         zcel_core::column_name(c2),
         r2 + 1
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The box of a note in the last cell is as large as others.
+    #[test]
+    fn a_box_past_the_last_cell_is_moved() {
+        let sizes = Sizes::new(&Node::default(), HashMap::new());
+        let [c1, _, r1, _, c2, _, r2, _] = sizes.anchor([256, 15, 65_534, 10, 258, 15, 65_538, 4]);
+        assert_eq!([c1, r1, c2, r2], [253, 65_531, 255, 65_535]);
+    }
 }

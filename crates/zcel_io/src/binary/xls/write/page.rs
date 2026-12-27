@@ -1,12 +1,12 @@
 //! What a sheet has for its pages, and what its protection allows.
 
-use super::super::super::source::{is_set, number, whole};
+use super::super::super::source::{is_set, links, number, whole};
 use super::super::super::xlsb::IGNORED;
 use super::super::super::xml::Node;
 use super::records::{Put, Records};
 use super::sheet::{cell, ranges};
 use super::tokens::{COLS, ROWS};
-use super::{BEYOND, PASSWORDS, Writer};
+use super::{BEYOND, PASSWORDS, Writer, bytes};
 use crate::cells::unescape_excel;
 
 /// The most breaks a record of them has.
@@ -33,7 +33,7 @@ impl Writer<'_> {
         }
     }
 
-    pub(super) fn page(&mut self, root: &Node, out: &mut Records) {
+    pub(super) fn page(&mut self, root: &Node, part_name: &str, out: &mut Records) {
         let nothing = Node::default();
         for (kind, name, last) in [
             (0x001B, "rowBreaks", COLS - 1),
@@ -69,7 +69,16 @@ impl Writer<'_> {
             let value = number(margins, name).unwrap_or(usual);
             out.put(kind, &value.to_le_bytes());
         }
-        self.setup(root.child("pageSetup"), margins, out);
+        let setup = root.child("pageSetup");
+        // What the printer says of itself, as it is.
+        let printer = setup.and_then(|node| node.get("r:id")).and_then(|id| {
+            let link = links(self.archive, part_name).remove(id)?;
+            bytes(self.archive, &link.target)
+        });
+        if let Some(printer) = printer {
+            out.put(0x004D, &[&[0, 0], &printer[..]].concat());
+        }
+        self.setup(setup, margins, out);
         // Without them Excel has headers that keep off the margins.
         let node = texts.unwrap_or(&nothing);
         let mut data = vec![0; 16];

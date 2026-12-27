@@ -126,6 +126,8 @@ pub(super) struct Formulas {
     /// The names, by their places, whose own formulas the format cannot
     /// say: formulas that use them go the same way.
     pub gone: HashSet<usize>,
+    /// The places of the names formulas have asked for.
+    pub asked: HashSet<usize>,
     /// The add-ins' functions formulas call, in the order of their
     /// numbers.
     pub functions: Vec<&'static str>,
@@ -471,11 +473,12 @@ impl Formulas {
 
     /// Whether the name numbered `place` is a part of what the format has
     /// no tokens for.
-    fn is_gone(&self, place: u32) -> bool {
+    fn is_gone(&mut self, place: u32) -> bool {
         let place = place as usize;
         let Some(name) = place.checked_sub(1).and_then(|p| self.links.names.get(p)) else {
             return true;
         };
+        self.asked.insert(place - 1);
         self.gone.contains(&(place - 1))
             || ["_xlpm.", "_xleta.", "_xlop."]
                 .iter()
