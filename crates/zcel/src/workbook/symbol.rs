@@ -731,6 +731,11 @@ mod tests {
                 characters: latin.chain(['\u{20AC}', '\u{2122}']).collect(),
                 symbol: false,
             };
+            // The machine's own font was read first, and one without the
+            // character wanted has put its first in that one's place.
+            let own = wb.symbols.recent().iter().find(|r| r.1.is_none());
+            let wanted = own.map_or('\u{20AC}', |r| r.0);
+            wb.symbols.dialog.as_mut().unwrap().wanted = wanted;
             wb.symbols_read(0, Some(found), cx);
         });
         vcx.run_until_parked();
