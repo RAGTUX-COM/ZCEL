@@ -987,6 +987,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- While one window of a workbook has a dialog open, asks a question or
+  runs a tool, the workbook's other windows wait, as Excel's do. A row
+  inserted in one of them left the Analysis ToolPak, Solver and other
+  dialogs with the addresses typed before it, and running the tool again
+  could write over the wrong cells. A click in a window that waits brings
+  the one it waits for to the front.
 - Replacing or removing the subtotals of a long list no longer takes
   minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
   and 65.
