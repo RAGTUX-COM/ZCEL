@@ -128,8 +128,14 @@ impl PartFormat {
         match edit {
             FormatEdit::Fill(fill) => self.fill = Some(fill),
             FormatEdit::Line(line) => self.line = Some(line),
-            FormatEdit::Weight(weight) => self.weight = Some(weight),
-            FormatEdit::Dash(dash) => self.dash = Some(dash),
+            FormatEdit::Weight(weight) => {
+                self.weight = Some(weight);
+                self.draw_line();
+            }
+            FormatEdit::Dash(dash) => {
+                self.dash = Some(dash);
+                self.draw_line();
+            }
             FormatEdit::Bold(bold) => self.bold = Some(bold),
             FormatEdit::Italic(italic) => self.italic = Some(italic),
             FormatEdit::Underline(underline) => self.underline = Some(underline),
@@ -139,13 +145,23 @@ impl PartFormat {
         }
     }
 
+    /// A line turned off and then given a weight or dashes is one again,
+    /// in black.
+    fn draw_line(&mut self) {
+        if self.line == Some(None) {
+            self.line = Some(Some(Ink::rgb(0)));
+        }
+    }
+
     /// Each thing it sets.
     fn edits(&self) -> Vec<FormatEdit> {
         [
             self.fill.clone().map(FormatEdit::Fill),
-            self.line.clone().map(FormatEdit::Line),
+            // The weight and dashes of a line that was turned off since
+            // do not turn it on.
             self.weight.map(FormatEdit::Weight),
             self.dash.map(FormatEdit::Dash),
+            self.line.clone().map(FormatEdit::Line),
             self.bold.map(FormatEdit::Bold),
             self.italic.map(FormatEdit::Italic),
             self.underline.map(FormatEdit::Underline),
@@ -205,6 +221,8 @@ fn fill(surface: &mut Surface, fill: Option<&Ink>) {
 /// `line` after `edit`. A weight or dashes given to no line make one, in
 /// black.
 fn outline(line: Option<Stroke>, edit: &FormatEdit) -> Option<Stroke> {
+    // One seen through is one that was turned off.
+    let line = line.filter(|l| l.shade.alpha > 0.);
     let drawn = line.unwrap_or(Stroke::new(0, 0.75 * PX));
     match edit {
         FormatEdit::Line(None) => None,
@@ -734,7 +752,11 @@ impl Chart {
                     series.no_line = false;
                 }
                 FormatEdit::Line(None) if lined => series.no_line = true,
-                FormatEdit::Weight(points) if lined => series.line_width = Some(*points),
+                FormatEdit::Weight(points) if lined => {
+                    series.line_width = Some(*points);
+                    series.no_line = false;
+                }
+                FormatEdit::Dash(_) if lined => series.no_line = false,
                 _ => {}
             }
         }

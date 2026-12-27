@@ -1129,6 +1129,9 @@ pub(super) fn paint_line(points: &Points, body: &Surface, under: u32, marks: &mu
 
 /// Draws a line through `points`; `under` is the colour it lies over.
 pub(super) fn stroke(points: &Points, line: &Stroke, under: u32, marks: &mut Vec<Mark>) {
+    if line.shade.alpha <= 0. {
+        return;
+    }
     let color = line.shade.over(under);
     let mut push = |points: Vec<(f32, f32)>, color: u32, width: f32| {
         marks.push(Mark::Line {

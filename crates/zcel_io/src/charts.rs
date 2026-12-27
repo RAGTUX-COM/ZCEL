@@ -160,6 +160,19 @@ impl Node {
         self.child(name)?.attr("val")
     }
 
+    /// The number the child `name` says, held to what Excel takes from
+    /// `low` to `high`; `None` for what is no number.
+    pub(crate) fn within(&self, name: &str, low: f32, high: f32) -> Option<f32> {
+        let number = self.val(name)?.parse::<f32>().ok()?;
+        (!number.is_nan()).then(|| number.clamp(low, high))
+    }
+
+    /// The number the child `name` says, if it is one to reckon with.
+    fn finite(&self, name: &str) -> Option<f64> {
+        let number = self.val(name)?.parse::<f64>().ok()?;
+        number.is_finite().then_some(number)
+    }
+
     /// A boolean child: present without a `val` means true.
     pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.child(name)
@@ -265,16 +278,8 @@ pub(crate) fn read_within(
             "barChart" | "bar3DChart" => PlotKind::Bar {
                 horizontal: node.val("barDir") == Some("bar"),
                 grouping,
-                gap: node
-                    .val("gapWidth")
-                    .and_then(|v| v.parse::<f32>().ok())
-                    .unwrap_or(150.)
-                    / 100.,
-                overlap: node
-                    .val("overlap")
-                    .and_then(|v| v.parse::<f32>().ok())
-                    .unwrap_or(0.)
-                    / 100.,
+                gap: node.within("gapWidth", 0., 500.).unwrap_or(150.) / 100.,
+                overlap: node.within("overlap", -100., 100.).unwrap_or(0.) / 100.,
             },
             "lineChart" | "line3DChart" => PlotKind::Line {
                 grouping,
@@ -283,17 +288,11 @@ pub(crate) fn read_within(
             "areaChart" | "area3DChart" => PlotKind::Area { grouping },
             "pieChart" | "pie3DChart" | "doughnutChart" => PlotKind::Pie {
                 hole: if node.name == "doughnutChart" {
-                    node.val("holeSize")
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .unwrap_or(50.)
-                        / 100.
+                    node.within("holeSize", 1., 90.).unwrap_or(50.) / 100.
                 } else {
                     0.
                 },
-                first_angle: node
-                    .val("firstSliceAng")
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0.),
+                first_angle: node.within("firstSliceAng", 0., 360.).unwrap_or(0.),
             },
             "scatterChart" => {
                 let style = node.val("scatterStyle").unwrap_or("lineMarker");
@@ -303,11 +302,7 @@ pub(crate) fn read_within(
                 }
             }
             "bubbleChart" => PlotKind::Bubble {
-                scale: node
-                    .val("bubbleScale")
-                    .and_then(|v| v.parse::<f32>().ok())
-                    .unwrap_or(100.)
-                    / 100.,
+                scale: node.within("bubbleScale", 0., 300.).unwrap_or(100.) / 100.,
                 by_width: node.val("sizeRepresents") == Some("w"),
                 negative: node.flag("showNegBubbles").unwrap_or(false),
             },
@@ -363,19 +358,15 @@ pub(crate) fn read_within(
                 false => Source::text("Axis Title"),
             }),
         deleted: node.flag("delete").unwrap_or(false),
-        min: node
-            .at(&["scaling", "min"])
-            .and_then(|n| n.attr("val")?.parse().ok()),
-        max: node
-            .at(&["scaling", "max"])
-            .and_then(|n| n.attr("val")?.parse().ok()),
-        major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
-        minor_unit: node.val("minorUnit").and_then(|v| v.parse().ok()),
+        min: node.child("scaling").and_then(|n| n.finite("min")),
+        max: node.child("scaling").and_then(|n| n.finite("max")),
+        major_unit: node.finite("majorUnit"),
+        minor_unit: node.finite("minorUnit"),
         units: node.child("dispUnits").and_then(|units| {
             let named = units.val("builtInUnit");
             match UNITS.iter().find(|u| Some(u.0) == named) {
                 Some((_, _, of)) => Some(*of),
-                None => units.val("custUnit")?.parse().ok(),
+                None => units.finite("custUnit"),
             }
         }),
         units_label: node.at(&["dispUnits", "dispUnitsLbl"]).is_some(),
@@ -393,9 +384,7 @@ pub(crate) fn read_within(
             .and_then(|o| o.attr("val"))
             == Some("maxMin"),
         gap: None,
-        log: node
-            .at(&["scaling", "logBase"])
-            .and_then(|n| n.attr("val")?.parse().ok()),
+        log: node.child("scaling").and_then(|n| n.finite("logBase")),
         crosses: match (node.val("crossesAt").map(str::parse), node.val("crosses")) {
             (Some(Ok(at)), _) => Crossing::At(at),
             (_, Some("min")) => Crossing::Min,
@@ -936,16 +925,18 @@ fn plot_lines(node: &Node, accents: &[u32; 6]) -> PlotLines {
         drop: node.child("dropLines").is_some(),
         high_low: node.child("hiLowLines").is_some(),
         up_down: node.child("upDownBars").map(|bars| UpDownBars {
-            gap: bars
-                .val("gapWidth")
-                .and_then(|v| v.parse::<f32>().ok())
-                .unwrap_or(150.)
-                / 100.,
+            gap: bars.within("gapWidth", 0., 500.).unwrap_or(150.) / 100.,
             up: fill(bars, "upBars"),
             down: fill(bars, "downBars"),
         }),
         series: node.child("serLines").is_some(),
     }
+}
+
+/// The weight of the line `ln` in points, 1584 at the most.
+fn weight(ln: &Node) -> Option<f32> {
+    let emu = ln.attr("w")?.parse::<f32>().ok()?;
+    (!emu.is_nan()).then(|| (emu / 12_700.).clamp(0., 1584.))
 }
 
 /// The colour and width (in points) of the line `spPr` gives.
@@ -954,15 +945,15 @@ fn line_style(node: &Node, accents: &[u32; 6]) -> (Option<u32>, Option<f32>) {
     (
         line.and_then(|l| l.child("solidFill"))
             .and_then(|f| color(f, accents)),
-        line.and_then(|l| l.attr("w")?.parse::<f32>().ok())
-            .map(|w| w / 12_700.),
+        line.and_then(weight),
     )
 }
 
-fn trendline(node: &Node, accents: &[u32; 6]) -> Option<Trendline> {
-    let number = |name: &str| node.val(name).and_then(|v| v.parse::<f64>().ok());
-    let kind = match node.val("trendlineType")? {
-        "linear" => TrendKind::Linear,
+/// A trendline, one of no kind there is being a straight line: each in the
+/// file is one of the series', by which a change finds its place.
+fn trendline(node: &Node, accents: &[u32; 6]) -> Trendline {
+    let number = |name: &str| node.finite(name);
+    let kind = match node.val("trendlineType").unwrap_or_default() {
         "exp" => TrendKind::Exponential,
         "log" => TrendKind::Logarithmic,
         "poly" => TrendKind::Polynomial(number("order").map_or(2, |o| o.clamp(2., 6.) as u8)),
@@ -970,10 +961,10 @@ fn trendline(node: &Node, accents: &[u32; 6]) -> Option<Trendline> {
         "movingAvg" => {
             TrendKind::MovingAverage(number("period").map_or(2, |p| p.clamp(2., 255.) as u32))
         }
-        _ => return None,
+        _ => TrendKind::Linear,
     };
     let (color, width) = line_style(node, accents);
-    Some(Trendline {
+    Trendline {
         kind,
         name: node
             .child("name")
@@ -991,17 +982,13 @@ fn trendline(node: &Node, accents: &[u32; 6]) -> Option<Trendline> {
         equation: node.flag("dispEq").unwrap_or(false),
         r_squared: node.flag("dispRSqr").unwrap_or(false),
         format: node.child("trendlineLbl").and_then(own_format),
-    })
+    }
 }
 
-fn error_bars(node: &Node, accents: &[u32; 6], room: &Room) -> Option<ErrorBars> {
-    let value = node
-        .val("val")
-        .and_then(|v| v.parse::<f64>().ok())
-        .unwrap_or(1.);
+fn error_bars(node: &Node, accents: &[u32; 6], room: &Room) -> ErrorBars {
+    let value = node.finite("val").unwrap_or(1.);
     let custom = |name: &str| node.child(name).and_then(|n| data(n, room));
     let amount = match node.val("errValType").unwrap_or("fixedVal") {
-        "fixedVal" => ErrorAmount::Fixed(value),
         "percentage" => ErrorAmount::Percent(value),
         "stdDev" => ErrorAmount::StdDev(value),
         "stdErr" => ErrorAmount::StdErr,
@@ -1009,11 +996,11 @@ fn error_bars(node: &Node, accents: &[u32; 6], room: &Room) -> Option<ErrorBars>
             plus: custom("plus"),
             minus: custom("minus"),
         },
-        _ => return None,
+        _ => ErrorAmount::Fixed(value),
     };
     let kind = node.val("errBarType").unwrap_or("both");
     let (color, width) = line_style(node, accents);
-    Some(ErrorBars {
+    ErrorBars {
         along_x: node.val("errDir") == Some("x"),
         plus: kind != "minus",
         minus: kind != "plus",
@@ -1021,7 +1008,7 @@ fn error_bars(node: &Node, accents: &[u32; 6], room: &Room) -> Option<ErrorBars>
         no_end_cap: node.flag("noEndCap").unwrap_or(false),
         color,
         width,
-    })
+    }
 }
 
 fn series(
@@ -1055,10 +1042,7 @@ fn series(
             .and_then(|l| l.child("solidFill"))
             .and_then(|f| color(f, accents)),
         no_line: line.is_some_and(|l| l.child("noFill").is_some()),
-        // EMU to points.
-        line_width: line
-            .and_then(|l| l.attr("w")?.parse::<f32>().ok())
-            .map(|w| w / 12_700.),
+        line_width: line.and_then(weight),
         markers: node
             .at(&["marker", "symbol"])
             .and_then(|s| s.attr("val"))
@@ -1095,11 +1079,11 @@ fn series(
             .filter(DataLabels::shows),
             trendlines: node
                 .all("trendline")
-                .filter_map(|t| trendline(t, accents))
+                .map(|t| trendline(t, accents))
                 .collect(),
             error_bars: node
                 .all("errBars")
-                .filter_map(|e| error_bars(e, accents, room))
+                .map(|e| error_bars(e, accents, room))
                 .collect(),
             explosion: node
                 .val("explosion")

@@ -658,8 +658,21 @@ pub(super) fn draw_table(
     }
 }
 
+/// The most dashes a line is cut into: one longer than any window, or of
+/// dashes too short to be seen, is drawn whole.
+const MOST_DASHES: f32 = 20_000.;
+
 /// `points` cut into dashes `on` long with gaps `off` long.
 pub(super) fn dashes(points: &[(f32, f32)], on: f32, off: f32) -> Vec<Vec<(f32, f32)>> {
+    let length: f32 = points
+        .windows(2)
+        .map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1))
+        .sum();
+    // Not so either of a length that is no number.
+    let few = length / (on + off) < MOST_DASHES;
+    if !few || on <= 0. || off <= 0. {
+        return vec![points.to_vec()];
+    }
     let mut out = Vec::new();
     let mut current: Vec<(f32, f32)> = Vec::new();
     // How far into the current dash or gap, and which.

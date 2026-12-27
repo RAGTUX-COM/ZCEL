@@ -987,6 +987,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Parts of a chart changed twice keep what the first change set. A data
+  label in a look of its own now says what the rest of its series is told
+  to say, a number format picked for data labels is saved, and a trendline
+  whose label gets another number format keeps the label's look and place.
+  A trendline whose equation is turned off no longer leaves a label behind
+  in the file, where Excel does not expect one.
+- Gridlines, drop lines and the other lines of a chart given no line stay
+  without one when the workbook is opened again.
+- A chart title whose text says nothing of its look takes a format set on
+  it whatever its paragraph says.
+- A chart whose file holds a line, a place or an angle far beyond what
+  Excel sets opens at once, and no longer stops zcel.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

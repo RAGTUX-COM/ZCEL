@@ -165,11 +165,32 @@ fn new_labels(labels: &DataLabels, pie: bool) -> String {
     )
 }
 
+/// A number format of the chart's own, or that of the cells, in `kids`,
+/// those of labels or of one label, after the `before`.
+fn set_format(kids: &mut Vec<Child>, format: Option<&str>, before: &[&str], ctx: &Ctx<'_>) {
+    let was = find(kids, "numFmt");
+    let code = match format {
+        Some(code) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(code)),
+        // One the file has is linked again; none is that of the cells.
+        None if was.is_some() => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
+        None => return,
+    };
+    let el = ctx.el("c:numFmt", code);
+    match was {
+        Some(i) => kids[i] = el,
+        None => {
+            let at = after(kids, before, 0);
+            kids.insert(at, el);
+        }
+    }
+}
+
 /// The labels `xml` (a series' or a plot's `dLbls`) showing what `labels`
-/// do where they do, in the look they have.
-fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
+/// do where they do, in the look they have; `reformat` when their number
+/// format is another too.
+fn relabelled(xml: &str, labels: &DataLabels, reformat: bool, ctx: &Ctx<'_>) -> Option<String> {
     let mut kids = children(xml);
-    kids.retain(|k| !matches!(local(&k.name), "delete" | "dLblPos"));
+    kids.retain(|k| local(&k.name) != "delete");
     // The labels taken away on their own, and those that are back.
     let point = |k: &Child| index_of(&k.xml).filter(|_| local(&k.name) == "dLbl");
     let deleted = |k: &Child| find(&children(&k.xml), "delete").is_some();
@@ -183,17 +204,44 @@ fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
         let xml = format!(r#"<c:dLbl><c:idx val="{p}"/><c:delete val="1"/></c:dLbl>"#);
         kids.insert(at, ctx.el("c:dLbl", xml));
     }
-    let before = ["dLbl", "numFmt", "spPr", "txPr"];
-    let at = after(&kids, &before, 0);
+    // One with a look or a place of its own says what the others do, as
+    // in Excel, which sets it on each.
+    for k in kids.iter_mut().filter(|k| local(&k.name) == "dLbl") {
+        let mut own = children(&k.xml);
+        if find(&own, "delete").is_some() {
+            continue;
+        }
+        say(&mut own, labels, reformat, ctx);
+        if let Some(xml) = rebuilt(&k.xml, &own) {
+            k.xml = xml;
+        }
+    }
+    say(&mut kids, labels, reformat, ctx);
+    rebuilt(xml, &kids)
+}
+
+/// Makes `kids`, those of a series' labels or of one of them, say what
+/// `labels` do.
+fn say(kids: &mut Vec<Child>, labels: &DataLabels, reformat: bool, ctx: &Ctx<'_>) {
+    kids.retain(|k| local(&k.name) != "dLblPos");
+    if reformat {
+        let before = ["idx", "layout", "tx", "dLbl"];
+        set_format(kids, labels.format.as_deref(), &before, ctx);
+    }
+    let before = ["idx", "layout", "tx", "dLbl", "numFmt", "spPr", "txPr"];
+    let at = after(kids, &before, 0);
     if let Some(pos) = labels.position {
         let xml = format!(r#"<c:dLblPos val="{}"/>"#, position_name(pos));
         kids.insert(at, ctx.el("c:dLblPos", xml));
     }
     for (name, on) in shown(labels) {
-        match find(&kids, name) {
+        match find(kids, name) {
             Some(i) => kids[i].xml = with_val(&kids[i].xml, flag(on)),
             None => {
                 let order = [
+                    "idx",
+                    "layout",
+                    "tx",
                     "dLbl",
                     "numFmt",
                     "spPr",
@@ -205,7 +253,7 @@ fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
                     "showSerName",
                 ];
                 let end = order.iter().position(|o| *o == name).unwrap_or(order.len());
-                let at = after(&kids, &order[..end], 0);
+                let at = after(kids, &order[..end], 0);
                 let xml = format!(r#"<c:{name} val="{}"/>"#, flag(on));
                 kids.insert(at, ctx.el(&format!("c:{name}"), xml));
             }
@@ -215,19 +263,20 @@ fn relabelled(xml: &str, labels: &DataLabels, ctx: &Ctx<'_>) -> Option<String> {
     if let Some(text) = &labels.separator {
         let before = |k: &Child| {
             let name = local(&k.name);
-            matches!(name, "dLbl" | "numFmt" | "spPr" | "txPr" | "dLblPos")
-                || (name.starts_with("show") && name != "showLeaderLines")
+            matches!(
+                name,
+                "idx" | "layout" | "tx" | "dLbl" | "numFmt" | "spPr" | "txPr" | "dLblPos"
+            ) || (name.starts_with("show") && name != "showLeaderLines")
         };
         let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
         let xml = format!("<c:separator>{}</c:separator>", esc(text));
         kids.insert(at, ctx.el("c:separator", xml));
     }
-    rebuilt(xml, &kids)
 }
 
 /// A plot's own `dLbls` with nothing shown.
 fn cleared(xml: &str, ctx: &Ctx<'_>) -> Option<String> {
-    relabelled(xml, &DataLabels::default(), ctx)
+    relabelled(xml, &DataLabels::default(), false, ctx)
 }
 
 fn new_trendline(t: &Trendline, chart: &Chart, plot: &Plot, s: &Series, ctx: &Ctx<'_>) -> String {
@@ -345,6 +394,17 @@ fn keeping(old: Option<&Child>, new: String, names: &[&str]) -> String {
     rebuilt(&new, &kids).unwrap_or(new)
 }
 
+/// A trendline with the number format `format` in its label.
+fn reformatted(trendline: &str, format: Option<&str>, ctx: &Ctx<'_>) -> Option<String> {
+    let mut kids = children(trendline);
+    let label = find(&kids, "trendlineLbl")?;
+    let mut parts = children(&kids[label].xml);
+    let format = format.unwrap_or("General");
+    set_format(&mut parts, Some(format), &["layout", "tx"], ctx);
+    kids[label].xml = rebuilt(&kids[label].xml, &parts)?;
+    rebuilt(trendline, &kids)
+}
+
 /// What a series starts with, before each of its details.
 const BEFORE: [&str; 11] = [
     "idx",
@@ -425,10 +485,15 @@ pub(super) fn patch_series(
             if (was.color, was.width, was.dashed) == (t.color, t.width, t.dashed) {
                 kept.push("spPr");
             }
-            if was.format == t.format {
+            let says = t.equation || t.r_squared;
+            if says {
                 kept.push("trendlineLbl");
             }
-            Err(keeping(file.get(i), xml, &kept))
+            let xml = keeping(file.get(i), xml, &kept);
+            if says && was.format != t.format {
+                return Err(reformatted(&xml, t.format.as_deref(), ctx).unwrap_or(xml));
+            }
+            Err(xml)
         });
         put(kids, "trendline", each, ctx);
         changed = true;
@@ -513,7 +578,8 @@ pub(super) fn patch_labels(
             (Some(_), Some(_)) if same => continue,
             // Labels deleted on their own have no look left to keep.
             (Some(labels), Some(i)) if there(k).is_some() => {
-                if let Some(xml) = relabelled(&parts[i].xml, &labels, ctx) {
+                let reformat = there(k).is_some_and(|was| was.format != labels.format);
+                if let Some(xml) = relabelled(&parts[i].xml, &labels, reformat, ctx) {
                     parts[i].xml = xml;
                 }
             }
@@ -534,7 +600,7 @@ pub(super) fn patch_labels(
             // Each series says which of its own are gone.
             Some(labels) => {
                 let hidden = Vec::new();
-                relabelled(&kids[i].xml, &DataLabels { hidden, ..labels }, ctx)
+                relabelled(&kids[i].xml, &DataLabels { hidden, ..labels }, false, ctx)
             }
             None => cleared(&kids[i].xml, ctx),
         };

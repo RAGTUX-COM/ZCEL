@@ -682,6 +682,12 @@ const PLAIN_TEXT: &str = concat!(
 /// in its text properties and, for a title that says its text itself, in
 /// that text.
 fn letters(kids: &mut Vec<Child>, order: &[&str], format: &PartFormat, decls: &str) {
+    // A title whose text is typed in it takes its look from that text.
+    if let Some(i) = find(kids, "tx")
+        && let Some(tx) = with_run_look(&kids[i].xml)
+    {
+        kids[i].xml = tx;
+    }
     let mut found = 0;
     for name in ["tx", "txPr"] {
         if let Some(i) = find(kids, name) {
@@ -690,28 +696,37 @@ fn letters(kids: &mut Vec<Child>, order: &[&str], format: &PartFormat, decls: &s
             found += count;
         }
     }
-    // A title whose text is typed in it takes its look from that text.
-    let typed = find(kids, "tx").is_some_and(|i| kids[i].xml.contains(":rich"));
     if found == 0 {
         let (xml, _) = runs(PLAIN_TEXT, format);
-        if typed {
-            // Its runs say nothing of how they look: the paragraphs do.
-            if let Some(i) = find(kids, "tx") {
-                let props = xml
-                    .find("<a:pPr>")
-                    .zip(xml.find("</a:pPr>"))
-                    .map(|(from, to)| &xml[from..to + "</a:pPr>".len()]);
-                if let Some(props) = props {
-                    kids[i].xml = kids[i]
-                        .xml
-                        .replace("<a:p><a:r>", &format!("<a:p>{props}<a:r>"));
-                }
-            }
-        } else {
-            let el = child("c:txPr", declared(&xml, decls));
-            put(kids, &["txPr"], &[el], order, "");
+        let el = child("c:txPr", declared(&xml, decls));
+        put(kids, &["txPr"], &[el], order, "");
+    }
+}
+
+/// `tx`, a text typed in a part, with a place in each of its paragraphs
+/// for how their runs look (`a:defRPr`), which those take that say nothing
+/// of it themselves; `None` for a text that is a cell's.
+fn with_run_look(tx: &str) -> Option<String> {
+    let mut kids = children(tx);
+    let rich = find(&kids, "rich")?;
+    let mut parts = children(&kids[rich].xml);
+    for p in parts.iter_mut().filter(|k| k.name == "a:p") {
+        let mut runs = children(&p.xml);
+        let pr = find(&runs, "pPr").unwrap_or_else(|| {
+            runs.insert(0, child("a:pPr", "<a:pPr/>".to_owned()));
+            0
+        });
+        let mut said = children(&runs[pr].xml);
+        if find(&said, "defRPr").is_none() {
+            // It comes last but for the extensions.
+            let at = find(&said, "extLst").unwrap_or(said.len());
+            said.insert(at, child("a:defRPr", "<a:defRPr/>".to_owned()));
+            runs[pr].xml = rebuilt(&runs[pr].xml, &said)?;
+            p.xml = rebuilt(&p.xml, &runs)?;
         }
     }
+    kids[rich].xml = rebuilt(&kids[rich].xml, &parts)?;
+    rebuilt(tx, &kids)
 }
 
 /// The look Excel gives a part of `chart` its style says nothing of when
