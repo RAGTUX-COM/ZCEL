@@ -38,7 +38,7 @@ pub use super::commands::{
     calculation_menu, fit_menu, margins_menu, orientation_menu, page_orientation_menu, paper_menu,
 };
 pub use super::consolidate::ConsolidateDialog;
-pub use super::copy_picture::{CopyAsPicture, PasteAsPicture};
+pub use super::copy_picture::{CopyAsPicture, PasteAsLinkedPicture, PasteAsPicture};
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
 pub use super::diagrams::InsertSmartArt;
@@ -243,7 +243,9 @@ pub fn paste_menu(f: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
     let mut items = plain(super::clipboard::menu_items());
     items.push(MenuItem::separator());
     items.push(MenuItem::action("Picture", PasteAsPicture).disabled(!f.cells_to_picture));
-    items.push(missing_item("Linked Picture"));
+    items.push(
+        MenuItem::action("Linked Picture", PasteAsLinkedPicture).disabled(!f.cells_to_picture),
+    );
     items
 }
 

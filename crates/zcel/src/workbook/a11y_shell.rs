@@ -493,8 +493,12 @@ impl Workbook {
     /// above it is open (a dialog over the backstage view or a pane, any
     /// of them over the bars and the grid), while a file is read (which
     /// holds the bars and the grid), and any while the
-    /// question box asks.
+    /// question box asks or another window of the workbook has a dialog
+    /// open.
     pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
+        if self.waits_for_sibling() && !window.has_active_prompt() {
+            return true;
+        }
         let reading = self.loading.is_some().then_some(Part::TaskPane);
         keyboard::press_waits(part, self.modal_part(window).or(reading))
     }
@@ -734,6 +738,27 @@ mod tests {
         assert!(!field.is_read_only());
         wb.update_in(vcx, |wb, window, cx| set(wb, text, window, cx));
         vcx.run_until_parked();
+    }
+
+    /// A file may say any step, the lowest number too, which has no
+    /// opposite.
+    #[gpui::test]
+    fn a_spin_button_of_any_step_is_told(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle/form-controls.xlsx");
+        let mut book = zcel_io::load(&file).unwrap().book;
+        let sheet = book.first_sheet();
+        let spin = book.drawings(sheet).find(|d| d.name == "Spin").unwrap().id;
+        let mut control = zcel_core::control::Control::clone(&book.control(sheet, spin).unwrap());
+        control.step = i32::MIN;
+        book.set_control(sheet, spin, control);
+        wb.update_in(vcx, |wb, _, cx| {
+            wb.state = crate::state::GridState::new(book);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(find("Spin").role, Role::SpinButton);
     }
 
     #[test]

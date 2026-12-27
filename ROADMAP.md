@@ -1509,7 +1509,9 @@ The one item left open is the accessibility tree, which waits on GPUI.
   headings, page order, black and white, draft, how errors print,
   headers and footers (their `&L/&C/&R` strings with `&P &N &D &T &F &Z
   &A` and the bold, italic, underline, font, size and colour codes,
-  first-page and even-page variants kept), print areas, title rows and
+  first-page and even-page variants kept; since 2026-12-27 a new print
+  area or titles keep the comment of their name, as `Name.Comment` was in
+  Excel 365 after Set and Add to Print Area), print areas, title rows and
   columns and manual breaks; it follows inserted and deleted rows and
   columns and is copied with the sheet. `zcel_io/src/print.rs` reads
   and writes `printOptions`, `pageMargins`, `pageSetup`,
@@ -1548,7 +1550,12 @@ The one item left open is the accessibility tree, which waits on GPUI.
   page item of its own, written with a text matrix); data bars and
   icon sets; printing the selection or the whole workbook from a
   choice in the preview, the workbook's pages numbered straight on as
-  Excel numbers them; View > Page Breaks, which draws automatic breaks
+  Excel numbers them (since 2026-12-27 Different First Page and Different
+  Odd & Even Pages count over the whole job too, and the pages after a
+  sheet with its own first page number go on from it: seven books exported
+  to PDF by Excel 365 are the cases of
+  `first_and_even_pages_count_over_the_whole_job` in `print/job.rs`);
+  View > Page Breaks, which draws automatic breaks
   dashed and manual ones solid in the cell area, paginating once per
   change; and the first-page and even-page headers and footers in Page
   Setup. Gaps: SVG pictures are left out of the page; rotated text is
@@ -1597,7 +1604,17 @@ The one item left open is the accessibility tree, which waits on GPUI.
   columns are inserted, so zcel leaves it too, and undo has no panes
   to put back. Quit with several windows on an unsaved book was run on
   screen and fixed: it asks once, Cancel keeps every window, and Quit
-  now runs deferred so the key window is not skipped.
+  now runs deferred so the key window is not skipped. Since 2026-12-27
+  the other windows wait while one has a dialog, a question or a running
+  tool (`hold_siblings` in `workbook/windows.rs`): a dialog keeps
+  addresses as typed, and a change made elsewhere moved the cells from
+  under them. Measured in Excel 365 with two windows on a book: the Sort
+  dialog disables every window; Goal Seek and Consolidate leave them
+  enabled for pointing at cells, but a click and keys sent to the other
+  window changed nothing. The ToolPak's and Solver's own dialogs could not
+  be measured. Decided: only the same workbook's windows wait, not those
+  of other workbooks. Held by the tests of `windows.rs`, one of which
+  opens every dialog the ribbon has.
 - **M** ~~Rich text runs in cells (read, render, write; editing later).~~
   Done 2026-11-09. `zcel_core::rich` has `RichText` (runs, with
   phonetic guides kept as raw XML) and `RunFont` (font name, size,
@@ -6507,11 +6524,21 @@ Names groups runs; none is shown disabled.
   Picture done 2026-12-25: `zcel_io/src/range_picture.rs` draws what
   `print::layout_range` lays out, and `workbook/copy_picture.rs` has the
   dialog; the size, the gridlines and what a fill covers are as in the
-  metafiles `Range.CopyPicture` made. Left: Linked Picture, which needs a
-  picture that is drawn again when its cells change and, to be saved, the
-  `a14:cameraTool` picture with its legacy VML shape (`x:FmlaPict`,
-  `x:Camera`); links to another window's workbook; a cut leaves its formats and conditional formats
-  behind.
+  metafiles `Range.CopyPicture` made. Linked Picture done 2026-12-27: a picture
+  keeps the formula of the cells it shows (`DrawingKind::pictured_cells`),
+  which follows them as a formula does; `state/linked_pictures.rs` draws
+  it again when the cells look different, which is no step to undo;
+  `package/linked_pictures.rs` reads and writes the `a14:cameraTool`
+  picture and its legacy VML shape, the Camera's too. Excel made the
+  fixture (`tools/oracle/windows/make-linked-pictures.ps1`) and, with
+  `-Check`, read each formula and size back from files zcel wrote, once
+  a sheet was copied with its notes too. Tests:
+  `zcel_io/tests/linked_pictures.rs`, `state::linked_pictures`,
+  `workbook::copy_picture`. Decided: what a file has shows until
+  something in the workbook changes, so that opening one changes nothing.
+  Left: changing the formula of a linked picture in the formula bar, and
+  the Camera button; links to another window's workbook; a cut leaves its
+  formats and conditional formats behind.
 - **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.~~
@@ -6612,9 +6639,12 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   in Excel (`tests/fixtures/subtotal.txt`, recorded by
   `tools/oracle/windows/data-tools.ps1`), and `book/batch.rs` makes them
   as one step, all or none. The dialog is `workbook/subtotal.rs`, its
-  step in the grid `state/data_tools.rs`. Left: a long list with many
-  groups is slow, since each row goes in by itself
-  (`docs/limitations.md`).
+  step in the grid `state/data_tools.rs`. ~~Left: a long list with many
+  groups is slow, since each row goes in by itself.~~ Since 2026-12-27
+  the outline and the hidden rows move in one pass over a batch of rows
+  (`outline::shift_runs`), held by `runs_move_groups_as_the_edits_do_in_turn`
+  against the rows moved one at a time; times are in
+  `docs/limitations.md`.
 - **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique
@@ -7263,6 +7293,9 @@ dashed outline.
   most with seven named exceptions, and the twenty styles inserted, the
   styles and effects given to a shape, the forty transforms and Clear
   WordArt to the XML Excel wrote (`tools/excel_equation/wordart.ps1`).
+  Two files zcel wrote of them were opened in Excel without a repair, and
+  its object model tells the letters changed in Excel's own file as it does
+  those Excel changed (`read-wordart.ps1`).
   The commands are `state/shapes.rs` (`insert_wordart`), the galleries of
   `workbook/picture_tools.rs` and `state/format_object/effects.rs`.
   Decided: text bent by a transform is typed in flat, as in Excel; the
@@ -7372,8 +7405,12 @@ dashed outline.
   and footers: read from and written to the sheet's own VML
   (`package/header_pictures.rs`), laid out at the places Excel's PDF has
   them (`zcel_io/tests/header_pictures.rs`), shown in Page Layout view,
-  put in and formatted from the Header & Footer tab. Left: SVG pictures;
-  the picture buttons of Page Setup's Header and Footer dialogs.
+  put in and formatted from the Header & Footer tab. The picture
+  buttons of Page Setup's Header and Footer dialogs done 2026-12-27
+  (`workbook/header_picture.rs`; test
+  `headers_are_chosen_ready_made_or_written_in_the_header_dialog`): the
+  picture is the setup's being made, so Cancel in either dialog leaves
+  the sheet's as it was. Left: SVG pictures.
 - **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
   inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >
@@ -7880,7 +7917,9 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   protected sheet and without a report filter. One undo step, where Excel
   cannot undo it. Left: Excel's dialog was not looked at; conditional
   formats of the table do not go to the pages; the pages have a
-  cache each in the file where Excel's share the table's.
+  cache each in the file where Excel's share the table's. (Reviewed
+  2026-12-27: the step held every table again for each page, gigabytes
+  with a thousand items; it holds them once.)
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields

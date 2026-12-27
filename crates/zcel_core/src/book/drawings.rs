@@ -13,8 +13,8 @@ use crate::chart::{Chart, Datum, Source};
 use crate::control::Control;
 use crate::print::Measure;
 use crate::shape::mark::Mark;
-use crate::shape::text::TextBody;
-use crate::shape::{Object, ObjectKind, Scene, ShapeTheme};
+use crate::shape::text::{TextBody, TextFit};
+use crate::shape::{Fill, Object, ObjectKind, Scene, ShapeTheme};
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -355,6 +355,25 @@ impl DrawingKind {
         }
     }
 
+    /// The formula of the cells a linked picture shows, as the Camera and
+    /// Paste > Linked Picture make them.
+    pub fn pictured_cells(&self) -> Option<&str> {
+        match self {
+            Self::Picture(object) => object.shape()?.link.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Makes a picture one of the cells `formula` names, or with `None`
+    /// one of nothing that changes.
+    pub fn set_pictured_cells(&mut self, formula: Option<String>) {
+        if let Self::Picture(object) = self
+            && let ObjectKind::Shape(shape) = &mut Arc::make_mut(object).kind
+        {
+            shape.link = formula;
+        }
+    }
+
     /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
     pub fn has_marks(&self) -> bool {
         match self {
@@ -380,8 +399,8 @@ impl DrawingKind {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
             Self::Control(control) => Some(Self::Control(Arc::new(control.with_links(rewrite)?))),
-            Self::Picture(_)
-            | Self::Slicer(_)
+            Self::Picture(object) => Some(Self::Picture(Arc::new(object.with_links(rewrite)?))),
+            Self::Slicer(_)
             | Self::Timeline(_)
             | Self::Diagram(_)
             | Self::Embedded(_)
@@ -508,10 +527,16 @@ impl Drawing {
     /// chosen in a form control is no change.
     fn may_become(&self, now: &Self) -> bool {
         if let (DrawingKind::Control(a), DrawingKind::Control(b)) = (&self.kind, &now.kind)
-            && self.anchor == now.anchor
             && a.same_but_state(b)
         {
-            return true;
+            // Its name and whether it shows are changes like any other's.
+            let as_was = Self {
+                kind: self.kind.clone(),
+                ..now.clone()
+            };
+            if *self == as_was {
+                return true;
+            }
         }
         let same_text = self.texts() == now.texts();
         if !same_text && self.is_text_locked() {
@@ -525,6 +550,13 @@ impl Drawing {
             return false;
         };
         let mut object = Object::clone(object);
+        // A shape as high as its text grows with it.
+        let grows = matches!(&object.kind, ObjectKind::Shape(shape)
+            if shape.text.as_ref().is_some_and(|t| t.fit == TextFit::Grow));
+        let anchor = match grows && !same_text {
+            true => self.anchor,
+            false => now.anchor,
+        };
         if let (ObjectKind::Shape(shape), [text]) = (&mut object.kind, &self.texts()[..]) {
             shape.text = text.cloned();
         }
@@ -541,6 +573,7 @@ impl Drawing {
                 kind: DrawingKind::Shape(Arc::new(object)),
                 source: self.source.clone(),
                 carried: self.carried.clone(),
+                anchor,
                 ..now.clone()
             }
     }
@@ -967,7 +1000,46 @@ impl Book {
                     None => drawing.kind.clone(),
                 }
             }
+            // As the cells were when it was copied.
+            DrawingKind::Picture(_) if drawing.kind.pictured_cells().is_some() => {
+                let mut kind = drawing.kind.clone();
+                kind.set_pictured_cells(None);
+                kind
+            }
             kind => kind.clone(),
+        }
+    }
+
+    /// The cells a linked picture of `sheet` shows: `None` for any other
+    /// drawing, and for one whose cells were deleted or are in another
+    /// workbook, which stays as it was drawn last.
+    pub fn pictured_range(
+        &self,
+        sheet: SheetId,
+        drawing: &Drawing,
+    ) -> Option<(SheetId, CellRange)> {
+        self.control_target(sheet, drawing.kind.pictured_cells()?)
+    }
+
+    /// Gives a linked picture the image its cells make now, and the place
+    /// it has with it. This is no change to the workbook, which says only
+    /// which cells it shows: it is what recalculating is to a formula.
+    pub fn redraw_linked_picture(
+        &mut self,
+        sheet: SheetId,
+        id: DrawingId,
+        image: Arc<Picture>,
+        anchor: Anchor,
+    ) {
+        let Some(drawing) = self.drawing_mut(sheet, id) else {
+            return;
+        };
+        if let DrawingKind::Picture(object) = &mut drawing.kind
+            && let ObjectKind::Shape(shape) = &mut Arc::make_mut(object).kind
+            && let Some(Fill::Picture(fill)) = &mut shape.fill
+        {
+            fill.picture = image;
+            drawing.anchor = anchor;
         }
     }
 

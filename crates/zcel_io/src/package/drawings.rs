@@ -429,7 +429,7 @@ fn anchor_element(child: &Child) -> Option<Child> {
 
 /// One top-level element of a drawing part. Whatever it is counts as a
 /// drawing, so that positions in the part and in the book agree.
-fn read_anchor(
+pub(super) fn read_anchor(
     child: &Child,
     image: &mut dyn FnMut(&str) -> Option<Arc<Picture>>,
     chart: &mut dyn FnMut(&str) -> Option<Arc<Chart>>,
@@ -554,7 +554,11 @@ fn read_anchor(
                 |mut object| {
                     // The drawing has it: two pictures alike are the same.
                     object.name.clear();
-                    DrawingKind::Picture(Arc::new(object))
+                    let mut kind = DrawingKind::Picture(Arc::new(object));
+                    if let Some((cells, _)) = super::linked_pictures::camera(&element.xml) {
+                        kind.set_pictured_cells(Some(cells));
+                    }
+                    kind
                 },
             ),
         "graphicFrame" => relationship_ids(&object.xml)
@@ -836,9 +840,23 @@ pub(crate) fn apply(
             let ids = relationship_ids(xml);
             !other.iter().any(|r| ids.contains(&r.id))
         };
+        // The number of a linked picture whose element is to be made anew:
+        // its image is another, or its cells are.
+        let camera = |drawing: &Drawing| {
+            drawing.kind.pictured_cells()?;
+            controls.get(&(sheet, drawing.id)).copied()
+        };
+        // One that was linked and is no more.
+        let was_linked = |drawing: &Drawing, xml: &str| {
+            drawing.kind.image().is_some()
+                && drawing.kind.pictured_cells().is_none()
+                && super::linked_pictures::camera(xml).is_some()
+        };
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && camera(drawing).is_none()
+                    && !was_linked(drawing, xml)
                     && drawing.carried.is_none()
                     && of_its_sort(drawing, xml)
                     && (original.is_some() || copies(drawing))
@@ -913,6 +931,8 @@ pub(crate) fn apply(
                 &drawing.source,
                 drawing.carried.as_ref().or(diagrams::parts(drawing)),
             ) && copies::of_its_sort(drawing, carried)
+                && camera(drawing).is_none()
+                && !was_linked(drawing, xml)
             {
                 // One deleted and put back since has no more than its own
                 // element, which a drawing part declares the names for.
@@ -1160,6 +1180,10 @@ pub(crate) fn apply(
                     next_shape_id += 1;
                     picture_xml(drawing, &rid, next_shape_id - 1)
                 }
+            };
+            let xml = match drawing.kind.pictured_cells().zip(camera(drawing)) {
+                Some((cells, number)) => super::linked_pictures::with_camera(&xml, cells, number),
+                None => super::linked_pictures::without_camera(&xml),
             };
             anchors.push(Child {
                 name: Tag::parse(&xml).map(|t| t.name).unwrap_or_default(),

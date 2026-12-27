@@ -918,7 +918,9 @@ pub struct Workbook {
     page_layout: page_layout::Ui,
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
-    siblings: Option<windows::Siblings>,
+    siblings: Option<std::rc::Rc<windows::Siblings>>,
+    /// Tells them when a dialog opens here and closes.
+    dialogs_watched: Option<gpui::Subscription>,
     synced: (u64, usize, usize, bool),
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
@@ -1124,6 +1126,7 @@ impl Workbook {
             break_preview: Default::default(),
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
+            dialogs_watched: None,
             synced: (0, 0, 0, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
@@ -1182,9 +1185,13 @@ impl Workbook {
         })
     }
 
-    /// Whether a dialog is open over the grid, which then waits.
+    /// Whether a dialog is open over the grid, which then waits, or in
+    /// another window of the workbook.
     fn is_modal(&self) -> bool {
-        self.loading.is_some() || self.backstage_open() || self.modal_dialog_open()
+        self.loading.is_some()
+            || self.backstage_open()
+            || self.modal_dialog_open()
+            || self.waits_for_sibling()
     }
 
     /// Whether a dialog that floats over the window is open: the modal
@@ -2604,6 +2611,10 @@ impl Workbook {
         {
             self.sync_siblings(cx);
         }
+        // Linked pictures show what their cells do now.
+        if self.state.redraw_linked_pictures() {
+            cx.notify();
+        }
         // The outline bars, where the sheet has groups, lie outside the
         // grid: left of the row headers and above the column headers.
         let (bar_w, bar_h) = self.outline_gutter();
@@ -3701,6 +3712,8 @@ impl Render for Workbook {
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
+        self.watch_dialogs(window, cx);
+        self.hold_siblings(window, cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
         styling::set_frame(
             self.state.zoom(),
@@ -3742,13 +3755,12 @@ impl Render for Workbook {
         // of their own, so that no frame grows large on the main thread's
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
-        let root = Self::group_refusals(root, cx);
-        let root = Self::shape_keys(root, cx);
-        let root = Self::grid_handlers(root, cx);
-        let root = Self::early_handlers(root, cx);
-        let root = Self::command_handlers(root, cx);
-        let root = Self::file_handlers(root, cx);
-        let root = self.late_handlers(root, cx);
+        // A window that waits for another's dialog runs no command at all.
+        let root = if self.waits_for_sibling() {
+            root
+        } else {
+            self.all_handlers(root, cx)
+        };
         self.print_start_up(window, cx);
         let mut layers = Layers::default();
         self.render_bars(&mut layers, window, cx);
@@ -3831,6 +3843,17 @@ fn entering<E: IntoElement>(
 }
 
 impl Workbook {
+    /// The handlers of every command of the window.
+    fn all_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
+        let root = Self::grid_handlers(root, cx);
+        let root = Self::early_handlers(root, cx);
+        let root = Self::command_handlers(root, cx);
+        let root = Self::file_handlers(root, cx);
+        self.late_handlers(root, cx)
+    }
+
     /// The window's root, before its handlers.
     fn root_el(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // The grid has the keyboard, or a menu opened over it, which runs
@@ -4467,6 +4490,7 @@ impl Workbook {
         l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
         l.top.extend(self.window_edges(window));
         l.top.extend(layer(|| self.name_box_grip_layer(cx)));
+        l.top.extend(self.waiting_cover(cx));
     }
 }
 

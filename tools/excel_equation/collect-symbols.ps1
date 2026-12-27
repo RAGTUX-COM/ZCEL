@@ -165,7 +165,7 @@ try {
     [void]$s.Range('A1').Select(); $box.Delete()
     "filter at end: $($result.filter_label_at_end)"
     "own windows at end:"; foreach ($o in (OwnWindows)) { "  " + $o.Current.ClassName }
-} catch { "ERROR: $_ at line " + $_.InvocationInfo.ScriptLineNumber } finally {
+} catch { "ERROR: $_ at line " + $_.InvocationInfo.ScriptLineNumber; throw } finally {
     try {
         Save-Json "$Out\$Tag-raw.json" $result
         [void]$s.Range('A1').Select()

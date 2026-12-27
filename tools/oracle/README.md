@@ -151,8 +151,8 @@ pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histogra
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
-pwsh tools/oracle/windows/object-names.ps1              # what Excel tells a screen reader of shapes, groups, charts, pictures and SmartArt (Excel is shown on a desktop of its own, own-desktop.ps1)
-pwsh tools/oracle/windows/protected-objects.ps1         # what a press and typing do to locked and free objects and form controls of a protected sheet (the same)
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/object-names.ps1 -Log log.txt  # what Excel tells a screen reader of shapes, groups, charts, pictures and SmartArt
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/protected-objects.ps1 -Log log.txt  # what a press and typing do to locked and free objects and form controls of a protected sheet
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-chart-part-formats-more.ps1   # the same of more parts and formats: boxes of titles, single labels, trendlines, error bars, data tables, fonts, colours of the theme, parts added to a dark chart, fixtures/excel-oracle; -Check file too
 pwsh tools/oracle/windows/make-chart-part-options.ps1   # charts before and after an option of a part is set (units, tick marks, display units, gap, secondary axis, what labels say), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
@@ -160,6 +160,7 @@ pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/chart-format-
 pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and after a title, the legend, the plot area or a label is moved or sized, and where Excel has each part, fixtures/excel-oracle; -Check file says where the parts of a file zcel wrote are
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
+pwsh tools/oracle/windows/read-wordart.ps1 file.xlsx ...  # the style, transform, paint and effects of the letters of every shape, as the object model tells them, to compare a file of zcel's with one of Excel's
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx
@@ -203,6 +204,7 @@ pwsh tools/oracle/windows/circular.ps1                    # which formulas of ci
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
+pwsh tools/oracle/windows/make-linked-pictures.ps1      # linked-pictures.xlsx: pictures of cells that follow them, as Paste > Linked Picture makes; -Check reads the formulas and sizes of those in a file zcel wrote
 pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbook and its source, updated, changed and broken by Excel (fixtures/links)
 pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook
@@ -248,15 +250,16 @@ The scripts must reach nobody's printer, screen, keyboard or clipboard, so
   the desktop, and start its Excel with `Start-OwnExcel -PrivateDesktop`,
   which refuses anywhere else; `Show-OwnExcel` then needs no leave. This is
   the guard's only allowance: windows on that one desktop are let be, and
-  a window of the same Excel on the desktop people use ends it.
+  a window of the same Excel on the desktop people use ends it. No keys can
+  be sent there: a script posts messages to its Excel's window or uses UI
+  Automation. `rundesk.ps1` fails when the script did, whose words are in
+  the log.
 - Alerts stay off. Only `Show-OwnExcel -Alerts` turns them on, for an
   Excel that is on the screen by leave.
 - Excel stays hidden. A script that has to show it, or whose hidden Excel
   opens dialogs (which stand on the desktop all the same), stops with a
   message unless `ZCEL_ORACLE_ON_SCREEN` is 1. Set it for one run, when
   nobody is using the machine. Excel's window is put back where it was.
-- A script that needs no keys can show its Excel on a desktop of its own,
-  which is on no screen (`own-desktop.ps1`), and then takes nobody's.
 - Keys go to whatever window is in front, so a script that sends them
   checks before each that a window of its own Excel is there.
 - A copy that goes through the clipboard is preceded by `Save-Clipboard`.

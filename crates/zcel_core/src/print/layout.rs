@@ -9,7 +9,7 @@
 //! which is how anchored drawings (pictures, charts) can be placed later.
 
 use super::header_pictures::HeaderSlot;
-use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
+use super::headers::{HeaderContext, HeaderRun, RunOn, render_section, split_sections};
 use super::paginate::{Geometry, Pagination, col_points, heading_sizes, row_points};
 use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
@@ -558,17 +558,20 @@ fn page_headers(
     context: &HeaderContext,
     out: &mut PageLayout,
 ) {
-    // A sheet's own first page number wins over the job's running count.
-    let (first, pages) = context.run_on.unwrap_or((1, pagination.pages.len() as i64));
-    let number = setup.first_page_number.map_or(first, i64::from) + index as i64;
+    let alone = RunOn {
+        first_page: setup.first_page_number.map_or(1, i64::from),
+        before: 0,
+        pages: pagination.pages.len() as i64,
+    };
+    let run_on = context.run_on.unwrap_or(alone);
     let context = HeaderContext {
-        page: number,
-        pages,
+        page: run_on.first_page + index as i64,
+        pages: run_on.pages,
         ..context.clone()
     };
     let pictures = header_footer(
         setup,
-        index + 1,
+        run_on.before + index + 1,
         &context,
         (out.width, out.height),
         out.scale,

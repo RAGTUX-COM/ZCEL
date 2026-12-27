@@ -80,7 +80,7 @@ impl Workbook {
             of(f32::from(position.x) - rect.x),
             of(f32::from(position.y) - rect.y),
         );
-        let items = self.state.book.control_items(sheet, &control).len();
+        let items = self.state.book.control_item_count(sheet, &control);
         Some((control, (of(rect.w), of(rect.h)), at, items))
     }
 
@@ -385,7 +385,7 @@ impl Workbook {
                         }
                     })
                 };
-                on_steps(el, cx, by(-control.step), by(control.step))
+                on_steps(el, cx, by(control.step.saturating_neg()), by(control.step))
             }
             // A button runs a macro, and zcel runs none.
             _ => access.apply(el),

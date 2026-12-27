@@ -76,6 +76,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert Picture and Format Picture work in the Header and Footer dialogs
+  of Page Setup.
+- Paste > Linked Picture: a picture of the copied cells that follows
+  them, on its own sheet or another. Linked pictures of Excel's files,
+  the Camera's too, follow their cells as well, and are saved as Excel
+  saves them.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The
@@ -997,6 +1003,49 @@ ordinary code changes meet the optimised build before a tag.
   and brought back after a save is saved whole, and the text of a deleted
   one is no longer left in the file. Text in a turned shape of a diagram
   is where Excel has it.
+- On a protected sheet a locked form control can no longer be hidden,
+  shown or renamed in the Selection Pane, and Move Chart no longer puts a
+  chart on a sheet whose objects are protected. The text of a locked shape
+  whose text is not locked can be formatted where the shape grows with it.
+- A shape made as high as its text keeps its size while the text has a
+  transform, as in Excel, also when the text is typed anew.
+- A shape with a transform and very many empty lines, and one whose list
+  style paints very much text with a long gradient, no longer take minutes
+  and gigabytes to open and draw. A spin button with the lowest step a file
+  can say no longer ends zcel.
+- Showing a custom view no longer takes away the pictures put in a sheet's
+  headers since the view was made, or brings back the ones they replaced.
+- Show Report Filter Pages for a filter of hundreds of items no longer
+  takes gigabytes of memory and many seconds.
+- A formula with thousands of references that have only a space between
+  them is refused, as in Excel, where it ended the program, and one whose
+  unions stand for more areas than there is memory for is #VALUE!.
+- Printing, previewing or exporting a sheet with very many hidden rows
+  under formatted cells no longer takes a minute to work out its pages.
+- A header's picture is saved without reading every image of the workbook
+  for each sheet.
+- Undoing Regroup, or a paste of slicers with other objects, selects what
+  was selected before it, and doing it again all that it made.
+- Copying a sheet with a PivotChart whose labels a damaged file gives in
+  uneven numbers no longer ends the program.
+- Undoing a paste from another workbook takes away the cell styles it
+  brought.
+- In a whole workbook printed, previewed or exported, the header and
+  footer for a different first page are on the first page of all and not
+  on each sheet's, headers for odd and even pages take turns over all the
+  pages, and a sheet after one that sets its first page number goes on
+  from it, all as in the PDFs Excel exports.
+- A new print area or new print titles keep the comment that the Name
+  Manager shows for `Print_Area` or `Print_Titles`, as in Excel.
+- While one window of a workbook has a dialog open, asks a question or
+  runs a tool, the workbook's other windows wait, as Excel's do. A row
+  inserted in one of them left the Analysis ToolPak, Solver and other
+  dialogs with the addresses typed before it, and running the tool again
+  could write over the wrong cells. A click in a window that waits brings
+  the one it waits for to the front.
+- Replacing or removing the subtotals of a long list no longer takes
+  minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
+  and 65.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
