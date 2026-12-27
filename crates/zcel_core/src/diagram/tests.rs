@@ -327,3 +327,186 @@ fn lines_typed_over_an_outline_are_the_points_they_were() {
     let more = matched(&Vec::new(), &many);
     assert_eq!(matched(&more, &many[1..]).len(), 99_999);
 }
+
+/// `name`'s shape for each node of `nodes`, in a frame laid out by `alone`.
+fn framed(alone: Item, items: Vec<Item>) -> Definition {
+    let shape = Item::Node(node("node", items));
+    definition(vec![alone, each("nodes", None, Axis::Child, vec![shape])])
+}
+
+#[test]
+fn a_way_a_tree_stands_that_is_no_way_is_the_usual() {
+    for said in ["", "\u{fffd}", "t\u{fffd}", "l", "\u{fffd}L"] {
+        let under = LayoutNode {
+            items: vec![
+                way(Way::HierarchyChildren),
+                each(
+                    "under",
+                    None,
+                    Axis::Child,
+                    vec![Item::Node(node("box", words()))],
+                ),
+            ],
+            ..node("below", Vec::new())
+        };
+        let definition = framed(
+            way(Way::HierarchyChildren),
+            vec![
+                Item::Algorithm(Algorithm {
+                    way: Way::HierarchyRoot,
+                    params: vec![("hierAlign".to_owned(), said.to_owned())],
+                }),
+                Item::Node(node("top", words())),
+                Item::Node(under),
+            ],
+        );
+        assert!(
+            laid(model(6, |n| (n - 1) / 2), definition).is_ok(),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn long_lists_for_many_shapes_are_given_up() {
+    // Read once from the file, they would be held for each shape.
+    let settings = (0..300_000).map(|n| (n.to_string(), String::new()));
+    let constraint = Constraint {
+        what: Quantity::Width,
+        of: Target::default(),
+        relation: Relation::None,
+        from: None,
+        value: 1.,
+        factor: 1.,
+    };
+    let rule = Rule {
+        what: Quantity::Width,
+        of: Target::default(),
+        value: None,
+        factor: None,
+    };
+    for list in [
+        Item::Settings(settings.collect()),
+        Item::Constraints(vec![constraint; 300_000]),
+        Item::Rules(vec![rule; 300_000]),
+    ] {
+        let definition = framed(way(Way::Line), vec![list]);
+        let done = laid(model(900, |_| 0), definition);
+        assert_eq!(done, Err(LayoutError::TooLarge));
+    }
+}
+
+#[test]
+fn a_long_name_is_not_held_for_each_shape() {
+    let mut long = model(900, |_| 0);
+    let shape = Item::Node(node(&"n".repeat(4 << 20), words()));
+    let named = definition(vec![
+        way(Way::Line),
+        each("nodes", None, Axis::Child, vec![shape]),
+    ]);
+    assert_eq!(laid(long.clone(), named), Err(LayoutError::TooLarge));
+    // Nor the id of a point that many shapes are for.
+    long.points[0].id = "i".repeat(4 << 20);
+    long.links
+        .iter_mut()
+        .for_each(|l| l.from = long.points[0].id.clone());
+    let mut items = vec![Item::Node(node("node", Vec::new()))];
+    items = vec![each(
+        "nodes",
+        None,
+        Axis::Child,
+        vec![Item::ForEach(ForEach {
+            name: "top".to_owned(),
+            like: None,
+            select: Select(vec![Step {
+                axis: Axis::Root,
+                ..Step::default()
+            }]),
+            items,
+        })],
+    )];
+    assert_eq!(laid(long, definition(items)), Err(LayoutError::TooLarge));
+}
+
+#[test]
+fn going_from_sibling_to_sibling_is_counted() {
+    // Each step looks at all the siblings and finds none.
+    let last = Step {
+        axis: Axis::NextSiblings,
+        sort: Sort::Doc,
+        ..Step::default()
+    };
+    let test = definition::Test {
+        select: Select(vec![last]),
+        function: definition::Function::Count,
+        setting: String::new(),
+        compare: definition::Compare::Greater,
+        value: "0".to_owned(),
+    };
+    let cases = vec![(Some(test), Vec::new()); 3_000];
+    let definition = framed(way(Way::Line), vec![Item::Choose(cases)]);
+    assert_eq!(
+        laid(model(999, |_| 0), definition),
+        Err(LayoutError::TooLarge)
+    );
+    // Ways that go on when nothing is left to go from.
+    let nowhere = Select(vec![last; 1_000_000]);
+    let shows = vec![Item::Shows(nowhere); 4];
+    let definition = framed(way(Way::Line), shows);
+    assert_eq!(
+        laid(model(999, |_| 0), definition),
+        Err(LayoutError::TooLarge)
+    );
+}
+
+#[test]
+fn a_point_shown_over_and_over_is_shown_once() {
+    let step = |axis| Step {
+        axis,
+        ..Step::default()
+    };
+    let again = [Axis::DescendantOrSelf, Axis::Root, Axis::Child];
+    let again = again.map(step).to_vec();
+    let mut items = words();
+    items[2] = Item::Shows(Select(again));
+    let layout = laid(model(3, |_| 0), definition(items)).unwrap();
+    let text = layout.shapes[0].text.as_ref().unwrap();
+    let points: std::collections::HashSet<usize> =
+        text.paragraphs.iter().map(|p| p.point).collect();
+    assert_eq!(points.len(), text.paragraphs.len());
+}
+
+#[test]
+fn very_long_text_is_given_up() {
+    let mut long = model(900, |_| 0);
+    for point in &mut long.points {
+        point.text = TextBody::default().with_text(&"word ".repeat(20_000));
+    }
+    assert_eq!(laid(long, row()), Err(LayoutError::TooLarge));
+}
+
+#[test]
+fn margins_of_text_past_all_bounds_are_numbers() {
+    for factor in [1e300, 1e15] {
+        let mut items = words();
+        let margin = |what| Constraint {
+            what,
+            of: Target::default(),
+            relation: Relation::None,
+            from: Some((Quantity::FirstSize, Target::default())),
+            value: 0.,
+            factor,
+        };
+        items.push(Item::Constraints(vec![
+            margin(Quantity::LeftMargin),
+            margin(Quantity::RightMargin),
+            margin(Quantity::TopMargin),
+            margin(Quantity::BottomMargin),
+        ]));
+        let layout = laid(model(2, |_| 0), framed(way(Way::Line), items)).unwrap();
+        let texts = layout.shapes.iter().filter_map(|s| s.text.as_ref());
+        for text in texts {
+            assert!(text.margins.iter().all(|m| *m < 1e9), "{:?}", text.margins);
+        }
+    }
+}

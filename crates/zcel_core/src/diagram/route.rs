@@ -52,10 +52,8 @@ fn ends(
         At::Par(_) => (branches[here].parent, here),
         _ => {
             let beside = &branches[branches[here].parent].children;
-            (
-                here,
-                beside[(branches[here].index + 1) % beside.len().max(1)],
-            )
+            let next = (branches[here].index + 1) % beside.len().max(1);
+            (here, *beside.get(next)?)
         }
     };
     let called = |key: &str, branch: usize| {

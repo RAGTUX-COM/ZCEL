@@ -19,6 +19,12 @@ const END_MARGIN: f64 = 0.28;
 const POINTS: f64 = 72. / 25.4;
 /// EMU to the point.
 const POINT: f64 = 12_700.;
+/// The widest margin a text may be given, in points: more than any shape
+/// is wide.
+const WIDEST_MARGIN: f64 = 100_000.;
+/// What a letter costs to measure, next to a constraint to be put on a
+/// shape.
+const LETTER: usize = 6;
 
 /// The text of a shape at the size that fits it.
 pub(super) struct Fitted {
@@ -88,7 +94,7 @@ impl Placer<'_> {
                 })
             });
             let margin = of_size.or_else(|| self.values[n].get(side));
-            margin.unwrap_or(usual * size).max(0.)
+            margin.unwrap_or(usual * size).clamp(0., WIDEST_MARGIN)
         })
     }
 
@@ -170,16 +176,17 @@ impl Placer<'_> {
         if lines.is_empty() {
             return Ok(true);
         }
+        // Before any of it is copied.
+        let letters = lines.iter().map(|&(point, at, _)| {
+            let paragraph = self.walk.model.points[point].text.paragraphs.get(at);
+            let runs = paragraph.map_or(&[][..], |p| &p.runs);
+            1 + runs.iter().map(|r| 1 + r.text.len()).sum::<usize>()
+        });
+        let letters: usize = letters.sum();
+        self.spend(letters * LETTER)?;
         let [l, t, r, b] = self.room(n, (w, h));
         let (wide, high) = ((r - l) * POINTS, (b - t) * POINTS);
         let body = self.body(n, size, &lines);
-        let letters: usize = body
-            .paragraphs
-            .iter()
-            .flat_map(|p| &p.runs)
-            .map(|r| r.text.len())
-            .sum();
-        self.spend(letters + lines.len())?;
         let (widest, needs) = body.room(wide, self.kind.measure, self.kind.theme);
         // To a hundredth of a point, which is less than any font is
         // measured to.
@@ -188,31 +195,18 @@ impl Placer<'_> {
 
     /// The size each text gets: the largest at which it fits, and at which
     /// those said to be alike do.
-    pub(super) fn fit_all(&mut self) -> Vec<Option<Fitted>> {
+    pub(super) fn fit_all(&mut self) -> Result<Vec<Option<Fitted>>, LayoutError> {
         let count = self.walk.made.len();
         let mut sizes: Vec<Option<f64>> = Vec::with_capacity(count);
         for n in 0..count {
-            let size = self.is_text(n).then(|| {
-                let least = self.least(n);
-                let most = self.value_of_size(n).max(least);
-                let [_, _, w, h] = self.rects[n];
-                let (mut least, mut most) = (least.ceil(), most.floor());
-                if matches!(self.fits(n, most, (w, h)), Ok(true)) {
-                    return most;
-                }
-                while most - least > 1. {
-                    let middle = ((least + most) / 2.).floor();
-                    match self.fits(n, middle, (w, h)) {
-                        Ok(true) => least = middle,
-                        _ => most = middle,
-                    }
-                }
-                least
-            });
+            let size = match self.is_text(n) {
+                true => Some(self.largest(n)?),
+                false => None,
+            };
             sizes.push(size);
         }
-        self.agree(&mut sizes);
-        (0..count)
+        self.agree(&mut sizes)?;
+        Ok((0..count)
             .map(|n| {
                 let size = sizes[n]?;
                 Some(Fitted {
@@ -221,7 +215,26 @@ impl Placer<'_> {
                     margins: self.margins(n, size),
                 })
             })
-            .collect()
+            .collect())
+    }
+
+    /// The largest size at which the text of a shape fits it.
+    fn largest(&mut self, n: usize) -> Result<f64, LayoutError> {
+        let least = self.least(n);
+        let most = self.value_of_size(n).max(least);
+        let [_, _, w, h] = self.rects[n];
+        let (mut least, mut most) = (least.ceil(), most.floor());
+        if self.fits(n, most, (w, h))? {
+            return Ok(most);
+        }
+        while most - least > 1. {
+            let middle = ((least + most) / 2.).floor();
+            match self.fits(n, middle, (w, h))? {
+                true => least = middle,
+                false => most = middle,
+            }
+        }
+        Ok(least)
     }
 
     fn value_of_size(&self, n: usize) -> f64 {
@@ -242,7 +255,7 @@ impl Placer<'_> {
 
     /// Gives shapes whose text is said to be of one size the least of
     /// theirs, and holds others to a share of another's.
-    fn agree(&mut self, sizes: &mut [Option<f64>]) {
+    fn agree(&mut self, sizes: &mut [Option<f64>]) -> Result<(), LayoutError> {
         let count = self.walk.made.len();
         let mut group: Vec<usize> = (0..count).collect();
         fn head(group: &mut [usize], mut n: usize) -> usize {
@@ -259,14 +272,15 @@ impl Placer<'_> {
                 if !c.what.is_size_of_text() || c.relation == Relation::None {
                     continue;
                 }
-                let Ok(about) = self.targets(n, &c.of) else {
-                    return;
+                let about = self.targets(n, &c.of)?;
+                let source = match &c.from {
+                    Some((what, of)) => {
+                        let found = self.targets(n, of)?;
+                        let found = found.into_iter().find(|k| sizes[*k].is_some());
+                        found.filter(|_| what.is_size_of_text())
+                    }
+                    None => None,
                 };
-                let source = c.from.as_ref().and_then(|(what, of)| {
-                    let found = self.targets(n, of).ok()?;
-                    let found = found.into_iter().find(|k| sizes[*k].is_some())?;
-                    what.is_size_of_text().then_some(found)
-                });
                 match c.relation {
                     Relation::Equal => {
                         let alike: Vec<usize> = about.into_iter().chain(source).collect();
@@ -306,6 +320,7 @@ impl Placer<'_> {
             }
         }
         settle(sizes);
+        Ok(())
     }
 
     /// The text of `n` as it lies in a shape at `place`, turned by `turn`.

@@ -2,7 +2,7 @@
 //! the definition gone through once for the diagram, its loops run and its
 //! cases chosen.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::definition::{
     Algorithm, Axis, Compare, Constraint, Definition, ForEach, Function, Item, LayoutNode, Rule,
@@ -16,6 +16,11 @@ use super::{Model, PointKind, Tree};
 const DEEPEST: usize = 160;
 /// How many points all the ways through a diagram may come to.
 const MOST_STEPS: usize = 4_000_000;
+/// How many points all the shapes may show, each written out for each.
+const MOST_SHOWN: usize = 200_000;
+/// The longest name of a shape or id of a point, which every shape made
+/// for it has of its own.
+const LONGEST_NAME: usize = 1_000;
 
 /// A point of the diagram a shape can be made for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,6 +62,7 @@ pub(super) struct Walk<'a> {
     loops: HashMap<&'a str, &'a ForEach>,
     pub made: Vec<Made<'a>>,
     steps: usize,
+    shown: usize,
 }
 
 type Done = Result<(), LayoutError>;
@@ -65,6 +71,16 @@ impl<'a> Walk<'a> {
     pub fn run(model: &'a Model, definition: &'a Definition) -> Result<Self, LayoutError> {
         let tree = model.tree().ok_or(LayoutError::Empty)?;
         if tree.branches.len() > MOST_POINTS {
+            return Err(LayoutError::TooLarge);
+        }
+        let ids = tree
+            .branches
+            .iter()
+            .flat_map(|b| [Some(b.point), b.par, b.sib]);
+        if ids
+            .flatten()
+            .any(|n| model.points[n].id.len() > LONGEST_NAME)
+        {
             return Err(LayoutError::TooLarge);
         }
         let mut loops = HashMap::new();
@@ -86,6 +102,7 @@ impl<'a> Walk<'a> {
             loops,
             made: Vec::new(),
             steps: 0,
+            shown: 0,
         };
         walk.node(&definition.root, At::Node(0), None, 0)?;
         Ok(walk)
@@ -100,7 +117,11 @@ impl<'a> Walk<'a> {
     }
 
     fn node(&mut self, node: &'a LayoutNode, at: At, parent: Option<usize>, depth: usize) -> Done {
-        if self.made.len() >= MOST_POINTS * 8 {
+        let is_long = |name: Option<&String>| name.is_some_and(|n| n.len() > LONGEST_NAME);
+        if self.made.len() >= MOST_POINTS * 8
+            || is_long(Some(&node.name))
+            || is_long(node.style.as_ref())
+        {
             return Err(LayoutError::TooLarge);
         }
         let new = self.made.len();
@@ -122,6 +143,7 @@ impl<'a> Walk<'a> {
         // A setting may be told after a case that asks for it.
         for item in &node.items {
             if let Item::Settings(list) = item {
+                self.count(list.iter().map(|(k, v)| 1 + (k.len() + v.len()) / 16).sum())?;
                 let list = list.iter().map(|(k, v)| (k.as_str(), v.as_str()));
                 self.made[new].settings.extend(list);
             }
@@ -135,6 +157,16 @@ impl<'a> Walk<'a> {
         }
         self.count(items.len() + 1)?;
         for item in items {
+            // What a shape has of its own is held, or gone through, for each.
+            self.count(match item {
+                Item::Constraints(list) => list.len(),
+                Item::Rules(list) => list.len(),
+                Item::Algorithm(a) => a.params.iter().map(|p| p.0.len() + p.1.len()).sum(),
+                Item::Shape(shape) => {
+                    shape.adjusts.len() + shape.form.as_ref().map_or(0, String::len)
+                }
+                _ => 0,
+            })?;
             match item {
                 Item::Node(node) => self.node(node, at, Some(of), depth)?,
                 Item::ForEach(each) => {
@@ -164,10 +196,17 @@ impl<'a> Walk<'a> {
                 Item::Algorithm(algorithm) => self.made[of].algorithm = Some(algorithm),
                 Item::Shape(shape) => self.made[of].shape = Some(shape),
                 Item::Shows(select) => {
-                    let shown = match select.0.is_empty() {
+                    let mut shown = match select.0.is_empty() {
                         true => Vec::new(),
                         false => self.select(at, select)?,
                     };
+                    // One that several ways lead to is shown once.
+                    let mut seen = HashSet::new();
+                    shown.retain(|at| seen.insert(*at));
+                    self.shown += shown.len();
+                    if self.shown > MOST_SHOWN {
+                        return Err(LayoutError::TooLarge);
+                    }
                     self.made[of].shows = Some(shown);
                 }
                 Item::Constraints(list) => self.made[of].constraints.extend(list),
@@ -180,18 +219,24 @@ impl<'a> Walk<'a> {
 
     /// What a setting is for the shape `of`: as the diagram's data has it,
     /// or the definition, for that shape or the nearest it is in.
-    fn setting(&self, name: &str, of: usize) -> String {
+    fn setting(&mut self, name: &str, of: usize) -> Result<String, LayoutError> {
         let mut at = Some(of);
         while let Some(n) = at {
+            let held = self.made[n].settings.len();
+            let model = self.model;
             let made = &self.made[n];
             let key = (made.node.name.clone(), self.id_of(made.at).to_owned());
-            let own = self.model.settings.get(&key).into_iter().flatten();
+            let own = model.settings.get(&key).into_iter().flatten();
             let own = own.map(|(k, v)| (k.as_str(), v.as_str()));
+            let count = 1 + held + own.clone().count();
             let mut all = own.chain(made.settings.iter().copied());
             if let Some((_, value)) = all.find(|(key, _)| *key == name) {
-                return value.to_owned();
+                let value = value.to_owned();
+                self.count(value.len() / 16)?;
+                return Ok(value);
             }
             at = made.parent;
+            self.count(count)?;
         }
         let usual = match name {
             "dir" => "norm",
@@ -202,10 +247,11 @@ impl<'a> Walk<'a> {
             "orgChart" | "bulletEnabled" => "0",
             _ => "-1",
         };
-        usual.to_owned()
+        Ok(usual.to_owned())
     }
 
     fn holds(&mut self, test: &Test, at: At, of: usize) -> Result<bool, LayoutError> {
+        self.count((test.setting.len() + test.value.len()) / 16)?;
         if test.function == Function::Setting {
             // A flag is written in either of two ways.
             let plain = |v: &str| match v {
@@ -213,7 +259,7 @@ impl<'a> Walk<'a> {
                 "false" => "0".to_owned(),
                 v => v.to_owned(),
             };
-            let has = plain(&self.setting(&test.setting, of));
+            let has = plain(&self.setting(&test.setting, of)?);
             let wants = plain(&test.value);
             return Ok(match (has.parse::<i64>(), wants.parse::<i64>()) {
                 (Ok(a), Ok(b)) => compare(a, b, test.compare),
@@ -300,8 +346,20 @@ impl<'a> Walk<'a> {
     pub fn select(&mut self, from: At, select: &Select) -> Result<Vec<At>, LayoutError> {
         let mut now = vec![from];
         for step in &select.0 {
+            if now.is_empty() {
+                break;
+            }
             let mut next = Vec::new();
             for at in now {
+                // What is looked at beside it to find those it leads to.
+                if matches!(
+                    step.axis,
+                    Axis::NextSiblings | Axis::Following | Axis::PreviousSiblings | Axis::Preceding
+                ) {
+                    let branches = &self.tree.branches;
+                    let beside = &branches[branches[at.branch()].parent].children;
+                    self.count(beside.len() / 8)?;
+                }
                 let found = self.along(at, step);
                 self.count(found.len() + 1)?;
                 let mut found = found;

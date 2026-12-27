@@ -157,7 +157,7 @@ pub fn lay_out(
         walk,
     };
     placer.solve()?;
-    Ok(placer.finish())
+    placer.finish()
 }
 
 /// What a number was worked out from, which says whether it shrinks when
@@ -1518,7 +1518,10 @@ impl<'a> Placer<'a> {
         }
         // Assistants stand between a node and those under it.
         groups.sort_by_key(|(under, _)| *under);
-        let align = self.param(n, "hierAlign").unwrap_or("tCtrCh");
+        let align = self.param(n, "hierAlign");
+        let align = align
+            .filter(|a| a.starts_with(['t', 'b', 'l', 'r']))
+            .unwrap_or("tCtrCh");
         let apart = self.value(n, Q::Space, false).unwrap_or(0.);
         let off = self.value(n, Q::AlignOff, false).unwrap_or(0.);
         let down = align.starts_with(['t', 'b']);
@@ -1705,11 +1708,11 @@ impl<'a> Placer<'a> {
 
     // ---- What comes out ---------------------------------------------------
 
-    fn finish(mut self) -> Layout {
+    fn finish(mut self) -> Result<Layout, LayoutError> {
         let count = self.walk.made.len();
         let routes = route::all(&self);
         self.put_on_routes(&routes);
-        let fitted = self.fit_all();
+        let fitted = self.fit_all()?;
         let mut shapes = Vec::with_capacity(count);
         let mut orders = vec![0; count];
         for made in &self.walk.made {
@@ -1721,11 +1724,16 @@ impl<'a> Placer<'a> {
             shapes.push(self.shape_of(n, order, &routes, &fitted));
         }
         let mut counts = HashMap::new();
-        for shape in &mut shapes {
+        for (n, shape) in shapes.iter_mut().enumerate() {
             if let Some(style) = &shape.style {
                 let so_far = counts.entry(style.clone()).or_insert(0usize);
-                shape.index = *so_far;
-                *so_far += 1;
+                // One that is not seen counts as the one before it.
+                if self.shape(n).is_some_and(|s| s.hidden) {
+                    shape.index = so_far.saturating_sub(1);
+                } else {
+                    shape.index = *so_far;
+                    *so_far += 1;
+                }
             }
         }
         for shape in &mut shapes {
@@ -1733,7 +1741,7 @@ impl<'a> Placer<'a> {
         }
         self.give_text(&mut shapes);
         let drawn = self.in_front(&shapes);
-        Layout { shapes, drawn }
+        Ok(Layout { shapes, drawn })
     }
 
     /// The look of a shape the definition names none for.
