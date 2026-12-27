@@ -25,6 +25,12 @@ use zcel_core::{EffectLooks, Picture};
 
 use crate::charts::Node;
 
+/// The most stops of a gradient and dashes of a line, and the most changes
+/// to a colour, that are read: many times what Office writes. Every run a
+/// list style speaks for is painted with them.
+const MOST_STOPS: usize = 256;
+const MOST_CHANGES: usize = 64;
+
 /// Finds the image a relationship id names.
 type Images<'a> = &'a mut dyn FnMut(&str) -> Option<Arc<Picture>>;
 
@@ -609,6 +615,7 @@ fn gradient(node: &Node) -> Option<Gradient> {
     let mut stops: Vec<(f64, ShapeColor)> = node
         .child("gsLst")?
         .all("gs")
+        .take(MOST_STOPS)
         .filter_map(|gs| {
             Some((
                 share_of(gs, "pos")?.clamp(0., 1.),
@@ -714,6 +721,7 @@ fn line(node: &Node) -> LineLook {
                 Some(Dash::Custom(
                     dashes
                         .all("ds")
+                        .take(MOST_STOPS)
                         .flat_map(|ds| ["d", "sp"].map(|k| share_of(ds, k).unwrap_or(1.)))
                         .collect(),
                 ))
@@ -848,6 +856,7 @@ fn color(node: &Node) -> Option<ShapeColor> {
                 _ => return None,
             })
         })
+        .take(MOST_CHANGES)
         .collect();
     Some(ShapeColor { base, changes })
 }
@@ -859,7 +868,11 @@ fn body(node: &Node) -> TextBody {
     let inset = |key: &str, default: i64| number(props, key).map_or(default, |v| v.round() as i64);
     let fit = props.child("normAutofit");
     TextBody {
-        paragraphs: node.all("p").map(|p| paragraph(p, list)).collect(),
+        paragraphs: {
+            let mut levels = Default::default();
+            let paragraphs = node.all("p").map(|p| paragraph(p, list, &mut levels));
+            paragraphs.collect()
+        },
         insets: [
             inset("lIns", 91_440),
             inset("tIns", 45_720),
@@ -908,18 +921,33 @@ fn warp(node: &Node) -> Option<Warp> {
     })
 }
 
-fn paragraph(node: &Node, list: &Node) -> Paragraph {
+/// How the text of each level begins to look, by the list style.
+type Levels = [Option<RunLook>; 9];
+
+/// Reads a paragraph. What `list` says of its level is read once and kept
+/// in `levels`: any number of paragraphs may take it.
+fn paragraph(node: &Node, list: &Node, levels: &mut Levels) -> Paragraph {
     let own = node.child("pPr");
     let level = own.and_then(|p| number(p, "lvl")).unwrap_or(0.);
-    let level = level.clamp(0., 8.) as usize + 1;
-    let level_props = format!("lvl{level}pPr");
+    let level = level.clamp(0., 8.) as usize;
+    let level_props = format!("lvl{}pPr", level + 1);
     // What the list style says of the level, then the paragraph itself.
-    let said: Vec<&Node> = [list.child("defPPr"), list.child(&level_props), own]
-        .into_iter()
-        .flatten()
-        .collect();
+    let of_list = [list.child("defPPr"), list.child(&level_props)];
+    let look_of = |props: Option<&Node>, look: &mut RunLook| {
+        if let Some(run) = props.and_then(|p| p.child("defRPr")) {
+            run_look(run, look);
+        }
+    };
+    let mut look = levels[level]
+        .get_or_insert_with(|| {
+            let mut look = RunLook::default();
+            of_list.iter().for_each(|props| look_of(*props, &mut look));
+            look
+        })
+        .clone();
+    look_of(own, &mut look);
+    let said = of_list.into_iter().chain([own]).flatten();
     let mut out = Paragraph::default();
-    let mut look = RunLook::default();
     for props in said {
         match props.attr("algn") {
             Some("l") => out.align = TextAlign::Left,
@@ -967,9 +995,6 @@ fn paragraph(node: &Node, list: &Node) -> Paragraph {
                 "buFont" => out.bullet_font = child.attr("typeface").map(str::to_owned),
                 _ => {}
             }
-        }
-        if let Some(run) = props.child("defRPr") {
-            run_look(run, &mut look);
         }
     }
     out.runs = node
@@ -1052,10 +1077,10 @@ fn run_look(props: &Node, look: &mut RunLook) {
     let mut none = |_: &str| None;
     let painted = props.children.iter().find_map(|c| fill(c, &mut none));
     if painted.is_some() {
-        look.fill.clone_from(&painted);
+        look.fill = painted.clone().map(Arc::new);
     }
     if let Some(outline) = props.child("ln").map(line) {
-        look.outline = Some(outline);
+        look.outline = Some(Arc::new(outline));
     }
     if let Some(list) = props.child("effectLst") {
         // Letters have no soft edges.

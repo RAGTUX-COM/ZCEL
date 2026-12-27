@@ -1676,7 +1676,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Letters cut off at the sides of a shape are cut in plain text only,
   not with an outline, a gradient or a transform. Of one text no more
   than 20,000 letters are drawn with more than a colour, and no more
-  than 200 stretches with effects; the rest is drawn plainly.
+  than 200 stretches with effects; the rest is drawn plainly. Of a
+  gradient 256 stops are read, and of a colour 64 changes; the file keeps
+  the others until that gradient or colour is changed.
 - **Equations** in text boxes and shapes are drawn and typed, and the
   Equation tab has Excel's galleries, but not Ink Equation, LaTeX to
   Math, Math to LaTeX or Equation Options, which are shown disabled. A

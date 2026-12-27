@@ -7263,6 +7263,9 @@ dashed outline.
   most with seven named exceptions, and the twenty styles inserted, the
   styles and effects given to a shape, the forty transforms and Clear
   WordArt to the XML Excel wrote (`tools/excel_equation/wordart.ps1`).
+  Two files zcel wrote of them were opened in Excel without a repair, and
+  its object model tells the letters changed in Excel's own file as it does
+  those Excel changed (`read-wordart.ps1`).
   The commands are `state/shapes.rs` (`insert_wordart`), the galleries of
   `workbook/picture_tools.rs` and `state/format_object/effects.rs`.
   Decided: text bent by a transform is typed in flat, as in Excel; the

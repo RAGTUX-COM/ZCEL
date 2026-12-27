@@ -96,9 +96,10 @@ pub struct RunLook {
     pub color: Option<ShapeColor>,
     /// What the file says the letters are painted with. `color` is one
     /// colour of it, for where letters are drawn in one.
-    pub fill: Option<super::Fill>,
+    /// Shared, as all the runs a list style speaks for have it.
+    pub fill: Option<Arc<super::Fill>>,
     /// The line around the letters.
-    pub outline: Option<super::LineLook>,
+    pub outline: Option<Arc<super::LineLook>>,
     /// Shadows, glows and reflections of the letters themselves.
     pub effects: Effects,
     /// How far it is raised, as a share of its size; lowered when below
