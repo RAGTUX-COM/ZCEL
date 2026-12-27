@@ -8,7 +8,7 @@ use super::{Book, Grid, LineSet};
 use crate::{Axis, LineEdit, SheetId};
 
 impl Grid {
-    fn hidden(&self, axis: Axis) -> &LineSet {
+    pub(super) fn hidden(&self, axis: Axis) -> &LineSet {
         match axis {
             Axis::Rows => &self.hidden_rows,
             Axis::Cols => &self.hidden_cols,

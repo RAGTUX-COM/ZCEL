@@ -526,12 +526,16 @@ impl GridState {
     pub(super) fn one_step(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
         let (view, undo_len, refusals) = (self.view(), self.undo.len(), self.refusal_count());
         let (held, redo) = (self.held_areas(), self.redo.clone());
+        let chosen = self.selected_in_order();
         let nested = std::mem::replace(&mut self.areas.folding, true);
         let done = run(self) && self.refusal_count() == refusals;
         self.areas.folding = nested;
         // Counted by what is there: a step made of several is one.
         let steps = self.undo.len().saturating_sub(undo_len);
         self.fold_steps(steps, view.clone());
+        if steps > 0 {
+            self.frame_drawings(chosen);
+        }
         if !done {
             if steps > 0
                 && let Some(change) = self.undo.pop()
@@ -544,6 +548,28 @@ impl GridState {
         }
         self.trim_undo();
         done
+    }
+
+    /// Has the step just made select, undone, the drawings `before` it and,
+    /// done again, those selected now, not the ones its first and its last
+    /// part were for.
+    fn frame_drawings(&mut self, before: Vec<zcel_core::DrawingId>) {
+        let now = self.selected_in_order();
+        let Some(change) = self.undo.last_mut() else {
+            return;
+        };
+        if change.parts.is_empty() {
+            if let Some(step) = &mut change.drawings {
+                (step.1, step.2) = (before, now);
+            }
+            return;
+        }
+        if let Some(step) = change.parts.first_mut().and_then(|p| p.drawings.as_mut()) {
+            step.1 = before;
+        }
+        if let Some(step) = change.parts.last_mut().and_then(|p| p.drawings.as_mut()) {
+            step.2 = now;
+        }
     }
 
     /// Makes the last `steps` steps of the history one, made from `view`.

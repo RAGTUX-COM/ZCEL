@@ -842,8 +842,10 @@ fn joined_levels(levels: &[Vec<String>]) -> Vec<String> {
     (0..count)
         .map(|i| {
             for (level, word) in levels.iter().zip(&mut now) {
-                if !level[i].is_empty() || std::ptr::eq(level, &levels[levels.len() - 1]) {
-                    word.clone_from(&level[i]);
+                // Levels read from a crafted file can be of any length.
+                let said = level.get(i).map_or("", String::as_str);
+                if !said.is_empty() || std::ptr::eq(level, &levels[levels.len() - 1]) {
+                    said.clone_into(word);
                 }
             }
             let words: Vec<&str> = now
@@ -945,6 +947,13 @@ mod tests {
     fn turn(book: &mut Book, change: impl FnOnce(&mut PivotTable)) {
         book.arrange_pivot(0, change);
         book.refresh_pivot(0).unwrap();
+    }
+
+    #[test]
+    fn levels_of_uneven_length_are_joined() {
+        let words = |of: &[&str]| of.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let levels = [words(&["East", "", "West"]), words(&["Tea"])];
+        assert_eq!(joined_levels(&levels), ["East Tea", "East", "West"]);
     }
 
     /// A chart of a table is of the form asked for: one in three

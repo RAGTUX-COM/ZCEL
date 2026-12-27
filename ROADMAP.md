@@ -7883,7 +7883,9 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   protected sheet and without a report filter. One undo step, where Excel
   cannot undo it. Left: Excel's dialog was not looked at; conditional
   formats of the table do not go to the pages; the pages have a
-  cache each in the file where Excel's share the table's.
+  cache each in the file where Excel's share the table's. (Reviewed
+  2026-12-27: the step held every table again for each page, gigabytes
+  with a thousand items; it holds them once.)
 - **M** ~~The PivotTable Fields pane as Excel's: a field list with check
   boxes and a search box, four areas with a chip for each field, changes
   made at once.~~ Done 2026-12-14 (`workbook/pivot_fields.rs`): fields

@@ -344,7 +344,13 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             let same = names
                 .iter()
                 .filter(|n| n.starts_with("xl/media/"))
-                .find(|n| bytes_of(&mut zip, n).is_ok_and(|b| b[..] == bytes[..]))
+                .find(|n| {
+                    // Only those as long are read, not all there are for
+                    // each picture of each sheet.
+                    let long = zip.by_name(n).map(|entry| entry.size());
+                    long.is_ok_and(|long| long == bytes.len() as u64)
+                        && bytes_of(&mut zip, n).is_ok_and(|b| b[..] == bytes[..])
+                })
                 .cloned()
                 .or_else(|| {
                     let made = added.iter().find(|(_, b)| b[..] == bytes[..]);
