@@ -492,6 +492,16 @@ fn read(
     converter.finish(stream, about)
 }
 
+/// What follows a formula's tokens: arrays of any size, in as many records
+/// as they need, each whole values.
+fn joined<'a>(first: &'a [u8], more: &[&[u8]]) -> std::borrow::Cow<'a, [u8]> {
+    if more.is_empty() {
+        first.into()
+    } else {
+        [first, &more.concat()].concat().into()
+    }
+}
+
 fn stream_of(file: &mut cfb::CompoundFile<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     file.open_stream(name).ok()?.read_to_end(&mut out).ok()?;
@@ -555,6 +565,8 @@ struct Book {
     names: Vec<(String, Vec<u8>)>,
     /// The rows of values kept of each of its sheets, as XML.
     values: BTreeMap<u16, String>,
+    /// The sheets whose values could not be read again.
+    failed: HashSet<u16>,
 }
 
 #[derive(Default)]
@@ -576,6 +588,11 @@ struct Converter {
     styles: Vec<Style>,
     strings: Vec<Rich>,
     names: Vec<DefinedName>,
+    /// What is said of the names, by them in lower case.
+    comments: HashMap<String, String>,
+    /// That the file is better opened to be read, and the password to
+    /// write it, as attributes.
+    sharing: String,
     /// The names of the cells each tab's filter is over, by the tab.
     filters: HashMap<usize, usize>,
     books: Vec<Book>,
@@ -652,6 +669,35 @@ impl Converter {
                     *value = r.u16()?;
                 }
                 self.view.get_or_insert(out);
+            }
+            0x005B => {
+                let advised = r.u16()? != 0;
+                let password = r.u16()?;
+                let user = text(r).unwrap_or_default();
+                let mut out = flag("readOnlyRecommended", advised);
+                if password != 0 {
+                    out += &attr("userName", text_value(&user));
+                    out += &attr("reservationPassword", format!("{password:04X}"));
+                }
+                self.sharing = out;
+            }
+            0x0040 if r.u16()? != 0 => self.property("backupFile", "1"),
+            0x008D => match r.u16()? {
+                1 => self.property("showObjects", "placeholders"),
+                2 => self.property("showObjects", "none"),
+                _ => {}
+            },
+            0x01B7 if r.u16()? != 0 => self.property("refreshAllConnections", "1"),
+            0x00DA => {
+                let flags = r.u16()?;
+                if flags & 1 != 0 {
+                    self.property("saveExternalLinkValues", "0");
+                }
+                match flags >> 5 & 3 {
+                    1 => self.property("updateLinks", "never"),
+                    2 => self.property("updateLinks", "always"),
+                    _ => {}
+                }
             }
             0x000E => {
                 self.calculation.insert(record.kind, record.data.to_vec());
@@ -773,10 +819,14 @@ impl Converter {
                 self.books.last_mut()?.names.push((name, meaning));
             }
             0x0059 => {
-                r.u16()?;
+                let count = r.i16()?;
                 let sheet = r.u16()?;
                 let book = self.books.last_mut()?;
                 book.values.entry(sheet).or_default();
+                // Less than nothing: they could not be read again.
+                if count < 0 {
+                    book.failed.insert(sheet);
+                }
             }
             0x005A => {
                 let row = external_row(r)?;
@@ -789,7 +839,18 @@ impl Converter {
                     externs.push((r.u16()?, r.i16()?, r.i16()?));
                 }
             }
-            0x0018 => self.names.push(read_name(r)?),
+            0x0018 => {
+                let mut name = read_name(r)?;
+                name.extra.extend(record.more.concat());
+                self.names.push(name);
+            }
+            0x0894 => {
+                r.take(12)?;
+                let counts = [r.u16()?, r.u16()?];
+                let name = r.chars(counts[0].into())?;
+                let comment = r.chars(counts[1].into())?;
+                self.comments.entry(name.to_lowercase()).or_insert(comment);
+            }
             0x00FC => {
                 r.u32()?;
                 let count = r.u32()?;
@@ -1457,6 +1518,15 @@ impl Converter {
                     view += &attr(name, 0);
                 }
             }
+            view += &flag("minimized", flags & 2 != 0);
+            if flags & 64 != 0 {
+                view += &attr("autoFilterDateGrouping", 0);
+            }
+            match flags & 5 {
+                0 | 4 => {}
+                1 => view += &attr("visibility", "hidden"),
+                _ => view += &attr("visibility", "veryHidden"),
+            }
             view += "/></bookViews>";
         }
         let setting = |kind: u16| {
@@ -1509,6 +1579,9 @@ impl Converter {
                 out += &attr("localSheetId", place);
             }
             out += &flag("hidden", name.hidden);
+            if let Some(comment) = self.comments.get(&name.text.to_lowercase()) {
+                out += &attr("comment", text_value(comment));
+            }
             let _ = write!(defined, "{out}>{}</definedName>", text_value(&text));
         }
         let wrap = |tag: &str, inner: &str| {
@@ -1518,6 +1591,11 @@ impl Converter {
                 format!("<{tag}>{inner}</{tag}>")
             }
         };
+        let sharing = if self.sharing.is_empty() {
+            String::new()
+        } else {
+            format!("<fileSharing{}/>", self.sharing)
+        };
         let protection = if protection.is_empty() {
             protection
         } else {
@@ -1525,7 +1603,9 @@ impl Converter {
         };
         [
             DECLARATION,
-            &format!("<workbook {MAIN}><workbookPr{}/>", self.properties),
+            &format!("<workbook {MAIN}>"),
+            &sharing,
+            &format!("<workbookPr{}/>", self.properties),
             &protection,
             &view,
             &wrap("sheets", sheets),
@@ -1587,7 +1667,13 @@ fn external_path(encoded: &str) -> String {
             '\u{2}' => out.push('/'),
             '\u{4}' => out += "../",
             '\u{3}' => out.push(if out.starts_with("file:") { '\\' } else { '/' }),
-            '\u{5}'..='\u{8}' => {}
+            // An address, after how long it is.
+            '\u{5}' => {
+                chars.next();
+                out.extend(chars);
+                break;
+            }
+            '\u{6}'..='\u{8}' => {}
             c => out.push(c),
         }
     }
@@ -1640,7 +1726,10 @@ impl Book {
         let values: String = self
             .values
             .iter()
-            .map(|(sheet, rows)| format!(r#"<sheetData sheetId="{sheet}">{rows}</sheetData>"#))
+            .map(|(sheet, rows)| {
+                let failed = flag("refreshError", self.failed.contains(sheet));
+                format!(r#"<sheetData sheetId="{sheet}"{failed}>{rows}</sheetData>"#)
+            })
             .collect();
         format!(
             r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="rId1"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{values}</sheetDataSet></externalBook></externalLink>"#
@@ -1750,23 +1839,25 @@ fn builtin_style(id: u8, level: u8) -> String {
     }
 }
 
+/// The names Excel gives a meaning, by their numbers.
+const BUILTIN: [&str; 14] = [
+    "Consolidate_Area",
+    "Auto_Open",
+    "Auto_Close",
+    "Extract",
+    "Database",
+    "Criteria",
+    "Print_Area",
+    "Print_Titles",
+    "Recorder",
+    "Data_Form",
+    "Auto_Activate",
+    "Auto_Deactivate",
+    "Sheet_Title",
+    "_FilterDatabase",
+];
+
 fn read_name(r: &mut Bytes) -> Option<DefinedName> {
-    const BUILTIN: [&str; 14] = [
-        "Consolidate_Area",
-        "Auto_Open",
-        "Auto_Close",
-        "Extract",
-        "Database",
-        "Criteria",
-        "Print_Area",
-        "Print_Titles",
-        "Recorder",
-        "Data_Form",
-        "Auto_Activate",
-        "Auto_Deactivate",
-        "Sheet_Title",
-        "_FilterDatabase",
-    ];
     let flags = r.u16()?;
     r.u8()?;
     let count = usize::from(r.u8()?);
@@ -1854,7 +1945,9 @@ struct Sheet {
     /// The object described last, and the text and box of each.
     object: u16,
     object_texts: HashMap<u16, Rich>,
-    boxes: Vec<[u16; 8]>,
+    boxes: HashMap<u16, [u16; 8]>,
+    /// The box of the object that comes next.
+    next_box: Option<[u16; 8]>,
     links: Vec<(Range, String)>,
     filter: Option<Filter>,
     /// The columns of the filter written, by a record of either age.
@@ -1909,7 +2002,7 @@ impl Sheet {
                         let size = r.u16()?;
                         let tokens = r.take(size.into())?.to_vec();
                         let at = open.as_ref()?.at;
-                        shared.insert(at, (tokens, r.0.to_vec()));
+                        shared.insert(at, (tokens, joined(r.0, &record.more).into_owned()));
                         return Some(());
                     }
                     0x0221 => {
@@ -1917,8 +2010,9 @@ impl Sheet {
                         r.take(6)?;
                         let size = r.u16()?;
                         let tokens = r.take(size.into())?;
+                        let extra = joined(r.0, &record.more);
                         let open = open.as_mut()?;
-                        let text = book.formula(tokens, r.0, open.at);
+                        let text = book.formula(tokens, &extra, open.at);
                         open.formula = text.map(|t| CellFormula::Array(t, range_of(range)));
                         open.shared = None;
                         return Some(());
@@ -2037,7 +2131,8 @@ impl Sheet {
                             formula: None,
                             shared: None,
                         };
-                        match decode(&book.refs, tokens, r.0, at) {
+                        let extra = joined(r.0, &record.more);
+                        match decode(&book.refs, tokens, &extra, at) {
                             Some(Formula::Text(text)) => {
                                 found.formula = Some(CellFormula::Plain(text));
                             }
@@ -2243,6 +2338,9 @@ impl Sheet {
                 r.u32()?;
                 let kind = r.u16()?;
                 self.object = r.u16()?;
+                if let Some(corners) = self.next_box.take() {
+                    self.boxes.insert(self.object, corners);
+                }
                 match kind {
                     0x05 => book.lose("charts"),
                     0x08 => book.lose("pictures"),
@@ -2278,7 +2376,7 @@ impl Sheet {
             }
             // Drawings: only where the notes' boxes are.
             0x00EC => {
-                self.boxes.extend(anchors(record.data));
+                self.next_box = anchors(record.data).last().or(self.next_box);
             }
             0x0012 => self.protected[0] = r.u16()? != 0,
             0x0063 => self.protected[1] = r.u16()? != 0,
@@ -2833,8 +2931,6 @@ impl Sheet {
         let mut places: HashMap<&str, usize> = HashMap::new();
         let mut list = String::new();
         let mut shapes = String::new();
-        let mut objects: Vec<u16> = self.object_texts.keys().copied().collect();
-        objects.sort_unstable();
         // A text is one note's: many could name the same.
         let mut read = HashSet::new();
         for (i, note) in notes.into_iter().enumerate() {
@@ -2853,11 +2949,7 @@ impl Sheet {
                 range_text(row, row, col, col),
                 text.map(|t| t.xml(fonts)).unwrap_or_default()
             );
-            // The boxes come in the order of the objects.
-            let place = objects.binary_search(&note.object).ok();
-            let anchor = place
-                .filter(|_| self.boxes.len() == objects.len())
-                .map(|p| self.anchor(self.boxes[p]));
+            let anchor = self.boxes.get(&note.object).map(|b| self.anchor(*b));
             let _ = write!(
                 shapes,
                 r##"<v:shape id="_x0000_s{}" type="#_x0000_t202" style="position:absolute;visibility:{}" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>"##,
