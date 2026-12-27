@@ -243,6 +243,10 @@ fn a_private_desktop_is_the_only_allowance() {
     assert!(guard.contains(r#"name == allowed && Regex.IsMatch(name, "^zcelgal[0-9]+$")"#));
     assert!(guard.contains("out input, 4, out needed) && input == 0"));
     assert!(named("rundesk.ps1").contains("$name = 'zcelgal' + $PID"));
+    // One made elsewhere would be another way to show an Excel, which the
+    // guard ends.
+    let makes = |_: &str, code: &str| code.to_lowercase().contains("createdesktop");
+    assert_eq!(that(makes), ["rundesk.ps1"]);
 }
 
 /// The Excel a script starts is stopped however the script ends, and one

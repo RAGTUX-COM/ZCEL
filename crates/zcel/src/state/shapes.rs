@@ -390,18 +390,22 @@ impl GridState {
     }
 
     fn edit_each(&mut self, ids: &[DrawingId], edits: &dyn Fn(&Drawing) -> Vec<ShapeEdit>) -> bool {
-        let new: Vec<(Drawing, bool)> = self
+        let new: Vec<(Drawing, bool, bool)> = self
             .drawings()
             .filter(|d| ids.contains(&d.id))
             .filter_map(|d| {
                 let was = self.is_sideways(d.id);
+                // Text that loses its transform fits its shape again when
+                // it is next changed.
+                let bent = self.shape_of(d.id).and_then(|s| s.text.as_ref());
+                let bent = bent.is_some_and(|t| t.warp.is_some());
                 let new = shapes::edited_in(d, &edits(d), &self.book.theme().effects)?;
                 let now = new.kind.object().is_some_and(|o| o.place.is_sideways());
-                Some((new, was != now))
+                Some((new, was != now, bent))
             })
             .collect();
         self.drawing_step(|s| {
-            for (mut new, tips) in new {
+            for (mut new, tips, bent) in new {
                 let grown = s.grown(&new);
                 if tips {
                     // The box around it turns about its middle.
@@ -414,7 +418,7 @@ impl GridState {
                     };
                     new.anchor = s.anchor_at(&new.anchor, rect);
                 }
-                if let Some(rect) = grown.filter(|_| !tips) {
+                if let Some(rect) = grown.filter(|_| !tips && !bent) {
                     new.anchor = s.anchor_at(&new.anchor, rect);
                 }
                 s.book.set_drawing(s.sheet, new);
@@ -858,7 +862,7 @@ impl GridState {
         let Some(mut new) = self.shape_with(id, &edits) else {
             return false;
         };
-        if let Some(rect) = self.grown(&new).filter(|_| !self.is_kept(id)) {
+        if let Some(rect) = self.grown(&new) {
             new.anchor = self.anchor_at(&new.anchor, rect);
         }
         if self.typing_step == Some((id, self.undo.len(), self.revision)) {
@@ -1133,6 +1137,27 @@ mod tests {
         s.select_drawing(Some(ids[1]));
         s.undo();
         assert_eq!(s.selected_drawings(), []);
+    }
+
+    /// Seen in Excel 365: a shape as high as its text keeps its size while
+    /// the text has a transform, and when that is taken off, until the text
+    /// is another.
+    #[test]
+    fn a_shape_keeps_its_size_while_its_text_is_bent() {
+        let mut s = state(&[]);
+        assert!(s.insert_wordart(&shapes::wordart_styles()[0]));
+        let id = s.selected_drawing().unwrap().id;
+        let warp = |name| ShapeEdit::Body(BodyEdit::Warp(name));
+        let rect = |s: &GridState| s.anchor_rect(&s.selected_drawing().unwrap().anchor);
+        let first = rect(&s);
+        assert!(s.edit_shapes(&[warp(Some("textWave1"))]));
+        assert!(s.type_in_shape(id, "Your text here, and more of it"));
+        assert!(s.edit_shapes(&[ShapeEdit::Letters(LetterEdit::Size(80.))]));
+        assert_eq!(rect(&s), first);
+        assert!(s.edit_shapes(&[warp(None)]));
+        assert_eq!(rect(&s), first);
+        assert!(s.type_in_shape(id, "Your text here, and more"));
+        assert!(rect(&s).w > first.w + 10.);
     }
 
     #[test]

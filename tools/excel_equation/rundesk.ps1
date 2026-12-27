@@ -1,9 +1,18 @@
 # Runs a script in a pwsh on a desktop of its own (not the one on the
 # screen), so that nothing the script's Excel shows, dropdowns included,
-# can appear on the user's screen or take the focus. Waits for it.
+# can appear on the user's screen or take the focus. Waits for it, and fails
+# when the script did, or was stopped. This is the only way a script gets
+# such a desktop (tools/oracle/README.md); it says so itself with
+# Start-OwnExcel -PrivateDesktop.
 #   pwsh rundesk.ps1 -Script x.ps1 -Log x.log [-Seconds 540] [-ScriptArgs '...']
+#
+# -ScriptArgs is PowerShell, as it would stand after the script's name. No key
+# can be sent there, as that desktop never has the input; messages posted to a
+# window and UI Automation work as anywhere.
 param([Parameter(Mandatory)][string] $Script, [Parameter(Mandatory)][string] $Log, [int] $Seconds = 540, [string] $ScriptArgs = '')
 $ErrorActionPreference = 'Stop'
+$Script = (Resolve-Path -LiteralPath $Script).ProviderPath
+$Log = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Log)
 Add-Type -Namespace Gal -Name Desk -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 public struct STARTUPINFO { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
@@ -24,17 +33,22 @@ $name = 'zcelgal' + $PID
 $desk = [Gal.Desk]::CreateDesktop($name, [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
 if ($desk -eq [IntPtr]::Zero) { throw 'CreateDesktop failed' }
 try {
-    $si = New-Object Gal.Desk+STARTUPINFO
-    $si.cb = [Runtime.InteropServices.Marshal]::SizeOf($si)
-    $si.lpDesktop = "WinSta0\$name"
     $pi = New-Object Gal.Desk+PROCESS_INFORMATION
     $pwsh = (Get-Process -Id $PID).Path
-    $cmd = "`"$pwsh`" -NoProfile -Command `"& '$Script' $ScriptArgs *> '$Log'`""
+    # What a script throws is in the log too.
+    $what, $to = $Script, $Log | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+    $run = "try { & $what $ScriptArgs *> $to } catch { `$_ | Out-String | Add-Content -LiteralPath $to; exit 1 }"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($run))
+    $cmd = "`"$pwsh`" -NoProfile -EncodedCommand $encoded"
     # CREATE_NO_WINDOW
     $err = [Gal.Desk]::Start($cmd, (Split-Path $Script), "WinSta0\$name", [ref]$pi)
     if ($err) { throw "CreateProcess failed $err" }
     $p = Get-Process -Id $pi.dwProcessId
-    if (-not $p.WaitForExit($Seconds * 1000)) { "timeout: stopping the script's pwsh $($p.Id)"; Stop-Process -Id $p.Id -Force -Confirm:$false }
-    else { "script exited" }
+    $null = $p.Handle
+    $done = $p.WaitForExit($Seconds * 1000)
+    if (-not $done) { Stop-Process -Id $p.Id -Force -Confirm:$false }
     [void][Gal.Desk]::CloseHandle($pi.hProcess); [void][Gal.Desk]::CloseHandle($pi.hThread)
+    if (-not $done) { throw "the script was stopped after $Seconds seconds: see $Log" }
+    if ($p.ExitCode) { throw "the script failed: see $Log" }
+    'script exited'
 } finally { [void][Gal.Desk]::CloseDesktop($desk) }

@@ -987,6 +987,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- On a protected sheet a locked form control can no longer be hidden,
+  shown or renamed in the Selection Pane, and Move Chart no longer puts a
+  chart on a sheet whose objects are protected. The text of a locked shape
+  whose text is not locked can be formatted where the shape grows with it.
+- A shape made as high as its text keeps its size while the text has a
+  transform, as in Excel, also when the text is typed anew.
+- A shape with a transform and very many empty lines, and one whose list
+  style paints very much text with a long gradient, no longer take minutes
+  and gigabytes to open and draw. A spin button with the lowest step a file
+  can say no longer ends zcel.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

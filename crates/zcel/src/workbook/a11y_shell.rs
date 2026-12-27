@@ -736,6 +736,27 @@ mod tests {
         vcx.run_until_parked();
     }
 
+    /// A file may say any step, the lowest number too, which has no
+    /// opposite.
+    #[gpui::test]
+    fn a_spin_button_of_any_step_is_told(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle/form-controls.xlsx");
+        let mut book = zcel_io::load(&file).unwrap().book;
+        let sheet = book.first_sheet();
+        let spin = book.drawings(sheet).find(|d| d.name == "Spin").unwrap().id;
+        let mut control = zcel_core::control::Control::clone(&book.control(sheet, spin).unwrap());
+        control.step = i32::MIN;
+        book.set_control(sheet, spin, control);
+        wb.update_in(vcx, |wb, _, cx| {
+            wb.state = crate::state::GridState::new(book);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(find("Spin").role, Role::SpinButton);
+    }
+
     #[test]
     fn only_a_field_that_can_be_set_is_not_read_only() {
         let field = |role| Access::new(role, "Name").value("Total");
