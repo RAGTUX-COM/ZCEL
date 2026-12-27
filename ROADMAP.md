@@ -1509,7 +1509,9 @@ The one item left open is the accessibility tree, which waits on GPUI.
   headings, page order, black and white, draft, how errors print,
   headers and footers (their `&L/&C/&R` strings with `&P &N &D &T &F &Z
   &A` and the bold, italic, underline, font, size and colour codes,
-  first-page and even-page variants kept), print areas, title rows and
+  first-page and even-page variants kept; since 2026-12-27 a new print
+  area or titles keep the comment of their name, as `Name.Comment` was in
+  Excel 365 after Set and Add to Print Area), print areas, title rows and
   columns and manual breaks; it follows inserted and deleted rows and
   columns and is copied with the sheet. `zcel_io/src/print.rs` reads
   and writes `printOptions`, `pageMargins`, `pageSetup`,

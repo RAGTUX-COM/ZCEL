@@ -987,6 +987,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A new print area or new print titles keep the comment that the Name
+  Manager shows for `Print_Area` or `Print_Titles`, as in Excel.
 - While one window of a workbook has a dialog open, asks a question or
   runs a tool, the workbook's other windows wait, as Excel's do. A row
   inserted in one of them left the Analysis ToolPak, Solver and other

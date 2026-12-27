@@ -118,23 +118,24 @@ impl GridState {
         self.set_print_setup(setup);
     }
 
-    /// Takes away a print area made of a formula, which any choice of
-    /// another ends, one of the same cells too.
-    fn drop_print_area_name(&mut self) {
+    /// Has a print area made of a formula give way to `areas`: any choice
+    /// of another ends it, one of the same cells too.
+    fn replace_print_area_name(&mut self, areas: &[CellRange]) {
         let sheet = self.sheet;
-        let named = |s: &Self| s.book.name_formula(PRINT_AREA_NAME, Some(sheet)).is_some();
-        if !named(self) || !self.commit() || self.refuse_final() {
+        let named = self.book.name_formula(PRINT_AREA_NAME, Some(sheet));
+        if named.is_none() || !self.commit() || self.refuse_final() {
             return;
         }
-        self.book.remove_name(PRINT_AREA_NAME, Some(sheet));
-        self.revision += 1;
+        if self.book.replace_print_area_name(sheet, areas) {
+            self.revision += 1;
+        }
     }
 
     /// Print Area > Set Print Area: the selection is all that prints.
     pub fn set_print_area(&mut self) {
         // Each area selected prints on pages of its own, as in Excel.
         let areas = self.areas();
-        self.drop_print_area_name();
+        self.replace_print_area_name(&areas);
         self.edit_page_setup(|s| s.print_area = areas);
     }
 
@@ -152,7 +153,7 @@ impl GridState {
     }
 
     pub fn clear_print_area(&mut self) {
-        self.drop_print_area_name();
+        self.replace_print_area_name(&[]);
         self.edit_page_setup(|s| s.print_area.clear());
     }
 

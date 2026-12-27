@@ -91,7 +91,8 @@ impl Book {
     /// Changes how `sheet` prints to `next`, made from what
     /// [`Book::print_setup`] gave, and says whether that was a change. As
     /// Excel does it, a new print area or new titles take the place of
-    /// those a formula gave; page breaks leave the formulas; and any other
+    /// those a formula gave, their name keeping its comment; page breaks
+    /// leave the formulas; and any other
     /// change leaves the cells the formulas gave then in their place.
     pub fn change_print_setup(&mut self, sheet: SheetId, next: PageSetup) -> bool {
         let now = self.print_setup(sheet).into_owned();
@@ -127,17 +128,18 @@ impl Book {
             let Some(formula) = self.name_formula(name, Some(sheet)).map(str::to_owned) else {
                 continue;
             };
-            if was != is || (settles && is.is_empty()) {
+            // The name a comment was written for takes the new cells and
+            // keeps the comment, which a `PageSetup` has no place for.
+            let ends = was != is && !self.is_commented(name, sheet);
+            if ends || (is.is_empty() && (settles || was != is)) {
                 self.remove_name(name, Some(sheet));
                 continue;
             }
-            if settles {
-                let on = formula::quote_sheet_name(self.sheet_name(sheet));
-                let areas = is.iter().map(|r| format!("{on}!{}", absolute_range(*r)));
-                let ranges = areas.collect::<Vec<_>>().join(",");
-                if ranges != formula {
-                    let _ = self.define_name(name, Some(sheet), &ranges);
-                }
+            if (settles || was != is)
+                && let Some(ranges) = self.ranges_text(sheet, &is)
+                && ranges != formula
+            {
+                let _ = self.define_name(name, Some(sheet), &ranges);
             }
             // The name goes on saying it.
             if name == PRINT_AREA_NAME {
@@ -150,10 +152,45 @@ impl Book {
         true
     }
 
+    /// Has a print area that is a name of `sheet`, made of a formula or
+    /// with a comment, give way to `areas`, about to be chosen: it is no
+    /// name any more, or the comment's name with those cells. Says whether
+    /// there was one.
+    pub fn replace_print_area_name(&mut self, sheet: SheetId, areas: &[CellRange]) -> bool {
+        if self.name_formula(PRINT_AREA_NAME, Some(sheet)).is_none() {
+            return false;
+        }
+        match self.ranges_text(sheet, areas) {
+            Some(ranges) if self.is_commented(PRINT_AREA_NAME, sheet) => {
+                drop(self.define_name(PRINT_AREA_NAME, Some(sheet), &ranges));
+            }
+            _ => drop(self.remove_name(PRINT_AREA_NAME, Some(sheet))),
+        }
+        true
+    }
+
+    /// Whether the sheet's own `name` has a comment.
+    fn is_commented(&self, name: &str, sheet: SheetId) -> bool {
+        let mut names = self.names.iter();
+        names.any(|n| {
+            n.scope() == Some(sheet) && n.name().eq_ignore_ascii_case(name) && n.comment().is_some()
+        })
+    }
+
+    /// `ranges` as a name of `sheet` refers to them; `None` for none.
+    fn ranges_text(&self, sheet: SheetId, ranges: &[CellRange]) -> Option<String> {
+        let on = formula::quote_sheet_name(self.sheet_name(sheet));
+        let ranges: Vec<String> = ranges
+            .iter()
+            .map(|r| format!("{on}!{}", absolute_range(*r)))
+            .collect();
+        (!ranges.is_empty()).then(|| ranges.join(","))
+    }
+
     /// The ranges a print area or titles kept in `setup` are, as Excel
     /// writes them as a name of `sheet`: `Sheet1!$A:$B,Sheet1!$1:$2`.
     fn print_ranges_text(&self, sheet: SheetId, setup: &PageSetup, name: &str) -> Option<String> {
-        let ranges = if name == PRINT_AREA_NAME {
+        let ranges: Vec<CellRange> = if name == PRINT_AREA_NAME {
             setup.print_area.clone()
         } else {
             let cols = setup.title_cols.map(cols_range);
@@ -161,12 +198,7 @@ impl Book {
                 .chain(setup.title_rows.map(rows_range))
                 .collect()
         };
-        let on = formula::quote_sheet_name(self.sheet_name(sheet));
-        let ranges: Vec<String> = ranges
-            .iter()
-            .map(|r| format!("{on}!{}", absolute_range(*r)))
-            .collect();
-        (!ranges.is_empty()).then(|| ranges.join(","))
+        self.ranges_text(sheet, &ranges)
     }
 
     /// The print areas and titles that are plain ranges, as the names Excel
@@ -214,10 +246,7 @@ impl Book {
         self.define_name(name, scope, formula)?;
         self.clear_plain(sheet, name);
         let now = self.print_setup(sheet).into_owned();
-        let commented = self
-            .names
-            .iter()
-            .any(|n| n.scope() == scope && n.name() == name && n.comment().is_some());
+        let commented = self.is_commented(name, sheet);
         let plain = self.print_ranges_text(sheet, &now, name);
         if !commented && plain.as_deref() == self.name_formula(name, scope) {
             self.remove_name(name, scope);
@@ -625,6 +654,50 @@ mod tests {
         let setup = book.print_setup(sheet);
         let areas = setup.print_area.iter().map(ToString::to_string);
         areas.collect::<Vec<_>>().join(",")
+    }
+
+    #[test]
+    fn a_new_print_area_keeps_the_comment_of_its_name() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let on = Some(sheet);
+        let area = |s: &str| crate::print::parse_range(s).unwrap();
+        let said = |book: &Book, name: &str| {
+            let is = |n: &&crate::DefinedName| n.name() == name;
+            let name = book.names().iter().find(is)?;
+            Some((name.formula().to_owned(), name.comment()?.to_owned()))
+        };
+        let text = |formula: &str, comment: &str| Some((formula.to_owned(), comment.to_owned()));
+        for (name, formula) in [
+            (PRINT_AREA_NAME, "Sheet1!$A$1:$C$5"),
+            (PRINT_TITLES_NAME, "Sheet1!$1:$1"),
+        ] {
+            book.define_name(name, on, formula).unwrap();
+            book.set_name_details(name, on, false, Some(name));
+        }
+        // As `Names("Print_Area").Comment` was in Excel 365 after each.
+        let mut setup = book.print_setup(sheet).into_owned();
+        setup.print_area = vec![area("B2:E9"), area("A12:B13")];
+        assert!(book.change_print_setup(sheet, setup.clone()));
+        let now = text("Sheet1!$B$2:$E$9,Sheet1!$A$12:$B$13", PRINT_AREA_NAME);
+        assert_eq!(said(&book, PRINT_AREA_NAME), now);
+        setup.title_rows = Some((0, 1));
+        setup.title_cols = Some((0, 0));
+        assert!(book.change_print_setup(sheet, setup.clone()));
+        let now = text("Sheet1!$A:$A,Sheet1!$1:$2", PRINT_TITLES_NAME);
+        assert_eq!(said(&book, PRINT_TITLES_NAME), now);
+        assert_eq!(*book.print_setup(sheet), setup);
+        // One made of a formula, given the cells it has.
+        book.define_name(PRINT_AREA_NAME, on, "OFFSET(Sheet1!$A$1,0,0,3,3)")
+            .unwrap();
+        assert!(book.replace_print_area_name(sheet, &[area("A1:C3")]));
+        let now = text("Sheet1!$A$1:$C$3", PRINT_AREA_NAME);
+        assert_eq!(said(&book, PRINT_AREA_NAME), now);
+        // Cleared, there is no name.
+        setup.print_area.clear();
+        assert!(book.change_print_setup(sheet, setup));
+        assert_eq!(said(&book, PRINT_AREA_NAME), None);
+        assert!(book.print_setup(sheet).print_area.is_empty());
     }
 
     /// Read from Excel 365 as `PageSetup.PrintArea` and the names'
