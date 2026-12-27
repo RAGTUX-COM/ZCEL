@@ -292,7 +292,7 @@ pub struct Spilled {
 const MAX_NAME_DEPTH: u8 = 32;
 /// The most areas a reference has. A few unions with only a space between
 /// them, or names of unions of names, make any number of them.
-pub(crate) const MOST_AREAS: usize = 1 << 20;
+const MOST_AREAS: usize = 1 << 20;
 
 /// Longest text a cell can hold, as in other spreadsheets.
 const MAX_TEXT: usize = 32_767;
