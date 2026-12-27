@@ -20,9 +20,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
   Office Templates in Documents; a folder chosen in Excel's options is
-  not read, and there are no online templates. A workbook made from a
-  macro-enabled template and brought back by recovery has lost the
-  macros, since recovery copies are `.xlsx`.
+  not read, and there are no online templates.
 - **AutoCorrect.** The words replaced are a short list of zcel's own, not
   Excel's, and so are the abbreviations after which no sentence starts;
   the abbreviations cannot be edited. A word typed with Caps Lock on by
@@ -297,8 +295,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet's cells, the texts, the styles, the list of sheets); then zcel
   asks first and names what is lost. Of a damaged part of another kind,
   such as a drawing or a PivotTable, nothing is shown, even if part of it
-  could be read. A file whose list of the workbook's parts
-  (`xl/_rels/workbook.xml.rels`) is damaged is not opened.
+  could be read. Where a list of the file's parts is damaged or missing
+  (`[Content_Types].xml`, `_rels/.rels`, `xl/_rels/workbook.xml.rels`),
+  zcel works it out from the other parts, names it, and a save writes it
+  whole. Excel refuses a file without either of the first two, and without
+  the third repairs it to empty sheets. When several sheets are without
+  their part they are told by their numbers and order, which zcel says, as
+  another program may have numbered them otherwise. A sheet whose part is
+  gone is empty, as in Excel. A file whose `xl/workbook.xml` cannot be
+  read at all is not opened, nor is an `.xlsb` file whose
+  `xl/_rels/workbook.bin.rels` is damaged.
 - **Links to other workbooks** are typed, updated from their sources,
   led to another file and broken (Data > Workbook Links), with these
   differences from Excel:
@@ -1346,7 +1352,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the
   crash to anyone, and does not offer Excel's Document Recovery pane:
-  each recovered workbook opens in a window with a notice.
+  each recovered workbook opens in a window with a notice. A copy holds
+  what a save would have kept: of a damaged file it can be without what
+  could not be read, which the notice names, and which the file itself
+  has until you save over it.
 - **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 - **Themes.** Office Theme offers Excel's Use system setting, White and

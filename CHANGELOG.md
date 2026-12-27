@@ -1026,6 +1026,19 @@ ordinary code changes meet the optimised build before a tag.
   the damage without a word. Where the part has to be written anew, zcel
   asks first and names what will be lost. The same is said of the parts
   of `.xlsb` and `.ods` files.
+- A workbook opens though the lists of its parts (`[Content_Types].xml`,
+  `_rels/.rels`, `xl/_rels/workbook.xml.rels`) are damaged or missing.
+  zcel finds the sheets by the other parts, says which list was damaged
+  and which sheets it could tell only by their order, and saving writes a
+  file Excel opens without repair. A sheet whose part is gone is empty and
+  named. Before, such a file was refused, or its save failed.
+- A file with a part that does not unpack opens, and says which it is.
+- Saving over a file that was damaged since it was opened asks first, as
+  the macros and whatever else zcel does not show are gone with it.
+- Recovery after a crash keeps macros, also those of a workbook made from
+  a macro-enabled template, and what the workbook's file held if that is
+  gone. Where the copy of a damaged file lacks something, the notice says
+  what.
 - A PivotTable zcel cannot read stays in the file when it is saved.
 - A file that does not say where its properties are, though it has them,
   can be saved.
