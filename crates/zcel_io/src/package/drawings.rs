@@ -1444,7 +1444,7 @@ impl<'a> Sources<'a> {
         let rels_name = rels_part(part);
         if let Some(xml) = text(&mut self.zip, &rels_name) {
             let mut rels = Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?;
-            for child in &mut rels.doc.children {
+            for child in rels.children_mut() {
                 let Some((mut tag, inner)) = split_element(&child.xml) else {
                     continue;
                 };

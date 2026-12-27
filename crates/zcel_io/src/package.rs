@@ -1401,6 +1401,10 @@ impl Rel {
 
 struct Rels {
     doc: Doc,
+    /// What [`Self::by_ids`] gives, made when an id is first asked for: a
+    /// file may name a relationship once for each of very many. It is kept
+    /// in step with `doc`, which only the methods here change.
+    ids: std::cell::OnceCell<HashMap<String, Rel>>,
 }
 
 /// The id for a number format beside those that have `used`: a file's own
@@ -1412,7 +1416,10 @@ pub(crate) fn free_format(used: impl Iterator<Item = u32>) -> u32 {
 
 impl Rels {
     fn parse(xml: &str) -> Option<Self> {
-        Doc::parse(xml).map(|doc| Self { doc })
+        Doc::parse(xml).map(|doc| Self {
+            doc,
+            ids: Default::default(),
+        })
     }
 
     /// A relationships part with nothing in it yet.
@@ -1427,6 +1434,7 @@ impl Rels {
                 },
                 children: Vec::new(),
             },
+            ids: Default::default(),
         }
     }
 
@@ -1445,8 +1453,7 @@ impl Rels {
             .collect()
     }
 
-    /// All of them by id, for one who looks up many: [`Self::by_id`] goes
-    /// through the whole list.
+    /// All of them by id, the first where several have the same.
     fn by_ids(&self) -> HashMap<String, Rel> {
         let mut out = HashMap::new();
         for rel in self.all() {
@@ -1456,22 +1463,7 @@ impl Rels {
     }
 
     fn by_id(&self, id: &str) -> Option<Rel> {
-        // Only those that hold the id as it is written are read: a file
-        // may name a relationship once for each of very many.
-        let plain = !id.contains(['&', '<', '>', '"', '\'']);
-        self.doc
-            .children_named("Relationship")
-            .filter(|c| !plain || c.xml.contains(id))
-            .filter_map(|c| {
-                let tag = Tag::parse(&c.xml)?;
-                Some(Rel {
-                    id: tag.get("Id")?,
-                    kind: tag.get("Type")?,
-                    target: tag.get("Target")?,
-                    external: tag.get("TargetMode").as_deref() == Some("External"),
-                })
-            })
-            .find(|r| r.id == id)
+        self.ids.get_or_init(|| self.by_ids()).get(id).cloned()
     }
 
     fn fresh_id(&self) -> String {
@@ -1482,7 +1474,26 @@ impl Rels {
         format!("rId{}", zcel_core::free_number(used))
     }
 
+    /// The elements, to change them.
+    fn children_mut(&mut self) -> &mut Vec<Child> {
+        self.ids.take();
+        &mut self.doc.children
+    }
+
+    /// Puts one that is added in the list by id, if that is made.
+    fn list(&mut self, id: &str, kind: &str, target: &str, external: bool) {
+        if let Some(ids) = self.ids.get_mut() {
+            ids.entry(id.to_owned()).or_insert_with(|| Rel {
+                id: id.to_owned(),
+                kind: kind.to_owned(),
+                target: target.to_owned(),
+                external,
+            });
+        }
+    }
+
     fn add(&mut self, id: &str, kind: &str, target: &str) {
+        self.list(id, kind, target, false);
         self.doc.children.push(Child {
             name: "Relationship".to_owned(),
             xml: format!(
@@ -1496,6 +1507,7 @@ impl Rels {
 
     /// Adds a relationship to something outside the package.
     fn add_external(&mut self, id: &str, kind: &str, target: &str) {
+        self.list(id, kind, target, true);
         self.doc.children.push(Child {
             name: "Relationship".to_owned(),
             xml: format!(
@@ -1508,7 +1520,7 @@ impl Rels {
     }
 
     fn remove(&mut self, drop: impl Fn(&Rel) -> bool) {
-        self.doc.children.retain(|c| {
+        self.children_mut().retain(|c| {
             let Some(tag) = Tag::parse(&c.xml) else {
                 return true;
             };
@@ -2477,7 +2489,7 @@ fn bring_sheet_parts(
     types: &mut Types,
     added: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), Error> {
-    for child in &mut gen_rels.doc.children {
+    for child in gen_rels.children_mut() {
         let Some((mut tag, inner)) = split_element(&child.xml) else {
             continue;
         };
@@ -3179,7 +3191,7 @@ fn merge_sheet_rels(
             };
             let id = rels.fresh_id();
             tag.set("Id", escape(&id));
-            rels.doc.children.push(Child {
+            rels.children_mut().push(Child {
                 name: child.name.clone(),
                 xml: tag.to_xml(inner),
             });
@@ -3498,8 +3510,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rels.fresh_id(), "rId4");
+        // Asked for before and after each change.
+        assert!(rels.by_id("rId4").is_none());
         rels.add("rId4", WORKSHEET_REL, "worksheets/sheet2.xml");
+        assert!(rels.by_id("rId4").is_some() && rels.by_id("rId3").is_some());
         rels.remove(|r| r.kind.ends_with("/styles"));
+        assert!(rels.by_id("rId3").is_none());
+        rels.add_external("rId5", "http://x/hyperlink", "http://x/");
+        assert!(rels.by_id("rId5").unwrap().external);
+        rels.remove(|r| r.id == "rId5");
+        rels.children_mut()[0].xml =
+            r#"<Relationship Id="rId9" Type="t" Target="t.xml"/>"#.to_owned();
+        assert!(rels.by_id("rId9").is_some() && rels.by_id("rId1").is_none());
+        rels.children_mut()[0].xml =
+            r#"<Relationship Id="rId1" Type="http://x/worksheet" Target="worksheets/sheet1.xml"/>"#
+                .to_owned();
         let ids: Vec<String> = rels.all().into_iter().map(|r| r.id).collect();
         assert_eq!(ids, ["rId1", "rId4"]);
         assert_eq!(

@@ -987,6 +987,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Files whose parts name thousands of relationships are read and saved
+  faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
   other than from the ribbon, which greys it there; it says why instead.
 - Formatting one series of a chart no longer writes the others anew: a
