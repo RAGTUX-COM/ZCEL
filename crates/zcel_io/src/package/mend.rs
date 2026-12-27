@@ -17,10 +17,11 @@ use super::{
     CONTENT_TYPES, Rel, Rels, Tag, Types, TypesByPart, WORKBOOK, WORKBOOK_RELS, local, rels_part,
     resolve,
 };
+use crate::archive::fold;
 use crate::layout::elements;
 
 /// The package's own relationships.
-const PACKAGE_RELS: &str = "_rels/.rels";
+pub(super) const PACKAGE_RELS: &str = "_rels/.rels";
 
 /// The parts made anew when damaged, of which nothing is lost for a save
 /// to ask about.
@@ -40,33 +41,67 @@ pub(crate) struct Mended {
     pub unnamed: Vec<String>,
 }
 
-/// The entries of a package by their names in lower case, as Excel looks
-/// for them.
-struct Names(HashMap<String, String>);
+/// The entries of a package, found as reading it finds them
+/// (`Archive::index_of`): by the very name, or else in any case and with
+/// either slash.
+struct Names<'a> {
+    all: HashSet<&'a String>,
+    folded: HashMap<String, &'a String>,
+}
 
-impl Names {
-    fn find(&self, name: &str) -> Option<&String> {
-        self.0.get(&name.to_ascii_lowercase())
+impl<'a> Names<'a> {
+    fn new(names: &'a [String]) -> Self {
+        Self {
+            all: names.iter().collect(),
+            folded: names.iter().map(|n| (fold(n), n)).collect(),
+        }
     }
+
+    fn find(&self, name: &str) -> Option<&'a String> {
+        let same = self.all.get(&name.to_owned());
+        same.or_else(|| self.folded.get(&fold(name))).copied()
+    }
+}
+
+/// What `name` is with its escapes (`%20`) as the characters they stand
+/// for, if it has any.
+fn unescaped(name: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(name.len());
+    let mut rest = name.as_bytes();
+    while let [first, after @ ..] = rest {
+        let code = (*first == b'%')
+            .then(|| std::str::from_utf8(after.get(..2)?).ok())
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        bytes.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8(bytes).ok().filter(|plain| plain != name)
 }
 
 /// Makes anew what is damaged or missing in the package that has the
 /// entries `names`. `read` gives the text of one as the readers have it,
 /// with a stand-in for what is damaged, and `damaged` says whether it is.
-/// `incomplete` has all three made, without what they say of entries that
-/// were left out of `names`.
+/// Those of the entries that are `gone` are left out of the package: all
+/// three are made then, without what they say of these. Which sheet has
+/// which part is worked out with them, as it is where they are not left out.
 pub(crate) fn mend(
     names: &[String],
     mut read: impl FnMut(&str) -> Option<Rc<str>>,
     damaged: impl Fn(&str) -> bool,
-    incomplete: bool,
+    gone: &[String],
 ) -> Mended {
     let mut out = Mended::default();
-    let known = Names(
-        (names.iter())
-            .map(|n| (n.to_ascii_lowercase(), n.clone()))
-            .collect(),
-    );
+    let known = Names::new(names);
+    let incomplete = !gone.is_empty();
+    let gone: HashSet<&String> = gone.iter().collect();
+    let is_gone = |part: &str| known.find(part).is_some_and(|name| gone.contains(name));
+    let without_gone = |mut rels: Rels, base: &str| {
+        if incomplete {
+            rels.remove(|r| !r.external && is_gone(&r.part(base)));
+        }
+        rels.to_xml()
+    };
     // Without the workbook part there is nothing for them to lead to.
     let Some(workbook) = known.find(WORKBOOK).and_then(|name| read(name)) else {
         return out;
@@ -92,9 +127,14 @@ pub(crate) fn mend(
     if broken {
         types.doc.children.retain(|child| {
             let part = Tag::parse(&child.xml).and_then(|t| t.get("PartName"));
-            part.is_none_or(|part| known.find(part.trim_start_matches('/')).is_some())
+            let part = part.as_deref().map(|part| part.trim_start_matches('/'));
+            part.is_none_or(|part| known.find(part).is_some() && !is_gone(part))
         });
-        add_types(&mut types, names);
+        let there: Vec<String> = (names.iter())
+            .filter(|n| !gone.contains(n))
+            .cloned()
+            .collect();
+        add_types(&mut types, &there);
         put(CONTENT_TYPES, types.to_xml());
     }
 
@@ -115,14 +155,25 @@ pub(crate) fn mend(
             true => is_workbook(r),
             false => r.external || is_there(r),
         });
-        put(PACKAGE_RELS, package_rels(kept, &known).to_xml());
+        put(PACKAGE_RELS, without_gone(package_rels(kept, &known), ""));
     } else if document.is_some_and(|r| !r.part("").eq_ignore_ascii_case(WORKBOOK)) {
         // The workbook is another part.
         return out;
     }
 
     let (rels, broken) = open(WORKBOOK_RELS, "Relationships");
-    let rels = rels.map_or_else(Vec::new, |rels| rels.all());
+    let mut rels = rels.map_or_else(Vec::new, |rels| rels.all());
+    // A name written with escapes that the part itself is without.
+    let mut escaped = false;
+    for rel in rels.iter_mut().filter(|r| !r.external) {
+        let part = rel.part("xl");
+        if known.find(&part).is_none()
+            && let Some(there) = unescaped(&part).and_then(|part| known.find(&part))
+        {
+            rel.target = format!("/{there}");
+            escaped = true;
+        }
+    }
     let sheets = references(&workbook, "sheet");
     let mut by_id: HashMap<String, Rel> = HashMap::new();
     let mut twice = false;
@@ -131,7 +182,7 @@ pub(crate) fn mend(
         by_id.entry(rel.id.clone()).or_insert_with(|| rel.clone());
     }
     let leads = |id: &str| by_id.get(id).is_some_and(|r| to_sheet(r, &known));
-    let whole = !twice && sheets.iter().all(|s| s.id.is_empty() || leads(&s.id));
+    let whole = !twice && !escaped && sheets.iter().all(|s| s.id.is_empty() || leads(&s.id));
     if broken || !whole {
         let mut found = Found {
             known: &known,
@@ -141,13 +192,15 @@ pub(crate) fn mend(
             by_order: Vec::new(),
         };
         let mended = found.workbook_rels(&rels, &by_id, &workbook, &sheets, names, &mut read);
-        put(WORKBOOK_RELS, mended.to_xml());
+        put(WORKBOOK_RELS, without_gone(mended, "xl"));
         for (kind, _) in SHEETS {
             out.unnamed
                 .extend(found.pools.remove(*kind).into_iter().flatten());
         }
-        // One sheet and one part for it are each other's.
-        if found.by_order.len() + out.unnamed.len() > 1 {
+        // One sheet and one part for it are each other's, unless the file
+        // says that the sheet's is another.
+        let another = found.by_order.iter().any(|id| by_id.contains_key(id));
+        if another || found.by_order.len() + out.unnamed.len() > 1 {
             let by_order: HashSet<&str> = found.by_order.iter().map(|id| &**id).collect();
             out.matched = (sheets.iter())
                 .filter(|s| by_order.contains(&*s.id))
@@ -160,13 +213,13 @@ pub(crate) fn mend(
 
 /// Whether the relationship `r` of the workbook leads to a part that is
 /// there.
-fn in_workbook(r: &Rel, known: &Names) -> bool {
+fn in_workbook(r: &Rel, known: &Names<'_>) -> bool {
     !r.external && known.find(&r.part("xl")).is_some()
 }
 
 /// The same for the relationship of a sheet, which is no other part the
 /// workbook needs: a save writes the sheet there.
-fn to_sheet(r: &Rel, known: &Names) -> bool {
+fn to_sheet(r: &Rel, known: &Names<'_>) -> bool {
     let part = r.part("xl");
     let other = part.eq_ignore_ascii_case(WORKBOOK)
         || part.eq_ignore_ascii_case(CONTENT_TYPES)
@@ -367,7 +420,7 @@ fn is_at(part: &str, place: &str) -> bool {
 /// The parts of the workbook, on their way to the relationships that name
 /// them.
 struct Found<'a> {
-    known: &'a Names,
+    known: &'a Names<'a>,
     types: TypesByPart,
     /// Parts nothing names yet, by the kind of relationship they need, in
     /// the order of their numbers.
@@ -652,7 +705,7 @@ fn id_number(id: &str) -> Option<u32> {
 
 /// The package's own relationships: those `kept`, and one to each part they
 /// should lead to and do not.
-fn package_rels<'a>(kept: impl Iterator<Item = &'a Rel>, known: &Names) -> Rels {
+fn package_rels<'a>(kept: impl Iterator<Item = &'a Rel>, known: &Names<'_>) -> Rels {
     const KNOWN: &[(&str, &str)] = &[
         (
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",

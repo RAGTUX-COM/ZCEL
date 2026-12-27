@@ -222,23 +222,32 @@ impl Damage {
             ZipArchive::new(Cursor::new(&package[..])).map_err(crate::archive::zip_error)?;
         let mut names = Vec::with_capacity(zip.len());
         let mut found = Self::default();
-        for i in 0..zip.len() {
-            let name = match zip.by_index(i) {
-                Ok(entry) => Some(entry_name(&entry)?),
-                Err(_) => None,
-            };
-            let Some(name) = name else {
-                let name = zip.name_for_index(i).and_then(|name| name.ok());
-                found.gone.extend(name.map(|name| name.into_owned()));
-                continue;
-            };
-            names.push(name);
-        }
-        let mut stand_ins: HashMap<String, Rc<str>> = HashMap::new();
         // The properties are left as they are where they cannot be read
         // (`properties::apply`).
-        let mine = |n: &&String| is_xml(n) && !n.starts_with("docProps/");
-        for name in names.iter().filter(mine) {
+        let mine = |n: &str| is_xml(n) && !n.starts_with("docProps/");
+        for i in 0..zip.len() {
+            let name = zip.name_for_index(i).transpose();
+            let Some(name) = name.map_err(crate::archive::zip_error)? else {
+                continue;
+            };
+            let name = name.into_owned();
+            names.push(name.clone());
+            if zip.by_index_raw(i).is_err() {
+                found.gone.push(name);
+            } else if !mine(&name) && zip.by_index(i).is_err() {
+                // Packed in a way that is not known, or encrypted: it is
+                // kept as it is packed, and nothing need look into it.
+                found.package.get_or_insert_with(|| package.clone());
+                found.parts.push(Damaged {
+                    name,
+                    bytes: None,
+                    stand_in: Vec::new(),
+                });
+            }
+        }
+        let mut stand_ins: HashMap<String, Rc<str>> = HashMap::new();
+        let gone: HashSet<&String> = found.gone.iter().collect();
+        for name in names.iter().filter(|n| mine(n) && !gone.contains(n)) {
             let bytes = bytes_of(&mut zip, name).ok();
             let xml = bytes.as_ref().map(|b| crate::archive::lenient(b.clone()).0);
             let stand_in = match read(name, xml.as_deref().unwrap_or_default()) {
@@ -259,10 +268,15 @@ impl Damage {
             &names,
             |name| match stand_ins.get(name) {
                 Some(xml) => Some(xml.clone()),
-                None => text(&mut zip, name).map(Rc::from),
+                // As loading has it, the properties too.
+                None => text(&mut zip, name).and_then(|xml| match read(name, &xml) {
+                    Reading::Whole => Some(Rc::from(xml)),
+                    Reading::Cut(xml) | Reading::Empty(xml) => Some(Rc::from(xml)),
+                    Reading::Nothing => None,
+                }),
             },
             |name| stand_ins.contains_key(name),
-            !found.gone.is_empty(),
+            &found.gone,
         );
         if found.parts.is_empty() && found.gone.is_empty() && mended.parts.is_empty() {
             drop(zip);
@@ -281,7 +295,9 @@ impl Damage {
         );
         let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for i in 0..zip.len() {
-            let Ok(entry) = zip.by_index(i) else { continue };
+            let Ok(entry) = zip.by_index_raw(i) else {
+                continue;
+            };
             let name = entry_name(&entry)?;
             if renamed.contains(&name) {
                 continue;
@@ -393,7 +409,11 @@ fn copy(
     from: &mut super::Zip<'_>,
     name: &str,
 ) -> Result<(), Error> {
-    let entry = from.by_name(name).map_err(crate::archive::zip_error)?;
+    let index = from.index_for_name(name);
+    let index = index.ok_or_else(|| Error::Xlsx(format!("the package has no {name}")))?;
+    let entry = from
+        .by_index_raw(index)
+        .map_err(crate::archive::zip_error)?;
     out.raw_copy_file(entry).map_err(crate::archive::zip_error)
 }
 

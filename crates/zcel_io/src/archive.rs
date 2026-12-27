@@ -128,11 +128,19 @@ pub(crate) struct Archive {
     made: OnceCell<HashMap<String, Rc<str>>>,
 }
 
-/// `bytes` as text, and whether all of it was UTF-8. Where it is not,
+/// `bytes` as text, and whether all of it was UTF-8. The byte order mark
+/// some programs start a part with is no part of it: the places in the text
+/// that the XML reader gives do not count it. Where it is not UTF-8,
 /// each bad sequence becomes U+FFFD, as `String::from_utf8_lossy` has
 /// it, but for surrogates written as three bytes each: a pair of them
 /// is the character they stand for, and a lone one is a single U+FFFD.
-pub(crate) fn lenient(bytes: Vec<u8>) -> (String, bool) {
+pub(crate) fn lenient(mut bytes: Vec<u8>) -> (String, bool) {
+    match bytes[..] {
+        [0xEF, 0xBB, 0xBF, ..] => drop(bytes.drain(..3)),
+        [0xFF, 0xFE, ..] => return from_utf16(&bytes[2..], u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => return from_utf16(&bytes[2..], u16::from_be_bytes),
+        _ => {}
+    }
     let bytes = match String::from_utf8(bytes) {
         Ok(text) => return (text, true),
         Err(e) => e.into_bytes(),
@@ -176,6 +184,25 @@ pub(crate) fn lenient(bytes: Vec<u8>) -> (String, bool) {
         rest = &bad[skip.min(bad.len())..];
     }
     (out, false)
+}
+
+/// The same of a part in UTF-16, the other encoding XML may always be in,
+/// which says itself that it is in UTF-8 from here on: a save writes it so.
+fn from_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> (String, bool) {
+    let units = bytes.as_chunks().0.iter().map(|&two| unit(two));
+    let mut whole = bytes.len().is_multiple_of(2);
+    let mut text: String = char::decode_utf16(units)
+        .map(|c| {
+            whole &= c.is_ok();
+            c.unwrap_or(char::REPLACEMENT_CHARACTER)
+        })
+        .collect();
+    let end = text.find("?>").filter(|_| text.starts_with("<?xml"));
+    let says = end.and_then(|end| text[..end].to_ascii_lowercase().find("utf-16"));
+    if let Some(at) = says {
+        text.replace_range(at..at + "utf-16".len(), "UTF-8");
+    }
+    (text, whole)
 }
 
 /// A package that is not one, or a part of it that cannot be read.
@@ -240,7 +267,7 @@ impl Archive {
             &names,
             |name| self.read_entry(name),
             |name| self.damaged.borrow().contains(name) || self.unreadable.borrow().contains(name),
-            false,
+            &[],
         );
         for (name, _) in &mended.parts {
             match names.iter().find(|n| n.eq_ignore_ascii_case(name)) {
@@ -394,25 +421,43 @@ impl Archive {
     }
 
     /// Reads through the parts no reader asked for, to say which of them
-    /// are damaged: a save keeps them as they are.
+    /// are damaged: a save keeps them as they are. Of those that are not
+    /// XML, such as pictures and macros, it is whether they unpack to what
+    /// was packed, whoever read them.
     pub(crate) fn check_unread(&self) {
         for name in self.entry_names() {
+            if !damage::is_xml(&name) {
+                if self.index_of(&name).is_some_and(|i| !self.unpacks(i)) {
+                    self.note_unreadable(&name);
+                }
+                continue;
+            }
             let read = self.index_of(&name).is_none_or(|index| {
                 self.texts.borrow().contains_key(&index)
                     || self.streamed.borrow().contains(&index)
                     || self.skeletons.borrow().contains_key(&index)
             });
-            if !read && damage::is_xml(&name) {
+            if !read {
                 let text = self.stream(&name, |r| {
                     let mut bytes = Vec::new();
                     r.read_to_end(&mut bytes).ok()?;
                     Some(lenient(bytes).0)
                 });
-                if let Some(text) = text.flatten() {
-                    self.readable(&name, text);
+                match text.flatten() {
+                    Some(text) => drop(self.readable(&name, text)),
+                    None => self.note_unreadable(&name),
                 }
             }
         }
+    }
+
+    /// Whether the entry at `index` unpacks whole. It is no reading of what
+    /// it holds, and does not count towards the limits: the sizes entries
+    /// declare were held to them, and none gives more than it declares.
+    fn unpacks(&self, index: usize) -> bool {
+        let mut zip = self.zip.borrow_mut();
+        let entry = zip.by_index(index);
+        entry.is_ok_and(|mut entry| std::io::copy(&mut entry, &mut std::io::sink()).is_ok())
     }
 
     /// The parts of which only what is before the damage was read, by
@@ -498,7 +543,7 @@ impl Archive {
 }
 
 /// A name as [`Archive::folded`] keys it.
-fn fold(name: &str) -> String {
+pub(crate) fn fold(name: &str) -> String {
     name.replace('\\', "/").to_ascii_lowercase()
 }
 

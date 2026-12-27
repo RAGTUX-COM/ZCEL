@@ -735,7 +735,7 @@ fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<(Vec<u8>, Unread
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
         Some(package) => (package.bytes, (package.lost, package.damaged)),
-        None => (bytes, Unread::default()),
+        None => (package::with_usual_names(bytes)?, Unread::default()),
     })
 }
 

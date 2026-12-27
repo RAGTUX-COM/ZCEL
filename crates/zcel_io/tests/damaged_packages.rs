@@ -211,11 +211,20 @@ fn sheets_told_by_their_order_are_named() {
         ),
         "{said}"
     );
-    // One that is left over has one part left over.
+    // One that is left over has one part left over: its own, unless the
+    // list, which is there, says it has another.
     let mut all = whole.clone();
     let less = rels.replace("worksheets/sheet3.xml", "worksheets/none.xml");
     assert_ne!(less, rels);
     set(&mut all, RELS, &less);
+    package(&all, &odd);
+    let loaded = zcel_io::load(&odd).unwrap();
+    assert!(names_the_part(&loaded, RELS));
+    assert_eq!(by_order(&loaded), ["VeryHidden"]);
+    let entry = rels
+        .split_inclusive("/>")
+        .find(|r| r.contains("sheet3.xml"));
+    set(&mut all, RELS, &rels.replace(entry.unwrap(), ""));
     package(&all, &odd);
     let loaded = zcel_io::load(&odd).unwrap();
     assert!(names_the_part(&loaded, RELS));
@@ -516,5 +525,284 @@ fn very_many_parts_without_their_lists_take_no_time_out_of_proportion() {
             .unwrap();
         println!("{how}: {:?}", started.elapsed());
         assert!(started.elapsed() < Duration::from_secs(120), "{how}");
+    }
+}
+
+/// `corpus/hidden-sheets.xlsx` with its sheets' parts numbered against the
+/// order of the tabs, as programs that move and delete sheets leave them:
+/// told by their order the sheets would have each other's cells.
+fn numbered_backwards() -> Parts {
+    let all = parts(&fixtures().join("corpus/hidden-sheets.xlsx"));
+    let turned = |text: &str| {
+        let mut out = text.to_owned();
+        for n in 1..=4 {
+            out = out.replace(&format!("worksheets/sheet{n}.xml"), &format!("<{n}>"));
+        }
+        for n in 1..=4 {
+            let other = format!("worksheets/sheet{}.xml", 5 - n);
+            out = out.replace(&format!("<{n}>"), &other);
+        }
+        out
+    };
+    let lists = [RELS, TYPES];
+    all.into_iter()
+        .map(|(name, bytes)| {
+            let bytes = match lists.contains(&&*name) {
+                true => turned(std::str::from_utf8(&bytes).unwrap()).into_bytes(),
+                false => bytes,
+            };
+            (turned(&name), bytes)
+        })
+        .collect()
+}
+
+/// Files other programs write otherwise than Excel, which are not damaged,
+/// and which Excel opens: nothing is worked out, and each sheet has its own
+/// cells.
+#[test]
+fn a_sound_file_of_another_program_is_not_mended() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, out) = (dir.path().join("odd.xlsx"), dir.path().join("out.xlsx"));
+    let whole = numbered_backwards();
+    package(&whole, &odd);
+    let before = shown(&zcel_io::load(&odd).unwrap().book);
+    assert_eq!(
+        before[3].2[0].as_deref(),
+        Some("the second visible sheet"),
+        "the sheets are as in the file they are made from"
+    );
+    let marked = |all: &mut Parts| {
+        for (_, bytes) in all.iter_mut() {
+            bytes.splice(..0, [0xEF, 0xBB, 0xBF]);
+        }
+    };
+    let targets = |all: &mut Parts, from: &str, to: &str| {
+        let rels = text(all, RELS).replace(from, to);
+        set(all, RELS, &rels);
+    };
+    type Change<'a> = (&'a str, &'a dyn Fn(&mut Parts));
+    let wide = |all: &mut Parts| {
+        for (_, bytes) in all.iter_mut().filter(|(n, _)| n.ends_with(".rels")) {
+            let xml = String::from_utf8(bytes.clone()).unwrap();
+            let xml = format!("\u{feff}{}", xml.replace("UTF-8", "UTF-16"));
+            *bytes = xml.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        }
+    };
+    let changes: [Change; 6] = [
+        ("UTF-16", &wide),
+        ("a byte order mark", &marked),
+        ("backslashes", &|all| {
+            targets(all, "worksheets/", "worksheets\\");
+        }),
+        ("dots", &|all| {
+            targets(all, "worksheets/", "./worksheets/../worksheets/");
+            let root = text(all, ROOT).replace("\"xl/", "\"./xl/");
+            set(all, ROOT, &root);
+        }),
+        ("from the root", &|all| {
+            targets(all, "worksheets/", "/xl/worksheets/");
+        }),
+        ("escapes", &|all| {
+            targets(all, "worksheets/sheet", "worksheets/my%20sheet");
+            for (name, _) in all.iter_mut() {
+                *name = name.replace("worksheets/sheet", "worksheets/my%20sheet");
+            }
+            let types = text(all, TYPES).replace("worksheets/sheet", "worksheets/my%20sheet");
+            set(all, TYPES, &types);
+        }),
+    ];
+    for (how, change) in changes {
+        let mut all = whole.clone();
+        change(&mut all);
+        package(&all, &odd);
+        let loaded = zcel_io::load(&odd).unwrap_or_else(|e| panic!("{how}: {e}"));
+        assert!(loaded.report.is_empty(), "{how}: {:?}", loaded.report);
+        assert!(shown(&loaded.book) == before, "{how}");
+        save(&loaded.book, &odd, &out);
+        let back = zcel_io::load(&out).unwrap();
+        assert!(back.report.is_empty(), "{how}: {:?}", back.report);
+        assert!(shown(&back.book) == before, "{how}");
+    }
+}
+
+/// Names of parts with backslashes, which some programs that pack files on
+/// Windows write.
+#[test]
+fn sheets_under_names_with_backslashes_are_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let odd = dir.path().join("odd.xlsx");
+    let mut all = numbered_backwards();
+    package(&all, &odd);
+    let before = shown(&zcel_io::load(&odd).unwrap().book);
+    for (name, _) in &mut all {
+        *name = name.replace("worksheets/", "worksheets\\");
+    }
+    package(&all, &odd);
+    let loaded = zcel_io::load(&odd).unwrap();
+    assert!(loaded.report.is_empty(), "{:?}", loaded.report);
+    assert!(shown(&loaded.book) == before);
+}
+
+/// A name with an escape in the relationships that the part itself is
+/// without says which part it is all the same.
+#[test]
+fn escaped_targets_lead_to_parts_named_plainly() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, out) = (dir.path().join("odd.xlsx"), dir.path().join("out.xlsx"));
+    let mut all = numbered_backwards();
+    package(&all, &odd);
+    let before = shown(&zcel_io::load(&odd).unwrap().book);
+    let rels = text(&all, RELS).replace("worksheets/sheet", "worksheets/my%20sheet");
+    set(&mut all, RELS, &rels);
+    for (name, _) in &mut all {
+        *name = name.replace("worksheets/sheet", "worksheets/my sheet");
+    }
+    package(&all, &odd);
+    let loaded = zcel_io::load(&odd).unwrap();
+    let by_order = |w: &Warning| matches!(w, Warning::SheetsByOrder(_));
+    assert!(!loaded.report.warnings().iter().any(by_order));
+    assert!(shown(&loaded.book) == before);
+    save(&loaded.book, &odd, &out);
+    assert!(shown(&zcel_io::load(&out).unwrap().book) == before);
+}
+
+/// A sheet whose part is gone, beside a part left over from a sheet that was
+/// deleted: whose cells those are is not known, so it is said.
+#[test]
+fn a_sheet_given_the_one_part_left_over_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let odd = dir.path().join("odd.xlsx");
+    let mut all = parts(&fixtures().join("corpus/hidden-sheets.xlsx"));
+    let sheet = text(&all, "xl/worksheets/sheet4.xml");
+    all.retain(|(n, _)| n != "xl/worksheets/sheet4.xml");
+    set(&mut all, "xl/worksheets/sheet9.xml", &sheet);
+    package(&all, &odd);
+    let loaded = zcel_io::load(&odd).unwrap();
+    let told = Warning::SheetsByOrder(vec!["Also visible".into()]);
+    assert!(
+        loaded.report.warnings().contains(&told),
+        "{:?}",
+        loaded.report
+    );
+}
+
+/// A sheet whose entry in the zip is overwritten is found by loading and by
+/// saving alike to be there and unreadable, and does not take another part.
+#[test]
+fn a_sheet_whose_entry_is_lost_takes_no_other_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let (whole, odd) = (dir.path().join("whole.xlsx"), dir.path().join("odd.xlsx"));
+    let out = dir.path().join("out.xlsx");
+    let mut all = parts(&fixtures().join("corpus/hidden-sheets.xlsx"));
+    let sheet = text(&all, "xl/worksheets/sheet4.xml");
+    set(&mut all, "xl/worksheets/sheet9.xml", &sheet);
+    package(&all, &whole);
+    let name = "xl/worksheets/sheet2.xml";
+    std::fs::write(&odd, broken(&whole, name, true)).unwrap();
+    let book = zcel_io::load(&odd).unwrap().book;
+    let options = SaveOptions::default();
+    zcel_io::prepare_with(&book, book.first_sheet(), &out, Some(&odd), options)
+        .and_then(|file| file.write(&out))
+        .unwrap();
+    assert_eq!(text(&parts(&out), "xl/worksheets/sheet9.xml"), sheet);
+    assert!(shown(&zcel_io::load(&out).unwrap().book) == shown(&book));
+}
+
+/// Loading and saving work out the same of a file whose titles, by which
+/// chart sheets are told from worksheets, are in a damaged part.
+#[test]
+fn damaged_titles_tell_loading_and_saving_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, out) = (dir.path().join("odd.xlsx"), dir.path().join("out.xlsx"));
+    let mut all = parts(&fixtures().join("excel-oracle/chart-sheets.xlsx"));
+    all.retain(|(n, _)| n != RELS);
+    let app = text(&all, "docProps/app.xml");
+    let end = app.find("</TitlesOfParts>").unwrap() + "</TitlesOfParts>".len();
+    set(&mut all, "docProps/app.xml", &app[..end]);
+    package(&all, &odd);
+    let loaded = zcel_io::load(&odd).unwrap();
+    let before = shown(&loaded.book);
+    let options = SaveOptions::default();
+    let first = loaded.book.first_sheet();
+    zcel_io::prepare_with(&loaded.book, first, &out, Some(&odd), options)
+        .and_then(|file| file.write(&out))
+        .unwrap();
+    let back = zcel_io::load(&out).unwrap();
+    assert!(shown(&back.book) == before, "{:?}", back.report);
+}
+
+/// A part packed in a way zcel does not unpack is not damaged: it is kept as
+/// it is packed.
+#[test]
+fn a_part_packed_in_an_unknown_way_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, out) = (dir.path().join("odd.xlsm"), dir.path().join("out.xlsm"));
+    let whole = fixtures().join("corpus/macros.xlsm");
+    let name = "xl/vbaProject.bin";
+    let mut bytes = std::fs::read(&whole).unwrap();
+    // Deflate64, which Windows packs large parts with, for deflate: in the
+    // part's own header and in the list at the end.
+    let mut changed = 0;
+    for i in 0..bytes.len() - 46 {
+        let (method, named) = match bytes[i..i + 4] {
+            [0x50, 0x4b, 3, 4] => (i + 8, i + 30),
+            [0x50, 0x4b, 1, 2] => (i + 10, i + 46),
+            _ => continue,
+        };
+        if bytes[named..].starts_with(name.as_bytes()) {
+            assert_eq!(bytes[method], 8);
+            bytes[method] = 9;
+            changed += 1;
+        }
+    }
+    assert_eq!(changed, 2);
+    std::fs::write(&odd, &bytes).unwrap();
+    let packed = |file: &Path| {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+        let at = zip.index_for_name(name)?;
+        let entry = zip.by_index_raw(at).ok()?;
+        Some((entry.compressed_size(), entry.crc32()))
+    };
+    let loaded = zcel_io::load(&odd).unwrap();
+    assert!(names_the_part(&loaded, name), "{:?}", loaded.report);
+    let options = SaveOptions::default();
+    let first = loaded.book.first_sheet();
+    let made = zcel_io::prepare_with(&loaded.book, first, &out, Some(&odd), options).unwrap();
+    assert!(made.damaged().is_empty(), "{:?}", made.damaged());
+    made.write(&out).unwrap();
+    assert!(packed(&out).is_some());
+    assert_eq!(packed(&out), packed(&odd));
+}
+
+/// Parts nothing asks for on load are named too when they do not unpack:
+/// XML zcel does not read, and pictures.
+#[test]
+fn every_part_that_does_not_unpack_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let (whole, odd) = (dir.path().join("whole.xlsx"), dir.path().join("odd.xlsx"));
+    let out = dir.path().join("out.xlsx");
+    let mut all = parts(&fixtures().join("corpus/images.xlsx"));
+    set(
+        &mut all,
+        "customXml/item1.xml",
+        &format!("<a>{}</a>", "some text ".repeat(50)),
+    );
+    package(&all, &whole);
+    assert!(zcel_io::load(&whole).unwrap().report.is_empty());
+    for name in ["customXml/item1.xml", "xl/media/image1.png"] {
+        for header in [false, true] {
+            std::fs::write(&odd, broken(&whole, name, header)).unwrap();
+            let loaded = zcel_io::load(&odd).unwrap();
+            assert!(
+                names_the_part(&loaded, name),
+                "{name}, header: {header}: {:?}",
+                loaded.report
+            );
+            let options = SaveOptions::default();
+            let first = loaded.book.first_sheet();
+            let made = zcel_io::prepare_with(&loaded.book, first, &out, Some(&odd), options);
+            let made = made.unwrap_or_else(|e| panic!("{name}, header: {header}: {e}"));
+            assert_eq!(made.damaged().is_empty(), !header, "{name}");
+        }
     }
 }

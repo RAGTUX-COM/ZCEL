@@ -1032,7 +1032,13 @@ ordinary code changes meet the optimised build before a tag.
   and which sheets it could tell only by their order, and saving writes a
   file Excel opens without repair. A sheet whose part is gone is empty and
   named. Before, such a file was refused, or its save failed.
-- A file with a part that does not unpack opens, and says which it is.
+- A file with a part that does not unpack opens, and says which it is,
+  also when it is a picture or the macros. A part packed in a way zcel
+  cannot unpack is kept as it is when the workbook is saved.
+- Files of other programs whose lists of parts begin with a byte order
+  mark, are in UTF-16 or have backslashes in their paths open and are
+  saved, as Excel does it. Some were refused, others could be opened but
+  not saved.
 - Saving over a file that was damaged since it was opened asks first, as
   the macros and whatever else zcel does not show are gone with it.
 - Recovery after a crash keeps macros, also those of a workbook made from

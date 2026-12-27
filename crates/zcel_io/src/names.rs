@@ -51,7 +51,7 @@ pub(crate) fn workbook_part(archive: &Archive) -> (String, String) {
             .and_then(|mut a| a.remove("Target"))
     });
     let part = match target {
-        Some(target) => target.strip_prefix('/').unwrap_or(&target).to_owned(),
+        Some(target) => resolve("", &target),
         None => "xl/workbook.xml".to_owned(),
     };
     let dir = match part.rfind('/') {

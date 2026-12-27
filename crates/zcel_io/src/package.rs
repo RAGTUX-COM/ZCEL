@@ -238,6 +238,49 @@ pub(crate) fn of_format(package: &[u8], format: Format) -> Result<Vec<u8>, Error
     })
 }
 
+/// `package` with the parts a save goes by under the names Excel gives them,
+/// where another program wrote those in another case or with backslashes:
+/// loading finds them so, and they are no less there for a save.
+pub(crate) fn with_usual_names(package: Vec<u8>) -> Result<Vec<u8>, Error> {
+    let Ok(mut zip) = ZipArchive::new(Cursor::new(&package[..])) else {
+        return Ok(package);
+    };
+    let names: Vec<Option<String>> = (0..zip.len())
+        .map(|i| Some(zip.name_for_index(i)?.ok()?.into_owned()))
+        .collect();
+    let there: HashSet<&str> = names.iter().flatten().map(|n| &**n).collect();
+    let usual = |name: &String| {
+        let plain = name.replace('\\', "/");
+        let known = [WORKBOOK, WORKBOOK_RELS, CONTENT_TYPES, mend::PACKAGE_RELS];
+        let known = known.iter().find(|k| k.eq_ignore_ascii_case(&plain));
+        let usual = known.map_or(plain, |k| (*k).to_owned());
+        (usual != *name && !there.contains(&*usual)).then_some(usual)
+    };
+    let mut given: HashSet<String> = HashSet::new();
+    let renamed: Vec<Option<String>> = (names.iter())
+        .map(|name| usual(name.as_ref()?).filter(|usual| given.insert(usual.clone())))
+        .collect();
+    if given.is_empty() {
+        drop(zip);
+        return Ok(package);
+    }
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (i, usual) in renamed.into_iter().enumerate() {
+        // One that is damaged so far that it cannot be copied leaves the
+        // package as it is, for `Damage::of` to say so.
+        let Ok(entry) = zip.by_index_raw(i) else {
+            drop(zip);
+            return Ok(package);
+        };
+        match usual {
+            Some(usual) => out.raw_copy_file_rename(entry, usual),
+            None => out.raw_copy_file(entry),
+        }
+        .map_err(zip_error)?;
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
 /// Whether `bytes` are an xlsx package: a zip with a workbook part.
 pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
@@ -1384,7 +1427,9 @@ fn rels_part(part: &str) -> String {
 }
 
 /// The part a relationship target names, relative to the part in `base`.
+/// Some programs write backslashes, which lead to the same part.
 pub(crate) fn resolve(base: &str, target: &str) -> String {
+    let target = &*target.replace('\\', "/");
     if let Some(absolute) = target.strip_prefix('/') {
         return absolute.to_owned();
     }
@@ -1840,6 +1885,8 @@ pub(crate) struct Doc {
 
 impl Doc {
     pub(crate) fn parse(xml: &str) -> Option<Self> {
+        // The reader does not count a byte order mark in its places.
+        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
         let mut reader = Reader::from_str(xml);
         let mut depth = 0usize;
         let mut prolog_end = 0;
