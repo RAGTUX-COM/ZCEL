@@ -366,9 +366,8 @@ fn load_here(
                     for what in package.lost {
                         loaded.report.unreadable(what);
                     }
-                    for part in &package.damaged {
-                        loaded.report.part_damaged(part);
-                    }
+                    let damaged = package.damaged;
+                    loaded.report.parts(Warning::PartDamaged, damaged);
                     let controls = package.controls;
                     loaded
                         .report
@@ -622,8 +621,15 @@ fn prepare_here(
                 .then(source)
                 .flatten()
                 .map(|bytes| open_source(bytes, &options))
-                .transpose()?
-                .filter(|(bytes, _)| package::is_package(bytes));
+                .transpose()?;
+            // One that something wrote over or cut short since it was read.
+            let original = original.filter(|(bytes, _)| {
+                let whole = package::is_package(bytes);
+                if !whole {
+                    damaged.push(NO_PACKAGE.to_owned());
+                }
+                whole
+            });
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
@@ -712,6 +718,11 @@ fn prepare_here(
         damaged,
     })
 }
+
+/// What a save is without when the file it goes into is there and is no
+/// workbook any more.
+const NO_PACKAGE: &str =
+    "what zcel does not show of the workbook, such as macros, since its file is damaged";
 
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.
@@ -1212,6 +1223,7 @@ fn read_package_in(
         Err(e) => return Err(e),
     };
     let mut report = LoadReport::new();
+    let mended = archive.mend();
     let file_sheets = names::workbook_sheets(&archive)?;
     if file_sheets.is_empty() {
         return Err(Error::NoWorksheet);
@@ -1726,18 +1738,19 @@ fn read_package_in(
         &mut report,
     );
     archive.check()?;
+    let missing = (file_sheets.iter())
+        .filter(|s| archive.index_of(&s.entry).is_none())
+        .map(|s| s.name.clone())
+        .collect();
     // Parts a reader could not read, which it took for missing, and those
     // no reader asks for: said here, once, whichever reader met them.
     archive.check_unread();
-    for part in archive.unreadable() {
-        report.part_unreadable(&part);
-    }
-    for part in archive.damaged() {
-        report.part_damaged(&part);
-    }
-    for part in archive.repaired() {
-        report.part_repaired(&part);
-    }
+    report.parts(Warning::PartUnreadable, archive.unreadable());
+    report.parts(Warning::PartDamaged, archive.damaged());
+    report.parts(Warning::PartRepaired, archive.repaired());
+    report.sheets(Warning::SheetsByOrder, mended.matched);
+    report.sheets(Warning::SheetsMissing, missing);
+    report.sheets(Warning::SheetsUnnamed, mended.unnamed);
     report.finish();
     Ok(Loaded {
         book,
@@ -3895,7 +3908,11 @@ mod tests {
     fn package_of(sheet: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        let parts: [(&str, &[u8]); 4] = [
+        let parts: [(&str, &[u8]); 5] = [
+            (
+                "[Content_Types].xml",
+                br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#,
+            ),
             (
                 "_rels/.rels",
                 br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,

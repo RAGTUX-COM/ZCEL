@@ -11,6 +11,7 @@ use zcel_core::{CalcSettings, DateSystem, SheetVisibility};
 use crate::Error;
 use crate::archive::Archive;
 use crate::layout::{attributes, elements};
+use crate::package::resolve;
 
 /// A defined name as the file has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +31,8 @@ pub struct FileName {
 pub(crate) struct FileSheet {
     pub name: String,
     pub visibility: SheetVisibility,
-    /// The zip entry holding it.
+    /// The zip entry holding it; empty when the package has none, as of a
+    /// damaged one.
     pub entry: String,
     /// It is a chart sheet, which has no cells.
     pub chart: bool,
@@ -60,13 +62,17 @@ pub(crate) fn workbook_part(archive: &Archive) -> (String, String) {
 }
 
 /// The sheets of the workbook in tab order, every worksheet, chart sheet
-/// and dialog sheet. A sheet whose relationship is
-/// missing, or of another kind, or with a visibility we do not know, fails
-/// the whole file.
+/// and dialog sheet. A sheet whose part is not there has none, as in a file
+/// Excel repaired, unless that is so of all. One whose relationship is of
+/// another kind, or with a visibility we do not know, fails the whole file.
 pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error> {
     let (part, dir) = workbook_part(archive);
     let Some(workbook) = archive.read_entry(&part) else {
-        return Ok(Vec::new());
+        // Named, as damaged parts are of a file that does open.
+        return match archive.index_of(&part) {
+            Some(_) => Err(Error::Corrupt(format!("its part {part} cannot be read"))),
+            None => Ok(Vec::new()),
+        };
     };
     let (rels_dir, file) = part.rsplit_once('/').unwrap_or(("", &part));
     let rels_part = if rels_dir.is_empty() {
@@ -77,14 +83,15 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
     let rels = archive
         .read_entry(&rels_part)
         .ok_or_else(|| Error::Xlsx(format!("the package has no {rels_part}")))?;
-    let targets: HashMap<String, (String, String)> = elements(&rels, "Relationship")
-        .into_iter()
-        .filter_map(|mut a| {
-            let target = a.remove("Target").unwrap_or_default();
-            let kind = a.remove("Type").unwrap_or_default();
-            Some((a.remove("Id")?, (target, kind)))
-        })
-        .collect();
+    // Of several with one id the first counts, as in a save.
+    let mut targets: HashMap<String, (String, String)> = HashMap::new();
+    for mut a in elements(&rels, "Relationship") {
+        let target = a.remove("Target").unwrap_or_default();
+        let kind = a.remove("Type").unwrap_or_default();
+        if let Some(id) = a.remove("Id") {
+            targets.entry(id).or_insert((target, kind));
+        }
+    }
     let unrecognized =
         |what: &str, value: &str| Error::Xlsx(format!("a sheet has an unknown {what}: {value}"));
     let mut out = Vec::new();
@@ -100,13 +107,16 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             .find(|(k, _)| *k == "id" || k.ends_with(":id"))
             .map(|(_, v)| v.as_str())
             .unwrap_or_default();
-        let (target, kind) = targets.get(rid).ok_or_else(|| {
-            Error::Xlsx("a sheet's part is not in the package's relationships".to_owned())
-        })?;
-        let entry = match target.strip_prefix('/') {
-            Some(absolute) => absolute.to_owned(),
-            None => format!("{dir}{target}"),
+        let Some((target, kind)) = targets.get(rid) else {
+            out.push(FileSheet {
+                name: sheet.get("name").cloned().unwrap_or_default(),
+                visibility,
+                entry: String::new(),
+                chart: false,
+            });
+            continue;
         };
+        let entry = resolve(&dir, target);
         if !matches!(
             kind.rsplit('/').next(),
             Some("worksheet" | "chartsheet" | "dialogsheet")
@@ -119,6 +129,9 @@ pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error
             entry,
             chart: kind.ends_with("/chartsheet"),
         });
+    }
+    if !out.is_empty() && out.iter().all(|s| archive.index_of(&s.entry).is_none()) {
+        return Err(Error::Corrupt("none of its sheets is in it".to_owned()));
     }
     Ok(out)
 }

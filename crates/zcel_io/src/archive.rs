@@ -5,7 +5,9 @@
 //!
 //! The limits are checked against the sizes the archive declares when it
 //! is opened, and again against the bytes each entry actually inflates
-//! to, since a crafted archive can declare anything.
+//! to, since a crafted archive can declare anything. An entry that inflates
+//! to more than it declares is a damaged part, of which nothing past that
+//! is read.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -19,6 +21,8 @@ use zip::ZipArchive;
 use crate::Error;
 use crate::layout::elements;
 use crate::package::damage::{self, Reading};
+use crate::package::mend::{Mended, mend};
+use crate::package::resolve;
 
 /// Most entries a package may have. A workbook has a part per sheet,
 /// drawing, chart, table and comment list and a few more for the book;
@@ -57,8 +61,6 @@ pub enum PackageLimit {
     Uncompressed,
     /// This entry inflates to more than [`MAX_RATIO`] times its size.
     Ratio(String),
-    /// This entry inflates to more bytes than the archive says it holds.
-    Undeclared(String),
     /// This part and others before it are read again for more of those that
     /// name them than `MAX_REPEATED` bytes make.
     Repeated(String),
@@ -79,11 +81,6 @@ impl fmt::Display for PackageLimit {
             Self::Ratio(name) => write!(
                 f,
                 "{name} unpacks to more than {MAX_RATIO} times its packed size, \
-                 which is how a zip bomb looks"
-            ),
-            Self::Undeclared(name) => write!(
-                f,
-                "{name} unpacks to more than the file says it holds, \
                  which is how a zip bomb looks"
             ),
             Self::Repeated(name) => write!(
@@ -127,6 +124,8 @@ pub(crate) struct Archive {
     /// The first limit an entry went past while inflating.
     exceeded: RefCell<Option<PackageLimit>>,
     sheets: OnceCell<Option<Vec<(String, String)>>>,
+    /// Parts made anew by [`Self::mend`], by name as `folded` has it.
+    made: OnceCell<HashMap<String, Rc<str>>>,
 }
 
 /// `bytes` as text, and whether all of it was UTF-8. Where it is not,
@@ -212,6 +211,7 @@ impl Archive {
             repeated: Cell::new(0),
             exceeded: RefCell::new(None),
             sheets: OnceCell::new(),
+            made: OnceCell::new(),
         })
     }
 
@@ -229,6 +229,29 @@ impl Archive {
             Some(limit) => Err(Error::PackageTooLarge(limit)),
             None => Ok(()),
         }
+    }
+
+    /// Makes anew the parts that say where the others are, where one is
+    /// damaged or missing: every reader is given those from here on, and
+    /// loading names the parts. Called before anything is read.
+    pub(crate) fn mend(&self) -> Mended {
+        let names = self.entry_names();
+        let mended = mend(
+            &names,
+            |name| self.read_entry(name),
+            |name| self.damaged.borrow().contains(name) || self.unreadable.borrow().contains(name),
+            false,
+        );
+        for (name, _) in &mended.parts {
+            match names.iter().find(|n| n.eq_ignore_ascii_case(name)) {
+                None => self.note_unreadable(name),
+                Some(there) => self.note_damaged(there),
+            }
+        }
+        let made = mended.parts.iter();
+        let made = made.map(|(name, xml)| (fold(name), Rc::from(&**xml)));
+        let _ = self.made.set(made.collect());
+        mended
     }
 
     /// The names of all entries.
@@ -278,6 +301,11 @@ impl Archive {
     /// [`Self::repaired`]: Excel itself writes a lone surrogate into an
     /// equation at times, and a part with one is not a part to drop.
     pub(crate) fn read_entry(&self, name: &str) -> Option<Rc<str>> {
+        if let Some(made) = self.made.get().filter(|made| !made.is_empty())
+            && let Some(xml) = made.get(&fold(name))
+        {
+            return Some(xml.clone());
+        }
         let index = self.index_of(name)?;
         if let Some(xml) = self.skeletons.borrow().get(&index) {
             return Some(xml.clone());
@@ -291,8 +319,9 @@ impl Archive {
             Some(lenient(bytes))
         });
         let text = match read {
-            None => None,
-            Some(None) => {
+            // The entry is there, and not even its start can be read; or it
+            // has no bytes that inflate.
+            None | Some(None) => {
                 self.note_unreadable(name);
                 None
             }
@@ -434,10 +463,13 @@ impl Archive {
             .get_or_init(|| {
                 let workbook = self.read_entry("xl/workbook.xml")?;
                 let rels = self.read_entry("xl/_rels/workbook.xml.rels")?;
-                let targets: HashMap<String, String> = elements(&rels, "Relationship")
-                    .into_iter()
-                    .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
-                    .collect();
+                // Of several with one id the first counts, as in a save.
+                let mut targets: HashMap<String, String> = HashMap::new();
+                for mut a in elements(&rels, "Relationship") {
+                    if let (Some(id), Some(target)) = (a.remove("Id"), a.remove("Target")) {
+                        targets.entry(id).or_insert(target);
+                    }
+                }
                 let mut entries = Vec::new();
                 for mut sheet in elements(&workbook, "sheet") {
                     let Some(name) = sheet.remove("name") else {
@@ -451,11 +483,7 @@ impl Archive {
                     else {
                         continue;
                     };
-                    let entry = match target.strip_prefix('/') {
-                        Some(absolute) => absolute.to_owned(),
-                        None => format!("xl/{target}"),
-                    };
-                    entries.push((name, entry));
+                    entries.push((name, resolve("xl", target)));
                 }
                 Some(entries)
             })
@@ -524,26 +552,15 @@ struct Limited<'a, R> {
 
 impl<R: Read> Read for Limited<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        // The zip reader stops at the declared size itself, with an error
-        // that would otherwise look like a damaged part.
-        let n = self.inner.read(buf).map_err(|e| {
-            let past_declared = e.kind() == std::io::ErrorKind::InvalidData
-                && e.to_string().contains("declared uncompressed size");
-            if past_declared {
-                self.archive
-                    .exceed(PackageLimit::Undeclared(self.name.clone()))
-            } else {
-                e
-            }
-        })?;
+        let n = self.inner.read(buf)?;
         let added = n as u64;
         self.read += added;
         let total = self.archive.inflated.get() + added;
         self.archive.inflated.set(total);
         if self.read > self.declared {
-            return Err(self
-                .archive
-                .exceed(PackageLimit::Undeclared(self.name.clone())));
+            // The zip reader stops there itself.
+            let message = "the part is larger than the file says";
+            return Err(std::io::Error::other(message));
         }
         if total > MAX_UNCOMPRESSED {
             return Err(self.archive.exceed(PackageLimit::Uncompressed));
@@ -732,12 +749,10 @@ mod tests {
         );
         let archive = Archive::from_bytes(bytes).unwrap();
         assert_eq!(archive.read_entry("xl/sharedStrings.xml"), None);
-        let err = archive.check().err().unwrap();
-        assert!(matches!(
-            &err,
-            Error::PackageTooLarge(PackageLimit::Undeclared(name)) if name == "xl/sharedStrings.xml"
-        ));
-        assert!(err.to_string().contains("more than the file says"), "{err}");
+        // A bit changed in it looks the same, so it is damage to that part.
+        archive.check().unwrap();
+        assert_eq!(archive.unreadable(), ["xl/sharedStrings.xml"]);
+        assert!(archive.inflated.get() <= 100);
     }
 
     #[test]
