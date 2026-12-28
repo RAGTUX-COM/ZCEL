@@ -1159,6 +1159,22 @@ fn loss_question(
     file: &zcel_io::Prepared,
 ) -> Option<(String, Option<String>)> {
     let left_out = file.left_out();
+    // Excel holds all of an open workbook; zcel reads what it does not
+    // show from the file again at each save.
+    if file.is_alone() {
+        let question = format!(
+            "The file this workbook was opened from can no longer be read.  Do you want to save \
+             {} without what only that file holds?",
+            file_name(path)
+        );
+        let mut detail = "The file will not hold macros, diagrams, embedded objects or anything \
+                          else that zcel leaves in a file as it is."
+            .to_owned();
+        if !left_out.is_empty() {
+            detail += &format!(" Nor will it hold: {}.", left_out.join("; "));
+        }
+        return Some((question, Some(detail)));
+    }
     // Excel has no such question: it opens a damaged file repaired, or not
     // at all, and says so then.
     if left_out.is_empty() && !file.damaged().is_empty() {

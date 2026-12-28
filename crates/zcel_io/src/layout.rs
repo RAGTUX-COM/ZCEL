@@ -942,6 +942,8 @@ fn read_filter(
                 custom_list: attrs.get("customList").cloned(),
             });
         }
+        // A sort by a field of data types.
+        "richSortCondition" => layout.skipped_filters += 1,
         _ => {}
     }
 }
@@ -1243,6 +1245,19 @@ mod tests {
         assert_eq!(builtin_format(23), None, "general");
         assert_eq!(shows(12, 0.5), " 1/2");
         assert_eq!(shows(13, 1.25), "1  1/4 ");
+    }
+
+    #[test]
+    fn a_sort_by_a_field_of_a_data_type_is_counted() {
+        let sheet = |sort: &str| {
+            let xml = format!(
+                r#"<worksheet><sheetData></sheetData><autoFilter ref="A1:B9"><sortState ref="A2:B9">{sort}</sortState></autoFilter></worksheet>"#
+            );
+            sheet_layout(xml.as_bytes(), &[], &[]).skipped_filters
+        };
+        assert_eq!(sheet(r#"<sortCondition ref="A2:A9"/>"#), 0);
+        let rich = r#"<xlrd2:richSortCondition ref="A2:A9" richSortKey="Price"/>"#;
+        assert_eq!(sheet(rich), 1);
     }
 
     #[test]

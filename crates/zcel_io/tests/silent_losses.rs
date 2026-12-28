@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use zcel_core::{
-    Axis, Book, CellRef, CellValue, Color, ColumnFilter, DateGroup, FilterScope, LineEdit,
-    NoButton, SheetId, SortBy,
+    Axis, Book, CellRange, CellRef, CellValue, Color, ColumnFilter, DateGroup, FilterScope,
+    LineEdit, NoButton, NumberFormat, SheetId, SortBy,
 };
 use zcel_io::SaveOptions;
 
@@ -37,6 +37,14 @@ fn saved(book: &Book) -> [(&'static str, Book); 2] {
         zcel_io::save_from(book, sheet, &path, &source, SaveOptions::default()).unwrap();
         (how, load(&path))
     })
+}
+
+/// A part of the package in `bytes`.
+fn part(bytes: &[u8], name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
+    xml
 }
 
 fn sheet(book: &Book, name: &str) -> SheetId {
@@ -303,15 +311,8 @@ fn ranges_of_the_workbook_itself_follow_a_save_as() {
     with_own_ranges(&own, &target(&own));
     let book = load(&own);
     let targets = |path: &Path| -> Vec<String> {
-        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(
-            &mut zip
-                .by_name("xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels")
-                .unwrap(),
-            &mut xml,
-        )
-        .unwrap();
+        let rels = "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels";
+        let xml = part(&std::fs::read(path).unwrap(), rels);
         xml.split("Target=\"")
             .skip(1)
             .map(|t| t.split('"').next().unwrap().to_owned())
@@ -323,4 +324,68 @@ fn ranges_of_the_workbook_itself_follow_a_save_as() {
     // Saved in place it stays what it was.
     zcel_io::save(&book, book.first_sheet(), &own).unwrap();
     assert_eq!(targets(&own)[0], target(&own));
+}
+
+#[test]
+fn a_copied_sheets_tables_are_saved() {
+    let mut book = load(&fixture());
+    let s = sheet(&book, "Table");
+    let was: Vec<_> = book.tables_on(s).cloned().collect();
+    assert!(!was.is_empty());
+    let copy = book.duplicate_sheet(s).unwrap();
+    let name = book.sheet_name(copy).to_owned();
+    for (how, read) in saved(&book) {
+        let own: Vec<_> = read.tables_on(sheet(&read, &name)).collect();
+        assert_eq!(own.len(), was.len(), "{how}");
+        for (own, was) in own.iter().zip(&was) {
+            assert_ne!(own.name, was.name, "{how}");
+            assert_eq!((own.range, &own.filter), (was.range, &was.filter), "{how}");
+        }
+    }
+}
+
+#[test]
+fn text_typed_after_an_apostrophe_says_so() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let cell = |a: &str| a.parse::<CellRef>().unwrap();
+    for (at, input) in [
+        ("A1", "'007"),
+        ("A2", "plain"),
+        ("A3", "'=1+1"),
+        ("A4", "7"),
+    ] {
+        book.set_input(s, cell(at), input).unwrap();
+    }
+    book.set_format(
+        s,
+        CellRange::new(cell("A5"), cell("A5")),
+        NumberFormat::new("@"),
+    );
+    book.set_input(s, cell("A5"), "'007").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quoted.xlsx");
+    zcel_io::save(&book, s, &path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let styles = part(&bytes, "xl/styles.xml");
+    let xfs: Vec<&str> = styles
+        .split_once("<cellXfs")
+        .unwrap()
+        .1
+        .split("<xf ")
+        .skip(1)
+        .collect();
+    let sheet = part(&bytes, "xl/worksheets/sheet1.xml");
+    let quoted = |at: &str| {
+        let tag = sheet.split_once(&format!("<c r=\"{at}\"")).unwrap().1;
+        let tag = &tag[..tag.find('>').unwrap()];
+        tag.split_once("s=\"").is_some_and(|(_, s)| {
+            let xf: usize = s[..s.find('"').unwrap()].parse().unwrap();
+            xfs[xf].contains("quotePrefix=\"1\"")
+        })
+    };
+    let all = ["A1", "A2", "A3", "A4", "A5"].map(quoted);
+    assert_eq!(all, [true, false, true, false, false]);
+    let again = load(&path);
+    assert_eq!(again.input(s, cell("A1")).as_deref(), Some("'007"));
 }

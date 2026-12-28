@@ -22,6 +22,7 @@ pub mod delimited;
 mod encryption;
 mod ignored_errors;
 mod layout;
+mod line_sizes;
 mod linked;
 mod merges;
 mod metadata;
@@ -470,6 +471,7 @@ pub struct Prepared {
     bytes: Vec<u8>,
     left_out: Vec<&'static str>,
     damaged: Vec<String>,
+    alone: bool,
 }
 
 impl Prepared {
@@ -484,6 +486,13 @@ impl Prepared {
     /// words. A damaged part nothing is written over is kept as it is.
     pub fn damaged(&self) -> &[String] {
         &self.damaged
+    }
+
+    /// Whether the file the workbook was read from is no longer there to
+    /// save into, so that the one made holds only what zcel itself keeps:
+    /// no macros, and nothing else that stays in the file unread.
+    pub fn is_alone(&self) -> bool {
+        self.alone
     }
 
     /// Writes the file to `path`, which should be the one it was made for:
@@ -595,6 +604,7 @@ fn prepare_here(
     }
     let mut left_out = Vec::new();
     let mut damaged = Vec::new();
+    let mut alone = false;
     let bytes = match format {
         Format::Csv => {
             let text = write_delimited(book, sheet, delimiter_for(path));
@@ -618,9 +628,8 @@ fn prepare_here(
                 .map(|&s| book.file_sheet_id(s))
                 .collect();
             // Only a book loaded from a package has one to save into.
-            let original = file_ids
-                .iter()
-                .any(Option::is_some)
+            let from_file = file_ids.iter().any(Option::is_some);
+            let original = from_file
                 .then(source)
                 .flatten()
                 .map(|bytes| open_source(bytes, &options))
@@ -645,6 +654,7 @@ fn prepare_here(
                 None => (None, Default::default()),
             };
             let merged = original.is_some();
+            alone = from_file && !merged;
             // A sheet from the file whose notes and threads did not change
             // keeps the file's comment parts as they were.
             let keep_notes: Vec<bool> = book
@@ -713,6 +723,7 @@ fn prepare_here(
         bytes,
         left_out,
         damaged,
+        alone,
     })
 }
 
@@ -1856,6 +1867,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
+    let mut sized_sheets: Vec<(String, line_sizes::LineSizes)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
     // on their first cells once the writer has written those.
     let mut data_table_sheets: Vec<(String, Vec<zcel_core::DataTable>)> = Vec::new();
@@ -1929,10 +1941,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         for (row, look) in &looks.rows {
             worksheet.set_row_format(*row, &said(&format_of(look), look))?;
         }
-        // The writer stores heights in whole pixels of 0.75 points, as
-        // Excel does, and marks every height it writes as custom: a
-        // fitted height comes back as a custom one. A sheet whose default
-        // is the font's leaves it to the font, as Excel does.
+        // The writer stores heights in whole pixels of 0.75 points and
+        // marks each as custom: `line_sizes` puts the book's on the rows.
+        // A sheet whose default is the font's leaves it to the font, as
+        // Excel does.
         if let Some(default_height) = book.custom_default_row_height(sheet) {
             worksheet.set_default_row_height(f64::from(default_height));
         }
@@ -1944,6 +1956,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         outline::write_groups(book, sheet, worksheet)?;
         if let Some(marks) = outline::Collapsed::of(book, sheet) {
             collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
+        }
+        if let Some(sizes) = line_sizes::LineSizes::of(book, sheet) {
+            sized_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), sizes));
         }
         if let Some(first) = hidden_rest(book, sheet) {
             hidden_rests.push((format!("xl/worksheets/sheet{}.xml", index + 1), first));
@@ -2020,6 +2035,17 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                 arrays::write_kept(kept, at, worksheet, &format)?;
                 continue;
             }
+            // Text typed after an apostrophe is said to be: without that,
+            // `'007` becomes a number when Excel's user next enters the
+            // cell. In a cell formatted as text it needs none.
+            let quoted = matches!(value, Some(CellValue::Text(_)))
+                && input.starts_with('\'')
+                && book.format_at(sheet, at).is_none_or(|f| f.code() != "@");
+            let format = if quoted {
+                format.set_quote_prefix()
+            } else {
+                format
+            };
             // A table's headers are its column names, stored as text.
             if let Some(text) = package::header_text(book, sheet, at) {
                 worksheet.write_string_with_format(row, col, text, &format)?;
@@ -2209,6 +2235,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
+        let sizes = sized_sheets.iter().find(|(s, _)| s == name).map(|(_, s)| s);
         let rest = hidden_rests
             .iter()
             .find(|(s, _)| s == name)
@@ -2225,6 +2252,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                 || col_default.is_some()
                 || marks.is_some()
                 || rest.is_some()
+                || sizes.is_some()
                 || numbered
                 || tables.is_some() =>
             {
@@ -2238,6 +2266,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match flags {
             Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
+        };
+        let xml = match sizes {
+            Some(sizes) => sizes.write(&xml),
             None => xml,
         };
         let xml = match marks {

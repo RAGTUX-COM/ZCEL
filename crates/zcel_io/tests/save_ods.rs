@@ -157,6 +157,8 @@ fn values_and_formulas_come_back() {
 /// What the format has no words for, by kind and workbook. Excel's own
 /// .ods files lose the same.
 const LOSSES: &[(&str, &[(&str, usize)])] = &[
+    // A column's own width, where it is the one of all the sheet's.
+    ("column", &[("twins-looks.ods.xlsx", 1)]),
     // What a protected sheet lets people do: the sorting and formatting.
     ("protection", &[("twins-rules.xls.xlsx", 1)]),
     // A rule stops the ones after it, always.
