@@ -116,6 +116,9 @@ struct Name {
     comment: Option<String>,
 }
 
+/// What a frame shows: a chart part, on which sheet, and how large.
+type Framed = (String, usize, [f64; 2]);
+
 /// What is known while the records are written.
 struct Writer<'a> {
     archive: &'a Archive,
@@ -142,7 +145,7 @@ struct Writer<'a> {
     room_of_charts: usize,
     /// The chart on a sheet written last: its part, the sheet, how large it
     /// is, and its records.
-    last_chart: Option<((String, usize, [f64; 2]), Vec<u8>)>,
+    last_chart: Option<(Framed, Vec<u8>)>,
 }
 
 /// The .xls file that says what the .xlsx package `package` does.

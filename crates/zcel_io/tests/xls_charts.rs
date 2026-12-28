@@ -728,10 +728,9 @@ fn titles_with_words_like_parts_keep_their_looks() {
         if part.contains("drawings/") {
             return text;
         }
-        let start = text.find("<c:title>").map_or_else(
-            || text.find("<c:chart>").unwrap() + "<c:chart>".len(),
-            |at| at,
-        );
+        let start = text
+            .find("<c:title>")
+            .unwrap_or_else(|| text.find("<c:chart>").unwrap() + "<c:chart>".len());
         let end = text
             .find("</c:title>")
             .map_or(start, |at| at + "</c:title>".len());
