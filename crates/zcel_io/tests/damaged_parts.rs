@@ -323,6 +323,35 @@ fn a_value_cut_in_two_is_not_read() {
 
 /// What is typed where a damaged part was is written, and the question
 /// before the save says what the part held is lost.
+/// The properties cut inside a text can be read up to there: making them
+/// anew from that much would end the list of what the file holds early.
+#[test]
+fn properties_cut_inside_a_text_are_left_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, cut) in [
+        ("docProps/app.xml", "<TitlesOfParts>"),
+        ("docProps/core.xml", "<dcterms:created"),
+    ] {
+        let mut parts = parts(&fixture("twins/rules.xlsx"));
+        let (_, bytes) = parts.iter_mut().find(|(n, _)| n == name).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        let list = text.find(cut).unwrap();
+        let first = text[list..].find("20").or(text[list..].find("<vt:lpstr>"));
+        let first = first.unwrap() + if cut.starts_with("<T") { 10 } else { 0 };
+        bytes.truncate(list + first + 2);
+        let was = bytes.clone();
+        let odd = dir.path().join("odd.xlsx");
+        package(&parts, &odd);
+        let book = zcel_io::load(&odd).unwrap().book;
+        let out = dir.path().join("out.xlsx");
+        let source = std::fs::read(&odd).unwrap();
+        let options = zcel_io::SaveOptions::default();
+        zcel_io::save_from(&book, book.first_sheet(), &out, &source, options).unwrap();
+        let after = self::parts(&out);
+        assert_eq!(part(&after, name), Some(&was[..]), "{name}");
+    }
+}
+
 #[test]
 fn a_note_put_where_the_damaged_ones_were_is_written() {
     let dir = tempfile::tempdir().unwrap();

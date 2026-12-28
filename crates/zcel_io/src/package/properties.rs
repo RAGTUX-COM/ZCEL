@@ -540,11 +540,15 @@ pub(crate) fn apply(
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
 
     // Each part as the package has it, or an empty one. One there that
-    // cannot be read is left as it is.
+    // cannot be read, or only up to where it was cut, is left as it is.
+    let whole = |name: &str, xml: String| match super::damage::read(name, &xml) {
+        super::damage::Reading::Whole => Doc::parse(&xml),
+        _ => None,
+    };
     let mut open = |part: &Part| -> (String, bool, Option<Doc>) {
         match part_name(Some(&rels), part).filter(|name| names.contains(name)) {
             Some(name) => {
-                let doc = text(&mut zip, &name).and_then(|xml| Doc::parse(&xml));
+                let doc = text(&mut zip, &name).and_then(|xml| whole(&name, xml));
                 (name, true, doc)
             }
             // One that is there and that no relationship names gets one.
@@ -553,7 +557,7 @@ pub(crate) fn apply(
                     .iter()
                     .any(|n| n == part.name)
                     .then(|| text(&mut zip, part.name));
-                let there = there.flatten().and_then(|xml| Doc::parse(&xml));
+                let there = there.flatten().and_then(|xml| whole(part.name, xml));
                 let doc = there.or_else(|| Doc::parse(&format!("{XML}{}", part.root)));
                 (part.name.to_owned(), false, doc)
             }
