@@ -44,32 +44,37 @@ fn put_in(parts: &mut BTreeMap<String, Vec<u8>>, name: &str, end: &str, new: &st
 
 /// The workbook at `path` with two signatures where Office has them.
 fn sign(path: &Path) {
+    sign_in(path, "_xmlsignatures/");
+}
+
+/// With them in `folder`, which ends with a slash if it is not the root.
+fn sign_in(path: &Path, folder: &str) {
     let mut all = parts(&std::fs::read(path).unwrap());
     put_in(
         &mut all,
         "_rels/.rels",
         "</Relationships>",
         &format!(
-            r#"<Relationship Id="rIdSig" Type="{KIND}/origin" Target="_xmlsignatures/origin.sigs"/>"#
+            r#"<Relationship Id="rIdSig" Type="{KIND}/origin" Target="{folder}origin.sigs"/>"#
         ),
     );
     let mut types = format!(r#"<Default Extension="sigs" ContentType="{TYPE}-origin"/>"#);
     let mut rels = String::new();
     for n in 1..=2 {
         types += &format!(
-            r#"<Override PartName="/_xmlsignatures/sig{n}.xml" ContentType="{TYPE}-xmlsignature+xml"/>"#
+            r#"<Override PartName="/{folder}sig{n}.xml" ContentType="{TYPE}-xmlsignature+xml"/>"#
         );
         rels +=
             &format!(r#"<Relationship Id="rId{n}" Type="{KIND}/signature" Target="sig{n}.xml"/>"#);
         all.insert(
-            format!("_xmlsignatures/sig{n}.xml"),
+            format!("{folder}sig{n}.xml"),
             b"<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"/>".to_vec(),
         );
     }
     put_in(&mut all, "[Content_Types].xml", "</Types>", &types);
-    all.insert("_xmlsignatures/origin.sigs".to_owned(), Vec::new());
+    all.insert(format!("{folder}origin.sigs"), Vec::new());
     all.insert(
-        "_xmlsignatures/_rels/origin.sigs.rels".to_owned(),
+        format!("{folder}_rels/origin.sigs.rels"),
         format!(
             r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>"#
         )
@@ -148,4 +153,104 @@ fn an_opendocument_one_is_seen_too() {
     zcel_io::save(&loaded.book, sheet, &path).unwrap();
     assert_unsigned(&path);
     assert!(!zcel_io::load(&path).unwrap().book.is_signed());
+}
+
+/// Another program may keep them anywhere, among the parts of the
+/// workbook too. A save takes them, leaves no other part without its
+/// type and loses none of the workbook's.
+#[test]
+fn signatures_go_wherever_they_are_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("signed.xlsx");
+    for kept in ["signed/", "docProps/", "", "xl/", "xl/_xmlsignatures/"] {
+        let book = book();
+        let sheet = book.first_sheet();
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let had = parts(&std::fs::read(&path).unwrap());
+        sign_in(&path, kept);
+        let signed = zcel_io::load(&path).unwrap().book;
+        assert!(signed.is_signed(), "{kept}");
+        zcel_io::save(&signed, sheet, &path).unwrap();
+        assert_unsigned(&path);
+        let has = parts(&std::fs::read(&path).unwrap());
+        assert!(has.keys().eq(had.keys()), "{kept}: {:?}", has.keys());
+    }
+}
+
+/// A file that names its workbook as a signature loses the claim and not
+/// the workbook.
+#[test]
+fn a_part_of_the_workbook_named_as_a_signature_stays() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("signed.xlsx");
+    let book = book();
+    let sheet = book.first_sheet();
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let mut all = parts(&std::fs::read(&path).unwrap());
+    let had: Vec<String> = all.keys().cloned().collect();
+    let named: String = ["xl/workbook.xml", "docProps/core.xml", "xl/none.xml"]
+        .iter()
+        .enumerate()
+        .map(|(n, part)| {
+            format!(r#"<Relationship Id="s{n}" Type="{KIND}/origin" Target="{part}"/>"#)
+        })
+        .collect();
+    put_in(&mut all, "_rels/.rels", "</Relationships>", &named);
+    std::fs::write(&path, package(&all)).unwrap();
+    let signed = zcel_io::load(&path).unwrap().book;
+    zcel_io::save(&signed, sheet, &path).unwrap();
+    assert_unsigned(&path);
+    let has = parts(&std::fs::read(&path).unwrap());
+    assert!(has.keys().eq(&had), "{:?}", has.keys());
+    assert!(!zcel_io::load(&path).unwrap().book.is_signed());
+}
+
+/// The signature of a VBA project is over the project alone, which is
+/// kept as it is.
+#[test]
+fn macros_keep_their_signature() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("signed.xlsm");
+    let book = book();
+    let sheet = book.first_sheet();
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let mut all = parts(&std::fs::read(&path).unwrap());
+    let office = "http://schemas.microsoft.com/office/2006/relationships";
+    put_in(
+        &mut all,
+        "[Content_Types].xml",
+        "</Types>",
+        r#"<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/><Override PartName="/xl/vbaProjectSignature.bin" ContentType="application/vnd.ms-office.vbaProjectSignature"/>"#,
+    );
+    put_in(
+        &mut all,
+        "xl/_rels/workbook.xml.rels",
+        "</Relationships>",
+        &format!(r#"<Relationship Id="rIdV" Type="{office}/vbaProject" Target="vbaProject.bin"/>"#),
+    );
+    all.insert("xl/vbaProject.bin".to_owned(), b"macros".to_vec());
+    all.insert("xl/vbaProjectSignature.bin".to_owned(), b"theirs".to_vec());
+    all.insert(
+        "xl/_rels/vbaProject.bin.rels".to_owned(),
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{office}/vbaProjectSignature" Target="vbaProjectSignature.bin"/></Relationships>"#
+        )
+        .into_bytes(),
+    );
+    std::fs::write(&path, package(&all)).unwrap();
+    sign(&path);
+    let signed = zcel_io::load(&path).unwrap().book;
+    assert!(signed.is_signed());
+    for (extension, keeps) in [("xlsm", true), ("xlsb", true), ("xlsx", false)] {
+        let out = folder.path().join(format!("saved.{extension}"));
+        zcel_io::save_as(&signed, sheet, &out, Some(&path)).unwrap();
+        assert_unsigned(&out);
+        let has = parts(&std::fs::read(&out).unwrap());
+        let signature = has.get("xl/vbaProjectSignature.bin");
+        assert_eq!(
+            signature.is_some_and(|s| s == b"theirs"),
+            keeps,
+            "{extension}"
+        );
+    }
 }

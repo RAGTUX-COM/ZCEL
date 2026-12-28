@@ -1014,7 +1014,7 @@ ordinary code changes meet the optimised build before a tag.
   twice when the sheet had notes and had been saved before.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
-  taken out.
+  taken out, wherever in the file they are.
 - On a protected sheet a locked form control can no longer be hidden,
   shown or renamed in the Selection Pane, and Move Chart no longer puts a
   chart on a sheet whose objects are protected. The text of a locked shape

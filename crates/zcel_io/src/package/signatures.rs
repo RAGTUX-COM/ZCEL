@@ -56,6 +56,12 @@ pub(crate) fn are_in(bytes: &[u8]) -> bool {
     })
 }
 
+/// Whether the workbook at `path` carries digital signatures. An
+/// encrypted one takes its `password`.
+pub fn is_signed(path: &std::path::Path, password: Option<&crate::Password>) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| are_in(&crate::encryption::package_of(&bytes, password)))
+}
+
 fn in_folder(name: &str) -> bool {
     name.get(..FOLDER.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(FOLDER))
@@ -74,8 +80,12 @@ pub(crate) fn without(package: Vec<u8>) -> Result<Vec<u8>, Error> {
         .filter(|n| in_folder(n))
         .map(|n| n.into_owned())
         .collect();
+    let types = text(&mut zip, CONTENT_TYPES)
+        .map(|xml| Types::parse(&xml).ok_or_else(|| malformed(CONTENT_TYPES)))
+        .transpose()?;
     if let Some(xml) = text(&mut zip, ROOT_RELS) {
         let mut root = Rels::parse(&xml).ok_or_else(|| malformed(ROOT_RELS))?;
+        let named = |rels: &Rels, folder: &str| named(rels, folder, types.as_ref());
         // The origin, the signatures it names, and their certificates.
         let mut next = named(&root, "");
         while let Some(part) = next.pop() {
@@ -89,8 +99,7 @@ pub(crate) fn without(package: Vec<u8>) -> Result<Vec<u8>, Error> {
         root.remove(|r| r.kind.contains(RELATIONSHIP));
         replaced.insert(ROOT_RELS.to_owned(), root.to_xml().into_bytes());
     }
-    if let Some(xml) = text(&mut zip, CONTENT_TYPES) {
-        let mut types = Types::parse(&xml).ok_or_else(|| malformed(CONTENT_TYPES))?;
+    if let Some(mut types) = types {
         types.doc.children.retain(|child| {
             let Some(tag) = Tag::parse(&child.xml) else {
                 return true;
@@ -104,19 +113,27 @@ pub(crate) fn without(package: Vec<u8>) -> Result<Vec<u8>, Error> {
         });
         replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
     }
-    gone.retain(|n| n != CONTENT_TYPES && n != ROOT_RELS && !n.starts_with("xl/"));
+    gone.retain(|n| n != CONTENT_TYPES && n != ROOT_RELS);
     replaced.retain(|name, _| !gone.contains(name));
     rewrite_zip(&mut zip, replaced, &gone, Vec::new())
 }
 
 /// The parts `rels`, those of a part in `folder`, name as signatures'.
-fn named(rels: &Rels, folder: &str) -> Vec<String> {
+fn named(rels: &Rels, folder: &str, types: Option<&Types>) -> Vec<String> {
     let theirs = |r: &super::Rel| r.kind.contains(RELATIONSHIP) && !r.external;
     let all = rels.all().into_iter().filter(theirs);
-    // A part of the workbook is not theirs, whatever names it.
-    all.map(|r| r.part(folder))
-        .filter(|part| !part.starts_with("xl/"))
-        .collect()
+    // A part of the workbook is not theirs, whatever names it: one said to
+    // be of another type, or one beside the workbook not said to be a
+    // signature's.
+    let is_theirs = |part: &String| {
+        let kind = types.and_then(|types| types.type_of(part));
+        match kind.as_deref() {
+            Some(kind) if kind.starts_with(TYPE) => true,
+            None | Some("application/xml") => !part.starts_with("xl/"),
+            Some(_) => in_folder(part),
+        }
+    };
+    all.map(|r| r.part(folder)).filter(is_theirs).collect()
 }
 
 #[cfg(test)]
@@ -184,6 +201,38 @@ mod tests {
         assert!(!text(&mut zip, ROOT_RELS).unwrap().contains("signature"));
         // Without signatures it is not written again.
         assert_eq!(without(bare.clone()).unwrap(), bare);
+    }
+
+    /// Under a password too: the package in the encrypted file is the one
+    /// that is signed.
+    #[test]
+    fn an_encrypted_workbook_is_signed_inside() {
+        use crate::{Password, SaveOptions, encryption};
+        let folder = tempfile::tempdir().unwrap();
+        let key = || Password::new("zcel-test-1".to_owned()).unwrap();
+        for extension in ["xlsx", "xlsb"] {
+            let path = folder.path().join(format!("signed.{extension}"));
+            let mut book = zcel_core::Book::new();
+            let sheet = book.first_sheet();
+            book.set_input(sheet, zcel_core::CellRef::new(0, 0), "1")
+                .unwrap();
+            crate::save(&book, sheet, &path).unwrap();
+            let plain = std::fs::read(&path).unwrap();
+            let mut zip = ZipArchive::new(Cursor::new(&plain[..])).unwrap();
+            let signature = vec![("_xmlsignatures/origin.sigs".to_owned(), Vec::new())];
+            let signed = rewrite_zip(&mut zip, HashMap::new(), &HashSet::new(), signature);
+            let file = encryption::encrypt(&signed.unwrap(), &key()).unwrap();
+            std::fs::write(&path, file).unwrap();
+            let loaded = crate::load_with_password(&path, Some(&key())).unwrap();
+            assert!(loaded.encrypted && loaded.book.is_signed(), "{extension}");
+            // Saved with the password taken off, over itself.
+            let options = SaveOptions {
+                source_password: Some(key()),
+                ..SaveOptions::default()
+            };
+            crate::save_with(&loaded.book, sheet, &path, Some(&path), options).unwrap();
+            assert!(!are_in(&std::fs::read(&path).unwrap()), "{extension}");
+        }
     }
 
     #[test]
