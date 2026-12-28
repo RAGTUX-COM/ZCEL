@@ -1,3 +1,4 @@
+use crate::state::Writing;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch,
@@ -7,7 +8,7 @@ use zcel_core::{
 use super::super::graded::Slot;
 use super::{Contain, Field, RuleDialog, RuleType, Style};
 
-const EN: FormulaLocale = FormulaLocale::EnUs;
+const EN: Writing = Writing::a1(FormulaLocale::EnUs);
 
 fn made(d: &RuleDialog) -> Rule {
     d.build(EN).unwrap().0
@@ -288,7 +289,7 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
         Rule::Duplicates { unique: true },
         Rule::Expression("AND($B2>1.5,ISNUMBER(C1))".into()),
     ];
-    for locale in [EN, FormulaLocale::DeDe] {
+    for writing in [EN, Writing::a1(FormulaLocale::DeDe)] {
         for rule in &rules {
             let mut format = StylePatch::default();
             let graded = matches!(
@@ -300,10 +301,14 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
             }
             let mut of = ConditionalRule::new(Vec::new(), rule.clone(), format);
             of.stop_if_true = !graded;
-            let d = RuleDialog::of(&of, 2, locale).unwrap();
+            let d = RuleDialog::of(&of, 2, writing).unwrap();
             assert_eq!(d.editing, Some(2));
             assert_eq!(d.title(), "Edit Formatting Rule");
-            assert_eq!(d.build(locale).unwrap(), (rule.clone(), format), "{rule:?}");
+            assert_eq!(
+                d.build(writing).unwrap(),
+                (rule.clone(), format),
+                "{rule:?}"
+            );
             assert_eq!(d.stops(), of.stop_if_true);
         }
     }
@@ -323,7 +328,7 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
 
 #[test]
 fn formulas_are_shown_and_typed_in_the_formula_language() {
-    let de = FormulaLocale::DeDe;
+    let de = Writing::a1(FormulaLocale::DeDe);
     let mut d = RuleDialog::new(RuleType::Formula, Style::TwoColor);
     d.formula = TextBuffer::new("=UND($B2>1,5;ISTZAHL(C1))");
     assert_eq!(

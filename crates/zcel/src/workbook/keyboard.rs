@@ -244,8 +244,6 @@ impl Workbook {
         match self.modal_part(window) {
             // GPUI gives the question box the keyboard and takes it back.
             Some(Part::Question) => {}
-            // A dialog waiting for a range picked on the grid leaves it
-            // the keyboard.
             Some(Part::Dialog) => {
                 // Behind it is anything of the window but a dialog and a
                 // menu (a dialog's own list or a menu it opened): the
@@ -256,10 +254,7 @@ impl Workbook {
                         self.keyboard_owner(window),
                         Part::Dialog | Part::Menu | Part::Question
                     );
-                if behind
-                    && !self.charts.picking()
-                    && let Some(kept) = self.keyboard.dialog.clone()
-                {
+                if behind && let Some(kept) = self.keyboard.dialog.clone() {
                     window.focus(&kept, cx);
                 }
             }

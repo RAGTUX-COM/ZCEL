@@ -94,6 +94,7 @@ pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
+pub use range_pick::{BoxStyle, Home, Picked, RangePick, Reach, Writing};
 pub use repeat::Again;
 
 mod edit_ranges;
@@ -125,6 +126,7 @@ mod pivot_sort;
 mod pivots;
 mod properties;
 mod protection;
+mod range_pick;
 mod repeat;
 mod rich;
 mod shift;

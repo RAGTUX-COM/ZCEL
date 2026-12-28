@@ -11,12 +11,13 @@ mod view;
 use gpui::ElementId;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    CellValue, Color, Comparison, ConditionalRule, DataBar, DateSystem, IconSet, IconStyle, Rule,
-    ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
+    CellRef, CellValue, Color, Comparison, ConditionalRule, DataBar, DateSystem, IconSet,
+    IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
 };
 
 use super::comparand;
 use super::graded::{Graded, VALUES};
+use crate::state::Writing;
 
 /// The rule types of the dialog's list, in Excel's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +233,8 @@ pub(super) struct RuleDialog {
     stop_if_true: bool,
     /// What a date typed as a value counts from, as the workbook has it.
     pub(super) dates: DateSystem,
+    /// The cell the rule's formulas are written for.
+    pub(super) anchor: CellRef,
     /// The field with the caret.
     pub(super) field: Option<Field>,
     pub(super) error: Option<String>,
@@ -269,19 +272,20 @@ impl RuleDialog {
             format: StylePatch::default(),
             stop_if_true: false,
             dates: DateSystem::From1900,
+            anchor: CellRef::new(0, 0),
             field: None,
             error: None,
             negative: None,
             held: None,
             opening: true,
         };
-        d.fill_values(FormulaLocale::EnUs);
+        d.fill_values(Writing::a1(FormulaLocale::EnUs));
         d
     }
 
     /// The dialog as Edit Rule opens it on the rule at `index`, formulas
-    /// in `locale`; `None` for a rule of a kind zcel does not know.
-    pub(super) fn of(rule: &ConditionalRule, index: usize, locale: FormulaLocale) -> Option<Self> {
+    /// as `writing` has them; `None` for a rule of a kind zcel does not know.
+    pub(super) fn of(rule: &ConditionalRule, index: usize, writing: Writing) -> Option<Self> {
         let mut d = Self::new(RuleType::Values, Style::of(&rule.rule));
         d.editing = Some(index);
         d.format = rule.format;
@@ -293,13 +297,13 @@ impl RuleDialog {
         match &rule.rule {
             Rule::ColorScale(_) | Rule::DataBar(_) | Rule::IconSet(_) => {
                 d.graded = Graded::of(&rule.rule)?;
-                d.fill_values(locale);
+                d.fill_values(writing);
             }
             Rule::CellIs { op, value, second } => {
                 contains(&mut d, Contain::CellValue);
                 d.comparison = *op;
-                d.first = TextBuffer::new(shown(value, locale));
-                let second = second.as_deref().map(|s| shown(s, locale));
+                d.first = TextBuffer::new(shown(value, writing));
+                let second = second.as_deref().map(|s| shown(s, writing));
                 d.second = TextBuffer::new(second.unwrap_or_default());
             }
             Rule::Text { op, text } => {
@@ -341,7 +345,7 @@ impl RuleDialog {
             }
             Rule::Expression(f) => {
                 d.kind = RuleType::Formula;
-                d.formula = TextBuffer::new(format!("={}", locale.localize(f)));
+                d.formula = TextBuffer::new(format!("={}", writing.shown(f)));
             }
             Rule::Foreign { .. } | Rule::ForeignX14(_) => return None,
         }
@@ -364,8 +368,8 @@ impl RuleDialog {
 
     /// Puts the threshold values of the scale, bar or icon set in their
     /// fields.
-    fn fill_values(&mut self, locale: FormulaLocale) {
-        let texts = self.graded.texts(locale);
+    fn fill_values(&mut self, writing: Writing) {
+        let texts = self.graded.texts(writing);
         for (buffer, text) in self.values.iter_mut().zip(texts) {
             *buffer = TextBuffer::new(text);
         }
@@ -381,12 +385,12 @@ impl RuleDialog {
     /// Chooses a Format Style, which starts as Excel's dialog starts it;
     /// but a scale whose points or colours were set keeps its two ends
     /// when it gains or loses its midpoint.
-    pub(super) fn set_style(&mut self, style: Style, locale: FormulaLocale) {
+    pub(super) fn set_style(&mut self, style: Style, writing: Writing) {
         let from = self.style();
         if from == style {
             return;
         }
-        self.keep_values(locale);
+        self.keep_values(writing);
         let scales = matches!(
             (from, style),
             (Style::TwoColor, Style::ThreeColor) | (Style::ThreeColor, Style::TwoColor)
@@ -397,26 +401,26 @@ impl RuleDialog {
         } else {
             self.graded.rule = style.rule();
         }
-        self.fill_values(locale);
+        self.fill_values(writing);
         self.error = None;
         self.enter(self.fields().first().copied());
     }
 
     /// Takes into the rule the threshold values typed that will do, so
     /// that a change of its shape moves them with their thresholds.
-    pub(super) fn keep_values(&mut self, locale: FormulaLocale) {
+    pub(super) fn keep_values(&mut self, writing: Writing) {
         let texts: Vec<&str> = self.values.iter().map(TextBuffer::text).collect();
-        if let Ok(rule) = self.graded.build(&texts, locale, self.dates) {
+        if let Ok(rule) = self.graded.build(&texts, writing, self.dates) {
             self.graded.rule = rule;
         }
     }
 
     /// Runs `change` on the scale, bar or icon set, the values typed kept
     /// with their thresholds through it.
-    pub(super) fn regrade(&mut self, locale: FormulaLocale, change: impl FnOnce(&mut Graded)) {
-        self.keep_values(locale);
+    pub(super) fn regrade(&mut self, writing: Writing, change: impl FnOnce(&mut Graded)) {
+        self.keep_values(writing);
         change(&mut self.graded);
-        self.fill_values(locale);
+        self.fill_values(writing);
         if self.field.is_some_and(|f| !self.fields().contains(&f)) {
             self.field = None;
         }
@@ -489,17 +493,17 @@ impl RuleDialog {
     }
 
     /// The rule the dialog describes with its format, formulas typed in
-    /// `locale`; or the field that will not do, and what Excel says of
+    /// `writing`; or the field that will not do, and what Excel says of
     /// it.
     pub(super) fn build(
         &self,
-        locale: FormulaLocale,
+        writing: Writing,
     ) -> Result<(Rule, StylePatch), (Option<Field>, String)> {
         let at = |field| move |said: String| (Some(field), said);
         let rule = match self.kind {
             RuleType::Values => {
                 let texts: Vec<&str> = self.values.iter().map(TextBuffer::text).collect();
-                let rule = self.graded.build(&texts, locale, self.dates);
+                let rule = self.graded.build(&texts, writing, self.dates);
                 return Ok((rule.map_err(|e| (None, e))?, StylePatch::default()));
             }
             RuleType::Contain => match self.contain {
@@ -509,7 +513,7 @@ impl RuleDialog {
                         if typed.is_empty() {
                             return Err((Some(field), NEEDS_VALUE.to_owned()));
                         }
-                        comparand(typed, locale, self.dates).map_err(at(field))
+                        comparand(typed, writing, self.dates).map_err(at(field))
                     };
                     let op = self.comparison;
                     Rule::CellIs {
@@ -566,7 +570,7 @@ impl RuleDialog {
                 if f.is_empty() {
                     return Err((Some(Field::Formula), NEEDS_FORMULA.to_owned()));
                 }
-                Rule::Expression(locale.delocalize(f).into_owned())
+                Rule::Expression(writing.typed(f))
             }
         };
         Ok((rule, self.format))
@@ -581,14 +585,14 @@ impl RuleDialog {
 
 /// A rule's value as its field shows it: a quoted string as the text, a
 /// number or a boolean as it is, and anything else as a formula in
-/// `locale`.
-fn shown(formula: &str, locale: FormulaLocale) -> String {
+/// `writing`.
+fn shown(formula: &str, writing: Writing) -> String {
     if let Some(inner) = formula.strip_prefix('"').and_then(|f| f.strip_suffix('"')) {
         return inner.replace("\"\"", "\"");
     }
     match CellValue::parse_input(formula) {
         Some(CellValue::Number(_) | CellValue::Bool(_)) => formula.to_owned(),
-        _ => format!("={}", locale.localize(formula)),
+        _ => format!("={}", writing.shown(formula)),
     }
 }
 

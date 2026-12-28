@@ -15,6 +15,7 @@ use super::dialog_field::{column, error_line, row};
 use super::forms::Form;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, controls, dialog, settings, widgets};
+use crate::state::BoxStyle;
 
 actions!(zcel, [EditCustomLists]);
 
@@ -171,7 +172,7 @@ impl Workbook {
             lists: self.user_lists.clone(),
             picked: 0,
             entries: TextBuffer::default(),
-            cells: TextBuffer::new(zcel_core::print::absolute_range(self.state.selection())),
+            cells: TextBuffer::new(self.absolute_reference(self.state.selection())),
             field: None,
             importing: None,
             error: None,
@@ -361,12 +362,12 @@ impl Workbook {
             dialog::disabled_button("&Delete")
         };
         let cells_label = dialog::label("&Import list from cells:");
-        let cells = self.dialog_field(
+        let cells = self.dialog_ref_field(
             TextTarget::Form,
             "Import list from cells",
             d.cells.text(),
             d.field == Some(Field::Cells),
-            false,
+            BoxStyle::CELLS,
             window,
             cx,
             enter(Field::Cells),

@@ -8,6 +8,7 @@ use zcel_core::{PivotPart, TextBuffer};
 use super::dialog_field::{column, disabled_field, heading, labelled, row};
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::{Workbook, dialog, widgets};
+use crate::state::BoxStyle;
 
 actions!(
     zcel,
@@ -192,7 +193,7 @@ impl Workbook {
                 } else {
                     (
                         dialog::label("&Location:"),
-                        self.pivot_text("Location", &d.text, 0, window, cx),
+                        self.pivot_box("Location", &d.text, 0, BoxStyle::CELLS.named(), window, cx),
                     )
                 };
                 let place = row().child(labelled(label, 56.)).child(place.flex_1());
@@ -204,7 +205,14 @@ impl Workbook {
             }
             Asks::Source => {
                 let label = dialog::label("&Table/Range:");
-                let source = self.pivot_text("Table/Range", &d.text, 0, window, cx);
+                let source = self.pivot_box(
+                    "Table/Range",
+                    &d.text,
+                    0,
+                    BoxStyle::CELLS.named(),
+                    window,
+                    cx,
+                );
                 let source = row().child(labelled(label, 77.)).child(source.flex_1());
                 let body = column()
                     .gap_2()

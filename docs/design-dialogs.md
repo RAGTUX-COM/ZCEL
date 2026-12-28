@@ -34,6 +34,15 @@ Active Accessibility is which button is the default; the newer ones
 (`NUIDialog`) do. The tab order is Excel's order of controls in both
 kinds.
 
+## Boxes that take a reference
+
+A box that takes a reference is made with `dialog_ref_field`
+(`crates/zcel/src/workbook/range_pick.rs`) and a `BoxStyle`, which says
+how the cells picked are written: `$C$4`, `=$C$4`, with the sheet's name,
+without `$` signs. The styles were read from Excel's own dialogs. No
+dialog handles a press on the sheet itself. Its boxes are added to the
+list in `range_pick_tests.rs`, which tries each of them in A1 and R1C1.
+
 ## The test
 
 `every_dialog_draws_one_default_button_and_enter_presses_it` walks 64

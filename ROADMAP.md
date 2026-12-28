@@ -9605,13 +9605,24 @@ Exit: hands trained on Excel do not stop.
 Exit: no everyday dialog needs a reference typed by hand or a second
 dialog to do what Excel does in one.
 
-- **M** E1. Ranges picked on the sheet from every box that takes a
+- **M** ~~E1. Ranges picked on the sheet from every box that takes a
   reference: validation, conditional formats, names, print areas and
   titles, PivotTable, Goal Seek, Subtotal, the functions' arguments.
   zcel has it for charts and a few more. Needs: the one of the charts
   made a part of `dialog_field`, folding the dialog away while picking.
   Test: one shared test run over every such box. Files:
-  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.
+  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.~~
+  Done 2026-12-28: `Workbook::dialog_ref_field`
+  (`zcel/src/workbook/range_pick.rs`) is the box, and what is written
+  into it is in `zcel/src/state/range_pick.rs`: other sheets' names, R1C1
+  and the formula language, F4, the arrows, Shift and Ctrl, whole rows and
+  columns. The charts' own picker is gone. Every such box has it, those of
+  Solver, scenarios, Consolidate, Advanced Filter, Text to Columns, the
+  Analysis ToolPak, forecasts, sparklines, tables, watches, editable
+  ranges, custom lists and form controls too. Subtotal has no reference
+  box, in Excel either. Held by
+  `every_box_that_takes_a_reference_takes_cells_from_the_sheet`
+  (`range_pick_tests.rs`), which a new dialog's boxes are added to.
 - **M** E2. Find by format, in notes and comments, and by columns; the
   format chosen from a cell. Test: Excel's `Find` with
   `SearchFormat`. Files: `zcel/src/workbook/find.rs`, the search in

@@ -17,7 +17,7 @@ use super::dialog_field::{self, column, error_line};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, dialog, styling, widgets};
-use crate::state::{GridState, TableOption};
+use crate::state::{BoxStyle, GridState, TableOption};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(
@@ -209,21 +209,6 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     )]
 }
 
-/// `A1:C4`, `$A$1:$C$4` or `Sheet1!A1:C4` (the sheet is ignored) as a
-/// range.
-fn parse_range(text: &str) -> Option<CellRange> {
-    let text = text.trim().trim_start_matches('=');
-    let text = text
-        .rsplit_once('!')
-        .map_or(text, |(_, r)| r)
-        .replace('$', "");
-    let (a, b) = text.split_once(':').unwrap_or((&text, &text));
-    Some(CellRange::new(
-        a.trim().parse().ok()?,
-        b.trim().parse().ok()?,
-    ))
-}
-
 /// The look a style gives a small table, cell by cell, for the gallery.
 fn preview(state: &GridState, name: &str) -> Vec<Vec<(Option<zcel_core::Color>, bool)>> {
     let Some(style) = state.book.table_style(name) else {
@@ -365,7 +350,7 @@ impl Workbook {
                     return;
                 }
                 let (range, headers) = self.state.table_insert_scope();
-                (range.to_string(), headers)
+                (self.absolute_reference(range), headers)
             }
             DialogKind::Resize | DialogKind::Rename => {
                 let Some(t) = self.state.active_table() else {
@@ -373,7 +358,7 @@ impl Workbook {
                     return;
                 };
                 let text = if kind == DialogKind::Resize {
-                    t.range.to_string()
+                    self.absolute_reference(t.range)
                 } else {
                     t.name.clone()
                 };
@@ -404,7 +389,7 @@ impl Workbook {
             return;
         };
         let (kind, text, headers) = (d.kind, d.text.text().to_owned(), d.headers);
-        let range = parse_range(&text);
+        let range = self.state.range_here(&text);
         let mut result = Ok(());
         match (kind, range) {
             (DialogKind::Rename, _) => self.apply(cx, |s| result = s.rename_table(&text)),
@@ -626,12 +611,12 @@ impl Workbook {
                 .mt_1()
                 .gap_1()
                 .child(dialog::label(label))
-                .child(self.dialog_field(
+                .child(self.dialog_ref_field(
                     TextTarget::Table,
                     name,
                     d.text.text(),
                     true,
-                    false,
+                    (d.kind != DialogKind::Rename).then_some(BoxStyle::CELLS),
                     window,
                     cx,
                     // The dialog's one field.
@@ -915,10 +900,14 @@ mod tests {
     #[test]
     fn ranges_are_read_as_typed() {
         let r = |a: &str, b: &str| CellRange::new(a.parse().unwrap(), b.parse().unwrap());
-        assert_eq!(parse_range("A1:C4"), Some(r("A1", "C4")));
-        assert_eq!(parse_range(" =$A$1:$C$4 "), Some(r("A1", "C4")));
-        assert_eq!(parse_range("Sheet1!B2"), Some(r("B2", "B2")));
-        assert_eq!(parse_range("nope"), None);
+        let mut book = zcel_core::Book::new();
+        book.add_sheet(Some("Other"), None).unwrap();
+        let state = GridState::new(book);
+        assert_eq!(state.range_here("A1:C4"), Some(r("A1", "C4")));
+        assert_eq!(state.range_here(" =$A$1:$C$4 "), Some(r("A1", "C4")));
+        assert_eq!(state.range_here("Sheet1!B2"), Some(r("B2", "B2")));
+        assert_eq!(state.range_here("Other!B2"), None);
+        assert_eq!(state.range_here("nope"), None);
         assert_eq!(short_name("TableStyleMedium2"), "Medium 2");
     }
 

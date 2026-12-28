@@ -345,12 +345,6 @@ impl Workbook {
             Form::FillAcross(what) => self.fill_across_panel(*what, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
-        // Function Arguments and the What-If dialogs leave the grid in
-        // reach, for the cells pointed at; the rest of the window waits
-        // (`press_waits`).
-        if self.arguments_open() || self.what_if_takes_cells() || self.tool_takes_cells() {
-            return Some(div().child(panel));
-        }
         Some(
             div()
                 .absolute()

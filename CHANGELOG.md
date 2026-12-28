@@ -76,6 +76,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Every box of a dialog that takes a reference takes cells picked on the
+  sheet: data validation, conditional formats, names, print areas and
+  titles, PivotTables, Goal Seek, data tables, scenarios, Solver, Function
+  Arguments and the rest, as charts had it. The mouse, the arrows with
+  Shift and Ctrl, row and column headers and F4 work as in Excel, F2 gives
+  the arrows to the caret, and a button in the box folds the dialog away
+  while you pick. Another sheet's cells come with its name. These boxes
+  show and take R1C1 in a workbook that uses it.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the

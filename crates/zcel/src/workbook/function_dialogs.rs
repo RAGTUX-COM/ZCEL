@@ -9,21 +9,19 @@
 //! in Excel. The dialog keeps the keyboard.
 
 use std::cell::RefCell;
-use std::ops::Range;
 
 use gpui::{
     Action, Context, Div, KeyBinding, MenuItem, ScrollHandle, SharedString, Stateful, Window,
     actions, div, prelude::*, px,
 };
 use zcel_core::formula::{ArgumentKind, Category, FunctionInfo, function_info, functions};
-use zcel_core::{ArgumentValue, CellRef, TextBuffer};
+use zcel_core::{ArgumentValue, TextBuffer};
 
 use super::dialog_field::{column, error_line, framed, row};
 use super::forms::Form;
-use super::formula_aids::ToggleAbsolute;
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, settings, widgets};
-use crate::state::{CallPlace, GridState};
+use crate::state::{BoxStyle, CallPlace, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [InsertFunction]);
@@ -226,6 +224,13 @@ impl InsertFunctionDialog {
     }
 }
 
+/// An argument's box: a formula without its `=`, and references that move
+/// with it.
+const ARGUMENT: BoxStyle = BoxStyle {
+    equals: false,
+    ..BoxStyle::FORMULA.relative()
+};
+
 pub(super) struct ArgumentsDialog {
     place: CallPlace,
     info: &'static FunctionInfo,
@@ -235,9 +240,6 @@ pub(super) struct ArgumentsDialog {
     current: usize,
     /// What the entry was last written from.
     written: Vec<String>,
-    /// The reference being pointed at on the grid: where it started and
-    /// where its text is in the current box.
-    pointed: Option<(CellRef, Range<usize>)>,
     scroll: ScrollHandle,
     error: Option<String>,
 }
@@ -338,12 +340,11 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let locale = self.state.formula_locale();
         let names = info.argument_boxes(args.len());
         // Arguments past those the function has stay, without a name.
         let mut boxes: Vec<TextBuffer> = args
             .iter()
-            .map(|a| TextBuffer::new(locale.localize(a)))
+            .map(|a| TextBuffer::new(self.state.shown_reference(a)))
             .collect();
         boxes.resize_with(names.len().max(args.len()), TextBuffer::default);
         if let Some(b) = boxes.first_mut() {
@@ -356,7 +357,6 @@ impl Workbook {
             boxes,
             current: 0,
             written: args.to_vec(),
-            pointed: None,
             scroll: ScrollHandle::new(),
             error: None,
         };
@@ -455,15 +455,14 @@ impl Workbook {
     }
 
     /// After a box has changed: the entry is written anew.
-    fn arguments_edited(&mut self, cx: &mut Context<Self>) {
-        let locale = self.state.formula_locale();
+    pub(super) fn arguments_edited(&mut self, cx: &mut Context<Self>) {
         let Some(Form::Arguments(d)) = &mut self.forms.dialog else {
             return;
         };
         let args: Vec<String> = d
             .boxes
             .iter()
-            .map(|b| locale.delocalize(b.text()).into_owned())
+            .map(|b| self.state.typed_reference(b.text()))
             .collect();
         if args == d.written {
             return;
@@ -480,7 +479,6 @@ impl Workbook {
         self.settle_argument();
         if let Some(Form::Arguments(d)) = &mut self.forms.dialog {
             d.current = to;
-            d.pointed = None;
             d.grow();
             if let Some(b) = d.boxes.get_mut(to) {
                 b.select_all();
@@ -492,7 +490,6 @@ impl Workbook {
     }
 
     fn settle_argument(&mut self) {
-        let locale = self.state.formula_locale();
         let Some(Form::Arguments(d)) = &mut self.forms.dialog else {
             return;
         };
@@ -502,7 +499,9 @@ impl Workbook {
         );
         if takes_text
             && let Some(b) = d.boxes.get_mut(d.current)
-            && let Some(quoted) = self.state.argument_quoted(&locale.delocalize(b.text()))
+            && let Some(quoted) = self
+                .state
+                .argument_quoted(&self.state.typed_reference(b.text()))
         {
             *b = TextBuffer::new(quoted);
         }
@@ -523,63 +522,6 @@ impl Workbook {
         if let Some(Form::Arguments(d)) = &mut self.forms.dialog {
             d.error = error;
         }
-        cx.notify();
-    }
-
-    /// Whether a press on the grid writes a reference into the dialog.
-    pub(super) fn arguments_open(&self) -> bool {
-        matches!(&self.forms.dialog, Some(Form::Arguments(_)))
-    }
-
-    /// A press on `cell`, or a drag to it with `extend`, while Function
-    /// Arguments is open.
-    pub(super) fn point_argument(
-        &mut self,
-        cell: CellRef,
-        extend: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Form::Arguments(d)) = &mut self.forms.dialog else {
-            return;
-        };
-        let Some(b) = d.boxes.get_mut(d.current) else {
-            return;
-        };
-        let at = b.cursor();
-        let (anchor, range) = match d.pointed.take() {
-            Some((anchor, range)) if extend => (anchor, range),
-            Some((_, range)) => (cell, range),
-            None => (cell, b.selection().unwrap_or(at..at)),
-        };
-        let text = self.state.entry_reference(anchor, cell);
-        let end = range.start + text.len();
-        b.replace(range.clone(), &text);
-        d.pointed = Some((anchor, range.start..end));
-        self.dialog_keys.enter_field();
-        window.focus(&self.forms.focus, cx);
-        self.arguments_edited(cx);
-    }
-
-    /// Typing in a box ends the pointing.
-    pub(super) fn argument_typed(&mut self, cx: &mut Context<Self>) {
-        if let Some(Form::Arguments(d)) = &mut self.forms.dialog {
-            d.pointed = None;
-            self.arguments_edited(cx);
-        }
-    }
-
-    /// F4 in a box: the `$` signs of the reference at its caret.
-    fn cycle_argument(&mut self, cx: &mut Context<Self>) {
-        let locale = self.state.formula_locale();
-        if let Some(Form::Arguments(d)) = &mut self.forms.dialog
-            && let Some(b) = d.boxes.get_mut(d.current)
-            && let Some((text, caret)) = locale.toggle_absolute(b.text(), b.cursor())
-        {
-            *b = TextBuffer::new(text);
-            b.move_to(caret, false);
-        }
-        self.argument_typed(cx);
         cx.notify();
     }
 
@@ -733,7 +675,7 @@ impl Workbook {
         let locale = self.state.formula_locale();
         let text = d.boxes[i].text();
         let name = d.names.get(i).cloned().unwrap_or_default();
-        let value = self.state.argument_value(&locale.delocalize(text));
+        let value = self.state.argument_value(&self.state.typed_reference(text));
         let empty = value == ArgumentValue::Empty;
         let shown = match value {
             ArgumentValue::Empty => d.info.argument_kind(i).word().to_owned(),
@@ -742,12 +684,12 @@ impl Workbook {
             value => value_text(value),
         };
         let field = self
-            .dialog_field(
+            .dialog_ref_field(
                 TextTarget::Form,
                 &name,
                 text,
                 d.current == i,
-                false,
+                ARGUMENT,
                 window,
                 cx,
                 move |this, _, cx| this.enter_argument(i, cx),
@@ -854,7 +796,6 @@ impl Workbook {
                 this.accept_arguments(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel_function(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleAbsolute, _, cx| this.cycle_argument(cx)))
     }
 }
 
@@ -982,14 +923,10 @@ mod tests {
         let (wb, vcx) = open(&[], cx);
         vcx.dispatch_action(InsertNamedFunction { name: "SUM" });
         vcx.run_until_parked();
-        let at = |s: &str| s.parse::<CellRef>().unwrap();
-        wb.update_in(vcx, |wb, window, cx| {
-            wb.point_argument(at("C3"), false, window, cx);
-            wb.point_argument(at("B2"), true, window, cx);
-            wb.enter_argument(1, cx);
-            wb.point_argument(at("D4"), false, window, cx);
-            wb.point_argument(at("D5"), false, window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "B2:C3");
+        press(vcx, "tab");
+        crate::workbook::range_pick::pick(&wb, vcx, "D4");
+        crate::workbook::range_pick::pick(&wb, vcx, "D5");
         press(vcx, "enter");
         assert_eq!(input(&wb, vcx, "A1"), "=SUM(B2:C3,D5)");
     }

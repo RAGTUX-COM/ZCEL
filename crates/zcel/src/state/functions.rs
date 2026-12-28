@@ -4,7 +4,7 @@
 //! holds them in the formula language.
 
 use zcel_core::formula::{CallText, call_text, call_to_edit};
-use zcel_core::{ArgumentValue, CellRange, CellRef};
+use zcel_core::{ArgumentValue, CellRef};
 
 use super::{EditKind, GridState};
 
@@ -164,17 +164,6 @@ impl GridState {
     /// Words typed for an argument that takes them, in quotes.
     pub fn argument_quoted(&self, src: &str) -> Option<String> {
         self.book.argument_quoted(self.entry_home().0, src)
-    }
-
-    /// The cells from `anchor` to `extent` of the sheet shown, as a
-    /// reference in the entry.
-    pub fn entry_reference(&self, anchor: CellRef, extent: CellRef) -> String {
-        let cells = CellRange::new(anchor, extent);
-        if self.entry_home().0 == self.sheet {
-            return cells.to_string();
-        }
-        let sheet = zcel_core::formula::quote_sheet_name(self.book.sheet_name(self.sheet));
-        format!("{sheet}!{cells}")
     }
 
     fn entry_home(&self) -> (zcel_core::SheetId, CellRef) {

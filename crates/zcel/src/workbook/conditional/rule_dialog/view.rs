@@ -9,7 +9,6 @@ use gpui::{
     Context, Div, ElementId, SharedString, Stateful, Window, div, linear_color_stop,
     linear_gradient, prelude::*, px, rgb,
 };
-use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     BarAxis, BarDirection, CellStyle, Color, DataBar, IconStyle, Rule, TextBuffer, ThresholdKind,
 };
@@ -20,6 +19,7 @@ use super::{
     AVERAGES, BAR, COMPARISONS, Contain, Field, PERIODS, RuleDialog, RuleType, SCALE_MIDDLE, Style,
     TEXT_MATCHES,
 };
+use crate::state::{BoxStyle, Writing};
 use crate::workbook::dialog_field::{disabled_field, error_line};
 use crate::workbook::format_cells::palette;
 use crate::workbook::styling::{color, styled_text};
@@ -98,6 +98,7 @@ impl Workbook {
     ) {
         let mut d = RuleDialog::new(kind, style);
         d.field = d.fields().first().copied();
+        d.anchor = self.new_rule_anchor();
         self.open_rule_dialog(d, window, cx);
     }
 
@@ -108,9 +109,14 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let locale = self.state.formula_locale();
         let rule = self.state.conditional_rules().get(index);
-        if let Some(d) = rule.and_then(|r| RuleDialog::of(r, index, locale)) {
+        let dialog = rule.and_then(|r| {
+            let anchor = r.anchor();
+            let mut d = RuleDialog::of(r, index, self.rule_writing(anchor))?;
+            d.anchor = anchor;
+            Some(d)
+        });
+        if let Some(d) = dialog {
             self.open_rule_dialog(d, window, cx);
         }
     }
@@ -155,11 +161,11 @@ impl Workbook {
     /// as one step of Undo. An entry that will not do is said and its
     /// field entered.
     fn confirm_rule_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let locale = self.state.formula_locale();
         let Some(d) = &mut self.conditional.dialog else {
             return;
         };
-        let (rule, format) = match d.build(locale) {
+        let writing = self.state.writing_at(d.anchor);
+        let (rule, format) = match d.build(writing) {
             Ok(made) => made,
             Err((field, said)) => {
                 d.error = Some(said);
@@ -201,12 +207,12 @@ impl Workbook {
     fn rule_dialog_mut(
         &mut self,
         cx: &mut Context<Self>,
-        change: impl FnOnce(&mut RuleDialog, FormulaLocale),
+        change: impl FnOnce(&mut RuleDialog, Writing),
     ) {
-        let locale = self.state.formula_locale();
         if let Some(d) = &mut self.conditional.dialog {
+            let writing = self.state.writing_at(d.anchor);
             d.error = None;
-            change(d, locale);
+            change(d, writing);
             cx.notify();
         }
     }
@@ -252,14 +258,14 @@ impl Workbook {
         current: T,
         width: f32,
         cx: &mut Context<Self>,
-        set: impl Fn(&mut RuleDialog, T, FormulaLocale) + 'static,
+        set: impl Fn(&mut RuleDialog, T, Writing) + 'static,
     ) -> Stateful<Div> {
         let names: Vec<SharedString> = options.iter().map(|(_, n)| (*n).into()).collect();
         let at = options.iter().position(|(o, _)| *o == current);
         let options: Rc<[T]> = options.iter().map(|(o, _)| *o).collect();
         widgets::combo(name, &names, at, &[], width, cx, move |this, i, _, cx| {
             let chosen = options[i];
-            this.rule_dialog_mut(cx, |d, locale| set(d, chosen, locale));
+            this.rule_dialog_mut(cx, |d, writing| set(d, chosen, writing));
         })
     }
 
@@ -335,7 +341,14 @@ impl Workbook {
                 cx.notify();
             }
         };
-        self.dialog_field(target, name, text, current, false, window, cx, enter)
+        // The text a cell contains and how many rank are no references.
+        let plain = field == Field::Rank
+            || field == Field::First && d.kind == RuleType::Contain && d.contain == Contain::Text;
+        let style = (!plain).then_some(BoxStyle {
+            from: Some(d.anchor),
+            ..BoxStyle::FORMULA
+        });
+        self.dialog_ref_field(target, name, text, current, style, window, cx, enter)
             .w(px(width))
             .flex_none()
     }
@@ -375,7 +388,7 @@ impl Workbook {
             RuleType::Unique => Self::unique_description(d, cx),
             RuleType::Formula => self.formula_description(d, window, cx),
         };
-        let preview = Self::rule_preview(d, self.state.formula_locale(), cx);
+        let preview = Self::rule_preview(d, self.rule_writing(d.anchor), cx);
         let frame = div()
             .mt_1()
             .p_2()
@@ -592,7 +605,7 @@ impl Workbook {
             d.style(),
             129.,
             cx,
-            |d, style, locale| d.set_style(style, locale),
+            |d, style, writing| d.set_style(style, writing),
         );
         let mut top = line().child(style_label).child(style);
         let body = match &d.graded.rule {
@@ -832,7 +845,7 @@ impl Workbook {
             set.style,
             190.,
             cx,
-            |d, style, locale| d.regrade(locale, |g| g.set_style(style)),
+            |d, style, writing| d.regrade(writing, |g| g.set_style(style)),
         );
         let pictures = (0..set.style.count()).rev().map(|i| {
             let (glyph, c) = icon_glyph(set.style, i);
@@ -917,7 +930,7 @@ impl Workbook {
     /// The Preview row: the format as cells will show it with Format…
     /// beside it, or the scale or the bar. An icon set has none, as in
     /// Excel.
-    fn rule_preview(d: &RuleDialog, locale: FormulaLocale, cx: &mut Context<Self>) -> Option<Div> {
+    fn rule_preview(d: &RuleDialog, writing: Writing, cx: &mut Context<Self>) -> Option<Div> {
         let label = word("Preview:");
         if d.has_format() {
             let mut style = CellStyle::default();
@@ -944,7 +957,7 @@ impl Workbook {
         }
         // The rule as the values typed make it, or as it was.
         let rule = d
-            .build(locale)
+            .build(writing)
             .map_or_else(|_| d.graded.rule.clone(), |(rule, _)| rule);
         let strip = div()
             .flex_1()

@@ -572,9 +572,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is a window that floats or docks at any side. It lists the watches
   of its own workbook, not those of every open one. One row is chosen
   at a time; the columns have fixed shares of the pane and are not
-  sorted by their heads. Add Watch takes a reference or a name typed
-  in its box, not cells picked on the sheet while it is open, and at
-  most 1,000 cells at once. Adding and deleting a watch are steps to
+  sorted by their heads. Add Watch takes at most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
 - **Precision as displayed.** Excel cannot undo it; zcel can, until the
   workbook is closed. Formats pasted or painted onto a number do not round
@@ -583,16 +581,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not all of Excel's, so its rounding can differ from Excel's there.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
-  saves. The formula bar, the cells, the name box, Go To, the Name Manager
-  and the headings, printed ones too, are in R1C1; the other dialogs
-  (Function Arguments, conditional formats, validation, tracing, what-if)
-  and the names of columns in Sort and Filter are in A1. An A1 reference
+  saves. The formula bar, the cells, the name box, Go To, the Name
+  Manager, the boxes of the dialogs that take a reference and the
+  headings, printed ones too, are in R1C1; the names of columns in Sort
+  and Filter are in A1. An A1 reference
   typed in R1C1 is understood, which Excel takes for a name. The letters
   are R and C in every formula language, where a German Excel has Z and S.
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
   when it is typed in R1C1.
+- **Ranges picked for a dialog.** While a box that takes a reference has
+  the keyboard, the sheet under the dialog can be used: a press, a drag,
+  Shift, Ctrl for one more area, a header and the arrows write into the
+  box, as in Excel. A press on another sheet's tab folds the dialog away
+  to that box, which Excel's does not until its button is pressed; Enter
+  comes back with the reference and Escape without it. The button in the
+  box folds it on the same sheet. It is not a stop of the Tab key. What is
+  picked takes the place of all that a box for a plain reference holds,
+  where Excel puts it at the caret; in a box for a formula it goes in at
+  the caret, after a `+` when the formula was complete. Go To's Reference,
+  the text of a "Specific Text" rule and a chart's title are typed. Page
+  Setup opened from the Print page has no sheet to pick on. Subtotal asks
+  for no reference, in Excel as here.
 - **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
   from its Analysis ToolPak read a date given to them as text
   (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
@@ -1074,9 +1085,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   right to left. Percentile ends of a bar with an automatic axis are drawn
   as zcel works them out; Excel draws them otherwise, unexplained. The
   axis is drawn dashed where Excel dots it. In the New Formatting Rule
-  dialog a value is typed, not picked on the sheet (there is no
-  reference box to collapse the dialog), and an icon of an icon set is
-  chosen by its name from a list where Excel shows a gallery of
+  dialog an icon of an icon set is chosen by its name from a list where Excel shows a gallery of
   pictures. The dialog says what it cannot take in a line of its own,
   in zcel's words, where Excel raises a message box. "Automatic" at the
   top of a scale's or a bar's colour list is the colour Excel's dialog
@@ -1503,8 +1512,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     what Excel itself has for OLAP sources only (subtotals of filtered
     page items, items with no data on rows and columns, editing values).
     The description under Alt Text is typed on one line.
-    Connection Properties and Enable Selection are disabled too. A range
-    is typed; cells cannot be pointed at while the dialog is open. Grouping's
+    Connection Properties and Enable Selection are disabled too. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the

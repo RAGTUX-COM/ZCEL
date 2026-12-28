@@ -9,7 +9,6 @@ use gpui::{
     ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, actions, div,
     prelude::*, px, uniform_list,
 };
-use zcel_core::formula::FormulaLocale;
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
     CellRange, CellRef, DataValidation, ErrorStyle, MAX_COLS, SheetId, TextBuffer, ValidationKind,
@@ -24,7 +23,7 @@ use super::text_input::TextTarget;
 use super::{
     CONTEXT, Cancel, Confirm, MoveDown, MoveUp, Workbook, colors, controls, sheet_look, widgets,
 };
-use crate::state::{AlertChoice, GridState};
+use crate::state::{AlertChoice, BoxStyle, GridState, Writing};
 use crate::workbook::tokens::{self, TokenStyle};
 use gpui::Role;
 use gpui::accesskit::HasPopup;
@@ -120,12 +119,16 @@ impl Dialog {
         sheet: SheetId,
         selection: CellRange,
         system: zcel_core::DateSystem,
-        locale: FormulaLocale,
+        writing: Writing,
     ) -> Self {
         // Formulas are shown in the formula language, and the items of a
         // typed list split by its list separator.
         let entry = |formula: &str| {
-            shown_entry(locale, v.kind, &entry_from_formula(v.kind, formula, system))
+            shown_entry(
+                writing,
+                v.kind,
+                &entry_from_formula(v.kind, formula, system),
+            )
         };
         let texts = [
             TextBuffer::new(entry(&v.formula1)),
@@ -263,7 +266,7 @@ impl Dialog {
                 return Ok(String::new());
             }
             // A formula typed in the formula language is kept invariant.
-            let text = taken_entry(state.formula_locale(), self.kind, self.text(field).trim());
+            let text = taken_entry(state.writing(), self.kind, self.text(field).trim());
             state.validation_formula(self.kind, &text, self.label(field).1)
         };
         Ok(DataValidation {
@@ -289,23 +292,23 @@ impl Dialog {
 }
 
 /// What a dialog field shows for `entry` (from [`entry_from_formula`])
-/// in `locale`: a formula as that language writes it, and a typed list's
+/// in `writing`: a formula as that language writes it, and a typed list's
 /// items split by its list separator, `a;b;c`, as Excel shows them there.
-fn shown_entry(locale: FormulaLocale, kind: ValidationKind, entry: &str) -> String {
+fn shown_entry(writing: Writing, kind: ValidationKind, entry: &str) -> String {
     if kind == ValidationKind::List && !entry.starts_with('=') {
-        return locale.localize_list(entry).into_owned();
+        return writing.locale.localize_list(entry).into_owned();
     }
-    locale.localize_input(entry).into_owned()
+    writing.shown_entry(entry)
 }
 
-/// What was typed in a dialog field, `typed` in `locale`, as
+/// What was typed in a dialog field, `typed` in `writing`, as
 /// [`zcel_core::validation::formula_from_entry`] takes it: formulas and lists in the invariant
 /// form.
-fn taken_entry(locale: FormulaLocale, kind: ValidationKind, typed: &str) -> String {
+fn taken_entry(writing: Writing, kind: ValidationKind, typed: &str) -> String {
     if kind == ValidationKind::List && !typed.starts_with('=') {
-        return locale.delocalize_list(typed).into_owned();
+        return writing.locale.delocalize_list(typed).into_owned();
     }
-    locale.delocalize_input(typed).into_owned()
+    writing.typed_entry(typed)
 }
 
 /// The open dropdown of a list cell.
@@ -407,7 +410,7 @@ impl Workbook {
             self.state.sheet(),
             self.state.selection(),
             self.state.book.date_system(),
-            self.state.formula_locale(),
+            self.state.writing(),
         ));
         window.focus(&self.validation.dialog_focus, cx);
         cx.notify();
@@ -473,7 +476,7 @@ impl Workbook {
         let sheet = self.state.sheet();
         let selection = self.state.selection();
         let system = self.state.book.date_system();
-        let locale = self.state.formula_locale();
+        let writing = self.state.writing();
         let clear = dialog::button("&Clear All", cx, move |this, _, cx| {
             this.edit_validation_dialog(cx, |d| {
                 let tab = d.tab;
@@ -482,7 +485,7 @@ impl Workbook {
                     sheet,
                     selection,
                     system,
-                    locale,
+                    writing,
                 );
                 d.show(tab);
             });
@@ -722,7 +725,15 @@ impl Workbook {
         if matches!(field, Field::InputMessage | Field::ErrorMessage) {
             self.dialog_text_box(target, &name, text, current, MESSAGE_H, window, cx, enter)
         } else {
-            self.dialog_field(target, &name, text, current, false, window, cx, enter)
+            let style = match (field, d.kind) {
+                (Field::First | Field::Second, ValidationKind::List | ValidationKind::Custom) => {
+                    Some(BoxStyle::FORMULA)
+                }
+                // As Excel writes them here, moving with the cells.
+                (Field::First | Field::Second, _) => Some(BoxStyle::FORMULA.relative()),
+                _ => None,
+            };
+            self.dialog_ref_field(target, &name, text, current, style, window, cx, enter)
         }
     }
 
@@ -955,7 +966,12 @@ impl Workbook {
     ) -> Vec<Div> {
         self.prompt_validation_alert(window, cx);
         let list = self.render_validation_list(cx);
-        let dialog = self.render_validation_dialog(window, cx);
+        // Folded away to one box, the dialog is not drawn (`range_pick.rs`),
+        // and another sheet may be shown.
+        let dialog = match self.range_pick.is_folded() {
+            true => None,
+            false => self.render_validation_dialog(window, cx),
+        };
         list.into_iter().chain(dialog).collect()
     }
 
@@ -1088,6 +1104,7 @@ fn column() -> Div {
 mod tests {
     use super::*;
     use zcel_core::Book;
+    use zcel_core::formula::FormulaLocale;
 
     #[test]
     fn custom_formulas_are_shown_and_typed_in_the_formula_language() {
@@ -1096,8 +1113,8 @@ mod tests {
         let mut v = DataValidation::new(ValidationKind::Custom);
         v.formula1 = "AND(ISNUMBER(A1),A1>0.5)".into();
         let system = state.book.date_system();
-        let locale = state.formula_locale();
-        let mut dialog = Dialog::new(v, state.sheet(), state.selection(), system, locale);
+        let writing = state.writing();
+        let mut dialog = Dialog::new(v, state.sheet(), state.selection(), system, writing);
         assert_eq!(dialog.text(Field::First), "=UND(ISTZAHL(A1);A1>0,5)");
         dialog.texts[Field::First.index()] = TextBuffer::new("=ODER(A1>1,5;A1<0)".to_owned());
         let v = dialog.validation(&state).unwrap();
@@ -1110,13 +1127,7 @@ mod tests {
         state.set_formula_locale(FormulaLocale::SvSe);
         let open = |state: &GridState, v: DataValidation| {
             let system = state.book.date_system();
-            Dialog::new(
-                v,
-                state.sheet(),
-                state.selection(),
-                system,
-                state.formula_locale(),
-            )
+            Dialog::new(v, state.sheet(), state.selection(), system, state.writing())
         };
         let mut dialog = open(&state, DataValidation::list(&["Ja", "Nej", "Kanske"]));
         assert_eq!(dialog.text(Field::First), "Ja;Nej;Kanske");

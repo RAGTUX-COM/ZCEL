@@ -10,7 +10,6 @@ use gpui::{
     App, Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
     Stateful, Window, actions, div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
 };
-use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Border, BorderStyle, CellRef, CellStyle, CellValue, Color, Comparison, ConditionalRule,
     DataBar, DateSystem, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch,
@@ -29,6 +28,7 @@ use super::document::Notice;
 use super::styling::{color, styled_text};
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, widgets};
+use crate::state::{BoxStyle, Writing};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(
@@ -198,23 +198,23 @@ impl Pending {
         }
     }
 
-    /// The rule for the values typed, formulas in `locale`.
+    /// The rule for the values typed, formulas as `writing` has them.
     fn rule(
         self,
         first: &str,
         second: &str,
         period: TimePeriod,
-        locale: FormulaLocale,
+        writing: Writing,
         dates: DateSystem,
     ) -> Result<Rule, String> {
         let first = first.trim();
         Ok(match self {
             Self::Compare(op) => Rule::CellIs {
                 op,
-                value: comparand(first, locale, dates)?,
+                value: comparand(first, writing, dates)?,
                 second: op
                     .is_range()
-                    .then(|| comparand(second.trim(), locale, dates))
+                    .then(|| comparand(second.trim(), writing, dates))
                     .transpose()?,
             },
             Self::Text(op) => Rule::Text {
@@ -243,13 +243,13 @@ impl Pending {
 
 /// A value typed for a comparison, as a formula: `=…` is a formula,
 /// numbers and booleans stand for themselves and anything else is text.
-/// A formula is typed in `locale`, and a date is a serial in `dates`.
-fn comparand(typed: &str, locale: FormulaLocale, dates: DateSystem) -> Result<String, String> {
+/// A formula is typed as `writing` has them, and a date is a serial in `dates`.
+fn comparand(typed: &str, writing: Writing, dates: DateSystem) -> Result<String, String> {
     if typed.is_empty() {
         return Err("Type a value to compare with".into());
     }
     if let Some(f) = typed.strip_prefix('=') {
-        return Ok(locale.delocalize(f.trim()).into_owned());
+        return Ok(writing.typed(f.trim()));
     }
     let value = CellValue::parse_input_in(typed, dates).map(|(value, _)| value);
     Ok(match value {
@@ -265,12 +265,12 @@ fn editable(rule: &Rule) -> bool {
     !matches!(rule, Rule::Foreign { .. } | Rule::ForeignX14(_))
 }
 
-/// `rule` with its formulas as `locale` writes them, for the rules list.
-fn localized(rule: &Rule, locale: FormulaLocale) -> Cow<'_, Rule> {
-    if locale.is_invariant() {
+/// `rule` with its formulas as `writing` writes them, for the rules list.
+fn localized(rule: &Rule, writing: Writing) -> Cow<'_, Rule> {
+    if writing.is_plain() {
         return Cow::Borrowed(rule);
     }
-    let local = |f: &str| locale.localize(f).into_owned();
+    let local = |f: &str| writing.shown(f);
     Cow::Owned(match rule {
         Rule::CellIs { op, value, second } => Rule::CellIs {
             op: *op,
@@ -729,6 +729,23 @@ impl Workbook {
         cx.notify();
     }
 
+    /// The cell the formulas of a new rule are written for: the top-left
+    /// one of what is selected.
+    fn new_rule_anchor(&self) -> CellRef {
+        ConditionalRule::new(
+            self.state.areas(),
+            Rule::Blanks { not: false },
+            StylePatch::default(),
+        )
+        .anchor()
+    }
+
+    /// How the formulas of the rule written for `anchor` are shown and
+    /// typed.
+    fn rule_writing(&self, anchor: CellRef) -> Writing {
+        self.state.writing_at(anchor)
+    }
+
     /// Adds the rule the bar describes to the selection.
     fn apply_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ui = &self.conditional;
@@ -736,9 +753,9 @@ impl Workbook {
             return;
         };
         let period = TimePeriod::ALL[ui.period % TimePeriod::ALL.len()].0;
-        let locale = self.state.formula_locale();
+        let writing = self.rule_writing(self.new_rule_anchor());
         let dates = self.state.book.date_system();
-        let rule = match pending.rule(ui.first.text(), ui.second.text(), period, locale, dates) {
+        let rule = match pending.rule(ui.first.text(), ui.second.text(), period, writing, dates) {
             Ok(rule) => rule,
             Err(e) => {
                 self.notice = Some(Notice::error(e));
@@ -930,6 +947,19 @@ impl Workbook {
             .on_action(
                 cx.listener(|this, _: &TabPrev, window, cx| this.switch_rule_field(window, cx)),
             );
+        let takes_cells = matches!(self.conditional.pending, Some(Pending::Compare(_)));
+        if focused && takes_cells {
+            super::dialog::offer(super::range_pick::Offer {
+                target: TextTarget::Conditional(field),
+                name: "Rule value".into(),
+                style: BoxStyle {
+                    from: Some(self.new_rule_anchor()),
+                    ..BoxStyle::FORMULA
+                },
+                dialog: None,
+            });
+        }
+        let el = super::range_pick::keys(el, true, cx);
         let el = super::dialog::field(
             el,
             match field {
@@ -1021,7 +1051,6 @@ impl Workbook {
             return None;
         }
         let rules = self.state.conditional_rules();
-        let locale = self.state.formula_locale();
         let count = rules.len();
         let selected = self.conditional.selected.filter(|i| *i < count);
         let cell = |width: f32| div().w(px(width)).flex_none().overflow_hidden();
@@ -1050,7 +1079,7 @@ impl Workbook {
         let list = widgets::list_box("Rules", LIST_H);
         let mut rows: Vec<Stateful<Div>> = Vec::with_capacity(count);
         for (i, rule) in rules.iter().enumerate() {
-            let text = localized(&rule.rule, locale).to_string();
+            let text = localized(&rule.rule, self.rule_writing(rule.anchor())).to_string();
             let name = format!("{text}, {}", rule.ranges_text());
             let on = selected == Some(i);
             let option = dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
@@ -1190,9 +1219,11 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
+    use zcel_core::formula::FormulaLocale;
+
     use super::*;
 
-    const EN: FormulaLocale = FormulaLocale::EnUs;
+    const EN: Writing = Writing::a1(FormulaLocale::EnUs);
     const D: DateSystem = DateSystem::From1900;
 
     #[test]
@@ -1250,7 +1281,7 @@ mod tests {
 
     #[test]
     fn rules_are_shown_and_typed_in_the_formula_language() {
-        let de = FormulaLocale::DeDe;
+        let de = Writing::a1(FormulaLocale::DeDe);
         assert_eq!(comparand("=SUMME(A1;2,5)", de, D).unwrap(), "SUM(A1,2.5)");
         let rule = Rule::Expression("IF(A1>0.5,TRUE,FALSE)".into());
         assert_eq!(
@@ -1262,10 +1293,7 @@ mod tests {
             value: "MAX(1.5,A1)".into(),
             second: Some("\"a,b\"".into()),
         };
-        assert!(matches!(
-            localized(&cell_is, FormulaLocale::EnUs),
-            Cow::Borrowed(_)
-        ));
+        assert!(matches!(localized(&cell_is, EN), Cow::Borrowed(_)));
     }
 
     #[test]

@@ -478,7 +478,7 @@ impl Workbook {
                 if let Some(b) = self.forms.buffer() {
                     f(b);
                 }
-                self.argument_typed(cx);
+                self.arguments_edited(cx);
             }
             TextTarget::Calc => {
                 if let Some(b) = self.calc_ui.buffer() {

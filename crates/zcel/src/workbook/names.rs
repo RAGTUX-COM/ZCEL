@@ -17,7 +17,7 @@ use super::create_names::CreateFromSelection;
 use super::dialog_field::{self, column, error_line, glyph_button, row};
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, formula_bar, widgets};
-use crate::state::NameInfo;
+use crate::state::{BoxStyle, NameInfo};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [NameManager, DefineName]);
@@ -450,12 +450,15 @@ impl Workbook {
             Field::Name => ("Name", &form.name),
             Field::RefersTo => ("Refers to", &form.refers_to),
         };
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Names,
             name,
             buffer.text(),
             form.field == field,
-            false,
+            (field == Field::RefersTo).then_some(BoxStyle {
+                from: Some(NAME_CELL),
+                ..BoxStyle::FORMULA.named()
+            }),
             window,
             cx,
             move |this, _, cx| {

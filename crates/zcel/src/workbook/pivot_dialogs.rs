@@ -20,7 +20,7 @@ use super::pivot_sort::HeadingDialog;
 use super::pivot_styles::StylesGallery;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
-use crate::state::{ValueSettings, value_field_name};
+use crate::state::{BoxStyle, ValueSettings, value_field_name};
 use crate::workbook::tokens;
 
 actions!(
@@ -899,12 +899,26 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.pivot_box(name, text, place, None, window, cx)
+    }
+
+    /// The same for a box that takes a reference, written in `style`.
+    #[track_caller]
+    pub(super) fn pivot_box(
+        &self,
+        name: &str,
+        text: &TextBuffer,
+        place: usize,
+        style: impl Into<Option<BoxStyle>>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.dialog_ref_field(
             TextTarget::Pivot,
             name,
             text.text(),
             self.pivots.fields.current() == place,
-            false,
+            style,
             window,
             cx,
             move |this, _, cx| {

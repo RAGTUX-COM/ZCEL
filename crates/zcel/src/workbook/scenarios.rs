@@ -14,7 +14,7 @@ use super::dialog_field::{
 };
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, styling, widgets};
-use crate::state::{cells_reference, comment_author};
+use crate::state::{BoxStyle, cells_reference, comment_author};
 
 actions!(zcel, [ScenarioManager]);
 
@@ -98,14 +98,6 @@ pub(super) struct ScenarioForm {
 }
 
 impl ScenarioForm {
-    pub(super) fn takes_cells(&self) -> bool {
-        match &self.page {
-            Page::Edit(d) => d.field == Field::Cells,
-            Page::Summary(_) => true,
-            _ => false,
-        }
-    }
-
     pub(super) fn buffer_mut(&mut self) -> Option<&mut TextBuffer> {
         match &mut self.page {
             Page::Edit(d) => Some(d.buffer_mut()),
@@ -168,7 +160,6 @@ impl Workbook {
 
     /// Opens `page` in place of the one shown, its first box ready.
     fn scenario_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         self.change_scenarios(cx, |d| d.page = page);
         self.dialog_keys.enter_field();
         window.focus(&self.data_ui.focus, cx);
@@ -188,7 +179,6 @@ impl Workbook {
         cx: &mut Context<Self>,
         work: impl FnOnce(&mut crate::state::GridState) -> Result<(), String>,
     ) -> bool {
-        self.data_dialog_home(cx);
         let mut result = Ok(());
         self.apply(cx, |s| result = work(s));
         let done = result.is_ok();
@@ -199,9 +189,9 @@ impl Workbook {
     fn add_scenario(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = self.state.selection();
         let cells = if selection.rows().saturating_mul(selection.cols()) <= 32 {
-            self.absolute_reference(selection, false)
+            self.absolute_reference(selection)
         } else {
-            self.absolute_reference(zcel_core::CellRange::single(self.state.active()), false)
+            self.absolute_reference(zcel_core::CellRange::single(self.state.active()))
         };
         let comment = format!("Created by {} on {}", comment_author(), today());
         let page = Page::Edit(Editing {
@@ -235,7 +225,10 @@ impl Workbook {
         let mut editing = Editing {
             at: Some(at),
             name: TextBuffer::new(scenario.name),
-            cells: TextBuffer::new(cells_reference(scenario.cells.iter().map(|(at, _)| *at))),
+            cells: TextBuffer::new(
+                self.state
+                    .shown_reference(&cells_reference(scenario.cells.iter().map(|(at, _)| *at))),
+            ),
             comment: TextBuffer::new(comment),
             locked: scenario.locked,
             hidden: scenario.hidden,
@@ -263,7 +256,6 @@ impl Workbook {
 
     /// OK in Add Scenario and Edit Scenario: on to the values.
     fn confirm_scenario(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(ScenarioForm {
             page: Page::Edit(d),
             ..
@@ -395,7 +387,6 @@ impl Workbook {
             return;
         };
         let results = results.text().to_owned();
-        self.data_dialog_home(cx);
         let mut made = Ok(());
         self.apply(cx, |s| {
             made = s.scenario_summary(&results, |text, style| {
@@ -535,7 +526,8 @@ impl Workbook {
                 Self::summarize_scenarios,
             ));
         let cells = chosen.map_or_else(String::new, |s| {
-            cells_reference(s.cells.iter().map(|(at, _)| *at))
+            self.state
+                .shown_reference(&cells_reference(s.cells.iter().map(|(at, _)| *at)))
         });
         let comment = chosen.map_or_else(String::new, |s| s.comment.replace('\n', " "));
         let show = if chosen.is_some() {
@@ -589,12 +581,12 @@ impl Workbook {
             }
         };
         let field = |name: &str, field: Field, cx: &mut Context<Self>| {
-            self.dialog_field(
+            self.dialog_ref_field(
                 TextTarget::DataTool,
                 name,
                 d.text_of(field).text(),
                 d.field == field,
-                false,
+                (field == Field::Cells).then_some(BoxStyle::CELLS),
                 window,
                 cx,
                 enter(field),
@@ -764,12 +756,12 @@ impl Workbook {
         let summary = dialog::choice("Scenario &summary", true, cx, |_, _, _| {});
         let pivot = disabled_choice("Scenario &PivotTable report", false);
         let label = dialog::label("&Result cells:");
-        let field = self.dialog_field(
+        let field = self.dialog_ref_field(
             TextTarget::DataTool,
             "Result cells",
             results.text(),
             true,
-            false,
+            BoxStyle::CELLS,
             window,
             cx,
             |_, _, _| {},

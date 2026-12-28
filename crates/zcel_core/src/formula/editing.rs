@@ -215,6 +215,8 @@ mod tests {
         assert_eq!((t.as_str(), c), ("SUM($A:$A)", 9));
         assert_eq!(toggle_absolute(&t, c).unwrap().0, "SUM(A:A)");
         assert_eq!(toggle_absolute("SUM(2:2)", 6).unwrap().0, "SUM($2:$2)");
+        assert_eq!(toggle_absolute("SUM($2:$2)", 6).unwrap().0, "SUM(2:2)");
+        assert_eq!(toggle_absolute("SUM($A:$A)", 6).unwrap().0, "SUM(A:A)");
         let spans = reference_spans("SUM(A:B)+SUM(Data!3:3)");
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].range, CellRange::columns(0, 1));
