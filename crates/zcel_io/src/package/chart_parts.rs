@@ -1003,6 +1003,7 @@ fn plot_area(
 /// A whole chart part for `chart`, on `sheet` of `book`; `None` if none
 /// of its plots is of a kind zcel can write.
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
+    let _once = crate::charts::ReadOnce::new();
     let xml = part_alone(chart, book, sheet)?;
     let xml = pivot::dressed(&xml, chart, book).unwrap_or(xml);
     let xml = formatted(&xml, chart).unwrap_or(xml);
@@ -1600,6 +1601,7 @@ pub(crate) fn saved(
     sheet: SheetId,
     beside: (u32, Option<u32>),
 ) -> Option<String> {
+    let _once = crate::charts::ReadOnce::new();
     let new = match chart.origin.part() {
         Some(from) => patched(&from.xml, chart, book, sheet, from.palette, from.style)
             .unwrap_or_else(|| from.xml.clone()),

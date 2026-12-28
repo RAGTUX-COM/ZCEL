@@ -1392,6 +1392,8 @@ ordinary code changes meet the optimised build before a tag.
   before the save now names what of a chart the format has no place for,
   and opening a file names what zcel passes over. Areas that hide each
   other are in Excel's order.
+- Saving a chart with a label for each of very many points takes half the
+  time, and a third of it once the workbook was opened again.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
