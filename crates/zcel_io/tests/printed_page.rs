@@ -37,6 +37,7 @@ fn as_printed(page: &PageLayout) -> RgbImage {
         dots: (DOTS, DOTS),
         area: (dots(page.width), dots(page.height)),
         from: (0, 0),
+        paper: (dots(page.width), dots(page.height)),
     };
     let mut paper = RgbImage::from_pixel(device.area.0, device.area.1, image::Rgb([255; 3]));
     let done: Result<(), Infallible> = page_tiles(page, &device, FontBook::system(), &mut |tile| {

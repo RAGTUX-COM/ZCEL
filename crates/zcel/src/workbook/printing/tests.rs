@@ -93,7 +93,10 @@ fn the_default_printer_is_chosen_and_each_says_how_it_is(cx: &mut TestAppContext
     // The sheet's paper is said when the printer has not got it.
     wb.update_in(vcx, |wb, _, cx| wb.set_print_setup(cx, |s| s.paper = 5));
     vcx.run_until_parked();
-    find(Role::Label, "The printer does not list Legal paper.");
+    find(
+        Role::Label,
+        "The printer does not list Legal paper. Pages larger than its own are made to fit.",
+    );
     // The printer is still the chosen one when the page is shown again.
     vcx.simulate_keystrokes("escape");
     vcx.simulate_keystrokes(crate::workbook::primary("p"));
@@ -236,6 +239,60 @@ fn a_job_is_cancelled_and_the_window_waits_for_it(cx: &mut TestAppContext) {
     assert!(!wb.read_with(vcx, |wb, _| wb.print_ui.is_exporting()));
 }
 
+/// A driver may never come back from a call. The window is free as soon as
+/// Cancel is pressed, and no second job starts beside the first.
+#[gpui::test]
+fn a_cancelled_job_does_not_hold_the_window(cx: &mut TestAppContext) {
+    let (wb, printers, vcx) = open(Recorder::office(), cx);
+    press(&wb, vcx);
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.waits_for_printing(window, cx);
+        assert!(wb.print_ui.is_modal());
+        wb.stop_export(window, cx);
+        assert!(!wb.print_ui.is_modal());
+        assert!(wb.focus.is_focused(window), "the grid has the keyboard");
+        wb.enter_print_page();
+        wb.print_pressed(window, cx);
+        // The first has not heard of it yet.
+        let said = wb.notice.as_ref().unwrap().text.to_string();
+        assert_eq!(said, "Something is being printed or exported still");
+    });
+    vcx.run_until_parked();
+    assert!(given(&printers).is_empty());
+}
+
+#[gpui::test]
+fn pressed_twice_there_is_one_job(cx: &mut TestAppContext) {
+    let (wb, printers, vcx) = open(Recorder::office(), cx);
+    press(&wb, vcx);
+    wb.update_in(vcx, |wb, _, _| wb.enter_print_page());
+    press(&wb, vcx);
+    vcx.run_until_parked();
+    let starts = given(&printers);
+    let starts = starts.iter().filter(|g| matches!(g, Given::Start(..)));
+    assert_eq!(starts.count(), 1);
+}
+
+/// Ctrl+P and Print at once, before the printer has said that it prints on
+/// both sides.
+#[gpui::test]
+fn sides_nobody_chose_are_left_to_the_printer(cx: &mut TestAppContext) {
+    let mut office = Recorder::office();
+    office.abilities[0].1.sides = Sides::LongEdge;
+    let (wb, printers, vcx) = open(office, cx);
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.print_ui.printing.abilities = None;
+        wb.print_pressed(window, cx);
+    });
+    vcx.run_until_parked();
+    let given = given(&printers);
+    let sides = given.iter().find_map(|g| match g {
+        Given::Page(asked) => Some(asked.sides),
+        _ => None,
+    });
+    assert_eq!(sides, Some(Some(Sides::LongEdge)));
+}
+
 #[gpui::test]
 fn a_printer_that_is_gone_or_fails_is_said(cx: &mut TestAppContext) {
     let mut printers = Recorder::office();
@@ -316,6 +373,10 @@ fn a_job_of_too_many_pages_is_refused_unless_some_are_asked_for() {
         texts: ["1", "", ""].map(TextBuffer::new),
         ..Settings::default()
     };
+    assert_eq!(
+        settings.numbers(0).unwrap_err(),
+        "There is nothing to print."
+    );
     let error = settings.numbers(40_000_000).unwrap_err();
     assert!(error.contains("40,000,000 pages"), "{error}");
     settings.texts[Field::To as usize] = TextBuffer::new("9");

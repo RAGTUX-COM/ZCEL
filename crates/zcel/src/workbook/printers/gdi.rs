@@ -21,11 +21,11 @@
 
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLORONCOLOR, CreateDCW, DEVMODEW, DIB_RGB_COLORS,
-    DeleteDC, GDI_ERROR, GetDeviceCaps, HDC, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALOFFSETX,
-    PHYSICALOFFSETY, RGBQUAD, ResetDCW, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
+    DeleteDC, GDI_ERROR, GetDeviceCaps, HDC, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT,
+    PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RGBQUAD, ResetDCW, SRCCOPY, SetStretchBltMode,
+    StretchDIBits, VERTRES,
 };
 use windows_sys::Win32::Graphics::Printing::{
     ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_HANDLE,
@@ -33,6 +33,7 @@ use windows_sys::Win32::Graphics::Printing::{
 use windows_sys::Win32::Storage::Xps::{
     DC_COLLATE, DC_COPIES, DC_DUPLEX, DC_PAPERS, DeviceCapabilitiesW,
 };
+use winsafe::{GetLastError, SetLastError, co};
 use zcel_io::raster::{Device, Tile};
 
 use super::{Abilities, Failure, Mode};
@@ -47,9 +48,15 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 /// The failure of the call just made on this thread.
-fn last() -> Failure {
-    // SAFETY: takes nothing and reads the thread's own number.
-    Failure::of(unsafe { GetLastError() })
+pub(super) fn last() -> Failure {
+    Failure::of(GetLastError().raw())
+}
+
+/// Makes a call of GDI's, which may fail and set no number: without this
+/// the one of some call before it would be taken for the reason.
+fn fresh<T>(call: impl FnOnce() -> T) -> T {
+    SetLastError(co::ERROR::SUCCESS);
+    call()
 }
 
 /// Whether settings are as long as they say: Windows reads the common part
@@ -94,19 +101,24 @@ pub(super) fn settings(printer: &str, wanted: Option<&Mode>) -> Result<Mode, Fai
     // take; both buffers may be null then.
     let bytes =
         unsafe { DocumentPropertiesW(null_mut(), open.0, name.as_ptr(), null_mut(), null(), 0) };
-    let bytes = usize::try_from(bytes).map_err(|_| last())?;
-    let mut mode = Mode(vec![0; bytes.max(Mode::SIZE).div_ceil(4)]);
+    let bytes = match usize::try_from(bytes) {
+        Ok(bytes) if bytes > 0 => bytes,
+        _ => return Err(last()),
+    };
+    // Room to spare, for a driver that writes more than it says.
+    let mut mode = Mode(vec![0; bytes.max(Mode::SIZE).div_ceil(4) + 256]);
     let wanted = wanted.filter(|w| is_whole(w));
     let (from, how) = match wanted {
         Some(wanted) => (pointer(wanted), DM_IN_BUFFER | DM_OUT_BUFFER),
         None => (null(), DM_OUT_BUFFER),
     };
-    // SAFETY: the buffer written to has the bytes just asked for and is
-    // aligned to four; the one read is whole (`is_whole`) or null.
+    // SAFETY: the buffer written to has more than the bytes just asked for
+    // and is aligned to four; the one read is whole (`is_whole`) or null.
     let done = unsafe {
         let to = mode.0.as_mut_ptr().cast();
         DocumentPropertiesW(null_mut(), open.0, name.as_ptr(), to, from, how)
     };
+    // One for done; never the answer to a dialog, as none is asked for.
     if done < 0 {
         return Err(last());
     }
@@ -175,7 +187,7 @@ impl Dc {
         }
         // SAFETY: the context is ours and the settings are whole. Windows
         // gives the same context back, or null and leaves it as it was.
-        match unsafe { ResetDCW(self.0, pointer(mode)) }.is_null() {
+        match fresh(|| unsafe { ResetDCW(self.0, pointer(mode)) }).is_null() {
             true => Err(last()),
             false => Ok(()),
         }
@@ -188,10 +200,14 @@ impl Dc {
             dots: (of(LOGPIXELSX), of(LOGPIXELSY)),
             area: (of(HORZRES), of(VERTRES)),
             from: (of(PHYSICALOFFSETX), of(PHYSICALOFFSETY)),
+            paper: (of(PHYSICALWIDTH), of(PHYSICALHEIGHT)),
         }
     }
 
+    /// Puts a bitmap on the page. One that is not what it says is a
+    /// failure: a page with a hole in it looks like a whole one.
     pub(super) fn draw(&mut self, tile: &Tile) -> Result<(), Failure> {
+        let wrong = || Failure::Other("a part of a page was not painted right.".to_owned());
         /// A bitmap's header with room for all the colours it can have.
         #[repr(C)]
         struct Info {
@@ -209,13 +225,13 @@ impl Dc {
         ]
         .map(i32::try_from);
         let [Ok(x), Ok(y), Ok(across), Ok(down), Ok(width), Ok(height)] = sides else {
-            return Ok(());
+            return Err(wrong());
         };
         if tile.rows.len() != stride * tile.height as usize
             || !matches!(tile.bits, 1 | 4 | 8 | 24)
             || tile.palette.len() > 256
         {
-            return Ok(());
+            return Err(wrong());
         }
         let mut info = Info {
             header: BITMAPINFOHEADER {
@@ -245,7 +261,7 @@ impl Dc {
         // colours it says it has, and the rows are as many bytes as its
         // width, height and bits come to, checked above; both outlive the
         // call.
-        let done = unsafe {
+        let done = fresh(|| unsafe {
             SetStretchBltMode(self.0, COLORONCOLOR);
             StretchDIBits(
                 self.0,
@@ -262,7 +278,7 @@ impl Dc {
                 DIB_RGB_COLORS,
                 SRCCOPY,
             )
-        };
+        });
         if done == 0 || done == GDI_ERROR {
             return Err(last());
         }
@@ -316,6 +332,14 @@ mod tests {
         assert!(!is_whole(&mode), "four bytes of the driver's are missing");
         mode.0.push(0);
         assert!(is_whole(&mode));
+    }
+
+    /// A call that fails without a reason does not give that of another.
+    #[test]
+    fn an_old_error_is_not_the_reason() {
+        SetLastError(co::ERROR::CANCELLED);
+        assert_eq!(last(), Failure::Cancelled);
+        assert_ne!(fresh(last), Failure::Cancelled);
     }
 
     /// Windows puts each kind of bitmap where and as it should be: on a
@@ -396,10 +420,11 @@ mod tests {
                 }
             }
         }
-        // One whose rows are not all there is left out.
+        // One whose rows are not all there is not drawn, and that is said.
         let mut short = tile(8, &colors, &[[2; 3]; 2], 1);
         short.rows.pop();
-        dc.draw(&short).unwrap();
+        assert!(dc.draw(&short).is_err());
+        assert_eq!(read(5, 7), colors[1]);
         // SAFETY: the picture is let go by the context before it is deleted.
         unsafe {
             SelectObject(dc.0, before);
@@ -416,7 +441,7 @@ mod job {
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
     };
 
-    use super::{Dc, Failure, last, null, wide};
+    use super::{Dc, Failure, fresh, last, null, wide};
 
     impl Dc {
         fn checked(done: i32) -> Result<(), Failure> {
@@ -435,22 +460,22 @@ mod job {
             };
             // SAFETY: the context is ours; the title ends with a zero and
             // outlives the call.
-            Self::checked(unsafe { StartDocW(self.0, &about) })
+            Self::checked(fresh(|| unsafe { StartDocW(self.0, &about) }))
         }
 
         pub(in super::super) fn start_page(&mut self) -> Result<(), Failure> {
             // SAFETY: the context is ours, as in the three below.
-            Self::checked(unsafe { StartPage(self.0) })
+            Self::checked(fresh(|| unsafe { StartPage(self.0) }))
         }
 
         pub(in super::super) fn end_page(&mut self) -> Result<(), Failure> {
             // SAFETY: see `start_page`.
-            Self::checked(unsafe { EndPage(self.0) })
+            Self::checked(fresh(|| unsafe { EndPage(self.0) }))
         }
 
         pub(in super::super) fn end(&mut self) -> Result<(), Failure> {
             // SAFETY: see `start_page`.
-            Self::checked(unsafe { EndDoc(self.0) })
+            Self::checked(fresh(|| unsafe { EndDoc(self.0) }))
         }
 
         pub(in super::super) fn take_back(&mut self) {

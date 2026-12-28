@@ -2325,7 +2325,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   to 600 dots to the inch. A printer that makes a PDF therefore makes one
   whose text cannot be searched or copied; Export as PDF writes letters. A
   job takes more room in the queue than Excel's, and what lies outside the
-  part of the paper a printer reaches is cut, as in Excel.
+  part of the paper a printer reaches is cut, as in Excel. A page larger
+  than the paper the printer's driver has is made smaller to fit it; a
+  driver that lists the paper though another lies in the tray leaves that
+  to the printer, where Excel fits A4 and Letter to each other.
+- Signing out of Windows, or shutting it down, while zcel is still handing
+  pages to a printer ends the job without asking.
 
 ## Platform and packaging
 

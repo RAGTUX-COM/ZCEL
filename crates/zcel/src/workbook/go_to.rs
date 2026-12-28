@@ -328,6 +328,10 @@ mod tests {
             wb.go_to_ui.dialog.as_ref().and_then(|d| d.error.clone())
         });
         assert_eq!(error.as_deref(), Some("Reference isn't valid."));
+        // Said to a screen reader as it appears.
+        let frame = seen::last_frame();
+        let alert = frame.iter().find(|a| a.role == Role::Alert);
+        assert_eq!(alert.unwrap().label, "Reference isn't valid.");
         // Typing takes its place: a reference selects its cells.
         vcx.simulate_input("B2:C5");
         vcx.simulate_keystrokes("enter");

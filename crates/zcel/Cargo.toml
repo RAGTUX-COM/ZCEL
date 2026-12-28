@@ -56,10 +56,12 @@ tempfile = "3.27.0"
 # in the graph at this version.
 win-screenshot = "4.0.14"
 # Which windows are open, and how large each is without the borders it does
-# not draw; and which printers there are (`workbook/printers/spooler.rs`):
-# safe calls, as zcel_io has it for. MIT.
+# not draw; which printers there are (`workbook/printers/spooler.rs`), and
+# opening a PDF where there is none (`workbook/print.rs`): safe calls, as
+# zcel_io has it for. MIT.
 winsafe = { version = "0.0.29", default-features = false, features = [
     "dwm",
+    "shell",
     "user",
     "winspool",
 ] }

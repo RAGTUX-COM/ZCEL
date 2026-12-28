@@ -22,9 +22,14 @@ use super::decodes::Decodes;
 use super::{Canvas, Raster, ScreenDots};
 use crate::pdf::{EFFECT_DOTS, FontBook, dots_drawn};
 
-/// The dots to the inch a page is painted with at most. A finer printer
-/// gets each dot as a square of its own.
-const FINEST: u32 = 600;
+/// The dots to the inch that are enough. A printer that has twice as many,
+/// across or down, gets each dot painted as several of its own, but never
+/// fewer than these: small letters without soft edges need them.
+const ENOUGH: u32 = 600;
+
+/// How much larger than the paper a page may be, for sizes rounded each in
+/// its own way, before it is made to fit.
+const NEARLY: f64 = 1.02;
 
 /// The lines of a band.
 const BAND: u32 = 256;
@@ -40,6 +45,14 @@ pub struct Device {
     pub area: (u32, u32),
     /// Where that part starts, from the paper's top left corner.
     pub from: (u32, u32),
+    /// The whole paper, as it lies for this page; 0 when it does not say.
+    pub paper: (u32, u32),
+}
+
+/// `v` to the whole dot nearest to it, a half always up: `f64::round` takes
+/// a half away from zero, and so another way in a band that starts below it.
+fn nearest(v: f64) -> f64 {
+    (v + 0.5).floor()
 }
 
 /// A part of a page as a bitmap in the form Windows calls a DIB: rows from
@@ -120,17 +133,21 @@ pub fn page_tiles<E>(
     fonts: &FontBook,
     each: &mut dyn FnMut(Tile) -> Result<(), E>,
 ) -> Result<(), E> {
-    let finest = device.dots.0.max(device.dots.1).max(1);
-    // How many of the printer's dots one painted is, a side.
-    let square = finest.div_ceil(FINEST);
-    let part = |v: u32| f64::from(v) / f64::from(square);
-    let area = (device.area.0 / square, device.area.1 / square);
+    // How many of the printer's dots one painted is, across and down.
+    let several = |dots: u32| (dots / ENOUGH).max(1);
+    let square = (several(device.dots.0), several(device.dots.1));
+    let part = |v: (u32, u32)| {
+        let of = |v: u32, square: u32| f64::from(v) / f64::from(square);
+        (of(v.0, square.0), of(v.1, square.1))
+    };
+    let area = (device.area.0 / square.0, device.area.1 / square.1);
     if area.0 == 0 {
         return Ok(());
     }
-    let to_dots = Affine::scale(part(device.dots.0) / 72., part(device.dots.1) / 72.).then(
-        Affine::translate(-part(device.from.0), -part(device.from.1)),
-    );
+    let (dots, from) = (part(device.dots), part(device.from));
+    let fit = fit(page, device);
+    let to_dots = Affine::scale(dots.0 / 72. * fit, dots.1 / 72. * fit)
+        .then(Affine::translate(-from.0, -from.1));
     let things = things(page, fonts);
     let marks = things.iter().filter_map(|t| match t {
         Thing::Marks { marks, .. } => Some(marks.as_slice()),
@@ -156,13 +173,30 @@ pub fn page_tiles<E>(
         }
         if let Some(mut tile) = tile(&painter.band) {
             tile.at.1 += top;
-            tile.at = (tile.at.0 * square, tile.at.1 * square);
-            tile.covers = (tile.width * square, tile.height * square);
+            tile.at = (tile.at.0 * square.0, tile.at.1 * square.1);
+            tile.covers = (tile.width * square.0, tile.height * square.1);
             each(tile)?;
         }
         top += height;
     }
     Ok(())
+}
+
+/// What a page is made smaller by when the printer's paper is not the one
+/// it was laid out for: a driver without that one takes another and says
+/// nothing, and what lies beyond its edge would be lost.
+fn fit(page: &PageLayout, device: &Device) -> f64 {
+    let share = |paper: u32, dots: u32, page: f32| {
+        let has = f64::from(paper) / f64::from(dots.max(1)) * 72.;
+        let share = has / f64::from(page);
+        if paper == 0 || share * NEARLY >= 1. {
+            1.
+        } else {
+            share
+        }
+    };
+    let across = share(device.paper.0, device.dots.0, page.width);
+    across.min(share(device.paper.1, device.dots.1, page.height))
 }
 
 struct Painter<'a> {
@@ -207,7 +241,7 @@ impl Painter<'_> {
     fn paint(&mut self, thing: &Thing) {
         match thing {
             Thing::Box { sides, color } => {
-                let [l, t, r, b] = self.sides(*sides).map(f64::round);
+                let [l, t, r, b] = self.sides(*sides).map(nearest);
                 // Nothing that has a size is lost between two dots.
                 self.fill([l, t, r.max(l + 1.), b.max(t + 1.)], *color);
             }
@@ -222,12 +256,12 @@ impl Painter<'_> {
                 let level = (from.1 - to.1).abs() < (from.0 - to.0).abs();
                 let sides = if level {
                     let thick = thick(self.to_band.d);
-                    let top = (t - thick / 2.).round();
-                    [l.round(), top, r.round(), top + thick]
+                    let top = nearest(t - thick / 2.);
+                    [nearest(l), top, nearest(r), top + thick]
                 } else {
                     let thick = thick(self.to_band.a);
-                    let left = (l - thick / 2.).round();
-                    [left, t.round(), left + thick, b.round()]
+                    let left = nearest(l - thick / 2.);
+                    [left, nearest(t), left + thick, nearest(b)]
                 };
                 self.fill(sides, *color);
             }
@@ -242,12 +276,7 @@ impl Painter<'_> {
                 // Of a clip the whole dots nearest to it; of what is not
                 // cut, a dot more on each side for the thinnest lines.
                 let more = if clip.is_some() { 0. } else { 1. };
-                let part = [
-                    (l - more).round(),
-                    (t - more).round(),
-                    (r + more).round(),
-                    (b + more).round(),
-                ];
+                let part = [l - more, t - more, r + more, b + more].map(nearest);
                 if let Some(part) = self.within(part) {
                     self.marks(marks, place.then(self.to_band), *scale, part);
                 }
@@ -665,6 +694,7 @@ mod tests {
             dots: (dots, dots),
             area: (dots * 2, dots * 3),
             from: (0, 0),
+            paper: (dots * 2, dots * 3),
         }
     }
 
@@ -738,6 +768,7 @@ mod tests {
             dots: (300, 300),
             area: (500, 800),
             from: (50, 40),
+            paper: (600, 900),
         };
         let made = tiles(&page, &device);
         assert_eq!(made[0].at, (0, 0));
@@ -759,11 +790,76 @@ mod tests {
             dots: (204, 98),
             area: (408, 294),
             from: (0, 0),
+            paper: (0, 0),
         };
         let made = tiles(&page, &fax);
         assert_eq!(dot(&made, 51, 25), 0);
         assert_eq!(dot(&made, 152, 72), 0);
         assert_eq!(dot(&made, 153, 74), WHITE);
+    }
+
+    /// No printer gets fewer than 600 dots to the inch that has them: not
+    /// one with 720, nor one with 1200 across and 600 down.
+    #[test]
+    fn a_page_is_not_painted_coarser_than_is_enough() {
+        let page = page(vec![filled(rect(18., 18., 36., 36.), 0)]);
+        let made = tiles(&page, &device(720));
+        assert_eq!((made[0].width, made[0].covers.0), (360, 360));
+        let wide = Device {
+            dots: (1200, 600),
+            area: (2400, 1800),
+            from: (0, 0),
+            paper: (2400, 1800),
+        };
+        let made = tiles(&page, &wide);
+        assert_eq!((made[0].width, made[0].covers.0), (300, 600));
+        assert!(made.iter().all(|t| t.covers.1 == t.height));
+        assert_eq!(dot(&made, 899, 449), 0);
+        assert_eq!(dot(&made, 900, 449), WHITE);
+        assert_eq!(dot(&made, 899, 450), WHITE);
+    }
+
+    /// A driver that has not the paper asked for takes its own.
+    #[test]
+    fn a_page_larger_than_the_paper_is_made_to_fit() {
+        let page = page(vec![filled(rect(0., 0., 144., 216.), 0)]);
+        let mut small = Device {
+            dots: (300, 300),
+            area: (500, 850),
+            from: (20, 20),
+            paper: (540, 900),
+        };
+        let made = tiles(&page, &small);
+        // Nine tenths, both ways: the foot is left white.
+        assert_eq!(dot(&made, 499, 789), 0);
+        assert_eq!(dot(&made, 499, 790), WHITE);
+        // A hair's difference is the rounding of sizes.
+        small.paper = (595, 895);
+        assert_eq!(dot(&tiles(&page, &small), 0, 849), 0);
+    }
+
+    /// A line whose middle is where a band ends is as thick as any other.
+    #[test]
+    fn a_line_between_two_bands_is_not_lost() {
+        for (width, thick) in [(0.1, 1), (0.72, 3)] {
+            let line = Item::Line {
+                from: (0., 192.),
+                to: (72., 192.),
+                width,
+                color: 0,
+                dash: Dash::Solid,
+            };
+            // Its middle is 256 dots down what the printer reaches.
+            let device = Device {
+                dots: (300, 300),
+                area: (500, 400),
+                from: (0, 544),
+                paper: (600, 1000),
+            };
+            let made = tiles(&page(vec![line]), &device);
+            let black = (200..300).filter(|y| dot(&made, 9, *y) == 0);
+            assert_eq!(black.count(), thick, "{width}");
+        }
     }
 
     #[test]

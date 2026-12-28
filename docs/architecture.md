@@ -202,15 +202,18 @@ is not white, and of 1, 4 or 8 bits a dot where the colours are few, which
 on a sheet they mostly are. A page of letters is some hundred kilobytes
 and not the hundred megabytes its dots would take. Edges are not
 softened, because a laser printer makes specks of grey; GDI does not
-soften letters on a printer either. Above 600 dots to the inch a dot
-painted is a square of the printer's. `zcel_io/tests/printed_page.rs`
+soften letters on a printer either. From 1200 dots to the inch on, across
+or down, a dot painted is several of the printer's, and never larger than
+a 600th of an inch. A page larger than the paper the driver has settled on
+is made smaller to fit. `zcel_io/tests/printed_page.rs`
 compares pages with the same pages of the PDF as Windows.Data.Pdf draws
 them.
 
 `zcel/src/workbook/printers.rs` knows printers by two traits: `Printers`
 lists them, says what one can do and starts a job, and `Job` takes the
 pages. What a job sends in which order (copies, collation, the back of the
-last sheet of a copy), what is asked of the driver (`Asked`, and `Mode`,
+last sheet of a copy, whole copies of pages that lie differently), what is
+asked of the driver (`Asked`, and `Mode`,
 which writes it into the driver's DEVMODE as numbers at their places) and
 every message are above the traits and tested without Windows. Below them
 are `printers/spooler.rs`, which is safe code, and `printers/gdi.rs`, an

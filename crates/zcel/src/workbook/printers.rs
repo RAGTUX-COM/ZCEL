@@ -346,7 +346,8 @@ pub(super) struct Order {
     pub pages: (usize, usize),
     pub copies: u32,
     pub collated: bool,
-    pub sides: Sides,
+    /// `None` for what the printer does by itself.
+    pub sides: Option<Sides>,
 }
 
 /// The pages of a job as they were when the button was pressed: a copy of
@@ -403,31 +404,50 @@ pub(super) enum Ended {
     Stopped(usize),
 }
 
-/// The sides of paper of a job in their order, by the page on each and
-/// `None` for one left white. Copies are not begun on the back of the one
-/// before.
-fn sides_of(
+/// The sheets of paper pages come to, each by the page on its front and
+/// the one on its back. A page on other `paper` than the one before it is
+/// not on the back of that.
+fn sheets_of(
     (first, end): (usize, usize),
+    two_sided: bool,
+    paper: impl Fn(usize) -> u16,
+) -> Vec<(usize, Option<usize>)> {
+    let mut sheets = Vec::new();
+    let mut page = first;
+    while page < end {
+        let back = page + 1;
+        let has_back = two_sided && back < end && paper(back) == paper(page);
+        sheets.push((page, has_back.then_some(back)));
+        page += if has_back { 2 } else { 1 };
+    }
+    sheets
+}
+
+/// The sides of paper of a job in their order, by the page on each and
+/// `None` for one left white. Printed on both sides a sheet of paper is
+/// what is repeated, so that no copy begins on the back of the one before.
+fn sides_of(
+    sheets: &[(usize, Option<usize>)],
     copies: usize,
     collated: bool,
     two_sided: bool,
-) -> impl Iterator<Item = Option<usize>> {
-    let pages = end.saturating_sub(first);
-    // Printed on both sides a sheet of paper is what is repeated.
-    let on_a_sheet = if two_sided && copies > 1 { 2 } else { 1 };
-    let sheets = pages.div_ceil(on_a_sheet);
-    let all = sheets * copies * on_a_sheet;
+) -> impl ExactSizeIterator<Item = Option<usize>> {
+    let on_a_sheet = if two_sided { 2 } else { 1 };
     // The last sheet of all needs nothing on its back.
-    let white = sheets * on_a_sheet - pages;
-    (0..all - white).map(move |side| {
-        let (sheet, back) = (side / on_a_sheet, side % on_a_sheet);
-        let sheet = if collated {
-            sheet % sheets
+    let ends_white = two_sided && sheets.last().is_some_and(|(_, back)| back.is_none());
+    let all = sheets.len() * copies * on_a_sheet - usize::from(ends_white);
+    (0..all).map(move |side| {
+        let sheet = side / on_a_sheet;
+        let (front, back) = sheets[if collated {
+            sheet % sheets.len()
         } else {
             sheet / copies
-        };
-        let page = first + sheet * on_a_sheet + back;
-        (page < end).then_some(page)
+        }];
+        if side % on_a_sheet == 0 {
+            Some(front)
+        } else {
+            back
+        }
     })
 }
 
@@ -441,18 +461,21 @@ pub(super) fn print(
     going: &dyn Fn(usize, usize) -> bool,
 ) -> Result<Ended, Failure> {
     let can = printers.abilities(&order.printer)?;
-    let count = order.pages.1.saturating_sub(order.pages.0);
+    let (first, end) = order.pages;
     let copies = order.copies.max(1);
-    // The driver makes the copies if it can: the pages are sent once.
+    // The driver makes the copies if it can: the pages are sent once. Whole
+    // copies of pages that lie differently are made here, as a change of
+    // the settings within a job is where some drivers start copying anew.
+    let alike = (first..end).all(|page| pages.paper(page) == pages.paper(first));
     let by_driver = copies <= can.copies
         && u16::try_from(copies).is_ok()
-        && (count == 1 || !order.collated || can.collates);
+        && (end - first.min(end) == 1 || !order.collated || can.collates && alike);
     let (ours, theirs) = if by_driver {
         (1, copies as u16)
     } else {
         (copies as usize, 1)
     };
-    let sides = can.two_sided.then_some(order.sides);
+    let sides = can.two_sided.then(|| order.sides.unwrap_or(can.sides));
     let two_sided = sides.is_some_and(|s| s != Sides::One);
     let asked = |page: usize| {
         let (paper, landscape) = pages.paper(page);
@@ -464,8 +487,9 @@ pub(super) fn print(
             sides,
         }
     };
-    let all = || sides_of(order.pages, ours, order.collated, two_sided);
-    let of = all().count();
+    let sheets = sheets_of(order.pages, two_sided, |page| pages.paper(page).0);
+    let all = sides_of(&sheets, ours, order.collated, two_sided);
+    let of = all.len();
     if of == 0 || !going(0, of) {
         return Ok(Ended::Stopped(0));
     }
@@ -476,7 +500,7 @@ pub(super) fn print(
         Stop,
         Failed(Failure),
     }
-    for (done, page) in all().enumerate() {
+    for (done, page) in all.enumerate() {
         if !going(done, of) {
             return Ok(Ended::Stopped(done));
         }
@@ -623,6 +647,7 @@ pub(super) mod made {
                 dots: (50, 50),
                 area: (400, 520),
                 from: (12, 12),
+                paper: (0, 0),
             })
         }
 
@@ -698,7 +723,7 @@ mod tests {
             pages,
             copies: 1,
             collated: true,
-            sides: Sides::One,
+            sides: Some(Sides::One),
         }
     }
 
@@ -732,7 +757,8 @@ mod tests {
     #[test]
     fn copies_go_out_whole_or_page_by_page() {
         let sides = |pages, copies, collated, two_sided| -> Vec<Option<usize>> {
-            sides_of(pages, copies, collated, two_sided).collect()
+            let sheets = sheets_of(pages, two_sided, |_| 1);
+            sides_of(&sheets, copies, collated, two_sided).collect()
         };
         let some = |pages: &[usize]| pages.iter().map(|p| Some(*p)).collect::<Vec<_>>();
         assert_eq!(sides((0, 3), 1, true, false), some(&[0, 1, 2]));
@@ -748,13 +774,54 @@ mod tests {
         assert_eq!(sides((0, 3), 2, false, true), [a, b, a, b, c, None, c]);
         assert_eq!(sides((0, 2), 2, true, true), [a, b, a, b]);
         assert_eq!(sides((2, 2), 3, true, true), []);
+        // Page 1 is on other paper than those before and after it, and has
+        // a sheet of its own, whichever sides a printer counts.
+        let sides = |copies, collated| -> Vec<Option<usize>> {
+            let sheets = sheets_of((0, 4), true, |page| u16::from(page == 1));
+            sides_of(&sheets, copies, collated, true).collect()
+        };
+        let d = Some(3);
+        let once = [a, None, b, None, c, d];
+        assert_eq!(sides(1, true), once);
+        assert_eq!(sides(2, true), [once, once].concat());
+        let twice = [a, None, a, None, b, None, b, None, c, d, c, d];
+        assert_eq!(sides(2, false), twice);
+    }
+
+    /// Nothing chosen is what the printer is set to, also when it had not
+    /// said what that is before the button was pressed.
+    #[test]
+    fn sides_not_chosen_are_the_printers_own() {
+        let mut printers = Recorder::office();
+        printers.abilities[0].1.sides = Sides::LongEdge;
+        let mut order = order((0, 2));
+        order.sides = None;
+        let (_, given) = run(&printers, &order);
+        assert_eq!(asked(&given)[0].sides, Some(Sides::LongEdge));
+    }
+
+    /// Two copies of a page upright and one on its side: a driver that
+    /// starts anew where its settings change would make two of each.
+    #[test]
+    fn whole_copies_of_pages_that_differ_are_made_here() {
+        let mut order = order((2, 4));
+        order.copies = 2;
+        let (_, given) = run(&Recorder::office(), &order);
+        let papers = |given: &[Given]| -> Vec<_> {
+            let asked = asked(given).into_iter();
+            asked.map(|a| (a.paper, a.copies)).collect()
+        };
+        assert_eq!(papers(&given), [(1, 1), (9, 1), (1, 1), (9, 1)]);
+        order.collated = false;
+        let (_, given) = run(&Recorder::office(), &order);
+        assert_eq!(papers(&given), [(1, 2), (9, 2)]);
     }
 
     #[test]
     fn a_driver_that_makes_copies_gets_the_pages_once() {
         let printers = Recorder::office();
         let mut order = order((0, 3));
-        (order.copies, order.sides) = (3, Sides::LongEdge);
+        (order.copies, order.sides) = (3, Some(Sides::LongEdge));
         let (ended, given) = run(&printers, &order);
         assert_eq!(ended, Ok(Ended::Sent));
         let letter = Asked {
@@ -774,7 +841,7 @@ mod tests {
         let printers = Recorder::office();
         let mut order = order((1, 3));
         order.printer = "Attic Inkjet".into();
-        (order.copies, order.sides) = (2, Sides::LongEdge);
+        (order.copies, order.sides) = (2, Some(Sides::LongEdge));
         let (ended, given) = run(&printers, &order);
         assert_eq!(ended, Ok(Ended::Sent));
         // One side of the paper is all it has, and nothing is said of it.

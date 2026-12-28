@@ -9298,7 +9298,9 @@ Excel does without saying so.
   driver's settings and the messages, tested with printers that write down
   what they are given; `printers/gdi.rs` is a new audited module of
   `unsafe` calls, and what starts a job in it is not compiled for tests.
-  The page's settings are in `workbook/printing.rs`. Left: no page has
+  The page's settings are in `workbook/printing.rs`. A second reading the
+  same day mended sides, copies of unlike pages, paper the driver has not,
+  odd resolutions and Cancel with a driver that hangs. Left: no page has
   come out of a real printer yet, which the owner is to try; Printer
   Properties and Ignore Print Area are not there; and a printer that makes
   a PDF gets pictures of the letters.

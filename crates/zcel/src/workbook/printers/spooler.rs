@@ -19,7 +19,9 @@ fn mode(printer: &str, asked: &Asked) -> Result<Mode, Failure> {
 impl Printers for Spooler {
     fn list(&self) -> Result<Vec<Printer>, Failure> {
         let which = co::PRINTER_ENUM::LOCAL | co::PRINTER_ENUM::CONNECTIONS;
-        let found = EnumPrinters2(which).map_err(|e| Failure::of(e.raw()))?;
+        // The reason `winsafe` gives is always a wrong parameter; Windows
+        // has the true one still.
+        let found = EnumPrinters2(which).map_err(|_| gdi::last())?;
         // An error when there is none.
         let default = GetDefaultPrinter().unwrap_or_default();
         let printers = found.iter().filter_map(|p| {
@@ -77,8 +79,10 @@ impl Job for Sent {
     }
 
     fn end(mut self: Box<Self>) -> Result<(), Failure> {
+        // One that would not end is taken back.
+        self.dc.end()?;
         self.is_done = true;
-        self.dc.end()
+        Ok(())
     }
 }
 

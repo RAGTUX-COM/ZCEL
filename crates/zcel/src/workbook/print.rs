@@ -630,6 +630,19 @@ impl Progress {
     }
 }
 
+impl Exporting {
+    fn is_stopped(&self) -> bool {
+        self.progress.stop.load(Ordering::Relaxed)
+    }
+
+    /// Whether its dialog is up. Not once a printing is cancelled: a
+    /// printer's driver may take long to hear of it, or never come back,
+    /// and the workbook is not to wait for that.
+    fn is_shown(&self) -> bool {
+        self.slow && !(self.print && self.is_stopped())
+    }
+}
+
 impl Drop for Exporting {
     fn drop(&mut self) {
         self.progress.stop.store(true, Ordering::Relaxed);
@@ -659,14 +672,14 @@ impl PrintUi {
 
     /// Whether the dialog that shows how far an export is is up.
     pub(super) fn is_exporting(&self) -> bool {
-        self.running.as_ref().is_some_and(|e| e.slow)
+        self.running.as_ref().is_some_and(Exporting::is_shown)
     }
 
     /// Whether pages are on their way to a printer and nobody has said
     /// Cancel.
     pub(super) fn is_printing(&self) -> bool {
         let running = self.running.as_ref();
-        running.is_some_and(|e| e.print && !e.progress.stop.load(Ordering::Relaxed))
+        running.is_some_and(|e| e.print && !e.is_stopped())
     }
 }
 
@@ -1094,7 +1107,9 @@ impl Workbook {
                     };
                     if !running.slow {
                         running.slow = true;
-                        window.focus(&wb.print_ui.focus, cx);
+                        if running.is_shown() {
+                            window.focus(&wb.print_ui.focus, cx);
+                        }
                     }
                     cx.notify();
                     true
@@ -1109,9 +1124,14 @@ impl Workbook {
 
     /// Cancel of an export: it stops before its next page, and the file is
     /// not written.
-    pub(super) fn stop_export(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stop_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_shown = self.print_ui.is_exporting();
         if let Some(running) = &self.print_ui.running {
             running.progress.stop.store(true, Ordering::Relaxed);
+        }
+        if was_shown && !self.print_ui.is_exporting() {
+            self.focus_under_print_dialog(window, cx);
+            self.notice = Some(Notice::info("Cancelling the printing\u{2026}"));
         }
         cx.notify();
     }
@@ -1125,8 +1145,7 @@ impl Workbook {
             let page = grouped((done + 1).min(pages));
             format!("Page {page} of {}", grouped(pages)).into()
         };
-        let stopping = e.progress.stop.load(Ordering::Relaxed);
-        let cancel = if stopping {
+        let cancel = if e.is_stopped() {
             dialog::disabled_button("Cancel")
         } else {
             dialog::default_button("Cancel", cx, Self::stop_export)
@@ -1169,10 +1188,9 @@ impl Workbook {
         let stem = self.stem();
         let folder = printed_folder();
         let _ = std::fs::create_dir_all(&folder);
-        let path = folder.join(format!(
-            "{stem} \u{2013} {} ({}).pdf",
+        let path = folder.join(printed_name(
+            &stem,
             self.state.book.sheet_name(self.state.sheet()),
-            std::process::id()
         ));
         let how = instead.map_or(Handed::ToPrint, Handed::ToSee);
         self.export_to(path, Some(how), window, cx);
@@ -1877,7 +1895,7 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if let Some(running) = self.print_ui.running.as_ref().filter(|e| e.slow) {
+        if let Some(running) = self.print_ui.running.as_ref().filter(|e| e.is_shown()) {
             return Some(self.render_exporting(running, window, cx));
         }
         let still_open = self
@@ -2065,27 +2083,27 @@ pub(super) enum Handed {
     ToSee(String),
 }
 
-/// Has Windows open the file at `path` with the program for it. The name
-/// has a sheet's in it, which a workbook from anywhere may choose, so it
-/// goes beside the command and not into it: PowerShell ends a quoted text
-/// at a curly quote too.
-fn open_with_shell(path: &Path) -> std::process::Command {
-    const PATH: &str = "ZCEL_PRINT_FILE";
-    let mut command = std::process::Command::new("powershell");
-    command
-        .args(["-NoProfile", "-Command"])
-        .arg(format!(
-            "Invoke-Item -LiteralPath $env:{PATH} -ErrorAction Stop"
-        ))
-        .env(PATH, path);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// Without a console window of its own.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
+/// What the PDF of a sheet's pages is called. A sheet may have letters in
+/// its name that a file may not, and one from anywhere a path.
+fn printed_name(stem: &str, sheet: &str) -> String {
+    let sheet = sheet.replace(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c), "_");
+    format!("{stem} \u{2013} {sheet} ({}).pdf", std::process::id())
+}
+
+/// Has Windows open the file at `path` with the program for it. The path
+/// is given as it is and no command is made of it.
+#[cfg(all(windows, not(any(test, feature = "shots"))))]
+fn open_with_shell(path: &Path) -> Result<(), String> {
+    use winsafe::{HWND, co, prelude::Handle};
+    let path = path.to_str().ok_or("the path is not Unicode")?;
+    HWND::NULL
+        .ShellExecute("open", path, None, None, co::SW::SHOWNORMAL)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(all(windows, not(any(test, feature = "shots")))))]
+fn open_with_shell(_: &Path) -> Result<(), String> {
+    Err("nothing is opened here".to_owned())
 }
 
 /// Hands the PDF at `path` to the system. Returns what the status bar says
@@ -2130,7 +2148,7 @@ fn hand_over(path: &Path, how: &Handed) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         Ok(done("The pages are open in Preview, ready to print."))
     } else if cfg!(target_os = "windows") {
-        run(&mut open_with_shell(path)).map_err(|_| {
+        open_with_shell(path).map_err(|_| {
             "there is no printer, and no program opened the PDF of the pages. Export as PDF \
              writes one where you choose."
                 .to_owned()
@@ -2255,18 +2273,16 @@ mod tests {
         assert!(folder.join("b.txt").exists());
     }
 
-    /// A sheet can be named to end the quotes of a command and go on with
-    /// another.
+    /// A sheet's name may have what a file's may not, and a workbook made
+    /// to do harm a path in it.
     #[test]
-    fn a_sheets_name_is_no_part_of_the_command_that_opens() {
-        let path = Path::new("Book \u{2013} x\u{2019};calc;\u{2019} (1).pdf");
-        let command = super::open_with_shell(path);
-        assert!(
-            command
-                .get_args()
-                .all(|a| !a.to_string_lossy().contains("calc"))
-        );
-        assert!(command.get_envs().any(|(_, v)| v == Some(path.as_os_str())));
+    fn a_sheets_name_makes_a_name_of_a_file() {
+        let folder = crate::test_folder::Folder::new("named");
+        for sheet in ["<2020 | \"a\"", "..\\..\\x", "../x", "$x & [\u{e9}] 'b'"] {
+            let path = folder.join(super::printed_name("Book", sheet));
+            assert_eq!(path.parent(), Some(&*folder), "{sheet}");
+            std::fs::write(&path, "x").unwrap();
+        }
     }
 
     #[test]

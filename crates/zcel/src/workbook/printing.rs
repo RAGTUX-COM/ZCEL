@@ -143,6 +143,7 @@ impl Settings {
         }
         if from > count {
             return Err(match count {
+                0 => "There is nothing to print.".to_owned(),
                 1 => "There is only 1 page.".to_owned(),
                 n => format!("There are only {n} pages."),
             });
@@ -301,7 +302,8 @@ impl Workbook {
             pages,
             copies,
             collated: !settings.uncollated,
-            sides: settings.sides(),
+            // As the printer does by itself, which it may not have said yet.
+            sides: settings.sides,
         };
         self.print_on(printers, order, window, cx);
         self.close_backstage(window, cx);
@@ -556,7 +558,10 @@ impl Workbook {
         let paper = paper_size(paper)?;
         let lacks = !can.papers.is_empty() && !can.papers.contains(&paper.code);
         lacks.then(|| {
-            let said = format!("The printer does not list {} paper.", paper.name);
+            let said = format!(
+                "The printer does not list {} paper. Pages larger than its own are made to fit.",
+                paper.name
+            );
             said_under(Role::Label, "printer-paper", said, width)
         })
     }
