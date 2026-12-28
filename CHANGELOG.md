@@ -1103,7 +1103,30 @@ ordinary code changes meet the optimised build before a tag.
 ### Fixed
 
 - A workbook with precision as displayed gave other totals than Excel once
-  it was calculated again.
+  it was calculated again. Its numbers that have more digits than they show
+  keep them when they are moved, copied, filled or put back by Undo; only
+  typing and another number format round, as in Excel.
+- A save is on the disk before it takes the place of the file, so that a
+  computer losing its power leaves the old file or the new one. A save that
+  fails half way leaves the old one under its name, or says where it is, and
+  a program that looks at the file for a moment (a virus scanner) no longer
+  makes a save fail or lose the file's access rights.
+- Save As with a name typed without its extension asks before it replaces
+  the `.xlsx` of that name.
+- Save As to a second name of the workbook's own file (a hard link) writes
+  that one.
+- In a workbook that counts dates from 1904, a date in text used in a
+  calculation, a criterion, a rule for entries or a conditional format was
+  four years off, and a typed date copied after the system was changed
+  became another day. EDATE and EOMONTH before 1904, negative dates and
+  numbers below zero given to date functions are as in Excel.
+- In R1C1, a formula with LAMBDA or LET names `r` and `c` became another
+  formula when it was opened in the formula bar and entered again, and
+  `+RC[-1]` typed without `=` was text or read another cell.
+- A file that was only given another time, as programs that copy files to a
+  server do, is not taken for one that was changed.
+- The name in another person's owner file is shown without characters that
+  hide or turn round the text beside it.
 - Show Formulas shows formulas in the formula language, as the formula bar
   does.
 - A fill, an outline, a shadow or a glow set on a series of a chart reaches

@@ -9230,6 +9230,13 @@ Excel does without saying so.
   `tools/oracle/windows/owner-file.ps1` with Excel, on NTFS and through
   `\\localhost`. Left: Excel's own words for the questions, a server that
   is not Windows, and macOS and Linux, where the code was not run.
+  Read again 2026-12-28: what was read or written is known by its SHA-256
+  too, so that a file whose time alone changed is not asked about; the new
+  file is flushed before it is put in place; each documented failure of
+  `ReplaceFile` leaves a whole file, or says where the old one is; the
+  watcher looks in the background, and takes the file again when a scanner
+  had it after a save; an owner file is not read through a link, and the
+  name in it is shown without what turns the writing round.
 - **M** A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
@@ -9262,6 +9269,11 @@ Excel does without saying so.
   `precision.rs` and `r1c1.rs`, and `options.rs` by keys in the window;
   Excel opened zcel's .xlsx, .xlsb and .ods with the settings. Left: R1C1
   in the other dialogs, and Excel's Z and S for German.
+  Read again 2026-12-28: Undo, moving, copying and filling no longer round
+  (`Book::restore_inputs`, watched in Excel); LET and LAMBDA names `r` and
+  `c`, and entries such as `+RC[-1]`, are read right in R1C1; and formulas
+  in a workbook from 1904 were compared with Excel
+  (`dates_from_1904_match_excel`, `make-dates-1904.ps1`).
 
 ### 0.5-B. Another country's settings
 

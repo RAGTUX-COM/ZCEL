@@ -529,8 +529,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and the names of columns in Sort and Filter are in A1. An A1 reference
   typed in R1C1 is understood, which Excel takes for a name. The letters
   are R and C in every formula language, where a German Excel has Z and S.
-  An .ods file has no place for the style. In R1C1 text a LAMBDA or LET
-  name called `r` or `c` reads as the formula's row or column.
+  An .ods file has no place for the style. A LAMBDA or LET name called `r`
+  or `c` stays that name where it is known; the formula's own row beside it
+  is written `R[0]`. Excel writes `R` for both, and refuses such a formula
+  when it is typed in R1C1.
+- **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
+  from its Analysis ToolPak read a date given to them as text
+  (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
+  from 1904. zcel reads the date that is written. Dates copied between
+  workbooks of different systems were compared with Excel for
+  `Range.Copy` only (the serial stays, so the day moves by four years), not
+  through the clipboard.
 - **Trace arrows** go when a formula, a name or the rows and columns
   change, all of them at once. The list a double-click on an arrow
   from or to another sheet opens names the sheet without the workbook
@@ -1448,7 +1457,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   time it was written, so one changed to the same length within the clock
   of its disk is not noticed (two seconds on FAT). Where the disk cannot
   keep a file's own access rights through a save, the file gets those of
-  its folder, and the status bar says so. The owner of the file, when that
+  its folder, and the status bar says so. A file with two names (a hard
+  link) is two files once one of them is saved to, as in Excel. If the
+  computer stops in the middle of a save, or another program holds the old
+  file for longer than half a second as it ends, a `.zcel-` file ending in
+  `.tmp` can stay in the folder; the workbook itself is whole. The owner of the file, when that
   is another account, was not tested, nor was a file server that is not
   Windows.
 - **After a crash.** Unsaved changes are written to the recovery copy
