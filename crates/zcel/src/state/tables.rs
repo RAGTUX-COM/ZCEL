@@ -162,7 +162,13 @@ impl GridState {
                 (sheet, at, input)
             })
             .collect();
+        // A formula moved or renamed keeps its format; a new one gives it.
+        let new = edits
+            .iter()
+            .filter(|(s, at, _)| !self.book.is_formula(*s, *at));
+        let new: Vec<_> = new.map(|(sheet, at, _)| (*sheet, *at)).collect();
         let inverse = self.book.apply_inputs(&edits);
+        self.book.imply_formats(&new);
         self.revision += 1;
         self.clip = None;
         self.origin = self.clamp_origin(self.origin);
@@ -692,7 +698,7 @@ impl GridState {
             .book
             .totals_input(&name, index, function)
             .map_err(|e| e.message())?;
-        self.apply(vec![(self.sheet, at, input)]);
+        self.apply_formulas(vec![(self.sheet, at, CellInput::Typed(input))], None);
         Ok(())
     }
 
@@ -735,13 +741,13 @@ impl GridState {
             .book
             .tables_on(sheet)
             .flat_map(|t| self.book.plan_new_cells(t, cells))
-            .map(|(at, input)| (sheet, at, input))
+            .map(|(at, input)| (sheet, at, CellInput::Typed(input)))
             .collect();
         if edits.is_empty() {
             return;
         }
         let view = self.view();
-        self.apply(edits);
+        self.apply_formulas(edits, None);
         // Kept as parts: the cells are emptied before the rows go.
         self.fold_steps(self.undo.len() - undo_len, view);
     }
@@ -845,7 +851,9 @@ impl GridState {
             .into_iter()
             .map(|(c, i)| (sheet, c, CellInput::made(i)))
             .collect();
+        let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
         let edits = self.book.apply_inputs(&edits);
+        self.book.imply_formats(&cells);
         self.revision += 1;
         self.push_change(Change {
             edits,

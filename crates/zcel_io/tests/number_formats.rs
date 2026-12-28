@@ -101,3 +101,61 @@ fn formats_are_saved_as_excel_saves_them() {
         zcel_io::save(&loaded, sheet, &path).unwrap();
     }
 }
+
+/// The formats formulas give their cells when entered, and Ctrl+Shift+3's:
+/// the short date is Excel's built-in format 14, which follows the
+/// computer's settings there, and so for the others. Every kind of file
+/// zcel writes gives them back.
+#[test]
+fn the_formats_formulas_give_are_excels_own_in_every_file() {
+    const GIVEN: [(&str, &str, u32); 7] = [
+        ("=DATE(2026,1,2)", "m/d/yyyy", 14),
+        ("=A1+7", "m/d/yyyy", 14),
+        ("=NOW()", "m/d/yyyy h:mm", 22),
+        ("=TIME(9,0,0)", "h:mm AM/PM", 18),
+        ("=PMT(0.05/12,12,1000)", "$#,##0.00_);[Red]($#,##0.00)", 8),
+        ("=IRR({-5,3,4})", "0%", 9),
+        ("46000", "d-mmm-yy", 15),
+    ];
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let at = |row: usize| CellRef::new(row as u32, 0);
+    for (row, (input, ..)) in GIVEN.iter().enumerate() {
+        book.set_input(sheet, at(row), input).unwrap();
+    }
+    let chosen = CellRange::single(at(6));
+    book.set_format(sheet, chosen, NumberFormat::new("d-mmm-yy"));
+    // A formula in a file with no format: opening it gives it none.
+    book.apply_inputs(&[(sheet, at(7), "=A1+1".into())]);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    for kind in ["xlsx", "xlsb", "ods"] {
+        let path = dir.join(format!("formula-formats.{kind}"));
+        let _ = std::fs::remove_file(&path);
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let loaded = zcel_io::load(&path).unwrap().book;
+        let sheet = loaded.first_sheet();
+        for (row, (input, code, _)) in GIVEN.iter().enumerate() {
+            let format = loaded.format_at(sheet, at(row)).expect(input);
+            // An .ods file has no codes: they are made again from its parts.
+            if kind == "ods" {
+                assert_eq!(loaded.display(sheet, at(1)).as_deref(), Some("1/9/2026"));
+                continue;
+            }
+            let plain = format.code().replace("\"$\"", "$");
+            assert_eq!(plain, *code, "{input} in .{kind}");
+        }
+        assert_eq!(loaded.format_at(sheet, at(7)), None, ".{kind}");
+        // What it says of them in the end, as the ids of an .xlsx file.
+        if kind != "ods" {
+            let again = dir.join(format!("formula-formats-{kind}.xlsx"));
+            let _ = std::fs::remove_file(&again);
+            zcel_io::save(&loaded, sheet, &again).unwrap();
+            let xml = styles(&again);
+            let cells = xml.split("<cellXfs").nth(1).unwrap();
+            for (input, _, id) in GIVEN {
+                let id = format!("numFmtId=\"{id}\"");
+                assert!(cells.contains(&id), "{input} in .{kind}: {cells}");
+            }
+        }
+    }
+}

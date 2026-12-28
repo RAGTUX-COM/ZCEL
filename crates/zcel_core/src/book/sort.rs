@@ -545,7 +545,7 @@ impl Book {
             let addr = Addr { sheet, at: to };
             let rows = i64::from(to.row) - i64::from(from.row);
             let shift = |src: &str| formula::shift_references(src, rows, 0);
-            let shifted = match cell.to_input() {
+            let shifted = match cell.unformatted_input() {
                 // One zcel cannot read moves as text, with its value.
                 CellInput::Kept(kept) => {
                     Some(CellInput::Kept(kept.moved(shift(&kept.formula), rows, 0)))

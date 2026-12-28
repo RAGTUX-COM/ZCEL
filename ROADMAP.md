@@ -9335,16 +9335,24 @@ Excel does without saying so.
   watcher looks in the background, and takes the file again when a scanner
   had it after a save; an owner file is not read through a link, and the
   name in it is shown without what turns the writing round.
-- **M** A11. The formats formulas give their cells. 14 of 30 formulas
+- **M** ~~A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
   gives or passes on, the subtraction of times, and dates in the
   locale's short date rather than `yyyy-mm-dd`. Ctrl+Shift+3 gives
-  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.
-  Test: a probe script in `tools/oracle/windows/` over all functions that
-  return dates, times, money or rates, and a corpus as
-  `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
-  format is guessed), `zcel/src/state.rs`.
+  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.~~ Done 2026-12-28
+  (`zcel_core/src/book/formula_format.rs`): some 14,700 formulas were
+  typed into Excel by `tools/oracle/windows/formula-formats.ps1`, over
+  every function, the operators, nesting and cells with a format already,
+  and are the corpus `zcel_core/tests/oracle/formula-formats/`, which
+  tests in the engine and in the grid (`zcel/src/state/formula_formats.rs`)
+  follow; 25 are known to differ. A formula gives a format only when it is
+  entered; undo and moves carry the one it gave (`CellInput::Formatted`).
+  The short date is built-in format 14 in a file, `d-mmm-yy` 15 and the
+  date with a time 22 (`zcel_io/tests/number_formats.rs`). Ctrl+Shift+3
+  gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
+  Date. Left: the 25, other locales than English (United States), and
+  what Excel's own commands give the formulas they write.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,

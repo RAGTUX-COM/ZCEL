@@ -1,0 +1,523 @@
+# A formula entered in a cell that has a format, and entries one after another.
+General	=TODAY()	m/d/yyyy	46384
+General	=A1	m/d/yyyy	46000
+General	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=A4	0%	0.05
+General	=A2	h:mm	0.25
+General	=A7	General	3
+General	=A8	0.00	2.5
+General	=A11	0.000 "kg"	7
+General	=1+1	General	2
+General	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=IRR({-5,3,4})	0%	0.2433981132056604
+General	=TIME(9,0,0)	h:mm AM/PM	0.375
+General	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+General	=A3-A2	h:mm AM/PM	0.25
+General	=NOW()	m/d/yyyy h:mm	46384.18848564815
+0.00	=TODAY()	0.00	46384
+0.00	=A1	0.00	46000
+0.00	=A5	0.00	12.5
+0.00	=A4	0.00	0.05
+0.00	=A2	0.00	0.25
+0.00	=A7	0.00	3
+0.00	=A8	0.00	2.5
+0.00	=A11	0.00	7
+0.00	=1+1	0.00	2
+0.00	=PMT(0.05/12,12,1000)	0.00	-85.60748178846713
+0.00	=IRR({-5,3,4})	0.00	0.2433981132056604
+0.00	=TIME(9,0,0)	0.00	0.375
+0.00	=SUM(C1:C6)	0.00	21
+0.00	=A3-A2	0.00	0.25
+0.00	=NOW()	0.00	46384.18855972222
+0%	=TODAY()	m/d/yyyy	46384
+0%	=A1	m/d/yyyy	46000
+0%	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+0%	=A4	0%	0.05
+0%	=A2	h:mm	0.25
+0%	=A7	0%	3
+0%	=A8	0%	2.5
+0%	=A11	0%	7
+0%	=1+1	0%	2
+0%	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+0%	=IRR({-5,3,4})	0%	0.2433981132056604
+0%	=TIME(9,0,0)	h:mm AM/PM	0.375
+0%	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+0%	=A3-A2	h:mm AM/PM	0.25
+0%	=NOW()	m/d/yyyy h:mm	46384.1885875
+0.00%	=TODAY()	m/d/yyyy	46384
+0.00%	=A1	m/d/yyyy	46000
+0.00%	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+0.00%	=A4	0.00%	0.05
+0.00%	=A2	h:mm	0.25
+0.00%	=A7	0.00%	3
+0.00%	=A8	0.00%	2.5
+0.00%	=A11	0.00%	7
+0.00%	=1+1	0.00%	2
+0.00%	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+0.00%	=IRR({-5,3,4})	0.00%	0.2433981132056604
+0.00%	=TIME(9,0,0)	h:mm AM/PM	0.375
+0.00%	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+0.00%	=A3-A2	h:mm AM/PM	0.25
+0.00%	=NOW()	m/d/yyyy h:mm	46384.18862824074
+m/d/yyyy	=TODAY()	m/d/yyyy	46384
+m/d/yyyy	=A1	m/d/yyyy	46000
+m/d/yyyy	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+m/d/yyyy	=A4	0%	0.05
+m/d/yyyy	=A2	h:mm	0.25
+m/d/yyyy	=A7	m/d/yyyy	3
+m/d/yyyy	=A8	m/d/yyyy	2.5
+m/d/yyyy	=A11	m/d/yyyy	7
+m/d/yyyy	=1+1	m/d/yyyy	2
+m/d/yyyy	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+m/d/yyyy	=IRR({-5,3,4})	0%	0.2433981132056604
+m/d/yyyy	=TIME(9,0,0)	h:mm AM/PM	0.375
+m/d/yyyy	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+m/d/yyyy	=A3-A2	h:mm AM/PM	0.25
+m/d/yyyy	=NOW()	m/d/yyyy	46384.188677314814
+h:mm	=TODAY()	m/d/yyyy	46384
+h:mm	=A1	m/d/yyyy	46000
+h:mm	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+h:mm	=A4	0%	0.05
+h:mm	=A2	h:mm	0.25
+h:mm	=A7	h:mm	3
+h:mm	=A8	h:mm	2.5
+h:mm	=A11	h:mm	7
+h:mm	=1+1	h:mm	2
+h:mm	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+h:mm	=IRR({-5,3,4})	0%	0.2433981132056604
+h:mm	=TIME(9,0,0)	h:mm	0.375
+h:mm	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+h:mm	=A3-A2	h:mm	0.25
+h:mm	=NOW()	m/d/yyyy h:mm	46384.18872951389
+$#,##0.00_);[Red]($#,##0.00)	=TODAY()	m/d/yyyy	46384
+$#,##0.00_);[Red]($#,##0.00)	=A1	m/d/yyyy	46000
+$#,##0.00_);[Red]($#,##0.00)	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+$#,##0.00_);[Red]($#,##0.00)	=A4	0%	0.05
+$#,##0.00_);[Red]($#,##0.00)	=A2	h:mm	0.25
+$#,##0.00_);[Red]($#,##0.00)	=A7	$#,##0.00_);[Red]($#,##0.00)	3
+$#,##0.00_);[Red]($#,##0.00)	=A8	$#,##0.00_);[Red]($#,##0.00)	2.5
+$#,##0.00_);[Red]($#,##0.00)	=A11	$#,##0.00_);[Red]($#,##0.00)	7
+$#,##0.00_);[Red]($#,##0.00)	=1+1	$#,##0.00_);[Red]($#,##0.00)	2
+$#,##0.00_);[Red]($#,##0.00)	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+$#,##0.00_);[Red]($#,##0.00)	=IRR({-5,3,4})	0%	0.2433981132056604
+$#,##0.00_);[Red]($#,##0.00)	=TIME(9,0,0)	h:mm AM/PM	0.375
+$#,##0.00_);[Red]($#,##0.00)	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+$#,##0.00_);[Red]($#,##0.00)	=A3-A2	h:mm AM/PM	0.25
+$#,##0.00_);[Red]($#,##0.00)	=NOW()	m/d/yyyy h:mm	46384.18879571759
+$#,##0_);[Red]($#,##0)	=TODAY()	m/d/yyyy	46384
+$#,##0_);[Red]($#,##0)	=A1	m/d/yyyy	46000
+$#,##0_);[Red]($#,##0)	=A5	$#,##0_);[Red]($#,##0)	12.5
+$#,##0_);[Red]($#,##0)	=A4	0%	0.05
+$#,##0_);[Red]($#,##0)	=A2	h:mm	0.25
+$#,##0_);[Red]($#,##0)	=A7	$#,##0_);[Red]($#,##0)	3
+$#,##0_);[Red]($#,##0)	=A8	$#,##0_);[Red]($#,##0)	2.5
+$#,##0_);[Red]($#,##0)	=A11	$#,##0_);[Red]($#,##0)	7
+$#,##0_);[Red]($#,##0)	=1+1	$#,##0_);[Red]($#,##0)	2
+$#,##0_);[Red]($#,##0)	=PMT(0.05/12,12,1000)	$#,##0_);[Red]($#,##0)	-85.60748178846713
+$#,##0_);[Red]($#,##0)	=IRR({-5,3,4})	0%	0.2433981132056604
+$#,##0_);[Red]($#,##0)	=TIME(9,0,0)	h:mm AM/PM	0.375
+$#,##0_);[Red]($#,##0)	=SUM(C1:C6)	$#,##0_);[Red]($#,##0)	21
+$#,##0_);[Red]($#,##0)	=A3-A2	h:mm AM/PM	0.25
+$#,##0_);[Red]($#,##0)	=NOW()	m/d/yyyy h:mm	46384.18888055556
+@	=TODAY()	@	"=TODAY()"
+@	=A1	@	"=A1"
+@	=A5	@	"=A5"
+@	=A4	@	"=A4"
+@	=A2	@	"=A2"
+@	=A7	@	"=A7"
+@	=A8	@	"=A8"
+@	=A11	@	"=A11"
+@	=1+1	@	"=1+1"
+@	=PMT(0.05/12,12,1000)	@	"=PMT(0.05/12,12,1000)"
+@	=IRR({-5,3,4})	@	"=IRR({-5,3,4})"
+@	=TIME(9,0,0)	@	"=TIME(9,0,0)"
+@	=SUM(C1:C6)	@	"=SUM(C1:C6)"
+@	=A3-A2	@	"=A3-A2"
+@	=NOW()	@	"=NOW()"
+d-mmm-yy	=TODAY()	d-mmm-yy	46384
+d-mmm-yy	=A1	d-mmm-yy	46000
+d-mmm-yy	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+d-mmm-yy	=A4	0%	0.05
+d-mmm-yy	=A2	h:mm	0.25
+d-mmm-yy	=A7	d-mmm-yy	3
+d-mmm-yy	=A8	d-mmm-yy	2.5
+d-mmm-yy	=A11	d-mmm-yy	7
+d-mmm-yy	=1+1	d-mmm-yy	2
+d-mmm-yy	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+d-mmm-yy	=IRR({-5,3,4})	0%	0.2433981132056604
+d-mmm-yy	=TIME(9,0,0)	h:mm AM/PM	0.375
+d-mmm-yy	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+d-mmm-yy	=A3-A2	h:mm AM/PM	0.25
+d-mmm-yy	=NOW()	d-mmm-yy	46384.189118518516
+yyyy-mm-dd	=TODAY()	yyyy-mm-dd	46384
+yyyy-mm-dd	=A1	yyyy-mm-dd	46000
+yyyy-mm-dd	=A5	yyyy-mm-dd	12.5
+yyyy-mm-dd	=A4	yyyy-mm-dd	0.05
+yyyy-mm-dd	=A2	yyyy-mm-dd	0.25
+yyyy-mm-dd	=A7	yyyy-mm-dd	3
+yyyy-mm-dd	=A8	yyyy-mm-dd	2.5
+yyyy-mm-dd	=A11	yyyy-mm-dd	7
+yyyy-mm-dd	=1+1	yyyy-mm-dd	2
+yyyy-mm-dd	=PMT(0.05/12,12,1000)	yyyy-mm-dd	-85.60748178846713
+yyyy-mm-dd	=IRR({-5,3,4})	yyyy-mm-dd	0.2433981132056604
+yyyy-mm-dd	=TIME(9,0,0)	yyyy-mm-dd	0.375
+yyyy-mm-dd	=SUM(C1:C6)	yyyy-mm-dd	21
+yyyy-mm-dd	=A3-A2	yyyy-mm-dd	0.25
+yyyy-mm-dd	=NOW()	yyyy-mm-dd	46384.18917986111
+#,##0	=TODAY()
+#,##0	=A1
+#,##0	=A5
+#,##0	=A4
+#,##0	=A2
+#,##0	=A7
+#,##0	=A8
+#,##0	=A11
+#,##0	=1+1
+#,##0	=PMT(0.05/12,12,1000)
+#,##0	=IRR({-5,3,4})
+#,##0	=TIME(9,0,0)
+#,##0	=SUM(C1:C6)
+#,##0	=A3-A2
+#,##0	=NOW()
+0.000 "kg"	=TODAY()	0.000 "kg"	46384
+0.000 "kg"	=A1	0.000 "kg"	46000
+0.000 "kg"	=A5	0.000 "kg"	12.5
+0.000 "kg"	=A4	0.000 "kg"	0.05
+0.000 "kg"	=A2	0.000 "kg"	0.25
+0.000 "kg"	=A7	0.000 "kg"	3
+0.000 "kg"	=A8	0.000 "kg"	2.5
+0.000 "kg"	=A11	0.000 "kg"	7
+0.000 "kg"	=1+1	0.000 "kg"	2
+0.000 "kg"	=PMT(0.05/12,12,1000)	0.000 "kg"	-85.60748178846713
+0.000 "kg"	=IRR({-5,3,4})	0.000 "kg"	0.2433981132056604
+0.000 "kg"	=TIME(9,0,0)	0.000 "kg"	0.375
+0.000 "kg"	=SUM(C1:C6)	0.000 "kg"	21
+0.000 "kg"	=A3-A2	0.000 "kg"	0.25
+0.000 "kg"	=NOW()	0.000 "kg"	46384.189295717595
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=TODAY()	m/d/yyyy	46384
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A1	m/d/yyyy	46000
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A4	0%	0.05
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A2	h:mm	0.25
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A7	_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	3
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A8	_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	2.5
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A11	_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	7
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=1+1	_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	2
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=IRR({-5,3,4})	0%	0.2433981132056604
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=TIME(9,0,0)	h:mm AM/PM	0.375
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=A3-A2	h:mm AM/PM	0.25
+_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)	=NOW()	m/d/yyyy h:mm	46384.189379282405
+# ?/?	=TODAY()
+# ?/?	=A1
+# ?/?	=A5
+# ?/?	=A4
+# ?/?	=A2
+# ?/?	=A7
+# ?/?	=A8
+# ?/?	=A11
+# ?/?	=1+1
+# ?/?	=PMT(0.05/12,12,1000)
+# ?/?	=IRR({-5,3,4})
+# ?/?	=TIME(9,0,0)
+# ?/?	=SUM(C1:C6)
+# ?/?	=A3-A2
+# ?/?	=NOW()
+0.00E+00	=TODAY()	m/d/yyyy	46384
+0.00E+00	=A1	m/d/yyyy	46000
+0.00E+00	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+0.00E+00	=A4	0%	0.05
+0.00E+00	=A2	h:mm	0.25
+0.00E+00	=A7	0.00E+00	3
+0.00E+00	=A8	0.00E+00	2.5
+0.00E+00	=A11	0.00E+00	7
+0.00E+00	=1+1	0.00E+00	2
+0.00E+00	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+0.00E+00	=IRR({-5,3,4})	0%	0.2433981132056604
+0.00E+00	=TIME(9,0,0)	h:mm AM/PM	0.375
+0.00E+00	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+0.00E+00	=A3-A2	h:mm AM/PM	0.25
+0.00E+00	=NOW()	m/d/yyyy h:mm	46384.18950208333
+m/d/yyyy h:mm	=TODAY()	m/d/yyyy h:mm	46384
+m/d/yyyy h:mm	=A1	m/d/yyyy h:mm	46000
+m/d/yyyy h:mm	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+m/d/yyyy h:mm	=A4	0%	0.05
+m/d/yyyy h:mm	=A2	h:mm	0.25
+m/d/yyyy h:mm	=A7	m/d/yyyy h:mm	3
+m/d/yyyy h:mm	=A8	m/d/yyyy h:mm	2.5
+m/d/yyyy h:mm	=A11	m/d/yyyy h:mm	7
+m/d/yyyy h:mm	=1+1	m/d/yyyy h:mm	2
+m/d/yyyy h:mm	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+m/d/yyyy h:mm	=IRR({-5,3,4})	0%	0.2433981132056604
+m/d/yyyy h:mm	=TIME(9,0,0)	h:mm AM/PM	0.375
+m/d/yyyy h:mm	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+m/d/yyyy h:mm	=A3-A2	h:mm AM/PM	0.25
+m/d/yyyy h:mm	=NOW()	m/d/yyyy h:mm	46384.18955578704
+[h]:mm:ss	=TODAY()	m/d/yyyy	46384
+[h]:mm:ss	=A1	m/d/yyyy	46000
+[h]:mm:ss	=A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+[h]:mm:ss	=A4	0%	0.05
+[h]:mm:ss	=A2	[h]:mm:ss	0.25
+[h]:mm:ss	=A7	[h]:mm:ss	3
+[h]:mm:ss	=A8	[h]:mm:ss	2.5
+[h]:mm:ss	=A11	[h]:mm:ss	7
+[h]:mm:ss	=1+1	[h]:mm:ss	2
+[h]:mm:ss	=PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+[h]:mm:ss	=IRR({-5,3,4})	0%	0.2433981132056604
+[h]:mm:ss	=TIME(9,0,0)	[h]:mm:ss	0.375
+[h]:mm:ss	=SUM(C1:C6)	$#,##0.00_);[Red]($#,##0.00)	21
+[h]:mm:ss	=A3-A2	[h]:mm:ss	0.25
+[h]:mm:ss	=NOW()	m/d/yyyy h:mm	46384.18967280092
+General;[Red]-General	=TODAY()	General;[Red]-General	46384
+General;[Red]-General	=A1	General;[Red]-General	46000
+General;[Red]-General	=A5	General;[Red]-General	12.5
+General;[Red]-General	=A4	General;[Red]-General	0.05
+General;[Red]-General	=A2	General;[Red]-General	0.25
+General;[Red]-General	=A7	General;[Red]-General	3
+General;[Red]-General	=A8	General;[Red]-General	2.5
+General;[Red]-General	=A11	General;[Red]-General	7
+General;[Red]-General	=1+1	General;[Red]-General	2
+General;[Red]-General	=PMT(0.05/12,12,1000)	General;[Red]-General	-85.60748178846713
+General;[Red]-General	=IRR({-5,3,4})	General;[Red]-General	0.2433981132056604
+General;[Red]-General	=TIME(9,0,0)	General;[Red]-General	0.375
+General;[Red]-General	=SUM(C1:C6)	General;[Red]-General	21
+General;[Red]-General	=A3-A2	General;[Red]-General	0.25
+General;[Red]-General	=NOW()	General;[Red]-General	46384.189853703705
+General	5 | 12%	0%	0.12
+General	5 | 1/2/2026	m/d/yyyy	46024
+General	5 | $5	$#,##0_);[Red]($#,##0)	5
+General	5 | 9:30	h:mm	0.3958333333333333
+General	5 | =TODAY()	m/d/yyyy	46384
+General	5 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	5 | =A4	0%	0.05
+General	5 | =A7	General	3
+General	5 | =1+1	General	2
+General	5 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	5 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	5 | =A8	0.00	2.5
+General	5 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	5 | =A11	0.000 "kg"	7
+General	5 | text	General	"text"
+General	12% | $5	$#,##0_);[Red]($#,##0)	5
+General	12% | =TODAY()	m/d/yyyy	46384
+General	12% | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	12% | =A4	0%	0.05
+General	12% | =A7	0%	3
+General	12% | =1+1	0%	2
+General	12% | =IRR({-5,3,4})	0%	0.2433981132056604
+General	12% | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	12% | =A8	0%	2.5
+General	12% | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	12% | =A11	0%	7
+General	12% | text	0%	"text"
+General	1/2/2026 | 5	m/d/yyyy	5
+General	1/2/2026 | 12%	0%	0.12
+General	1/2/2026 | $5	$#,##0_);[Red]($#,##0)	5
+General	1/2/2026 | 9:30	h:mm	0.3958333333333333
+General	1/2/2026 | =TODAY()	m/d/yyyy	46384
+General	1/2/2026 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	1/2/2026 | =A4	0%	0.05
+General	1/2/2026 | =A7	m/d/yyyy	3
+General	1/2/2026 | =1+1	m/d/yyyy	2
+General	1/2/2026 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	1/2/2026 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	1/2/2026 | =A8	m/d/yyyy	2.5
+General	1/2/2026 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	1/2/2026 | =A11	m/d/yyyy	7
+General	1/2/2026 | text	m/d/yyyy	"text"
+General	$5 | 5	$#,##0_);[Red]($#,##0)	5
+General	$5 | 12%	0%	0.12
+General	$5 | 1/2/2026	m/d/yyyy	46024
+General	$5 | 9:30	h:mm	0.3958333333333333
+General	$5 | =TODAY()	m/d/yyyy	46384
+General	$5 | =A5	$#,##0_);[Red]($#,##0)	12.5
+General	$5 | =A4	0%	0.05
+General	$5 | =A7	$#,##0_);[Red]($#,##0)	3
+General	$5 | =1+1	$#,##0_);[Red]($#,##0)	2
+General	$5 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	$5 | =PMT(0.05/12,12,1000)	$#,##0_);[Red]($#,##0)	-85.60748178846713
+General	$5 | =A8	$#,##0_);[Red]($#,##0)	2.5
+General	$5 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	$5 | =A11	$#,##0_);[Red]($#,##0)	7
+General	$5 | text	$#,##0_);[Red]($#,##0)	"text"
+General	9:30 | 5	h:mm	5
+General	9:30 | 12%	0%	0.12
+General	9:30 | 1/2/2026	m/d/yyyy	46024
+General	9:30 | $5	$#,##0_);[Red]($#,##0)	5
+General	9:30 | =TODAY()	m/d/yyyy	46384
+General	9:30 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	9:30 | =A4	0%	0.05
+General	9:30 | =A7	h:mm	3
+General	9:30 | =1+1	h:mm	2
+General	9:30 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	9:30 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	9:30 | =A8	h:mm	2.5
+General	9:30 | =TIME(9,0,0)	h:mm	0.375
+General	9:30 | =A11	h:mm	7
+General	9:30 | text	h:mm	"text"
+General	=TODAY() | 5	m/d/yyyy	5
+General	=TODAY() | 12%	0%	0.12
+General	=TODAY() | 1/2/2026	m/d/yyyy	46024
+General	=TODAY() | $5	$#,##0_);[Red]($#,##0)	5
+General	=TODAY() | 9:30	h:mm	0.3958333333333333
+General	=TODAY() | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=TODAY() | =A4	0%	0.05
+General	=TODAY() | =A7	m/d/yyyy	3
+General	=TODAY() | =1+1	m/d/yyyy	2
+General	=TODAY() | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=TODAY() | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=TODAY() | =A8	m/d/yyyy	2.5
+General	=TODAY() | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=TODAY() | =A11	m/d/yyyy	7
+General	=TODAY() | text	m/d/yyyy	"text"
+General	=A5 | 5	$#,##0.00_);[Red]($#,##0.00)	5
+General	=A5 | 12%	0%	0.12
+General	=A5 | 1/2/2026	m/d/yyyy	46024
+General	=A5 | $5	$#,##0.00_);[Red]($#,##0.00)	5
+General	=A5 | 9:30	h:mm	0.3958333333333333
+General	=A5 | =TODAY()	m/d/yyyy	46384
+General	=A5 | =A4	0%	0.05
+General	=A5 | =A7	$#,##0.00_);[Red]($#,##0.00)	3
+General	=A5 | =1+1	$#,##0.00_);[Red]($#,##0.00)	2
+General	=A5 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=A5 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=A5 | =A8	$#,##0.00_);[Red]($#,##0.00)	2.5
+General	=A5 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=A5 | =A11	$#,##0.00_);[Red]($#,##0.00)	7
+General	=A5 | text	$#,##0.00_);[Red]($#,##0.00)	"text"
+General	=A4 | 5	0%	0.05
+General	=A4 | 12%	0%	0.12
+General	=A4 | 1/2/2026	0%	"1/2/2026%"
+General	=A4 | $5	$#,##0_);[Red]($#,##0)	5
+General	=A4 | 9:30	0%	"9:30%"
+General	=A4 | =TODAY()	m/d/yyyy	46384
+General	=A4 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=A4 | =A7	0%	3
+General	=A4 | =1+1	0%	2
+General	=A4 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=A4 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=A4 | =A8	0%	2.5
+General	=A4 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=A4 | =A11	0%	7
+General	=A4 | text	0%	"text"
+General	=A7 | 5	General	5
+General	=A7 | 12%	0%	0.12
+General	=A7 | 1/2/2026	m/d/yyyy	46024
+General	=A7 | $5	$#,##0_);[Red]($#,##0)	5
+General	=A7 | 9:30	h:mm	0.3958333333333333
+General	=A7 | =TODAY()	m/d/yyyy	46384
+General	=A7 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=A7 | =A4	0%	0.05
+General	=A7 | =1+1	General	2
+General	=A7 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=A7 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=A7 | =A8	0.00	2.5
+General	=A7 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=A7 | =A11	0.000 "kg"	7
+General	=A7 | text	General	"text"
+General	=1+1 | 5	General	5
+General	=1+1 | 12%	0%	0.12
+General	=1+1 | 1/2/2026	m/d/yyyy	46024
+General	=1+1 | $5	$#,##0_);[Red]($#,##0)	5
+General	=1+1 | 9:30	h:mm	0.3958333333333333
+General	=1+1 | =TODAY()	m/d/yyyy	46384
+General	=1+1 | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=1+1 | =A4	0%	0.05
+General	=1+1 | =A7	General	3
+General	=1+1 | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=1+1 | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=1+1 | =A8	0.00	2.5
+General	=1+1 | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=1+1 | =A11	0.000 "kg"	7
+General	=1+1 | text	General	"text"
+General	=IRR({-5,3,4}) | 5	0%	0.05
+General	=IRR({-5,3,4}) | 12%	0%	0.12
+General	=IRR({-5,3,4}) | 1/2/2026	0%	"1/2/2026%"
+General	=IRR({-5,3,4}) | $5	$#,##0_);[Red]($#,##0)	5
+General	=IRR({-5,3,4}) | 9:30	0%	"9:30%"
+General	=IRR({-5,3,4}) | =TODAY()	m/d/yyyy	46384
+General	=IRR({-5,3,4}) | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=IRR({-5,3,4}) | =A4	0%	0.05
+General	=IRR({-5,3,4}) | =A7	0%	3
+General	=IRR({-5,3,4}) | =1+1	0%	2
+General	=IRR({-5,3,4}) | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=IRR({-5,3,4}) | =A8	0%	2.5
+General	=IRR({-5,3,4}) | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=IRR({-5,3,4}) | =A11	0%	7
+General	=IRR({-5,3,4}) | text	0%	"text"
+General	=PMT(0.05/12,12,1000) | 5	$#,##0.00_);[Red]($#,##0.00)	5
+General	=PMT(0.05/12,12,1000) | 12%	0%	0.12
+General	=PMT(0.05/12,12,1000) | 1/2/2026	m/d/yyyy	46024
+General	=PMT(0.05/12,12,1000) | $5	$#,##0.00_);[Red]($#,##0.00)	5
+General	=PMT(0.05/12,12,1000) | 9:30	h:mm	0.3958333333333333
+General	=PMT(0.05/12,12,1000) | =TODAY()	m/d/yyyy	46384
+General	=PMT(0.05/12,12,1000) | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=PMT(0.05/12,12,1000) | =A4	0%	0.05
+General	=PMT(0.05/12,12,1000) | =A7	$#,##0.00_);[Red]($#,##0.00)	3
+General	=PMT(0.05/12,12,1000) | =1+1	$#,##0.00_);[Red]($#,##0.00)	2
+General	=PMT(0.05/12,12,1000) | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=PMT(0.05/12,12,1000) | =A8	$#,##0.00_);[Red]($#,##0.00)	2.5
+General	=PMT(0.05/12,12,1000) | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	=PMT(0.05/12,12,1000) | =A11	$#,##0.00_);[Red]($#,##0.00)	7
+General	=PMT(0.05/12,12,1000) | text	$#,##0.00_);[Red]($#,##0.00)	"text"
+General	=A8 | 5	0.00	5
+General	=A8 | 12%	0.00	0.12
+General	=A8 | 1/2/2026	0.00	46024
+General	=A8 | $5	0.00	5
+General	=A8 | 9:30	0.00	0.3958333333333333
+General	=A8 | =TODAY()	0.00	46384
+General	=A8 | =A5	0.00	12.5
+General	=A8 | =A4	0.00	0.05
+General	=A8 | =A7	0.00	3
+General	=A8 | =1+1	0.00	2
+General	=A8 | =IRR({-5,3,4})	0.00	0.2433981132056604
+General	=A8 | =PMT(0.05/12,12,1000)	0.00	-85.60748178846713
+General	=A8 | =TIME(9,0,0)	0.00	0.375
+General	=A8 | =A11	0.00	7
+General	=A8 | text	0.00	"text"
+General	=TIME(9,0,0) | 5	h:mm AM/PM	5
+General	=TIME(9,0,0) | 12%	0%	0.12
+General	=TIME(9,0,0) | 1/2/2026	m/d/yyyy	46024
+General	=TIME(9,0,0) | $5	$#,##0_);[Red]($#,##0)	5
+General	=TIME(9,0,0) | 9:30	h:mm AM/PM	0.3958333333333333
+General	=TIME(9,0,0) | =TODAY()	m/d/yyyy	46384
+General	=TIME(9,0,0) | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	=TIME(9,0,0) | =A4	0%	0.05
+General	=TIME(9,0,0) | =A7	h:mm AM/PM	3
+General	=TIME(9,0,0) | =1+1	h:mm AM/PM	2
+General	=TIME(9,0,0) | =IRR({-5,3,4})	0%	0.2433981132056604
+General	=TIME(9,0,0) | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	=TIME(9,0,0) | =A8	h:mm AM/PM	2.5
+General	=TIME(9,0,0) | =A11	h:mm AM/PM	7
+General	=TIME(9,0,0) | text	h:mm AM/PM	"text"
+General	=A11 | 5	0.000 "kg"	5
+General	=A11 | 12%	0.000 "kg"	0.12
+General	=A11 | 1/2/2026	0.000 "kg"	46024
+General	=A11 | $5	0.000 "kg"	5
+General	=A11 | 9:30	0.000 "kg"	0.3958333333333333
+General	=A11 | =TODAY()	0.000 "kg"	46384
+General	=A11 | =A5	0.000 "kg"	12.5
+General	=A11 | =A4	0.000 "kg"	0.05
+General	=A11 | =A7	0.000 "kg"	3
+General	=A11 | =1+1	0.000 "kg"	2
+General	=A11 | =IRR({-5,3,4})	0.000 "kg"	0.2433981132056604
+General	=A11 | =PMT(0.05/12,12,1000)	0.000 "kg"	-85.60748178846713
+General	=A11 | =A8	0.000 "kg"	2.5
+General	=A11 | =TIME(9,0,0)	0.000 "kg"	0.375
+General	=A11 | text	0.000 "kg"	"text"
+General	text | 5	General	5
+General	text | 12%	0%	0.12
+General	text | 1/2/2026	m/d/yyyy	46024
+General	text | $5	$#,##0_);[Red]($#,##0)	5
+General	text | 9:30	h:mm	0.3958333333333333
+General	text | =TODAY()	m/d/yyyy	46384
+General	text | =A5	$#,##0.00_);[Red]($#,##0.00)	12.5
+General	text | =A4	0%	0.05
+General	text | =A7	General	3
+General	text | =1+1	General	2
+General	text | =IRR({-5,3,4})	0%	0.2433981132056604
+General	text | =PMT(0.05/12,12,1000)	$#,##0.00_);[Red]($#,##0.00)	-85.60748178846713
+General	text | =A8	0.00	2.5
+General	text | =TIME(9,0,0)	h:mm AM/PM	0.375
+General	text | =A11	0.000 "kg"	7

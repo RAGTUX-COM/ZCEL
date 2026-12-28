@@ -59,6 +59,8 @@ mod data_tables;
 mod data_tools;
 pub mod direction;
 pub use direction::mirrored;
+#[cfg(test)]
+mod formula_formats;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -3706,6 +3708,22 @@ impl GridState {
         });
     }
 
+    /// [`GridState::apply_inputs_with`] for formulas entered, by the user or
+    /// by a command that enters them: they give their cells the formats
+    /// Excel's do.
+    fn apply_formulas(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+    ) {
+        let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(edits, formats);
+        if self.refusal_count() == refusals {
+            self.book.imply_formats(&cells);
+        }
+    }
+
     /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
     /// cells keep the number formats they show, where Excel's would, and
     /// take those of the entries otherwise. `previous` are layers the
@@ -3726,7 +3744,7 @@ impl GridState {
             })
             .collect();
         let refusals = self.refusal_count();
-        self.apply_inputs_with(edits, previous);
+        self.apply_formulas(edits, previous);
         if self.refusal_count() != refusals {
             return;
         }
@@ -3734,7 +3752,7 @@ impl GridState {
         let mut formats: Vec<(CellRange, NumberFormat)> = Vec::new();
         for (sheet, at, old, chosen) in had {
             let typed = self.book.implied_format(sheet, at);
-            let format = match (old.outlasts(typed, chosen), chosen) {
+            let format = match (old.outlasts(typed), chosen) {
                 (true, false) => old,
                 (false, true) => match typed {
                     Some(typed) => typed.clone(),

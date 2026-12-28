@@ -217,6 +217,8 @@ impl GridState {
         }
         let edits: Vec<_> = formulas.into_iter().map(|(c, i)| (sheet, c, i)).collect();
         let mut inverse = self.book.apply(&edits);
+        let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
+        self.book.imply_formats(&cells);
         self.revision += 1;
         if let Some(change) = self.undo.last_mut() {
             inverse.append(&mut change.edits);

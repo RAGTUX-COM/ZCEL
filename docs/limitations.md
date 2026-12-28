@@ -549,9 +549,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   undo, which they are not in Excel.
 - **Precision as displayed.** Excel cannot undo it; zcel can, until the
   workbook is closed. Formats pasted or painted onto a number do not round
-  it until it is typed again, which was seen in Excel for a paste. A
-  formula typed into a General cell takes its format from the cells it reads by zcel's rules, which are
-  not all of Excel's, so its rounding can differ from Excel's there.
+  it until it is typed again, which was seen in Excel for a paste.
+- **The format a formula gives its cell** when it is typed follows two
+  rules read off Excel, not Excel's own code. Of 14,210 formulas watched, 25
+  get another format, most of them long ones put together at random, with
+  a function's result inside a quotient or beside a sum. The dates and
+  currency are those of English (United States). Formulas that commands
+  write (AutoSum, Fill of a table's column, Consolidate, Subtotal) follow
+  the same rules, which was not compared with Excel for them.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
   saves. The formula bar, the cells, the name box, Go To, the Name Manager
