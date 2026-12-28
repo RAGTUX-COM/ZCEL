@@ -28,6 +28,8 @@ foreach ($part in Get-Content -Raw -LiteralPath $Parts | ConvertFrom-Json) {
     $set = $start.Environment
     # Nothing of the shell this was called from changes a picture.
     foreach ($key in @($set.Keys | Where-Object { $_ -like 'ZCEL_*' })) { [void]$set.Remove($key) }
+    foreach ($pair in $part.env) { $key, $value = $pair -split '=', 2; $set[$key] = $value }
+    # After those of the part, which must not name the user's own folders.
     $set['ZCEL_SINGLE_INSTANCE'] = '0'
     $set['ZCEL_REDUCE_MOTION'] = '1'
     $set['ZCEL_CONFIG_DIR'] = $config
@@ -35,7 +37,6 @@ foreach ($part in Get-Content -Raw -LiteralPath $Parts | ConvertFrom-Json) {
     $set['ZCEL_SHOTS'] = $part.steps
     $set['ZCEL_SHOTS_OUT'] = $Out
     $set['ZCEL_SHOTS_SECONDS'] = "$Seconds"
-    foreach ($pair in $part.env) { $key, $value = $pair -split '=', 2; $set[$key] = $value }
     if ($part.book) { $start.ArgumentList.Add($part.book) }
     $zcel = [Diagnostics.Process]::Start($start)
     $said = $zcel.StandardOutput.ReadToEndAsync()
