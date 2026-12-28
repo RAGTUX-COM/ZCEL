@@ -1213,7 +1213,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   offers was not measured. Paste Name (F3) has no Paste List. Scroll Lock does nothing (waiting
   on GPUI, which does not report it). F1, Ctrl+F7, Ctrl+F8, Ctrl+Alt+P,
   Ctrl+Shift+F10 and the keys of macros, Power Query and Copilot do
-  nothing. Shift and the wheel over an outline do not fold it.
+  nothing. Shift and the wheel over an outline do not fold it. On a
+  French keyboard Ctrl+6 deletes cells, as Ctrl+- does: the key is the
+  one of the `-`, which cannot be told from that of the numeric keypad.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and

@@ -93,6 +93,8 @@ ordinary code changes meet the optimised build before a tag.
   Undo they redo. In an entry F4 still turns the `$` of a reference.
   Rows deleted or inserted repeat as the column, or the cells, selected
   now. A paste repeats only while the clipboard holds what was pasted.
+- Ctrl and a key of the digits go by the digit on keyboards that type
+  something else there without Shift, such as the French one (on Windows).
 - Go To and the Name Box take several areas and names, with commas between
   them (`A1,C3:D4,Totals`), and names that stand for several areas.
 - Dragging the edge of one of several selected columns or rows sizes them

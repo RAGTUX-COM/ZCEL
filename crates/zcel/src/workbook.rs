@@ -430,6 +430,7 @@ mod header_picture;
 mod insert_chart;
 mod inspect;
 mod keyboard;
+mod keyboard_layout;
 mod line_sizes;
 mod link_sources;
 mod links;
@@ -551,6 +552,7 @@ pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use keyboard_layout::bind_keys;
 pub use print::clear_printed;
 pub use prompt::install as draw_prompts;
 pub use recovery::{guard_against_crashes, restore_all};
