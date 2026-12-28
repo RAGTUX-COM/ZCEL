@@ -7,6 +7,7 @@
 //! and cache do not agree, so a record that is not known here leaves out
 //! what it belongs to.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 
 use super::super::filters::Filter;
@@ -28,7 +29,7 @@ pub(super) struct Bit {
     pub opposite: bool,
 }
 
-const fn on(at: u32, name: &'static str) -> Bit {
+pub(super) const fn on(at: u32, name: &'static str) -> Bit {
     Bit {
         at,
         name,
@@ -37,7 +38,7 @@ const fn on(at: u32, name: &'static str) -> Bit {
     }
 }
 
-const fn off(at: u32, name: &'static str) -> Bit {
+pub(super) const fn off(at: u32, name: &'static str) -> Bit {
     Bit {
         usual: false,
         ..on(at, name)
@@ -45,7 +46,7 @@ const fn off(at: u32, name: &'static str) -> Bit {
 }
 
 /// One that is on, whose flag says that it is off.
-const fn not(at: u32, name: &'static str) -> Bit {
+pub(super) const fn not(at: u32, name: &'static str) -> Bit {
     Bit {
         opposite: true,
         ..on(at, name)
@@ -53,7 +54,7 @@ const fn not(at: u32, name: &'static str) -> Bit {
 }
 
 /// The settings `flags` have that are not the usual ones.
-fn said(bits: &[Bit], flags: u128) -> String {
+pub(super) fn said(bits: &[Bit], flags: u128) -> String {
     bits.iter()
         .map(|bit| (bit, (flags >> bit.at & 1 != 0) != bit.opposite))
         .filter(|(bit, set)| *set != bit.usual)
@@ -1216,7 +1217,12 @@ struct CacheField<'a> {
 }
 
 /// `from` is what the workbook's first day is counted as from that of 1900.
-pub(super) fn cache(part: &[u8], from: f64, refs: &mut Refs) -> Option<Cache> {
+pub(super) fn cache(
+    part: &[u8],
+    from: f64,
+    connections: &HashSet<u32>,
+    refs: &mut Refs,
+) -> Option<Cache> {
     let (cache, mut unknown) = tree(part, 179)?;
     let mut attributes = cache_attributes(cache.data)?;
     let mut source = String::new();
@@ -1226,7 +1232,7 @@ pub(super) fn cache(part: &[u8], from: f64, refs: &mut Refs) -> Option<Cache> {
     for record in &cache.inner {
         let mut r = record.data;
         match record.kind {
-            185 => source = source_of(record)?,
+            185 => source = source_of(record, connections)?,
             181 => {
                 for field in &record.inner {
                     fields.push(cache_field(field, from, &mut stored)?);
@@ -1367,9 +1373,15 @@ fn cache_attributes(mut r: Bytes) -> Option<String> {
 }
 
 /// Where a cache's values come from: cells, or several ranges of them.
-fn source_of(record: &Record) -> Option<String> {
+fn source_of(record: &Record, connections: &HashSet<u32>) -> Option<String> {
     let mut r = record.data;
-    let kind = r.u32()?;
+    let (kind, connection) = (r.u32()?, r.u32()?);
+    if kind == 1 && record.inner.is_empty() {
+        return connections.contains(&connection).then(|| {
+            let connection = attr("connectionId", connection);
+            format!(r#"<cacheSource type="external"{connection}/>"#)
+        });
+    }
     let [inner] = record.inner.as_slice() else {
         return None;
     };
@@ -1804,7 +1816,15 @@ mod tests {
             room: Refs::room_for(1000),
             ..Refs::default()
         };
-        assert!(cache(&part("a", 3), 0., &mut refs()).is_some());
-        assert!(cache(&part(&"a".repeat(100_000), 2000), 0., &mut refs()).is_none());
+        assert!(cache(&part("a", 3), 0., &HashSet::new(), &mut refs()).is_some());
+        assert!(
+            cache(
+                &part(&"a".repeat(100_000), 2000),
+                0.,
+                &HashSet::new(),
+                &mut refs()
+            )
+            .is_none()
+        );
     }
 }

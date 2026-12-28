@@ -2,6 +2,7 @@
 //! ([MS-XLSB]) and whose drawings, charts, theme, pictures and macros are
 //! the very parts an .xlsx file has.
 
+mod connections;
 mod pivots;
 mod slicers;
 mod sorts;
@@ -14,6 +15,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
+use connections::{CONNECTIONS, Connections, PARAMETERS};
 use slicers::Kept;
 use sorts::{Consolidation, Scenarios, Sorting};
 use views::{VIEWS, Views};
@@ -278,6 +280,10 @@ pub(super) struct Converter {
     pivots: HashMap<String, Vec<u8>>,
     /// The slicers and timelines that hang on them or on tables.
     slicers: Kept,
+    connections: Connections,
+    /// The query tables that could be read, by their part's name in lower
+    /// case.
+    queries: HashMap<String, String>,
     /// Formulas were left out.
     lost: bool,
     /// What else the file has that is not read, as the load report says it.
@@ -346,6 +352,8 @@ impl Converter {
             dynamic: Vec::new(),
             pivots: HashMap::new(),
             slicers: Kept::default(),
+            connections: Connections::default(),
+            queries: HashMap::new(),
             lost: false,
             missing: BTreeSet::new(),
         }
@@ -393,6 +401,8 @@ impl Converter {
                 "pivotCacheRecords" => 194,
                 "slicerCache" => 1076,
                 "slicer" => 1116,
+                "connections" => 430,
+                "queryTable" => 448,
                 "worksheet" | "chartsheet" => 130,
                 // Those zcel does not read, or that it has seen too few of.
                 kind if new_type(kind).is_none() => return true,
@@ -415,6 +425,8 @@ impl Converter {
             None => Some(name.to_owned()),
             // A table without its cache is none, nor one half read.
             Some(kind) if kind.starts_with("pivot") && !self.has_pivot(name) => None,
+            Some("connections") if !self.has_connections(name) => None,
+            Some("queryTable") if !self.has_query(name) => None,
             Some(kind) => new_type(kind).map(|_| {
                 let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
                 format!("{stem}.xml")
@@ -426,6 +438,7 @@ impl Converter {
         let damaged = self.damaged();
         self.read_metadata();
         self.read_tables();
+        self.read_connections();
         self.read_pivots();
         self.read_slicers();
         let workbook = self.workbook();
@@ -456,6 +469,11 @@ impl Converter {
                 Some("comments") => self.comments(name).into_bytes(),
                 Some("table") => self.table(name).into_bytes(),
                 Some("externalLink") => self.external(name).into_bytes(),
+                Some("connections") => self.connections_part().into_bytes(),
+                Some("queryTable") => {
+                    let part = self.queries.get_mut(&name.to_ascii_lowercase());
+                    part.map(std::mem::take).unwrap_or_default().into_bytes()
+                }
                 Some("chartsheet") => self.chart_sheet(name).into_bytes(),
                 Some(kind) if kind.starts_with("pivot") => {
                     let part = self.pivots.get_mut(&name.to_ascii_lowercase());
@@ -507,10 +525,6 @@ impl Converter {
             lost.push("some formulas");
         }
         lost.extend(&self.missing);
-        let has = |kind: &str| names.iter().any(|n| self.binary(n) == Some(kind));
-        if has("connections") || has("queryTable") {
-            lost.push("connections to outside data");
-        }
         // Form controls are only in the drawings that hold the notes'
         // boxes, where .xlsx has parts of their own for them.
         let controls = out
@@ -1191,7 +1205,8 @@ impl Converter {
             let Some(part) = self.parts.get(&name) else {
                 continue;
             };
-            let Some(cache) = pivots::cache(part, from, &mut self.refs) else {
+            let Some(cache) = pivots::cache(part, from, &self.connections.ids, &mut self.refs)
+            else {
                 continue;
             };
             if let Some(list) = self.part_of(&name, "pivotCacheRecords") {
@@ -1225,6 +1240,59 @@ impl Converter {
         if unknown {
             self.missing.insert("some settings of PivotTables");
         }
+    }
+
+    // Connections to data elsewhere.
+
+    /// Reads the connections, the workbook's one list of them, and the
+    /// query tables that have theirs.
+    fn read_connections(&mut self) {
+        if let Some(name) = self.part_of(&self.main, "connections") {
+            self.connections = Connections::read(&name, self.parts.get(&name).unwrap_or_default());
+        }
+        let mut lost = self.connections.lost;
+        for (name, part) in &self.parts.list {
+            match self.binary(name) {
+                Some("queryTable") => match connections::query_table(part, &self.connections.ids) {
+                    Some(xml) => {
+                        self.queries.insert(name.to_ascii_lowercase(), xml);
+                    }
+                    None => lost = true,
+                },
+                Some("connections") => lost |= !self.has_connections(name),
+                _ => {}
+            }
+        }
+        if lost {
+            self.missing.insert(CONNECTIONS);
+        }
+    }
+
+    fn has_connections(&self, name: &str) -> bool {
+        let part = self.connections.part.as_ref();
+        part.is_some_and(|part| part.eq_ignore_ascii_case(name))
+    }
+
+    fn has_query(&self, name: &str) -> bool {
+        self.queries.contains_key(&name.to_ascii_lowercase())
+    }
+
+    fn connections_part(&mut self) -> String {
+        let mut lost = false;
+        let refs = &self.refs;
+        let xml = self
+            .connections
+            .xml(|tokens, extra| match decode(refs, tokens, extra, (0, 0)) {
+                Some(Formula::Text(text)) => Some(text),
+                _ => {
+                    lost = true;
+                    None
+                }
+            });
+        if lost {
+            self.missing.insert(PARAMETERS);
+        }
+        xml
     }
 
     // Slicers and timelines.
@@ -1377,6 +1445,10 @@ impl Converter {
         let mut sorted = true;
         let mut table_sorting = String::new();
         let mut start = (0, 0);
+        // It shows what a query gives.
+        let query = self
+            .part_of(name, "queryTable")
+            .is_some_and(|part| self.has_query(&part));
         for (kind, mut r) in known(&data) {
             let _ = (|| -> Option<()> {
                 match kind {
@@ -1395,6 +1467,9 @@ impl Converter {
                             out += &format!(r#" comment="{}""#, text_value(&comment));
                         }
                         out += &attr("ref", range_of(head.range));
+                        if query {
+                            out += &attr("tableType", "queryTable");
+                        }
                         if head.headers != 1 {
                             out += &attr("headerRowCount", head.headers);
                         }
@@ -1444,6 +1519,12 @@ impl Converter {
                         let column = TableColumn::read(r)?;
                         let mut tag = String::new();
                         tag += &attr("id", column.id);
+                        if query && column.field != 0 {
+                            if let Some(name) = &column.unique {
+                                tag += &format!(r#" uniqueName="{}""#, text_value(name));
+                            }
+                            tag += &attr("queryTableFieldId", column.field);
+                        }
                         tag += &format!(
                             r#" name="{}""#,
                             text_value(&column.caption).replace('\n', "_x000a_")
@@ -2262,6 +2343,8 @@ fn new_type(kind: &str) -> Option<&'static str> {
         "pivotTable" => "pivotTable",
         "pivotCacheDefinition" => "pivotCacheDefinition",
         "pivotCacheRecords" => "pivotCacheRecords",
+        "connections" => "connections",
+        "queryTable" => "queryTable",
         "slicerCache" => "slicerCache",
         "slicer" => "slicer",
         _ => return None,
@@ -2805,6 +2888,9 @@ struct TableColumn {
     id: u32,
     function: u32,
     looks: [u32; 3],
+    /// The field of its query it shows, or none, and the name that has.
+    field: u32,
+    unique: Option<String>,
     caption: String,
     total: Option<String>,
     styles: [Option<String>; 3],
@@ -2814,13 +2900,15 @@ impl TableColumn {
     fn read(mut r: Bytes) -> Option<Self> {
         let (id, function) = (r.u32()?, r.u32()?);
         let looks = [r.u32()?, r.u32()?, r.u32()?];
-        r.u32()?;
-        let name = r.wide_or_none()?;
-        let caption = r.wide_or_none()?.or(name)?;
+        let field = r.u32()?;
+        let unique = r.wide_or_none()?;
+        let caption = r.wide_or_none()?.or_else(|| unique.clone())?;
         Some(Self {
             id,
             function,
             looks,
+            field,
+            unique,
             caption,
             total: r.wide_or_none()?,
             styles: [(); 3].map(|()| r.wide_or_none().flatten()),

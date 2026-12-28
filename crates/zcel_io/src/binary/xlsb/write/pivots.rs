@@ -38,8 +38,14 @@ pub(super) struct Pivots {
 impl Pivots {
     /// The parts of `list`, each with its type, that PivotTables are.
     ///
-    /// `from` is the day the workbook counts from, by those of 1900.
-    pub(super) fn read(archive: &Archive, list: &[(String, String)], from: f64) -> Self {
+    /// `from` is the day the workbook counts from, by those of 1900, and
+    /// `connections` are those that are written.
+    pub(super) fn read(
+        archive: &Archive,
+        list: &[(String, String)],
+        from: f64,
+        connections: &HashSet<u32>,
+    ) -> Self {
         let mut out = Self::default();
         let of = |kind: &'static str| {
             list.iter()
@@ -50,8 +56,9 @@ impl Pivots {
         let mut lists = HashSet::new();
         for name in of("pivotCacheDefinition") {
             let mut unknown = false;
-            let Some((definition, stored)) =
-                whole_part(archive, name).and_then(|root| cache(&root, from, &mut unknown))
+            let Some((definition, stored)) = whole_part(archive, name)
+                .filter(|root| has_source(root, connections))
+                .and_then(|root| cache(&root, from, &mut unknown))
             else {
                 continue;
             };
@@ -186,7 +193,7 @@ impl<'a> Given<'a> {
         }
     }
 
-    fn flags(&mut self, bits: &[Bit]) -> u128 {
+    pub(super) fn flags(&mut self, bits: &[Bit]) -> u128 {
         let mut out = 0;
         for bit in bits {
             self.asked.push(bit.name);
@@ -235,7 +242,7 @@ fn list(node: &Node, name: &str, kinds: [u16; 2], out: &mut Records, make: Make)
 }
 
 /// The only element in `node`, which is a `name`.
-fn only<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
+pub(super) fn only<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
     let mut all = node.nodes();
     let first = all.next().filter(|n| n.is(name))?;
     all.next().is_none().then_some(first)
@@ -845,11 +852,28 @@ fn cache_head(root: &Node) -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// Whether the connection a cache takes its values from, should it be one,
+/// is among those written.
+fn has_source(root: &Node, connections: &HashSet<u32>) -> bool {
+    let id = root
+        .child("cacheSource")
+        .and_then(|s| s.get("connectionId"));
+    id.is_none_or(|id| id == "0" || id.parse().is_ok_and(|id| connections.contains(&id)))
+}
+
 fn source(node: &Node, out: &mut Records) -> Option<()> {
     let mut given = Given::new(node);
     let kind = given.get("type")?;
     let connection: u32 = given.number("connectionId", 0)?;
     given.done()?;
+    if kind == "external" && connection != 0 && node.nodes().next().is_none() {
+        out.put(
+            185,
+            &[1_u32.to_le_bytes(), connection.to_le_bytes()].concat(),
+        );
+        out.mark(186);
+        return Some(());
+    }
     let inner = node.nodes().next().filter(|_| node.nodes().count() == 1)?;
     let mut data = Vec::new();
     data.u32(if kind == "consolidation" { 2 } else { 0 });

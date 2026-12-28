@@ -8,6 +8,7 @@
 //! time.
 
 mod classes;
+mod connections;
 mod pivots;
 mod records;
 mod rules;
@@ -33,6 +34,7 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::cells::unescape_excel;
 use crate::package::Doc;
+use connections::{Connections, is_query};
 use pivots::Pivots;
 use records::{Put, Records};
 use sheet::{hash, password};
@@ -75,6 +77,8 @@ fn becomes(kind: &str) -> Becomes {
             "pivotTable",
             "pivotCacheDefinition",
             "pivotCacheRecords",
+            "connections",
+            "queryTable",
         ];
         return match known.iter().find(|k| **k == name) {
             Some(known) => Becomes::Binary(known),
@@ -116,6 +120,7 @@ struct Parts {
     renamed: HashMap<String, String>,
     pivots: Pivots,
     slicers: Kept,
+    connections: Connections,
 }
 
 impl Parts {
@@ -156,7 +161,8 @@ impl Parts {
             .and_then(|root| root.child("workbookPr"))
             .is_some_and(|node| is_set(node, "date1904", false));
         let from = if later { DAYS_TO_1904 } else { 0. };
-        let pivots = Pivots::read(archive, &kinds, from);
+        let connections = Connections::read(archive, &kinds);
+        let pivots = Pivots::read(archive, &kinds, from, &connections.ids);
         let book = main_name.as_deref().unwrap_or_default();
         let slicers = slicers::read(archive, &kinds, (book, main.as_ref()), &pivots);
         let mut list = Vec::new();
@@ -168,6 +174,9 @@ impl Parts {
                 _ if Part::of(&kind).is_some() && !slicers.has(&name) => continue,
                 // A table or a cache that cannot be written whole.
                 Becomes::Binary(binary) if binary.starts_with("pivot") && !pivots.has(&name) => {
+                    continue;
+                }
+                Becomes::Binary("connections" | "queryTable") if !connections.has(&name) => {
                     continue;
                 }
                 Becomes::Same => name.clone(),
@@ -186,6 +195,7 @@ impl Parts {
             renamed,
             pivots,
             slicers,
+            connections,
         };
         out.leave_out_orphans(archive);
         out
@@ -300,6 +310,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let mut lost = Lost::default();
     unsaid(&archive, &mut lost);
     parts.pivots.lost(&mut lost);
+    if parts.connections.lost {
+        lost.add("data connections");
+    }
     if parts.slicers.lost_slicers {
         lost.add("slicers");
     }
@@ -407,6 +420,14 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
                 let part = parts.pivots.parts.get(&name.to_ascii_lowercase());
                 zip.write_all(part.map_or(&[], Vec::as_slice))?;
             }
+            "connections" => {
+                let (data, asks) = parts.connections.records(&mut writer.links);
+                if asks {
+                    writer.lost.add("some parameters of data connections");
+                }
+                zip.write_all(&data)?;
+            }
+            "queryTable" => zip.write_all(parts.connections.query(name))?,
             "worksheet" => {
                 let place = places_of.get(&name.to_ascii_lowercase());
                 writer.sheet(name, place.copied().unwrap_or(0), &parts.slicers, &mut zip)?;
@@ -425,7 +446,12 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
                             .get("displayName")
                             .and_then(|n| writer.links.tables.get(&n.to_lowercase()))
                             .map_or(0, |t| t.sheet);
-                        writer.table(&root, place)
+                        let mut all = links(&archive, name).into_values();
+                        let query = is_query(&root)
+                            && all.any(|l| {
+                                l.kind == "queryTable" && parts.connections.has(&l.target)
+                            });
+                        writer.table(&root, place, query)
                     }
                     _ => other_book(&root),
                 };
@@ -493,8 +519,6 @@ fn unsaid(archive: &Archive, lost: &mut Lost) {
         ("xl/macrosheets/", "sheets of macros and dialogs"),
         ("xl/dialogsheets/", "sheets of macros and dialogs"),
         ("xl/activeX/", "ActiveX controls"),
-        ("xl/connections", "data connections"),
-        ("xl/queryTables/", "data connections"),
     ] {
         if names.iter().any(|n| n.starts_with(start)) {
             lost.add(what);
@@ -924,7 +948,8 @@ impl Writer<'_> {
         out.0
     }
 
-    fn table(&mut self, root: &Node, sheet: usize) -> Vec<u8> {
+    /// A table; `query` when it shows what one gives.
+    fn table(&mut self, root: &Node, sheet: usize, query: bool) -> Vec<u8> {
         let mut out = Records::default();
         let cells = root
             .get("ref")
@@ -934,7 +959,7 @@ impl Writer<'_> {
         let look = |node: &Node, name: &str| whole::<u32>(node, name).unwrap_or(u32::MAX);
         let mut data = Vec::new();
         data.range(cells);
-        data.u32(0);
+        data.u32(if query { 3 } else { 0 });
         data.u32(whole(root, "id").unwrap_or(0));
         data.u32(whole(root, "headerRowCount").unwrap_or(1));
         data.u32(whole(root, "totalsRowCount").unwrap_or(0));
@@ -986,8 +1011,10 @@ impl Writer<'_> {
             for name in ["headerRowDxfId", "dataDxfId", "totalsRowDxfId"] {
                 data.u32(look(column, name));
             }
-            data.u32(0);
-            data.wide_or_none(None);
+            let field = whole(column, "queryTableFieldId").filter(|_| query);
+            data.u32(field.unwrap_or(0));
+            let unique = text(column, "uniqueName").filter(|_| field.is_some());
+            data.wide_or_none(unique.as_deref());
             data.wide(&text(column, "name").unwrap_or_default());
             data.wide_or_none(text(column, "totalsRowLabel").as_deref());
             for name in ["headerRowCellStyle", "dataCellStyle", "totalsRowCellStyle"] {

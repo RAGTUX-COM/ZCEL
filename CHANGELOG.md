@@ -474,6 +474,9 @@ ordinary code changes meet the optimised build before a tag.
   `.xlsb` workbooks and written to them.
 - Custom views and phonetic guides, those of notes too, are read from
   `.xlsb` workbooks and written to them, where both were left out.
+- Data connections, query tables and the PivotTables of a database are
+  read from `.xlsb` workbooks and written to them. zcel still does not
+  refresh them.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document

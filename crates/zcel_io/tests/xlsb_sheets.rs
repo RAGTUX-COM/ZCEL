@@ -1,7 +1,8 @@
-//! Phonetic guides, custom views and what a sheet remembers of Consolidate
-//! in .xlsb files: what Excel saved in both formats
-//! (`tools/oracle/windows/make-xlsb-sheets.ps1`) is read alike from both,
-//! and what zcel writes as .xlsb is read again as it was.
+//! Phonetic guides, custom views, what a sheet remembers of Consolidate and
+//! connections to outside data in .xlsb files: what Excel saved in both
+//! formats (`tools/oracle/windows/make-xlsb-sheets.ps1` and
+//! `make-xlsb-connections.ps1`) is read alike from both, and what zcel
+//! writes as .xlsb is read again as it was.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -40,13 +41,17 @@ fn save_as(from: &Path, to: &Path) -> Vec<&'static str> {
 /// The elements named here with all in them, in the order of their parts:
 /// each with its attributes in order, but those that only lead to another
 /// part, and with its text.
-const WANTED: [&str; 6] = [
+const WANTED: [&str; 10] = [
     "rPh",
     "phoneticPr",
     "customWorkbookViews",
     "customSheetViews",
     "dataConsolidate",
     "definedNames",
+    "connections",
+    "queryTable",
+    "table",
+    "cacheSource",
 ];
 
 fn wanted(path: &Path) -> Vec<String> {
@@ -89,10 +94,16 @@ fn wanted(path: &Path) -> Vec<String> {
 }
 
 /// Each file with how many of the elements it has at least.
-const FILES: [(&str, usize); 3] = [("guides", 14), ("views", 200), ("consolidated", 30)];
+const FILES: [(&str, usize); 5] = [
+    ("guides", 14),
+    ("views", 200),
+    ("consolidated", 30),
+    ("connections", 80),
+    ("connection-pivot", 4),
+];
 
 #[test]
-fn guides_views_and_consolidations_are_read_as_from_the_other_format() {
+fn what_sheets_and_connections_say_is_read_as_from_the_other_format() {
     let dir = tempfile::tempdir().unwrap();
     let (ours, theirs) = (dir.path().join("a.xlsx"), dir.path().join("b.xlsx"));
     for (name, least) in FILES {
@@ -108,7 +119,7 @@ fn guides_views_and_consolidations_are_read_as_from_the_other_format() {
 }
 
 #[test]
-fn guides_views_and_consolidations_come_back_from_a_file_of_this_format() {
+fn what_sheets_and_connections_say_comes_back_from_a_file_of_this_format() {
     let dir = tempfile::tempdir().unwrap();
     let made = dir.path().join("a.xlsb");
     let (ours, theirs) = (dir.path().join("a.xlsx"), dir.path().join("b.xlsx"));
@@ -154,4 +165,66 @@ fn guides_out_of_their_order_are_named() {
     });
     assert_eq!(save_as(&odd, &made), ["phonetic guides"]);
     assert_eq!(cells(&made), cells(&fixture("guides.xlsx")));
+}
+
+/// A connection that says what no record does is left out, by name, and
+/// what hangs on it goes too: Excel does not open a file where a query
+/// table or a PivotTable names one that is not there.
+#[test]
+fn what_hangs_on_a_connection_goes_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, made) = (dir.path().join("odd.xlsx"), dir.path().join("a.xlsb"));
+    let back = dir.path().join("a.xlsx");
+    let odd_store = |from: &str| {
+        changed(&fixture(from), &odd, |_, text| {
+            text.replace(
+                r#"name="store" description"#,
+                r#"name="store" odd="1" description"#,
+            )
+            .replace(r#"name="store" type"#, r#"name="store" odd="1" type"#)
+        });
+    };
+    odd_store("connections.xlsx");
+    assert_eq!(save_as(&odd, &made), ["data connections"]);
+    assert_eq!(save_as(&made, &back), Vec::<&str>::new());
+    let there = wanted(&back);
+    let count = |start: &str| there.iter().filter(|w| w.contains(start)).count();
+    assert_eq!(count(": connection "), 9);
+    assert_eq!(count(": queryTable "), 2);
+    assert_eq!(count(": table "), 1);
+    assert!(
+        !there
+            .iter()
+            .any(|w| w.contains("tableType") || w.contains("queryTableFieldId"))
+    );
+
+    odd_store("connection-pivot.xlsx");
+    assert_eq!(
+        save_as(&odd, &made),
+        [
+            "PivotTables, whose cells become plain values",
+            "data connections"
+        ]
+    );
+    save_as(&made, &back);
+    assert_eq!(wanted(&back), Vec::<String>::new());
+}
+
+/// A parameter from a cell that cannot be said is asked for, and named.
+#[test]
+fn a_parameter_without_its_cell_is_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let (odd, made) = (dir.path().join("odd.xlsx"), dir.path().join("a.xlsb"));
+    let back = dir.path().join("a.xlsx");
+    changed(&fixture("connections.xlsx"), &odd, |_, text| {
+        text.replace(r#"cell="Page!$B$2""#, r#"cell="Page!$B$2+(""#)
+    });
+    assert_eq!(
+        save_as(&odd, &made),
+        ["some parameters of data connections"]
+    );
+    save_as(&made, &back);
+    let there = wanted(&back);
+    let mut asked = there.iter().filter(|w| w.contains("name=where"));
+    assert!(asked.next().is_some_and(|w| !w.contains("parameterType")));
 }

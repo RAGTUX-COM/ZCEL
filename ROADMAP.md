@@ -8591,8 +8591,9 @@ under "Not planned" with its reason.
   with it, out of the drawing too (`tests/xlsb_slicers.rs`). Scenarios
   and remembered sorts are written in the records Excel writes, byte for
   byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
-  on outside data or a Data Model, data connections, and the sort the AutoFilter of a sheet remembers, which
-  zcel's `.xlsx` loses as well. Read a second time the same day, and
+  of a cube or a Data Model, the Data Model's own connections but for those
+  to cells, and the sort the AutoFilter of a sheet remembers, which zcel's
+  `.xlsx` loses as well. Read a second time the same day, and
   fixed: records nested without end overflowed the stack; names a
   formula lists, records several caches share and caches and sheets the
   workbook names over and over are read once or come out of a room of the
@@ -8611,7 +8612,14 @@ under "Not planned" with its reason.
   shows found two more faults, both fixed: the mark of a text that a filter
   compares by order was missing, so Excel filtered PivotTables wrongly
   when it refreshed them, and it took no value of a data table that was
-  not written as a formula's result is. Excel drops the guides of notes
+  not written as a formula's result is. Data connections of databases,
+  web pages and texts, query tables and the PivotTables of a connection
+  are read and written since then too (`make-xlsb-connections.ps1`), alike
+  from both formats, and as Excel saves them again. The numbers the format
+  has for code pages of a text are in no specification; they were read
+  from what Excel saves for each. Decided: a connection of which something
+  is not known is left out whole and named, with the query tables and
+  PivotTables that hang on it. Excel drops the guides of notes
   when it opens a file of either format.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and

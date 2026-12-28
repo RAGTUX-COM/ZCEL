@@ -87,18 +87,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
-  PivotTables on outside data or a Data Model (their cells stay, as plain
-  values and formats) with their slicers and timelines, data
-  connections, embedded objects, links to other programs,
-  pictures and data types in cells and the errors newer than the format, such as
-  `#SPILL!` (which become `#VALUE!`), ActiveX controls,
-  the cells of an array formula past the two million a sheet's arrays are
-  written out for (they keep their values), scenarios with more than 32
-  cells and what a value in one has past 255 letters (Excel refuses
-  the first in an `.xlsx` too, and cuts the second), sheets of macros and dialogs, and the newer kind
-  of password on a chart sheet. zcel says which of them a workbook has and asks before it saves,
-  each time, also for what it left out when it opened the `.xlsb` it
-  saves into; Excel, which loses nothing, does not ask.
+  PivotTables of a cube or a Data Model (their cells stay, as plain
+  values and formats) with their slicers and timelines, the connections
+  through which a Data Model has its data, but for those to cells of the
+  workbook, embedded objects, links to other programs, pictures and data
+  types in cells and the errors newer than the format, such as `#SPILL!`
+  (which become `#VALUE!`), ActiveX controls, the cells of an array
+  formula past the two million a sheet's arrays are written out for
+  (they keep their values), scenarios with more than 32 cells and what a
+  value in one has past 255 letters (Excel refuses the first in an
+  `.xlsx` too, and cuts the second), sheets of macros and dialogs, and
+  the newer kind of password on a chart sheet. zcel says which of them a
+  workbook has and asks before it saves, each time, also for what it
+  left out when it opened the `.xlsb` it saves into; Excel, which loses
+  nothing, does not ask.
 - **Sources of Consolidate in an `.xlsb` file.** Excel notes beside each
   range that Data > Consolidate remembers the file it is in, also when that
   is the workbook itself. zcel does not compare that with the name of the
@@ -169,16 +171,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   published description, which could not be checked against Excel: it
   blocks them (Trust Center > File Block). Workbooks of Excel 4.0
   (`.xlw`), which hold their sheets another way, are refused.
-- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
-  read like the `.xlsx` Excel saves of it, with its charts, pictures,
+- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook
+  is read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
-  not contain: PivotTables on outside data or a Data Model (their cells
-  stay, as plain values and formats) with their slicers and timelines,
-  connections and queries, and which
-  Windows accounts may edit a protected range without its password.
-  Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
-  them, and Excel shows them. A formula zcel cannot decode keeps its
-  value. The message shown on opening names those the file has.
+  not contain: PivotTables of a cube or a Data Model (their cells stay,
+  as plain values and formats) with their slicers and timelines, the
+  connections through which a Data Model has its data, but for those to
+  cells of the workbook, and which Windows accounts may edit a protected
+  range without its password. Form controls of an `.xlsb` are not drawn;
+  the `.xlsx` you save has them, and Excel shows them. A formula zcel
+  cannot decode keeps its value. The message shown on opening names
+  those the file has.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
