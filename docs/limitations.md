@@ -1618,7 +1618,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2016 brought (waterfall, treemap and the rest) offer only their chart
   area, title, legend and data labels as parts to select. Tick marks, the
   category labels of a radar chart, walls and floors cannot be selected.
-  A legend entry can be selected and not deleted.
+  Delete and Backspace take the part selected, a point its whole series,
+  as in Excel; an entry taken out of a legend comes back only by Undo, or
+  by taking the legend away and putting it back.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. A part takes a solid
   fill, a gradient or none, an outline's colour, weight and dashes, and

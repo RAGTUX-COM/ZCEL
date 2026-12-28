@@ -7699,8 +7699,10 @@ and every chart element Excel can add can be added.
   Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
-  radar chart's category labels, walls and floors are not parts; a
-  legend entry is selected and cannot be deleted; a filled series of lines
+  radar chart's category labels, walls and floors are not parts; ~~a
+  legend entry is selected and cannot be deleted~~ (done 2026-12-27:
+  `Chart::legend_hidden`, whose places follow their series and trendlines
+  as measured in Excel); a filled series of lines
   takes no fill for its markers; gradients, pictures and effects on a part.
   Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
   plot area and a single label are dragged, and the legend and the plot

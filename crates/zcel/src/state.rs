@@ -3861,7 +3861,7 @@ impl GridState {
     /// Backspace: delete before the caret, or clear the active cell and start
     /// typing into it.
     pub fn backspace(&mut self) {
-        if self.editor.is_none() && (self.delete_diagram_node() || self.delete_drawing()) {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3876,7 +3876,7 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
-        if self.editor.is_none() && (self.delete_diagram_node() || self.delete_drawing()) {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3893,6 +3893,13 @@ impl GridState {
                 self.delete_cells(unticks);
             }
         }
+    }
+
+    /// What Delete, Backspace and Clear Contents all take first: the part
+    /// of a chart or the shape of a diagram that is selected, or else the
+    /// drawings that are. Says whether anything of them took the key.
+    pub(super) fn delete_drawn(&mut self) -> bool {
+        self.delete_chart_part() || self.delete_diagram_node() || self.delete_drawing()
     }
 
     /// Empties the selected cells. `unticks` is what becomes of the

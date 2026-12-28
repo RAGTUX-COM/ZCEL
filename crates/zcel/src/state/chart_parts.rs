@@ -297,8 +297,7 @@ impl GridState {
 
     /// Delete on a part of the selected chart: takes it out of the chart,
     /// one undoable step, and leaves the chart selected as a whole. Says
-    /// whether a part took the key; a point, a legend entry and the plot
-    /// area take it and stay.
+    /// whether a part took the key; the plot area takes it and stays.
     pub fn delete_chart_part(&mut self) -> bool {
         let (Some(part), Some((id, chart))) = (self.chart_part(), self.chart_alone()) else {
             return false;
@@ -457,19 +456,70 @@ mod tests {
         assert_eq!(chart(&s).all_series().count(), 1);
         s.undo();
         assert_eq!(chart(&s).all_series().count(), 2);
-        // A point cannot be deleted, and the chart is not deleted for it.
-        let point = Part::Point {
-            series: 0,
-            point: 0,
-        };
-        s.select_chart_part(Some(point));
+        // The plot area cannot be deleted, and the chart is not deleted for
+        // it.
+        s.select_chart_part(Some(Part::PlotArea));
         s.clear_contents();
         assert_eq!(s.book.drawings(s.sheet()).count(), 1);
-        assert_eq!(s.chart_part(), Some(point));
+        assert_eq!(s.chart_part(), Some(Part::PlotArea));
         // The chart as a whole is deleted.
         s.select_chart_part(None);
         s.clear_contents();
         assert_eq!(s.book.drawings(s.sheet()).count(), 0);
+    }
+
+    /// What Excel does with the two keys, part by part: both take what is
+    /// selected, a point its series, and none but the chart's area the
+    /// chart.
+    #[test]
+    fn delete_and_backspace_take_what_excel_takes() {
+        let point = Part::Point {
+            series: 0,
+            point: 1,
+        };
+        let grid = Part::Gridlines {
+            axis: 1,
+            minor: false,
+        };
+        for key in [GridState::delete, GridState::backspace] {
+            for part in [
+                Part::Legend,
+                Part::Title,
+                Part::Axis(0),
+                Part::Axis(1),
+                grid,
+                Part::Series(1),
+                point,
+                Part::LegendEntry(0),
+            ] {
+                let mut s = charted();
+                let (id, chart_was) = s.selected_chart().unwrap();
+                let mut titled = (*chart_was).clone();
+                titled.title = Some(zcel_core::chart::Source::text("Sales"));
+                assert!(s.edit_chart(id, titled));
+                let (was, steps) = (chart(&s), s.undo.len());
+                s.select_chart_part(Some(part));
+                key(&mut s);
+                assert_eq!(s.drawings().count(), 1, "{part:?}");
+                assert_ne!(chart(&s), was, "{part:?}");
+                assert_eq!(s.chart_part(), None);
+                assert!(s.selected_chart().is_some());
+                assert_eq!(s.undo.len(), steps + 1);
+                s.undo();
+                assert_eq!(chart(&s), was, "{part:?}");
+            }
+            let mut s = charted();
+            s.select_chart_part(Some(point));
+            key(&mut s);
+            assert_eq!(chart(&s).all_series().count(), 1);
+            s.select_chart_part(Some(Part::PlotArea));
+            let was = chart(&s);
+            key(&mut s);
+            assert_eq!((chart(&s), s.chart_part()), (was, Some(Part::PlotArea)));
+            s.select_chart_part(Some(Part::ChartArea));
+            key(&mut s);
+            assert_eq!(s.drawings().count(), 0);
+        }
     }
 
     #[test]

@@ -168,10 +168,7 @@ impl GridState {
         if self.editor.is_some() {
             return;
         }
-        if self.delete_chart_part() || self.delete_diagram_node() {
-            return;
-        }
-        if self.delete_drawing() || self.over_group(|s| s.delete_cells(None)) {
+        if self.delete_drawn() || self.over_group(|s| s.delete_cells(None)) {
             return;
         }
         self.delete_cells(None);

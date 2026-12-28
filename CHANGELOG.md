@@ -1102,6 +1102,12 @@ ordinary code changes meet the optimised build before a tag.
   signature lines selected took the cells under them, and a paste then
   moved those. They say now that these are not copied, and which were left
   out when other objects are selected too.
+- Delete and Backspace with a part of a chart selected (its legend, title,
+  an axis, a series) deleted the whole chart. They take that part alone, as
+  Clear Contents did and as Excel does; with the plot area selected they do
+  nothing. A point selected takes its series with it, and an entry of the
+  legend can be deleted by itself. Entries deleted in Excel are no longer
+  drawn, and stay deleted when the file is saved.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.
