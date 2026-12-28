@@ -133,6 +133,19 @@ impl Colors {
         place as u16 + 8
     }
 
+    /// The number of the colour nearest to `color`, and that colour.
+    pub(super) fn of_palette(&self, color: [u8; 3]) -> ([u8; 3], u16) {
+        let number = self.nearest(Color::Rgb(color), 8);
+        (self.palette[usize::from(number) - 8], number)
+    }
+
+    /// The colour of a number, black for one that is no colour.
+    fn shown(&self, number: u16) -> [u8; 3] {
+        let place = usize::from(number).checked_sub(8);
+        let color = place.and_then(|place| self.palette.get(place));
+        color.copied().unwrap_or_default()
+    }
+
     /// Whether the number of `color` says all of it.
     fn is_exact(&self, color: Color) -> bool {
         self.rgb(color)
@@ -156,6 +169,10 @@ pub(super) struct Styles {
     /// Each font's place, for the texts that have fonts of their own.
     known: HashMap<Font, u16>,
     numbers: Records,
+    /// The number of each number format's code, and the next free one.
+    codes: HashMap<String, u16>,
+    count: usize,
+    next: u16,
     /// The formats, and what is newer about each.
     formats: Vec<Vec<u8>>,
     newer: Vec<(u16, Vec<u8>)>,
@@ -172,6 +189,9 @@ impl Styles {
             fonts: Vec::new(),
             known: HashMap::new(),
             numbers: Records::default(),
+            codes: HashMap::new(),
+            count: 0,
+            next: OWN_NUMBERS,
             formats: Vec::new(),
             newer: Vec::new(),
             cells: Vec::new(),
@@ -285,8 +305,6 @@ impl Styles {
     /// another here, of which there are fewer.
     fn numbers_of(&mut self, root: &Node, lost: &mut Lost) -> HashMap<u16, u16> {
         let mut out = HashMap::new();
-        let mut next = OWN_NUMBERS;
-        let mut count = 0;
         for node in root
             .child("numFmts")
             .into_iter()
@@ -296,23 +314,19 @@ impl Styles {
             else {
                 continue;
             };
-            if count == MOST_NUMBERS {
+            if self.count == MOST_NUMBERS {
                 lost.add(MANY_NUMBERS);
                 out.insert(id, if id < OWN_NUMBERS { id } else { 0 });
                 continue;
             }
-            count += 1;
             let number = if id < OWN_NUMBERS {
                 id
             } else {
-                next += 1;
-                next - 1
+                self.next += 1;
+                self.next - 1
             };
             out.insert(id, number);
-            let mut data = Vec::new();
-            data.u16(number);
-            data.long(&unescape_excel(code));
-            self.numbers.put(0x041E, &data);
+            self.put_number(number, &unescape_excel(code));
         }
         out
     }
@@ -368,6 +382,74 @@ impl Styles {
         nearest.unwrap_or(0) as u16
     }
 
+    /// The workbook's own font, in the size `size`.
+    pub(super) fn first_font(&self, size: f64) -> ChartFont {
+        let first = &self.fonts[0].0;
+        let units = first[16..].as_chunks::<2>().0;
+        let units: Vec<u16> = units.iter().map(|u| u16::from_le_bytes(*u)).collect();
+        ChartFont {
+            name: String::from_utf16_lossy(&units),
+            size,
+            ..ChartFont::default()
+        }
+    }
+
+    /// The record of the font `number`, and its colour.
+    pub(super) fn font_data(&self, number: u16) -> (&[u8], [u8; 3]) {
+        // There is none of the number 4.
+        let place = usize::from(number) - usize::from(number > 4);
+        let font = &self.fonts[place.min(self.fonts.len() - 1)].0;
+        let color = u16::from_le_bytes([font[4], font[5]]);
+        (font, self.colors.shown(color))
+    }
+
+    /// The number of a font text in a chart has.
+    pub(super) fn font_of_chart(&mut self, look: &ChartFont, color: Color, lost: &mut Lost) -> u16 {
+        let mut out = Vec::new();
+        out.u16((look.size.clamp(1., 409.) * 20.).round() as u16);
+        out.u16(u16::from(look.italic) << 1 | u16::from(look.strike) << 3);
+        out.u16(self.colors.nearest(color, 0x7FFF));
+        out.u16(if look.bold { 700 } else { 400 });
+        out.u16(look.vertical);
+        out.push(look.underline);
+        out.extend([0; 3]);
+        let units = super::records::limited(&look.name, 255);
+        out.extend([units.len() as u8, 1]);
+        out.extend(units.iter().flat_map(|unit| unit.to_le_bytes()));
+        self.number_of_text(Font(out), lost)
+    }
+
+    /// The number of the format `code`, which is one more if none has it.
+    pub(super) fn number_of(&mut self, code: &str, lost: &mut Lost) -> u16 {
+        if let Some(number) = self.codes.get(code) {
+            return *number;
+        }
+        let usual = (0..50).find(|id| crate::layout::builtin_format(*id) == Some(code));
+        if let Some(number) = usual {
+            return number as u16;
+        }
+        if code == "General" {
+            return 0;
+        }
+        if self.count >= MOST_NUMBERS {
+            lost.add(MANY_NUMBERS);
+            return 0;
+        }
+        let number = self.next;
+        self.next += 1;
+        self.put_number(number, code);
+        number
+    }
+
+    fn put_number(&mut self, number: u16, code: &str) {
+        self.count += 1;
+        self.codes.entry(code.to_owned()).or_insert(number);
+        let mut data = Vec::new();
+        data.u16(number);
+        data.long(code);
+        self.numbers.put(0x041E, &data);
+    }
+
     /// The number of the font a piece of text has as `node`.
     pub(super) fn font_of_text(&mut self, node: &Node, lost: &mut Lost) -> u16 {
         let color = color(node.child("color"));
@@ -375,6 +457,10 @@ impl Styles {
             lost.add(LOOSE_COLORS);
         }
         let font = self.font(node);
+        self.number_of_text(font, lost)
+    }
+
+    fn number_of_text(&mut self, font: Font, lost: &mut Lost) -> u16 {
         let place = match self.known.get(&font) {
             Some(place) => *place,
             None if self.fonts.len() >= MOST_FONTS => {
@@ -662,6 +748,21 @@ impl Styles {
 pub(super) struct Text {
     pub text: String,
     pub runs: Vec<(u16, u16)>,
+}
+
+/// How text in a chart looks, in points.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ChartFont {
+    pub name: String,
+    pub size: f64,
+    /// Its size was said.
+    pub sized: bool,
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub underline: u8,
+    /// 1 above the line, 2 below it.
+    pub vertical: u16,
 }
 
 /// What a format is made of besides its own element.

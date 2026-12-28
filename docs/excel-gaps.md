@@ -280,7 +280,7 @@ on Microsoft's list is in zcel.
 | ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
 | ~~Saving as `.xlsb`~~ Done 2026-12-24 | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | ~~Saving as `.ods`~~ Done 2026-12-24 | OpenDocument | read, not written | an ODF writer | L | none | File > Save As | 0.4-K |
-| Saving as `.xls`: ~~cells, formats, rules, notes and page setup~~ Done 2026-12-27; pictures, shapes, charts, PivotTables, controls and macros | Excel 97-2003 | written but for those (`zcel_io/src/binary/xls/write.rs`) | the drawing, chart and PivotTable records | L | none | File > Save As | 0.4-K |
+| Saving as `.xls`: ~~cells, formats, rules, notes and page setup~~ Done 2026-12-27; ~~pictures, shapes and charts~~ Done 2026-12-28; PivotTables, controls and macros | Excel 97-2003 | written but for those (`zcel_io/src/binary/xls/write.rs`) | the PivotTable and control records | L | none | File > Save As | 0.4-K |
 | ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned

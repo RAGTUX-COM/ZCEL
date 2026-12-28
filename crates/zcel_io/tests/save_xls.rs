@@ -36,14 +36,6 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
         ("corpus-conditional.xlsx", 10),
         ("twins-rules.ods.xlsx", 7),
     ]),
-    // Charts, which are not written yet.
-    ("drawings", &[
-        ("corpus-charts.xlsx", 1),
-        ("twins-objects.ods.xlsx", 1),
-        ("twins-objects.xls.xlsx", 1),
-        ("twins-objects.xlsx", 1),
-        ("twins-objects95.xls.xlsx", 1),
-    ]),
     // LET, LAMBDA and what else has no older form is `=#VALUE!`; names of
     // tables are their cells.
     ("input", &[
@@ -148,12 +140,14 @@ fn each_thing_left_out_has_its_words() {
     let plain = saved::saved(&book, dir.path(), "plain.xlsx");
     assert_eq!(left_out(&plain), Vec::<&str>::new());
     for (name, what) in [
-        ("corpus/charts.xlsx", "charts"),
+        // Those of Excel 2016 and later: treemaps, funnels and their like.
+        ("excel-oracle/chart-ex.xlsx", "charts"),
+        (
+            "excel-oracle/secondary-axes.xlsx",
+            "axes of charts that cross at the least value",
+        ),
         ("excel-oracle/smartart.xlsx", "SmartArt and slicers"),
         ("excel-oracle/pictures.xlsx", "the picture behind a sheet"),
-        // What an .xls has that is not read from it is named when the file
-        // is saved over.
-        ("twins/objects.xls", "charts"),
         (
             "excel-oracle/threads-src.xlsx",
             "threads of comments, which become notes",
@@ -195,6 +189,63 @@ fn each_thing_left_out_has_its_words() {
         let all = left_out(&fixture(name));
         assert!(all.contains(&what), "{name}: {all:?}");
     }
+    for name in [
+        "corpus/charts.xlsx",
+        "excel-oracle/chart-extras.xlsx",
+        "excel-oracle/chart-sheets.xlsx",
+        "twins/objects.xls",
+    ] {
+        assert_eq!(left_out(&fixture(name)), Vec::<&str>::new(), "{name}");
+    }
+}
+
+/// The same of what a chart has.
+#[test]
+fn what_charts_lose_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsx");
+    let long = format!(
+        "<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>{}</a:t></a:r></a:p></c:rich></c:tx></c:title>",
+        "long ".repeat(60)
+    );
+    let picture = "</c:valAx><c:spPr><a:blipFill/>";
+    let round = r#"<c:roundedCorners val="1"/><c:chart>"#;
+    for (from, to, what) in [
+        ("<c:chart>", round, "rounded corners of charts"),
+        (
+            "<c:chart>",
+            &format!("<c:chart>{long}"),
+            "the ends of long titles in charts",
+        ),
+        (
+            "</c:valAx><c:spPr><a:noFill/>",
+            picture,
+            "pictures charts are filled with",
+        ),
+    ] {
+        changed(
+            "excel-oracle/charts-src.xlsx",
+            &path,
+            "xl/charts/chart1.xml",
+            |text| {
+                let text = cut(&text, "<c:roundedCorners", "/>");
+                let text = cut(&text, "<c:title>", "</c:title>");
+                assert!(text.contains(from), "{from}");
+                text.replacen(from, to, 1)
+            },
+        );
+        let all = left_out(&path);
+        assert!(all.contains(&what), "{what}: {all:?}");
+    }
+}
+
+/// `text` without its first piece from `start` to `end`.
+fn cut(text: &str, start: &str, end: &str) -> String {
+    let Some(from) = text.find(start) else {
+        return text.to_owned();
+    };
+    let to = from + text[from..].find(end).unwrap() + end.len();
+    text[..from].to_owned() + &text[to..]
 }
 
 /// A sheet larger than the format's 65,536 rows and 256 columns loses

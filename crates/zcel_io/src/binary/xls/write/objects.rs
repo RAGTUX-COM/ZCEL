@@ -156,6 +156,8 @@ pub(super) struct Piece {
     pub art: Vec<u8>,
     pub object: Vec<u8>,
     pub text: Option<Said>,
+    /// The records of a chart, which come after its object.
+    pub chart: Vec<u8>,
     /// Where in `art` its number goes.
     pub number_at: usize,
 }
@@ -216,8 +218,8 @@ impl Writer<'_> {
             pieces.push(Piece {
                 art: shape(201, &look, &anchor, 0),
                 object: object(LIST, 0, 0x2101, &ARROW),
-                text: None,
                 number_at: 16,
+                ..Piece::default()
             });
         }
         let before_notes = pieces.len();
@@ -257,6 +259,7 @@ impl Writer<'_> {
                     ..Said::default()
                 }),
                 number_at: 16,
+                ..Piece::default()
             });
         }
         let count = pieces.len();
@@ -291,6 +294,7 @@ impl Writer<'_> {
             out.put(0x00EC, &start);
             start.clear();
             out.put(0x005D, &piece.object);
+            out.0.append(&mut piece.chart);
             if let Some(said) = &piece.text {
                 out.put(0x00EC, &TEXT);
                 put_text(said, out);

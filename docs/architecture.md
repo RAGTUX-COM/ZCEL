@@ -147,7 +147,12 @@ does not model and what was not understood, so the user is told once.
   property is marked as Excel marks it and it says again which cells the
   shape is over and how it moves with them; without these it passes it over
   and shows the older form. A picture has the package only for what the
-  older properties cannot say, since its image is in it once more.
+  older properties cannot say, since its image is in it once more. A chart
+  is a substream of records (`write/charts.rs`) with the XML of its looks
+  and texts in newer ones beside them, each with a checksum over the older
+  records it goes with (`chart_sums.rs`). Excel takes the older ones when
+  that is wrong, so a colour or a font must be written first and summed
+  after.
   The reader (`drawings.rs`) takes the package unless the older form says
   something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.

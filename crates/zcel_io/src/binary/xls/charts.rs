@@ -429,7 +429,12 @@ impl<'a> Reader<'a, '_, '_, '_> {
         out += &self.plot(&groups);
         out += &self.legend(&groups);
         out += &flag("plotVisOnly", flags & 2 != 0);
-        let blank = settings.map_or(0, |s| s.u8(2));
+        // Newer versions let more kinds choose than there were before.
+        let blank = match number_in(&more, 0x66).map(|v| v as u16) {
+            Some(0x67) => 0,
+            Some(0x69) => 2,
+            _ => settings.map_or(0, |s| s.u8(2)),
+        };
         out += &element(
             "dispBlanksAs",
             match blank {
@@ -2085,8 +2090,9 @@ impl<'a> Reader<'a, '_, '_, '_> {
             None => out += &element("custUnit", plain(units.f64(6).max(f64::MIN_POSITIVE))),
         }
         if units.u16(14) & 2 != 0 {
-            let label = units.first(TEXT);
-            match label {
+            match units.first(TEXT) {
+                // Excel writes the label that was taken away, marked so.
+                Some(label) if label.u16(24) & 0x40 != 0 => {}
                 Some(label) => {
                     out += &self
                         .title(label, "dispUnitsLbl")

@@ -2,6 +2,7 @@
 
 mod saved;
 
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 use saved::fixture;
@@ -22,9 +23,10 @@ fn charts(book: &Book) -> Vec<Chart> {
 
 /// A chart without what is the program's of it: the values it was last
 /// drawn with, which an .xls has for no cells of its own, the places of
-/// formulas in the part, and the gallery's number.
+/// formulas in the part, and the gallery's numbers.
 fn bare(mut chart: Chart) -> Chart {
     chart.style = None;
+    chart.palette = 0;
     chart.other_formulas.clear();
     let clear = |source: &mut Option<Source>| {
         if let Some(source) = source {
@@ -199,4 +201,224 @@ fn chart_sheets_are_sheets() {
         sheets.iter().map(told).collect::<Vec<_>>()
     });
     assert_eq!(old, new);
+}
+
+/// Saved as an .xls and read again, charts are what they were.
+#[test]
+fn charts_are_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    for name in [
+        "chart-3d-views",
+        "chart-draw",
+        "chart-elements",
+        "chart-extras",
+        "chart-layouts",
+        "chart-part-formats",
+        "chart-part-formats-more",
+        "chart-part-layouts",
+        "chart-part-options",
+        "chart-sheets",
+        "chart-styles-gallery",
+        "chart-text",
+        "charts-src",
+        "secondary-axes",
+    ] {
+        let path = fixture(&format!("excel-oracle/{name}.xlsx"));
+        let book = zcel_io::load(&path).unwrap().book;
+        let target = dir.path().join(format!("{name}.xls"));
+        zcel_io::save_as(&book, book.first_sheet(), &target, Some(&path)).unwrap();
+        let again = zcel_io::load(&target).unwrap().book;
+        let (old, new) = (charts(&book), charts(&again));
+        assert_eq!(old.len(), new.len(), "{name}");
+        for (i, (old, new)) in old.iter().zip(&new).enumerate() {
+            // An axis that crosses at the least value and the colour of a
+            // wall, which Excel's own .xls of these does not hold either;
+            // and a label of one point says the look it has, where the part
+            // leaves it to the series.
+            if [
+                ("chart-3d-views", 5),
+                ("chart-layouts", 6),
+                ("chart-part-formats-more", 9),
+                ("chart-part-layouts", 15),
+                ("chart-part-layouts", 17),
+                ("chart-text", 1),
+                ("chart-text", 3),
+                ("secondary-axes", 7),
+            ]
+            .contains(&(name, i))
+            {
+                assert_eq!(told(old), told(new), "{name} {i}");
+                continue;
+            }
+            let mut found = differences(new, old);
+            // Nor that a group has markers of which no series shows one, and
+            // that bars which stand on each other were not said to.
+            found.retain(|line| {
+                line != "markers: false, for markers: true,"
+                    && line != "overlap: 1.0, for overlap: 0.0,"
+            });
+            if !found.is_empty() {
+                wrong.push(format!("{name} {i}: {found:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The sums that tie the newer records of texts and looks to the older ones
+/// are those Excel writes: it reads the newer only then. The workbook has
+/// words in several looks, turned, struck through, raised and in two lines.
+#[test]
+fn newer_records_of_text_have_the_sums_of_excel() {
+    let sums = |path: &std::path::Path| {
+        let bytes = std::fs::read(path).unwrap();
+        let mut file = cfb::CompoundFile::open(std::io::Cursor::new(bytes)).unwrap();
+        let mut stream = Vec::new();
+        file.open_stream("Workbook")
+            .unwrap()
+            .read_to_end(&mut stream)
+            .unwrap();
+        let mut out = std::collections::BTreeSet::new();
+        let mut rest = &stream[..];
+        while let [a, b, c, d, more @ ..] = rest {
+            let kind = u16::from_le_bytes([*a, *b]);
+            let (data, after) = more.split_at(u16::from_le_bytes([*c, *d]).into());
+            if matches!(kind, 0x08A5 | 0x08A6) {
+                let sum = u32::from_le_bytes(data[12..16].try_into().unwrap());
+                out.insert((kind, sum));
+            }
+            rest = after;
+        }
+        out
+    };
+    let source = fixture("excel-oracle/chart-text.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("text.xls");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
+    let (ours, excels) = (sums(&path), sums(&fixture("excel-oracle/chart-text.xls")));
+    let missing: Vec<_> = excels.difference(&ours).collect();
+    // The four in more than one look have other fonts under the runs here.
+    assert_eq!(missing.len(), 4, "{missing:X?}");
+    assert!(missing.iter().all(|(kind, _)| *kind == 0x08A6));
+}
+
+/// Charts Excel wrote stay through saving in place, and again, and one
+/// changed in between is what it became.
+#[test]
+fn charts_stay_when_a_file_is_saved_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["chart-extras", "chart-sheets", "chart-3d-views"] {
+        let path = dir.path().join(format!("{name}.xls"));
+        std::fs::copy(fixture(&format!("excel-oracle/{name}.xls")), &path).unwrap();
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let before = charts(&book);
+        for round in 0..2 {
+            zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+            let loaded = zcel_io::load(&path).unwrap();
+            assert_eq!(loaded.report.summary(), None, "{name}");
+            book = loaded.book;
+            let after = charts(&book);
+            assert_eq!(before.len(), after.len(), "{name}");
+            for (i, (before, after)) in before.iter().zip(&after).enumerate() {
+                assert_eq!(
+                    differences(after, before),
+                    Vec::<String>::new(),
+                    "{name} {i} {round}"
+                );
+            }
+        }
+        let place = book.sheet_ids().into_iter().find_map(|sheet| {
+            let drawing = book.drawings(sheet).find_map(|d| match &d.kind {
+                DrawingKind::Chart(chart) => Some((d.id, (**chart).clone())),
+                _ => None,
+            });
+            drawing.map(|(id, chart)| (sheet, id, chart))
+        });
+        let (sheet, id, mut chart) = place.unwrap();
+        chart.value_axis.max = Some(12_345.);
+        assert!(book.set_chart(sheet, id, chart));
+        zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+        let again = charts(&zcel_io::load(&path).unwrap().book);
+        assert!(
+            again.iter().any(|c| c.value_axis.max == Some(12_345.)),
+            "{name}"
+        );
+    }
+}
+
+/// Chart sheets keep their place, their name and their page.
+#[test]
+fn chart_sheets_are_written() {
+    let source = fixture("excel-oracle/chart-sheets.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sheets.xls");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
+    let told = |book: &Book| {
+        let sheets = book.sheet_ids();
+        let told = |s: &_| {
+            (
+                book.sheet_name(*s).to_owned(),
+                book.is_chart_sheet(*s),
+                format!("{:?}", book.page_setup(*s)),
+            )
+        };
+        sheets.iter().map(told).collect::<Vec<_>>()
+    };
+    assert_eq!(told(&book), told(&again));
+}
+
+/// Whatever the numbers in a chart's part are, saving it as an .xls ends
+/// with a file that is read again.
+#[test]
+fn odd_charts_do_no_harm() {
+    let odd = ["-1", "0", "65536", "4294967296", "1e308", "NaN", "", "x"];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("odd.xlsx");
+    let target = dir.path().join("odd.xls");
+    let mut seed = 11_u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as usize
+    };
+    for round in 0..24 {
+        let name = ["chart-extras", "chart-draw", "chart-text", "chart-3d-views"][round % 4];
+        let from = std::fs::read(fixture(&format!("excel-oracle/{name}.xlsx"))).unwrap();
+        let mut from = zip::ZipArchive::new(std::io::Cursor::new(from)).unwrap();
+        let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for i in 0..from.len() {
+            let mut entry = from.by_index(i).unwrap();
+            let part = entry.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            if part.starts_with("xl/charts/chart") {
+                let text = String::from_utf8(data).unwrap();
+                let mut made = String::new();
+                for (i, piece) in text.split("val=\"").enumerate() {
+                    if i == 0 {
+                        made += piece;
+                        continue;
+                    }
+                    let (value, rest) = piece.split_once('"').unwrap();
+                    let odd = (next() % 12 == 0).then(|| odd[next() % odd.len()]);
+                    made += &format!("val=\"{}\"{rest}", odd.unwrap_or(value));
+                }
+                data = made.into_bytes();
+            }
+            let options = zip::write::SimpleFileOptions::default();
+            out.start_file(part, options).unwrap();
+            out.write_all(&data).unwrap();
+        }
+        out.finish().unwrap();
+        let Ok(loaded) = zcel_io::load(&path) else {
+            continue;
+        };
+        let book = loaded.book;
+        zcel_io::save_as(&book, book.first_sheet(), &target, Some(&path)).unwrap();
+        let again = zcel_io::load(&target).unwrap().book;
+        assert_eq!(charts(&book).len(), charts(&again).len(), "{name} {round}");
+    }
 }

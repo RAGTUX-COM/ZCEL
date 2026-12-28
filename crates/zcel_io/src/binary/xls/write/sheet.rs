@@ -7,7 +7,7 @@ use std::io::BufRead;
 use zcel_core::CellRef;
 use zcel_core::formula::shift_references_wrapping;
 
-use super::super::super::source::{is_set, number, rect, rects, whole};
+use super::super::super::source::{is_set, links, number, part, rect, rects, whole};
 use super::super::super::xlsb::write::styles::{color, words};
 use super::super::super::xlsb::write::tokens::{ERRORS, Place};
 use super::super::super::xlsb::{PANES, Range, SORTING, rk};
@@ -623,6 +623,56 @@ impl Writer<'_> {
         Some(found)
     }
 
+    /// A sheet that is a chart.
+    pub(super) fn chart_sheet(&mut self, part_name: &str, place: usize) -> Vec<u8> {
+        let archive = self.archive;
+        let root = part(archive, part_name).unwrap_or_default();
+        let mut page = Records::default();
+        self.tab(&root, &mut page);
+        // It lies on its side where that is not said.
+        self.page(&root, part_name, &mut page);
+        self.protection(&root, &mut page);
+        let mut after = Records::default();
+        let views = root.child("sheetViews");
+        let view = views.and_then(|v| v.child("sheetView"));
+        let selected = view.is_some_and(|v| is_set(v, "tabSelected", false));
+        self.selected += u16::from(selected);
+        let mut data = Vec::new();
+        data.u16(if selected { 0x0602 } else { 2 });
+        data.extend([0, 0, 0, 0, 0, 0, 0, 0]);
+        after.put(0x023E, &data);
+        let zoom = view.and_then(|v| whole::<u16>(v, "zoomScale"));
+        if let Some(zoom) = zoom.filter(|z| (10..=400).contains(z)) {
+            let mut data = Vec::new();
+            data.u16(zoom);
+            data.u16(100);
+            after.put(0x00A0, &data);
+        }
+        self.code_name(&root, &mut after);
+        self.unsaid(&root);
+        let drawing = root.child("drawing").and_then(|d| d.get("r:id"));
+        let drawing = drawing.and_then(|id| links(archive, part_name).remove(id));
+        let charts = drawing
+            .map(|d| links(archive, &d.target))
+            .unwrap_or_default();
+        let chart = charts.into_values().find(|l| l.kind == "chart");
+        // About as large as a page is.
+        let size = [700., 520.];
+        let made = chart.and_then(|c| {
+            let around = [std::mem::take(&mut page), std::mem::take(&mut after)];
+            self.chart(&c.target, place, size, Some(around))
+        });
+        made.unwrap_or_else(|| {
+            self.lost.add("charts");
+            let mut out = Records::default();
+            out.put(BEGIN, &super::beginning(0x20));
+            out.0.append(&mut page.0);
+            out.0.append(&mut after.0);
+            out.mark(END);
+            out.0
+        })
+    }
+
     /// Everything after the last row.
     fn after(&mut self, root: &Node, part: &str, place: usize, sizes: &Sizes, out: &mut Records) {
         self.objects(root, part, place, sizes, out);
@@ -651,13 +701,25 @@ impl Writer<'_> {
         self.rules(root, place, out);
         self.links(root, part, out);
         self.validations(root, place, out);
+        self.code_name(root, out);
+        self.watches(root, out);
+        self.tab(root, out);
+        self.features(root, out);
+        self.unsaid(root);
+    }
+
+    fn code_name(&self, root: &Node, out: &mut Records) {
         let properties = root.child("sheetPr");
         if let Some(name) = properties.and_then(|p| p.get("codeName")) {
             let mut data = Vec::new();
             data.long(&unescape_excel(name));
             out.put(0x01BA, &data);
         }
-        self.watches(root, out);
+    }
+
+    /// The colour of the sheet's tab.
+    fn tab(&self, root: &Node, out: &mut Records) {
+        let properties = root.child("sheetPr");
         let tab = color(properties.and_then(|p| p.child("tabColor")));
         let index = self.styles.colors.nearest(tab, 0x7F);
         if index != 0x7F {
@@ -669,8 +731,6 @@ impl Writer<'_> {
             data.newer_color(tab);
             out.newer(0x0862, &data);
         }
-        self.features(root, out);
-        self.unsaid(root);
     }
 
     /// Names what a sheet has and is not written.
@@ -826,20 +886,42 @@ impl Sizes {
         }
     }
 
-    /// The row `down` pixels below the start of `row`, and how far in it.
-    pub(super) fn below(&self, row: u32, down: f64) -> (u32, f64) {
-        let tops = self.tops.get_or_init(|| {
+    /// Where each row starts, and the last ends.
+    fn tops(&self) -> &[u64] {
+        self.tops.get_or_init(|| {
             let mut at = 0;
             let ends = (0..65_536).map(|row| {
                 at += u64::from(self.height(row));
                 at
             });
             [0].into_iter().chain(ends).collect()
-        });
+        })
+    }
+
+    /// The row `down` pixels below the start of `row`, and how far in it.
+    pub(super) fn below(&self, row: u32, down: f64) -> (u32, f64) {
+        let tops = self.tops();
         let at = tops[row.min(65_536) as usize] as f64 + down;
         // The last that starts there or before; at the end of one, that one.
         let row = tops.partition_point(|top| (*top as f64) < at).max(1) - 1;
         (row as u32, at - tops[row] as f64)
+    }
+
+    /// How large what lies between two corners in cells is, in points.
+    pub(super) fn points(&self, corners: &[u16; 8]) -> [f64; 2] {
+        let [c1, x1, r1, y1, c2, x2, r2, y2] = corners.map(u32::from);
+        let across = |col: u32, part: u32| {
+            let before: u32 = (0..col).map(|col| self.width(col)).sum();
+            f64::from(before) + f64::from(self.width(col) * part) / 1024.
+        };
+        let down = |row: u32, part: u32| {
+            let inside = f64::from(self.height(row) * part) / 256.;
+            self.tops()[row.min(65_536) as usize] as f64 + inside
+        };
+        [
+            (across(c2, x2) - across(c1, x1)) * 0.75,
+            (down(r2, y2) - down(r1, y1)) * 0.75,
+        ]
     }
 
     pub(super) fn width(&self, col: u32) -> u32 {

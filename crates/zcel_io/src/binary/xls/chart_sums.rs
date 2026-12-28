@@ -47,6 +47,70 @@ pub(super) fn of(line: &[u8], area: &[u8], gel: &[u8]) -> Option<u32> {
     Some(sum(&data))
 }
 
+/// How text looks: its font's record, its colour and how it is turned.
+#[derive(Clone, Copy)]
+pub(super) struct Look<'a> {
+    pub font: &'a [u8],
+    pub color: [u8; 3],
+    pub turn: u8,
+}
+
+impl Look<'_> {
+    /// What of the font is summed ([MS-XLS] 2.5.215). That it is bold is in
+    /// its weight alone, whatever the description says.
+    fn put(&self, data: &mut Vec<u8>) {
+        let mut font = [0; 16];
+        let said = self.font.len().min(16);
+        font[..said].copy_from_slice(&self.font[..said]);
+        data.extend(self.font.get(16..).unwrap_or_default());
+        data.extend([font[0], font[1], 0, 0]);
+        // Slanted, and struck through.
+        data.extend([font[2] & 2 | (font[2] & 8) << 4, 0, 0, 0]);
+        data.extend(&font[6..13]);
+        data.push(0);
+        data.extend(self.color);
+        data.push(0);
+    }
+}
+
+/// How the background of text is drawn: not at all.
+const CLEAR: [u8; 4] = [0x0D, 1, 0, 0];
+
+/// The sum of text of which only the look is said; `align` is 2 and 2 for
+/// one with a place of its own, 2 and 0 at an axis, and 0 and 0 at an axis
+/// of values and elsewhere.
+pub(super) fn of_text(look: Look, align: [u8; 2]) -> u32 {
+    let mut data = Vec::new();
+    look.put(&mut data);
+    data.extend(CLEAR);
+    data.push(look.turn);
+    data.extend([align[0], 0, 0, 0, align[1], 0, 0, 0, 0]);
+    sum(&data)
+}
+
+/// The sum of text with its words, and of the runs in it that look
+/// otherwise; `format` is the number of its format.
+pub(super) fn of_words(
+    look: Look,
+    is_title: bool,
+    format: u8,
+    text: &[u16],
+    runs: &[(u16, Look)],
+) -> u32 {
+    let mut data = Vec::new();
+    look.put(&mut data);
+    data.extend(CLEAR);
+    let turn = u16::from(look.turn) << 3 | if is_title { 0 } else { 0x1000 };
+    data.extend(turn.to_le_bytes());
+    data.extend([0x90, 0, 7, format]);
+    data.extend(text.iter().flat_map(|unit| unit.to_le_bytes()));
+    for (at, look) in runs {
+        data.extend(at.to_le_bytes());
+        look.put(&mut data);
+    }
+    sum(&data)
+}
+
 /// The same of a marker's record and the area's beside it.
 pub(super) fn of_marker(marker: &[u8], area: &[u8], gel: &[u8]) -> Option<u32> {
     let mut data = Vec::new();
@@ -113,5 +177,50 @@ mod tests {
             0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4E, 0, 0x4D, 0,
         ];
         assert_eq!(of(&line, &none, &[]), Some(0x03AC_5DC1));
+    }
+
+    /// Of text the description leaves some out; these are Excel's.
+    #[test]
+    fn sums_of_text_are_those_excel_writes() {
+        let font = |head: [u8; 11], name: &str| {
+            let mut out = head.to_vec();
+            out.extend([0, 0, 0, name.len() as u8, 1]);
+            out.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+            out
+        };
+        let gray = [0x33; 3];
+        let small = font([0xB4, 0, 0, 0, 0x3F, 0, 0x90, 1, 0, 0, 0], "Aptos Narrow");
+        let look = Look {
+            font: &small,
+            color: gray,
+            turn: 0,
+        };
+        assert_eq!(of_text(look, [0, 0]), 0xB8CE_1ADB);
+        assert_eq!(of_text(look, [2, 0]), 0xB89C_A49D);
+        let words = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+        let large = font([0x18, 1, 0, 0, 0x3F, 0, 0x90, 1, 0, 0, 0], "Aptos Narrow");
+        let look = Look {
+            font: &large,
+            ..look
+        };
+        assert_eq!(of_words(look, true, 0, &words("Pie"), &[]), 0x445E_9A46);
+
+        // A label with its second letter raised, and the end of its text.
+        let plain = [0xC8, 0, 0, 0, 8, 0, 0x90, 1, 0, 0, 0];
+        let raised = [0xC8, 0, 0, 0, 8, 0, 0x90, 1, 1, 0, 0];
+        let last = [0xDC, 0, 0, 0, 8, 0, 0x90, 1, 0, 0, 0];
+        let [plain, raised, mut last] = [plain, raised, last].map(|f| font(f, "Aptos Narrow"));
+        // The family of its font.
+        last[11] = 2;
+        let look = |font| Look {
+            font,
+            color: [0; 3],
+            turn: 0,
+        };
+        let runs = [(0, look(&plain)), (1, look(&raised)), (2, look(&last))];
+        assert_eq!(
+            of_words(look(&plain), false, 0, &words("x2"), &runs),
+            3_062_269_567
+        );
     }
 }

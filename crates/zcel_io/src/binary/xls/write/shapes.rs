@@ -50,8 +50,8 @@ const RELATIONS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/r
 /// What shapes are drawn with: the theme's colours, lines and fills.
 #[derive(Default)]
 pub(super) struct Looks {
-    colors: Vec<u32>,
-    theme: ShapeTheme,
+    pub(super) colors: Vec<u32>,
+    pub(super) theme: ShapeTheme,
 }
 
 impl Looks {
@@ -65,7 +65,7 @@ impl Looks {
         }
     }
 
-    fn color(&self, color: &ShapeColor, asked: Rgba) -> Rgba {
+    pub(super) fn color(&self, color: &ShapeColor, asked: Rgba) -> Rgba {
         color.resolve(&self.colors, asked)
     }
 }
@@ -477,6 +477,24 @@ impl Writer<'_> {
                 false
             }
             "graphicFrame" => {
+                let wrapped = wrapped(&element.xml, spaces);
+                let object = shapes::frame(&wrapped);
+                let of = |name: &str| {
+                    let at = element.xml.find(name)?;
+                    Tag::parse(&element.xml[element.xml[..at].rfind('<')?..])
+                };
+                let link = of(":chart ").and_then(|tag| drawing.links.get(&tag.get("r:id")?));
+                let link = link.filter(|l| l.kind == "chart" && !l.external);
+                if let (Some(object), Some(link)) = (&object, link) {
+                    let found = Found {
+                        element,
+                        object,
+                        spaces,
+                    };
+                    if self.chart_shape(&link.target, &found, at, drawing, out) {
+                        return true;
+                    }
+                }
                 let is_chart =
                     element.xml.contains("/chart\"") || element.xml.contains("/chartex\"");
                 self.lost.add(if is_chart {
@@ -578,6 +596,7 @@ impl Writer<'_> {
             art,
             object,
             text: None,
+            chart: Vec::new(),
             number_at,
         };
     }
@@ -609,6 +628,47 @@ impl Writer<'_> {
             0x0002_0000
         };
         properties.put(0x03BF, hidden);
+    }
+
+    /// The chart of the part `name`; whether it could be read.
+    fn chart_shape(
+        &mut self,
+        name: &str,
+        found: &Found,
+        at: &At,
+        drawing: &Drawing,
+        out: &mut Gathered,
+    ) -> bool {
+        let size = match at {
+            At::Cells(_, corners, _) => drawing.sizes.points(corners),
+            At::Group => [found.object.place.w, found.object.place.h].map(|side| side / 12_700.),
+        };
+        let Some(chart) = self.chart(name, drawing.sheet, size, None) else {
+            return false;
+        };
+        let mut properties = Properties::default();
+        self.common(&mut properties, found, drawing);
+        // It is not turned, and its inside and its line are the chart's.
+        properties.put(0x007F, 0x0104_0104);
+        properties.put(0x00BF, 0x0008_0008);
+        properties.put(0x0181, 0x0800_004E);
+        properties.put(0x01BF, 0x0010_0011);
+        properties.put(0x01FF, 0x0008_0008);
+        let mut inside = kind_part(201, 0, found.object, at);
+        inside.extend(properties.write(0xF00B));
+        inside.extend(place_part(found.object, at));
+        inside.extend(shape_part(0, 0xF011, &[]));
+        let mut art = part_of(0x0F, 0xF004, inside.len());
+        art.extend(inside);
+        found.note(out.pieces.len(), out);
+        out.pieces.push(Piece {
+            art,
+            object: object(5, 0, 0x6000 | at.flags(), &[]),
+            text: None,
+            chart,
+            number_at: 16,
+        });
+        true
     }
 
     fn shape(
@@ -749,6 +809,7 @@ impl Writer<'_> {
             art,
             object: object(number, 0, 0x6000 | at.flags(), &more),
             text,
+            chart: Vec::new(),
             number_at: 16,
         });
     }

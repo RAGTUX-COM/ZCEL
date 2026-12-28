@@ -88,8 +88,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: saving as `.xls`.** The format is that of Excel 97 to
   2003, and zcel does not write all of it. Before the file is written zcel
   asks, and names those of these that the workbook has:
-  - What the format holds and zcel does not write yet: charts and chart
-    sheets, form and ActiveX controls, embedded objects,
+  - What the format holds and zcel does not write yet:
+    form and ActiveX controls, embedded objects,
     tables and PivotTables (their cells stay, as plain values and formats;
     a formula that names a table's column reads its cells), macros,
     connections, scenarios, how sheets were consolidated, custom views,
@@ -117,6 +117,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     others as they were. An older Excel shows them without the effects it
     does not know, pictures not cut to a form, and forms it has no name for
     as drawn outlines; zcel does not ask about that.
+  - Of charts: the kinds that came with Excel 2016 (treemaps, funnels,
+    histograms and their like, which Excel leaves out too), pictures that
+    fill parts of a chart, shapes drawn inside one, rounded corners,
+    labels read from cells, series that are filtered out, axes that cross
+    at the least value (they cross where Excel chooses), the end of a
+    title past 255 letters and points past the 32,000th. A PivotChart
+    becomes a chart of the cells, whose names are those of the innermost
+    level; zcel names the PivotTables, not this. Excel 2007 and later show
+    the others with their looks and fonts; an older Excel shows the
+    nearest of 56 colors and no effects, which zcel does not ask about.
   - The theme's color in part of a cell's text is written as the color it
     is now, which zcel does not ask about.
   - A password to open is refused: zcel reads the old encryption and does

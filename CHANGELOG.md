@@ -81,16 +81,17 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: charts, tables, PivotTables,
+  hold is named before it is written: tables, PivotTables,
   controls and macros among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
   place, with their text, links and the cells they are tied to, and are
   written when any workbook is saved as `.xls`.
-- Charts and chart sheets of `.xls` files are read and shown, and are in
-  the `.xlsx` saved of them. They are not written as `.xls` yet, which
-  the question before such a save says.
+- Charts and chart sheets of `.xls` files are read, shown and kept when
+  the file is saved as `.xlsx` or in place, and are written when any
+  workbook is saved as `.xls`. What such a chart cannot have, like the
+  kinds that came with Excel 2016, is named before the file is written.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature

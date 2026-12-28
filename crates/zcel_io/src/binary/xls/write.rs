@@ -5,6 +5,7 @@
 //! old ones, and what the format cannot say as the nearest it can.
 
 mod about;
+mod charts;
 mod filter;
 mod looks;
 mod objects;
@@ -152,23 +153,25 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
 
     // The sheets, and each one's place among those written by its place in
     // the workbook.
-    let mut sheets: Vec<(&Node, String)> = Vec::new();
+    // Each with whether it is a chart.
+    let mut sheets: Vec<(&Node, String, bool)> = Vec::new();
     let mut places: Vec<Option<usize>> = Vec::new();
     for node in workbook.child("sheets").into_iter().flat_map(Node::nodes) {
         let link = node.get("r:id").and_then(|id| book_links.get(id));
         match link.map(|l| (l.kind.as_str(), &l.target)) {
-            Some(("worksheet", target)) if sheets.len() < MOST_SHEETS => {
+            Some((kind @ ("worksheet" | "chartsheet"), target)) if sheets.len() < MOST_SHEETS => {
                 places.push(Some(sheets.len()));
-                sheets.push((node, target.clone()));
+                sheets.push((node, target.clone(), kind == "chartsheet"));
                 continue;
             }
-            Some(("worksheet", _)) => lost.add("some sheets, of which there are too many"),
-            Some(("chartsheet", _)) => lost.add("chart sheets"),
+            Some(("worksheet" | "chartsheet", _)) => {
+                lost.add("some sheets, of which there are too many")
+            }
             _ => lost.add("sheets of macros and dialogs"),
         }
         places.push(None);
     }
-    if sheets.is_empty() {
+    if sheets.iter().all(|(.., is_chart)| *is_chart) {
         return Err(Error::NoWorksheet);
     }
 
@@ -208,18 +211,24 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     };
     writer.formulas.links.sheets = sheets
         .iter()
-        .map(|(node, _)| unescape_excel(node.get("name").unwrap_or_default()).into_owned())
+        .map(|(node, ..)| unescape_excel(node.get("name").unwrap_or_default()).into_owned())
         .collect();
-    for (place, (_, part)) in sheets.iter().enumerate() {
-        writer.tables(part, place);
+    for (place, (_, part, is_chart)) in sheets.iter().enumerate() {
+        if !is_chart {
+            writer.tables(part, place);
+        }
     }
     let books = writer.books(&workbook, &main);
     writer.read_names(&workbook, &places);
     archive.check()?;
 
     let mut written = Vec::new();
-    for (place, (_, part)) in sheets.iter().enumerate() {
-        written.push(writer.sheet(part, place));
+    for (place, (_, part, is_chart)) in sheets.iter().enumerate() {
+        written.push(if *is_chart {
+            writer.chart_sheet(part, place)
+        } else {
+            writer.sheet(part, place)
+        });
     }
     // The names' formulas may refer to more yet, and be the last to.
     let names = writer.write_names();
@@ -260,7 +269,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
 
     // Each sheet's record says where its own records are.
     let mut listed = Vec::new();
-    for (node, _) in &sheets {
+    for (node, _, is_chart) in &sheets {
         let mut data = vec![0; 4];
         data.extend([
             match node.get("state") {
@@ -268,7 +277,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
                 Some("veryHidden") => 2,
                 _ => 0,
             },
-            0,
+            if *is_chart { 2 } else { 0 },
         ]);
         let units = records::limited(&unescape_excel(node.get("name").unwrap_or_default()), 31);
         data.push(units.len() as u8);

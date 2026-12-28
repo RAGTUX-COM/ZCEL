@@ -8768,9 +8768,10 @@ under "Not planned" with its reason.
     sheet and those in headers and footers. Of an Excel 5.0 or 95 file
     pictures and shapes are not read. A form with no older name and no XML
     beside it is read as a drawn outline.
-  - **L** (d) Charts, on sheets and as sheets, by the chart records of
+  - **L** (d) ~~Charts, on sheets and as sheets, by the chart records of
     Excel 2003. Done when Excel reads back the same kinds, series, axes
-    and titles from the corpus's charts.
+    and titles from the corpus's charts.~~ Done 2026-12-28, but for what
+    is under "Left".
     - ~~Reading.~~ Done 2026-12-27: `binary/xls/charts.rs` makes the chart
       part of the `.xlsx` from the records, held by `tests/xls_charts.rs`
       against the `.xlsx` Excel wrote of the same charts. The looks are
@@ -8779,7 +8780,20 @@ under "Not planned" with its reason.
       Left, and named: pictures and patterns that fill parts of a chart,
       and shapes drawn inside one. Of an Excel 5.0 or 95 file charts are
       not read.
-    - Left: writing.
+    - ~~Writing.~~ Done 2026-12-28: `binary/xls/write/charts.rs` makes the
+      records from the chart's part, and puts the XML of looks and texts
+      beside them as Excel 2007 and later do. Excel takes that XML only
+      with the right checksum over the older records, texts included
+      (`chart_sums.rs`, held to Excel's numbers). `xls_charts.rs` saves
+      every chart fixture and reads it again; Excel 365 opened them all
+      and read the same kinds, series, axes, titles, legends, labels and
+      looks as from the `.xls` it saves itself.
+      Left, and named: the kinds of Excel 2016 and later (Excel leaves
+      them out too), pictures that fill parts, shapes drawn in a chart,
+      rounded corners, labels read from cells, series that are filtered
+      out, axes that cross at the least value, titles past 255 letters and
+      points past the 32,000th. A PivotChart becomes a chart of its cells
+      until PivotTables are written (e), its names on one level.
   - **L** (e) Tables, sparklines left aside, PivotTables with their
     caches, form controls and macros. Done when Excel lists each again and
     macros run after a save as `.xls`.
