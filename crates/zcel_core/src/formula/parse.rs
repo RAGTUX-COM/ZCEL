@@ -383,7 +383,7 @@ pub(super) fn rewrite_tokens(src: &str) -> Vec<Spanned> {
 /// Such a run is the cell, the `:` and the prefix of the end: a sheet
 /// called `A2` is written in quotes. So is one that starts with what is no
 /// sheet of the book (`Total:Sheet1!B3`), where `sheets` knows them.
-fn split_qualified_ends(tokens: Vec<Spanned>, sheets: SheetLookup) -> Vec<Spanned> {
+pub(super) fn split_qualified_ends(tokens: Vec<Spanned>, sheets: SheetLookup) -> Vec<Spanned> {
     let mut out: Vec<Spanned> = Vec::with_capacity(tokens.len());
     for (token, start, end) in tokens {
         let after_prefix = matches!(out.last(), Some((Token::Sheet(_), _, e)) if *e == start);

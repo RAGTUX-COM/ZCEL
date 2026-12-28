@@ -141,6 +141,24 @@ pub struct Sparklines {
 }
 
 impl Sparklines {
+    /// These with what they and their dates read as `rewrite` writes it,
+    /// or `None` when that changes nothing.
+    pub(super) fn with_formulas(&self, rewrite: &dyn Fn(&str) -> Option<String>) -> Option<Self> {
+        let any = std::cell::Cell::new(false);
+        let new = self.map(|group| {
+            let mut group = group.clone();
+            let reads = group.sparklines.iter_mut().map(|s| &mut s.formula);
+            for f in reads.chain(&mut group.date_axis) {
+                if let Some(text) = rewrite(f) {
+                    *f = text;
+                    any.set(true);
+                }
+            }
+            group
+        });
+        any.get().then_some(new)
+    }
+
     /// The groups in the colours a change of theme gives them.
     pub(super) fn rethemed(&self, change: &crate::theme::Retheme<'_>) -> Self {
         let groups = self.groups.iter().map(|group| {

@@ -397,7 +397,7 @@ impl DrawingKind {
 
     /// The same drawing with its formulas put through `rewrite`, or `None`
     /// when none of them changes.
-    fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
+    pub(super) fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
         match self {
             Self::Chart(chart) => Some(Self::Chart(Arc::new(chart.with_formulas(rewrite)?))),
             Self::Shape(object) => Some(Self::Shape(Arc::new(object.with_links(rewrite)?))),
@@ -790,6 +790,11 @@ pub struct Drawings {
 impl Drawings {
     pub(super) fn list(&self) -> &DrawingList {
         &self.items
+    }
+
+    /// The drawing `id`, to change anything of it but its id.
+    pub(super) fn one_mut(&mut self, id: DrawingId) -> Option<&mut Drawing> {
+        self.items.one_mut(id)
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Drawing> {

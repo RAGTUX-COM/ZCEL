@@ -20,6 +20,7 @@ mod precision;
 mod protection;
 mod put_off;
 mod r1c1;
+mod renames;
 mod rich;
 mod statistics;
 mod styles;
@@ -209,6 +210,7 @@ pub use print::{PRINT_AREA_NAME, PRINT_TITLES_NAME};
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
+pub use renames::Rewritten;
 pub use scenarios::{MAX_SCENARIO_CELLS, Scenario, ScenarioError, Scenarios};
 pub use slicer_look::{
     SLICER_STYLES, SlicerBar, SlicerBox, SlicerButtonLook, SlicerHeader, SlicerLayout, SlicerLook,

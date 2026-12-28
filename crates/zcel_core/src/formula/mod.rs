@@ -15,6 +15,7 @@ mod parse;
 mod r1c1;
 mod reference_arguments;
 mod relative;
+mod rename_names;
 mod shared;
 mod structured;
 
@@ -29,6 +30,7 @@ pub(crate) use eval::METER_SLICE;
 
 pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};
+pub(crate) use external::split_prefix;
 pub use external::{
     ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
 };
@@ -64,6 +66,7 @@ pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
 pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
+pub(crate) use rename_names::{Renaming, rename_name};
 
 use crate::{CellError, CellRange, CellRef, SheetId};
 

@@ -275,6 +275,16 @@ impl SharedTree {
         Self::build(text, self.expr.clone(), self.moves.clone())
     }
 
+    /// The same tree for the formula with a name in it called something
+    /// else: `expr` is `text` parsed, with the references this one has.
+    pub fn renamed(&self, text: &str, expr: Expr) -> Self {
+        debug_assert_eq!(coordinates(&expr), coordinates(&self.expr));
+        let mut tree = Self::build(text, Box::new(expr), self.moves.clone());
+        // The copies stay linked the way they are.
+        tree.reads_more = self.reads_more;
+        tree
+    }
+
     /// The tree of the formula itself.
     pub fn expr(&self) -> &Expr {
         &self.expr

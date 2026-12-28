@@ -293,7 +293,7 @@ impl Book {
         out
     }
 
-    fn kept_at(&self, addr: Addr) -> Option<&KeptFormula> {
+    pub(super) fn kept_at(&self, addr: Addr) -> Option<&KeptFormula> {
         self.cell(addr).and_then(Cell::kept)
     }
 

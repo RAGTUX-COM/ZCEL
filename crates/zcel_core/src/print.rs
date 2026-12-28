@@ -452,6 +452,10 @@ pub fn parse_ranges(text: &str, on_sheet: impl Fn(&str) -> bool) -> Option<Vec<C
             }
             None => part,
         };
+        // Letters alone are a name, `Tax`, though there is such a column.
+        if !range.contains(':') && !range.contains(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
         out.push(parse_range(range)?);
     }
     (!out.is_empty()).then_some(out)
@@ -590,6 +594,7 @@ mod tests {
         );
         assert_eq!(parse_ranges("Other!$A$1", own), None);
         assert_eq!(parse_ranges("Print!#REF!", own), None);
+        assert_eq!(parse_ranges("Tax", own), None);
         assert_eq!(parse_ranges("$A$1:$C$3", own), Some(vec![r("A1:C3")]));
     }
 

@@ -102,7 +102,7 @@ impl From<Vec<DefinedName>> for Names {
 
 impl Names {
     /// Where the name spelt `name` that belongs to exactly `scope` is.
-    fn find(&self, name: &str, scope: Option<SheetId>) -> Option<usize> {
+    pub(super) fn find(&self, name: &str, scope: Option<SheetId>) -> Option<usize> {
         self.places.get(&(scope, name.to_lowercase())).copied()
     }
 
@@ -115,6 +115,26 @@ impl Names {
     /// A name to change, but for its scope and what it is found by.
     fn at_mut(&mut self, place: usize) -> &mut DefinedName {
         &mut self.list[place]
+    }
+
+    /// Calls a name something else, where it is.
+    pub(super) fn rename(&mut self, place: usize, name: &str) {
+        self.list[place].name = name.to_owned();
+        *self = std::mem::take(&mut self.list).into();
+    }
+
+    /// Writes a definition anew, `read` parsing it.
+    pub(super) fn rewrite(
+        &mut self,
+        place: usize,
+        text: String,
+        read: &dyn Fn(&str) -> Option<Expr>,
+    ) {
+        let name = &mut self.list[place];
+        if !name.opaque {
+            name.expr = read(&text).unwrap_or(Expr::Error(CellError::Ref));
+        }
+        name.formula = text;
     }
 
     fn remove(&mut self, place: usize) -> DefinedName {
@@ -136,6 +156,9 @@ pub enum NameError {
     /// Names cannot read as a cell reference (`A1`, `R1C1`) or a boolean.
     Reserved(String),
     NoSuchSheet,
+    NoSuchName,
+    /// There is a name spelt like it.
+    Taken,
     Formula(FormulaError),
 }
 
@@ -148,6 +171,8 @@ impl fmt::Display for NameError {
             Self::InvalidCharacter(c) => write!(f, "A name cannot contain \"{c}\""),
             Self::Reserved(name) => write!(f, "\"{name}\" cannot be a name"),
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
+            Self::NoSuchName => f.write_str("That name no longer exists"),
+            Self::Taken => f.write_str("The name you entered already exists. Enter a unique name."),
             Self::Formula(e) => write!(f, "The definition is not a valid formula: {e}"),
         }
     }
@@ -156,7 +181,7 @@ impl fmt::Display for NameError {
 impl std::error::Error for NameError {}
 
 /// Checks a name against the rules other spreadsheets apply.
-fn check_name(name: &str) -> Result<(), NameError> {
+pub(super) fn check_name(name: &str) -> Result<(), NameError> {
     let first = name.chars().next().ok_or(NameError::EmptyName)?;
     if name.chars().count() > MAX_NAME {
         return Err(NameError::NameTooLong);
@@ -227,7 +252,7 @@ impl Book {
     }
 
     /// [`Book::parse_definition`] for one that was sound once.
-    fn read_definition(&self, src: &str) -> Result<Expr, FormulaError> {
+    pub(super) fn read_definition(&self, src: &str) -> Result<Expr, FormulaError> {
         formula::parse_with(src, &|n| self.worksheet_by_name(n))
             .or_else(|e| self.parse_areas(src).ok_or(e))
     }
@@ -461,7 +486,7 @@ impl Book {
 
     /// The name a formula on `sheet` means by `name`: the sheet's own, else
     /// the book's. Returns its index in `names`.
-    fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
+    pub(super) fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
         self.names
             .find(name, Some(sheet))
             .or_else(|| self.names.find(name, None))
