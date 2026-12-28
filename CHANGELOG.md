@@ -1222,6 +1222,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In a workbook with dates from 1904, a cell holding January 1, 1904 is
+  edited as `1/1/1904`. It was `1/0/1900`, which Enter made a text.
 - In a filtered list, Delete, Clear, Ctrl+Enter, Ctrl+D, formats and
   deleting rows leave the rows alone that the filter hides, as in Excel.
   They took them along: deleting the rows of one customer from a list
