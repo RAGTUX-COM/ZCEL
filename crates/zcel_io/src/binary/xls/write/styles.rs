@@ -16,7 +16,7 @@ use super::records::{Put, Records, parts_of};
 use crate::cells::unescape_excel;
 
 /// The colours numbered from 8, which a workbook may have others for.
-const PALETTE: [u32; 56] = [
+pub(in super::super) const PALETTE: [u32; 56] = [
     0x00_0000, 0xFF_FFFF, 0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0xFF_00FF, 0x00_FFFF,
     0x80_0000, 0x00_8000, 0x00_0080, 0x80_8000, 0x80_0080, 0x00_8080, 0xC0_C0C0, 0x80_8080,
     0x99_99FF, 0x99_3366, 0xFF_FFCC, 0xCC_FFFF, 0x66_0066, 0xFF_8080, 0x00_66CC, 0xCC_CCFF,
@@ -369,7 +369,7 @@ impl Styles {
     }
 
     /// The number of the font a piece of text has as `node`.
-    fn font_of_text(&mut self, node: &Node, lost: &mut Lost) -> u16 {
+    pub(super) fn font_of_text(&mut self, node: &Node, lost: &mut Lost) -> u16 {
         let color = color(node.child("color"));
         if !self.colors.is_exact(color) {
             lost.add(LOOSE_COLORS);

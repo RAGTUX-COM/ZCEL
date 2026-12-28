@@ -160,6 +160,7 @@ pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/chart-format-
 pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and after a title, the legend, the plot area or a label is moved or sized, and where Excel has each part, fixtures/excel-oracle; -Check file says where the parts of a file zcel wrote are
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
+pwsh tools/oracle/windows/make-xls-shapes.ps1 [-Out dir]  # pictures, shapes, a group, a connector, links and a note, saved as .xlsx and .xls, old-shapes
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx

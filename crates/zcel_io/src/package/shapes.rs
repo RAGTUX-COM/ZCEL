@@ -82,7 +82,7 @@ fn looks_of(scheme: &Node) -> EffectLooks {
 
 /// The object an anchor holds, from the anchor's XML; `None` when it is
 /// not one of the kinds read here.
-pub(super) fn read(anchor: &str, images: Images<'_>) -> Option<Object> {
+pub(crate) fn read(anchor: &str, images: Images<'_>) -> Option<Object> {
     let root = Node::parse(anchor)?;
     let element = root.children.first()?;
     let mut found = Vec::new();

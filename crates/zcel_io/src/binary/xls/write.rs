@@ -11,9 +11,12 @@ mod objects;
 mod page;
 mod records;
 mod rules;
+mod shapes;
 mod sheet;
 mod styles;
 mod tokens;
+
+pub(super) use styles::PALETTE;
 
 use std::collections::HashMap;
 use std::io::{BufRead, Cursor, Write as _};
@@ -131,6 +134,7 @@ struct Writer<'a> {
     /// The sheets with a filter, and its cells.
     filters: Vec<(usize, Range)>,
     drawings: Drawings,
+    looks_of_shapes: shapes::Looks,
 }
 
 /// The .xls file that says what the .xlsx package `package` does.
@@ -174,6 +178,8 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         .find(|link| link.kind == "theme")
         .map(|link| link.target.clone());
     let theme = theme_part.as_ref().and_then(|name| part(&archive, name));
+    let theme_text =
+        theme_part.and_then(|name| archive.read_entry(&name).map(|xml| xml.to_string()));
     let styles = Styles::new(&root, &theme.unwrap_or_default(), &mut lost);
     let mut writer = Writer {
         archive: &archive,
@@ -198,6 +204,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         ),
         filters: Vec::new(),
         drawings: Drawings::default(),
+        looks_of_shapes: shapes::Looks::new(theme_text.as_deref()),
     };
     writer.formulas.links.sheets = sheets
         .iter()
@@ -246,8 +253,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     data.u32(if private { 4 } else { 0 });
     data.extend([2, 0]);
     after.newer(0x0863, &data);
-    let theme = theme_part.and_then(|name| archive.read_entry(&name).map(|xml| xml.to_string()));
-    if let Some(theme) = theme {
+    if let Some(theme) = theme_text {
         after_theme(&theme, &mut after)?;
     }
     after.mark(END);

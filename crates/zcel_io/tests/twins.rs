@@ -504,9 +504,10 @@ fn an_excel_95_workbooks_links_and_texts_are_what_excel_reads_of_it() {
     assert!(warnings.contains("pictures"), "{warnings}");
 }
 
-/// What zcel does not read from an .xls file, it says.
+/// What zcel does not read from an .xls file, it says; its picture is the
+/// one of its twin.
 #[test]
-fn an_xls_workbooks_tables_charts_and_pictures_are_reported() {
+fn an_xls_workbooks_tables_and_charts_are_reported() {
     assert_twin("objects.xls");
     let warnings = |name: &str| {
         let loaded = zcel_io::load(&twin(name)).unwrap();
@@ -514,7 +515,13 @@ fn an_xls_workbooks_tables_charts_and_pictures_are_reported() {
     };
     let objects = warnings("objects.xls");
     assert!(objects.contains("charts"), "{objects}");
-    assert!(objects.contains("pictures"), "{objects}");
+    assert!(!objects.contains("pictures"), "{objects}");
+    let image = |name: &str| {
+        let book = load(name);
+        let mut all = book.drawings(book.first_sheet());
+        all.find_map(|d| d.kind.image().cloned()).unwrap()
+    };
+    assert!(image("objects.xls") == image("objects.xlsx"));
     let formulas = warnings("formulas.xls");
     assert!(formulas.contains("tables"), "{formulas}");
 }

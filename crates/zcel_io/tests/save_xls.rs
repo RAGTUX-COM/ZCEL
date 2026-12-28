@@ -36,10 +36,9 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
         ("corpus-conditional.xlsx", 10),
         ("twins-rules.ods.xlsx", 7),
     ]),
-    // Charts, pictures and shapes, which are not written yet.
+    // Charts, which are not written yet.
     ("drawings", &[
         ("corpus-charts.xlsx", 1),
-        ("corpus-images.xlsx", 1),
         ("twins-objects.ods.xlsx", 1),
         ("twins-objects.xls.xlsx", 1),
         ("twins-objects.xlsx", 1),
@@ -150,8 +149,8 @@ fn each_thing_left_out_has_its_words() {
     assert_eq!(left_out(&plain), Vec::<&str>::new());
     for (name, what) in [
         ("corpus/charts.xlsx", "charts"),
-        ("corpus/images.xlsx", "pictures"),
-        ("excel-oracle/smartart.xlsx", "shapes"),
+        ("excel-oracle/smartart.xlsx", "SmartArt and slicers"),
+        ("excel-oracle/pictures.xlsx", "the picture behind a sheet"),
         // What an .xls has that is not read from it is named when the file
         // is saved over.
         ("twins/objects.xls", "charts"),
@@ -552,4 +551,24 @@ fn printer_settings_come_back() {
     let all = records(&path);
     let at = all.iter().position(|(kind, _)| *kind == 0xA1).unwrap();
     assert_eq!(all[at - 2..at], printer);
+}
+
+/// The colour of a note's box, which Excel writes with one digit for two
+/// where it can.
+#[test]
+fn notes_keep_their_colors() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.xlsx");
+    for (said, back) in [("#af0", "#aaff00"), ("#12a4fe [40]", "#12a4fe")] {
+        let looks = "xl/drawings/vmlDrawing1.vml";
+        changed("excel-oracle/old-shapes.xlsx", &from, looks, |xml| {
+            let (before, after) = xml.split_once("fillcolor=\"").unwrap();
+            let (_, after) = after.split_once('"').unwrap();
+            format!("{before}fillcolor=\"{said}\"{after}")
+        });
+        assert_eq!(left_out(&from), Vec::<&str>::new(), "{said}");
+        let there = there_and_back(&from, dir.path());
+        let xml = part(&there, looks).to_ascii_lowercase();
+        assert!(xml.contains(&format!("fillcolor=\"{back}")), "{xml}");
+    }
 }

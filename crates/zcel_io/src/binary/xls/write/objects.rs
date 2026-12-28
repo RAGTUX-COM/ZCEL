@@ -1,5 +1,5 @@
-//! What floats over a sheet: the boxes of notes, and the arrows of a
-//! filter, which are objects here ([MS-ODRAW]).
+//! What floats over a sheet: its pictures and shapes, the boxes of notes,
+//! and the arrows of a filter, which are objects here ([MS-ODRAW]).
 
 use std::collections::HashMap;
 
@@ -8,6 +8,7 @@ use super::super::super::xlsb::Range;
 use super::super::super::xml::Node;
 use super::Writer;
 use super::records::{MOST, Pieces, Put, Records, limited};
+use super::shapes::{Gathered, Images};
 use super::sheet::{Sizes, cell};
 use crate::cells::unescape_excel;
 use crate::package::threads::read_threads;
@@ -27,6 +28,7 @@ pub(super) struct Drawings {
     groups: Vec<(u32, u32)>,
     count: u32,
     shapes: u32,
+    pub images: Images,
 }
 
 impl Drawings {
@@ -60,6 +62,7 @@ impl Drawings {
             all.u32(*count);
         }
         let mut inside = shape_part(0, 0xF006, &all);
+        inside.extend(self.images.write());
         inside.extend(options(&[
             (0x00BF, 0x0008_0008),
             (0x0181, 0x0800_0041),
@@ -78,13 +81,13 @@ impl Drawings {
 
 /// A part of a drawing: its version and instance, its kind and its size
 /// come first.
-fn shape_part(head: u16, kind: u16, data: &[u8]) -> Vec<u8> {
+pub(super) fn shape_part(head: u16, kind: u16, data: &[u8]) -> Vec<u8> {
     let mut out = part_of(head, kind, data.len());
     out.extend(data);
     out
 }
 
-fn part_of(head: u16, kind: u16, size: usize) -> Vec<u8> {
+pub(super) fn part_of(head: u16, kind: u16, size: usize) -> Vec<u8> {
     let mut out = Vec::new();
     out.u16(head);
     out.u16(kind);
@@ -103,9 +106,10 @@ fn options(list: &[(u16, u32)]) -> Vec<u8> {
 
 /// A shape's part, `kind` being what it is by its instance, but for what
 /// is written after its object.
-fn shape(kind: u16, number: u32, look: &[(u16, u32)], anchor: &[u16; 9], more: usize) -> Vec<u8> {
+fn shape(kind: u16, look: &[(u16, u32)], anchor: &[u16; 9], more: usize) -> Vec<u8> {
     let mut data = Vec::new();
-    data.u32(number);
+    // Its number is put in when it is written.
+    data.u32(0);
     // It has an anchor and is of a kind.
     data.u32(0x0A00);
     let mut inside = shape_part(kind << 4 | 2, 0xF00A, &data);
@@ -120,7 +124,7 @@ fn shape(kind: u16, number: u32, look: &[(u16, u32)], anchor: &[u16; 9], more: u
 }
 
 /// An object's record: what it is, and what else is said of its kind.
-fn object(kind: u16, number: u16, flags: u16, more: &[u8]) -> Vec<u8> {
+pub(super) fn object(kind: u16, number: u16, flags: u16, more: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     out.u16(0x15);
     out.u16(18);
@@ -133,12 +137,45 @@ fn object(kind: u16, number: u16, flags: u16, more: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The part a text comes after.
+pub(super) const TEXT: [u8; 8] = [0, 0, 0x0D, 0xF0, 0, 0, 0, 0];
+
+/// What a box says: its text, how it lies, and the formula of the cell
+/// whose text it is.
+#[derive(Default)]
+pub(super) struct Said {
+    pub text: super::styles::Text,
+    pub flags: u16,
+    pub turned: u16,
+    pub link: Vec<u8>,
+}
+
+/// A shape on its way: its part of the drawing, and the records after it.
+#[derive(Default)]
+pub(super) struct Piece {
+    pub art: Vec<u8>,
+    pub object: Vec<u8>,
+    pub text: Option<Said>,
+    /// Where in `art` its number goes.
+    pub number_at: usize,
+}
+
+impl Piece {
+    /// How much of the drawing is its own, without that of the members a
+    /// group has after it.
+    pub(super) fn own_size(&self) -> usize {
+        self.art.len() + self.text.as_ref().map_or(0, |_| TEXT.len())
+    }
+}
+
 struct Note {
     at: (u32, u32),
     author: String,
     text: super::styles::Text,
     shown: bool,
     anchor: [u16; 8],
+    /// The colour of its box, unless it is that of tips.
+    color: Option<u32>,
 }
 
 /// Where a note's box is, and whether it is always shown.
@@ -146,6 +183,7 @@ struct Note {
 struct Box {
     corners: Option<[u32; 8]>,
     shown: bool,
+    color: Option<u32>,
 }
 
 impl Writer<'_> {
@@ -153,26 +191,21 @@ impl Writer<'_> {
         &mut self,
         root: &Node,
         part_name: &str,
+        place: usize,
         sizes: &Sizes,
         out: &mut Records,
     ) {
+        let mut notes = self.notes(part_name, sizes);
+        let arrows = arrows(root);
+        let own = notes.len() + arrows.len();
         let of_sheet = links(self.archive, part_name);
         let drawing = root.child("drawing").and_then(|d| d.get("r:id"));
-        if let Some(link) = drawing.and_then(|id| of_sheet.get(id)) {
-            let drawing = part(self.archive, &link.target).unwrap_or_default();
-            drawing
-                .nodes()
-                .for_each(|anchor| self.unsaid_objects(anchor));
-        }
-        let notes = self.notes(part_name, sizes);
-        let arrows = arrows(root);
-        let count = notes.len() + arrows.len();
-        if count == 0 {
-            return;
-        }
-        let (drawing, first) = self.drawings.add(count as u32 + 1);
-        let mut shapes: Vec<Vec<u8>> = Vec::new();
-        for (i, (row, col)) in arrows.iter().enumerate() {
+        let drawing = drawing.and_then(|id| of_sheet.get(id));
+        let mut gathered = drawing.map_or_else(Gathered::default, |link| {
+            self.shapes(&link.target, place, sizes, MOST_OBJECTS.saturating_sub(own))
+        });
+        let mut pieces = std::mem::take(&mut gathered.pieces);
+        for (row, col) in &arrows {
             let look = [
                 (0x007F, 0x0104_0104),
                 (0x00BF, 0x0008_0008),
@@ -180,20 +213,24 @@ impl Writer<'_> {
                 (0x03BF, 0x0002_0000),
             ];
             let anchor = [1, *col, 0, *row, 0, col + 1, 0, row + 1, 0];
-            shapes.push(shape(201, first + 1 + i as u32, &look, &anchor, 0));
+            pieces.push(Piece {
+                art: shape(201, &look, &anchor, 0),
+                object: object(LIST, 0, 0x2101, &ARROW),
+                text: None,
+                number_at: 16,
+            });
         }
-        // The text of a box is a part of its shape, after its object.
-        const TEXT: [u8; 8] = [0, 0, 0x0D, 0xF0, 0, 0, 0, 0];
-        for (i, note) in notes.iter().enumerate() {
-            let number = first + 1 + (arrows.len() + i) as u32;
+        let before_notes = pieces.len();
+        for note in &mut notes {
             // The colours of tips, a shadow, and whether it is hidden.
+            let color = note.color.unwrap_or(0x0800_0050);
             let look = [
                 (0x0080, 0),
                 (0x008B, 2),
                 (0x00BF, 0x0008_0008),
                 (0x0158, 0),
-                (0x0181, 0x0800_0050),
-                (0x0183, 0x0800_0050),
+                (0x0181, color),
+                (0x0183, color),
                 (0x0185, 0x1000_00F4),
                 (0x01C0, 0x0800_0051),
                 (0x01C3, 0x1000_00F4),
@@ -204,8 +241,29 @@ impl Writer<'_> {
             ];
             let mut anchor = [3; 9];
             anchor[1..].copy_from_slice(&note.anchor);
-            shapes.push(shape(202, number, &look, &anchor, TEXT.len()));
+            let mut more = Vec::new();
+            // What makes it a note's: an id, and nothing shared.
+            more.u16(0x0D);
+            more.u16(22);
+            more.extend([0; 22]);
+            pieces.push(Piece {
+                // The text of a box is a part of its shape, after its object.
+                art: shape(202, &look, &anchor, TEXT.len()),
+                object: object(NOTE, 0, 0x4011, &more),
+                text: Some(Said {
+                    text: std::mem::take(&mut note.text),
+                    // To the left, from the top, and locked.
+                    flags: 0x0212,
+                    ..Said::default()
+                }),
+                number_at: 16,
+            });
         }
+        let count = pieces.len();
+        if count == 0 {
+            return;
+        }
+        let (drawing, first) = self.drawings.add(count as u32 + 1);
         // The first shape is the one the others are in.
         let mut patriarch = shape_part(1, 0xF009, &[0; 16]);
         let mut data = Vec::new();
@@ -213,41 +271,41 @@ impl Writer<'_> {
         data.u32(5);
         patriarch.extend(shape_part(2, 0xF00A, &data));
         let patriarch = shape_part(0x0F, 0xF004, &patriarch);
-        let size =
-            patriarch.len() + shapes.iter().map(Vec::len).sum::<usize>() + notes.len() * TEXT.len();
+        let size = patriarch.len() + pieces.iter().map(Piece::own_size).sum::<usize>();
+        let rules = gathered.rules(first + 1);
         let mut data = Vec::new();
         data.u32(count as u32 + 1);
         data.u32(first + count as u32);
         let about = shape_part((drawing.min(0xFFE) as u16) << 4, 0xF008, &data);
-        let mut start = part_of(0x0F, 0xF002, about.len() + 8 + size);
+        let mut start = part_of(0x0F, 0xF002, about.len() + 8 + size + rules.len());
         start.extend(about);
         start.extend(part_of(0x0F, 0xF003, size));
         start.extend(patriarch);
 
-        for (i, shape) in shapes.iter().enumerate() {
-            start.extend(shape);
+        for (i, mut piece) in pieces.into_iter().enumerate() {
+            let number = first + 1 + i as u32;
+            piece.art[piece.number_at..piece.number_at + 4].copy_from_slice(&number.to_le_bytes());
+            // After what it is and its size, and its kind.
+            piece.object[6..8].copy_from_slice(&(i as u16 + 1).to_le_bytes());
+            start.extend(piece.art);
             out.put(0x00EC, &start);
             start.clear();
-            let number = i as u16 + 1;
-            let Some(note) = i.checked_sub(arrows.len()).map(|i| &notes[i]) else {
-                out.put(0x005D, &object(LIST, number, 0x2101, &ARROW));
-                continue;
-            };
-            let mut more = Vec::new();
-            // What makes it a note's: an id, and nothing shared.
-            more.u16(0x0D);
-            more.u16(22);
-            more.extend([0; 22]);
-            out.put(0x005D, &object(NOTE, number, 0x4011, &more));
-            out.put(0x00EC, &TEXT);
-            put_text(&note.text, out);
+            out.put(0x005D, &piece.object);
+            if let Some(said) = &piece.text {
+                out.put(0x00EC, &TEXT);
+                put_text(said, out);
+            }
+        }
+        // What says which shapes are joined ends the drawing.
+        if !rules.is_empty() {
+            out.put(0x00EC, &rules);
         }
         for (i, note) in notes.iter().enumerate() {
             let mut data = Vec::new();
             data.u16(note.at.0 as u16);
             data.u16(note.at.1 as u16);
             data.u16(u16::from(note.shown) << 1);
-            data.u16((arrows.len() + i) as u16 + 1);
+            data.u16((before_notes + i) as u16 + 1);
             let units = limited(&note.author, 54);
             // An author of no name is not one Excel reads.
             let units = if units.is_empty() { vec![0x20] } else { units };
@@ -316,31 +374,12 @@ impl Writer<'_> {
                 author: author.unwrap_or_default(),
                 text,
                 shown: place.is_some_and(|p| p.shown),
+                color: place.and_then(|p| p.color),
                 anchor: sizes.anchor(corners),
             });
         }
         out.sort_by_key(|note| note.at);
         out
-    }
-
-    /// Names what a drawing's `node` has in it, none of which is written.
-    fn unsaid_objects(&mut self, node: &Node) {
-        for node in node.nodes() {
-            match node.tag.name.as_str() {
-                "xdr:graphicFrame" => {
-                    let data = node
-                        .child("a:graphic")
-                        .and_then(|g| g.child("a:graphicData"));
-                    let of = data.and_then(|d| d.get("uri")).unwrap_or_default();
-                    let is_chart = of.ends_with("/chart") || of.ends_with("/chartex");
-                    self.lost.add(if is_chart { "charts" } else { "shapes" });
-                }
-                "xdr:pic" => self.lost.add("pictures"),
-                "xdr:sp" | "xdr:cxnSp" | "xdr:contentPart" => self.lost.add("shapes"),
-                "xdr:grpSp" | "mc:AlternateContent" | "mc:Choice" => self.unsaid_objects(node),
-                _ => {}
-            }
-        }
     }
 
     /// The boxes of the notes in a drawing, by their cells.
@@ -364,7 +403,21 @@ impl Writer<'_> {
             let usual = ["#ffffe1", "infobackground"]
                 .iter()
                 .any(|usual| fill.to_ascii_lowercase().starts_with(usual));
-            if !usual
+            let digits = fill.strip_prefix('#').and_then(|f| f.split(' ').next());
+            let color = digits.and_then(|digits| {
+                let color = u32::from_str_radix(digits, 16).ok()?;
+                match digits.len() {
+                    6 => Some(color),
+                    // One digit stands for two alike.
+                    3 => Some((color >> 8 << 16 | color >> 4 << 8 & 0xF00 | color & 15) * 17),
+                    _ => None,
+                }
+            });
+            let color = color.filter(|_| !usual).map(|c| {
+                let [_, r, g, b] = c.to_be_bytes();
+                u32::from_le_bytes([r, g, b, 0])
+            });
+            if !usual && color.is_none()
                 || shape
                     .child("v:fill")
                     .is_some_and(|f| f.get("type").is_some())
@@ -378,7 +431,14 @@ impl Writer<'_> {
                 .child("x:Visible")
                 .is_some_and(|v| !v.text().trim().eq_ignore_ascii_case("false"));
             let corners = corners.and_then(|c| c.try_into().ok());
-            out.insert((row, col), Box { corners, shown });
+            out.insert(
+                (row, col),
+                Box {
+                    corners,
+                    shown,
+                    color,
+                },
+            );
         }
         out
     }
@@ -427,7 +487,8 @@ fn arrows(root: &Node) -> Vec<(u16, u16)> {
 }
 
 /// The text of a box, whose characters and fonts are in the records after.
-fn put_text(text: &super::styles::Text, out: &mut Records) {
+fn put_text(said: &Said, out: &mut Records) {
+    let text = &said.text;
     let units = limited(&text.text, 32_767);
     let mut runs: Vec<(u16, u16)> = text.runs.clone();
     if units.is_empty() {
@@ -442,12 +503,23 @@ fn put_text(text: &super::styles::Text, out: &mut Records) {
         runs.push((units.len() as u16, 0));
     }
     let mut data = Vec::new();
-    // To the left, from the top, and locked.
-    data.u16(0x0212);
-    data.extend([0; 8]);
+    data.u16(said.flags);
+    data.u16(said.turned);
+    data.extend([0; 6]);
     data.u16(units.len() as u16);
     data.u16(runs.len() as u16 * 8);
-    data.u32(0);
+    data.u16(0);
+    if said.link.is_empty() {
+        data.u16(0);
+    } else {
+        // Padded to a whole number of pairs of bytes.
+        let size = said.link.len() + 6;
+        data.u16(size.next_multiple_of(2) as u16);
+        data.u16(said.link.len() as u16);
+        data.u32(0);
+        data.extend(&said.link);
+        data.extend(vec![0; size % 2]);
+    }
     out.put(0x01B6, &data);
     if units.is_empty() {
         return;
@@ -468,27 +540,37 @@ fn put_text(text: &super::styles::Text, out: &mut Records) {
 }
 
 /// How far in a cell something is, in the parts of it the records count.
-fn part_in(pixels: u32, size: u32, parts: u32) -> u16 {
+fn part_in(pixels: f64, size: u32, parts: u32) -> u16 {
     if size == 0 {
         return 0;
     }
-    let value = f64::from(pixels) * f64::from(parts) / f64::from(size);
-    value.round().min(f64::from(parts - 1)) as u16
+    let value = pixels * f64::from(parts) / f64::from(size);
+    value.round().clamp(0., f64::from(parts - 1)) as u16
 }
 
 impl Sizes {
     /// An anchor's corners in columns, rows and pixels, in the records'
     /// parts of them.
     fn anchor(&self, [c1, x1, r1, y1, c2, x2, r2, y2]: [u32; 8]) -> [u16; 8] {
+        let [x1, y1, x2, y2] = [x1, y1, x2, y2].map(f64::from);
+        self.place([(c1, x1), (r1, y1)], [(c2, x2), (r2, y2)])
+    }
+
+    /// The same of two corners, each a column and a row and how far in it.
+    pub(super) fn place(
+        &self,
+        [(c1, x1), (r1, y1)]: [(u32, f64); 2],
+        [(c2, x2), (r2, y2)]: [(u32, f64); 2],
+    ) -> [u16; 8] {
         // One that reaches past the last cell is moved until it does not.
         let (right, down) = (c2.saturating_sub(255), r2.saturating_sub(65_535));
         let (c1, c2) = (c1.saturating_sub(right), c2 - right);
         let (r1, r2) = (r1.saturating_sub(down), r2 - down);
-        let col = |c: u32, x: u32| {
+        let col = |c: u32, x: f64| {
             let c = c.min(255);
             [c as u16, part_in(x, self.width(c), 1024)]
         };
-        let row = |r: u32, y: u32| {
+        let row = |r: u32, y: f64| {
             let r = r.min(65_535);
             [r as u16, part_in(y, self.height(r), 256)]
         };

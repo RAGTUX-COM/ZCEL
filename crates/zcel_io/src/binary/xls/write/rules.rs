@@ -639,19 +639,6 @@ impl Writer<'_> {
     }
 
     pub(super) fn links(&mut self, root: &Node, part: &str, out: &mut Records) {
-        const LINK: [u8; 16] = [
-            0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9,
-            0x0B,
-        ];
-        const URL: [u8; 16] = [
-            0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9,
-            0x0B,
-        ];
-        // How the address was taken apart, which ends it.
-        const END: [u8; 24] = [
-            0x79, 0x58, 0x81, 0xF4, 0x3B, 0x1D, 0x7F, 0x48, 0xAF, 0x2C, 0x82, 0x5D, 0xC4, 0x85,
-            0x27, 0x63, 0, 0, 0, 0, 0xA5, 0xAB, 0, 3,
-        ];
         let Some(list) = root.child("hyperlinks") else {
             return;
         };
@@ -672,34 +659,11 @@ impl Writer<'_> {
             let display = said("display").filter(|d| !d.is_empty());
             let mut data = Vec::new();
             data.range(*cells);
-            data.extend(LINK);
-            data.u32(2);
-            let absolute = target.as_deref().is_some_and(has_scheme);
-            data.u32(
-                u32::from(target.is_some())
-                    | (u32::from(absolute) << 1)
-                    | (u32::from(display.is_some()) * 0x14)
-                    | (u32::from(location.is_some()) << 3),
-            );
-            let text = |text: &str, data: &mut Vec<u8>| {
-                data.u32(text.encode_utf16().count() as u32 + 1);
-                data.utf16(text);
-                data.u16(0);
-            };
-            if let Some(display) = &display {
-                text(display, &mut data);
-            }
-            if let Some(target) = &target {
-                data.extend(URL);
-                let size = (target.encode_utf16().count() + 1) * 2 + END.len();
-                data.u32(size as u32);
-                data.utf16(target);
-                data.u16(0);
-                data.extend(END);
-            }
-            if let Some(location) = &location {
-                text(location, &mut data);
-            }
+            data.extend(link(
+                target.as_deref(),
+                location.as_deref(),
+                display.as_deref(),
+            ));
             if data.len() > MOST {
                 self.lost.add("hyperlinks with very long addresses");
                 continue;
@@ -716,6 +680,52 @@ impl Writer<'_> {
             }
         }
     }
+}
+
+/// What a hyperlink's record and a shape's property say of it: the address,
+/// the place in it, and the text that stands for it.
+pub(super) fn link(target: Option<&str>, location: Option<&str>, display: Option<&str>) -> Vec<u8> {
+    const LINK: [u8; 16] = [
+        0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9, 0x0B,
+    ];
+    const URL: [u8; 16] = [
+        0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9, 0x0B,
+    ];
+    // How the address was taken apart, which ends it.
+    const END: [u8; 24] = [
+        0x79, 0x58, 0x81, 0xF4, 0x3B, 0x1D, 0x7F, 0x48, 0xAF, 0x2C, 0x82, 0x5D, 0xC4, 0x85, 0x27,
+        0x63, 0, 0, 0, 0, 0xA5, 0xAB, 0, 3,
+    ];
+    let mut data = Vec::new();
+    data.extend(LINK);
+    data.u32(2);
+    let absolute = target.is_some_and(has_scheme);
+    data.u32(
+        u32::from(target.is_some())
+            | (u32::from(absolute) << 1)
+            | (u32::from(display.is_some()) * 0x14)
+            | (u32::from(location.is_some()) << 3),
+    );
+    let text = |text: &str, data: &mut Vec<u8>| {
+        data.u32(text.encode_utf16().count() as u32 + 1);
+        data.utf16(text);
+        data.u16(0);
+    };
+    if let Some(display) = display {
+        text(display, &mut data);
+    }
+    if let Some(target) = target {
+        data.extend(URL);
+        let size = (target.encode_utf16().count() + 1) * 2 + END.len();
+        data.u32(size as u32);
+        data.utf16(target);
+        data.u16(0);
+        data.extend(END);
+    }
+    if let Some(location) = location {
+        text(location, &mut data);
+    }
+    data
 }
 
 /// After how long it is, as Excel counts.

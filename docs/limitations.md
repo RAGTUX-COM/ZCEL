@@ -87,7 +87,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2003, and zcel does not write all of it. Before the file is written zcel
   asks, and names those of these that the workbook has:
   - What the format holds and zcel does not write yet: charts and chart
-    sheets, pictures, shapes, form and ActiveX controls, embedded objects,
+    sheets, form and ActiveX controls, embedded objects,
     tables and PivotTables (their cells stay, as plain values and formats;
     a formula that names a table's column reads its cells), macros,
     connections, scenarios, how sheets were consolidated, custom views,
@@ -107,6 +107,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     protected sheets, ranges and the workbook (they stay protected,
     without it). Excel leaves most of these out
     too.
+  - Of pictures and shapes: SmartArt, ink (it becomes a picture) and
+    pictures that are only a link to a file. Excel 2007 and later show the
+    others as they were. An older Excel shows them without the effects it
+    does not know, pictures not cut to a form, and forms it has no name for
+    as drawn outlines; zcel does not ask about that.
   - The theme's color in part of a cell's text is written as the color it
     is now, which zcel does not ask about.
   - A password to open is refused: zcel reads the old encryption and does
@@ -172,8 +177,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is refused.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: charts and chart sheets, pictures,
-  shapes and controls, tables and PivotTables (their cells stay, as plain
+  `.xlsx` you save does not contain: charts and chart sheets, form
+  and ActiveX controls, tables and PivotTables (their cells stay, as plain
   values and formats), macros, connections and queries, custom views,
   scenarios, how sheets were consolidated, the sort a sheet remembers,
   phonetic guides, pictures in headers and footers and behind a sheet,
@@ -183,9 +188,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   opening names those the file has. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
-  A formula zcel cannot decode keeps its value.
+  A formula zcel cannot decode keeps its value. Pictures in the format of
+  the first Macs (PICT) are left out. In a file no Excel since 2007 has
+  saved, a shape is read from its older properties: WordArt loses the form
+  of its letters, and some forms the places of their handles.
 - **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
-  as later ones are, with the same things left out. A few colours that a
+  as later ones are, with the same things left out, and with their
+  pictures and shapes left out too. A few colours that a
   newer Excel put beside the old ones as it saved such a file are the old
   ones, and the theme, which the format has no place for, is Office's of
   2007. The single sheets of Excel 2 to 4 are read by the format's

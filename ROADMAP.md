@@ -8632,9 +8632,20 @@ under "Not planned" with its reason.
     Excel drops too, and the passwords of protection, whose newer hash
     the format has no room for. A filter by groups of dates is lost
     before this writer sees it, as in a save as `.xlsx`.
-  - **L** (c) Pictures and shapes, with their text. Done when Excel shows
+  - **L** ~~(c) Pictures and shapes, with their text. Done when Excel shows
     those of the corpus at the same place and size and with the same look,
-    as far as a drawing of Excel 2003 can have it.
+    as far as a drawing of Excel 2003 can have it.~~ Done 2026-12-27, and
+    read as well, which they were not: `binary/xls/drawings.rs` and
+    `write/shapes.rs`, held by `tests/xls_drawings.rs`. A shape is written
+    twice, as Excel does it: in the properties of Excel 2003 and, beside
+    them, as the XML of the `.xlsx`, which Excel 2007 and later read.
+    Excel 365 listed the same objects, places, forms, colors, texts, links
+    and joints in the `.xls` as in the `.xlsx` of 183 forms, the corpus and
+    our picture fixtures, with their effects. Left, and named: SmartArt,
+    ink, pictures that are only a link to a file, the picture behind a
+    sheet and those in headers and footers. Of an Excel 5.0 or 95 file
+    pictures and shapes are not read. A form with no older name and no XML
+    beside it is read as a drawn outline.
   - **L** (d) Charts, on sheets and as sheets, by the chart records of
     Excel 2003. Done when Excel reads back the same kinds, series, axes
     and titles from the corpus's charts.

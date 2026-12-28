@@ -625,7 +625,7 @@ impl Writer<'_> {
 
     /// Everything after the last row.
     fn after(&mut self, root: &Node, part: &str, place: usize, sizes: &Sizes, out: &mut Records) {
-        self.objects(root, part, sizes, out);
+        self.objects(root, part, place, sizes, out);
         self.views(root, out);
         let merges: Vec<Range> = root
             .child("mergeCells")

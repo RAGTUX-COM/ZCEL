@@ -81,9 +81,13 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: charts, pictures, shapes, tables,
-  PivotTables, controls and macros among it, and what is past row 65,536
-  or column IV. `.xls` files no longer open read only.
+  hold is named before it is written: charts, tables, PivotTables,
+  controls and macros among it, and what is past row 65,536 or column IV.
+  `.xls` files no longer open read only.
+- Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
+  files are read, shown and kept when the file is saved as `.xlsx` or in
+  place, with their text, links and the cells they are tied to, and are
+  written when any workbook is saved as `.xls`.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The

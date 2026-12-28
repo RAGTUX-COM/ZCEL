@@ -141,7 +141,15 @@ does not model and what was not understood, so the user is told once.
   the 56 colors of old and the exact ones in the records Excel 2007 added.
   Excel refuses a file with a union in a conditional format, a data table
   whose input cell is deleted but has a place, or a watch without its last
-  four bytes.
+  four bytes. A shape is in the file twice (`write/shapes.rs`): as
+  properties of Excel 2003 and as a small package with the XML of the
+  `.xlsx`. Excel takes the package when the checksum in it is empty, its
+  property is marked as Excel marks it and it says again which cells the
+  shape is over and how it moves with them; without these it passes it over
+  and shows the older form. A picture has the package only for what the
+  older properties cannot say, since its image is in it once more.
+  The reader (`drawings.rs`) takes the package unless the older form says
+  something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

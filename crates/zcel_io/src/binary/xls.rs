@@ -6,6 +6,8 @@
 //! hold the nearest the format had. The records of older versions are
 //! rewritten as these before they are read (`older.rs`).
 
+mod drawings;
+mod shape_kinds;
 mod write;
 
 pub(crate) use write::write;
@@ -15,6 +17,8 @@ use std::fmt::Write;
 use std::io::{Cursor, Read};
 
 use zcel_core::CellRange;
+
+use drawings::{Art, Cells, Images, Kind, Made, Making, NoteBox, Words};
 
 use super::filters::Filter;
 use super::formula::{Formula, Refs, SheetRef, decode, error_name, external_name, number};
@@ -643,6 +647,7 @@ struct Converter {
     calculation: BTreeMap<u16, Vec<u8>>,
     /// The package the theme is in.
     theme: Option<Vec<u8>>,
+    images: Images,
     lost: Vec<&'static str>,
 }
 
@@ -652,6 +657,9 @@ const XML: &str = "application/vnd.openxmlformats-officedocument.";
 
 /// The relationship of a page to its printer's settings.
 const PRINTER: &str = "printer";
+
+/// The kind of the object that is a note's box.
+const NOTE: u16 = 0x19;
 
 const OLD_MACROS: &str = "macros of Excel 4, whose sheets are plain ones now,";
 const CHANGES: &str = "the history of changes";
@@ -689,6 +697,7 @@ impl Converter {
         for record in substream(stream) {
             let _ = self.global(record, &mut externs);
         }
+        self.images.read();
         self.resolve(&externs);
     }
 
@@ -804,6 +813,8 @@ impl Converter {
                 style.hidden = flags & 2 != 0;
                 style.custom = flags & 4 != 0;
             }
+            // What the sheets' drawings share: their images.
+            0x00EB => self.images.add_art(&joined(record.data, &record.more)),
             0x0092 => {
                 // The first eight colours are never changed.
                 let first = [
@@ -1352,6 +1363,18 @@ impl Converter {
     // The package.
 
     /// The package, with the parts of `about`, the document's properties.
+    /// The colours the file numbers from 8 on.
+    fn palette(&self) -> Vec<[u8; 3]> {
+        let usual = write::PALETTE.map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+        let mut out = usual.to_vec();
+        for (color, own) in out.iter_mut().zip(self.out.palette.iter().skip(8)) {
+            if let Ok(own) = u32::from_str_radix(own, 16) {
+                *color = [(own >> 16) as u8, (own >> 8) as u8, own as u8];
+            }
+        }
+        out
+    }
+
     fn finish(mut self, stream: &[u8], about: [Option<String>; 2]) -> Result<Converted, Error> {
         self.list_formats();
         let mut parts: Vec<(String, String, String)> = Vec::new();
@@ -1361,7 +1384,16 @@ impl Converter {
             parts.push((name, format!("{XML}{kind}+xml"), data));
         };
         let mut notes = 0;
+        let mut drawings = 0;
         let mut more: Vec<(String, Vec<u8>)> = Vec::new();
+        let theme = match self.theme.take().and_then(|package| theme_in(&package)) {
+            Some(theme) => String::from_utf8_lossy(&theme).into_owned(),
+            None => crate::theme::office_2007(),
+        };
+        let looks = Looks {
+            theme: crate::theme::read(&theme).colors.colors.to_vec(),
+            palette: self.palette(),
+        };
         let streams = self.streams(stream);
         for (i, data) in streams.into_iter().enumerate() {
             let tab = &self.tabs[i];
@@ -1387,7 +1419,27 @@ impl Converter {
             let mut sheet = Sheet::default();
             sheet.read(&mut self, i, data);
             let mut links = std::mem::take(&mut sheet.relations);
-            if let Some((comments, drawing)) = sheet.comments(&self.fonts) {
+            let made = sheet.drawing(&mut self, &looks);
+            if let Some(drawing) = made.part {
+                drawings += 1;
+                part(
+                    format!("xl/drawings/drawing{drawings}.xml"),
+                    "drawing",
+                    drawing,
+                );
+                if !made.relations.is_empty() {
+                    more.push((
+                        format!("xl/drawings/_rels/drawing{drawings}.xml.rels"),
+                        relationships(&made.relations).into_bytes(),
+                    ));
+                }
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="drawing" Type="{OFFICE}drawing" Target="../drawings/drawing{drawings}.xml"/>"#
+                );
+                sheet.xml.drawing = r#"<drawing r:id="drawing"/>"#.into();
+            }
+            if let Some((comments, drawing)) = sheet.comments(&self.fonts, &made.notes) {
                 notes += 1;
                 part(
                     format!("xl/comments{notes}.xml"),
@@ -1480,10 +1532,6 @@ impl Converter {
                 r#"<Relationship Id="{kind}" Type="{OFFICE}{kind}" Target="{kind}.xml"/>"#
             );
         }
-        let theme = match self.theme.take().and_then(|package| theme_in(&package)) {
-            Some(theme) => String::from_utf8_lossy(&theme).into_owned(),
-            None => crate::theme::office_2007(),
-        };
         let _ = write!(
             related,
             r#"<Relationship Id="theme" Type="{OFFICE}theme" Target="theme/theme1.xml"/>"#
@@ -1525,8 +1573,9 @@ impl Converter {
             );
             more.push((part.into(), data.clone().into_bytes()));
         }
+        more.append(&mut self.images.files);
         let types = format!(
-            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{XML}vmlDrawing"/><Default Extension="bin" ContentType="{XML}spreadsheetml.printerSettings"/>{kinds}</Types>"#
+            r#"{DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{XML}vmlDrawing"/><Default Extension="bin" ContentType="{XML}spreadsheetml.printerSettings"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="bmp" ContentType="image/bmp"/><Default Extension="tiff" ContentType="image/tiff"/><Default Extension="tif" ContentType="image/tiff"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="wdp" ContentType="image/vnd.ms-photo"/>{kinds}</Types>"#
         );
         let root = relationships(&top);
         let head = [
@@ -1958,6 +2007,12 @@ struct Rules {
     rules: Vec<Rule>,
 }
 
+/// What the colours of drawings are, by their numbers.
+struct Looks {
+    theme: Vec<u32>,
+    palette: Vec<[u8; 3]>,
+}
+
 struct Note {
     row: u16,
     col: u16,
@@ -2005,12 +2060,13 @@ struct Sheet {
     bars: u32,
     newer_bars: String,
     notes: Vec<Note>,
-    /// The object described last, and the text and box of each.
-    object: u16,
+    /// The object described last, and the text of each note's box.
+    object: Kind,
     object_texts: HashMap<u16, Rich>,
-    boxes: HashMap<u16, [u16; 8]>,
-    /// The box of the object that comes next.
-    next_box: Option<[u16; 8]>,
+    art: Art,
+    /// The columns with a width of their own: the first, the last and it,
+    /// in pixels.
+    widths: Vec<(u32, u32, f64)>,
     links: Vec<(Range, String)>,
     filter: Option<Filter>,
     /// The columns of the filter written, by a record of either age.
@@ -2292,6 +2348,12 @@ impl Sheet {
                     .u32(book.style_of(style))
                     .u16(flags);
                 self.xml.columns += &column(&mut wide.bytes())?;
+                let pixels = if flags & 1 != 0 {
+                    0.
+                } else {
+                    (f64::from(width) / 256. * 7.).round()
+                };
+                self.widths.push((first.into(), last, pixels));
             }
             0x023E => {
                 let first = [r.u16()?, r.u16()?, r.u16()?];
@@ -2406,24 +2468,26 @@ impl Sheet {
             }
             0x005D => {
                 r.u32()?;
-                let kind = r.u16()?;
-                self.object = r.u16()?;
-                if let Some(corners) = self.next_box.take() {
-                    self.boxes.insert(self.object, corners);
-                }
-                match kind {
-                    0x05 => book.lose("charts"),
-                    0x08 => book.lose("pictures"),
-                    // A note's box, and the arrow of a filter or a list,
-                    // which says that it is only the program's.
-                    0x19 => {}
-                    0x14 if r.u16()? & 0x100 != 0 => {}
-                    _ => book.lose("shapes and controls"),
+                let (kind, number) = (r.u16()?, r.u16()?);
+                // The arrow of a filter or a list, which says that it is
+                // only the program's.
+                let own = kind == 0x14 && r.u16().is_some_and(|flags| flags & 0x100 != 0);
+                self.object = Kind {
+                    kind: if own { Kind::NOTHING } else { kind },
+                    number,
+                    linked: holds(record.data, 0x09),
+                };
+                self.art.objects.push((self.art.bytes.len(), self.object));
+                // The drawing goes on after it.
+                for more in &record.more {
+                    self.art.bytes.extend(*more);
                 }
             }
             0x01B6 => {
-                r.take(10)?;
+                let (flags, turned) = (r.u16()?, r.u16()?);
+                r.take(6)?;
                 let count = usize::from(r.u16()?);
+                let size = if count > 0 { r.u16()? } else { 0 };
                 let mut pieces = Pieces {
                     now: Bytes(&[]),
                     more: record.more.clone().into_iter(),
@@ -2431,24 +2495,46 @@ impl Sheet {
                 };
                 let mut rich = Rich {
                     // The first record of text starts with its width.
-                    text: pieces.chars(count, false)?,
+                    text: pieces.chars(count, false).unwrap_or_default(),
                     runs: Vec::new(),
                 };
-                if let Some(runs) = record.more.last().filter(|_| record.more.len() > 1) {
-                    let (runs, _) = runs.as_chunks::<8>();
-                    let runs = runs.iter().map(|run| {
-                        let place = u16::from_le_bytes([run[0], run[1]]);
-                        let font = u16::from_le_bytes([run[2], run[3]]);
-                        (usize::from(place), usize::from(font))
-                    });
-                    // The last only says where the text ends.
-                    rich.runs = font_runs(runs.filter(|run| run.0 < count.max(1)));
+                let mut runs = Vec::new();
+                while runs.len() < usize::from(size) {
+                    let Some(here) = pieces.here() else { break };
+                    let some = here.0.len().min(usize::from(size) - runs.len());
+                    runs.extend(here.take(some)?);
                 }
-                self.object_texts.insert(self.object, rich);
+                let (runs, _) = runs.as_chunks::<8>();
+                let runs = runs.iter().map(|run| {
+                    let place = u16::from_le_bytes([run[0], run[1]]);
+                    let font = u16::from_le_bytes([run[2], run[3]]);
+                    (usize::from(place), usize::from(font))
+                });
+                // The last only says where the text ends.
+                rich.runs = font_runs(runs.filter(|run| run.0 < count.max(1)));
+                if self.object.kind == NOTE {
+                    self.object_texts.insert(self.object.number, rich);
+                } else {
+                    let link = self.text_link(book, record.data);
+                    let words = Words {
+                        rich,
+                        flags,
+                        turned,
+                        link,
+                    };
+                    self.art.words.push((self.art.bytes.len(), words));
+                }
+                // The drawing goes on after it.
+                self.art.bytes.extend(pieces.now.0);
+                for more in pieces.more {
+                    self.art.bytes.extend(more);
+                }
             }
-            // Drawings: only where the notes' boxes are.
             0x00EC => {
-                self.next_box = anchors(record.data).last().or(self.next_box);
+                self.art.bytes.extend(record.data);
+                for more in &record.more {
+                    self.art.bytes.extend(*more);
+                }
             }
             0x0012 => self.protected[0] = r.u16()? != 0,
             0x0063 => self.protected[1] = r.u16()? != 0,
@@ -2547,60 +2633,11 @@ impl Sheet {
     }
 
     fn link(&mut self, range: Range, r: &mut Bytes) -> Option<()> {
-        const URL: [u8; 16] = [
-            0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9,
-            0x0B,
-        ];
-        const FILE: [u8; 16] = [3, 3, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-        r.take(20)?;
-        let flags = r.u32()?;
-        let text = |r: &mut Bytes| -> Option<String> {
-            let count = r.u32()? as usize;
-            Some(r.utf16(count)?.trim_end_matches('\0').to_owned())
-        };
-        let display = if flags & 0x10 != 0 {
-            Some(text(r)?)
-        } else {
-            None
-        };
-        if flags & 0x80 != 0 {
-            text(r)?;
-        }
-        let mut target = None;
-        if flags & 0x101 == 0x101 {
-            target = Some(text(r)?);
-        } else if flags & 1 != 0 {
-            let kind = r.take(16)?;
-            if kind == URL {
-                let size = r.u32()? as usize;
-                let bytes = r.take(size)?;
-                let url = Bytes(bytes).utf16(size / 2)?;
-                target = url.split('\0').next().map(str::to_owned);
-            } else if kind == FILE {
-                // More folders up than a path can have go nowhere.
-                let up = r.u16().filter(|up| *up <= 255)?;
-                let size = r.u32()? as usize;
-                let short = r.take(size)?;
-                r.take(24)?;
-                let mut path = if r.u32()? > 0 {
-                    let size = r.u32()? as usize;
-                    r.u16()?;
-                    r.utf16(size / 2)?
-                } else {
-                    short.iter().map(|&b| char::from(b)).collect()
-                };
-                path = path.trim_end_matches('\0').to_owned();
-                // A path from the root is one of a file; the others count
-                // from the workbook's folder.
-                let rooted = path.starts_with("\\\\") || path.get(1..2) == Some(":");
-                target = Some(if rooted {
-                    format!("file:///{path}")
-                } else {
-                    "../".repeat(up.into()) + &path.replace('\\', "/")
-                });
-            }
-        }
-        let location = if flags & 8 != 0 { Some(text(r)?) } else { None };
+        let Address {
+            target,
+            location,
+            display,
+        } = Address::read(r)?;
         let mut out = attr("ref", range_of(range));
         if let Some(target) = target.filter(|t| !t.is_empty()) {
             let id = format!("link{}", self.links.len() + 1);
@@ -3003,8 +3040,75 @@ impl Sheet {
 
     // Notes.
 
+    /// The cell a box shows the text of, by the record of its text.
+    fn text_link(&self, book: &mut Converter, data: &[u8]) -> Option<String> {
+        let mut r = Bytes(data);
+        r.take(16)?;
+        if r.u16()? == 0 {
+            return None;
+        }
+        let size = usize::from(r.u16()?);
+        r.take(4)?;
+        book.formula(r.take(size)?, &[], (0, 0))
+    }
+
+    /// Its pictures and shapes, and the boxes of its notes.
+    fn drawing(&mut self, book: &mut Converter, looks: &Looks) -> Made {
+        let art = std::mem::take(&mut self.art);
+        if art.objects.is_empty() {
+            return Made::default();
+        }
+        let characters = f64::from(self.characters.min(255)) * 7. + 5.;
+        let usual = match self.wide {
+            Some(wide) => (f64::from(wide) / 256. * 7.).round(),
+            None => (characters / 8.).ceil() * 8.,
+        };
+        let mut widths = vec![usual; 256];
+        for &(first, last, width) in &self.widths {
+            for column in first..=last.min(255) {
+                widths[column as usize] = width;
+            }
+        }
+        let pixels = |twips: u16| (f64::from(twips) / 15.).round();
+        let mut heights = vec![pixels(self.default_height); 65_536];
+        for (row, look) in &self.rows {
+            if let Some(height) = heights.get_mut(*row as usize) {
+                *height = if look.hidden { 0. } else { pixels(look.height) };
+            }
+        }
+        let starts = |sizes: Vec<f64>| {
+            let mut at = 0.;
+            let ends = sizes.into_iter().map(|size| {
+                at += size;
+                at
+            });
+            [0.].into_iter().chain(ends).collect()
+        };
+        let cells = Cells {
+            lefts: starts(widths),
+            tops: starts(heights),
+        };
+        let mut lost = Vec::new();
+        let made = art.make(&mut Making {
+            images: &mut book.images,
+            fonts: &book.fonts,
+            palette: &looks.palette,
+            theme: &looks.theme,
+            cells,
+            lost: &mut |what| {
+                if !lost.contains(&what) {
+                    lost.push(what);
+                }
+            },
+        });
+        for what in lost {
+            book.lose(what);
+        }
+        made
+    }
+
     /// The notes' part and the drawing of their boxes; `None` without any.
-    fn comments(&self, fonts: &[Font]) -> Option<(String, String)> {
+    fn comments(&self, fonts: &[Font], boxes: &HashMap<u16, NoteBox>) -> Option<(String, String)> {
         if self.notes.is_empty() {
             return None;
         }
@@ -3032,10 +3136,13 @@ impl Sheet {
                 range_text(row, row, col, col),
                 text.map(|t| t.xml(fonts)).unwrap_or_default()
             );
-            let anchor = self.boxes.get(&note.object).map(|b| self.anchor(*b));
+            let place = boxes.get(&note.object);
+            let anchor = place.map(|(corners, _)| self.anchor(*corners));
+            let color = place.and_then(|(_, color)| color.as_deref());
+            let color = color.map_or_else(|| "#ffffe1".to_owned(), |c| format!("#{c}"));
             let _ = write!(
                 shapes,
-                r##"<v:shape id="_x0000_s{}" type="#_x0000_t202" style="position:absolute;visibility:{}" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>"##,
+                r##"<v:shape id="_x0000_s{}" type="#_x0000_t202" style="position:absolute;visibility:{}" fillcolor="{color}" o:insetmode="auto"><v:fill color2="{color}"/><v:shadow color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>"##,
                 1025 + i,
                 if note.shown { "visible" } else { "hidden" },
                 anchor.unwrap_or_else(|| format!(
@@ -3447,32 +3554,92 @@ impl Condition {
     }
 }
 
-/// The boxes in a drawing's bytes, in their order.
-fn anchors(mut data: &[u8]) -> impl Iterator<Item = [u16; 8]> {
-    std::iter::from_fn(move || {
-        loop {
-            let mut r = Bytes(data);
-            let head = r.u16()?;
-            let kind = r.u16()?;
-            let size = r.u32()? as usize;
-            if head & 15 == 15 {
-                // A container: what is in it comes next.
-                data = r.0;
-                continue;
-            }
-            let content = r.0.get(..size).unwrap_or(r.0);
-            data = r.0.get(size..).unwrap_or_default();
-            if kind == 0xF010 {
-                let mut c = Bytes(content);
-                c.u16()?;
-                let mut out = [0; 8];
-                for value in &mut out {
-                    *value = c.u16()?;
-                }
-                return Some(out);
+/// Where a hyperlink leads.
+#[derive(Default)]
+struct Address {
+    target: Option<String>,
+    /// The place in it.
+    location: Option<String>,
+    /// The text that stands for it.
+    display: Option<String>,
+}
+
+impl Address {
+    fn read(r: &mut Bytes) -> Option<Self> {
+        const URL: [u8; 16] = [
+            0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0, 0xAA, 0, 0x4B, 0xA9,
+            0x0B,
+        ];
+        const FILE: [u8; 16] = [3, 3, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+        r.take(20)?;
+        let flags = r.u32()?;
+        let text = |r: &mut Bytes| -> Option<String> {
+            let count = r.u32()? as usize;
+            Some(r.utf16(count)?.trim_end_matches('\0').to_owned())
+        };
+        let display = if flags & 0x10 != 0 {
+            Some(text(r)?)
+        } else {
+            None
+        };
+        if flags & 0x80 != 0 {
+            text(r)?;
+        }
+        let mut target = None;
+        if flags & 0x101 == 0x101 {
+            target = Some(text(r)?);
+        } else if flags & 1 != 0 {
+            let kind = r.take(16)?;
+            if kind == URL {
+                let size = r.u32()? as usize;
+                let bytes = r.take(size)?;
+                let url = Bytes(bytes).utf16(size / 2)?;
+                target = url.split('\0').next().map(str::to_owned);
+            } else if kind == FILE {
+                // More folders up than a path can have go nowhere.
+                let up = r.u16().filter(|up| *up <= 255)?;
+                let size = r.u32()? as usize;
+                let short = r.take(size)?;
+                r.take(24)?;
+                let mut path = if r.u32()? > 0 {
+                    let size = r.u32()? as usize;
+                    r.u16()?;
+                    r.utf16(size / 2)?
+                } else {
+                    short.iter().map(|&b| char::from(b)).collect()
+                };
+                path = path.trim_end_matches('\0').to_owned();
+                // A path from the root is one of a file; the others count
+                // from the workbook's folder.
+                let rooted = path.starts_with("\\\\") || path.get(1..2) == Some(":");
+                target = Some(if rooted {
+                    format!("file:///{path}")
+                } else {
+                    "../".repeat(up.into()) + &path.replace('\\', "/")
+                });
             }
         }
-    })
+        let location = if flags & 8 != 0 { Some(text(r)?) } else { None };
+        Some(Self {
+            target,
+            location,
+            display,
+        })
+    }
+}
+
+/// Whether an object's record has the part `kind`.
+fn holds(record: &[u8], kind: u16) -> bool {
+    let mut r = Bytes(record);
+    while let (Some(found), Some(size)) = (r.u16(), r.u16()) {
+        if found == kind {
+            return true;
+        }
+        if found == 0 || r.take(size.into()).is_none() {
+            break;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -3544,7 +3711,7 @@ mod tests {
             (0x0866, "pictures in headers and footers"),
             (0x0801, "what is published as web pages"),
             // A list to choose from, which is no arrow of a filter.
-            (0x005D, "shapes and controls"),
+            (0x005D, "form controls"),
             // A link whose address is cut off.
             (0x01B8, "some hyperlinks"),
         ] {
@@ -3723,7 +3890,7 @@ mod tests {
                 author: format!("A{}", row % 2),
             });
         }
-        let (comments, _) = sheet.comments(&[]).unwrap();
+        let (comments, _) = sheet.comments(&[], &HashMap::new()).unwrap();
         assert_eq!(comments.matches("said once").count(), 1);
         assert_eq!(comments.matches("<comment ").count(), 50);
         assert_eq!(comments.matches("<author>").count(), 2);
