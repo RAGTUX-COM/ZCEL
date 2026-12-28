@@ -212,9 +212,10 @@ impl Format {
         }
     }
 
-    /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
+    /// Whether a file of the format keeps macros: .xlsm, .xltm, .xlsb and
+    /// .xls.
     pub fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb | Self::Xls)
     }
 
     /// Whether a file of the format is a template, which a new workbook

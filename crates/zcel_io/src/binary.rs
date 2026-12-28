@@ -20,6 +20,7 @@ mod xlsb;
 mod xml;
 
 pub(crate) use ods::write as write_ods;
+pub(crate) use xls::has_project as xls_has_macros;
 pub(crate) use xls::write as write_xls;
 pub(crate) use xlsb::write as write_xlsb;
 

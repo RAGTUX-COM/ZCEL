@@ -9,9 +9,11 @@
 mod chart_sums;
 mod charts;
 mod drawings;
+mod macros;
 mod shape_kinds;
 mod write;
 
+pub(crate) use macros::has_project;
 pub(crate) use write::write;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -483,7 +485,7 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     // Excel 4.0 and older wrote the records alone, without a file round
     // them.
     if let Some(version @ ..5) = older::version(bytes) {
-        return read(bytes, version, bytes.len(), [None, None]).map(Some);
+        return read(bytes, version, bytes.len(), Beside::default()).map(Some);
     }
     if !bytes.starts_with(&crate::encryption::COMPOUND_FILE) {
         return Ok(None);
@@ -506,13 +508,32 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
         "/\u{5}DocumentSummaryInformation",
     ]
     .map(|name| stream_of(&mut file, name).unwrap_or_default());
-    let about = super::summary::parts(&summary, &more);
-    let mut converted = read(&stream, version, bytes.len(), about)?;
+    // Those of Excel 5 and 95 have modules of another kind.
+    let project = (version == 8)
+        .then(|| macros::project(&mut file, bytes.len()))
+        .flatten();
+    let has_project = project.is_some();
+    let signature = super::summary::signature(&more);
+    let signed = signature.and_then(macros::signature);
     let mut beside = Vec::new();
+    if has_project && signature.is_some() && signed.is_none() {
+        beside.push(SIGNATURE);
+    }
+    let mut converted = read(
+        &stream,
+        version,
+        bytes.len(),
+        Beside {
+            about: super::summary::parts(&summary, &more),
+            signature: signed.filter(|_| has_project),
+            project,
+        },
+    )?;
     if super::summary::has_own(&more) {
         beside.push("custom document properties");
     }
     if let Ok(entries) = file.read_storage("/") {
+        let entries = entries.filter(|entry| !has_project || entry.name() != &macros::STORAGE[1..]);
         beside.extend(entries.filter_map(|entry| beside_the_book(entry.name())));
     }
     for what in beside {
@@ -547,13 +568,18 @@ fn beside_the_book(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The workbook in the stream `stream` of a file of `size` bytes.
-fn read(
-    stream: &[u8],
-    version: u8,
-    size: usize,
+/// What a package has that is not in the workbook's stream.
+#[derive(Default)]
+struct Beside {
+    /// The properties of the document.
     about: [Option<String>; 2],
-) -> Result<Converted, Error> {
+    /// The macros, and their signature.
+    project: Option<Vec<u8>>,
+    signature: Option<Vec<u8>>,
+}
+
+/// The workbook in the stream `stream` of a file of `size` bytes.
+fn read(stream: &[u8], version: u8, size: usize, beside: Beside) -> Result<Converted, Error> {
     let rewritten;
     let (stream, lost) = if version == 8 {
         (stream, Vec::new())
@@ -574,7 +600,7 @@ fn read(
     if converter.tabs.iter().all(|t| t.kept.is_none()) {
         return Err(Error::NoWorksheet);
     }
-    converter.finish(stream, about)
+    converter.finish(stream, beside)
 }
 
 /// What follows a formula's tokens: arrays of any size, in as many records
@@ -715,6 +741,9 @@ const NOTE: u16 = 0x19;
 
 const OLD_MACROS: &str = "macros of Excel 4, whose sheets are plain ones now,";
 const CHANGES: &str = "the history of changes";
+/// The one of the macros that zcel writes is the first kind Office had, which
+/// all of them read; the others are said again beside it in a package.
+const SIGNATURE: &str = "the signature of the macros";
 const PUBLISHED: &str = "what is published as web pages";
 
 impl Converter {
@@ -1435,7 +1464,7 @@ impl Converter {
         out
     }
 
-    fn finish(mut self, stream: &[u8], about: [Option<String>; 2]) -> Result<Converted, Error> {
+    fn finish(mut self, stream: &[u8], beside: Beside) -> Result<Converted, Error> {
         self.list_formats();
         let mut parts: Vec<(String, String, String)> = Vec::new();
         let mut related = String::new();
@@ -1662,13 +1691,13 @@ impl Converter {
                 "docProps/core.xml",
                 "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
                 "application/vnd.openxmlformats-package.core-properties+xml",
-                &about[0],
+                &beside.about[0],
             ),
             (
                 "docProps/app.xml",
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties",
                 "application/vnd.openxmlformats-officedocument.extended-properties+xml",
-                &about[1],
+                &beside.about[1],
             ),
         ] {
             let Some(data) = data else { continue };
@@ -1682,6 +1711,33 @@ impl Converter {
                 &part[9..part.len() - 4]
             );
             more.push((part.into(), data.clone().into_bytes()));
+        }
+        if let Some(project) = beside.project {
+            const TO: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
+            const KIND: &str = "application/vnd.ms-office.vbaProject";
+            let _ = write!(
+                kinds,
+                r#"<Override PartName="/xl/vbaProject.bin" ContentType="{KIND}"/>"#
+            );
+            let _ = write!(
+                related,
+                r#"<Relationship Id="macros" Type="{TO}" Target="vbaProject.bin"/>"#
+            );
+            more.push(("xl/vbaProject.bin".into(), project));
+            if let Some(signature) = beside.signature {
+                let _ = write!(
+                    kinds,
+                    r#"<Override PartName="/xl/vbaProjectSignature.bin" ContentType="{KIND}Signature"/>"#
+                );
+                let link = format!(
+                    r#"<Relationship Id="rId1" Type="{TO}Signature" Target="vbaProjectSignature.bin"/>"#
+                );
+                more.push((
+                    "xl/_rels/vbaProject.bin.rels".into(),
+                    relationships(&link).into_bytes(),
+                ));
+                more.push(("xl/vbaProjectSignature.bin".into(), signature));
+            }
         }
         more.append(&mut self.images.files);
         let types = format!(
@@ -3911,7 +3967,7 @@ mod tests {
     fn parts(stream: &[u8]) -> HashMap<String, String> {
         let mut converter = Converter::default();
         converter.workbook(stream);
-        let package = converter.finish(stream, [None, None]).unwrap().bytes;
+        let package = converter.finish(stream, Beside::default()).unwrap().bytes;
         let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
         (0..zip.len())
             .map(|i| {
@@ -3957,7 +4013,7 @@ mod tests {
             let stream = stream(&[], &[0], &sheet.concat());
             let mut converter = Converter::default();
             converter.workbook(&stream);
-            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            let lost = converter.finish(&stream, Beside::default()).unwrap().lost;
             assert_eq!(lost, [what]);
         }
     }
@@ -3985,7 +4041,7 @@ mod tests {
             let stream = stream(&record(kind, &data), &[0], &sheet(1.));
             let mut converter = Converter::default();
             converter.workbook(&stream);
-            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            let lost = converter.finish(&stream, Beside::default()).unwrap().lost;
             assert_eq!(lost, what);
         }
     }

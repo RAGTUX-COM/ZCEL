@@ -92,8 +92,8 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: tables, PivotTables,
-  controls and macros among it, and what is past row 65,536 or column IV.
+  hold is named before it is written: tables, PivotTables and
+  controls among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
@@ -103,6 +103,9 @@ ordinary code changes meet the optimised build before a tag.
   the file is saved as `.xlsx` or in place, and are written when any
   workbook is saved as `.xls`. What such a chart cannot have, like the
   kinds that came with Excel 2016, is named before the file is written.
+- The macros of an `.xls` file stay in it when it is saved, and go with a
+  workbook from `.xls` to `.xlsm` or `.xlsb` and back, with their digital
+  signature. zcel does not run them.
 - A long calculation no longer freezes the window, and Esc stops it. After a
   moment the status bar says "Calculating: (8 threads) 35%", as Excel's
   does, and the calculation goes on beside the window, where cells can be

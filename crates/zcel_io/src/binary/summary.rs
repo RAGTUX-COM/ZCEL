@@ -55,6 +55,11 @@ pub(super) fn parts(summary: &[u8], more: &[u8]) -> [Option<String>; 2] {
     ]
 }
 
+/// The property that is the signature of the macros, from its length on.
+pub(super) fn signature(more: &[u8]) -> Option<&[u8]> {
+    Some(List::read(more).value(24, 65)?.0)
+}
+
 /// Whether the workbook has properties of its own beside those every
 /// document has: they are in a second list, by names of their own.
 pub(super) fn has_own(more: &[u8]) -> bool {
