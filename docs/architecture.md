@@ -337,9 +337,56 @@ the results are stored in batch order so the outcome is deterministic.
 Smaller batches are evaluated inline.
 
 If a formula's run-time reads change and now hit a cell not yet
-recalculated in this pass, it is deferred and re-queued behind those
-cells, at most four times per pass. Spills that grow, shrink or are
-unblocked feed another pass, up to eight rounds.
+recalculated in this pass, it is deferred, at most four times per pass.
+A deferred formula is *parked*: it waits for one of the cells it reads
+that is not done, and when that is done looks for another
+(`Book::waits_for`), which `Unsettled` finds by column and row. The same is
+done for every formula once the edges of a pass number more than
+`MOST_EDGES`: the edges of n running totals (`SUM(A$1:A9)`) are n² / 2.
+Of many changed cells that hold no formula (a list that was sorted) no
+edges are kept: they are all done at once, so each formula is asked once
+whether it reads any of them (`Book::formulas_reading_any`).
+Spills that grow, shrink or are unblocked feed another pass, up to eight
+rounds.
+
+### What a calculation may cost
+
+No line of text says how much work it is, so evaluation is metered
+(`formula/eval/meter.rs`). `formula::within` gives a formula a `Room` of
+steps, each some nanoseconds, and of bytes; the evaluator counts a few
+steps for each part of a formula, value of an array and cell read, and an
+array counts the bytes it holds until it is dropped. When either runs out
+the evaluation ends early and is marked `Evaluation::unfinished`. Steps are counted rather than
+time measured so that a workbook gives the same on every machine. A new
+function that loops over more than its arguments' cells has to `spend` for
+it.
+
+A calculation has a `Budget` (`book/budget.rs`), from which each formula's
+room is taken. Once it is spent a formula still has a floor that grows with
+the cells of the book, so that no number of ordinary formulas makes one of
+them go without; iteration and data tables stop there. A calculation that is
+asked for (F9) has 32 times the budget of one that comes by itself.
+
+What the budget does not reach is never a value. The formula goes on
+showing what it showed before (`book/unfinished.rs`): its value before the
+calculation, or the one its file has for it (`Book::apply_stored`), and
+`#NUM!` only when there is neither. It is listed in `Calc.unfinished`,
+which the status bar counts, until a calculation finishes it. Which formulas
+are left when a budget is all but used up can differ from run to run, since
+formulas are worked out on several threads and the first to search a range
+pays for its index; what they show is not a wrong value either way. A cache
+shared between formulas must not store what was made after
+`formula::is_out()`, as reads give no cells from then on.
+
+Recursion is bounded by the stack taken. A formula starts on the thread it
+was asked for on, with little of its stack, and one that wants more is
+evaluated again on a thread with 128 MB, which is address space until it
+is used.
+
+The value of a defined name is kept for the rest of the evaluation it was
+worked out in, for each sheet it is read from, unless it drew a random
+number: Excel works a name out at each use, so with `r` for `RAND()`,
+`=r-r` is not 0.
 
 ### Volatile functions
 

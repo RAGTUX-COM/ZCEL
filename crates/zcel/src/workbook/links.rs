@@ -184,7 +184,12 @@ impl Workbook {
             Followed::None => false,
             Followed::Moved => true,
             Followed::Open(url) => {
-                cx.open_url(&url);
+                // Windows may have another program open the address for
+                // zcel, on the person's own desktop, which no job of
+                // `shots/desk.rs` keeps from it.
+                if !cfg!(feature = "shots") {
+                    cx.open_url(&url);
+                }
                 true
             }
             Followed::Lost(location) => {

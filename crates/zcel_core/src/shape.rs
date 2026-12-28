@@ -409,18 +409,12 @@ impl Object {
     /// in. A font that stands in for one this computer lacks can be wider,
     /// so all of the text is made smaller until the words fit again.
     pub fn in_box(&self, size: (f64, f64), scene: &Scene<'_>) -> Self {
+        let over = self.over_box(size);
         let mut out = self.clone();
         let ObjectKind::Group { space, members, .. } = &mut out.kind else {
             return out;
         };
         let (w, h) = (size.0 * EMU, size.1 * EMU);
-        let far = |end: &dyn Fn(&Place) -> f64| {
-            let ends = members.iter().map(|m| end(&m.place));
-            ends.fold(0., f64::max)
-        };
-        let over = (far(&|p| p.x + p.w) / w.max(1.)).max(far(&|p| p.y + p.h) / h.max(1.));
-        // Rounding to the pixels of the cells is no reason to shrink.
-        let over = if over > 1.02 { over } else { 1. };
         *space = [0., 0., w * over, h * over];
 
         let mut share: f64 = 1.;
@@ -435,6 +429,34 @@ impl Object {
             members.iter_mut().for_each(|m| m.scale_text(share));
         }
         out
+    }
+
+    /// How many times too large a diagram's shapes are for a box of `size`
+    /// pixels, by which [`Self::in_box`] makes them smaller; 1 where they
+    /// fit.
+    fn over_box(&self, size: (f64, f64)) -> f64 {
+        let ObjectKind::Group { members, .. } = &self.kind else {
+            return 1.;
+        };
+        let far = |end: &dyn Fn(&Place) -> f64| {
+            let ends = members.iter().map(|m| end(&m.place));
+            ends.fold(0., f64::max)
+        };
+        let (w, h) = (size.0 * EMU, size.1 * EMU);
+        let over = (far(&|p| p.x + p.w) / w.max(1.)).max(far(&|p| p.y + p.h) / h.max(1.));
+        // Rounding to the pixels of the cells is no reason to shrink.
+        if over > 1.02 { over } else { 1. }
+    }
+
+    /// Where a diagram's shapes are drawn in a box of `size` pixels, in
+    /// their order: left, top, width and height, as they are unturned.
+    pub fn places_in_box(&self, size: (f64, f64)) -> Vec<[f64; 4]> {
+        let ObjectKind::Group { members, .. } = &self.kind else {
+            return Vec::new();
+        };
+        let by = 1. / (EMU * self.over_box(size));
+        let place = |m: &Self| [m.place.x, m.place.y, m.place.w, m.place.h].map(|v| v * by);
+        members.iter().map(place).collect()
     }
 
     fn scale_text(&mut self, by: f64) {

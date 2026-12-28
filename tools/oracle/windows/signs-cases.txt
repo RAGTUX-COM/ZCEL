@@ -1,0 +1,143 @@
+# Entries begun with a sign or @, one a line, for entry-keys.ps1. A5 and A6 hold 4 and 5.
++A5
+-A5
++A5*2
+@SUM(A5)
+-abc
++49 30 123
++49 (0) 30 123
++49 (30) 123
++1 555 123 4567
++1-555-123-4567
++1.555.123.4567
++1 (555) 123-4567
++49/30/123
++
+-
+++
+--
+---
++++
+@
+@ann
+@ann smith
+@ann, @bob
+@ann.smith
+@ann+1
+@ann(1)
+@@ann
+@A5
+@A5:A6
+@now
+@SUM
+@5
+@"x"
+@TRUE
+@SUM(A5
+-5
++5
+-5%
++5%
+- 5
++ 5
+-5 %
+-- 5
+--5
++-3
+-+3
+++3
+--A5
+-(5)
++(5)
+-(5+1)
+-(5)%
+-(2
+-1/2
++1/2
+-1/2/3
+-1-2
++1-2-3
+-12:30
++12:30
+-1:30 PM
+-12/25/2026
+-2026-12-25
+-$5
++$5
+$-5
+-$5.50
+-$1,234
+-€5
+-£5
+-5$
+-5 USD
+-USD 5
+-1,234
+-1,234.5
++1,234+1
+-1,234+1
+-1.2.3
+-5e3
+-.5
+-5.
+-5-
++5+
+- milk
+- milk and eggs
+-milk, eggs
+- milk, eggs
+- 2 eggs
+- eggs 2
+-item 1
+-item1
+- item: 2
+- a5
+-a5 steak
+- call ann (boss)
+-(a b) c
+-(ann)
+- ann (2)
+- ann (2 x)
+- ann/bob
+- ann & bob
+- buy milk; eggs
+- done.
+- done!
+- why?
+- 50% off
+- don't
+-don't
+-n/a
+-none-
+-a@b.com
++a/b
++1 more
+-"x"
++"x"
+-"a
+-TRUE
++TRUE
+-#N/A
+->
+-->
+-> x
+-=5
++=5
+-*
+-:)
+-x
+-5 apples
+-1a
+-A5:A6
++A5&"x"
++SUM(A5
++SUM(A5))
++SUM(A5
+-Sheet1!A5
+-A5 A6
+-- x
+@ home
+@SUM(A5)+1
+@SUM(A5) x
+@Sheet1!A5
+@bob5

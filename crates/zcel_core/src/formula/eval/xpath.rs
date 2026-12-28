@@ -978,16 +978,25 @@ pub(super) fn select(doc: &Document, xpath: &str) -> Option<Vec<usize>> {
     if parser.at != parser.tokens.len() {
         return None;
     }
+    // Steps for one visit, of those the formula has.
+    const VISIT: u64 = 32;
+    let visits = MAX_VISITS.min(super::meter::steps_left() / VISIT);
     let evaluator = Evaluator {
         doc,
-        visits: Cell::new(MAX_VISITS),
+        visits: Cell::new(visits),
     };
     let context = Context {
         node: 0,
         position: 1,
         size: 1,
     };
-    match evaluator.eval(&expr, context)? {
+    let found = evaluator.eval(&expr, context);
+    super::spend(VISIT * (visits - evaluator.visits.get()));
+    if found.is_none() && visits < MAX_VISITS {
+        // It may be for want of them.
+        super::spend(u64::MAX);
+    }
+    match found? {
         Value::Nodes(nodes) => Some(nodes),
         _ => None,
     }

@@ -545,4 +545,42 @@ mod tests {
             assert!(chart.places.is_empty());
         });
     }
+
+    /// Delete and Backspace with a part selected take that, not the chart.
+    #[gpui::test]
+    fn delete_and_backspace_take_the_part_selected(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        for key in ["delete", "backspace"] {
+            for part in [Part::Legend, Part::LegendEntry(0), Part::PlotArea] {
+                wb.update(vcx, |wb, cx| {
+                    wb.update(cx, |s| s.select_chart_part(Some(part)));
+                });
+                vcx.simulate_keystrokes(key);
+                vcx.run_until_parked();
+                wb.update(vcx, |wb, cx| {
+                    let (_, chart) = wb.state.selected_chart().expect("the chart stays");
+                    assert_eq!(chart.legend.is_none(), part == Part::Legend);
+                    assert_eq!(
+                        chart.legend_hidden.len(),
+                        usize::from(part == Part::LegendEntry(0))
+                    );
+                    if part != Part::PlotArea {
+                        wb.update(cx, crate::state::GridState::undo);
+                    }
+                });
+            }
+            wb.update(vcx, |wb, cx| {
+                wb.update(cx, |s| s.select_chart_part(None));
+            });
+            vcx.simulate_keystrokes(key);
+            wb.update(vcx, |wb, cx| {
+                assert_eq!(wb.state.drawings().count(), 0);
+                wb.update(cx, |s| {
+                    s.undo();
+                    let id = s.drawings().next().unwrap().id;
+                    s.select_drawing(Some(id));
+                });
+            });
+        }
+    }
 }

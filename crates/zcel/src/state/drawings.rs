@@ -19,6 +19,8 @@ pub(super) struct DrawingStep(
     pub(super) DrawingSnapshot,
     pub(super) Vec<DrawingId>,
     pub(super) Vec<DrawingId>,
+    /// The shape of a diagram that was selected before the step, and after.
+    pub(super) [Option<(DrawingId, String)>; 2],
 );
 
 impl DrawingStep {
@@ -27,12 +29,24 @@ impl DrawingStep {
             true => Vec::new(),
             false => state.selected_in_order(),
         };
-        Self(state.book.drawing_snapshot(), selected, Vec::new())
+        let node = state.diagram_node.clone();
+        Self(
+            state.book.drawing_snapshot(),
+            selected,
+            Vec::new(),
+            [node, None],
+        )
     }
 
     /// Puts these drawings back and returns the ones they replaced.
     pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
-        Self(book.restore_drawings(self.0), self.2, self.1)
+        let [before, after] = self.3;
+        Self(
+            book.restore_drawings(self.0),
+            self.2,
+            self.1,
+            [after, before],
+        )
     }
 }
 
@@ -132,6 +146,7 @@ impl GridState {
         });
         if id != self.drawing {
             self.chart_part = None;
+            self.diagram_node = None;
         }
         self.drawing = id;
         self.also_drawings.1.clear();
@@ -177,25 +192,22 @@ impl GridState {
         (f64::from(pixels / self.zoom()) * EMU_PER_PIXEL as f64).round() as i64
     }
 
-    /// A column's width and a row's height in the pixels Excel gives
-    /// them at 100%, which is what a marker's offset is measured in: seven
-    /// to a character, and 96 to the inch.
+    /// A column's width and a row's height at 100%, 96 pixels to the
+    /// inch, which is what a marker's offset is measured in: Excel puts
+    /// one of 32 pixels so far into its column on every screen and however
+    /// wide that is, or at its end.
     fn excel_size(&self, col: u32, row: u32) -> (f32, f32) {
-        let chars = self
-            .book
-            .col_width(self.sheet, col)
-            .unwrap_or(super::DEFAULT_COL_CHARS);
         (
-            (chars * 7.).round().max(1.),
+            self.natural_col_width(col).max(1.),
             (self.book.row_points(self.sheet, row) * 96. / 72.).max(1.),
         )
     }
 
     /// Where a point in the cells is on the sheet, in pixels from its
-    /// top-left corner. The offset counts as a share of the cell, so a
-    /// drawing ending halfway across a column ends there whatever font
-    /// the columns are measured in; a point past the end of its cell sits
-    /// at the end.
+    /// top-left corner. The offset counts as a share of the cell at 100%,
+    /// so that one drawn wider or narrower than it is (while the sheet
+    /// shows formulas, or at the least width) is reached into as far; a
+    /// point past the end of its cell sits at the end.
     fn marker_position(&self, m: Marker) -> (f32, f32) {
         let (w, h) = self.excel_size(m.col, m.row);
         let share = |emu: i64, of: f32| (emu as f32 / EMU_PER_PIXEL as f32 / of).clamp(0., 1.);
@@ -708,13 +720,19 @@ impl GridState {
 /// sizes `size` gives, and how far into it the position is. Lines of no
 /// size (hidden ones) are passed over.
 fn line_at(at: f32, count: u32, size: impl Fn(u32) -> (f32, f32)) -> (u32, f32) {
-    let mut start = 0.;
+    /// Columns are no whole logical pixels on many screens, and their sum
+    /// may miss the edge something stands on by this much.
+    const HAIR: f64 = 0.02;
+    let (at, mut start) = (f64::from(at), 0.);
     for line in 0..count {
         let (lead, len) = size(line);
-        if at < start + lead + len {
-            return (line, (at - start - lead).max(0.));
+        let first = start + f64::from(lead);
+        let end = first + f64::from(len);
+        if at < end - HAIR {
+            let off = at - first;
+            return (line, if off < HAIR { 0. } else { off as f32 });
         }
-        start += lead + len;
+        start = end;
     }
     (count - 1, 0.)
 }
@@ -739,6 +757,49 @@ mod tests {
         let mut state = GridState::new(Book::new());
         state.set_viewport(400., 600.);
         state
+    }
+
+    /// Where Excel 365 on a 168 dpi screen, 2026-12-27, has the left edge
+    /// of shapes so many EMU into column B, in points from that column's.
+    #[test]
+    fn an_offset_reaches_as_far_into_a_column_as_in_excel() {
+        use crate::state::metrics::FontMetrics;
+        let mut s = state();
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.75);
+        let excels = [
+            (None, [(304_800, 24.), (609_600, 48.), (1_000_000, 51.4)]),
+            (
+                Some(20.),
+                [(304_800, 24.), (609_600, 48.), (1_000_000, 78.74)],
+            ),
+        ];
+        for (width, edges) in excels {
+            let default = zcel_core::DefaultColWidth { base: None, width };
+            s.book.set_default_col_width(s.sheet, default);
+            for (emu, points) in edges {
+                let from = Marker::new(1, emu, 0, 0);
+                let rect = s.anchor_rect(&Anchor::OneCell { from, size: (1, 1) });
+                let into = (rect.x - s.col_width(0)) * 0.75;
+                assert!((into - points).abs() < 0.1, "{width:?} {emu}: {into}");
+            }
+        }
+    }
+
+    /// Whatever the columns come to on the screen, a drawing put back
+    /// where it is keeps its anchor.
+    #[test]
+    fn a_drawing_stays_on_the_edges_it_stands_on() {
+        use crate::state::metrics::FontMetrics;
+        for scale in [1., 1.25, 1.5, 1.75, 2.25] {
+            let mut s = state();
+            s.set_font_metrics(FontMetrics::CALIBRI, scale);
+            s.book.set_col_width(s.sheet, 3, Some(9.3));
+            for col in 0..400 {
+                let from = Marker::new(col, 0, 2, 0);
+                let (x, y) = s.marker_position(from);
+                assert_eq!(s.marker_at(x, y), from, "{scale}");
+            }
+        }
     }
 
     /// `zcel_io`'s `embedded_objects.rs` has what is saved of each.

@@ -445,6 +445,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   So is one with more than 1,024 spaces in a row between references
   (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
   reference to more than 1,048,576 areas is `#VALUE!`.
+- **Formulas that take too much.** Excel works at a formula for as long as
+  it takes, and Esc stops it; zcel cannot be stopped while it calculates,
+  so a formula that would take many minutes, or arrays of more than a
+  gigabyte, is left unfinished. All the formulas of one calculation have
+  some four times that together, and past it each still has enough to read
+  every cell of the workbook once. An unfinished formula keeps the value it
+  had before, or the one its file has for it, and that is what is saved; a
+  new one with no value before is `#NUM!`, whatever IFERROR says. The status
+  bar says how many there are ("Calculate: 3 formulas not finished (F9)"),
+  though not which, and formulas that read them use the values they show.
+  F9 calculates them with 32 times the time; what takes more than a
+  gigabyte F9 does not finish either. A LAMBDA that calls itself more than
+  5,000 deep is `#NUM!` (Excel stops between 4,000 and 6,000, sooner with
+  more parameters), as are names that use one another more than 2,048 deep
+  and 1,000 LAMBDAs that hold one another.
+- **Very large spills.** The arrays spilled in a workbook show 16,777,216
+  values together, sixteen whole columns, and one that would make it more
+  is `#SPILL!`. A data table's results past 4,194,304 worked out in one
+  calculation, or past the time a calculation has, are not finished, as
+  above. Both are counted in the status bar.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512
@@ -469,18 +489,38 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain
   CSV type writes. Fields are always loaded as data, never as formulas.
-- **Cell entry.** Typed numbers, dates and times are read as Excel 365
-  reads them in English (United States), whatever the computer's
-  settings. Where they still differ: digits of other scripts (`٣`) stay
-  text; an entry starting with a sign or `@` that is not a number
-  (`+A1`) stays text in the window, where Excel makes a formula of it,
-  and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
-  made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
-  may round a time that ends in exactly half a second to the other
-  second. Every known difference is in
-  `crates/zcel_core/src/entry/oracle/known.txt`.
-- **Number formats.** Typing into a Text-format cell does not store the
-  entry as text. The system's long date and time (`[$-F800]`,
+- **Cell entry.** Typed numbers, dates and times are read as Excel 365 reads
+  them in English (United States), whatever the computer's settings. Where
+  they still differ: digits of other scripts (`٣`) stay text; an entry
+  starting with a sign or `@` that makes no formula (`@ann`, `@A1`, `+49
+  (0) 30 123`) is text, where Excel refuses it with a message, and so is
+  one of which Excel makes a number or a formula by leaving something out:
+  a telephone number with spaces (`+49 30 123`, 4930123 in Excel), `-5$`,
+  `-1.2.3`, `+1,234+1`, `+SUM(A1))`; the list of functions does not open in an entry begun with
+  a sign; and of the mistyped formulas Excel corrects these are refused:
+  `=1**2` (100 in Excel), `=1+*2`, `=1 2`, `=A 1`, `=1A`, `=>1`, `=1.2.3`,
+  `="a"b"`, `=1,2`, `=SUM(1,2)A1`, and `=SUM(A1;A3)`, of which Excel makes
+  `A1:A3`. Text left open that holds more than letters, digits, spaces and
+  points is closed only after a question: Excel, whose questions were not
+  watched, ends it where its words do and drops the rest (`"">1` of
+  `">1`). `#BUSY!`,
+  `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar may round a time
+  that ends in exactly half a second to the other second. Every known
+  difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
+- **Text cells.** What is typed into a cell formatted as Text is text, as
+  in Excel. Text typed there stays text when the cell is given another
+  format and entered again (F2, Enter), where Excel then reads it: zcel
+  keeps the `'` that says it is text, and the formula bar shows it. In a
+  cell of the format `General;General;General;@` Excel keeps `007` as
+  text and zcel makes it 7. Typed in several sheets at once, `007` is `007` in one whose cell is
+  Text while the cell shown is not; Excel puts `7` there.
+- **Undo inside an entry.** The `%` that is added to a number in a
+  percentage cell goes with the number in one step, where Excel takes two.
+  Ctrl+Backspace deletes a word, as a step; in Excel it does nothing in an
+  entry. Each change of an argument in Function Arguments is a step. A
+  reference F4 changed is not selected when Undo brings it back. Of an
+  entry of several megabytes fewer than 200 steps are kept.
+- **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make
   little sense is not followed: a span of time beside a date (`d
@@ -689,9 +729,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - The line under the Total row of Anova: Two-Factor With Replication is
     as wide as the table; Excel's follows the number of samples.
 - **Formats an entry keeps.** A number typed over `12%` keeps the
-  percentage, and so does the cell once cleared; Replace, Paste and the
-  other commands that write cells do not keep a format that came with
-  an entry in this way.
+  percentage, and so does the cell once cleared; Paste and the other
+  commands that write cells do not keep a format that came with an entry
+  in this way. Replace does.
 - **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
   a column is typed. It takes the text cells show and learns words,
   numbers, what stands between punctuation, first letters, fixed places
@@ -939,19 +979,28 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   so right-aligned or long headers run under them.
 - **Formatting gaps.** Pattern fills are painted in one colour, the
   pattern's blended into the fill's, on screen and on paper. There is no UI to edit custom
-  fill-series lists. The Row Height and
-  Column Width dialogs work in the 96 dpi pixels of the book's font
-  whatever the screen: Excel rounds to its screen's pixels, so on a
-  scaled screen it reads 18.8 points where zcel wrote 18.5, and stores
-  other widths than zcel for the same characters. Sizing every column
+  fill-series lists. The Row Height
+  dialog works in 96 dpi pixels whatever the screen: Excel rounds to its
+  screen's pixels, so on a scaled screen it reads 18.8 points where zcel
+  wrote 18.5. Sizing every column
   sets each column, not the sheet's default width.
-- **Sizes of the grid.** Rows and columns are sized from the default
-  font by Excel's rules at 100% and multiplied by the screen's scale and
-  the zoom; Excel rounds the font's digit and line in the pixels of the
-  screen and of the zoom. A default column is therefore 64 logical
-  pixels at every scale, where Excel's is 68.6 at 175% and 68 at 200%
-  (6% wider), and zoomed sheets differ from Excel's by a pixel here and
-  there. Row heights follow Excel's rule over the font's own tables
+- **Sizes of the grid.** Columns are sized from the default font's digit
+  in the pixels of the screen, as in Excel; this was measured at 175%
+  and follows Excel's rule at other scales. Rows are sized at 100% and
+  multiplied by the screen's scale, so a default row is 35 pixels at
+  175% where Excel's is 34. Zoomed sheets differ from Excel's by a pixel
+  here and there. zcel's text is not fitted to whole pixels, so at 100%,
+  125% and 150% an amount that just fills its column can be hashes
+  (`1,000.00 €` in a column nobody has resized). Page Layout view and
+  pictures of cells count columns as a screen at 100% does. A column
+  narrower than 8 pixels is drawn 8 wide, though its file keeps the
+  width. Dragging a column's edge shows no tip with the width, and with
+  several columns selected sizes the one dragged; Excel sizes them all.
+  A `<col>` in a file with no width at all hides its column in Excel and
+  not in zcel; Excel writes none. A drawing stands as far into its
+  column as the file says and no further than the column's edge, as in
+  Excel, so one moved to the edge of a column on one screen may stand a
+  pixel off it on another. Row heights follow Excel's rule over the font's own tables
   where the font's file is found; the fonts Office downloads when a
   workbook names them (Aptos among them) and fonts that are not
   installed are measured as the system draws them, and may come out a
@@ -1640,7 +1689,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2016 brought (waterfall, treemap and the rest) offer only their chart
   area, title, legend and data labels as parts to select. Tick marks, the
   category labels of a radar chart, walls and floors cannot be selected.
-  A legend entry can be selected and not deleted.
+  Delete and Backspace take the part selected, a point its whole series,
+  as in Excel; an entry taken out of a legend comes back only by Undo, or
+  by taking the legend away and putting it back.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. A part takes a solid
   fill, a gradient or none, an outline's colour, weight and dashes, and
@@ -1884,11 +1935,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   names; it has none of Excel's own. The text of any diagram is changed in
   a dialog and not in the shapes: a line's formatting is kept but cannot
   be changed, and Tab goes to the next control, Alt+Shift+Right setting a
-  line in. The menu of a diagram gives it other colours, another style and
-  the other way (Excel has them on a SmartArt Design tab, which zcel has
-  not): 14 sets of the theme's colours and four styles of zcel's own,
-  under its own names and not Excel's. The layout of a diagram, and a
-  single shape of it, cannot be changed. zcel lays a changed diagram out by the rules
+  line in. The menu of a diagram gives it another layout, other colours,
+  another style and the other way, and so does the SmartArt Design tab: 14
+  sets of the theme's colours and four styles of zcel's own, under its own
+  names and not Excel's. Reset Graphic gives a diagram zcel's own first
+  colours and first style where it has neither of Excel's usual ones. On the
+  tab, Layout, Add Assistant, Convert to Shapes and the recolouring of
+  pictures are missing, and Text Pane opens the dialog of Edit Text. The layouts to choose from are
+  zcel's five, so a diagram of Excel's given one can go back to its own
+  only by Undo or in Excel. A single shape of a diagram can be selected,
+  added, taken out and given another place or level, but not moved by hand,
+  sized or formatted, and Excel's Format tab for it is missing; a line that
+  is written in the shape of another is reached in the dialog only, or right
+  after it was made. The last shape of a diagram cannot be deleted, where
+  Excel leaves an empty diagram: Delete with the whole selected takes that.
+  A picture is lost when a diagram gets another layout, as none of zcel's
+  has a place for one; Excel, too, leaves it out of the file.
+  zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its
   next change. Of a layout zcel does not follow (a line in the dialog says
@@ -1896,8 +1959,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   opens the workbook and lays it out; lines cannot be added, removed or
   moved, nor the diagram given colours, a style or the other way. No more
   than 999 lines are taken. A diagram that is sized is laid out anew, but
-  not one of a layout zcel does not follow, nor one that columns or rows
-  made wider or narrower stretch: its shapes keep their size until its
+  not one of a layout zcel does not follow, nor one that a filter, a group
+  folded, or lines put in or taken out stretch: its shapes keep their size until its
   text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not

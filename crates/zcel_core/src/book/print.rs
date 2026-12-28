@@ -561,13 +561,7 @@ impl Book {
             }
             line
         };
-        let col_px = |c: u32| {
-            if self.is_col_hidden(sheet, c) {
-                0.
-            } else {
-                self.col_width(sheet, c).map_or(64., |w| (w * 7.).round())
-            }
-        };
+        let col_px = |c: u32| self.col_px(sheet, c, &crate::print::Geometry::WINDOWS);
         let row_px = |r: u32| {
             if self.is_row_hidden(sheet, r) {
                 0.

@@ -208,7 +208,7 @@ impl Workbook {
     }
 
     /// Format Control for the control selected.
-    fn open_format_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_format_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(drawing) = self.state.selected_drawing() else {
             return;
         };

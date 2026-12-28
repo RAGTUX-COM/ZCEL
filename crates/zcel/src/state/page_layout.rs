@@ -561,7 +561,7 @@ impl GridState {
             revision: self.revision,
             resizes: self.resizes,
             zoom: self.zoom.to_bits(),
-            digit: self.digit_width.to_bits(),
+            digit: self.page_digit.to_bits(),
             font_row: self.font_row.to_bits(),
             hidden: self.page_whitespace_hidden(),
         };
@@ -696,10 +696,7 @@ impl GridState {
 
     /// The width a column nobody sized would have at `zoom`.
     fn col_default_at(&self, zoom: f32) -> f32 {
-        (self.default_col_px() * zoom)
-            .round()
-            .max(Self::min_col_width(zoom))
-            * self.formula_widening()
+        self.drawn_col_width(self.default_col_px(self.digit()), zoom)
     }
 
     /// The space the pages of the view put between the starts of lines

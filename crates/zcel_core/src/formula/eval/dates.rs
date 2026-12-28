@@ -204,6 +204,9 @@ impl Eval<'_> {
                 }
                 let holidays = self.holidays(args.get(if intl { 3 } else { 2 }))?;
                 let step = if days < 0. { -1. } else { 1. };
+                if !super::spend(4 * days.abs() as u64) {
+                    return Err(CellError::Num);
+                }
                 let (mut day, mut left) = (start, days.abs());
                 while left > 0. {
                     day += step;

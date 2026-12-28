@@ -8,7 +8,7 @@ use super::array::Area;
 use super::criteria::{Criterion, Glob, glob, glob_match_folded, glob_prefix, has_wildcards};
 use super::fold::{FoldedText, cmp_text};
 use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex, fewest};
-use super::{Arg, Eval, Result, Value, Watch, compare};
+use super::{Arg, Eval, Result, Value, Watch, compare, spend};
 use crate::{CellError, CellPicture, CellRange, CellRef, CellValue, SheetId};
 
 /// How a lookup picks its match among the values of a row or column.
@@ -285,6 +285,7 @@ impl Eval<'_> {
                 }
             }),
             Area::Array(a) => {
+                spend(4 * a.values().len() as u64);
                 for (i, v) in a.values().iter().enumerate() {
                     if let Some(v) = Item::of_value(v) {
                         visit(i as u32, v);

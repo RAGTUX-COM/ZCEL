@@ -88,6 +88,7 @@ pub use book::{
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
+pub use book::StoredValue;
 pub use book::ThemeSnapshot;
 pub use book::marked_decorative;
 pub use book::picture_place;
