@@ -145,14 +145,14 @@ pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
-pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
+pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot, new_guid};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::marked_decorative;
 pub use drawings::{
-    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
-    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing, Marker, Picture,
-    PictureFormat, Rules,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
+    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
+    Marker, Picture, PictureFormat, Rules,
 };
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
@@ -862,6 +862,8 @@ pub struct Book {
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
     pub(crate) properties: crate::DocProperties,
+    /// See [`Book::is_signed`].
+    pub(crate) is_signed: bool,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -926,6 +928,7 @@ impl Book {
             shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
+            is_signed: false,
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),
@@ -2775,9 +2778,16 @@ impl Book {
                         .collect();
                 }
             }
+            match edits {
+                [edit] => {
+                    hidden::shift_lines(grid, edit);
+                    outline::shift_lines(grid, edit);
+                }
+                // Each would go through every group, and a list with
+                // subtotals has thousands of both.
+                _ => outline::shift_runs(grid, edits, moves),
+            }
             for edit in edits {
-                hidden::shift_lines(grid, edit);
-                outline::shift_lines(grid, edit);
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
                 watches::shift_lines(grid, edit);

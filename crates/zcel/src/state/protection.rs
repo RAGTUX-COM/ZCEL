@@ -15,7 +15,6 @@ use zcel_core::{
 };
 
 use super::data::DataStep;
-use super::final_mark::FINAL;
 use super::{Change, GridState, LinesStep, SizeStep};
 
 pub const LOCKED: &str = "The cell you're trying to change is on a protected sheet. Unprotect \
@@ -525,8 +524,8 @@ impl GridState {
     /// Unprotects the current sheet, if `password` is its password (or it
     /// has none).
     pub fn unprotect_sheet(&mut self, password: &str) -> Result<(), &'static str> {
-        if self.is_final() {
-            return Err(FINAL);
+        if let Some(reason) = self.final_reason() {
+            return Err(reason);
         }
         let Some(p) = self.book.active_protection(self.sheet).cloned() else {
             return Ok(());
@@ -560,8 +559,8 @@ impl GridState {
     }
 
     pub fn unprotect_workbook(&mut self, password: &str) -> Result<(), &'static str> {
-        if self.is_final() {
-            return Err(FINAL);
+        if let Some(reason) = self.final_reason() {
+            return Err(reason);
         }
         let Some(p) = self.book.workbook_protection().cloned() else {
             return Ok(());

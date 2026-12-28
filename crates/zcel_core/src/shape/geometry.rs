@@ -340,6 +340,12 @@ impl Geometry {
         definition.outline(w, h, adjusts)
     }
 
+    /// The names of its adjustments, in the order the preset has them.
+    pub(crate) fn adjust_names(&self) -> Vec<String> {
+        let adjusts = self.definition().map_or(&[][..], |(d, _)| &d.adjusts);
+        adjusts.iter().map(|(name, _)| name.clone()).collect()
+    }
+
     /// Its definition, with the adjustments given.
     fn definition(&self) -> Option<(&Definition, &[(String, f64)])> {
         match self {

@@ -1515,6 +1515,14 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_remove_arrows_16_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_screenshot_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_screenshot_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_screenshot_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_screenshot_32_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_select_data_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_select_data_16_regular.svg"),
     ),
@@ -1529,6 +1537,14 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/zcel/zcel_slicer_32_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_slicer_32_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_smartart_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_smartart_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_smartart_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_smartart_32_regular.svg"),
     ),
     (
         "icons/zcel/zcel_sparkline_axis_16_regular.svg",

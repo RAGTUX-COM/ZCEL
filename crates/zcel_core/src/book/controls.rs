@@ -435,7 +435,8 @@ impl Book {
             DrawingKind::Shape(object) | DrawingKind::Picture(object) => {
                 Some(self.shape_marks(sheet, object, size, measure))
             }
-            DrawingKind::Diagram(object) => {
+            DrawingKind::Diagram(diagram) => {
+                let object = &diagram.object;
                 let draw = |scene: &Scene<'_>| object.in_box(size, scene).draw(size, scene);
                 Some(self.with_scene(sheet, measure, draw))
             }
@@ -449,6 +450,13 @@ impl Book {
                 let object = Object::of_picture(embedded.picture.clone()?);
                 Some(self.shape_marks(sheet, &object, size, measure))
             }
+            DrawingKind::Signature(line) => Some(match &line.picture {
+                Some(picture) => {
+                    let object = Object::of_picture(picture.clone());
+                    self.shape_marks(sheet, &object, size, measure)
+                }
+                None => crate::signature::signature_marks(&line.setup, size),
+            }),
             _ => None,
         }
     }

@@ -132,6 +132,7 @@ pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts sta
 pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
+pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
@@ -204,6 +205,7 @@ pwsh tools/oracle/windows/circular.ps1                    # which formulas of ci
 pwsh tools/oracle/windows/circular-runs.ps1               # the same for runs of entries over two sheets, with iterative calculation too
 pwsh tools/oracle/windows/series.ps1                      # what Fill > Series writes for series-cases.txt (Range.DataSeries)
 powershell -File tools/oracle/windows/spelling.ps1       # what the Spelling dialog stops at in the texts of spelling-cases.txt (visible, a few minutes)
+pwsh tools/oracle/windows/make-linked-pictures.ps1      # linked-pictures.xlsx: pictures of cells that follow them, as Paste > Linked Picture makes; -Check reads the formulas and sizes of those in a file zcel wrote
 pwsh tools/oracle/windows/make-links.ps1 -Out C:\zcel-fixtures\links  # a workbook and its source, updated, changed and broken by Excel (fixtures/links)
 pwsh tools/oracle/windows/check-links.ps1 -Dir dir        # opens links zcel made in Excel and has it update them
 python tools/oracle/windows/scrub.py                    # before committing: takes names and paths out of every workbook

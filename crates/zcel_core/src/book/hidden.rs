@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use super::{Book, Grid, LineSet};
+use crate::lines::LinesMap;
 use crate::{Axis, LineEdit, SheetId};
 
 impl Grid {
@@ -273,6 +274,44 @@ pub(super) fn shifted(lines: &LineSet, edit: &LineEdit) -> LineSet {
                 last - edit.count
             };
             out.insert_run(first.max(after) - edit.count, to);
+        }
+    }
+    out
+}
+
+/// [`shifted`] for edits made in one pass, all of them insertions or all
+/// deletions, in the order [`LinesMap`] has them.
+pub(super) fn shifted_runs(lines: &LineSet, edits: &[LineEdit], moves: &impl LinesMap) -> LineSet {
+    let axis = moves.axis();
+    let end = axis.size() - 1;
+    let mut out = LineSet::new();
+    if edits.iter().any(|e| e.insert) {
+        // Where the lines inserted end up, which part the runs.
+        for (first, last) in lines.runs() {
+            if let Some((first, last)) = moves.line(first).map(|f| (f, moves.line(last))) {
+                out.insert_run(first, last.unwrap_or(end));
+            }
+        }
+        for edit in edits {
+            out.remove_all(edit.start..edit.start + edit.count);
+        }
+        return out;
+    }
+    for (first, last) in lines.runs() {
+        if last < end {
+            if let Some((from, to)) = moves.span(first, last) {
+                out.insert_run(from, to);
+            }
+            continue;
+        }
+        // The one that goes on to the end of the sheet mostly still does.
+        let mut tail = LineSet::new();
+        tail.insert_run(first, last);
+        for edit in edits {
+            tail = shifted(&tail, edit);
+        }
+        for (from, to) in tail.runs() {
+            out.insert_run(from, to);
         }
     }
     out

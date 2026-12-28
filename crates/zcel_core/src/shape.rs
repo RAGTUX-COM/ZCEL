@@ -215,7 +215,8 @@ pub struct Shape {
     pub line: LineLook,
     pub style: Option<ShapeStyle>,
     pub text: Option<TextBody>,
-    /// The formula of the cell whose text it shows instead of its own.
+    /// The formula of the cell whose text it shows instead of its own; for
+    /// a linked picture that of the cells it is a picture of.
     pub link: Option<String>,
     pub effects: Effects,
     /// Set for a picture, whose fill is its image: what is behind the
@@ -714,7 +715,8 @@ impl Shape {
             (self.effects).around(body, (w, h), None, plane, scene.colors, out);
         }
 
-        let linked = self.link.as_deref().and_then(|f| (scene.linked)(f));
+        let link = self.link.as_deref().filter(|_| !self.is_picture);
+        let linked = link.and_then(|f| (scene.linked)(f));
         let body = match (&self.text, linked) {
             (body, Some(text)) => Some(std::borrow::Cow::Owned(
                 body.clone().unwrap_or_default().with_text(&text),
@@ -818,6 +820,36 @@ impl Shape {
             None => (&none, Rgba::BLACK),
         };
         pen(&self.line, (theme, asked), size, plane, scene.colors, group)
+    }
+}
+
+impl TextBody {
+    /// The width of its widest word and the height of its lines, both with
+    /// the margins, when it is `width` wide; all in points. For text that
+    /// takes nothing from a shape's style.
+    pub(crate) fn room(&self, width: f64, measure: &dyn Measure, theme: &ShapeTheme) -> (f64, f64) {
+        const PIXELS: f64 = 96. / 72.;
+        let look = Look {
+            measure,
+            colors: &[],
+            major: &theme.major,
+            minor: &theme.minor,
+            family: None,
+            text: Rgba::BLACK,
+            equations: None,
+        };
+        let mut widest = 0f64;
+        for paragraph in &self.paragraphs {
+            let runs = paragraph.runs.iter().filter(|run| run.math.is_none());
+            let left = paragraph.left as f64 / EMU;
+            for word in runs.flat_map(|r| r.text.split_whitespace().map(move |w| (w, r))) {
+                let width = text::word_width(word.0, &word.1.look, self.font_scale, &look);
+                widest = widest.max(left + width);
+            }
+        }
+        let margins = (self.insets[0] + self.insets[2]) as f64 / EMU;
+        let (_, height) = text::needed(self, width * PIXELS, &look);
+        ((widest + margins) / PIXELS, height / PIXELS)
     }
 }
 

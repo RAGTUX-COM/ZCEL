@@ -77,14 +77,15 @@ pub(crate) fn is_name(name: &zcel_core::DefinedName) -> bool {
 }
 
 /// The name `def` has in the book when it is a sheet's print area or
-/// titles made of anything but plain ranges of the sheet.
+/// titles made of anything but plain ranges of the sheet, or has a comment,
+/// which only a name keeps.
 pub(crate) fn name_of_formula(def: &crate::names::FileName) -> Option<&'static str> {
     let (_, name) = NAMES
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(&def.name))?;
     let sheet = def.sheet.as_ref()?;
     let ranges = parse_ranges(&def.formula, |s: &str| s.eq_ignore_ascii_case(sheet));
-    ranges.is_none().then_some(*name)
+    (ranges.is_none() || def.comment.is_some()).then_some(*name)
 }
 
 /// Whether an attribute value is true as files write it.
@@ -271,6 +272,9 @@ pub(crate) fn load(archive: &Archive, book: &mut Book, named: &[(String, SheetId
         let Some(ranges) = parse_ranges(&def.formula, own) else {
             continue;
         };
+        if name_of_formula(&def).is_some() {
+            continue;
+        }
         let setup = setups.entry(sheet).or_default();
         if is_area {
             setup.print_area = ranges;

@@ -496,7 +496,14 @@ impl Workbook {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(self.state.mode_label())
-                    .children(self.state.is_final().then_some("Marked as Final"))
+                    .children(
+                        self.state
+                            .is_final()
+                            .then_some(match self.state.is_signed() {
+                                true => "Signed",
+                                false => "Marked as Final",
+                            }),
+                    )
                     .children(self.calculate_hint())
                     .children(self.circular_hint().map(|h| {
                         div()

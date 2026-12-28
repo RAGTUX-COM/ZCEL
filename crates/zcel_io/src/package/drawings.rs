@@ -18,8 +18,8 @@ use zcel_core::chart::{Chart, ChartType};
 use zcel_core::control::Control;
 use zcel_core::shape::Object;
 use zcel_core::{
-    Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingKind, Follows,
-    LoadedDrawing, Marker, Picture, Rules, SheetId, SlicerSource,
+    Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingKind,
+    Follows, LoadedDrawing, Marker, Picture, Rules, SheetId, SlicerSource,
 };
 
 use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
@@ -35,6 +35,7 @@ use crate::chart_ex::{CX_NS as CHART_EX_NS, is_extended};
 
 mod adjust;
 pub(crate) mod copies;
+pub(crate) mod diagrams;
 pub mod edits;
 pub(crate) use edits::paint_xml;
 mod looks;
@@ -89,6 +90,8 @@ pub(crate) fn read(
         charts: RefCell::default(),
         drawn_by: RefCell::default(),
         diagrams: RefCell::default(),
+        kept: RefCell::default(),
+        types: std::cell::OnceCell::new(),
     };
     let mut known = super::objects::Known::default();
     let mut out = HashMap::new();
@@ -102,6 +105,13 @@ pub(crate) fn read(
         let Some(sheet_rels) = shared_rels(&sheet.part) else {
             continue;
         };
+        // They are in the legacy drawing alone, and Excel puts them over
+        // the drawings of the drawing part.
+        let mut lines =
+            super::signature_lines::read(archive, &sheet.part, &sheet_rels, &mut |n| read.image(n));
+        if !lines.is_empty() {
+            out.insert(sheet.name.clone(), lines.clone());
+        }
         let Some(part) = sheet_rels
             .all()
             .into_iter()
@@ -156,15 +166,28 @@ pub(crate) fn read(
         // The drawing of a diagram is named by its data, which the frame
         // names, as a relationship of this part.
         let mut diagrams = HashMap::new();
-        let mut diagram = |rid: &str| -> Option<Arc<Object>> {
+        let names = doc.root.attrs.iter();
+        let names = names.filter(|(key, _)| key == "xmlns" || key.starts_with("xmlns:"));
+        let names: Arc<Vec<(String, String)>> = Arc::new(names.cloned().collect());
+        let mut diagram = |rid: &str, xml: &str| -> Option<Arc<Diagram>> {
             once(&mut diagrams, rid, || {
                 let data = part_rels.get(rid).filter(|r| !r.external)?;
                 let id = read.diagram_drawing(&data.part(dir_of(&part)))?;
                 let drawn = part_rels.get(&*id).filter(|r| !r.external)?;
-                read.diagram(&drawn.part(dir_of(&part)))
+                let object = read.diagram(&drawn.part(dir_of(&part)))?;
+                let mut named = relationship_ids(xml);
+                named.push(id.to_string());
+                let parts = diagrams::carried(&read, &part_rels, &part, &named);
+                let data = read.archive.read_shared(&data.part(dir_of(&part)))?;
+                Some(Arc::new(Diagram {
+                    object,
+                    outline: diagrams::outline(&data),
+                    parts: Arc::new(parts.unwrap_or_default()),
+                    names: Arc::clone(&names),
+                }))
             })
         };
-        let drawings: Vec<LoadedDrawing> = doc
+        let mut drawings: Vec<LoadedDrawing> = doc
             .children
             .iter()
             .map(|child| {
@@ -206,7 +229,7 @@ pub(crate) fn read(
                     && &**what == "graphicFrame"
                     && let Some(rid) = diagram_data(&child.xml)
                 {
-                    kind = diagram(&rid).map_or_else(
+                    kind = diagram(&rid, &child.xml).map_or_else(
                         || DrawingKind::Other("diagram".into()),
                         DrawingKind::Diagram,
                     );
@@ -221,6 +244,7 @@ pub(crate) fn read(
                 }
             })
             .collect();
+        drawings.append(&mut lines);
         if !drawings.is_empty() {
             out.insert(sheet.name, drawings);
         }
@@ -264,6 +288,9 @@ struct PartsRead<'a> {
     /// The relationship of the drawing that the data of a diagram names.
     drawn_by: Made<Arc<str>>,
     diagrams: Made<Arc<Object>>,
+    /// The parts of diagrams as they are in the file.
+    kept: Made<Arc<[u8]>>,
+    types: std::cell::OnceCell<Option<Types>>,
 }
 
 impl PartsRead<'_> {
@@ -414,7 +441,7 @@ fn anchor_element(child: &Child) -> Option<Child> {
 
 /// One top-level element of a drawing part. Whatever it is counts as a
 /// drawing, so that positions in the part and in the book agree.
-fn read_anchor(
+pub(super) fn read_anchor(
     child: &Child,
     image: &mut dyn FnMut(&str) -> Option<Arc<Picture>>,
     chart: &mut dyn FnMut(&str) -> Option<Arc<Chart>>,
@@ -539,7 +566,11 @@ fn read_anchor(
                 |mut object| {
                     // The drawing has it: two pictures alike are the same.
                     object.name.clear();
-                    DrawingKind::Picture(Arc::new(object))
+                    let mut kind = DrawingKind::Picture(Arc::new(object));
+                    if let Some((cells, _)) = super::linked_pictures::camera(&element.xml) {
+                        kind.set_pictured_cells(Some(cells));
+                    }
+                    kind
                 },
             ),
         "graphicFrame" => relationship_ids(&object.xml)
@@ -676,6 +707,7 @@ pub(crate) fn apply(
         };
         let copies = |drawing: &Drawing| {
             drawing.carried.is_none()
+                && diagrams::parts(drawing).is_none()
                 && copy_of.as_ref().is_some_and(|from| {
                     drawing.source.as_ref().is_some_and(|(xml, _)| {
                         relationship_ids(xml)
@@ -685,7 +717,10 @@ pub(crate) fn apply(
                 })
         };
         let written = |d: &Drawing| {
-            (is_whole(d) && can_be_written(book, d)) || copies(d) || d.carried.is_some()
+            (is_whole(d) && can_be_written(book, d))
+                || copies(d)
+                || d.carried.is_some()
+                || diagrams::parts(d).is_some()
         };
         if original.is_none() && !book.drawings(sheet).any(written) {
             continue;
@@ -817,9 +852,51 @@ pub(crate) fn apply(
             let ids = relationship_ids(xml);
             !other.iter().any(|r| ids.contains(&r.id))
         };
+        // The number of a linked picture whose element is to be made anew:
+        // its image is another, or its cells are.
+        let camera = |drawing: &Drawing| {
+            drawing.kind.pictured_cells()?;
+            controls.get(&(sheet, drawing.id)).copied()
+        };
+        // One that was linked and is no more.
+        let was_linked = |drawing: &Drawing, xml: &str| {
+            drawing.kind.image().is_some()
+                && drawing.kind.pictured_cells().is_none()
+                && super::linked_pictures::camera(xml).is_some()
+        };
+        // Diagrams whose ids are now those of other parts: one deleted, and
+        // put back after a save gave its ids to a new one, or one on a copy
+        // of its sheet.
+        let mut strangers: HashSet<zcel_core::DrawingId> = HashSet::new();
+        for drawing in book.drawings(sheet).filter(|d| d.carried.is_none()) {
+            let Some(parts) = diagrams::parts(drawing) else {
+                continue;
+            };
+            let is_own = parts.rels.iter().all(|rel| {
+                let there = part_rels.by_id(&rel.id).filter(|r| r.kind == rel.kind);
+                match &rel.target {
+                    CarriedTarget::External(target) => {
+                        there.is_some_and(|r| r.external && r.target == *target)
+                    }
+                    CarriedTarget::Part(at) => there.filter(|r| !r.external).is_some_and(|r| {
+                        let name = r.part(dir_of(&part));
+                        let ours = &parts.parts[*at].bytes;
+                        bytes_of(&mut zip, &name).is_ok_and(|b| {
+                            b[..] == ours[..] || super::damage::stands_for(&name, &b, ours)
+                        })
+                    }),
+                }
+            });
+            if !is_own {
+                strangers.insert(drawing.id);
+            }
+        }
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
+                    && !strangers.contains(&drawing.id)
+                    && camera(drawing).is_none()
+                    && !was_linked(drawing, xml)
                     && drawing.carried.is_none()
                     && of_its_sort(drawing, xml)
                     && (original.is_some() || copies(drawing))
@@ -830,8 +907,13 @@ pub(crate) fn apply(
         let mut claimed: HashSet<String> = book
             .drawings(sheet)
             .filter(|d| keeps(d))
-            .filter_map(|d| d.source.as_ref())
-            .flat_map(|(xml, _)| relationship_ids(xml))
+            .filter_map(|d| Some((d, d.source.as_ref()?)))
+            .flat_map(|(d, (xml, _))| {
+                // No element names the drawing of a diagram: its data does.
+                let parts = diagrams::parts(d).into_iter();
+                let parts = parts.flat_map(|p| p.rels.iter().map(|r| r.id.clone()));
+                relationship_ids(xml).into_iter().chain(parts)
+            })
             .collect();
         let mut anchors: Vec<Child> = Vec::new();
         for drawing in book.drawings(sheet).filter(|d| can_be_written(book, d)) {
@@ -890,9 +972,23 @@ pub(crate) fn apply(
                 continue;
             }
             // A copy goes in with what it carries.
-            if let (Some((xml, was)), Some(carried)) = (&drawing.source, &drawing.carried)
-                && copies::of_its_sort(drawing, carried)
+            if let (Some((xml, was)), Some(carried)) = (
+                &drawing.source,
+                drawing.carried.as_ref().or(diagrams::parts(drawing)),
+            ) && copies::of_its_sort(drawing, carried)
+                && camera(drawing).is_none()
+                && !was_linked(drawing, xml)
             {
+                // One deleted and put back since has no more than its own
+                // element, which a drawing part declares the names for.
+                let declared = match drawing.carried {
+                    Some(_) => None,
+                    None => match &drawing.kind {
+                        DrawingKind::Diagram(d) => Some(diagrams::declared(xml, &d.names)),
+                        _ => None,
+                    },
+                };
+                let xml = declared.as_deref().unwrap_or(xml);
                 let mut new = match *was == drawing.anchor {
                     true => xml.to_string(),
                     false => moved(xml, &drawing.anchor),
@@ -1129,6 +1225,10 @@ pub(crate) fn apply(
                     picture_xml(drawing, &rid, next_shape_id - 1)
                 }
             };
+            let xml = match drawing.kind.pictured_cells().zip(camera(drawing)) {
+                Some((cells, number)) => super::linked_pictures::with_camera(&xml, cells, number),
+                None => super::linked_pictures::without_camera(&xml),
+            };
             anchors.push(Child {
                 name: Tag::parse(&xml).map(|t| t.name).unwrap_or_default(),
                 xml,
@@ -1176,13 +1276,35 @@ pub(crate) fn apply(
         // for a new chart since changed (written afresh above), or the part
         // of a chart deleted from the sheet. So does an image no picture
         // shows any more, that a compressed one takes less room in the file.
-        let used: HashSet<String> = doc
+        let mut used: HashSet<String> = doc
             .children
             .iter()
             .flat_map(|c| relationship_ids(&c.xml))
             .collect();
+        // The drawing of a diagram is named by its data, no element. One
+        // whose data cannot be read keeps what there is.
+        let mut all_known = true;
+        for rel in part_rels.all() {
+            if !rel.kind.ends_with("/diagramData") || rel.external || !used.contains(&rel.id) {
+                continue;
+            }
+            let out = Out {
+                replaced: &mut replaced,
+                added: &mut added,
+                taken: &mut taken,
+                types: &mut types,
+            };
+            let data = out.text(&mut zip, &rel.part(dir_of(&part)));
+            match data.as_deref().and_then(diagram_drawing) {
+                Some(id) => {
+                    used.insert(id);
+                }
+                None => all_known = false,
+            }
+        }
         let unused = |r: &super::Rel| {
             let goes = match &*r.kind {
+                kind if diagrams::is_part(kind) => all_known,
                 CHART_REL | CHART_EX_REL => true,
                 IMAGE_REL | HD_PHOTO_REL => pictures.contains(&r.id),
                 _ => false,

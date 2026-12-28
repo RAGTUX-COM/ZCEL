@@ -13,6 +13,7 @@ pub use chart_design::ChartPlace;
 mod autocorrect;
 mod fill;
 mod final_mark;
+pub use final_mark::SIGNED;
 mod format_painter;
 mod functions;
 mod group;
@@ -42,6 +43,7 @@ use zcel_core::{
 mod find;
 
 pub use cell_styles::NORMAL;
+pub use diagrams::{LEVEL, typed_lines};
 pub use find::Replaced;
 
 mod advanced_filter;
@@ -92,6 +94,7 @@ mod hidden;
 mod inspect;
 mod links;
 pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
+mod signature_lines;
 mod sizes;
 pub use sizes::{format_size, parse_size};
 mod merges;
@@ -99,7 +102,9 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod copy_drawings;
+mod diagrams;
 mod drawings;
+mod linked_pictures;
 pub mod metrics;
 mod notes;
 mod pivot_charts;
@@ -682,6 +687,7 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
+    linked_pictures: linked_pictures::LinkedPictures,
     /// A theme the workbook is shown in and does not have, and how many
     /// there have been.
     theme_preview: Option<Box<theme::ThemePreview>>,
@@ -827,6 +833,7 @@ impl GridState {
             clip: None,
             painter: None,
             revision: 0,
+            linked_pictures: Default::default(),
             theme_preview: None,
             theme_previews: 0,
             resizes: 0,

@@ -106,18 +106,19 @@ pub const INSERT: Tab = Tab {
                     "insert.illustrations.smartart",
                     "SmartArt...",
                     "M1",
-                    Icon::None,
-                    Run::Missing,
+                    zcel("smartart"),
+                    act!(ra::InsertSmartArt),
                 )
-                .missing(),
+                .says("Show a list, a process, a cycle or a hierarchy as a diagram."),
                 dropdown(
                     "insert.illustrations.screenshot",
                     "Screenshot",
                     "SC",
-                    Icon::None,
-                    no_menu,
+                    zcel("screenshot"),
+                    ra::screenshot_menu,
                 )
-                .missing(),
+                .with(st::insert_wordart)
+                .says("Put a picture of another window, or of a part of the screen, on the sheet."),
             ],
             launcher: None,
             templates: &[
@@ -467,10 +468,11 @@ pub const INSERT: Tab = Tab {
                     "Signature Line",
                     "G",
                     fluent("signature"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::InsertSignatureLine),
+                    ra::signature_menu,
                 )
-                .missing(),
+                .with(st::insert_wordart)
+                .says("Put in a line to sign on, saying who is asked to sign."),
                 button(
                     "insert.text.object",
                     "Object...",

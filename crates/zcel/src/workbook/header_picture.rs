@@ -2,12 +2,13 @@
 //! section being typed in, put in from a file, and its size, crop and
 //! colours. Excel has them on two tabs, Size and Picture; here they are
 //! on one page. As typing a header they are no step to undo, which they
-//! are not in Excel either.
+//! are not in Excel either. The Header and Footer dialogs of Page Setup
+//! have the same two buttons, for the setup being made there.
 
 use std::sync::Arc;
 
 use gpui::{Context, Div, PathPromptOptions, Stateful, Window, actions, div, prelude::*, px};
-use zcel_core::print::{HeaderPicture, HeaderPictureColor};
+use zcel_core::print::{HeaderPicture, HeaderPictureColor, HeaderSlot};
 use zcel_core::{Picture, SheetId, TextBuffer};
 
 use super::dialog_field::{error_line, labelled, row};
@@ -89,9 +90,16 @@ impl Field {
     }
 }
 
+/// Whose picture Format Picture changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Of {
+    Sheet(SheetId, HeaderPlace),
+    /// The setup being made in Page Setup, under this dialog.
+    PageSetup(HeaderSlot),
+}
+
 pub(super) struct HeaderPictureDialog {
-    sheet: SheetId,
-    place: HeaderPlace,
+    of: Of,
     draft: HeaderPicture,
     texts: [TextBuffer; Field::ALL.len()],
     field: Field,
@@ -205,10 +213,9 @@ fn set(picture: &mut HeaderPicture, field: Field, typed: &str) -> Result<(), &'s
 }
 
 impl HeaderPictureDialog {
-    fn new(sheet: SheetId, place: HeaderPlace, picture: HeaderPicture) -> Self {
+    fn new(of: Of, picture: HeaderPicture) -> Self {
         let mut made = Self {
-            sheet,
-            place,
+            of,
             texts: Field::ALL.map(|_| TextBuffer::default()),
             draft: picture,
             field: Field::Height,
@@ -329,6 +336,22 @@ impl Workbook {
             return;
         };
         let sheet = self.state.sheet();
+        self.ask_for_picture(window, cx, move |wb, picture, name, window, cx| {
+            // Another sheet may have come to the front meanwhile.
+            if wb.state.sheet() == sheet {
+                wb.put_header_picture(place, page, picture, &name, window, cx);
+            }
+        });
+    }
+
+    /// Asks for an image file, and does `then` with the picture in it and
+    /// its name.
+    fn ask_for_picture(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Picture, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -343,14 +366,10 @@ impl Workbook {
                 return;
             };
             let _ = this.update_in(cx, |wb, window, cx| {
-                // Another sheet may have come to the front meanwhile.
-                if wb.state.sheet() != sheet {
-                    return;
-                }
                 match super::drawings::read_picture(&path) {
                     Ok(picture) => {
                         let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                        wb.put_header_picture(place, page, picture, &name, window, cx);
+                        then(wb, picture, name.into_owned(), window, cx);
                     }
                     Err(e) => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -401,8 +420,36 @@ impl Workbook {
         };
         let sheet = self.state.sheet();
         self.keep_header(cx);
-        let form = Form::HeaderPicture(Box::new(HeaderPictureDialog::new(sheet, place, picture)));
+        let of = Of::Sheet(sheet, place);
+        let form = Form::HeaderPicture(Box::new(HeaderPictureDialog::new(of, picture)));
         self.open_form(form, window, cx);
+    }
+
+    /// Format Picture of the Header and Footer dialogs of Page Setup.
+    pub(super) fn format_setup_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog = self.print_ui.dialog.as_ref();
+        let Some((slot, picture)) = dialog.and_then(|d| d.section_picture()) else {
+            return;
+        };
+        let of = Of::PageSetup(slot);
+        let form = HeaderPictureDialog::new(of, picture.clone());
+        self.open_form_over(Form::HeaderPicture(Box::new(form)), window, cx);
+    }
+
+    /// Insert Picture of the Header and Footer dialogs of Page Setup: asks
+    /// for an image file for the section the caret is in.
+    pub(super) fn choose_setup_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog = self.print_ui.dialog.as_ref();
+        let Some(slot) = dialog.and_then(|d| d.section_slot()) else {
+            return;
+        };
+        self.ask_for_picture(window, cx, move |wb, picture, name, _, cx| {
+            // The dialog may have been closed meanwhile.
+            if let Some(d) = &mut wb.print_ui.dialog {
+                d.put_picture(slot, HeaderPicture::new(Arc::new(picture), name));
+                cx.notify();
+            }
+        });
     }
 
     /// Whether the section being typed in shows a picture, for Format
@@ -431,10 +478,19 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let (sheet, place, picture) = (d.sheet, d.place, d.draft.clone());
+        let (of, picture) = (d.of, d.draft.clone());
         self.close_form(window, cx);
-        self.state.set_header_picture(sheet, place, picture);
-        self.sync_siblings(cx);
+        match of {
+            Of::Sheet(sheet, place) => {
+                self.state.set_header_picture(sheet, place, picture);
+                self.sync_siblings(cx);
+            }
+            Of::PageSetup(slot) => {
+                if let Some(d) = &mut self.print_ui.dialog {
+                    d.set_picture(slot, picture);
+                }
+            }
+        }
         cx.notify();
     }
 

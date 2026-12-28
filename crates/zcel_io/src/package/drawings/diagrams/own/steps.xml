@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Written for zcel from ECMA-376 Part 1, 21.4. -->
+<dgm:layoutDef xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" uniqueId="urn:zcel.org/diagram/layout/steps">
+  <dgm:title val="Steps"/>
+  <dgm:desc val="Steps that follow one another, with arrows between."/>
+  <dgm:catLst>
+    <dgm:cat type="process" pri="100"/>
+  </dgm:catLst>
+  <dgm:layoutNode name="steps">
+    <dgm:varLst>
+      <dgm:dir/>
+      <dgm:resizeHandles val="exact"/>
+    </dgm:varLst>
+    <dgm:choose name="way">
+      <dgm:if name="way as read" func="var" arg="dir" op="equ" val="norm">
+        <dgm:alg type="lin">
+          <dgm:param type="linDir" val="fromL"/>
+        </dgm:alg>
+      </dgm:if>
+      <dgm:else name="way turned round">
+        <dgm:alg type="lin">
+          <dgm:param type="linDir" val="fromR"/>
+        </dgm:alg>
+      </dgm:else>
+    </dgm:choose>
+    <dgm:shape r:blip="">
+      <dgm:adjLst/>
+    </dgm:shape>
+    <dgm:presOf/>
+    <dgm:constrLst>
+      <dgm:constr type="w" for="ch" forName="step" refType="w"/>
+      <dgm:constr type="w" for="ch" forName="arrow" refType="w" refFor="ch" refForName="step" fact="0.35"/>
+      <dgm:constr type="primFontSz" for="ch" forName="step" op="equ" val="60"/>
+    </dgm:constrLst>
+    <dgm:ruleLst/>
+    <dgm:forEach name="each step" axis="ch" ptType="node">
+      <dgm:layoutNode name="step" styleLbl="node1">
+        <dgm:varLst>
+          <dgm:bulletEnabled val="1"/>
+        </dgm:varLst>
+        <dgm:alg type="tx"/>
+        <dgm:shape type="roundRect" r:blip="">
+          <dgm:adjLst>
+            <dgm:adj idx="1" val="0.1"/>
+          </dgm:adjLst>
+        </dgm:shape>
+        <dgm:presOf axis="desOrSelf" ptType="node"/>
+        <dgm:constrLst>
+          <dgm:constr type="h" refType="w" fact="0.7"/>
+          <dgm:constr type="lMarg" refType="primFontSz" fact="0.25"/>
+          <dgm:constr type="rMarg" refType="primFontSz" fact="0.25"/>
+          <dgm:constr type="tMarg" refType="primFontSz" fact="0.25"/>
+          <dgm:constr type="bMarg" refType="primFontSz" fact="0.25"/>
+        </dgm:constrLst>
+        <dgm:ruleLst>
+          <dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/>
+        </dgm:ruleLst>
+      </dgm:layoutNode>
+      <dgm:forEach name="arrows" axis="followSib" ptType="sibTrans" cnt="1">
+        <dgm:layoutNode name="arrow" styleLbl="sibTrans2D1">
+          <dgm:alg type="conn">
+            <dgm:param type="begPts" val="auto"/>
+            <dgm:param type="endPts" val="auto"/>
+          </dgm:alg>
+          <dgm:shape type="conn" r:blip="">
+            <dgm:adjLst/>
+          </dgm:shape>
+          <dgm:presOf/>
+          <dgm:constrLst>
+            <dgm:constr type="h" refType="w" fact="1.2"/>
+            <dgm:constr type="connDist"/>
+            <dgm:constr type="begPad" refType="connDist" fact="0.2"/>
+            <dgm:constr type="endPad" refType="connDist" fact="0.2"/>
+          </dgm:constrLst>
+          <dgm:ruleLst/>
+        </dgm:layoutNode>
+      </dgm:forEach>
+    </dgm:forEach>
+  </dgm:layoutNode>
+</dgm:layoutDef>

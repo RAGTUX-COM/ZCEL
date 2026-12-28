@@ -180,8 +180,8 @@ impl HeaderPicture {
 }
 
 impl HeaderFooter {
-    /// Which of its headers page `number` shows (1 for the first printed
-    /// page, whatever number it shows).
+    /// Which of its headers page `number` shows (1 for the first page
+    /// printed, whatever sheet it is of and whatever number it shows).
     pub fn pages_of(&self, number: usize) -> HeaderPages {
         if self.different_first && number == 1 {
             HeaderPages::First

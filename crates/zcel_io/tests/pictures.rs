@@ -633,10 +633,10 @@ fn smartart_shows_the_drawing_excel_saved() {
     assert_eq!(book.drawings(sheet).count(), 6);
     let box_of = (310. / 0.75, 220. / 0.75);
     for drawing in book.drawings(sheet) {
-        let DrawingKind::Diagram(object) = &drawing.kind else {
+        let DrawingKind::Diagram(diagram) = &drawing.kind else {
             panic!("{}: {:?}", drawing.name, drawing.kind);
         };
-        assert!(object.is_drawn());
+        assert!(diagram.object.is_drawn());
         let marks = book.drawing_marks(sheet, drawing, box_of, zcel_io::FontBook::system());
         let mut marks = marks.unwrap();
         // The bounds of text are only roughly known.
