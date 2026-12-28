@@ -463,9 +463,25 @@ pub struct Prepared {
     bytes: Vec<u8>,
     left_out: Vec<&'static str>,
     damaged: Vec<String>,
+    missed: package::drawings::kept::Missed,
 }
 
 impl Prepared {
+    /// Tells `book`, which this was made of, what its drawings need and the
+    /// file written has no more, or has under other numbers. Whoever goes
+    /// on with the book and saves it into that file calls this once the
+    /// file is written; without it copies of deleted sheets lose shapes at
+    /// the save after the next, and images change places in formats that do
+    /// not number them.
+    pub fn remember_in(&self, book: &mut Book) {
+        for sheet in &self.missed.sheets {
+            book.forget_file_sheet(*sheet);
+        }
+        for (sheet, parts) in &self.missed.drawings {
+            book.keep_drawing_parts(*sheet, parts.clone());
+        }
+    }
+
     /// Whether the file the book came from is not in what is made, as it was
     /// not there, could not be read or is no workbook any more.
     /// [`Self::damaged`] says so too.
@@ -600,6 +616,7 @@ fn prepare_here(
     let format = Format::from_path(path)?;
     let mut left_out = Vec::new();
     let mut damaged = Vec::new();
+    let mut missed = Default::default();
     let bytes = match format {
         Format::Csv => {
             let text = write_delimited(book, sheet, delimiter_for(path));
@@ -626,16 +643,24 @@ fn prepare_here(
                 }
                 _ => {}
             }
-            let file_ids: Vec<Option<u32>> = book
-                .sheet_ids()
-                .iter()
-                .map(|&s| book.file_sheet_id(s))
-                .collect();
             // Only a book loaded from a package has one to save into.
             // Of a copy whose original is deleted, the drawings are in it.
-            let from_file = file_ids.iter().any(Option::is_some)
-                || (book.sheet_ids().iter()).any(|&s| book.drawings_file_sheet(s).is_some());
-            let source = from_file.then(source).flatten();
+            let from_file =
+                (book.sheet_ids().iter()).any(|&s| book.drawings_file_sheet(s).is_some());
+            let source = if from_file {
+                source()
+            } else {
+                // Nothing of it goes into this one, but Undo can put its
+                // sheets back.
+                if book.file_sheets().next().is_some()
+                    && let Some(bytes) = source()
+                    && let Ok((bytes, _)) = open_source(bytes, &options)
+                    && archive::check_bytes(&bytes).is_ok()
+                {
+                    missed = package::drawings::kept::missed(&bytes, None, book);
+                }
+                None
+            };
             if from_file && source.is_none() {
                 damaged.push(NOT_READ.to_owned());
             }
@@ -674,6 +699,18 @@ fn prepare_here(
                 None => (None, Default::default()),
             };
             let merged = original.is_some();
+            // What drawings name goes by the file they were read from.
+            let bound = (original.as_deref())
+                .and_then(|original| package::drawings::kept::bound(book, original));
+            let (book, bound) = match &bound {
+                Some((book, bound)) => (book, bound),
+                None => (book, &Default::default()),
+            };
+            let file_ids: Vec<Option<u32>> = book
+                .sheet_ids()
+                .iter()
+                .map(|&s| book.file_sheet_id(s))
+                .collect();
             // A sheet from the file whose notes and threads did not change
             // keeps the file's comment parts as they were.
             let keep_notes: Vec<bool> = book
@@ -701,7 +738,8 @@ fn prepare_here(
             let package = tables::with_table_styles(&package, book)?;
             let package = package::chart_sheets::apply(package, book)?;
             let (package, shapes) = package::controls::apply(package, book)?;
-            let package = package::drawings::apply(package, book, original.as_deref(), &shapes)?;
+            let package =
+                package::drawings::apply(package, book, original.as_deref(), &shapes, bound)?;
             let package = package::cell_pictures::apply(package, book)?;
             let package = package::background::apply(package, book)?;
             let package = package::header_pictures::apply(package, book)?;
@@ -716,6 +754,11 @@ fn prepare_here(
                 &package::properties::now(),
                 original.as_deref(),
             )?;
+            if let Some(original) = &original {
+                let written = !matches!(format, Format::Xls | Format::Ods);
+                let written = written.then_some(&package[..]);
+                missed = package::drawings::kept::missed(original, written, book);
+            }
             let file = match format {
                 Format::Xls | Format::Ods | Format::Xlsb => {
                     let written = if format == Format::Xlsb {
@@ -749,6 +792,7 @@ fn prepare_here(
         bytes,
         left_out,
         damaged,
+        missed,
     })
 }
 

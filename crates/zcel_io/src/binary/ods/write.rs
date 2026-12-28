@@ -30,7 +30,7 @@ use zcel_core::shape::ShapeTheme;
 
 use super::super::model::attr;
 use super::super::source::{
-    Link, Lost, Written, failed, is_set, links, part, rect, rich_values, root,
+    Link, Lost, Written, failed, is_set, links, part, rect, rich_values, root, whole,
 };
 use super::super::xml::{Node, Pull};
 use super::rules::Rect;
@@ -416,6 +416,8 @@ fn level(node: &Node, first: u32, last: u32) -> Level {
 /// A sheet of the workbook, before its cells are read.
 struct Sheet {
     name: String,
+    /// The number it keeps while its place changes.
+    number: Option<u32>,
     part: String,
     hidden: bool,
     root: Node,
@@ -485,6 +487,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         places.push(Some(sheets.len()));
         sheets.push(Sheet {
             name: node.get("name").unwrap_or_default().to_owned(),
+            number: whole(node, "sheetId"),
             part: link.target.clone(),
             hidden: node.get("state").is_some_and(|s| s != "visible"),
             root,

@@ -37,6 +37,7 @@ mod adjust;
 pub(crate) mod copies;
 pub(crate) mod diagrams;
 pub mod edits;
+pub(crate) mod kept;
 pub(crate) use edits::{gradient_text, paint_xml};
 mod looks;
 mod mend;
@@ -632,12 +633,14 @@ fn coordinate(value: i64) -> i64 {
 /// copies of the charts (and of what they refer to) of the part the
 /// original's drawings were read from. `controls` has the numbers of the
 /// form controls and other programs' objects written anew (see
-/// `controls.rs`).
+/// `controls.rs`). `rebound` are the drawings of the file's sheets that carry
+/// what they name all the same (see `kept.rs`).
 pub(crate) fn apply(
     package: Vec<u8>,
     book: &Book,
     original: Option<&[u8]>,
     controls: &super::controls::NewShapes,
+    rebound: &kept::Bound,
 ) -> Result<Vec<u8>, Error> {
     let merged = original.is_some();
     let sheets = book.sheet_ids();
@@ -751,6 +754,8 @@ pub(crate) fn apply(
         // A chart whose ranges moved has them written into its part,
         // whether or not the chart itself moved.
         if merged && original.is_some() {
+            // Any number of frames may show the chart of one part.
+            let mut written: HashMap<String, Arc<Chart>> = HashMap::new();
             // What a copy names is not in this part until it is written.
             for drawing in book.drawings(sheet).filter(|d| d.carried.is_none()) {
                 let (DrawingKind::Chart(chart), Some((xml, _))) = (&drawing.kind, &drawing.source)
@@ -771,6 +776,10 @@ pub(crate) fn apply(
                 else {
                     continue;
                 };
+                let last = written.insert(chart_part.clone(), chart.clone());
+                if last.is_some_and(|last| Arc::ptr_eq(&last, chart)) {
+                    continue;
+                }
                 let palette = file_palette(&mut zip, &chart_part);
                 let style = file_style(&mut zip, &chart_part);
                 if let Some(new) = text(&mut zip, &chart_part).and_then(|xml| {
@@ -1010,7 +1019,12 @@ pub(crate) fn apply(
                     }
                 }
                 let new = described(&with_props(&new, drawing), drawing);
-                let new = copies::renumbered(&new, &mut next_shape_id);
+                // One of the file's sheet has its number, by which connectors
+                // know it.
+                let new = match rebound.contains(&(sheet, drawing.id)) {
+                    true => new,
+                    false => copies::renumbered(&new, &mut next_shape_id),
+                };
                 let mut carrier = copies::Carrier {
                     zip: &mut zip,
                     out: Out {

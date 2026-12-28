@@ -560,6 +560,9 @@ impl Converter {
         for r in self.parts.relationships(old) {
             let (target, mode) = match &r.part {
                 None => (r.target.clone(), r#" TargetMode="External""#),
+                // A shape's link to a place in the workbook, which is no
+                // part.
+                Some(_) if r.target.starts_with('#') => (r.target.clone(), ""),
                 Some(part) => {
                     let Some(renamed) = self.new_name(part) else {
                         // The package's own list may name parts that are

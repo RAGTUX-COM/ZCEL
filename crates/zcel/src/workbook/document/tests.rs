@@ -520,3 +520,40 @@ fn saving_a_damaged_file_says_what_is_lost(cx: &mut TestAppContext) {
     save(vcx);
     assert!(!vcx.has_pending_prompt());
 }
+
+/// What the drawings of a deleted sheet were made of is remembered when the
+/// workbook is saved: the copy of the sheet has its shapes at every save.
+#[gpui::test]
+fn a_copy_of_a_deleted_sheet_keeps_its_shapes(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("copied-shapes", "Shapes.xlsx");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../zcel_io/tests/fixtures/excel-oracle/old-shapes.xlsx");
+    std::fs::copy(from, &file).unwrap();
+    let (window, vcx) = open(cx);
+    let path = file.clone();
+    let _ = window.update(vcx, |wb, window, cx| wb.load_in_place(path, window, cx));
+    vcx.run_until_parked();
+    let first = window.read_with(vcx, |wb, _| wb.state.sheet()).unwrap();
+    let count = window
+        .update(vcx, |wb, _, cx| {
+            wb.apply(cx, |s| {
+                s.book.duplicate_sheet(first).unwrap();
+            });
+            wb.state.book.drawings(first).count()
+        })
+        .unwrap();
+    for round in 0..3 {
+        let to = dir.join("Saved.xlsx");
+        let _ = window.update(vcx, |wb, window, cx| {
+            if round == 1 {
+                wb.apply(cx, |s| s.book.remove_sheet(first).unwrap());
+            }
+            wb.save_to(to, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        let book = zcel_io::load(&dir.join("Saved.xlsx")).unwrap().book;
+        let last = *book.sheet_ids().last().unwrap();
+        assert_eq!(book.sheet_ids().len(), if round == 0 { 2 } else { 1 });
+        assert_eq!(book.drawings(last).count(), count, "{round}");
+    }
+}

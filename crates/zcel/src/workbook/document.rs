@@ -1020,7 +1020,7 @@ impl Workbook {
                     }
                     let to = path.clone();
                     cx.background_executor()
-                        .spawn(async move { file.write(&to) })
+                        .spawn(async move { file.write(&to).map(|()| file) })
                         .await
                 }
                 Err(e) => Err(e),
@@ -1028,7 +1028,7 @@ impl Workbook {
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
-                    Ok(()) => {
+                    Ok(file) => {
                         let mut text = format!("Saved {name}.");
                         if more_sheets {
                             text += &format!(
@@ -1057,6 +1057,9 @@ impl Workbook {
                         if let Some(notes) = saved_notes {
                             wb.remember_saved_notes(&notes, cx);
                         }
+                        // And what its drawings are made of, where that file
+                        // has it no more.
+                        wb.remember_saved_drawings(&file, cx);
                         wb.clear_recovery();
                         recent::remember(&path, cx);
                         if new_path {
