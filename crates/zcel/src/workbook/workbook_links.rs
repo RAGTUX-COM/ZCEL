@@ -133,7 +133,11 @@ impl Workbook {
     /// for every change.
     fn hand_on(&mut self, here: WindowId, path: Option<String>, cx: &mut Context<Self>) {
         let revision = self.state.revision();
-        if self.links_ui.handed_on == Some(revision) || self.loading.is_some() {
+        // Values of a calculation under way are handed on when it is done.
+        if self.links_ui.handed_on == Some(revision)
+            || self.loading.is_some()
+            || self.is_calculating()
+        {
             return;
         }
         self.links_ui.handed_on = Some(revision);
@@ -338,6 +342,14 @@ impl Workbook {
         .detach();
     }
 
+    /// Formulas become the values they show, so not before they are worked
+    /// out.
+    fn break_links(&mut self, links: &[usize], cx: &mut Context<Self>) {
+        if !self.is_calculating() {
+            self.apply(cx, |s| s.break_links(links));
+        }
+    }
+
     fn find_next_link(&mut self, link: &LinkUse, cx: &mut Context<Self>) {
         let mut found = false;
         self.apply(cx, |s| found = s.find_next_link(link.index));
@@ -387,7 +399,7 @@ impl Workbook {
                     })
                 });
                 let break_all = command(("links-break-all").into(), "Break all", cx, {
-                    move |this, _, cx| this.apply(cx, |s| s.break_links(&all))
+                    move |this, _, cx| this.break_links(&all, cx)
                 });
                 let row = div().flex().gap(px(tokens::SPACE_8));
                 let row = row.child(refresh).child(break_all).children(stop);
@@ -516,7 +528,7 @@ impl Workbook {
             this.change_source(link.path.clone(), window, cx);
         });
         add("links-break", "Break links", |this, link, _, cx| {
-            this.apply(cx, |s| s.break_links(&[link.index]));
+            this.break_links(&[link.index], cx);
         });
         let mut more = Vec::new();
         if link.in_name {

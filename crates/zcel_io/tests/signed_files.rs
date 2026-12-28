@@ -155,6 +155,40 @@ fn an_opendocument_one_is_seen_too() {
     assert!(!zcel_io::load(&path).unwrap().book.is_signed());
 }
 
+/// An .xls file has them beside its workbook, those of Office 2003 in a
+/// stream and later ones in a storage.
+#[test]
+fn an_older_one_is_seen_and_saved_without() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut book = book();
+    let sheet = book.first_sheet();
+    let path = folder.path().join("signed.xls");
+    for kept in ["/_signatures", "/_xmlsignatures"] {
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let mut file = cfb::open_rw(&path).unwrap();
+        if kept == "/_signatures" {
+            file.create_stream(kept).unwrap();
+        } else {
+            file.create_storage(kept).unwrap();
+            file.create_stream("/_xmlsignatures/1").unwrap();
+        }
+        file.flush().unwrap();
+        drop(file);
+        let loaded = zcel_io::load(&path).unwrap();
+        assert!(loaded.book.is_signed(), "{kept}");
+        assert_eq!(loaded.report.warnings(), [Warning::Signed]);
+        book = loaded.book;
+        // Whether to go on is asked for the signatures alone.
+        let options = zcel_io::SaveOptions::default();
+        let made = zcel_io::prepare_with(&book, sheet, &path, Some(&path), options).unwrap();
+        assert!(made.left_out().is_empty() && made.damaged().is_empty());
+        made.write(&path).unwrap();
+        let file = cfb::open(&path).unwrap();
+        assert!(!file.exists(kept) && !zcel_io::is_signed(&path, None));
+        assert!(!zcel_io::load(&path).unwrap().book.is_signed());
+    }
+}
+
 /// Another program may keep them anywhere, among the parts of the
 /// workbook too. A save takes them, leaves no other part without its
 /// type and loses none of the workbook's.

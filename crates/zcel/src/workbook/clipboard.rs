@@ -212,12 +212,19 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
+        if self.is_calculating() && self.state.editor().is_some() {
+            // Into the text of the entry.
+            self.update_at_once(cx, |s| {
+                let _ = s.try_paste_from(clip, text.as_deref(), &special);
+            });
+            return;
+        }
         // Cells cut go to one place only, and what a drawing took up is
         // nothing to put on cells.
         let once =
             clip.as_ref().is_some_and(Clip::is_cut) || self.state.selected_drawing().is_some();
         let mark = mark_of(item.as_ref());
-        self.refusable(cx, |s| {
+        self.refusable_in_a_moment(cx, |s| {
             let steps = s.steps_made();
             let result = s.try_paste_from(clip, text.as_deref(), &special);
             if !once && result.is_ok() && s.steps_made() != steps {

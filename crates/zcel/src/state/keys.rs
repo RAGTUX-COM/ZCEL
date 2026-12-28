@@ -272,6 +272,12 @@ impl GridState {
         let Some(input) = self.book.input(sheet, above) else {
             return;
         };
+        // An earlier value would stay when the cell has its new one. Which
+        // formulas have theirs is not known before all are done.
+        if value && input.starts_with('=') && self.book.has_calculation_left() {
+            self.refuse("The cell above is still being calculated.");
+            return;
+        }
         let text = match self.book.get(sheet, above) {
             // A formula's value is written as it would be typed.
             Some(shown) if value && input.starts_with('=') => value_as_input(shown),
@@ -317,8 +323,12 @@ impl GridState {
         Some((function_info(known.unwrap_or(&name))?, open))
     }
 
-    /// Whether the caret is right of a function's name, for Ctrl+A to open
-    /// its Function Arguments; the parentheses are written if they are
+    /// Whether the caret is right of a function's name.
+    pub fn call_at_caret(&self) -> bool {
+        self.name_at_caret().is_some()
+    }
+
+    /// The same for Ctrl+A to open its Function Arguments; the parentheses are written if they are
     /// not there, and the caret goes between them.
     pub fn enter_call_at_caret(&mut self) -> bool {
         let Some((_, open)) = self.name_at_caret() else {

@@ -87,6 +87,31 @@ ordinary code changes meet the optimised build before a tag.
   PDF. Before, Print asked Windows for a program that prints PDF files,
   which Windows 11 has not.
 - Print Active Sheets prints all the sheets whose tabs are selected.
+- Workbooks are saved as `.xls` (Excel 97 to 2003), in File > Save As and
+  in place: values, formulas with their results, formats and styles with
+  their exact colors, widths, heights and outlines, names, links to other
+  workbooks, hyperlinks, notes, validation, conditional formats, filters,
+  page setup, protection and document properties. What the file will not
+  hold is named before it is written: tables, PivotTables,
+  controls and macros among it, and what is past row 65,536 or column IV.
+  `.xls` files no longer open read only.
+- Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
+  files are read, shown and kept when the file is saved as `.xlsx` or in
+  place, with their text, links and the cells they are tied to, and are
+  written when any workbook is saved as `.xls`.
+- Charts and chart sheets of `.xls` files are read, shown and kept when
+  the file is saved as `.xlsx` or in place, and are written when any
+  workbook is saved as `.xls`. What such a chart cannot have, like the
+  kinds that came with Excel 2016, is named before the file is written.
+- A long calculation no longer freezes the window, and Esc stops it. After a
+  moment the status bar says "Calculating: (8 threads) 35%", as Excel's
+  does, and the calculation goes on beside the window, where cells can be
+  selected and typed in while other commands wait. Typing makes it pause
+  until the entry is done. After Esc the cells it did not come to keep their
+  values, the status bar says "Calculate", and F9 or the next change goes
+  on. This holds for F9, for typing, clearing, filling, pasting, inserting
+  and deleting cells, for Undo, and for opening a file; a save waits for the
+  values, and a text file saved after Esc says when some were not calculated.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the
@@ -643,8 +668,8 @@ ordinary code changes meet the optimised build before a tag.
   validation, filters, protection, names, print settings and document
   properties, where only their cells, formulas, names and merges were.
   Those with a password to open, or a protected structure, open too.
-  Charts, pictures, shapes, tables, PivotTables and macros are still left
-  out, which the message on opening says.
+  Tables, PivotTables and macros are still left out, which the message on
+  opening says.
 - `.xls` files older than Excel 97 are read the same way, where only
   their cells, formulas and names were: workbooks of Excel 5.0 and 95,
   and the single sheets of Excel 2 to 4.
@@ -1197,6 +1222,46 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Pictures in `.xls` and `.ods` files keep their images when the workbook
+  is saved more than once: after a drawing was deleted, others showed its
+  neighbours' pictures from the second save on, and shapes with a picture
+  in them were lost.
+- A copy of a sheet keeps its shapes when the original is deleted and the
+  workbook saved twice, and a sheet deleted and brought back by Undo after
+  a save has all it had. Only pictures and charts were left. A deleted
+  chart brought back so has its looks again.
+- In `.ods` files a sheet that was moved keeps its own shapes and notes at
+  the next save, where it was given those of the sheet in its old place.
+- Shapes with a link to a place in the workbook stay in `.xlsb` files,
+  which lost the link, and at the next save the shape.
+- A protected chart sheet stays protected when it is read from or saved as
+  `.xls`.
+- Saving as `.xls` says that a PivotChart becomes a plain chart with one
+  level of names, and opening one says so too.
+- Charts in `.xls` files zcel writes look in Excel as they should where
+  they did not: axes of dates have their format and labels that do not
+  lie on each other, labels with words of their
+  own their size, back walls of 3-D charts their color, a second value axis
+  its place, and a series without a name no longer gives its chart the
+  title "Chart Title".
+- An axis of dates whose units Excel chose by itself keeps them when its
+  `.xls` file is opened and saved; months had become years.
+- Workbooks made to be a trap, with thousands of frames that show one large
+  chart or thousands of points that share a long look, no longer fill the
+  memory when they are opened from or saved as `.xls`.
+- A workbook with a copied sheet is saved when a shape of it has a link to
+  a place in the workbook, which failed, and the copy keeps its shapes when
+  every sheet that was in the file is deleted, where only its pictures and
+  charts were left.
+- Opening an `.xls` file now says that scenarios, consolidation settings,
+  pictures in headers and behind sheets, embedded objects, drop-down
+  lists, dialog sheets, macros of Excel 4, links to other programs,
+  custom document properties, custom XML data, XML maps, toolbars, digital
+  signatures and the history of changes are not read. They were left out
+  without a word. The settings of a printer are read and kept.
+- MMULT gives the error of a cell that is a whole argument, as in
+  `=MMULT(A1:B2,H1:H1)` with `#N/A` in H1, before the `#VALUE!` for text in
+  the other matrix, as Excel does.
 - In the Format pane an axis could be made logarithmic with an end at zero
   or below, and Excel then refused the workbook. Such an end is automatic
   now, and is not taken.

@@ -87,8 +87,61 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
   sheet is used; Excel saves all of it.
-- **Read-only format.** `.xls` opens read only. Saving in that format is
-  refused and zcel offers a `.xlsx` name instead.
+- **Data-loss risk: saving as `.xls`.** The format is that of Excel 97 to
+  2003, and zcel does not write all of it. Before the file is written zcel
+  asks, and names those of these that the workbook has:
+  - What the format holds and zcel does not write yet:
+    form and ActiveX controls, embedded objects,
+    tables and PivotTables (their cells stay, as plain values and formats;
+    a formula that names a table's column reads its cells), macros,
+    connections, scenarios, how sheets were consolidated, custom views,
+    the sort a sheet remembers, pictures in headers and footers and behind
+    a sheet, phonetic guides, custom document properties, custom XML data,
+    XML maps, the history of changes of a shared workbook, digital
+    signatures, toolbars, and the macros of Excel 4 and dialog sheets.
+  - What the format has no room for: cells past row 65,536 or column IV
+    and references to them (`#REF!`), formulas with LET, LAMBDA and what
+    else has no older form (`=#VALUE!`), errors such as `#SPILL!`
+    (`#VALUE!`), results that spill (an array formula in the cells they
+    fill now), fonts past 510, number formats past 206 and cell formats
+    past 4,050 (as many as Excel reads), slicers, timelines, sparklines, checkboxes, threads of
+    comments (a note with all their text), pictures and data types in
+    cells, rules for input and conditional formats that read other sheets,
+    what Excel 2010 added to data bars, and the newer kind of password on
+    protected sheets, ranges and the workbook (they stay protected,
+    without it). Excel leaves most of these out
+    too.
+  - Of pictures and shapes: SmartArt, ink (it becomes a picture),
+    pictures that are only a link to a file, linked pictures of cells (as
+    pictures), and shapes in more than 32 groups one in another. In a
+    workbook whose shapes need more than 128 MB for what newer versions
+    keep of them, the later ones have the looks Excel 2003 knows. Excel 2007 and later show the
+    others as they were. An older Excel shows them without the effects it
+    does not know, pictures not cut to a form, and forms it has no name for
+    as drawn outlines; zcel does not ask about that.
+  - Of charts: the kinds that came with Excel 2016 (treemaps, funnels,
+    histograms and their like, which Excel leaves out too), pictures that
+    fill parts of a chart, shapes drawn inside one, rounded corners,
+    labels read from cells, series that are filtered out, axes that cross
+    at the least value (they cross where Excel chooses), the end of a
+    title past 255 letters, points past the 32,000th, the look of side
+    walls that is not that of the back one, and the headers and the page on
+    its side that a chart among cells has for printing it alone (its paper,
+    margins and centering are the usual ones too, which zcel does not ask
+    about). A PivotChart
+    becomes a chart of the cells, whose names are those of the innermost
+    level. Of charts that take more than 128 MB together, which a file has
+    whose frames share one large chart, the later ones are left out, and
+    of a chart so long the looks and labels of its later points. Excel 2007
+    and later show the others with their looks and fonts; an older Excel shows the
+    nearest of 56 colors and no effects, which zcel does not ask about.
+  - The theme's color in part of a cell's text is written as the color it
+    is now, which zcel does not ask about.
+  - A password to open is refused: zcel reads the old encryption and does
+    not write it.
+  Functions newer than Excel 2003 are written as Excel writes them, and
+  work again in a newer Excel. The Compatibility Checker lists what older
+  versions of Excel would not show.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
   PivotTables of a cube or a Data Model (their cells stay, as plain
@@ -212,16 +265,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: charts and chart sheets, pictures,
-  shapes and controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views, the
-  sort a sheet remembers and phonetic guides. The message shown on
+  `.xlsx` you save does not contain: form
+  and ActiveX controls, tables and PivotTables (their cells stay, as plain
+  values and formats), macros, connections and queries, custom views,
+  scenarios, how sheets were consolidated, the sort a sheet remembers,
+  phonetic guides, pictures in headers and footers and behind a sheet,
+  embedded objects, dialog sheets, custom document properties, custom XML
+  data, XML maps, signature lines, toolbars and the history of changes
+  of a shared workbook. SmartArt and linked pictures of cells become
+  pictures, and a picture linked to a file does not follow the file. The
+  message shown on
   opening names those the file has. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
-  A formula zcel cannot decode keeps its value.
+  A formula zcel cannot decode keeps its value. Pictures in the format of
+  the first Macs (PICT) are left out. In a file no Excel since 2007 has
+  saved, a shape is read from its older properties: WordArt loses the form
+  of its letters, and some forms the places of their handles, and a chart
+  has the plain colors, gradients and places Excel 2003 knew. Pictures and
+  patterns that fill parts of a chart, and shapes drawn inside one, are
+  left out, and so are the headers and page setup that a chart among cells
+  has for printing it alone. A PivotChart shows the values it was saved with and no longer
+  follows a PivotTable. Of charts that take more than 128 MB together the
+  later ones are left out, and of one with more than 200,000 records,
+  values not counted, or 1,000 series, what comes after; the message names
+  these.
 - **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
-  as later ones are, with the same things left out. A few colours that a
+  as later ones are, with the same things left out, and with their
+  pictures and shapes left out too. A few colours that a
   newer Excel put beside the old ones as it saved such a file are the old
   ones, and the theme, which the format has no place for, is Office's of
   2007. The single sheets of Excel 2 to 4 are read by the format's
@@ -468,9 +539,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   So is one with more than 1,024 spaces in a row between references
   (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
   reference to more than 1,048,576 areas is `#VALUE!`.
+- **Stopping a calculation.** Esc stops one that follows an entry, Undo,
+  a fill, a paste, clearing, inserting or deleting cells, F9, or the opening
+  of a file. One that follows another command (a sort, a filter, moving
+  cells, a name, Calculation Options, a pivot table) or that Goal Seek or
+  making a data table takes cannot be stopped, and the window waits for it.
+  In Excel any key stops a calculation unless it is set otherwise; in zcel
+  Esc ends it, typing pauses it and moving about does neither. A workbook
+  saved after Esc is calculated when it is opened, in Excel too, but CSV and
+  OpenDocument files hold the earlier values; for CSV zcel says so. A formula cut
+  short starts from its beginning, so one that takes minutes alone needs
+  them without a pause. The percentage counts formulas, not time. When
+  the calculation of a file being opened is stopped, a FORECAST.ETS whose
+  season zcel cannot tell loses the value the file has for it at the next
+  F9, which it otherwise keeps.
 - **Formulas that take too much.** Excel works at a formula for as long as
-  it takes, and Esc stops it; zcel cannot be stopped while it calculates,
-  so a formula that would take many minutes, or arrays of more than a
+  it takes. zcel does not, as not every calculation can be stopped, so
+  a formula that would take many minutes, or arrays of more than a
   gigabyte, is left unfinished. All the formulas of one calculation have
   some four times that together, and past it each still has enough to read
   every cell of the workbook once. An unfinished formula keeps the value it

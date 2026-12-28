@@ -343,6 +343,10 @@ impl Book {
             Some(_) => return Err(GoalSeekError::ChangingCellNotValue),
         };
         let mut scratch = self.clone();
+        // What a calculation stopped before did not come to may be on the
+        // way from one cell to the other.
+        scratch.take_up_calculation();
+        scratch.go_on_calculating();
         scratch.settings.automatic = true;
         scratch.settings.tables_on_request = false;
         let mut f = |x: f64| {

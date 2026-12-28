@@ -187,10 +187,14 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
 }
 
 impl Workbook {
-    pub(super) fn on_excel_key_actions(root: Div, cx: &mut Context<Self>) -> Div {
+    /// The keys that look about, select, or are for the text of an entry.
+    /// They are there while a calculation is under way.
+    pub(super) fn on_excel_keys_at_once(root: Div, cx: &mut Context<Self>) -> Div {
         macro_rules! grid {
             ($el:expr, { $($action:ty => $body:expr),* $(,)? }) => {
-                $el$(.on_action(cx.listener(|this, _: &$action, _, cx| this.update(cx, $body))))*
+                $el$(.on_action(cx.listener(|this, _: &$action, _, cx| {
+                    this.update_at_once(cx, $body);
+                })))*
             };
         }
         macro_rules! related {
@@ -207,11 +211,6 @@ impl Workbook {
             PageRight => |s| s.page_across(true),
             ShowObjects => GridState::toggle_objects,
             InsertArgumentNames => GridState::insert_argument_names,
-            DayMonthYearFormat => |s| s.set_number_format(NumberFormat::new("d-mmm-yy")),
-            HourMinuteFormat => |s| s.set_number_format(NumberFormat::new("h:mm AM/PM")),
-            TwoPlaceCurrencyFormat => |s| {
-                s.set_number_format(NumberFormat::new("$#,##0.00_);[Red]($#,##0.00)"));
-            },
         });
         let root = related!(root, {
             SelectPrecedents => Precedents, false;
@@ -224,16 +223,6 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &CopyValueFromAbove, window, cx| {
             this.copy_from_above(true, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &QuickAnalysis, _, cx| {
-            this.notice = Some(Notice::info(NO_QUICK_ANALYSIS));
-            cx.notify();
-        }))
-        .on_action(cx.listener(|this, _: &InsertCells, window, cx| {
-            this.open_cells_dialog(true, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &DeleteCells, window, cx| {
-            this.open_cells_dialog(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &PasteName, window, cx| {
             this.open_paste_name(window, cx);
@@ -264,6 +253,35 @@ impl Workbook {
         }))
     }
 
+    /// The others, which wait for a calculation.
+    pub(super) fn on_excel_key_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &DayMonthYearFormat, _, cx| {
+            this.update(cx, |s| {
+                s.set_number_format(NumberFormat::new("d-mmm-yy"));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &HourMinuteFormat, _, cx| {
+            this.update(cx, |s| {
+                s.set_number_format(NumberFormat::new("h:mm AM/PM"));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &TwoPlaceCurrencyFormat, _, cx| {
+            this.update(cx, |s| {
+                s.set_number_format(NumberFormat::new("$#,##0.00_);[Red]($#,##0.00)"));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &QuickAnalysis, _, cx| {
+            this.notice = Some(Notice::info(NO_QUICK_ANALYSIS));
+            cx.notify();
+        }))
+        .on_action(cx.listener(|this, _: &InsertCells, window, cx| {
+            this.open_cells_dialog(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteCells, window, cx| {
+            this.open_cells_dialog(false, window, cx);
+        }))
+    }
+
     /// Only where a cell is typed in: in the Name Box or a note the key
     /// would start an entry behind it.
     fn copy_from_above(&mut self, value: bool, window: &Window, cx: &mut Context<Self>) {
@@ -271,23 +289,30 @@ impl Workbook {
         if self.focused_text(window).is_some_and(elsewhere) {
             return;
         }
-        self.update(cx, |s| s.copy_from_above(value));
+        self.update_at_once(cx, |s| s.copy_from_above(value));
     }
 
     fn select_related(&mut self, direction: TraceDirection, all: bool, cx: &mut Context<Self>) {
         self.notice = None;
-        self.refusable(cx, |s| s.select_related(direction, all));
+        let mut result = Ok(());
+        self.update_at_once(cx, |s| result = s.select_related(direction, all));
+        if let Err(why) = result {
+            self.notice = Some(Notice::error(why));
+        }
     }
 
     /// Ctrl+A in the root: right of a function's name in a formula its
     /// Function Arguments, else everything there is to select.
     pub(super) fn select_all_or_arguments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(target_os = "macos") {
-            self.update(cx, GridState::select_all);
+            self.update_at_once(cx, GridState::select_all);
+        } else if self.is_calculating() && self.state.call_at_caret() {
+            // Function Arguments shows values: it waits, and the formula
+            // is not selected in its place, to be typed over.
         } else if !self.is_modal() && self.state.enter_call_at_caret() {
             self.open_function(window, cx);
         } else {
-            self.update(cx, GridState::select_region_or_all);
+            self.update_at_once(cx, GridState::select_region_or_all);
         }
     }
 
@@ -296,7 +321,7 @@ impl Workbook {
     /// Brings the window opened after this one forward (or the one opened
     /// before it), round and round.
     fn go_to_window(&mut self, next: bool, window: &Window, cx: &mut Context<Self>) {
-        if self.is_modal() {
+        if self.is_held() {
             return;
         }
         self.with_window(window, cx, move |cx, here| {
@@ -340,8 +365,12 @@ impl Workbook {
         };
         self.close_form(window, cx);
         match shift {
-            Shift::Sideways => self.refusable(cx, |s| s.shift_cells(insert, Axis::Cols)),
-            Shift::Vertically => self.refusable(cx, |s| s.shift_cells(insert, Axis::Rows)),
+            Shift::Sideways => {
+                self.refusable_in_a_moment(cx, |s| s.shift_cells(insert, Axis::Cols))
+            }
+            Shift::Vertically => {
+                self.refusable_in_a_moment(cx, |s| s.shift_cells(insert, Axis::Rows))
+            }
             Shift::Rows => self.edit_lines(insert, Some(Axis::Rows), cx),
             Shift::Columns => self.edit_lines(insert, Some(Axis::Cols), cx),
         }
@@ -398,7 +427,7 @@ impl Workbook {
             .into_iter()
             .map(Into::into)
             .collect();
-        if self.is_modal() || names.is_empty() {
+        if self.is_held() || names.is_empty() {
             return;
         }
         let form = Form::PasteName(PasteNameDialog { names, picked: 0 });
@@ -412,7 +441,7 @@ impl Workbook {
         let name = d.names.get(d.picked).cloned();
         self.close_form(window, cx);
         if let Some(name) = name {
-            self.update(cx, |s| s.use_in_formula(&name));
+            self.update_at_once(cx, |s| s.use_in_formula(&name));
         }
     }
 
