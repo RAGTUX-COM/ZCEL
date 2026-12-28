@@ -25,6 +25,7 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
@@ -76,6 +77,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Turned and stacked text is drawn turned in the sheet, at any angle, over
+  the cells beside it as Excel draws it: wrapped, shrunk, in runs, merged
+  and aligned both ways. The sides and the fill of a cell with borders lean
+  with its text. Setting an angle or typing grows the row to the height
+  Excel gives it, unless somebody set the row's height; opening a file
+  changes no height.
+- AutoFit Column Width and a double click on a column's edge measure each
+  cell in its own font, size and weight, and turned text as it stands, and
+  give Excel's widths. Cells in hidden rows count and those merged across
+  columns do not, a filter button gets its room, and a column with nothing
+  in it keeps its width, all as in Excel.
+- The status bar shows the average, the least, the largest and the sum of
+  the selection in the active cell's number format, as Excel does, and only
+  the count when a cell of it holds an error. A right
+  click anywhere on it, or Shift+F10 on its controls, chooses which are
+  shown, and the choice is kept (`status-bar` in the settings).
+- Long text whose column is scrolled out of sight, or that the freeze line
+  cuts, shows where it runs on over the empty cells in view.
 - On Windows zcel prints on a printer chosen on the Print page, with
   copies, a range of pages, one or both sides and collation, on the paper
   and the way round each sheet is set up for. The default printer comes

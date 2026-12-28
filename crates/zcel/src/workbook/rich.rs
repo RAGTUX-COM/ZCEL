@@ -128,7 +128,7 @@ pub(super) struct Piece {
 
 impl Piece {
     /// The style the piece is drawn and measured in.
-    fn drawn(&self) -> CellStyle {
+    pub(super) fn drawn(&self) -> CellStyle {
         match self.script {
             VertAlign::Baseline => self.style,
             _ => script_style(&self.style),
@@ -165,19 +165,40 @@ impl Measure for WindowMeasure<'_> {
     }
 }
 
+/// The height of a line `line` high whose text is raised or lowered.
+pub(super) fn raised(line: f32, script: VertAlign) -> f32 {
+    match script {
+        VertAlign::Baseline => line,
+        _ => line * (1. + SCRIPT_EXTRA),
+    }
+}
+
+/// How far below its line's baseline a run of `size` pixels has its own.
+pub(super) fn script_shift(size: f32, script: VertAlign) -> f32 {
+    match script {
+        VertAlign::Baseline => 0.,
+        VertAlign::Superscript => -size * SUPER_RISE,
+        VertAlign::Subscript => size * SUB_DROP,
+    }
+}
+
+/// A cell's plain `text` in runs: one, raised or lowered as the cell's
+/// font is.
+pub(super) fn cell_text(text: &str, style: &CellStyle) -> RichText {
+    match style.script {
+        Script::None => plain_text(text),
+        Script::Superscript => script_text(text.to_owned(), style, VertAlign::Superscript),
+        Script::Subscript => script_text(text.to_owned(), style, VertAlign::Subscript),
+    }
+}
+
 /// How tall a line of these pieces is: its tallest run, a raised or
 /// lowered one a little taller; an empty line is a line of the cell's
 /// font.
-fn line_height(pieces: &[Piece], style: &CellStyle, m: &dyn Measure) -> f32 {
+pub(super) fn line_height(pieces: &[Piece], style: &CellStyle, m: &dyn Measure) -> f32 {
     pieces
         .iter()
-        .map(|p| {
-            let line = m.line(&p.style);
-            match p.script {
-                VertAlign::Baseline => line,
-                _ => line * (1. + SCRIPT_EXTRA),
-            }
-        })
+        .map(|p| raised(m.line(&p.style), p.script))
         .fold(None, |max: Option<f32>, h| {
             Some(max.map_or(h, |m| m.max(h)))
         })
@@ -339,13 +360,10 @@ pub(super) fn run_text(el: Div, style: &CellStyle, script: VertAlign) -> Div {
     let size = styling::font_px(style);
     match script {
         VertAlign::Baseline => el,
-        script => el.text_size(px(size * SCRIPT_SCALE)).relative().top(px(
-            if script == VertAlign::Superscript {
-                -size * SUPER_RISE
-            } else {
-                size * SUB_DROP
-            },
-        )),
+        script => el
+            .text_size(px(size * SCRIPT_SCALE))
+            .relative()
+            .top(px(script_shift(size, script))),
     }
 }
 
@@ -381,8 +399,12 @@ fn words(pieces: &[Piece]) -> Vec<Vec<Piece>> {
 
 /// Text in runs on one line, each in its own font.
 pub(super) fn rich_line(rich: &RichText, style: &CellStyle) -> Div {
-    let pieces: Vec<Piece> = rich
-        .runs
+    pieces_row(&pieces(rich, style))
+}
+
+/// The runs of `rich` as pieces of one line.
+pub(super) fn pieces(rich: &RichText, style: &CellStyle) -> Vec<Piece> {
+    rich.runs
         .iter()
         .filter(|r| !r.text.is_empty())
         .map(|r| Piece {
@@ -393,8 +415,7 @@ pub(super) fn rich_line(rich: &RichText, style: &CellStyle) -> Div {
                 .as_ref()
                 .map_or(VertAlign::Baseline, |f| f.vert_align),
         })
-        .collect();
-    pieces_row(&pieces)
+        .collect()
 }
 
 /// Text in runs wrapped at `width` pixels, each line as tall as its
