@@ -694,7 +694,7 @@ mod tests {
         let mut s = protected();
         s.select(at("B1"), false);
         s.select(at("B2"), true);
-        let _ = s.sort_by_active(true);
+        let _ = s.sort_by_active(true, false);
         assert_eq!(s.take_refusal().as_deref(), Some(SORT));
         assert_eq!(sorted(&s), ["x", "y"]);
         s.unprotect_sheet("pw").unwrap();
@@ -705,13 +705,13 @@ mod tests {
         s.protect_sheet(allow, "");
         s.select(at("B1"), false);
         s.select(at("B2"), true);
-        let _ = s.sort_by_active(true);
+        let _ = s.sort_by_active(true, false);
         assert_eq!(s.take_refusal(), None);
         assert_eq!(sorted(&s), ["y", "x"], "unlocked cells are sorted");
         // A1:B2 holds locked cells.
         s.select(at("A1"), false);
         s.select(at("B2"), true);
-        let _ = s.sort_by_active(true);
+        let _ = s.sort_by_active(true, false);
         assert_eq!(s.take_refusal().as_deref(), Some(SORT));
         assert_eq!(sorted(&s), ["y", "x"]);
         assert_eq!(s.input(at("A1")).as_deref(), Some("1"));

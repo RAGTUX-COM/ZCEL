@@ -14,7 +14,7 @@ use super::a11y_shell::Access;
 use super::text_input::TextTarget;
 use super::{
     Workbook, advanced_filter, consolidate, controls, dialog, duplicates, outline, scenarios,
-    slicer_dialogs, solver, subtotal, text_to_columns, timeline_dialogs,
+    slicer_dialogs, solver, sort_warning, subtotal, text_to_columns, timeline_dialogs,
 };
 
 /// The key context of every dialog here.
@@ -40,6 +40,7 @@ pub(super) enum DataDialog {
     TimelineStyles,
     ChartStyles,
     SmartArt(super::smartart_design::Which),
+    SortWarning(sort_warning::SortWarning),
 }
 
 pub(super) struct DataUi {
@@ -90,7 +91,8 @@ impl DataUi {
             | DataDialog::InsertTimelines(_)
             | DataDialog::TimelineStyles
             | DataDialog::ChartStyles
-            | DataDialog::SmartArt(_) => None,
+            | DataDialog::SmartArt(_)
+            | DataDialog::SortWarning(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
@@ -113,7 +115,8 @@ impl DataUi {
             | DataDialog::InsertTimelines(_)
             | DataDialog::TimelineStyles
             | DataDialog::ChartStyles
-            | DataDialog::SmartArt(_) => None,
+            | DataDialog::SmartArt(_)
+            | DataDialog::SortWarning(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
@@ -271,6 +274,7 @@ impl Workbook {
             DataDialog::TimelineStyles => Some(self.render_timeline_styles(window, cx)),
             DataDialog::ChartStyles => Some(self.render_chart_styles(window, cx)),
             DataDialog::SmartArt(which) => Some(self.render_smartart_gallery(*which, window, cx)),
+            DataDialog::SortWarning(d) => Some(self.render_sort_warning(*d, window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::Solver(d) => Some(self.render_solver(d, window, cx)),

@@ -943,6 +943,63 @@ mod tests {
             vcx.run_until_parked();
         }
 
+        /// Typed in a window: the formula beside a table fills its new
+        /// column, one changed there changes the column, and Ctrl+Z takes
+        /// back the fill, the column and the entry, one at a time.
+        #[gpui::test]
+        fn a_typed_formula_fills_its_column_and_ctrl_z_goes_back(cx: &mut TestAppContext) {
+            cx.update(|cx| cx.bind_keys(key_bindings()));
+            let mut book = Book::new();
+            let s = book.first_sheet();
+            for (at, input) in [("A1", "Count"), ("A2", "3"), ("A3", "5"), ("A4", "1")] {
+                book.set_input(s, at.parse().unwrap(), input).unwrap();
+            }
+            let all = CellRange::new("A1".parse().unwrap(), "A4".parse().unwrap());
+            let (table, _) = book.plan_table(s, all, true).unwrap();
+            book.add_table(table).unwrap();
+            let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            vcx.run_until_parked();
+            let column = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    ["B1", "B2", "B3", "B4"].map(|at| {
+                        let input = wb.state.input(at.parse().unwrap());
+                        input.unwrap_or_default().into_owned()
+                    })
+                })
+            };
+            keys(vcx, "right down down");
+            vcx.simulate_input("=A3*2");
+            keys(vcx, "enter");
+            assert_eq!(column(vcx), ["Column1", "=A2*2", "=A3*2", "=A4*2"]);
+            vcx.simulate_input("=A4*3");
+            keys(vcx, "enter");
+            assert_eq!(column(vcx), ["Column1", "=A2*3", "=A3*3", "=A4*3"]);
+            for expected in [
+                ["Column1", "=A2*2", "=A3*2", "=A4*3"],
+                ["Column1", "=A2*2", "=A3*2", "=A4*2"],
+                ["Column1", "", "=A3*2", ""],
+                ["", "", "=A3*2", ""],
+                ["", "", "", ""],
+            ] {
+                keys(vcx, "ctrl-z");
+                assert_eq!(column(vcx), expected);
+            }
+            // The table's name alone, in another cell.
+            keys(vcx, "right right");
+            vcx.simulate_input("=ROWS(Table1)");
+            keys(vcx, "enter");
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(
+                    wb.state.display("D3".parse().unwrap()).as_deref(),
+                    Some("3")
+                );
+            });
+        }
+
         #[gpui::test]
         fn the_table_dialogs_are_excels_and_the_styles_a_gallery(cx: &mut TestAppContext) {
             cx.update(|cx| cx.bind_keys(key_bindings()));

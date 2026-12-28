@@ -51,6 +51,8 @@ pub enum DuplicatesError {
     Outlined,
     MergedCells,
     DataTable,
+    /// An array in the list takes in more than the cells of one row.
+    PartOfArray,
 }
 
 impl fmt::Display for DuplicatesError {
@@ -64,6 +66,7 @@ impl fmt::Display for DuplicatesError {
             }
             Self::MergedCells => "To do this, all the merged cells need to be the same size.",
             Self::DataTable => DataTableError::PartOfDataTable.message(),
+            Self::PartOfArray => SortError::PartOfArray.message(),
         })
     }
 }
@@ -158,6 +161,8 @@ impl Book {
         {
             return Err(DuplicatesError::DataTable);
         }
+        self.check_sort_arrays(sheet, rows)
+            .map_err(|_| DuplicatesError::PartOfArray)?;
         let mut seen: HashSet<Vec<Key>> = HashSet::new();
         let mut keep: Vec<u32> = (rows.start.row..=rows.end.row)
             .filter(|row| {

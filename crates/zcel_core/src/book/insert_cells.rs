@@ -837,8 +837,18 @@ impl Book {
         let mut changed = false;
         let mut out = Vec::with_capacity(self.tables.len());
         for t in &self.tables {
+            let own = t.sheet;
+            let data = t.data_range();
+            let follow = |formula: &str| {
+                s.formula(formula, &|name| match name {
+                    None => own == sheet,
+                    Some(name) => self.sheet_by_name(name) == Some(sheet),
+                })
+            };
             if t.sheet != sheet || t.range.intersection(&moving).is_none() {
-                out.push(t.clone());
+                let mut t = t.clone();
+                t.follow_formulas(data, Some, follow);
+                out.push(t);
                 continue;
             }
             let (c0, c1) = s.across(t.range);
@@ -919,8 +929,14 @@ impl Book {
                     .collect();
             }
             t.sync_filter();
+            let row_to = |row| match s.axis {
+                Axis::Rows => s.edit().map_line(row),
+                Axis::Cols => Some(row),
+            };
+            t.follow_formulas(data, row_to, follow);
             out.push(t);
         }
+        let changed = changed || out != self.tables;
         Ok(changed.then_some(out))
     }
 }

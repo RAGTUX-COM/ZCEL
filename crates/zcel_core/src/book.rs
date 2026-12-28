@@ -230,7 +230,7 @@ pub use special_cells::{SpecialCells, SpecialValues};
 pub use split_lines::LineSplit;
 pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
-    TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
+    TOTALS_FUNCTIONS, TableInput, TableRename, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
 pub use table_style_edit::{TableStyleError, TableStylesSnapshot};
 pub use table_styles::{
@@ -670,6 +670,8 @@ pub struct RemovedSheet {
     index: usize,
     data: SheetData,
     tables: Vec<Table>,
+    /// The formulas the tables left have for their columns, as they were.
+    columns: tables::TableFormulas,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
@@ -1157,6 +1159,7 @@ impl Book {
             Arc::make_mut(&mut self.runs).retree(&renamed);
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
+        self.rename_sheet_in_tables(&old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_charts(&old, Some(name));
@@ -1211,12 +1214,14 @@ impl Book {
         }
         self.dependents.forget_sheet(sheet);
         let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
+        let columns = self.table_formulas();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
         data.grid.cells.extend(cells);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
+        self.rename_sheet_in_tables(&old, None);
         self.rename_sheet_in_validations(&old, None);
         self.rename_sheet_in_links(&old, None);
         self.rename_sheet_in_conditional(&old, None);
@@ -1249,6 +1254,7 @@ impl Book {
             index,
             data,
             tables,
+            columns,
             readers,
             charts,
         })
@@ -1265,6 +1271,7 @@ impl Book {
             index,
             mut data,
             tables,
+            columns,
             readers,
             charts,
         } = removed;
@@ -1281,6 +1288,7 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
+        self.restore_table_formulas(columns);
         for mut table in tables {
             // Another may have taken the name meanwhile.
             if self.table_named(&table.name).is_some() {
@@ -1307,7 +1315,8 @@ impl Book {
     /// number). The copy's formulas read what the original's read, the
     /// original sheet included. Its charts and sparklines read the copy
     /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays.
+    /// they read on other sheets stays. So do its tables, which are copied
+    /// under names of their own, and what names them on the copy.
     pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let mut data = self.sheets[index].clone();
@@ -1336,9 +1345,18 @@ impl Book {
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
         self.copy_print_names(sheet, id, &base);
+        let renames = self.copy_tables(sheet, id);
         let mut touched = Vec::with_capacity(cells.len());
         for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };
+            if let Some(input) = tables::renamed_input(&cell, &renames) {
+                self.write_cell_input(addr, &input);
+                if let Some(c) = self.cell_mut(addr) {
+                    c.implicit = cell.implicit;
+                }
+                touched.push(addr);
+                continue;
+            }
             // What the copy's formulas read on their own sheet is on the
             // copy.
             match &mut cell.content {
@@ -1542,6 +1560,11 @@ impl Book {
                         Define a name for them and use the name."
                 .to_owned());
         }
+        if self.names_tables(src) {
+            return Err("A rule cannot use a table's name or its columns. \
+                        Define a name for them and use the name."
+                .to_owned());
+        }
         Ok(())
     }
 
@@ -1594,7 +1617,7 @@ impl Book {
                 ) => false,
                 // Anything computed may well be a range or an array.
                 Some(_) => true,
-                None => false,
+                None => self.table_data(name).is_some_and(|(_, r)| !r.is_single()),
             }
         };
         formula::with_implicit_intersections(src, &expr, &spans, &many)

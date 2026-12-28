@@ -1032,7 +1032,7 @@ fn definition_in_file(book: &Book, name: &zcel_core::DefinedName) -> String {
     if name.is_opaque() {
         definition
     } else {
-        arrays::to_file(&definition)
+        arrays::to_file(&book.tables_to_file(&definition))
     }
 }
 
@@ -1338,6 +1338,22 @@ fn read_package_in(
             report.not_understood(NotUnderstood::Names, None, 1);
         }
     }
+    // A column's formula reads as its cells' do, with `@` where one from
+    // before dynamic arrays took a single value.
+    let mut read_so = Vec::new();
+    for (ti, table) in book.tables().iter().enumerate() {
+        for (i, c) in table.columns.iter().enumerate() {
+            if let Some(src) = c
+                .calculated_formula
+                .as_ref()
+                .filter(|_| !c.calculated_array)
+                && let Some(now) = book.legacy_formula(table.sheet, src)
+            {
+                read_so.push((ti, i, Some(now)));
+            }
+        }
+    }
+    book.set_column_formulas(read_so);
     book.set_table_looks(tables::read_table_looks(&archive));
 
     // Constants go straight into the book as each sheet streams past;
