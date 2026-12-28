@@ -13,7 +13,7 @@ use std::sync::Arc;
 use zcel_core::Book;
 
 use zcel_io::delimited::{self, ImportOptions};
-use zcel_io::{Expected, Format, Loaded, Password, Stamp, Written};
+use zcel_io::{Expected, Format, Loaded, Look, Password, Stamp, Written};
 
 use super::arrange::bring_forward;
 use super::elsewhere::{self, Access, OnChanged, ask_changed};
@@ -573,7 +573,8 @@ impl Workbook {
             // Looked at before it is read, so that a change meanwhile is one.
             async move {
                 let seen = Stamp::of(&path);
-                std::fs::read(&path).map(|bytes| (seen, bytes))
+                let bytes = std::fs::read(&path)?;
+                Ok::<_, std::io::Error>((seen.map(|seen| seen.holding(&bytes)), bytes))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -677,21 +678,24 @@ impl Workbook {
                     Ok(access) => access,
                     Err(by) => return Err(by),
                 };
-                // Before it is read, so that a change meanwhile is one.
-                let seen = seen.or_else(|| Stamp::of(&path));
                 let loaded = match text {
-                    None => {
-                        zcel_io::load_with_password(&path, password.as_ref()).map(|l| (l, false))
+                    None => zcel_io::load_seen(&path, password.as_ref())
+                        .map(|(l, seen)| (l, false, seen)),
+                    Some((options, bytes)) => {
+                        // Before it is read, so that a change meanwhile is one.
+                        let seen = seen.or_else(|| Stamp::of(&path));
+                        bytes
+                            .map_or_else(|| std::fs::read(&path).map(Arc::new), Ok)
+                            .map_err(zcel_io::Error::from)
+                            .and_then(|bytes| {
+                                let bom = delimited::has_utf8_bom(&bytes);
+                                let seen = seen.map(|seen| seen.holding(&bytes));
+                                zcel_io::load_delimited(&path, &bytes, &options)
+                                    .map(|l| (l, bom, seen))
+                            })
                     }
-                    Some((options, bytes)) => bytes
-                        .map_or_else(|| std::fs::read(&path).map(Arc::new), Ok)
-                        .map_err(zcel_io::Error::from)
-                        .and_then(|bytes| {
-                            let bom = delimited::has_utf8_bom(&bytes);
-                            zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
-                        }),
                 };
-                Ok(loaded.and_then(|(l, bom)| {
+                Ok(loaded.and_then(|(l, bom, seen)| {
                     let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
                     Ok((l, bom, package.map(Arc::new), seen, access))
                 }))
@@ -858,46 +862,70 @@ impl Workbook {
                 timer.timer(WATCH_EVERY).await;
                 let look = this
                     .update_in(cx, |wb, window, _| {
-                        // One window on a book asks for them all. A
-                        // question already on screen is answered first: one
-                        // drawn in the window would be replaced, and its
-                        // asker told nothing was chosen. So is a dialog, in
-                        // this window or another: it speaks of the cells
-                        // of the book it was opened on.
-                        if wb.saving
-                            || wb.loading.is_some()
-                            || wb.reload_prompt_open
-                            || window.has_active_prompt()
-                            || wb.modal_dialog_open()
-                            || wb.waits_for_sibling()
-                            || !wb.leads_siblings()
-                        {
-                            return (None, None);
+                        if !wb.may_ask_of_file(window) {
+                            return None;
                         }
-                        let changed = Stamp::of(&path).filter(|now| Some(*now) != wb.file_seen);
-                        (
-                            changed,
-                            wb.access.is_awaited().then(elsewhere::user).flatten(),
-                        )
+                        Some((wb.file_seen, wb.access.clone()))
                     })
                     .unwrap_or_default();
-                let (changed, awaiting) = look;
-                if let Some(user) = awaiting {
-                    let file = path.clone();
-                    let taken = timer.spawn(async move { Access::take(&file, &user, false) });
-                    let taken = taken.await;
-                    if !taken.is_read_only() {
-                        let _ = this.update_in(cx, |wb, window, cx| {
-                            wb.offer_editing(taken, changed.is_some(), window, cx);
-                        });
-                        continue;
+                let Some((seen, access)) = look else {
+                    continue;
+                };
+                // A server that does not answer is waited for here, not in
+                // the window.
+                let awaiting = access.is_awaited().then(elsewhere::user).flatten();
+                let file = path.clone();
+                let looked = timer.spawn(async move {
+                    access.keep();
+                    let look = Stamp::look(seen, &file);
+                    (look, awaiting.map(|user| Access::take(&file, &user, false)))
+                });
+                let (look, taken) = looked.await;
+                // What was seen may have been saved over, or read again,
+                // meanwhile.
+                let changed = this.update_in(cx, |wb, window, _| {
+                    if !wb.may_ask_of_file(window) || wb.file_seen != seen {
+                        return None;
                     }
+                    match look {
+                        Look::Same => Some(None),
+                        Look::Touched(now) => {
+                            wb.file_seen = Some(now);
+                            Some(None)
+                        }
+                        Look::Changed(now) => Some(Some(now)),
+                    }
+                });
+                let Ok(Some(changed)) = changed else {
+                    continue;
+                };
+                if let Some(taken) = taken
+                    && !taken.is_read_only()
+                {
+                    let _ = this.update_in(cx, |wb, window, cx| {
+                        wb.offer_editing(taken, changed.is_some(), window, cx);
+                    });
+                    continue;
                 }
                 if let Some(now) = changed {
                     let _ = this.update_in(cx, |wb, window, cx| wb.offer_reload(now, window, cx));
                 }
             }
         }));
+    }
+
+    /// Whether this window may ask about its file now. One window on a book
+    /// asks for them all. A question already on screen is answered first:
+    /// one drawn in the window would be replaced, and its asker told nothing
+    /// was chosen. So is a dialog, in this window or another: it speaks of
+    /// the cells of the book it was opened on.
+    fn may_ask_of_file(&self, window: &Window) -> bool {
+        !(self.is_busy()
+            || self.reload_prompt_open
+            || window.has_active_prompt()
+            || self.modal_dialog_open()
+            || self.waits_for_sibling()
+            || !self.leads_siblings())
     }
 
     /// Asks whether to reload a file that changed on disk and is as `now`
@@ -994,7 +1022,26 @@ impl Workbook {
             let Ok(Ok(Some(path))) = chosen.await else {
                 return false;
             };
-            let path = with_default_extension(path);
+            let named = with_default_extension(path.clone());
+            // Whoever chose the name was asked about the file that has it,
+            // but not about the one it leads to with its extension.
+            if named != path && named.exists() {
+                let Ok(answer) = this.update_in(cx, |_, window, cx| {
+                    window.prompt(
+                        PromptLevel::Warning,
+                        &format!("{} already exists.", file_name(&named)),
+                        Some("Do you want to replace it?"),
+                        &["Yes", "No"],
+                        cx,
+                    )
+                }) else {
+                    return false;
+                };
+                if answer.await != Ok(0) {
+                    return false;
+                }
+            }
+            let path = named;
             if Format::from_path(&path).is_ok_and(|f| f == Format::Csv) {
                 // Excel's "CSV UTF-8" starts the file with a byte order
                 // mark; its plain "CSV" writes the system code page, which
@@ -1109,15 +1156,17 @@ impl Workbook {
             // workbook comes from the one that is there.
             if let Expected::Seen(seen) = expected {
                 let own = path.clone();
-                let now = cx
+                let look = cx
                     .background_executor()
-                    .spawn(async move { Stamp::of(&own) })
+                    .spawn(async move { Stamp::look(seen, &own) })
                     .await;
-                if now.is_some() && now != seen {
-                    match ask_changed(&this, &path, cx).await {
-                        OnChanged::Overwrite => expected = Expected::Seen(now),
+                match look {
+                    Look::Same => {}
+                    Look::Touched(now) => expected = Expected::Seen(Some(now)),
+                    Look::Changed(now) => match ask_changed(&this, &path, cx).await {
+                        OnChanged::Overwrite => expected = Expected::Seen(Some(now)),
                         other => return Self::save_elsewhere(&this, other, cx).await,
-                    }
+                    },
                 }
             }
             let made = cx.background_executor().spawn(async move { make() }).await;

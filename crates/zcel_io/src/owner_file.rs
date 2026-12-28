@@ -66,6 +66,14 @@ fn to_bytes(user: &str) -> [u8; LEN] {
     bytes
 }
 
+/// Whether `c` cannot be seen, breaks a line or turns the writing round:
+/// what has no place in text of somebody else's making that a question shows.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+}
+
 /// The name in an owner file, `None` in what is none or names nobody.
 fn name_in(bytes: &[u8]) -> Option<String> {
     if bytes.len() != LEN {
@@ -80,8 +88,8 @@ fn name_in(bytes: &[u8]) -> Option<String> {
         let narrow = usize::from(bytes[0]).min(MAX_NAME);
         WINDOWS_1252.decode(&bytes[1..=narrow]).0.into_owned()
     };
-    // Whoever wrote it, it is shown on one line.
-    let name = name.replace(char::is_control, " ");
+    // Whoever wrote it, it is shown on one line and as it reads.
+    let name = name.replace(is_unseen, " ");
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
@@ -101,7 +109,13 @@ fn owner_path(path: &Path) -> Option<PathBuf> {
 fn owner_of(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    let file = File::open(owner_path(path)?).ok()?;
+    let owner = owner_path(path)?;
+    // Not a link, which could lead to another computer, nor a pipe, which
+    // would not end.
+    if !std::fs::symlink_metadata(&owner).ok()?.is_file() {
+        return None;
+    }
+    let file = File::open(owner).ok()?;
     file.take(LEN as u64 + 1).read_to_end(&mut bytes).ok()?;
     name_in(&bytes)
 }
@@ -167,22 +181,42 @@ impl Held {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Writes `file` in place of the one held, as [`Prepared::write_over`]
-    /// does. It is let go of only while the two are exchanged.
-    pub fn write(&self, file: &Prepared, expected: Expected) -> Result<Written, Error> {
+    /// Whether `path` leads to the file held, by the name it is held under.
+    /// Another name of the same file (a hard link) does not: saving gives
+    /// the name saved to a new file, and leaves the other with the old one.
+    pub fn is_at(&self, path: &Path) -> bool {
+        std::fs::canonicalize(path).map_or(true, |real| real == self.hold().path)
+    }
+
+    /// Writes `file` in place of the one held, or of the one at `path` when
+    /// that is another name of it, as [`Prepared::write_over`] does. The file
+    /// is let go of only while the two are exchanged.
+    pub fn write(
+        &self,
+        file: &Prepared,
+        path: &Path,
+        expected: Expected,
+    ) -> Result<Written, Error> {
         let mut hold = self.hold();
-        let path = hold.path.clone();
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| hold.path.clone());
         let written = on_disk::replace(&path, &file.bytes, expected, || hold.file = None);
-        if hold.file.is_none() {
-            hold.file = system::keep(&path).ok();
-        }
+        hold.keep();
         written
     }
 
-    /// Whether the file still is kept from others. It is not when somebody
-    /// was quicker to take it after a save.
-    pub fn is_kept(&self) -> bool {
-        self.hold().file.is_some()
+    /// Opens the file again if it could not be after a save, because a
+    /// program that looks at every new file had it. Whether it is kept.
+    pub fn keep(&self) -> bool {
+        self.hold().keep()
+    }
+}
+
+impl Hold {
+    fn keep(&mut self) -> bool {
+        if self.file.is_none() {
+            self.file = system::keep(&self.path).ok();
+        }
+        self.file.is_some()
     }
 }
 
@@ -237,6 +271,11 @@ mod system {
     const HIDDEN: u32 = 0x2;
     const DELETE_ON_CLOSE: u32 = 0x0400_0000;
 
+    /// How often a file that is busy is tried, and how long after each
+    /// other.
+    const TRIES: u32 = 4;
+    const BETWEEN: Duration = Duration::from_millis(100);
+
     fn is_in_use(e: &Error) -> bool {
         const SHARING_VIOLATION: i32 = 32;
         const LOCK_VIOLATION: i32 = 33;
@@ -247,7 +286,6 @@ mod system {
     /// its workbooks. One that is busy is tried again: a program that only
     /// looks at a new file (a virus scanner, an index) is done in a moment.
     pub(super) fn keep(path: &Path) -> Result<File, Refused> {
-        const TRIES: u32 = 4;
         for again in (0..TRIES).rev() {
             let opened = OpenOptions::new()
                 .read(true)
@@ -257,7 +295,7 @@ mod system {
             match opened {
                 Ok(file) => return Ok(file),
                 Err(e) if is_in_use(&e) && again > 0 => {
-                    std::thread::sleep(Duration::from_millis(100));
+                    std::thread::sleep(BETWEEN);
                 }
                 Err(e) if is_in_use(&e) => return Err(Refused::InUse),
                 Err(e) if e.kind() == ErrorKind::PermissionDenied => {
@@ -281,11 +319,15 @@ mod system {
         if !there.is_file() || there.len() != LEN as u64 {
             return Err(Refused::Not);
         }
-        match std::fs::remove_file(path) {
-            Err(e) if is_in_use(&e) => Err(Refused::InUse),
-            Err(_) => Err(Refused::Not),
-            Ok(()) => Ok(()),
+        for again in (0..TRIES).rev() {
+            match std::fs::remove_file(path) {
+                Err(e) if is_in_use(&e) && again > 0 => std::thread::sleep(BETWEEN),
+                Err(e) if is_in_use(&e) => return Err(Refused::InUse),
+                Err(_) => break,
+                Ok(()) => return Ok(()),
+            }
         }
+        Err(Refused::Not)
     }
 
     /// Makes an owner file, which Windows removes once it is closed, by a
@@ -408,6 +450,9 @@ mod tests {
         // What is no name is shown as none, or on one line.
         assert_eq!(name_in(&[0xFF; LEN]).map(|n| n.len()), Some(108));
         assert_eq!(name_in(&to_bytes("a\nb")).as_deref(), Some("a b"));
+        // Nor does one turn the question round it, or hide a part of itself.
+        let sly = "Bob\u{202e}\u{2066}\u{200b}\u{2028}x";
+        assert_eq!(name_in(&to_bytes(sly)).as_deref(), Some("Bob    x"));
     }
 
     #[test]
@@ -447,17 +492,63 @@ mod tests {
             damaged: Vec::new(),
         };
         let seen = Expected::Seen(crate::Stamp::of(&path));
-        let written = ours.write(&file, seen).unwrap();
+        let written = ours.write(&file, &path, seen).unwrap();
         assert!(matches!(written, Written::Done { kept: true, .. }));
-        assert!(ours.is_kept());
+        assert!(ours.keep());
         assert_eq!(std::fs::read(&path).unwrap(), b"second");
         assert_eq!(who_has(&path).as_deref(), Some(USER));
         // One that is not written stays held too.
-        let written = ours.write(&file, Expected::Seen(None)).unwrap();
+        let written = ours.write(&file, &path, Expected::Seen(None)).unwrap();
         assert!(matches!(written, Written::Changed(_)));
         assert_eq!(who_has(&path).as_deref(), Some(USER));
         drop(ours);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// Saving to one of two names of a file is of that name, whichever the
+    /// file is held under.
+    #[test]
+    fn a_file_with_two_names_is_written_under_the_one_asked_for() {
+        let (dir, path) = a_file("Book.xlsx");
+        let second = dir.path().join("Second.xlsx");
+        // A disk may have no such thing.
+        if std::fs::hard_link(&path, &second).is_err() {
+            eprintln!("no hard link could be made: the case was not run");
+            return;
+        }
+        let ours = held(&path, USER);
+        assert!(ours.is_at(&path) && !ours.is_at(&second));
+        let file = Prepared {
+            bytes: b"second".to_vec(),
+            left_out: Vec::new(),
+            damaged: Vec::new(),
+        };
+        ours.write(&file, &second, Expected::Anything).unwrap();
+        assert_eq!(std::fs::read(&second).unwrap(), b"second");
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(who_has(&path).as_deref(), Some(USER));
+        held(&second, USER);
+    }
+
+    /// The name is read out of a file only.
+    #[test]
+    fn a_name_is_not_read_through_a_link() {
+        let (dir, path) = a_file("Book.xlsx");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::write(&elsewhere, to_bytes("Somebody")).unwrap();
+        let owner = dir.path().join("~$Book.xlsx");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&elsewhere, &owner);
+        #[cfg(not(windows))]
+        let linked = std::os::unix::fs::symlink(&elsewhere, &owner);
+        if linked.is_err() {
+            eprintln!("no symbolic link could be made: the case was not run");
+            return;
+        }
+        assert_eq!(owner_of(&path), None);
+        // Nor is what it leads to taken for a leftover.
+        drop(held(&path, USER));
+        assert!(elsewhere.exists() && owner.symlink_metadata().is_ok());
     }
 
     /// Text and .xls files have none in Excel either.

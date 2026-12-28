@@ -32,9 +32,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let book = zcel_io::load(path)?.book;
         let sheet = book.first_visible_sheet();
         let file = zcel_io::prepare_with(&book, sheet, path, None, SaveOptions::default())?;
-        let written = held.write(&file, Expected::Anything)?;
+        let written = held.write(&file, path, Expected::Anything)?;
         let kept = matches!(written, Written::Done { kept: true, .. });
-        println!("saved, rights kept: {kept}, file kept: {}", held.is_kept());
+        println!("saved, rights kept: {kept}, file kept: {}", held.keep());
     }
     println!("held");
     std::io::stdin().read_to_end(&mut Vec::new())?;

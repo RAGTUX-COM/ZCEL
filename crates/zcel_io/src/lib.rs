@@ -64,8 +64,8 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
-pub use on_disk::{Expected, Stamp, Written};
-pub use owner_file::{Held, Taken};
+pub use on_disk::{Expected, Look, Stamp, Written};
+pub use owner_file::{Held, Taken, is_unseen};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
@@ -275,6 +275,21 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     Format::from_path(path)?;
     load_bytes(path, std::fs::read(path)?, password, path.parent())
+}
+
+/// Like [`load_with_password`], with the file as it was when it was read,
+/// for [`Stamp::look`] to tell whether somebody has written it since.
+pub fn load_seen(
+    path: &Path,
+    password: Option<&Password>,
+) -> Result<(Loaded, Option<Stamp>), Error> {
+    Format::from_path(path)?;
+    // Before it is read, so that a change meanwhile is one.
+    let seen = Stamp::of(path);
+    let bytes = std::fs::read(path)?;
+    let seen = seen.map(|seen| seen.holding(&bytes));
+    let loaded = load_bytes(path, bytes, password, path.parent())?;
+    Ok((loaded, seen))
 }
 
 /// The largest file a link is updated from. One opened by hand may be as

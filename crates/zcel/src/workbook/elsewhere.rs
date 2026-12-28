@@ -69,6 +69,13 @@ impl Access {
         matches!(self, Self::ReadOnly { notify: true, .. })
     }
 
+    /// Opens the window's file again if it could not be after a save.
+    pub(super) fn keep(&self) {
+        if let Self::Ours(held) = self {
+            held.keep();
+        }
+    }
+
     /// Writes `file` to `path`, which this is the access to, or
     /// [`Access::Free`] for a file that is not the workbook's yet. Gives the
     /// access to it from then on, for `user`.
@@ -85,13 +92,16 @@ impl Access {
         };
         match taken {
             Self::Ours(held) => {
-                let written = held.write(file, expected)?;
-                let access = match held.is_kept() {
-                    true => Self::Ours(held),
-                    false => Self::ReadOnly {
-                        in_use: Some(None),
-                        notify: false,
-                    },
+                let written = held.write(file, path, expected)?;
+                let access = match user {
+                    // Another name of the file, which is one of its own now.
+                    Some(user) if matches!(written, Written::Done { .. }) && !held.is_at(path) => {
+                        Self::take(path, &user, false)
+                    }
+                    // A program that looks at new files may have it still.
+                    // That makes it nobody else's: the window tries again
+                    // to keep it, and a save says what is in its way.
+                    _ => Self::Ours(held),
                 };
                 Ok((written, access))
             }
@@ -568,6 +578,58 @@ mod tests {
         assert_eq!(held(&path, "A1"), "mine");
     }
 
+    /// Gives the file another time, as a program that copies it to a server
+    /// may.
+    fn touch(path: &Path, seconds: u64) {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        file.set_modified(at).unwrap();
+    }
+
+    #[gpui::test]
+    fn a_file_given_another_time_only_is_not_asked_about(cx: &mut TestAppContext) {
+        let (_dir, path) = a_book("touched-elsewhere");
+        let (_wb, vcx) = open(&path, cx);
+        // Read, and saved: by a save, and by the look every two seconds.
+        for n in 0..3 {
+            touch(&path, 1_000_000_000 + n);
+            type_in(vcx, "mine");
+            save(vcx);
+            assert!(!asks(vcx), "{n}");
+            touch(&path, 1_000_000_010 + n);
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+            assert!(!asks(vcx), "{n}");
+        }
+        assert_eq!(held(&path, "A3"), "mine");
+        // One with other content is, whatever its time.
+        write(&path, "somebody else's work");
+        type_in(vcx, "more");
+        save(vcx);
+        assert!(asks(vcx));
+    }
+
+    /// `Plan` is saved as `Plan.xlsx`, which the system did not ask about.
+    #[gpui::test]
+    fn a_name_without_an_extension_does_not_go_over_a_file_unasked(cx: &mut TestAppContext) {
+        let (dir, path) = a_book("no-extension");
+        let (wb, vcx) = open_plainly(&dir.join("none.xlsx"), cx);
+        type_in(vcx, "mine");
+        for (answer, after) in [("No", "first"), ("Yes", "mine")] {
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.save_as("Book1", window, cx).detach();
+            });
+            let chosen = dir.join("Plan");
+            vcx.simulate_new_path_selection(|_| Some(chosen));
+            vcx.run_until_parked();
+            assert_eq!(question(vcx), "Plan.xlsx already exists.");
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(held(&path, "A1"), after);
+        }
+    }
+
     /// Changes opened again after a crash were made to the file as it was
     /// then.
     #[gpui::test]
@@ -708,6 +770,69 @@ mod tests {
         cx.run_until_parked();
         assert!(is_free(&copy));
         assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 2);
+    }
+
+    /// Two names of one file are two files once one of them is saved to.
+    #[gpui::test]
+    fn save_as_to_another_name_of_the_file_writes_that_one(cx: &mut TestAppContext) {
+        keep_files();
+        let (dir, path) = a_book("two-names");
+        let second = dir.join("Second.xlsx");
+        if std::fs::hard_link(&path, &second).is_err() {
+            eprintln!("no hard link could be made: the case was not run");
+            return;
+        }
+        let (wb, vcx) = open(&path, cx);
+        type_in(vcx, "mine");
+        let to = second.clone();
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.save_to(to, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        assert_eq!(held(&second, "A1"), "mine");
+        assert_eq!(held(&path, "A1"), "first");
+        assert!(is_free(&path) && !is_free(&second));
+        type_in(vcx, "more");
+        save(vcx);
+        assert!(!asks(vcx));
+        assert_eq!(held(&second, "A2"), "more");
+    }
+
+    /// A program that looks at every new file has it as the save ends.
+    #[cfg(windows)]
+    #[gpui::test]
+    fn a_file_looked_at_after_a_save_is_still_the_window_s(cx: &mut TestAppContext) {
+        use std::os::windows::fs::OpenOptionsExt;
+        keep_files();
+        let (_dir, path) = a_book("looked-at");
+        let (wb, vcx) = open(&path, cx);
+        // Shared for deleting and not for writing: it can be replaced, but
+        // not kept from others while this has it.
+        const SHARE_READ_DELETE: u32 = 5;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let looks = std::thread::spawn({
+            let (path, stop) = (path.clone(), stop.clone());
+            move || {
+                let mut open = None;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    if open.is_none() {
+                        let mut look = std::fs::OpenOptions::new();
+                        look.read(true).share_mode(SHARE_READ_DELETE);
+                        open = look.open(&path).ok();
+                    }
+                }
+            }
+        });
+        type_in(vcx, "mine");
+        save(vcx);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        looks.join().unwrap();
+        assert!(!title(&wb, vcx).contains("Read-Only"));
+        assert_eq!(held(&path, "A1"), "mine");
+        type_in(vcx, "more");
+        save(vcx);
+        assert!(!asks(vcx) && !is_free(&path));
+        assert_eq!(held(&path, "A2"), "more");
     }
 
     #[gpui::test]
