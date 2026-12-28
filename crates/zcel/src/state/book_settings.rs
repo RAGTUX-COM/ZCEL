@@ -545,6 +545,8 @@ mod tests {
             assert_eq!(s.input(at("D4")).as_deref(), Some(held));
         }
         assert_eq!(s.typed_input("=R3C1:R4C1", at("A1")), "=$A$3:$A$4");
+        s.define_name("Both", None, "Sheet1!R3C1:R4C1").unwrap();
+        assert_eq!(s.book.name_formula("Both", None), Some("Sheet1!$A$3:$A$4"));
     }
 
     #[test]
