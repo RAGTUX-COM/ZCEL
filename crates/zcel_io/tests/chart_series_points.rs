@@ -285,5 +285,8 @@ fn labels_from_cells_are_of_the_points_the_cells_have() {
         let xml = saved(BARS, &[change]);
         assert_eq!(xml.matches("<c:dLbl>").count(), 3);
         assert_eq!(xml.matches(r#"type="CELLRANGE""#).count(), 3);
+        // Excel refuses a workbook with a cache of no cells for them.
+        let ext = &xml[xml.find("<c15:datalabelsRange>").unwrap()..];
+        assert!(!ext.contains(r#"<c:ptCount val="0"/>"#), "{ext}");
     }
 }

@@ -1778,12 +1778,14 @@ fn reconciled(
             legend_changed,
             !same_plots,
         )?;
+        // Read only when it is another: a part with a label for each of
+        // very many points is long.
+        now = crate::charts::read_like(&out, chart)?;
+        now.palette = chart.palette;
     }
     // Labels, trendlines and error bars the chart was given with a new
     // kind (or before it was first written) go on the plots written.
-    let mut now = crate::charts::read_like(&out, chart)?;
     if !same_plots || !details::same(&now, chart) {
-        now.palette = chart.palette;
         let placed = placed(chart, &out);
         let data = Data {
             chart: &placed,

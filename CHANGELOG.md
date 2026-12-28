@@ -1080,7 +1080,10 @@ ordinary code changes meet the optimised build before a tag.
   their sheet in Select Data (`B2:B9`), or as a name: Excel showed the
   chart and no longer changed it with the cells.
 - Charts with a look for each of thousands of points or labels are saved
-  many times faster after a change to them.
+  many times faster after a change to them, and those with a label read
+  from a cell for each of very many points in two thirds of the time.
+- Excel opens a workbook whose chart labels read cells that zcel had no
+  text of yet; it refused the whole file.
 - Parts of a chart changed twice keep what the first change set. A data
   label in a look of its own now says what the rest of its series is told
   to say, a number format picked for data labels is saved, and a trendline

@@ -7772,6 +7772,14 @@ and every chart element Excel can add can be added.
   when no two dates are nearer than 28 days, and years from 365. Left: what
   `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
   patterns, and the units of an axis of dates matter most.
+  Series and points set one after the other, 2026-12-28: Excel 365, hidden,
+  opened the 31 files `zcel_io/tests/chart_series_points.rs` makes and read
+  the fills, lines, glows and labels as set. It refused the two whose labels
+  read cells with an empty cache, which is left out now. Saving labels from
+  cells was linear (100,000 took 36 s in release, and a million would have
+  taken six minutes): the part is written and read a time less, and such
+  labels are made from one, 22 s. Of what remains most is that the part,
+  some 940 bytes a label, is read again several times.
   Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
   `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
   (`make-chart-dates.ps1`). How Excel picks labels was worked out from
