@@ -7,7 +7,7 @@ use gpui::{Menu, MenuItem};
 
 pub use super::{ClearNotes, FormatAccounting, FormatComma};
 use super::{
-    FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent, FormatScientific,
+    FormatCurrency, FormatGeneral, FormatNumber, FormatPercent, FormatScientific, FormatShortDate,
     FormatTime,
 };
 use crate::state::PivotDesign;
@@ -333,7 +333,7 @@ pub fn number_format_menu() -> Vec<MenuItem> {
         MenuItem::action("Currency", FormatCurrency),
         MenuItem::action("Percent", FormatPercent),
         MenuItem::action("Scientific", FormatScientific),
-        MenuItem::action("Date", FormatDate),
+        MenuItem::action("Short Date", FormatShortDate),
         MenuItem::action("Time", FormatTime),
         MenuItem::separator(),
         MenuItem::action("More Number Formats\u{2026}", FormatCells),

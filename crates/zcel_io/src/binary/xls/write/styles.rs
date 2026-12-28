@@ -97,7 +97,7 @@ impl Colors {
         }
     }
 
-    fn rgb(&self, color: Color) -> Option<[u8; 3]> {
+    pub(super) fn rgb(&self, color: Color) -> Option<[u8; 3]> {
         match color {
             Color::Rgb(rgb) => Some(rgb),
             Color::Theme(place, tint) => {
@@ -179,6 +179,10 @@ pub(super) struct Styles {
     /// The number of each of the workbook's cell formats.
     cells: Vec<u16>,
     named: Records,
+    /// The names of the styles in lower case, with their numbers, and how
+    /// many styles there are: two may have one name.
+    names: HashMap<String, u32>,
+    named_count: u32,
 }
 
 impl Styles {
@@ -196,6 +200,8 @@ impl Styles {
             newer: Vec::new(),
             cells: Vec::new(),
             named: Records::default(),
+            names: HashMap::new(),
+            named_count: 0,
         };
         let nothing = Node::default();
         let mut fonts: Vec<&Node> = of("fonts").collect();
@@ -289,8 +295,22 @@ impl Styles {
         }
         if !has_normal {
             out.named.put(0x0293, &[0, 0x80, 0, 0xFF]);
+            out.note_name("normal");
         }
         out
+    }
+
+    /// Counts the style called `name`, just written.
+    fn note_name(&mut self, name: &str) {
+        self.names
+            .entry(name.to_lowercase())
+            .or_insert(self.named_count);
+        self.named_count += 1;
+    }
+
+    /// The number of the style called `name`.
+    pub(super) fn place_of_name(&self, name: &str) -> Option<u32> {
+        self.names.get(&name.to_lowercase()).copied()
     }
 
     /// The record's number of the workbook's cell format `place`.
@@ -665,6 +685,7 @@ impl Styles {
             data.long(&name);
         }
         self.named.put(0x0293, &data);
+        self.note_name(&name);
         let kind = match builtin {
             None => 0,
             Some(3..=7) => 5,
@@ -689,7 +710,15 @@ impl Styles {
     }
 
     /// All the records, in the order they have in a workbook.
-    pub(super) fn write(&self, root: &Node, out: &mut Records) {
+    /// `looks` are those `own` table styles and the sorts of tables name;
+    /// the styles come after the usual ones.
+    pub(super) fn write(
+        &self,
+        root: &Node,
+        looks: &Records,
+        (own, count): (&Records, u32),
+        out: &mut Records,
+    ) {
         for font in &self.fonts {
             out.put(0x0031, &font.0);
         }
@@ -712,6 +741,7 @@ impl Styles {
             data.extend(properties);
             out.newer(0x087D, &data);
         }
+        out.0.extend(&looks.0);
         out.0.extend(&self.named.0);
         let tables = root.child("tableStyles");
         let usual = |name: &str, other: &str| {
@@ -724,7 +754,7 @@ impl Styles {
         ];
         let mut data = Vec::new();
         // The styles every Excel has.
-        data.u32(144);
+        data.u32(144 + count);
         for name in &names {
             data.u16(name.encode_utf16().count() as u16);
         }
@@ -732,6 +762,7 @@ impl Styles {
             data.utf16(name);
         }
         out.newer(0x088E, &data);
+        out.0.extend(&own.0);
         if self.colors.own {
             let mut data = Vec::new();
             data.u16(56);

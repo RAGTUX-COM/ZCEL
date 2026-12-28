@@ -159,6 +159,14 @@ does not model and what was not understood, so the user is told once.
   records it goes with (`chart_sums.rs`). Excel takes the older ones when
   that is wrong, so a colour or a font must be written first and summed
   after.
+  A form control (`controls.rs`, `write/controls.rs`) is one object
+  record; the four places an `.xlsx` has for it are made from that and
+  read into it. Excel cannot open a file in which such a record runs past
+  8,224 bytes, even one it wrote.
+  A table (`tables.rs`, `write/tables.rs`) is a run of newer records after
+  the sheet's others, over plain cells. Its total row is one only where the
+  functions in it name cells of the sheet without saying the sheet; that a
+  column is calculated is a flag, and its formula that of its first cell.
   The reader (`drawings.rs`) takes the package unless the older form says
   something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
@@ -716,7 +724,19 @@ in a row reduced to one blank element for hit testing
 text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
-prints frame timings (`workbook/frames.rs`).
+prints frame timings (`workbook/frames.rs`). Text runs on from cells out
+of sight too: each pane lays a text out where it has the cell
+(`workbook/run_on.rs`).
+
+GPUI sets text level only. Turned text is placed by `zcel_core::turned`,
+for the grid and the printed pages, and `workbook/turned.rs` paints it on
+the plain cells' canvas letter by letter, from outlines `zcel_io::raster`
+turns and that are kept as small pictures by font, size and angle; letters
+too large for that are filled as paths. A text stays laid out while its
+cell shows the same at the same size (`Texts`), so a frame that scrolls
+lays out only the rows that come into view. It also
+works out which edges between cells lean with their text; `plain.rs` fills
+the cells between those, and `border_lines.rs` leaves their lines to it.
 
 Everything is placed by four functions of `GridState`: `row_offset` and
 `col_offset` (where a line starts in the cell area) and `row_span` and

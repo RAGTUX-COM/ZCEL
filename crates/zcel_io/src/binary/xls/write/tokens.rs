@@ -266,7 +266,7 @@ impl Formulas {
                     value = Some(0);
                 }
                 0x18 => {
-                    bytes = self.table(&mut r, sheet, at.0, &mut beyond)?;
+                    bytes = self.table(&mut r, sheet, at, &mut beyond)?;
                     value = Some(0);
                 }
                 0x19 => {
@@ -487,7 +487,13 @@ impl Formulas {
     }
 
     /// Cells of a table as the cells they are.
-    fn table(&self, r: &mut Wide, sheet: usize, row: u32, beyond: &mut bool) -> Option<Vec<u8>> {
+    fn table(
+        &self,
+        r: &mut Wide,
+        sheet: usize,
+        (row, col): (u32, u32),
+        beyond: &mut bool,
+    ) -> Option<Vec<u8>> {
         r.u8()?;
         let run = r.u16()?;
         let flags = r.u16()?;
@@ -519,8 +525,18 @@ impl Formulas {
         // The row of the formula moves with it.
         let moves = if flags & 0x40 != 0 { 0x8000 } else { 0 };
         let one = r1 == r2 && c1 == c2;
+        // A total names cells of its own table as those of its sheet: Excel
+        // takes the total row for none where the sheet is said.
+        let [_, end, left, right] = table.cells;
+        let total =
+            table.totals > 0 && (sheet, row) == (table.sheet, end) && (left..=right).contains(&col);
+        let moves = if total { 0xC000 } else { moves };
         let mut out = vec![class | if one { 0x1A } else { 0x1B }];
-        out.u16(run);
+        if total {
+            out[0] -= 0x16;
+        } else {
+            out.u16(run);
+        }
         out.u16(r1 as u16);
         if !one {
             out.u16(r2 as u16);
@@ -838,5 +854,15 @@ mod tests {
             let found = formulas.compile(text, place).unwrap();
             assert_eq!(hex(&found.tokens), expected, "{text}");
         }
+        // In the total row they are cells of the sheet.
+        let place = Place::Cell {
+            sheet: 0,
+            at: (6, 1),
+        };
+        let found = formulas.compile("SUBTOTAL(109,Sales[Q1])", place).unwrap();
+        assert_eq!(
+            hex(&found.tokens),
+            "1e6d002503000500 01c001c042025801".replace(' ', "")
+        );
     }
 }

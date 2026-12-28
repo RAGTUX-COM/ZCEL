@@ -192,6 +192,27 @@ fn records(part: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
+/// A control's `[1]!Macro` is the first of the list the workbook's part
+/// has, where Excel puts the workbook itself last.
+#[test]
+fn other_books_are_before_the_workbook_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("twins/controls.xls");
+    let book = zcel_io::load(&from).unwrap().book;
+    let path = dir.path().join("a.xlsb");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&from)).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut part = Vec::new();
+    let mut entry = zip.by_name("xl/workbook.bin").unwrap();
+    std::io::Read::read_to_end(&mut entry, &mut part).unwrap();
+    let kinds: Vec<u16> = records(&part).iter().map(|r| r.0).collect();
+    let books: Vec<u16> = kinds
+        .into_iter()
+        .filter(|kind| [355, 357].contains(kind))
+        .collect();
+    assert_eq!(books, [355, 357]);
+}
+
 /// Excel closes itself over an array one of whose cells is not in the file:
 /// those an .xlsx leaves out, which are empty text, are written too.
 #[test]

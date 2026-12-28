@@ -98,7 +98,7 @@ impl SaveFormat {
 
     /// Whether a file of the type keeps the macros of the workbook.
     fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xlsb | Self::Xltm)
+        matches!(self, Self::Xlsm | Self::Xlsb | Self::Xls | Self::Xltm)
     }
 
     fn is_template(self) -> bool {

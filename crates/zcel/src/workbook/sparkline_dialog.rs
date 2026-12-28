@@ -16,6 +16,7 @@ use super::dialog_field::{column, disabled_choice, error_line, heading, row};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, format_cells, widgets};
+use crate::state::BoxStyle;
 
 actions!(zcel, [SparklineOptions]);
 
@@ -279,6 +280,8 @@ impl Workbook {
             cx.notify();
             return;
         };
+        let mut group = group;
+        group.date_axis = (group.date_axis).map(|dates| self.state.shown_reference(&dates));
         self.sparkline_ui.dialog = Some(SparklineDialog::new(group));
         window.focus(&self.sparkline_ui.focus, cx);
         cx.notify();
@@ -295,7 +298,8 @@ impl Workbook {
             return;
         };
         let mut outcome = d.result().map(|_| ());
-        if let Ok(looks) = d.result() {
+        if let Ok(mut looks) = d.result() {
+            looks.date_axis = (looks.date_axis).map(|dates| self.state.typed_range(&dates));
             self.apply(cx, |s| outcome = s.set_sparkline_looks(&looks).map(|_| ()));
         }
         match outcome {
@@ -325,7 +329,7 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Sparkline,
             match field {
                 Field::Min => "Minimum value",
@@ -334,7 +338,7 @@ impl Workbook {
             },
             d.text(field),
             d.current == field,
-            false,
+            (field == Field::Dates).then_some(BoxStyle::CELLS),
             window,
             cx,
             move |this, _, cx| this.sparkline_dialog_mut(cx, |d| d.focus_field(field)),

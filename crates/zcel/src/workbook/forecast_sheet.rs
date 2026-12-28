@@ -9,7 +9,7 @@ use super::document::Notice;
 use super::forms::Form;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, widgets};
-use crate::state::ForecastRanges;
+use crate::state::{BoxStyle, ForecastRanges};
 
 actions!(zcel, [ForecastSheetDialog]);
 
@@ -121,7 +121,10 @@ impl Workbook {
                 cx.notify();
                 return;
             };
-            let mut d = ForecastForm::new(timeline, values);
+            let mut d = ForecastForm::new(
+                this.state.shown_reference(&timeline),
+                this.state.shown_reference(&values),
+            );
             if let Err((_, e)) = this.offer_forecast(&mut d) {
                 this.notice = Some(Notice::error(e));
                 cx.notify();
@@ -293,12 +296,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let name = FIELDS[field as usize].1.replace('&', "");
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Form,
             name.trim_end_matches(':'),
             d.text(field),
             d.field == field,
-            false,
+            matches!(field, Field::Timeline | Field::Values).then_some(BoxStyle::CELLS),
             window,
             cx,
             move |this, _, cx| {

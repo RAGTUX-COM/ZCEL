@@ -1,3 +1,4 @@
+use crate::state::Writing;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch,
@@ -7,7 +8,7 @@ use zcel_core::{
 use super::super::graded::Slot;
 use super::{Contain, Field, RuleDialog, RuleType, Style};
 
-const EN: FormulaLocale = FormulaLocale::EnUs;
+const EN: Writing = Writing::a1(FormulaLocale::EnUs);
 
 fn made(d: &RuleDialog) -> Rule {
     d.build(EN).unwrap().0
@@ -121,6 +122,33 @@ fn the_format_style_changes_the_rule() {
     assert_eq!(points[0], point(Threshold::min(), 0x112233));
     assert_eq!(points[1], point(Threshold::percentile(50.), 0xFFEB84));
     assert_eq!(points[2], point(Threshold::max(), 0xFFEF9C));
+}
+
+/// A formula that would read as a value without its `=` keeps it: Excel
+/// shows `=3/4/2024` for such a rule, and OK leaves the rule as it was.
+#[test]
+fn a_formula_that_looks_like_a_date_keeps_its_sign() {
+    let rule = |value: &str| {
+        let rule = Rule::CellIs {
+            op: Comparison::Greater,
+            value: value.into(),
+            second: None,
+        };
+        ConditionalRule::new(vec![], rule, StylePatch::default())
+    };
+    for (value, shown) in [
+        ("3/4/2024", "=3/4/2024"),
+        ("1-2", "=1-2"),
+        ("45000", "45000"),
+        ("-1.5", "-1.5"),
+        ("TRUE", "TRUE"),
+        ("$A$1", "=$A$1"),
+        ("\"a\"", "a"),
+    ] {
+        assert_eq!(super::shown(value, EN), shown, "{value}");
+        let d = RuleDialog::of(&rule(value), 0, EN).unwrap();
+        assert_eq!(made(&d), rule(value).rule, "{value}");
+    }
 }
 
 #[test]
@@ -288,7 +316,7 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
         Rule::Duplicates { unique: true },
         Rule::Expression("AND($B2>1.5,ISNUMBER(C1))".into()),
     ];
-    for locale in [EN, FormulaLocale::DeDe] {
+    for writing in [EN, Writing::a1(FormulaLocale::DeDe)] {
         for rule in &rules {
             let mut format = StylePatch::default();
             let graded = matches!(
@@ -300,10 +328,14 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
             }
             let mut of = ConditionalRule::new(Vec::new(), rule.clone(), format);
             of.stop_if_true = !graded;
-            let d = RuleDialog::of(&of, 2, locale).unwrap();
+            let d = RuleDialog::of(&of, 2, writing).unwrap();
             assert_eq!(d.editing, Some(2));
             assert_eq!(d.title(), "Edit Formatting Rule");
-            assert_eq!(d.build(locale).unwrap(), (rule.clone(), format), "{rule:?}");
+            assert_eq!(
+                d.build(writing).unwrap(),
+                (rule.clone(), format),
+                "{rule:?}"
+            );
             assert_eq!(d.stops(), of.stop_if_true);
         }
     }
@@ -323,7 +355,7 @@ fn a_rule_edited_and_left_alone_is_the_same_rule() {
 
 #[test]
 fn formulas_are_shown_and_typed_in_the_formula_language() {
-    let de = FormulaLocale::DeDe;
+    let de = Writing::a1(FormulaLocale::DeDe);
     let mut d = RuleDialog::new(RuleType::Formula, Style::TwoColor);
     d.formula = TextBuffer::new("=UND($B2>1,5;ISTZAHL(C1))");
     assert_eq!(
@@ -435,6 +467,13 @@ fn the_dialog_makes_and_edits_rules(cx: &mut gpui::TestAppContext) {
     // other name; Escape leaves the rule alone and the manager open.
     vcx.dispatch_action(ManageRules);
     vcx.run_until_parked();
+    // What the manager has, which its OK puts into the workbook.
+    let drafted = |vcx: &mut gpui::VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let manager = wb.conditional.panel.as_ref().unwrap();
+            manager.draft.rules(manager.sheet).to_vec()
+        })
+    };
     wb.update_in(vcx, |wb, window, cx| wb.edit_rule_dialog(0, window, cx));
     vcx.run_until_parked();
     assert!(has(Role::Dialog, "Edit Formatting Rule"));
@@ -447,9 +486,9 @@ fn the_dialog_makes_and_edits_rules(cx: &mut gpui::TestAppContext) {
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert!(has(Role::Dialog, "Conditional Formatting Rules Manager"));
-    assert_eq!(rules(vcx).len(), 1);
+    assert_eq!(drafted(vcx).len(), 1);
     assert!(matches!(
-        rules(vcx)[0].rule,
+        drafted(vcx)[0].rule,
         Rule::Top { bottom: false, .. }
     ));
     // Edited and confirmed, the rule is changed in its place.
@@ -460,16 +499,21 @@ fn the_dialog_makes_and_edits_rules(cx: &mut gpui::TestAppContext) {
     vcx.run_until_parked();
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    assert_eq!(rules(vcx).len(), 1);
-    assert!(matches!(rules(vcx)[0].rule, Rule::Top { bottom: true, .. }));
-    // Duplicate Rule copies it, as one step of Undo.
+    assert_eq!(drafted(vcx).len(), 1);
+    assert!(matches!(
+        drafted(vcx)[0].rule,
+        Rule::Top { bottom: true, .. }
+    ));
+    // Duplicate Rule copies it.
     wb.update(vcx, |wb, cx| {
-        wb.apply(cx, |s| s.duplicate_conditional_rule(0))
+        wb.settled_rules(cx, |m, sheet| m.draft.duplicate(sheet, 0));
     });
-    assert_eq!(rules(vcx).len(), 2);
-    assert_eq!(rules(vcx)[0], rules(vcx)[1]);
-    wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
-    assert_eq!(rules(vcx).len(), 1);
+    assert_eq!(drafted(vcx).len(), 2);
+    assert_eq!(drafted(vcx)[0], drafted(vcx)[1]);
+    wb.update(vcx, |wb, cx| {
+        wb.settled_rules(cx, |m, sheet| m.draft.remove(sheet, 0));
+    });
+    assert_eq!(drafted(vcx).len(), 1);
     // New Rule from the manager: the rule made is the first, selected.
     wb.update_in(vcx, |wb, window, cx| {
         wb.new_rule_dialog(RuleType::Unique, Style::TwoColor, window, cx);
@@ -486,16 +530,23 @@ fn the_dialog_makes_and_edits_rules(cx: &mut gpui::TestAppContext) {
     assert!(wb.read_with(vcx, |wb, _| {
         wb.format_cells.dialog.is_none() && wb.conditional.dialog.is_some()
     }));
-    assert_eq!(rules(vcx).len(), 1);
+    assert_eq!(drafted(vcx).len(), 1);
     // The keyboard is on Format… again, where Enter would press it.
     assert!(of(Role::Button, "Format\u{2026}").current);
     wb.update(vcx, |wb, _| wb.dialog_keys.enter_field());
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    assert_eq!(rules(vcx).len(), 2);
-    assert_eq!(rules(vcx)[0].rule, Rule::Duplicates { unique: false });
-    assert_eq!(wb.read_with(vcx, |wb, _| wb.conditional.selected), Some(0));
+    assert_eq!(drafted(vcx).len(), 2);
+    assert_eq!(drafted(vcx)[0].rule, Rule::Duplicates { unique: false });
+    let selected = wb.read_with(vcx, |wb, _| wb.conditional.panel.as_ref().unwrap().selected);
+    assert_eq!(selected, Some(0));
     assert!(has(Role::Dialog, "Conditional Formatting Rules Manager"));
+    // All of it waited for the manager's OK.
+    assert_eq!(rules(vcx).len(), 1);
+    wb.update(vcx, |wb, _| wb.dialog_keys.enter_field());
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(rules(vcx).len(), 2);
 }
 
 /// Format, then OK with nothing changed, hands the rule its format back

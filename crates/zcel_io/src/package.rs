@@ -290,9 +290,13 @@ pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
 }
 
-/// Whether the package in `bytes`, which may be encrypted under
+/// Whether the package or the .xls workbook in `bytes`, which may be encrypted under
 /// `password`, holds a VBA project. A macro-enabled file may hold none.
 pub fn has_macros(bytes: &[u8], password: Option<&Password>) -> bool {
+    // An .xls is a compound file as an encrypted package is.
+    if bytes.starts_with(&encryption::COMPOUND_FILE) && crate::binary::xls_has_macros(bytes) {
+        return true;
+    }
     ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
         .is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }
@@ -2417,7 +2421,10 @@ pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
         match key.by {
             SortBy::Value => {}
             SortBy::Color { color, font } => {
-                dxfs.push(color_dxf(color, font));
+                dxfs.push(match font {
+                    true => font_color_dxf(color),
+                    false => color_dxf(color, false),
+                });
                 out.push_str(&format!(r#" dxfId="{}""#, dxfs.len() - 1));
             }
             // By no icon Excel names no set.
@@ -2436,9 +2443,16 @@ pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
     out
 }
 
-/// The format a filter or a sort by colour refers to, as Excel writes it:
-/// the colour, a font's too, as a solid fill's foreground over white; no
-/// fill as no pattern, the automatic font colour as an automatic
+/// The format a sort by font colour refers to. Unlike a filter's it is a
+/// font: a fill Excel reads as black, whatever its colour.
+fn font_color_dxf(color: Option<Color>) -> String {
+    let color = color.map_or(r#"<color auto="1"/>"#.to_owned(), crate::styles::color_xml);
+    format!("<dxf><font>{color}</font></dxf>")
+}
+
+/// The format a filter by colour or a sort by fill refers to, as Excel
+/// writes it: the colour, a font's too, as a solid fill's foreground over
+/// white; no fill as no pattern, the automatic font colour as an automatic
 /// foreground.
 fn color_dxf(color: Option<Color>, font: bool) -> String {
     match (color, font) {

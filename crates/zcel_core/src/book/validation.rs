@@ -7,7 +7,7 @@
 //! anchor cell, and relative references in them move for every other cell,
 //! as if each cell had the formula copied to it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Book, Grid, sort};
 use crate::formula::{self, Expr};
@@ -200,6 +200,17 @@ impl Book {
         for f in validation.formulas() {
             formula::parse_with(f, &|n| self.worksheet_by_name(n))
                 .map_err(|e| ValidationError::Formula(e.to_string()))?;
+        }
+        // A rule changed on all its cells goes whole: taking thousands of
+        // ranges out of as many, one after another, takes its time.
+        if ranges.len() > 1
+            && let Some(grid) = self.grid_mut(sheet)
+        {
+            let whole: HashSet<CellRange> = ranges.iter().copied().collect();
+            for rule in &mut grid.validations {
+                rule.ranges.retain(|r| !whole.contains(r));
+            }
+            grid.validations.retain(|r| !r.ranges.is_empty());
         }
         for range in ranges {
             self.clear_validation(sheet, *range);

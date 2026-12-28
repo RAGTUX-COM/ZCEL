@@ -14,7 +14,7 @@ use zcel_core::TextBuffer;
 use super::dialog_field::{column, error_line, row};
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
-use crate::state::{EditRange, NewPassword};
+use crate::state::{BoxStyle, EditRange, NewPassword};
 
 actions!(zcel, [AllowEditRanges]);
 
@@ -154,7 +154,7 @@ impl Workbook {
         self.dialog_keys.enter_field();
         let ranges = self.state.edit_ranges();
         let (title, cells) = match index.and_then(|i| ranges.get(i)) {
-            Some(r) => (r.title.clone(), r.refers_to.clone()),
+            Some(r) => (r.title.clone(), self.state.shown_reference(&r.refers_to)),
             None if index.is_some() => return,
             None => (
                 self.state.next_range_title(),
@@ -280,26 +280,28 @@ impl Workbook {
             .dialog
             .as_ref()
             .and_then(|d| d.form.as_ref());
-        self.dialog_field(
-            TextTarget::EditRanges(field),
-            match field {
-                Field::Title => "Title",
-                Field::Cells => "Refers to cells",
-                Field::Password => "Range password",
-                Field::Confirm => "Reenter password to proceed",
-            },
-            form.map_or("", |f| f.buffer_ref(field).text()),
-            form.is_some_and(|f| f.field == field),
-            field.secret(),
-            window,
-            cx,
-            move |this, _, cx| {
-                if let Some(f) = this.edit_ranges.form() {
-                    f.field = field;
-                    cx.notify();
-                }
-            },
-        )
+        let name = match field {
+            Field::Title => "Title",
+            Field::Cells => "Refers to cells",
+            Field::Password => "Range password",
+            Field::Confirm => "Reenter password to proceed",
+        };
+        let target = TextTarget::EditRanges(field);
+        let text = form.map_or("", |f| f.buffer_ref(field).text());
+        let current = form.is_some_and(|f| f.field == field);
+        let enter = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            if let Some(f) = this.edit_ranges.form() {
+                f.field = field;
+                cx.notify();
+            }
+        };
+        if field == Field::Cells {
+            let style = BoxStyle::REFERENCE;
+            self.dialog_ref_field(target, name, text, current, style, window, cx, enter)
+        } else {
+            let secret = field.secret();
+            self.dialog_field(target, name, text, current, secret, window, cx, enter)
+        }
     }
 
     /// The list of ranges, with Excel's two columns.
@@ -334,7 +336,8 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(i, r)| {
-                let name = format!("{}, {}, {}", r.title, r.refers_to, r.access.label());
+                let cells = self.state.shown_reference(&r.refers_to);
+                let name = format!("{}, {cells}, {}", r.title, r.access.label());
                 let on = selected == Some(i);
                 let row = dialog::option(div(), i, name, on, on, cx, move |this, _, cx| {
                     this.edit_ranges_dialog(cx, |d| d.selected = Some(i));
@@ -342,7 +345,7 @@ impl Workbook {
                 controls::list_row(row, on, false)
                     .cursor_pointer()
                     .child(cell(r.title.clone().into()))
-                    .child(cell(r.refers_to.clone().into()))
+                    .child(cell(cells.into()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {

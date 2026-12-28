@@ -9,7 +9,9 @@ use super::sort::SortValue;
 use super::{Book, Grid};
 use crate::format::{date_serial, serial_to_datetime, weekday};
 use crate::formula::{self, Expr};
-use crate::{Axis, CellRange, CellRef, CellValue, Color, IconStyle, LineEdit, MAX_ROWS, SheetId};
+use crate::{
+    Axis, CellRange, CellRef, CellValue, Color, IconLook, IconStyle, LineEdit, MAX_ROWS, SheetId,
+};
 
 /// Which values a filtered column shows: a list of what cells display,
 /// matched ignoring case, or a condition instead.
@@ -443,6 +445,16 @@ impl fmt::Display for Criteria {
             },
         }
     }
+}
+
+/// What a cell shows that a filter or a sort can go by (see
+/// [`Book::shown_look`]): no fill, the automatic colour and no icon are
+/// `None`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ShownLook {
+    pub fill: Option<Color>,
+    pub font: Option<Color>,
+    pub icon: Option<IconLook>,
 }
 
 /// The colours and icons a filtered column's cells show (see
@@ -1020,7 +1032,7 @@ impl Book {
     /// The fill and font colour a cell shows, a conditional format's over
     /// its own, as Excel's filter by colour sees them (`None`: no fill, or
     /// the automatic font colour).
-    fn shown_colors(
+    pub fn shown_colors(
         &self,
         eval: &super::ConditionalEval,
         at: CellRef,
@@ -1036,6 +1048,18 @@ impl Book {
             .and_then(|l| l.style.font_color)
             .unwrap_or(style.font_color);
         (fill, font)
+    }
+
+    /// The colours and the icon a cell shows, conditional formats among
+    /// them, as filters go by them.
+    pub fn shown_look(&self, sheet: SheetId, at: CellRef) -> ShownLook {
+        let eval = self.conditional_eval(sheet);
+        let (fill, font) = self.shown_colors(&eval, at);
+        ShownLook {
+            fill,
+            font,
+            icon: self.conditional_look(&eval, at).and_then(|l| l.icon),
+        }
     }
 
     /// The fill colours, font colours and conditional format icons the

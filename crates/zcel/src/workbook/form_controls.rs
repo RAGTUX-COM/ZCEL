@@ -858,9 +858,7 @@ mod tests {
         wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_some()));
         vcx.simulate_input("45");
         vcx.simulate_keystrokes("alt-l");
-        wb.update_in(vcx, |wb, window, cx| {
-            wb.point_what_if("M2".parse().unwrap(), window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "M2");
         vcx.simulate_keystrokes("enter");
         wb.read_with(vcx, |wb, _| assert!(wb.forms.dialog.is_none()));
         assert_eq!(shown(&wb, vcx, "M2"), "45");

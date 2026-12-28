@@ -100,7 +100,7 @@ impl Workbook {
                 this.edit_apply_names(cx, |d| *field(&mut d.choices) ^= true);
             })
         };
-        let names = dialog::scrolled(&self.forms.scroll, || {
+        let names = dialog::scrolled(&self.forms.lines.handle, || {
             let rows = d.names.iter().enumerate().map(|(i, (name, on))| {
                 dialog::plain_checkbox(name.clone(), *on, cx, move |this, _, cx| {
                     this.edit_apply_names(cx, |d| d.names[i].1 ^= true);
@@ -110,7 +110,7 @@ impl Workbook {
         });
         let list = controls::list_box(dialog::scrolling(
             "names to apply",
-            &self.forms.scroll,
+            &self.forms.lines.handle,
             LIST_H,
         ))
         .p_1()

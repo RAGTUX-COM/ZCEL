@@ -63,7 +63,7 @@ impl GridState {
             format!("{}:{}", cell(selection.start), cell(selection.end))
         };
         let sheet = quote_sheet_name(self.book.sheet_name(self.sheet));
-        format!("={sheet}!{cells}")
+        self.shown_reference(&format!("={sheet}!{cells}"))
     }
 
     /// Add Watch: watches every cell `text` stands for, a reference or

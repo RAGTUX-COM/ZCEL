@@ -60,7 +60,11 @@ impl Held {
     /// The start of what was copied, for its row.
     fn preview(&self) -> String {
         let text = match self {
-            Self::Cells(clip, _) => clip.text(),
+            Self::Cells(clip, _) => match clip.text_made() {
+                Some(text) => text,
+                // A large copy's, on its way.
+                None => return "Copied cells".to_owned(),
+            },
             Self::Text(text) => text,
             Self::Drawing(copied, ..) => return copied.name(),
             Self::Picture(..) => return "Picture".to_owned(),
@@ -154,9 +158,11 @@ impl Workbook {
         };
         match self.paste_item(&held, cx) {
             Some(PasteItem::Cells(clip)) => {
-                let text = clip.text().to_owned();
+                // The text is for an entry.
+                let typing = self.state.editor().is_some();
+                let text = typing.then(|| clip.text().to_owned());
                 self.refusable(cx, |s| {
-                    s.try_paste_from(Some(*clip), Some(&text), &PasteSpecial::default())
+                    s.try_paste_from(Some(*clip), text.as_deref(), &PasteSpecial::default())
                 });
             }
             Some(PasteItem::Drawing(copied, here)) => self.update(cx, |s| {

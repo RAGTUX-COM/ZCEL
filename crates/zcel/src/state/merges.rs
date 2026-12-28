@@ -10,7 +10,7 @@
 use zcel_core::{CellRange, CellRef, HAlign, MAX_COLS, MAX_ROWS, MergeError, StylePatch};
 
 use super::styling::FormatLayers;
-use super::{Clip, GridState};
+use super::{Clip, FillHow, GridState};
 
 /// Merge Across makes at most this many merged cells at once.
 const MAX_ACROSS_ROWS: u32 = 100_000;
@@ -429,9 +429,9 @@ impl GridState {
         Ok(())
     }
 
-    /// [`GridState::fill_to_with`], saying why when merged cells keep it
+    /// [`GridState::fill_to_as`], saying why when merged cells keep it
     /// from filling.
-    pub fn try_fill_to_with(&mut self, target: CellRange, series: bool) -> Result<(), MergeError> {
+    pub fn try_fill_to_as(&mut self, target: CellRange, how: FillHow) -> Result<(), MergeError> {
         let s = self.selection();
         if target != s {
             let start = CellRef::new(
@@ -441,7 +441,7 @@ impl GridState {
             let end = CellRef::new(s.end.row.max(target.end.row), s.end.col.max(target.end.col));
             self.check_fill(CellRange::new(start, end))?;
         }
-        self.fill_to_with(target, series);
+        self.fill_to_as(target, how);
         Ok(())
     }
 
@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(s.input(at("B4")), None, "refused without a message too");
         s.select(at("B1"), false);
         assert_eq!(
-            s.try_fill_to_with(range("B1:C3"), true),
+            s.try_fill_to_as(range("B1:C3"), FillHow::AUTO),
             Err(MergeError::DifferentSizes)
         );
         s.select(at("D1"), false);

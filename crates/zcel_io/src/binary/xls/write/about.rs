@@ -18,8 +18,9 @@ const OF_MORE: [u8; 16] = [
     2, 0xD5, 0xCD, 0xD5, 0x9C, 0x2E, 0x1B, 0x10, 0x93, 0x97, 8, 0, 0x2B, 0x2C, 0xF9, 0xAE,
 ];
 
-/// The names of the streams and their bytes.
-pub(super) fn streams(archive: &Archive) -> [(&'static str, Vec<u8>); 2] {
+/// The names of the streams and their bytes, with the `signature` of the
+/// macros among them.
+pub(super) fn streams(archive: &Archive, signature: Option<&[u8]>) -> [(&'static str, Vec<u8>); 2] {
     let of_package = links(archive, "");
     let list = |kind: &str| -> Node {
         let link = of_package.values().find(|link| link.kind == kind);
@@ -60,13 +61,18 @@ pub(super) fn streams(archive: &Archive) -> [(&'static str, Vec<u8>); 2] {
     more.extend(texts(&app, &[(14, "Manager"), (15, "Company")]));
     more.sort_by_key(|(number, _)| *number);
     [
-        (SUMMARY, stream(OF_SUMMARY, &summary, &times)),
-        (MORE, stream(OF_MORE, &more, &[])),
+        (SUMMARY, stream(OF_SUMMARY, &summary, &times, None)),
+        (MORE, stream(OF_MORE, &more, &[], signature)),
     ]
 }
 
-/// A stream of one list: texts, and times after them.
-fn stream(kind: [u8; 16], texts: &[(u32, String)], times: &[(u32, u64)]) -> Vec<u8> {
+/// A stream of one list: texts, and times after them or a signature.
+fn stream(
+    kind: [u8; 16],
+    texts: &[(u32, String)],
+    times: &[(u32, u64)],
+    signature: Option<&[u8]>,
+) -> Vec<u8> {
     // Letters of the usual Windows page, or any.
     let page = |text: &String| encoding_rs::WINDOWS_1252.encode(text).2;
     let narrow = !texts.iter().any(|(_, text)| page(text));
@@ -94,6 +100,12 @@ fn stream(kind: [u8; 16], texts: &[(u32, String)], times: &[(u32, u64)]) -> Vec<
         data.u32(64);
         data.extend(time.to_le_bytes());
         values.push((*number, data));
+    }
+    if let Some(signature) = signature {
+        let mut data = Vec::new();
+        data.u32(65);
+        data.extend(signature);
+        values.push((24, data));
     }
     let mut out = Vec::new();
     // The byte order, and the system of Windows 10.
@@ -157,7 +169,7 @@ mod tests {
         for title in ["Café", "Ж <b>"] {
             let texts = [(2, title.to_owned()), (4, "An author".to_owned())];
             let times = [(12, ticks("2026-12-27T10:20:30Z").unwrap())];
-            let bytes = stream(OF_SUMMARY, &texts, &times);
+            let bytes = stream(OF_SUMMARY, &texts, &times, None);
             let [core, _] = summary::parts(&bytes, &[]);
             let core = core.unwrap();
             let title = title.replace('<', "&lt;").replace('>', "&gt;");

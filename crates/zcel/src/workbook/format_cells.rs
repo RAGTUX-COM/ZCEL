@@ -5,11 +5,12 @@
 //! disabled. Changes wait here until OK applies the ones that differ
 //! from the active cell's style, as one undoable step.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
     Action, Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
-    SharedString, Stateful, Window, actions, div, prelude::*, px,
+    ScrollHandle, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, Diagonal, FillPattern, FontFamily,
@@ -421,6 +422,10 @@ impl FormatDialog {
 pub(super) struct FormatCellsUi {
     pub(super) dialog: Option<FormatDialog>,
     pub(super) focus: FocusHandle,
+    /// Where the list of Custom's codes stands, and the row it was last
+    /// scrolled to.
+    codes: ScrollHandle,
+    code_row: Cell<Option<usize>>,
 }
 
 impl FormatCellsUi {
@@ -428,6 +433,8 @@ impl FormatCellsUi {
         Self {
             dialog: None,
             focus: cx.focus_handle(),
+            codes: ScrollHandle::new(),
+            code_row: Cell::new(None),
         }
     }
 
@@ -533,6 +540,7 @@ impl Workbook {
             edges
         });
         self.format_cells.dialog = Some(d);
+        self.format_cells.code_row.set(None);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }
@@ -572,6 +580,7 @@ impl Workbook {
         d.purpose = Purpose::Conditional;
         d.show(Tab::Font);
         self.format_cells.dialog = Some(d);
+        self.format_cells.code_row.set(None);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }
@@ -607,6 +616,7 @@ impl Workbook {
         let mut d = self.format_dialog(look, code, cx);
         d.purpose = Purpose::Style;
         self.format_cells.dialog = Some(d);
+        self.format_cells.code_row.set(None);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }
@@ -624,6 +634,7 @@ impl Workbook {
         d.purpose = Purpose::PivotValue;
         d.show(Tab::Number);
         self.format_cells.dialog = Some(d);
+        self.format_cells.code_row.set(None);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }

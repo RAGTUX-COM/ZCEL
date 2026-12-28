@@ -16,6 +16,7 @@ use zcel_core::{Picture, PictureFormat};
 
 use super::super::model::{Color, DECLARATION, Font, Rich, attr};
 use super::super::reader::Bytes;
+use super::controls::{Control, Placed, Written};
 use super::{Address, NOTE, shape_kinds};
 use crate::package::{Child, Doc, local, shapes, split_element};
 
@@ -29,7 +30,7 @@ const MOST_UNPACKED: u64 = 256 << 20;
 /// The most of one shape as an .xlsx has it.
 const MOST_OF_SHAPE: u64 = 4 << 20;
 /// EMU to the pixel.
-const EMU: f64 = 9525.;
+pub(super) const EMU: f64 = 9525.;
 
 /// The most namespaces taken from one tag.
 const MOST_SPACES: usize = 100;
@@ -38,6 +39,10 @@ const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const HD_PHOTO: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
+/// What says that a shape stands for a control, and for whom it is.
+const COMPATIBLE: &str = "{63B3BB69-23CF-44E3-9099-C40C66FF867C}";
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
 const SPACES: &str = r#"xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
 
 /// A part of a drawing.
@@ -405,6 +410,10 @@ pub(super) struct Art {
     pub words: Vec<(usize, Words)>,
     /// The parts of the charts, by the places of their objects among them.
     pub charts: HashMap<usize, String>,
+    /// The controls among the objects, by their places, and the macros
+    /// that objects run.
+    pub controls: HashMap<usize, Control>,
+    pub macros: HashMap<usize, String>,
 }
 
 /// Where a sheet's columns and rows start, in pixels, and after the last
@@ -431,6 +440,8 @@ pub(super) struct Making<'a> {
     /// The theme's colours, in the order files number them.
     pub theme: &'a [u32],
     pub cells: Cells,
+    /// The number of the first shape of the sheet's legacy drawing.
+    pub first: u32,
     pub lost: &'a mut dyn FnMut(&'static str),
 }
 
@@ -446,6 +457,7 @@ pub(super) struct Made {
     pub relations: String,
     /// The box of each note, by the number of its object, and its colour.
     pub notes: HashMap<u16, NoteBox>,
+    pub controls: Vec<Written>,
 }
 
 /// A shape on its way.
@@ -465,6 +477,9 @@ struct Shape<'a> {
     /// The part of the chart it is.
     chart: Option<&'a str>,
     words: Option<&'a Words>,
+    control: Option<&'a Control>,
+    /// The macro it runs, or the group it is in.
+    runs: Option<&'a str>,
 }
 
 /// A box in EMU: its left, top, width and height.
@@ -574,6 +589,13 @@ struct Maker<'a, 'b, 'c> {
     links: u32,
     /// The corners of a picture that says them itself.
     corners: Option<String>,
+    /// How the drawing at hand moves with its cells, and the cells it is
+    /// over, with how far in each of its corners is.
+    over: (u16, [(u16, f64); 4]),
+    /// What a place in the group at hand is on the sheet: how much larger
+    /// that is across and where it starts, and the same down. `None` when
+    /// not in a group.
+    within: Option<[f64; 4]>,
     out: Made,
     with: &'b mut Making<'c>,
 }
@@ -588,6 +610,8 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
             relations: HashMap::new(),
             links: 0,
             corners: None,
+            over: Default::default(),
+            within: None,
             numbers: HashMap::new(),
             out: Made::default(),
             with,
@@ -633,6 +657,8 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
                         self.found.insert(at);
                         out.object = Some(*object);
                         out.chart = self.art.charts.get(&at).map(String::as_str);
+                        out.control = self.art.controls.get(&at);
+                        out.runs = self.art.macros.get(&at).map(String::as_str);
                     }
                 }
                 0xF00D => {
@@ -706,6 +732,11 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         }
         let mut inside = String::new();
         self.corners = None;
+        self.over = (
+            moves,
+            [(c1, left.1), (r1, top.1), (c2, right.1), (r2, bottom.1)],
+        );
+        let before = self.out.controls.len();
         self.object(part, &shape, place, 0, &mut inside);
         if inside.is_empty() {
             return;
@@ -732,10 +763,133 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         let corners = self.corners.take().unwrap_or_else(|| {
             corner("from", c1, r1, (left.1, top.1)) + &corner("to", c2, r2, (right.1, bottom.1))
         });
+        // What has a control in it is for the programs that know them so.
+        let (before, after) = if self.out.controls.len() > before {
+            (
+                format!(
+                    r#"<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:a14="{A14}" Requires="a14">"#
+                ),
+                "</mc:Choice><mc:Fallback/></mc:AlternateContent>",
+            )
+        } else {
+            Default::default()
+        };
         let _ = write!(
             out,
-            "<xdr:twoCellAnchor{kind}>{corners}{inside}<xdr:clientData{about}/></xdr:twoCellAnchor>"
+            "{before}<xdr:twoCellAnchor{kind}>{corners}{inside}<xdr:clientData{about}/></xdr:twoCellAnchor>{after}"
         );
+    }
+
+    /// The cell a place of the group at hand is in, and how far in it is:
+    /// `x` across and `y` down.
+    fn cell_at(&self, x: f64, y: f64) -> [(u16, f64); 2] {
+        let [wide, left, high, top] = self.within.unwrap_or([1., 0., 1., 0.]);
+        let cells = &self.with.cells;
+        [
+            (&cells.lefts, x * wide + left),
+            (&cells.tops, y * high + top),
+        ]
+        .map(|(starts, at)| {
+            let cell = starts.partition_point(|start| start * EMU <= at).max(1) - 1;
+            let cell = cell.min(starts.len().saturating_sub(2));
+            let start = starts.get(cell).copied().unwrap_or(0.) * EMU;
+            (cell as u16, (at - start).max(0.))
+        })
+    }
+
+    /// Writes what stands for a control, and keeps the rest of it.
+    fn control(&mut self, shape: &Shape, control: &Control, place: Place, out: &mut String) {
+        let p = &shape.properties;
+        let number = self.with.first + self.out.controls.len() as u32;
+        let id = self.id(number);
+        self.numbers.entry(shape.number).or_insert(id);
+        let (moves, corners) = self.over;
+        let corners = if self.within.is_some() {
+            let [x, y, w, h] = place;
+            let [a, b] = self.cell_at(x, y);
+            let [c, d] = self.cell_at(x + w, y + h);
+            [a, b, c, d]
+        } else {
+            corners
+        };
+        let mut look = String::new();
+        let color = |id: u16, usual: u32| {
+            let value = p.get(id).unwrap_or(0x0800_0000 | usual);
+            let [_, _, _, flags] = value.to_le_bytes();
+            let name = match value & 0xFFFF {
+                _ if flags & 8 == 0 => return format!("#{}", hex(self.color(value, [255; 3]))),
+                64 => "windowText".to_owned(),
+                65 => "window".to_owned(),
+                67 => "buttonFace".to_owned(),
+                _ => format!("#{}", hex(self.color(value, [255; 3]))),
+            };
+            format!("{name} [{}]", value & 0xFFFF)
+        };
+        if !p.is(0x01BF, 4, true) {
+            look += r#" filled="f""#;
+        }
+        look += &attr("fillcolor", color(0x0181, 65));
+        if !p.is(0x01FF, 3, true) {
+            look += r#" stroked="f""#;
+        }
+        look += &attr("strokecolor", color(0x01C0, 64));
+        if let Some(width) = p.get(0x01CB).filter(|w| *w != 9525) {
+            look += &attr("strokeweight", format!("{}pt", f64::from(width) / 12_700.));
+        }
+        let words = shape.words;
+        let placed = Placed {
+            control,
+            number,
+            name: p.text(0x0380),
+            about: p.text(0x0381),
+            hidden: p.is(0x03BF, 1, false),
+            moves,
+            corners,
+            runs: shape.runs,
+            words: words.map_or(0, |w| w.flags),
+            text: words.map(|w| &w.rich),
+            look,
+            back: color(0x0183, 65),
+        };
+        let about = if placed.about.is_empty() {
+            String::new()
+        } else {
+            attr("descr", &placed.about)
+        };
+        // The colours all of its kind have are the program's to draw.
+        let is_usual = |id: u16, usual: &[u32]| {
+            p.get(id)
+                .is_none_or(|c| usual.iter().any(|u| c == 0x0800_0000 | *u))
+        };
+        let fill = if is_usual(0x0181, &[64, 65, 67]) {
+            "<a:noFill/>".into()
+        } else {
+            self.fill(shape)
+        };
+        let line = if p.is(0x01FF, 3, true) && is_usual(0x01C0, &[64]) {
+            r#"<a:ln w="9525"><a:miter lim="800000"/></a:ln>"#.into()
+        } else {
+            self.line(shape)
+        };
+        // Its margins go by the size of its letters, which Excel says.
+        let margins = if control.is_button() {
+            r#" lIns="45720" tIns="41148" rIns="45720" bIns="41148""#
+        } else {
+            r#" lIns="36576" tIns="36576" rIns="0" bIns="36576""#
+        };
+        let text = self.text(shape).replacen(
+            "<a:bodyPr",
+            &format!(r#"<a:bodyPr vertOverflow="clip"{margins}"#),
+            1,
+        );
+        let _ = write!(
+            out,
+            r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}"{}{about} hidden="1"><a:extLst><a:ext uri="{COMPATIBLE}"><a14:compatExt spid="_x0000_s{number}"/></a:ext></a:extLst></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm>{}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{fill}{line}</xdr:spPr>{text}</xdr:sp>"#,
+            attr("name", &placed.name),
+            boxed(place),
+        );
+        let made = placed.write(self.out.controls.len(), self.with.fonts);
+        self.out.controls.push(made);
     }
 
     /// Writes what `part` is, whose first shape is `shape`, at `place`.
@@ -751,6 +905,9 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
             return self.chart(shape, target, place, deep, out);
         }
         if let Some(object) = shape.object {
+            if let Some(control) = shape.control {
+                return self.control(shape, control, place, out);
+            }
             if matches!(object.kind, 0x05 | 0x07 | 0x0B..=0x14) {
                 return self.miss(object);
             }
@@ -780,9 +937,21 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
             return;
         }
         let [l, t, r, b] = shape.space.unwrap_or_default().map(f64::from);
+        let outside = self.within;
+        self.within = {
+            let [wide, left, high, top] = outside.unwrap_or([1., 0., 1., 0.]);
+            let part = |size: f64, of: f64| if of == 0. { 0. } else { size / of };
+            let (x, y) = (part(place[2], r - l), part(place[3], b - t));
+            Some([
+                wide * x,
+                wide * (place[0] - l * x) + left,
+                high * y,
+                high * (place[1] - t * y) + top,
+            ])
+        };
         let mut inside = String::new();
         for part in part.parts().skip(1) {
-            let shape = match part.kind {
+            let mut member = match part.kind {
                 SHAPE => self.shape(part),
                 GROUP => match part.parts().next() {
                     Some(first) if first.kind == SHAPE => self.shape(first),
@@ -790,6 +959,9 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
                 },
                 _ => continue,
             };
+            // A group in the part runs none: its members do.
+            member.runs = member.runs.or(shape.runs);
+            let shape = member;
             let [l, t, r, b] = shape.child.unwrap_or_default().map(f64::from);
             let mut place = [l, t, r - l, b - t];
             if is_sideways(turn_of(&shape)) {
@@ -797,6 +969,7 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
             }
             self.object(part, &shape, place, deep + 1, &mut inside);
         }
+        self.within = outside;
         let _ = write!(
             out,
             r#"<xdr:grpSp><xdr:nvGrpSpPr>{}<xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm{}>{}<a:chOff x="{l}" y="{t}"/><a:chExt cx="{}" cy="{}"/></a:xfrm></xdr:grpSpPr>{inside}</xdr:grpSp>"#,
@@ -816,7 +989,8 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         let place = if deep == 0 { [0.; 4] } else { place };
         let _ = write!(
             out,
-            r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr>{name}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm>{}</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="{id}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#,
+            r#"<xdr:graphicFrame{}><xdr:nvGraphicFramePr>{name}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm>{}</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="{id}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#,
+            attr("macro", shape.runs.unwrap_or_default()),
             boxed(place)
         );
     }
@@ -1055,6 +1229,20 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
             let new = xml[start..end].replacen(&of, &format!(r#" id="{id}""#), 1);
             xml.replace_range(start..end, &new);
         }
+        // The macro it runs is a name of this workbook, which only the
+        // older record gives as one.
+        let open = xml.find('>')? + 1;
+        let alone = format!("{}/>", xml[..open].trim_end_matches(['/', '>']));
+        let (mut tag, _) = split_element(&alone)?;
+        if tag.get("macro").unwrap_or_default() != shape.runs.unwrap_or_default() {
+            tag.set(
+                "macro",
+                crate::package::escape(&said(shape.runs.unwrap_or_default())),
+            );
+            let whole = tag.to_xml(" ");
+            let end = whole.find('>')? + 1;
+            xml.replace_range(..open, &whole[..end]);
+        }
         let head = element.name.len() + 1;
         let spaces: String = spaces
             .iter()
@@ -1200,6 +1388,7 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
                     self.with.palette.get(place).copied().unwrap_or([0; 3])
                 }
                 65 => [255; 3],
+                67 => [240; 3],
                 80 => [255, 255, 225],
                 _ => [0; 3],
             };
@@ -1457,7 +1646,10 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         let (fill, line) = (self.fill(shape), self.line(shape));
         let _ = write!(
             out,
-            r#"<xdr:pic><xdr:nvPicPr>{name}<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="{id}">{changes}</a:blip><a:srcRect{crop}/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm{}>{}</a:xfrm><a:prstGeom prst="{form}"><a:avLst/></a:prstGeom>{fill}{line}{}</xdr:spPr></xdr:pic>"#,
+            r#"<xdr:pic{}><xdr:nvPicPr>{name}<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="{id}">{changes}</a:blip><a:srcRect{crop}/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm{}>{}</a:xfrm><a:prstGeom prst="{form}"><a:avLst/></a:prstGeom>{fill}{line}{}</xdr:spPr></xdr:pic>"#,
+            shape
+                .runs
+                .map_or_else(String::new, |name| attr("macro", name)),
             turned(shape),
             boxed(place),
             self.shadow(shape)
@@ -1491,7 +1683,8 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         if connects {
             let _ = write!(
                 out,
-                r#"<xdr:cxnSp macro=""><xdr:nvCxnSpPr>{name}<xdr:cNvCxnSpPr>{PLACE}{}{PLACE}</xdr:cNvCxnSpPr></xdr:nvCxnSpPr>{look}</xdr:cxnSp>"#,
+                r#"<xdr:cxnSp{}><xdr:nvCxnSpPr>{name}<xdr:cNvCxnSpPr>{PLACE}{}{PLACE}</xdr:cNvCxnSpPr></xdr:nvCxnSpPr>{look}</xdr:cxnSp>"#,
+                attr("macro", shape.runs.unwrap_or_default()),
                 shape.number
             );
             return;
@@ -1521,7 +1714,8 @@ impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
         };
         let _ = write!(
             out,
-            r#"<xdr:sp macro=""{}><xdr:nvSpPr>{name}<xdr:cNvSpPr{boxes}/></xdr:nvSpPr>{look}{text}</xdr:sp>"#,
+            r#"<xdr:sp{}{}><xdr:nvSpPr>{name}<xdr:cNvSpPr{boxes}/></xdr:nvSpPr>{look}{text}</xdr:sp>"#,
+            attr("macro", shape.runs.unwrap_or_default()),
             attr("textlink", link.unwrap_or_default())
         );
     }
@@ -1773,15 +1967,18 @@ const THEME: [&str; 12] = [
 ];
 
 /// Text without what XML has no place for.
-fn plain(text: &str) -> String {
-    let said: String = text
-        .chars()
-        .filter(|c| (*c >= ' ' || *c == '\t') && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
-        .collect();
-    crate::package::escape(&said)
+pub(super) fn plain(text: &str) -> String {
+    crate::package::escape(&said(text))
 }
 
-fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+/// `text` without the characters no XML can have.
+pub(super) fn said(text: &str) -> String {
+    text.chars()
+        .filter(|c| (*c >= ' ' || *c == '\t') && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+        .collect()
+}
+
+pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\n', '\r', '\u{b}'])
 }
 

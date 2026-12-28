@@ -25,6 +25,8 @@ pub(super) struct NameStep {
     scope: Option<SheetId>,
     /// The definition to put back; `None` removes the name.
     formula: Option<String>,
+    /// Whether it was hidden, and its comment, of a name that was there.
+    details: Option<(bool, Option<String>)>,
 }
 
 impl NameStep {
@@ -35,7 +37,13 @@ impl NameStep {
             name,
             scope,
             formula,
+            details: None,
         }
+    }
+
+    /// The same for a name with these details ([`GridState::name_details`]).
+    fn with(self, details: Option<(bool, Option<String>)>) -> Self {
+        Self { details, ..self }
     }
 
     /// What the step's name stands for now.
@@ -331,11 +339,7 @@ impl GridState {
             .book
             .redefine(name, scope, formula)
             .map_err(|e| e.to_string())?;
-        self.record_name(NameStep {
-            name: name.to_owned(),
-            scope,
-            formula: previous,
-        });
+        self.record_name(NameStep::new(name.to_owned(), scope, previous));
         Ok(())
     }
 
@@ -345,14 +349,11 @@ impl GridState {
         if !self.commit() {
             return false;
         }
+        let details = self.name_details(name, scope);
         let Some(formula) = self.book.undefine(name, scope) else {
             return false;
         };
-        self.record_name(NameStep {
-            name: name.to_owned(),
-            scope,
-            formula: Some(formula),
-        });
+        self.record_name(NameStep::new(name.to_owned(), scope, Some(formula)).with(details));
         true
     }
 
@@ -370,12 +371,25 @@ impl GridState {
         }
         let undo_len = self.undo.len();
         let kept = self.book.definition(old.0, old.1).is_some();
+        let details = self.name_details(old.0, old.1);
         self.define_name(name, scope, formula)?;
+        if let Some((hidden, comment)) = details {
+            self.book
+                .set_name_details(name, scope, hidden, comment.as_deref());
+        }
         if kept {
             self.delete_name(old.0, old.1);
         }
         self.merge_changes_since(undo_len);
         Ok(())
+    }
+
+    /// What there is of a name besides its definition: whether lists leave
+    /// it out, and its comment.
+    fn name_details(&self, name: &str, scope: Option<SheetId>) -> Option<(bool, Option<String>)> {
+        let mut names = self.book.names().iter();
+        let found = names.find(|n| n.scope() == scope && n.name().eq_ignore_ascii_case(name))?;
+        Some((found.hidden(), found.comment().map(str::to_owned)))
     }
 
     fn record_name(&mut self, step: NameStep) {
@@ -404,7 +418,9 @@ impl GridState {
             name,
             scope,
             formula,
+            details,
         } = step;
+        let had = self.name_details(&name, scope);
         let current = self
             .book
             .definition(&name, scope)
@@ -412,16 +428,16 @@ impl GridState {
         match &formula {
             Some(f) => {
                 let _ = self.book.redefine(&name, scope, f);
+                if let Some((hidden, comment)) = details {
+                    self.book
+                        .set_name_details(&name, scope, hidden, comment.as_deref());
+                }
             }
             None => {
                 self.book.undefine(&name, scope);
             }
         }
-        NameStep {
-            name,
-            scope,
-            formula: current,
-        }
+        NameStep::new(name, scope, current).with(had)
     }
 }
 
@@ -713,5 +729,27 @@ mod tests {
         assert_eq!(s.name_box_text(), "2:2");
         s.select_all();
         assert_eq!(s.name_box_text(), "All");
+    }
+
+    #[test]
+    fn a_name_keeps_its_comment_when_it_is_renamed_and_comes_back_with_it() {
+        let mut s = state();
+        let sheet = s.sheet();
+        s.define_name("Rate", None, "Sheet1!$B$2").unwrap();
+        s.book.set_name_details("Rate", None, false, Some("of tax"));
+        let comment = |s: &GridState, name: &str| {
+            let found = s.name_list().into_iter().find(|n| n.name == name);
+            found.and_then(|n| n.comment)
+        };
+        s.edit_name(("Rate", None), "Tax", Some(sheet), "Sheet1!$B$3")
+            .unwrap();
+        assert_eq!(comment(&s, "Tax").as_deref(), Some("of tax"));
+        s.undo();
+        assert_eq!(comment(&s, "Rate").as_deref(), Some("of tax"));
+        s.redo();
+        assert_eq!(comment(&s, "Tax").as_deref(), Some("of tax"));
+        assert!(s.delete_name("Tax", Some(sheet)));
+        s.undo();
+        assert_eq!(comment(&s, "Tax").as_deref(), Some("of tax"));
     }
 }

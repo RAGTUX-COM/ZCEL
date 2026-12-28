@@ -17,7 +17,7 @@ use app::state;
 
 use divan::{Bencher, black_box};
 use state::GridState;
-use zcel_core::{Book, CellRange, CellRef, CellValue};
+use zcel_core::{Book, CellRange, CellRef, CellStyle, CellValue, Search, SearchOptions};
 
 fn main() {
     divan::main();
@@ -139,5 +139,122 @@ fn commit_an_edit(bencher: Bencher) {
         state.select(CellRef::new(10, 3), false);
         state.type_text(&n.to_string());
         state.commit();
+    });
+}
+
+/// Copy of the whole sheet, a million cells: what the window waits for.
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn copy_a_big_sheet(bencher: Bencher) {
+    let mut state = big_state();
+    state.select_all();
+    bencher.bench_local(|| state.copy_selection(false).is_some());
+}
+
+/// The rest of such a copy, which is made on other threads: its text for
+/// other programs alone, and all of it.
+#[divan::bench(sample_count = 3, sample_size = 1, args = ["text", "all"])]
+fn make_a_big_copy(bencher: Bencher, part: &str) {
+    let mut state = big_state();
+    state.select_all();
+    let copied = || {
+        state.copy_selection(false);
+        state.clip().unwrap().clone()
+    };
+    bencher.with_inputs(copied).bench_local_values(|clip| {
+        match part {
+            "text" => _ = black_box(clip.text().len()),
+            _ => clip.prepare(),
+        }
+        clip
+    });
+}
+
+/// The sheet's cells that match what is typed in Find, all of them: what
+/// "3 of 12" needs.
+#[divan::bench(sample_count = 3, sample_size = 1, args = ["cat7", "9", "nowhere"])]
+fn count_matches(bencher: Bencher, query: &str) {
+    let state = big_state();
+    let search = Search::new(query, SearchOptions::default()).unwrap();
+    let within = state.search_scope(false);
+    bencher.bench_local(|| search.find_all(&state.book, within).len());
+}
+
+/// Find Next, from the first cell.
+#[divan::bench(sample_count = 3, sample_size = 1, args = ["cat7", "9", "nowhere"])]
+fn find_next(bencher: Bencher, query: &str) {
+    let mut state = big_state();
+    let search = Search::new(query, SearchOptions::default()).unwrap();
+    let within = state.search_scope(false);
+    bencher.bench_local(|| state.find_step(&search, within, true).is_some());
+}
+
+/// A sheet of 40,000 cells whose text stands at an angle.
+fn turned_state() -> GridState {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(999, 39));
+    for row in 0..1000 {
+        for col in 0..40 {
+            let text = format!("Heading {row} {col}");
+            let at = CellRef::new(row, col);
+            book.set_input(sheet, at, &text).unwrap();
+        }
+    }
+    let patch = zcel_core::StylePatch {
+        rotation: Some(zcel_core::Rotation::Degrees(45)),
+        ..zcel_core::StylePatch::default()
+    };
+    book.set_style(sheet, range, patch);
+    let mut state = GridState::new(book);
+    state.set_digit_width(7.);
+    state.set_viewport(1200., 1900.);
+    state
+}
+
+/// What the first frame after an edit pays to keep rows fitted to turned
+/// text: only the row of the edit is measured again.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn fit_rows_of_turned_text_after_an_edit(bencher: Bencher) {
+    let mut state = turned_state();
+    let fit = |state: &mut GridState| {
+        state.fit_rows(
+            |_, _, _| 20.,
+            |_, _, _| None,
+            |text, _, _, _| text.len() as f32 * 4.,
+        );
+    };
+    fit(&mut state);
+    let mut n = 0u32;
+    bencher.bench_local(|| {
+        n += 1;
+        state.select(CellRef::new(10, 3), false);
+        state.type_text(&n.to_string());
+        state.commit();
+        fit(&mut state);
+    });
+}
+
+/// A row put in between others and taken out again, in a sheet each cell
+/// of which has a look of its own: what the row is to look like is read
+/// from the one above it.
+#[divan::bench(sample_count = 5, sample_size = 1)]
+fn insert_a_row_among_formatted_ones(bencher: Bencher) {
+    let mut state = big_state();
+    let sheet = state.sheet();
+    for row in 0..100_000 {
+        for col in 0..10 {
+            let look = CellStyle {
+                bold: (row + col) % 3 == 0,
+                italic: col % 2 == 0,
+                ..CellStyle::default()
+            };
+            let at = CellRef::new(row, col);
+            state.book.set_cell_style(sheet, at, Some(look));
+        }
+    }
+    bencher.bench_local(|| {
+        state.select(CellRef::new(500, 1), false);
+        state.insert_lines(zcel_core::Axis::Rows).unwrap();
+        state.undo();
     });
 }

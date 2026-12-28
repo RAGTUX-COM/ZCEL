@@ -215,8 +215,16 @@ impl GridState {
                 self.take_number_format(sheet, from, *to);
             }
         }
-        let edits: Vec<_> = formulas.into_iter().map(|(c, i)| (sheet, c, i)).collect();
-        let mut inverse = self.book.apply(&edits);
+        // They look as the formulas above them do, whatever these would
+        // give their cells if typed, as in Excel.
+        let edits: Vec<_> = formulas
+            .into_iter()
+            .map(|(to, input)| {
+                let from = CellRef::new(at.row - 1, to.col);
+                (sheet, to, self.book.carried_on(sheet, from, input))
+            })
+            .collect();
+        let mut inverse = self.book.apply_inputs(&edits);
         self.revision += 1;
         if let Some(change) = self.undo.last_mut() {
             inverse.append(&mut change.edits);

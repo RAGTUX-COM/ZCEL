@@ -212,9 +212,10 @@ impl Format {
         }
     }
 
-    /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
+    /// Whether a file of the format keeps macros: .xlsm, .xltm, .xlsb and
+    /// .xls.
     pub fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb | Self::Xls)
     }
 
     /// Whether a file of the format is a template, which a new workbook
@@ -1583,13 +1584,9 @@ fn read_package_in(
         }
         archive.check()?;
     }
-    let typed = later.len();
     later.extend(formulas);
     // A calculation that ends before its time leaves what Excel worked out.
     book.apply_stored(&later, on_file);
-    for (sheet, at, _) in &later[typed..] {
-        book.forget_implied_format(*sheet, *at);
-    }
     for (sheet, at, quoted) in marked {
         book.set_quoted(sheet, at, quoted);
     }
