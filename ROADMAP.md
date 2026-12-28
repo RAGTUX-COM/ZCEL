@@ -7805,6 +7805,14 @@ and every chart element Excel can add can be added.
   when no two dates are nearer than 28 days, and years from 365. Left: what
   `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
   patterns, and the units of an axis of dates matter most.
+  Series and points set one after the other, 2026-12-28: Excel 365, hidden,
+  opened the 31 files `zcel_io/tests/chart_series_points.rs` makes and read
+  the fills, lines, glows and labels as set. It refused the two whose labels
+  read cells with an empty cache, which is left out now. Saving labels from
+  cells was linear (100,000 took 36 s in release, and a million would have
+  taken six minutes): the part is written and read a time less, and such
+  labels are made from one, 22 s. Of what remains most is that the part,
+  some 940 bytes a label, is read again several times.
   Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
   `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
   (`make-chart-dates.ps1`). How Excel picks labels was worked out from
@@ -8818,6 +8826,32 @@ under "Not planned" with its reason.
   sheet's drawings at a command it does not know, so zcel keeps shades and
   arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
   axis, which every pie of zcel's was.
+  Charts: done 2026-12-27. `ods/write/chart.rs` and `ods/chart.rs`, with
+  the files under them, write and read the looks, labels, points,
+  trendlines, error bars, axes and places of charts and how those in three
+  dimensions stand. `make-ods-charts.ps1` had Excel 365 save 43 charts as
+  `.ods` and read them again; each is written in Excel's form where it has
+  one, and else in LibreOffice's (its published source was read; the
+  program was not at hand). `ods_charts.rs` compares the charts of 17
+  workbooks before and after, and holds that each difference is named in
+  the question and nothing else is; it also holds zcel's reading of Excel's
+  file against Excel's own. Excel opened zcel's `.ods` of eleven workbooks of
+  charts and gave back what it gives of its own. Decided: where Excel and
+  the standard disagree zcel writes what Excel reads (bubbles, filled
+  radars, angles of pies) and reads by the program the file names. The
+  first slice: OpenDocument counts from the right against the clock, with 90
+  at the top, and so does LibreOffice; Excel writes and reads the same
+  attribute counted from the top. An angle with its unit (`90deg`) is the
+  top for both, and is what zcel writes for a pie that starts there.
+  Read a second time 2026-12-28, with 40 workbooks and 45 more charts of
+  Excel's (`make-ods-charts-more.ps1`): an `.xlsx` made from an `.ods` with
+  columns and dots, or a ring and dots, in one chart was one Excel refuses;
+  slices beside other series went missing in Excel. A chart saved as `.ods`
+  is held to stay as it is when it is saved again, as `.ods` or as `.xlsx`.
+  No form of a pie's angle was found that Excel and LibreOffice both read
+  right: LibreOffice reads the angle of the plot area alone, and so does
+  Excel, whatever the chart or the series says. Left: callouts and
+  labels from cells have forms in LibreOffice that Excel does not read.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

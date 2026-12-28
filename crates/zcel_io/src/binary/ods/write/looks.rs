@@ -92,9 +92,18 @@ pub(super) struct Styles {
     pub lost: bool,
     /// Gradients, dashes, arrowheads and pictures that fill, which styles
     /// of shapes name: each by all but its name.
-    drawn: HashMap<String, String>,
-    drawn_xml: String,
+    drawn: Drawn,
     lists: HashMap<String, String>,
+}
+
+/// Gradients and the like by all but their names, and as they are written.
+#[derive(Default)]
+pub(super) struct Drawn(HashMap<String, String>, String);
+
+impl Drawn {
+    pub(super) fn xml(self) -> String {
+        self.1
+    }
 }
 
 fn number_of(node: &Node, name: &str) -> usize {
@@ -161,8 +170,7 @@ impl Styles {
             counts: HashMap::new(),
             applied: Vec::new(),
             lost: false,
-            drawn: HashMap::new(),
-            drawn_xml: String::new(),
+            drawn: Drawn::default(),
             lists: HashMap::new(),
         };
         out.data_style(&Rc::from("General"));
@@ -535,16 +543,26 @@ impl Styles {
     /// included.
     pub(super) fn drawn(&mut self, tag: &str, name: Option<&str>, rest: &str) -> String {
         let key = format!("{tag}{}{rest}", name.unwrap_or_default());
-        if let Some(name) = self.drawn.get(&key) {
+        if let Some(name) = self.drawn.0.get(&key) {
             return name.clone();
         }
         let name = match name {
             Some(name) => name.to_owned(),
-            None => format!("d{}", self.drawn.len() + 1),
+            None => format!("d{}", self.drawn.0.len() + 1),
         };
-        let _ = write!(self.drawn_xml, r#"<{tag} draw:name="{name}"{rest}"#);
-        self.drawn.insert(key, name.clone());
+        let _ = write!(self.drawn.1, r#"<{tag} draw:name="{name}"{rest}"#);
+        self.drawn.0.insert(key, name.clone());
         name
+    }
+
+    /// Starts over with what styles of shapes name, for a document of its
+    /// own, and gives what there was.
+    pub(super) fn take_drawn(&mut self) -> Drawn {
+        std::mem::take(&mut self.drawn)
+    }
+
+    pub(super) fn put_drawn(&mut self, drawn: Drawn) {
+        self.drawn = drawn;
     }
 
     /// The style of a list, of what is in it.
@@ -684,7 +702,7 @@ impl Styles {
             let _ = write!(own, r#"<style:style style:name="{name}"{xml}"#);
         }
         let data: String = self.data.values().map(String::as_str).collect();
-        data + &self.drawn_xml + &own
+        data + &self.drawn.1 + &own
     }
 
     /// The attributes a sheet's columns are styled by. `width` is in

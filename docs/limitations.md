@@ -140,7 +140,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   smaller to fit stay as small as they are. A picture kept as drawn lines
   (SVG) is only the image beside them. Of pictures, the form one is cut to and
   recolouring other than brightness, contrast, greyscale and black and white
-  at the half are left out. Names of tables in formulas become cells,
+  at the half are left out. Of charts these are left out: glows, reflections,
+  soft edges and 3-D looks, colours of marks other than their series', the
+  mark that is a dot (which becomes a dash), end caps left off error bars, a
+  legend entry that looks different from the others, the depth and height of
+  a 3-D chart, drop lines, data tables, callouts, that a label is read from
+  cells (its text stays), display units and smaller steps of an axis that the
+  larger ones are no multiple of, and logarithms of another base than ten; a
+  pattern becomes a picture of it. Names of tables in formulas become cells,
   conditional formats stop at the first rule that holds, formulas that spill
   become arrays of the size they had, threads of comments become notes, and a
   sheet only a macro can show becomes a hidden one. Colour scales, data bars
@@ -148,13 +155,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Saving in place asks each time, as Excel does; Save As asks only when
   something is left out, and names each of the things above that the workbook
   has, where Excel does not ask. Not named in the question, since nearly every
-  workbook has them or little is lost: theme colours become plain ones; what
-  of a chart is neither its kind, its cells, its titles, its legend, its axes
-  nor its colours is left out (shadows, glows, transparency, the kinds of
-  markers, turned text, slices pulled out, callouts, and labels with words of
-  their own or from cells); a chart series that reads a name reads the
+  workbook has them or little is lost: theme colours become plain ones; the
+  title of a chart that is the name of its only series becomes words, and no
+  longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. A cell with an error is written as Excel writes
+  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  LibreOffice and zcel know, and Excel passes over it as it does in
+  LibreOffice's files: turned text, where a data label was moved to, a title
+  or legend that lies over the plot, how far a trendline goes past the
+  points, all trendlines of a series but one, that error bars are along the
+  horizontal values (Excel draws them along the vertical ones), blurred shadows, and that a
+  pie has a second one or a bar beside it. Marks that are triangles are
+  so in LibreOffice and zcel; Excel gives the series the mark it would have
+  by itself, and writes no triangles into its own `.ods` either. Not named,
+  because Excel puts them into nearly every chart: how the lines from slices
+  to their labels look; and because no chart shows them: the categories of
+  any series but the first against its axes. Where Excel and the standard
+  disagree zcel writes a chart as Excel does, so that these look in
+  LibreOffice as they do in a file of Excel's: the horizontal and vertical
+  values of bubbles are exchanged, a pie or doughnut that does not start at the
+  top starts a quarter turn from where it should (no form of the angle was
+  found that both read right: Excel reads one without a unit, counts it from
+  the top and takes one with a unit for none), and a filled radar chart is one of lines
+  that are not drawn (with the standard's own name for it in a file, Excel
+  can no longer save the workbook). A cell with an error is written as Excel writes
   it, with a kind of value (`error`) that ODF does not list. That a shape,
   picture or chart sizes with its cells or is not printed is written for
   LibreOffice and zcel; Excel passes over it, and the drawing keeps its size.
@@ -178,7 +202,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   of Excel's presets by name nor a rectangle becomes a freeform, as in Excel.
   Named there too: the lines a shape is hatched with become the pattern
   nearest to them, and a gradient of LibreOffice's that is oval or square one
-  that is round or rectangular.
+  that is round or rectangular. Of charts these are named and left out:
+  subtitles and footers, data tables, shapes drawn in a chart, pictures that
+  mark points, lines at the mean of a series, moving averages that are not of
+  the points before, curves that go in steps, the ends of a date axis in a
+  file of Excel's, which Excel does not read as it wrote them, and a surface
+  among series of other kinds, with which Excel opens no workbook. A radar that shares the second axes with
+  other series is put on the first, for the same reason. The slices of a pie of
+  LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,

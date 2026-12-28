@@ -153,6 +153,8 @@ pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styl
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
 pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Excel makes it, and some turned, shaped and walled otherwise
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
+pwsh tools/oracle/windows/make-ods-charts.ps1           # charts Excel saves as .ods and reads again, fixtures/excel-oracle/chart-ods*
+pwsh tools/oracle/windows/make-ods-charts-more.ps1      # the same of combined charts, second axes, logarithms, dates, blanks, names, closed workbooks
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each

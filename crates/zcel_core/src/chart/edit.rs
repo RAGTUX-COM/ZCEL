@@ -15,7 +15,7 @@ use super::{
     AxisOptions, Blanks, Chart, ChartChoice, ChartForm, Crossing, Extended, Grouping, LegendPos,
     Plot, PlotKind, Series, Source, palette,
 };
-use crate::formula::quote_sheet_name;
+use crate::formula::{self, Expr, quote_sheet_name};
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, CellValue, SheetId};
 
@@ -992,7 +992,7 @@ impl Book {
     /// cells for a name; `None` for one that reads none.
     pub fn chart_formula_in_full(&self, sheet: SheetId, formula: &str) -> Option<String> {
         let ranges = self.chart_ranges(sheet, formula)?;
-        if formula.contains('!') && !ranges.is_empty() {
+        if !self.chart_formula_is_bare(formula) && !ranges.is_empty() {
             return Some(formula.to_owned());
         }
         let ranges: Vec<String> = ranges
@@ -1007,6 +1007,36 @@ impl Book {
             [one] => Some(one.clone()),
             _ => Some(format!("({})", ranges.join(","))),
         }
+    }
+
+    /// [`Self::chart_formula_in_full`] for what a series or a title reads,
+    /// which may be a name: that stays one, with the sheet it was typed on.
+    pub fn chart_reference_in_full(&self, sheet: SheetId, formula: &str) -> Option<String> {
+        let full = self.chart_formula_in_full(sheet, formula)?;
+        let named = self.parsed_chart_formula(formula);
+        Some(match named {
+            Some(Expr::Name(name)) => {
+                format!("{}!{name}", quote_sheet_name(self.sheet_name(sheet)))
+            }
+            _ => full,
+        })
+    }
+
+    fn parsed_chart_formula(&self, formula: &str) -> Option<Expr> {
+        let text = formula.trim().trim_start_matches('=');
+        formula::parse_with(text, &|n| self.worksheet_by_name(n)).ok()
+    }
+
+    /// Whether some of a chart formula is without its sheet.
+    fn chart_formula_is_bare(&self, formula: &str) -> bool {
+        fn bare(expr: &Expr) -> bool {
+            match expr {
+                Expr::Ref(_) | Expr::Range(_) | Expr::Name(_) => true,
+                Expr::Union(parts) => parts.iter().any(bare),
+                _ => false,
+            }
+        }
+        self.parsed_chart_formula(formula).is_some_and(|e| bare(&e))
     }
 
     /// Whether a chart formula reads cells along one row.
@@ -1671,7 +1701,62 @@ mod tests {
             full("(A1,B2:B9)").as_deref(),
             Some("(Sheet1!$A$1,Sheet1!$B$2:$B$9)")
         );
+        assert_eq!(
+            full("(Sheet1!$A$1,B2)").as_deref(),
+            Some("(Sheet1!$A$1,Sheet1!$B$2)")
+        );
         assert_eq!(full("SUM(1,2)"), None);
+        // A series that reads a name goes on reading it.
+        let mut book = book;
+        book.define_name("Vals", None, "Sheet1!$B$2:$B$9").unwrap();
+        let named = |typed: &str| book.chart_reference_in_full(S, typed);
+        assert_eq!(named("Vals").as_deref(), Some("Sheet1!Vals"));
+        assert_eq!(named("B2").as_deref(), Some("Sheet1!$B$2"));
+        assert!(book.chart_formula_reads_cells(S, "Sheet1!Vals"));
+    }
+
+    /// What was typed on a sheet goes on being read when that has another
+    /// name, whole columns and names as well as cells.
+    #[test]
+    fn what_was_typed_without_a_sheet_goes_along_with_it() {
+        let mut book = Book::new();
+        for (row, text) in ["1", "2", "3"].into_iter().enumerate() {
+            book.set_input(S, CellRef::new(row as u32, 1), text)
+                .unwrap();
+        }
+        book.define_name("Vals", None, "Sheet1!$B$1:$B$3").unwrap();
+        book.define_name("Own", Some(S), "Sheet1!$B$1:$B$3")
+            .unwrap();
+        for (typed, before, after) in [
+            ("b1:b3", "Sheet1!$B$1:$B$3", "'My data'!$B$1:$B$3"),
+            ("B:B", "Sheet1!$B:$B", "'My data'!$B:$B"),
+            ("1:2", "Sheet1!$1:$2", "'My data'!$1:$2"),
+            ("Vals", "Sheet1!Vals", "'My data'!Vals"),
+            ("Own", "Sheet1!Own", "'My data'!Own"),
+        ] {
+            let mut book = book.clone();
+            let full = book.chart_reference_in_full(S, typed);
+            assert_eq!(full.as_deref(), Some(before));
+            let range = CellRange::new(CellRef::new(0, 1), CellRef::new(2, 1));
+            let mut chart = book.chart_from_range(S, range, ChartType::Line).unwrap();
+            let formula = format!("={before}");
+            chart
+                .set_series_input(0, SeriesPart::Values, &formula)
+                .unwrap();
+            let anchor = crate::Anchor::OneCell {
+                from: crate::Marker::new(3, 0, 1, 0),
+                size: (3_000_000, 2_000_000),
+            };
+            let kind = crate::DrawingKind::Chart(std::sync::Arc::new(chart));
+            book.add_drawing(S, anchor, kind, None).unwrap();
+            book.rename_sheet(S, "My data").unwrap();
+            let crate::DrawingKind::Chart(chart) = &book.drawings(S).next().unwrap().kind else {
+                panic!("no chart");
+            };
+            let read = chart.plots[0].series[0].values.as_ref().unwrap();
+            assert_eq!(read.formula.as_deref(), Some(after));
+            assert!(book.chart_formula_reads_cells(S, after), "{after}");
+        }
     }
 
     /// A column chart with a line on a secondary axis, the first series

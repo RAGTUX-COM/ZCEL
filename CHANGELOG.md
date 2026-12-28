@@ -1324,8 +1324,17 @@ ordinary code changes meet the optimised build before a tag.
 - Labels that say the text of cells typed without their sheet follow the
   cells in Excel as well. They are saved for the points the series has
   now, also when its range was changed in the same go.
+- So do the title and the series of a chart whose cells are typed without
+  their sheet in Select Data (`B2:B9`), or as a name: Excel showed the
+  chart and no longer changed it with the cells.
+- A data label with a look of its own keeps it when the labels are made
+  callouts, as in Excel. It was drawn so, and had a box and grey words when
+  the workbook was opened again.
 - Charts with a look for each of thousands of points or labels are saved
-  many times faster after a change to them.
+  many times faster after a change to them, and those with a label read
+  from a cell for each of very many points in two thirds of the time.
+- Excel opens a workbook whose chart labels read cells that zcel had no
+  text of yet; it refused the whole file.
 - Parts of a chart changed twice keep what the first change set. A data
   label in a look of its own now says what the rest of its series is told
   to say, a number format picked for data labels is saved, and a trendline
@@ -1543,6 +1552,35 @@ ordinary code changes meet the optimised build before a tag.
   ActiveX controls. Pictures of cells are no longer left in the file.
 - Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
   It left them out without a word.
+- Pies and doughnuts in `.ods` files start at the same angle in Excel as in
+  zcel: they were a quarter turn off, in the files zcel saved and in those of
+  Excel's it opened. Those of other programs are read as OpenDocument has it.
+- Charts in `.ods` files keep their looks: shadows, transparency,
+  gradients, pictures, dashes, the kinds and sizes of marks, fonts and
+  turned text, slices pulled out, looks and labels of single points, labels
+  with words of their own, trendlines, error bars, up and down bars, how a
+  3-D chart is turned, stock, surface, bubble and radar charts, date axes,
+  where axes cross, and where titles, legend and plot were moved to. They
+  were left out without a word, on saving and on opening. The question
+  before the save now names what of a chart the format has no place for,
+  and opening a file names what zcel passes over. Areas that hide each
+  other are in Excel's order.
+- Excel opens the `.xlsx` workbooks zcel makes of `.ods` files whose charts
+  have columns and dots, a ring and dots, or slices and columns in one: it
+  refused the whole workbook. The same goes for a logarithmic axis that is
+  said to start at 0, for a surface among other series and for a radar that
+  shares the second axes.
+- Charts in `.ods` files that Excel showed otherwise, or not at all: slices
+  beside other series were left out, a series on the second axes took the
+  categories of the first, stock charts of three prices had two of them
+  exchanged, a second value axis crossed at the other end, and a series of
+  cells in several places showed the first of them only. The columns of
+  names of several levels stay levels, blank cells in the values a chart
+  keeps itself stay in their places, and a chart without series is no longer
+  gone when the file is opened again. The question before the save now also
+  names the ends of a date axis, which Excel reads wrongly.
+- Saving a chart with a label for each of very many points takes half the
+  time, and a third of it once the workbook was opened again.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
