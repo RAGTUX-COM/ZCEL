@@ -182,6 +182,42 @@ fn a_copy_beside_a_diagram_shares_none_of_its_parts() {
     assert_eq!(kinds(&read(&twice, "xlsx"), sheet), kinds(&book, sheet));
 }
 
+/// Cut and pasted: to another sheet, to another workbook, and put back by
+/// an undo after the save, whichever of its parts are in the file by then.
+#[test]
+fn a_diagram_cut_and_pasted_is_whole_where_it_goes() {
+    let (mut book, bytes) = load();
+    let sheet = book.first_sheet();
+    let was = named(&book, "cycle2");
+    let copy = zcel_io::copied_drawing(&book, sheet, &was, Some(&bytes)).unwrap();
+    let mut elsewhere = Book::new();
+    let there = elsewhere.first_sheet();
+    elsewhere.paste_drawing(there, copy.clone()).unwrap();
+    let alone = read(&saved(&elsewhere, &bytes), "xlsx");
+    assert_eq!(
+        kinds(&alone, alone.first_sheet()),
+        std::slice::from_ref(&was.kind)
+    );
+
+    let other = book.add_sheet(None, None).unwrap();
+    let before = book.drawing_snapshot();
+    book.remove_drawing(sheet, was.id).unwrap();
+    book.paste_drawing(other, copy).unwrap();
+    let after = saved(&book, &bytes);
+    assert_apart(&after);
+    let again = read(&after, "xlsx");
+    let there = again.sheet_by_name(book.sheet_name(other)).unwrap();
+    assert_eq!(kinds(&again, there), [was.kind]);
+    assert_eq!(kinds(&again, again.first_sheet()), kinds(&book, sheet));
+
+    let _ = book.restore_drawings(before);
+    let back = saved(&book, &after);
+    assert_apart(&back);
+    let again = read(&back, "xlsx");
+    assert_eq!(kinds(&again, again.first_sheet()), kinds(&book, sheet));
+    assert_eq!(book.drawings(other).count(), 0);
+}
+
 #[test]
 fn a_diagram_nobody_touched_keeps_its_bytes() {
     let (mut book, bytes) = load();
