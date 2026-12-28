@@ -703,18 +703,17 @@ pub enum Letter {
     Char(char),
 }
 
-/// The outline of one letter of `font` as an SVG path, in pixels from its
-/// place on the baseline, turned `degrees` clockwise, and the box it takes
-/// as left, top, right and bottom. `None` when the letter has no outline,
-/// as a space has none. A font without a bold or an italic face has its
-/// letters made heavier or slanted, as on a page.
+/// The outline of one letter of `font` in pixels from its place on the
+/// baseline, turned `degrees` clockwise, and the box it takes as left, top,
+/// right and bottom. `None` when the letter has no outline, as a space has
+/// none. A font without a bold or an italic face has its letters made
+/// heavier or slanted, as on a page.
 pub fn letter_outline(
     fonts: &FontBook,
     font: &Font,
     letter: Letter,
     degrees: f32,
-) -> Option<(String, [f32; 4])> {
-    use std::fmt::Write as _;
+) -> Option<(Vec<Segment>, [f32; 4])> {
     let glyph = match letter {
         Letter::Char(c) => glyphs(fonts, c.encode_utf8(&mut [0; 4]), font, 0.),
         Letter::Numbered(number) => {
@@ -735,31 +734,22 @@ pub fn letter_outline(
         e: 0.,
         f: 0.,
     };
-    let place = glyph.place.then(turn);
-    let mut path = String::new();
+    let path = glyph.place.then(turn).path(&segments(&glyph.path));
     let mut around = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    let mut put = |command: &str, points: &[(f64, f64)]| {
-        path.push_str(command);
-        for (x, y) in points {
-            let (x, y) = (*x as f32, *y as f32);
-            around = [
-                around[0].min(x),
-                around[1].min(y),
-                around[2].max(x),
-                around[3].max(y),
-            ];
-            let _ = write!(path, "{x:.3} {y:.3} ");
-        }
-    };
-    for segment in place.path(&segments(&glyph.path)) {
-        match segment {
-            Segment::Move(p) => put("M", &[p]),
-            Segment::Line(p) => put("L", &[p]),
-            Segment::Cubic(a, b, p) => put("C", &[a, b, p]),
-            Segment::Close => put("Z", &[]),
-        }
+    let points = path.iter().flat_map(|segment| match *segment {
+        Segment::Move(p) | Segment::Line(p) => vec![p],
+        Segment::Cubic(a, b, p) => vec![a, b, p],
+        Segment::Close => Vec::new(),
+    });
+    for (x, y) in points.map(|(x, y)| (x as f32, y as f32)) {
+        around = [
+            around[0].min(x),
+            around[1].min(y),
+            around[2].max(x),
+            around[3].max(y),
+        ];
     }
-    Some((path, around))
+    (around[0] <= around[2]).then_some((path, around))
 }
 
 /// The outlines of a line of text from the origin on, as `fonts` sets it.

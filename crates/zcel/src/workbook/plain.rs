@@ -450,7 +450,8 @@ fn paint_ground(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Wind
 }
 
 /// The ground of a cell with a leaning edge: its fill follows it, a gradient
-/// as its middle colour, and only the gridline under it shows.
+/// as its middle colour, and only the gridline under it shows, and the one
+/// after it where nothing hides it.
 fn paint_leaning_ground(
     cell: &PlainCell,
     lean: super::turned::Lean,
@@ -470,15 +471,25 @@ fn paint_leaning_ground(
     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
         if let Some(ground) = ground {
             let corners = [
-                point(at.x + px(lean.left), at.y),
-                point(end.x + px(lean.right), at.y),
+                point(at.x + px(lean.fill.0), at.y),
+                point(end.x + px(lean.fill.1), at.y),
                 end,
                 point(at.x, end.y),
             ];
             super::turned::paint_corners(&corners, ground, window);
         } else if let Some(border) = cell.border {
-            let line = point(at.x, end.y - px(1. / window.scale_factor()));
+            let hairline = px(1. / window.scale_factor());
+            let line = point(at.x, end.y - hairline);
             window.paint_quad(fill(Bounds::from_corners(line, end), border));
+            if cell.right_border {
+                let (left, right) = if cell.far_left {
+                    (at.x, at.x + hairline)
+                } else {
+                    (end.x - hairline, end.x)
+                };
+                let line = Bounds::from_corners(point(left, at.y), point(right, end.y));
+                window.paint_quad(fill(line, border));
+            }
         }
     });
 }

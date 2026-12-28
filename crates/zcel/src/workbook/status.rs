@@ -268,7 +268,11 @@ impl Workbook {
                 let value = match stat {
                     Stat::Count => stats.count.to_string(),
                     Stat::NumericalCount => stats.numbers.to_string(),
-                    _ if stats.numbers == 0 => return None,
+                    // As in Excel, with an error among them there is
+                    // nothing to say of the numbers but how many.
+                    _ if stats.numbers == 0 || stats.errors => return None,
+                    // A sum past what a number can be.
+                    Stat::Average | Stat::Sum if !stats.sum.is_finite() => return None,
                     Stat::Average => shown(stats.sum / stats.numbers as f64)?,
                     Stat::Min => shown(stats.min)?,
                     Stat::Max => shown(stats.max)?,
@@ -641,6 +645,12 @@ mod tests {
             ("C1", "1.5"),
             ("C2", "x"),
             ("C3", "2"),
+            ("D1", "1"),
+            ("D2", "2"),
+            ("D3", "#N/A"),
+            ("E1", "1e308"),
+            ("E2", "1e308"),
+            ("E3", "1e308"),
         ] {
             book.set_input(sheet, at.parse().unwrap(), input).unwrap();
         }
@@ -668,6 +678,10 @@ mod tests {
             texts(vcx, "C1", "C3"),
             ["Average: 1.75", "Count: 3", "Sum: 3.5"]
         );
+        // With an error among them only the count is left, and with a sum
+        // past the largest number.
+        assert_eq!(texts(vcx, "D1", "D3"), ["Count: 3"]);
+        assert_eq!(texts(vcx, "E1", "E3"), ["Count: 3"]);
         // The active cell's, whatever the others have.
         assert_eq!(texts(vcx, "C1", "A3")[2], "Sum: 135118.25");
 

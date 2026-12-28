@@ -396,8 +396,10 @@ impl FontSize {
     /// The largest size files allow, in points.
     pub const MAX_POINTS: f32 = 409.5;
 
-    /// A size in points, rounded to a hundredth, at least one point.
+    /// A size in points, rounded to a hundredth, at least one point, as
+    /// what is no number at all becomes.
     pub fn from_points(points: f32) -> Self {
+        let points = if points.is_nan() { 1. } else { points };
         Self((points.clamp(1., Self::MAX_POINTS) * 100.).round() as u16)
     }
 

@@ -559,7 +559,10 @@ of sight too: each pane lays a text out where it has the cell
 GPUI sets text level only. Turned text is placed by `zcel_core::turned`,
 for the grid and the printed pages, and `workbook/turned.rs` paints it on
 the plain cells' canvas letter by letter, from outlines `zcel_io::raster`
-turns and that are kept as small pictures by font, size and angle. It also
+turns and that are kept as small pictures by font, size and angle; letters
+too large for that are filled as paths. A text stays laid out while its
+cell shows the same at the same size (`Texts`), so a frame that scrolls
+lays out only the rows that come into view. It also
 works out which edges between cells lean with their text; `plain.rs` fills
 the cells between those, and `border_lines.rs` leaves their lines to it.
 

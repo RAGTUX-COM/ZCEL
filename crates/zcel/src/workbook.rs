@@ -349,11 +349,6 @@ fn entry_width(
     Some(width(&text)).filter(|needed| *needed > room)
 }
 
-/// Width of `text` in the grid's font.
-pub(super) fn text_width(window: &Window, text: &str) -> f32 {
-    styling::styled_text_width(window, text, &CellStyle::default())
-}
-
 mod a11y;
 mod a11y_shell;
 mod access_pane;
@@ -380,6 +375,7 @@ mod charts;
 mod checkboxes;
 mod chrome;
 mod clipboard;
+mod col_fit;
 mod command_search;
 mod commands;
 mod comments_pane;
@@ -1800,8 +1796,9 @@ impl Workbook {
         if event.click_count >= 2 {
             match line {
                 Line::Column(col) => {
-                    let width = self.fitted_width(col, window);
-                    self.update(cx, |s| s.fit_col_width(col, width));
+                    if let Some(width) = self.fitted_width(col, window) {
+                        self.update(cx, |s| s.fit_col_width(col, width));
+                    }
                 }
                 Line::Row(row) => {
                     let height = self.fitted_height(row, window);
@@ -1981,28 +1978,14 @@ impl Workbook {
             })
     }
 
-    /// Width that fits the widest displayed value in `col` (auto-fit), or
-    /// the widest formula while the sheet shows formulas, as in Excel.
-    fn fitted_width(&self, col: u32, window: &Window) -> f32 {
+    /// How wide a column the contents of `col` need (auto-fit), or `None`
+    /// when it holds nothing to go by; see [`GridState::fit_col_width`].
+    fn fitted_width(&self, col: u32, window: &Window) -> Option<f32> {
         let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
         self.state
             .values_in(column)
-            .filter_map(|(at, _)| {
-                let text = if self.state.show_formulas() {
-                    self.state.formula_in_cell(at)
-                } else {
-                    self.state.display(at)
-                }?;
-                let style = self.state.style_at(at);
-                if style.turn() != zcel_core::Rotation::None {
-                    return Some(turned::fitted_width(window, &text, &style).ceil());
-                }
-                Some(text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
-            })
-            .fold(None, |max: Option<f32>, w| {
-                Some(max.map_or(w, |m| m.max(w)))
-            })
-            .unwrap_or_else(|| self.state.default_col_width())
+            .filter_map(|(at, _)| col_fit::needed(&self.state, at, window))
+            .reduce(f32::max)
     }
 
     /// Hides or shows the rows or columns the selection spans.
@@ -2774,7 +2757,9 @@ impl Workbook {
                 .map(|(run, (clip, scrolls))| (run.as_slice(), *clip, *scrolls))
                 .collect();
             let turned = self.turned_row(row, &runs, window);
-            for (l, col) in layout.iter_mut().zip(&cols) {
+            // A level row, as nearly all are, pays nothing for them.
+            let hiding = layout.iter_mut().zip(&cols);
+            for (l, col) in hiding.filter(|_| !turned.hides.is_empty()) {
                 let left = self.state.col_left(*col);
                 let edge = if rtl {
                     left
@@ -2886,8 +2871,10 @@ impl Workbook {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
             // Every cell of the row has its ground, in order.
-            for (ground, col) in painted[first_painted..].iter_mut().zip(&cols) {
-                ground.lean = turned.leans.get(col).copied();
+            if !turned.leans.is_empty() {
+                for (ground, col) in painted[first_painted..].iter_mut().zip(&cols) {
+                    ground.lean = turned.leans.get(col).copied();
+                }
             }
             let borders = self.border_lines(row, &cols, &turned);
             turned_cells.extend(turned.cells);
@@ -5349,13 +5336,17 @@ mod header_edge_tests {
             .unwrap();
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
         wb.update_in(vcx, |wb, window, cx| {
-            let values = wb.fitted_width(0, window);
+            let values = wb.fitted_width(0, window).unwrap();
             wb.update(cx, GridState::toggle_show_formulas);
-            let shown = wb.fitted_width(0, window);
-            assert!(shown >= text_width(window, formula), "{shown} {values}");
+            let shown = wb.fitted_width(0, window).unwrap();
+            let drawn = styling::styled_text_width(window, formula, &CellStyle::default());
+            // Counted in the screen's own pixels.
+            let scale = window.scale_factor();
+            assert!(shown / scale >= drawn, "{shown} {values}");
             assert!(shown > values);
             wb.update(cx, |s| s.fit_col_width(0, shown));
-            assert!((wb.state.col_width(0) - shown).abs() <= 2.);
+            let width = wb.state.col_width(0) * scale;
+            assert!((width - shown).abs() <= 2., "{width} {shown}");
         });
     }
 

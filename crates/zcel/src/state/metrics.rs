@@ -222,6 +222,37 @@ pub fn stacked_px(letters: f32, indent: u8, scale: f32) -> f32 {
     letters + 2. + f32::from(indent) * (9. * scale).floor()
 }
 
+/// How much wider than its letters GDI's slanted text of a font of
+/// `points` is taken to be on each side: Excel's columns and rows have
+/// that much more room for italics, to two pixels.
+pub fn italic_overhang(font: FontMetrics, points: f32, px_per_point: f32) -> f32 {
+    let em = round(points * px_per_point).max(1.);
+    round(round(font.ascent * em) * 11.0_f32.to_radians().tan())
+}
+
+/// The device pixels of a column Excel fits to a line of level or slanted
+/// text that takes `across` of them: the padding of its font, whose widest
+/// digit is `digit` of them, the gridline, and a fiftieth more. Measured
+/// at 175 % (`tools/themes/fitted-col-widths.tsv`).
+pub fn fitted_col_px(across: f32, digit: f32) -> f32 {
+    let across = round(across);
+    across + (across / 52.).floor().max(2.) + 2. * turned_pad(digit) + 1.
+}
+
+/// How far across a line of text turned by `degrees` takes, from its
+/// `width`, its `line`'s height and the overhang of its italics.
+pub fn turned_across(degrees: i16, width: f32, line: f32, overhang: f32) -> f32 {
+    let (sin, cos) = f32::from(degrees.abs()).to_radians().sin_cos();
+    (width + 1.5 * overhang) * cos + (line + overhang) * sin
+}
+
+/// The device pixels of a column Excel fits to `lines` lines of upright
+/// text side by side, or columns of `stacked` letters.
+pub fn upright_col_px(lines: usize, line: f32, digit: f32, stacked: bool) -> f32 {
+    let gridline = if stacked && lines == 1 { 1. } else { 2. };
+    lines as f32 * line + 2. * turned_pad(digit) + gridline
+}
+
 /// How many lines of upright or stacked text, each `line` high, a column
 /// of `col` device pixels has room for side by side: at least one.
 pub fn turned_lines(col: f32, line: f32, digit: f32) -> usize {
@@ -232,22 +263,35 @@ pub fn turned_lines(col: f32, line: f32, digit: f32) -> usize {
 /// and inside a word that has a line to itself. `letters` are its letters
 /// and their advances.
 fn lines_at(letters: &[(char, f32)], room: f32) -> usize {
-    let (mut lines, mut x) = (1, 0.);
-    for word in letters.split_inclusive(|(c, _)| *c == ' ') {
-        let shown: f32 = word.iter().filter(|(c, _)| *c != ' ').map(|l| l.1).sum();
-        if x > 0. && x + shown > room {
-            lines += 1;
-            x = 0.;
-        }
-        for (c, wide) in word {
-            if x > 0. && x + wide > room && *c != ' ' {
+    broken(letters, room).0
+}
+
+/// [`lines_at`], and how wide the widest line is without the spaces it
+/// ends in. A line break ends a line at any width.
+pub fn broken(letters: &[(char, f32)], room: f32) -> (usize, f32) {
+    let (mut lines, mut widest) = (0, 0.0_f32);
+    for paragraph in letters.split(|(c, _)| *c == '\n') {
+        lines += 1;
+        let mut x = 0.;
+        for word in paragraph.split_inclusive(|(c, _)| *c == ' ') {
+            let shown: f32 = word.iter().filter(|(c, _)| *c != ' ').map(|l| l.1).sum();
+            if x > 0. && x + shown > room {
                 lines += 1;
                 x = 0.;
             }
-            x += wide;
+            for (c, wide) in word {
+                if x > 0. && x + wide > room && *c != ' ' {
+                    lines += 1;
+                    x = 0.;
+                }
+                x += wide;
+                if *c != ' ' {
+                    widest = widest.max(x);
+                }
+            }
         }
     }
-    lines
+    (lines, widest)
 }
 
 /// The least width at which upright text wraps into no more than `lines`
@@ -776,6 +820,67 @@ mod tests {
         assert_eq!((checked, exact), (624, 616));
     }
 
+    /// The columns Excel fitted to a line of level, turned and stacked
+    /// text, in device pixels.
+    #[test]
+    fn columns_are_fitted_as_wide_as_excels() {
+        let measured = include_str!("../../../../tools/themes/fitted-col-widths.tsv");
+        let mut advances = std::collections::HashMap::new();
+        let mut lines = std::collections::HashMap::new();
+        let mut ascents = std::collections::HashMap::new();
+        let (mut checked, mut exact) = (0, 0);
+        for row in measured.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = row.split('\t').collect();
+            let number = |i: usize| f[i].parse::<f32>().unwrap();
+            match f[0] {
+                "letter" => {
+                    let letter = f[3].chars().next().unwrap();
+                    advances.insert((f[1], f[2], letter), number(4) / 2048.);
+                }
+                "font" => {
+                    ascents.insert(f[1], number(2) / 2048.);
+                }
+                "line" => {
+                    lines.insert((f[1], f[2]), number(3));
+                }
+                _ => {
+                    let (font, face, size, angle, text) = (f[1], f[2], f[3], f[4], f[5]);
+                    let em = round(number(3) * MEASURED);
+                    let advance = |c: char| round(advances[&(font, face, c)] * em);
+                    let width: f32 = text.chars().map(advance).sum();
+                    let digit = advance('0');
+                    let line = lines.get(&(font, size)).copied().unwrap_or_default();
+                    let overhang = if face == "italic" {
+                        let font = FontMetrics {
+                            ascent: ascents[font],
+                            ..FontMetrics::CALIBRI
+                        };
+                        italic_overhang(font, number(3), MEASURED)
+                    } else {
+                        0.
+                    };
+                    let px = match angle {
+                        "0" => fitted_col_px(width + 2. * overhang, digit),
+                        "90" | "-90" => upright_col_px(1, line, digit, false),
+                        "stacked" => upright_col_px(1, line, digit, true),
+                        _ => {
+                            let degrees = angle.parse().unwrap();
+                            fitted_col_px(turned_across(degrees, width, line, overhang), digit)
+                        }
+                    };
+                    let off = px - number(6);
+                    // One W of Segoe UI Bold 36 is three pixels narrower in
+                    // GDI than the font says.
+                    let known = font == "Segoe UI" && face == "bold" && text.starts_with("WW");
+                    assert!(off.abs() <= 3. || known, "{row}: {px}");
+                    exact += u32::from(off == 0.);
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!((checked, exact), (414, 392));
+    }
+
     /// Rows of wrapped upright and stacked Courier New 11, by the width
     /// of their column in device pixels.
     #[test]
@@ -817,6 +922,10 @@ mod tests {
         ] {
             assert_eq!(stacked("aaaa bbbb cccc dddd eeee", col), px, "{col}");
         }
+        // A line break in the text ends a line, as in Excel.
+        let letters: Vec<(char, f32)> = "First\nSecond line".chars().map(|c| (c, digit)).collect();
+        assert_eq!(narrowest(&letters, 2), 11. * digit);
+        assert_eq!(narrowest(&letters, 3), 6. * digit);
         // An indent raises stacked text: 15 pixels a step at 175 %.
         assert_eq!(stacked_px(748., 3, 1.75), 795.);
     }

@@ -341,15 +341,7 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &AutoFitColumnWidth, window, cx| {
             this.update(cx, |s| {
-                s.fit_selected_cols(|s, at| {
-                    let text = if s.show_formulas() {
-                        s.formula_in_cell(at)
-                    } else {
-                        s.display(at)
-                    }?;
-                    let width = super::text_width(window, &text).ceil();
-                    Some(width + crate::state::CELL_CHROME + 1.)
-                });
+                s.fit_selected_cols(|s, at| super::col_fit::needed(s, at, window));
             });
         }))
         .on_action(cx.listener(|this, _: &AutoFitRowHeight, _, cx| {

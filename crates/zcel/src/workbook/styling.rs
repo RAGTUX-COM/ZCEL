@@ -196,6 +196,12 @@ fn book_font() -> (FontFamily, f32) {
         .unwrap_or_else(|| (DefaultFont::calibri().family, DEFAULT_FONT_POINTS))
 }
 
+/// [`book_font`], for what is kept by it.
+pub(super) fn book_font_key() -> (FontFamily, u32) {
+    let (family, points) = book_font();
+    (family, points.to_bits())
+}
+
 /// The size in points of text whose style has none.
 pub(super) fn default_points() -> f32 {
     book_font().1
@@ -577,10 +583,21 @@ pub(super) fn device_digit(style: &CellStyle, scale: f32) -> f32 {
     metrics::digit_px(font, points(style), scale)
 }
 
+/// How much wider than its letters a cell's text is for being italic, on
+/// each side, in the pixels of a screen of `scale`.
+pub(super) fn device_overhang(style: &CellStyle, scale: f32) -> f32 {
+    if !style.italic {
+        return 0.;
+    }
+    let font = FONTS.with_borrow_mut(|fonts| fonts.metrics(named_family(style)));
+    metrics::italic_overhang(font, points(style), metrics::PX_PER_POINT * scale)
+}
+
 /// Adds the letters of `text` and how far each advances in the pixels of
 /// a screen of `scale`, at 100 %: whole pixels of the font at a whole
-/// size, as GDI has them and Excel adds them up. A line break is a letter
-/// with no width.
+/// size, as GDI has them and Excel adds them up. A line break is as wide
+/// as the box fonts have for letters they lack, about half an em: Excel
+/// counts it so in text that does not wrap.
 pub(super) fn device_advances(
     text: &str,
     style: &CellStyle,
@@ -605,7 +622,7 @@ pub(super) fn device_advances(
             // A letter the font has not comes from another, most likely
             // one of an em's width.
             let wide = known.map_or(em, |a| f32::from(a.width));
-            (c, if c == '\n' { 0. } else { metrics::round(wide) })
+            (c, metrics::round(if c == '\n' { em * 0.507 } else { wide }))
         }));
     });
 }

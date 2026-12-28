@@ -866,10 +866,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   when chosen again and writes it to the file. Wrapped text standing
   upright in a fixed-width font can give a row one line less than Excel
   does, and rows of level text keep their own rule on a screen that is not
-  at 100%, where Excel's differ by a pixel.
-- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width
-  measures with zcel's own text shaping, so a column may come out a
-  pixel or two from Excel's. Default Width refuses 0, where Excel hides
+  at 100%, where Excel's differ by a pixel. On a right-to-left sheet Excel
+  365 cuts slanted text to a few letters; zcel draws the whole of it,
+  leaning the other way as the borders do. Where filled cells of different
+  angles stand side by side, which fill lies on top may differ.
+- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width gives a
+  column of level or turned text the width Excel gives it on the same
+  screen, or one a few pixels wider where zcel's letters are wider and a
+  number would not fit; wrapped text at a slant is taken for unwrapped,
+  where Excel's width goes by the row's height too. Default Width refuses 0, where Excel hides
   every column without a width of its own. Move or Copy Sheet moves or
   copies within the book: there is no "To book" list, since a sheet
   cannot yet be carried to another workbook.

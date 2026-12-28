@@ -563,6 +563,9 @@ pub(super) fn entered(text: String, quoted: bool) -> CellInput {
 /// at whatever zoom.
 #[derive(Debug, Clone, Default)]
 struct Settled {
+    /// The sheet has been shown: until then its rows have the heights of
+    /// its file.
+    shown: bool,
     /// The heights rows holding this have been fitted to.
     heights: HashMap<u64, Vec<Option<RowHeight>>>,
     /// The height a row had when it last held this.
@@ -2270,14 +2273,35 @@ impl GridState {
         }
     }
 
-    /// Sets a column to `width` pixels as one undoable step: auto-fit.
+    /// Fits a column to contents `width` wide as one undoable step, in the
+    /// pixels of the screen at 100 %, whatever the zoom: auto-fit.
     pub fn fit_col_width(&mut self, col: u32, width: f32) {
         let before = self.col_width_setting(col);
-        self.set_col_width(col, width);
-        let fitted = self.book.col_width(self.sheet, col);
-        self.book
-            .put_col_width(self.sheet, col, fitted.map(ColWidth::fitted));
+        self.put_fitted_width(col, width);
         self.record_col_resize(col, before);
+    }
+
+    /// Sets a column to `width` as [`GridState::fit_col_width`] counts it.
+    fn put_fitted_width(&mut self, col: u32, width: f32) {
+        self.drag_shut(Axis::Cols, col, false);
+        let digit = self.digit();
+        let widest = metrics::chars_to_px(sizes::MAX_COL_CHARS, digit);
+        let width = (width / self.formula_widening()).ceil().clamp(1., widest);
+        let chars =
+            (width != self.default_col_px(digit)).then(|| metrics::px_to_stored(width, digit));
+        let fitted = chars.map(ColWidth::fitted);
+        if self.col_width_setting(col) == fitted {
+            return;
+        }
+        self.book.put_col_width(self.sheet, col, fitted);
+        self.resizes += 1;
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// How many pixels of the screen make a logical one where column
+    /// widths are counted.
+    pub fn col_scale(&self) -> f32 {
+        self.col_units().1
     }
 
     pub(super) fn record_size(&mut self, size: SizeStep) {
@@ -2664,9 +2688,9 @@ impl GridState {
         }
         let mut rows: Vec<u32> = needed.keys().copied().collect();
         rows.sort_unstable();
-        // A sheet not shown before has the heights of its file.
-        let first = !self.settled.contains_key(&self.sheet);
         let mut settled = self.settled.remove(&self.sheet).unwrap_or_default();
+        // A sheet not shown before has the heights of its file.
+        let first = !std::mem::replace(&mut settled.shown, true);
         for &row in &rows {
             let (now, holds) = (self.row_height_setting(row), holds[&row]);
             let known = match settled.asked.contains(&row) {
@@ -5367,6 +5391,143 @@ mod tests {
         s.revision += 1;
         fit_turned(&mut s);
         assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(40.)));
+    }
+
+    /// Excel fits a row again for the font, the format and the alignment
+    /// of its cells, and not for their fill, their borders, whether they
+    /// are locked or the width of their column.
+    #[test]
+    fn only_what_changes_a_text_s_height_fits_its_row_again() {
+        use zcel_core::{Border, Color, StylePatch};
+        let patched = |patch: StylePatch| {
+            move |s: &mut GridState| {
+                let sheet = s.sheet();
+                s.book.set_style(sheet, CellRange::single(at("A1")), patch);
+                s.revision += 1;
+            }
+        };
+        let plain = StylePatch::default;
+        type Change = Box<dyn Fn(&mut GridState)>;
+        let changes: [(&str, Change, bool); 8] = [
+            ("zoom", Box::new(|s| s.set_zoom(1.7)), true),
+            ("column", Box::new(|s| s.set_col_width(0, 200.)), true),
+            (
+                "fill",
+                Box::new(patched(StylePatch {
+                    fill: Some(Some(Color::rgb(0xff_0000))),
+                    ..plain()
+                })),
+                true,
+            ),
+            (
+                "border",
+                Box::new(patched(StylePatch::borders(Some(Border::thin())))),
+                true,
+            ),
+            (
+                "unlock",
+                Box::new(patched(StylePatch {
+                    unlocked: Some(true),
+                    ..plain()
+                })),
+                true,
+            ),
+            (
+                "bold",
+                Box::new(patched(StylePatch {
+                    bold: Some(true),
+                    ..plain()
+                })),
+                false,
+            ),
+            (
+                "side",
+                Box::new(patched(StylePatch {
+                    h_align: Some(zcel_core::HAlign::Right),
+                    ..plain()
+                })),
+                false,
+            ),
+            (
+                "angle",
+                Box::new(|s| turn(s, "A1", Rotation::Degrees(60))),
+                false,
+            ),
+        ];
+        for (what, change, keeps) in changes {
+            let mut s = state();
+            s.set_cell(at("A1"), "Heading").unwrap();
+            turn(&mut s, "A1", Rotation::Degrees(45));
+            let sheet = s.sheet();
+            let filed = Some(RowHeight::fitted(80.05));
+            s.book.set_row_height(sheet, 0, filed);
+            fit_turned(&mut s);
+            assert_eq!(s.row_height_setting(0), filed);
+            change(&mut s);
+            fit_turned(&mut s);
+            assert_eq!(s.row_height_setting(0) == filed, keeps, "{what}");
+        }
+    }
+
+    #[test]
+    fn undo_gives_a_row_of_turned_text_the_height_of_its_file_back() {
+        let mut s = state();
+        for (cell, text) in [("A1", "Heading"), ("A2", "Another")] {
+            s.set_cell(at(cell), text).unwrap();
+            turn(&mut s, cell, Rotation::Degrees(45));
+        }
+        let sheet = s.sheet();
+        let filed = Some(RowHeight::fitted(80.05));
+        s.book.set_row_height(sheet, 0, filed);
+        s.book.set_row_height(sheet, 1, filed);
+        fit_turned(&mut s);
+        s.select(at("A1"), false);
+        let steps: [fn(&mut GridState); 3] = [
+            |s| s.toggle_rotation(Rotation::Degrees(90)),
+            |s| s.type_text("A longer heading"),
+            GridState::fit_selected_rows,
+        ];
+        for step in steps {
+            step(&mut s);
+            assert!(s.commit());
+            fit_turned(&mut s);
+            assert_ne!(s.row_height_setting(0), filed);
+            assert_eq!(s.row_height_setting(1), filed);
+            s.undo();
+            fit_turned(&mut s);
+            assert_eq!(s.row_height_setting(0), filed);
+        }
+    }
+
+    #[test]
+    fn fitting_a_group_s_rows_leaves_the_others_of_a_sheet_not_yet_shown() {
+        let mut s = state();
+        let first = s.sheet();
+        let second = s.book.add_sheet(None, None).unwrap();
+        let filed = Some(RowHeight::fitted(33.));
+        for sheet in [first, second] {
+            for cell in ["A1", "A2"] {
+                s.book.set_input(sheet, at(cell), "Heading").unwrap();
+                let patch = zcel_core::StylePatch {
+                    rotation: Some(Rotation::Degrees(90)),
+                    ..zcel_core::StylePatch::default()
+                };
+                let range = CellRange::single(at(cell));
+                s.book.set_style(sheet, range, patch);
+            }
+            for row in 0..2 {
+                s.book.set_row_height(sheet, row, filed);
+            }
+        }
+        s.revision += 1;
+        fit_turned(&mut s);
+        s.group_all_sheets();
+        s.select(at("A1"), false);
+        s.fit_selected_rows();
+        s.switch_sheet(second);
+        fit_turned(&mut s);
+        let heights = [0, 1].map(|row| s.row_height_setting(row));
+        assert_eq!(heights, [Some(RowHeight::fitted(70.)), filed]);
     }
 
     #[test]

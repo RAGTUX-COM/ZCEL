@@ -9453,11 +9453,15 @@ places at every scale.
   row's turned contents change. Text runs on from cells out of sight too,
   on each side of the freeze line where that pane has them
   (`workbook/run_on.rs`), which was not in the plan. A window of 1700 by
-  1080 at 175%, every cell in it turned and scrolling, takes 25 to 32 ms a
-  frame where the same sheet drawn level took 14 to 23 (optimised, with
-  debug assertions on). Left: borders and fills that lean on printed
-  pages, and turned cells laid out once and not on every frame, if sheets
-  full of them turn up.
+  1080 at 175%, every cell in it turned and scrolling, takes 23 to 26 ms a
+  frame, and the same sheet drawn level 25 (optimised, with debug
+  assertions on); it took 29 to 32 before a text was laid out once and the
+  letters were painted in one layer. Left: borders and fills that lean on
+  printed pages. Columns are fitted to turned text
+  and to each cell's own font too (`workbook/col_fit.rs`), held to 414
+  columns Excel fitted (`tools/themes/fitted-col-widths.tsv`): 392 are the
+  same and the others one to three pixels off, but for a row of Ws in
+  Segoe UI Bold.
 - **S** ~~C3. Status bar results in the active cell's number format, as
   Excel shows them ("Sum: 10,520.00 €"), and a menu on the status bar
   that chooses which are shown (Numerical Count, Minimum and Maximum

@@ -83,8 +83,14 @@ ordinary code changes meet the optimised build before a tag.
   with its text. Setting an angle or typing grows the row to the height
   Excel gives it, unless somebody set the row's height; opening a file
   changes no height.
+- AutoFit Column Width and a double click on a column's edge measure each
+  cell in its own font, size and weight, and turned text as it stands, and
+  give Excel's widths. Cells in hidden rows count and those merged across
+  columns do not, a filter button gets its room, and a column with nothing
+  in it keeps its width, all as in Excel.
 - The status bar shows the average, the least, the largest and the sum of
-  the selection in the active cell's number format, as Excel does. A right
+  the selection in the active cell's number format, as Excel does, and only
+  the count when a cell of it holds an error. A right
   click anywhere on it, or Shift+F10 on its controls, chooses which are
   shown, and the choice is kept (`status-bar` in the settings).
 - Long text whose column is scrolled out of sight, or that the freeze line

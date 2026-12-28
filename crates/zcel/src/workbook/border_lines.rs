@@ -221,15 +221,17 @@ impl Workbook {
                 );
             }
             // What a cell with an edge that leans has over it and at that
-            // edge is drawn with the turned text; an upright line it or turned text runs
-            // over is hidden, as in Excel.
-            let left = self.state.col_left(col);
+            // edge is drawn with the turned text; an upright line it or
+            // turned text runs over is hidden, as in Excel.
+            let hidden = |across: f32| {
+                !turned.hides.is_empty() && turned.hides(self.state.col_left(col) + across)
+            };
             let leans = turned.leans.contains_key(&col);
             let sides = Side::ALL.into_iter().filter(|side| match seen(*side, rtl) {
                 Side::Bottom => true,
                 Side::Top => !leans,
-                Side::Left => !turned.hides(left),
-                Side::Right => !turned.hides(left + w),
+                Side::Left => !hidden(0.),
+                Side::Right => !hidden(w),
             });
             lines.extend(sides.filter_map(|side| {
                 Some(side_line(borders.get(side)?, seen(side, rtl), x, (w, h)))

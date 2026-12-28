@@ -9,13 +9,14 @@
 //! in them, and when it has a border its fill and borders lean with the
 //! text, as in Excel.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use gpui::{
     App, Bounds, ContentMask, Hsla, Pixels, Point, SharedString, Window, fill, point, px, size,
 };
+use zcel_core::shape::mark::Segment;
 use zcel_core::turned::{TurnedCell, across, lean_offset, stack_columns};
 use zcel_core::{
     Border, CellRef, CellStyle, CellValue, HAlign, RichText, Rotation, Side, VAlign, format_general,
@@ -24,7 +25,7 @@ use zcel_core::{
 use super::merges::{beside, opposite};
 use super::rich::{self, Measure, Piece};
 use super::{Workbook, border_lines, colors, styling};
-use crate::state::{UNWRAPPED_WIDTH, metrics};
+use crate::state::metrics;
 
 /// How many columns out of sight beside those on screen are looked at for
 /// turned text that reaches in.
@@ -33,15 +34,72 @@ const COLUMNS_BESIDE: usize = 40;
 /// Letters kept as pictures; past this many they are drawn anew.
 const MOST_LETTERS: usize = 20_000;
 
+/// The largest picture of a letter, in the screen's pixels: a larger one
+/// is drawn from its outline each time, or a few headings of 400 points
+/// would fill the graphics card's memory.
+const LARGEST_PICTURE: f32 = 512.;
+
+/// Texts kept laid out; past this many those not drawn of late are let go.
+const MOST_TEXTS: usize = 8_000;
+
 /// Text of a cell set at an angle, placed from the cell's corner.
 pub(super) struct TurnedText {
+    laid: Rc<Laid>,
+    /// The colour of pieces without their own.
+    color: Option<Hsla>,
+}
+
+/// The lines of turned text, which stay while the cell shows the same in
+/// the same place: a frame that only scrolls lays nothing out again.
+struct Laid {
     lines: Vec<Setting>,
     /// Anticlockwise; 0 for stacked letters.
     degrees: i16,
     /// How far across it reaches from the cell's left edge.
-    pub reach: (f32, f32),
-    /// The colour of pieces without their own.
-    color: Option<Hsla>,
+    reach: (f32, f32),
+    /// The height of the cell, and that of the highest line.
+    height: f32,
+    largest: f32,
+    /// Its letters and the lines under them, once it has been painted.
+    marks: OnceCell<Vec<Mark>>,
+}
+
+/// All that decides how a cell's turned text is laid out.
+#[derive(PartialEq, Eq, Hash)]
+struct LaidKey {
+    text: String,
+    /// Its runs, when it has any.
+    runs: Option<String>,
+    style: CellStyle,
+    turn: Rotation,
+    align: HAlign,
+    wraps: bool,
+    leans: bool,
+    /// The cell's size, the zoom and the screen's scale.
+    sizes: [u32; 4],
+    font: (zcel_core::FontFamily, u32),
+}
+
+/// Texts laid out: those asked for of late, and those before them.
+#[derive(Default)]
+struct Texts {
+    late: HashMap<LaidKey, Rc<Laid>>,
+    before: HashMap<LaidKey, Rc<Laid>>,
+}
+
+impl Texts {
+    fn get(&mut self, key: LaidKey, lay_out: impl FnOnce(&LaidKey) -> Laid) -> Rc<Laid> {
+        if let Some(laid) = self.late.get(&key) {
+            return laid.clone();
+        }
+        let laid = self.before.remove(&key);
+        let laid = laid.unwrap_or_else(|| Rc::new(lay_out(&key)));
+        if self.late.len() >= MOST_TEXTS {
+            self.before = std::mem::take(&mut self.late);
+        }
+        self.late.insert(key, laid.clone());
+        laid
+    }
 }
 
 /// A line of text by its top left corner before it is turned.
@@ -70,6 +128,9 @@ pub(super) struct TurnedOnGrid {
 pub(super) struct Lean {
     pub left: f32,
     pub right: f32,
+    /// The same for its fill, which stays upright beside a leaning cell
+    /// that has none.
+    pub fill: (f32, f32),
     pub clip: (f32, f32),
 }
 
@@ -125,13 +186,14 @@ pub(super) fn fitted_points(
     let col = (col / styling::zoom() * scale).round();
     // Each letter with its advance and the height of its line.
     let mut letters: Vec<(char, f32)> = Vec::new();
-    let (mut highest, mut stacked) = (0.0_f32, 0.);
+    let (mut highest, mut stacked, mut overhang) = (0.0_f32, 0., 0.0_f32);
     for piece in rich::pieces(&whole, style) {
         let line = rich::raised(styling::device_line(&piece.style, scale), piece.script);
         let line = metrics::round(line);
         highest = highest.max(line);
         stacked += line * piece.text.chars().count() as f32;
         styling::device_advances(&piece.text, &piece.drawn(), scale, &mut letters);
+        overhang = overhang.max(styling::device_overhang(&piece.style, scale));
     }
     let wraps = style.wraps();
     let lines = metrics::turned_lines(col, highest.max(1.), digit);
@@ -149,25 +211,13 @@ pub(super) fn fitted_points(
             } else {
                 letters.iter().map(|l| l.1).sum()
             };
-            metrics::turned_px(degrees, width, highest, digit)
+            // Both ends of upright italics are given room, one of slanted.
+            let ends = if degrees.abs() == 90 { 2. } else { 1. };
+            metrics::turned_px(degrees, width + ends * overhang, highest, digit)
         }
         Rotation::None => highest,
     };
     pixels / (metrics::PX_PER_POINT * scale)
-}
-
-/// The width a column needs for a cell of turned text, in pixels: within
-/// two of what Excel fits a column to.
-pub(super) fn fitted_width(window: &Window, text: &str, style: &CellStyle) -> f32 {
-    let mut screen = Screen(window);
-    let line = screen.line(style);
-    let pad = pad(style, window);
-    let degrees = match style.turn() {
-        Rotation::Degrees(degrees) if degrees.abs() != 90 => f32::from(degrees).to_radians(),
-        _ => return line + 2. * pad + 1.,
-    };
-    let long = screen.width(text, style) + 2. * pad;
-    long * degrees.cos() + (line + 2. * pad) * degrees.sin().abs()
 }
 
 /// The room before and after a line of turned text, along it.
@@ -177,7 +227,7 @@ fn pad(style: &CellStyle, window: &Window) -> f32 {
 }
 
 /// A cell's text in runs.
-fn whole_text(text: &str, runs: Option<&RichText>, style: &CellStyle) -> RichText {
+pub(super) fn whole_text(text: &str, runs: Option<&RichText>, style: &CellStyle) -> RichText {
     match runs {
         Some(runs) => runs.clone(),
         None => rich::cell_text(text, style),
@@ -185,6 +235,19 @@ fn whole_text(text: &str, runs: Option<&RichText>, style: &CellStyle) -> RichTex
 }
 
 impl Workbook {
+    /// How text is turned on the sheet as it is shown: a slant leans the
+    /// other way on a right-to-left sheet, as in Excel, whose cells are
+    /// those of a left-to-right one in a mirror. Upright text reads the
+    /// same way on both.
+    fn seen_turn(&self, turn: Rotation) -> Rotation {
+        match turn {
+            Rotation::Degrees(d) if d.abs() != 90 && self.state.right_to_left() => {
+                Rotation::Degrees(-d)
+            }
+            turn => turn,
+        }
+    }
+
     /// The turned text of the cell `cell`, `w` by `h` pixels and drawn in
     /// `style`, whose sides lean when `leans`. `None` when it has none, or
     /// its text is level.
@@ -196,7 +259,7 @@ impl Workbook {
         leans: bool,
         window: &Window,
     ) -> Option<TurnedText> {
-        let turn = style.turn();
+        let turn = self.seen_turn(style.turn());
         if turn == Rotation::None {
             return None;
         }
@@ -206,8 +269,8 @@ impl Workbook {
         let rendered = self.rendered(cell, value, format.as_ref());
         let style = &self.inked(cell, *style, rendered.as_ref());
         // Numbers are never cut to `###`: they run on as text does.
-        let text = match (value, &format) {
-            (CellValue::Number(n), Some(f)) => f.format_in(*n, self.state.book.date_system()),
+        let text = match (value, rendered) {
+            (CellValue::Number(_), Some(rendered)) => rendered.text,
             (CellValue::Number(n), None) => format_general(*n),
             (other, _) => self.state.value_text(other),
         };
@@ -220,36 +283,62 @@ impl Workbook {
             }
             _ => None,
         };
-        let whole = whole_text(&text, runs, style);
-        let wraps = style.wraps() && matches!(value, CellValue::Text(_));
-        let mut screen = Screen(window);
-        let screen = &mut screen;
-        let pad = pad(style, window);
-        let (lines, reach, degrees) = match turn {
-            Rotation::Degrees(degrees) => {
-                let cell = TurnedCell {
-                    width: w,
-                    height: h,
-                    degrees,
-                    h_align: style.h_align,
-                    v_align: style.v_align,
-                    pad,
-                    leans,
-                };
-                let (lines, reach) = lines_at_angle(&whole, style, cell, wraps, screen);
-                (lines, reach, degrees)
+        // Upright text starts from the other side in the mirror.
+        let align = match (style.h_align, turn) {
+            (HAlign::General, Rotation::Degrees(d @ (90 | -90))) if self.state.right_to_left() => {
+                across(HAlign::General, Rotation::Degrees(-d))
             }
-            _ => {
-                let (lines, reach) = stacked(&whole, style, (w, h), pad, wraps, screen);
-                (lines, reach, 0)
+            (align, _) => align,
+        };
+        let wraps = style.wraps() && matches!(value, CellValue::Text(_));
+        let key = LaidKey {
+            text,
+            runs: runs.map(|runs| format!("{:?}", runs.runs)),
+            style: *style,
+            turn,
+            align,
+            wraps,
+            leans,
+            sizes: [w, h, styling::zoom(), window.scale_factor()].map(f32::to_bits),
+            font: styling::book_font_key(),
+        };
+        let lay_out = |key: &LaidKey| {
+            let whole = whole_text(&key.text, runs, style);
+            let mut screen = Screen(window);
+            let screen = &mut screen;
+            let pad = pad(style, window);
+            let (lines, reach, degrees) = match turn {
+                Rotation::Degrees(degrees) => {
+                    let cell = TurnedCell {
+                        width: w,
+                        height: h,
+                        degrees,
+                        h_align: align,
+                        v_align: style.v_align,
+                        pad,
+                        leans,
+                    };
+                    let (lines, reach) = lines_at_angle(&whole, style, cell, wraps, screen);
+                    (lines, reach, degrees)
+                }
+                _ => {
+                    let (lines, reach) = stacked(&whole, style, (w, h), pad, wraps, screen);
+                    (lines, reach, 0)
+                }
+            };
+            let largest = lines.iter().map(|l| l.height).fold(0., f32::max);
+            Laid {
+                height: h,
+                largest,
+                lines,
+                degrees,
+                reach,
+                marks: OnceCell::new(),
             }
         };
-        let color = styling::ground_color(style).map(|f| styling::automatic_text(f).into());
         Some(TurnedText {
-            lines,
-            degrees,
-            reach,
-            color,
+            laid: TEXTS.with_borrow_mut(|texts| texts.get(key, lay_out)),
+            color: styling::ground_color(style).map(|f| styling::automatic_text(f).into()),
         })
     }
 
@@ -280,10 +369,18 @@ impl Workbook {
             let on_screen = cols.iter().map(|&col| (col, self.state.col_left(col)));
             for (col, x) in beside.chain(on_screen) {
                 let cell = CellRef::new(row, col);
-                if let Some(offset) = self.turned_cell(cell, x, *clip, &mut out, window) {
-                    leaning.push((col, x, offset));
+                if let Some((offset, seen)) = self.turned_cell(cell, x, *clip, &mut out, window) {
+                    leaning.push((col, x, offset, seen));
                 }
             }
+            // One out of view still says how the edge it shares with one in
+            // view leans.
+            let seen: Vec<u32> = leaning.iter().filter(|l| l.3).map(|l| l.0).collect();
+            let leaning: Vec<_> = leaning
+                .into_iter()
+                .filter(|l| seen.iter().any(|col| col.abs_diff(l.0) <= 1))
+                .map(|(col, x, offset, _)| (col, x, offset))
+                .collect();
             if !leaning.is_empty() {
                 self.lean_around(row, cols, leaning, *clip, &mut out);
             }
@@ -294,7 +391,7 @@ impl Workbook {
     /// Adds how the cells of `row` in a pane lean that do, given as column,
     /// left edge and how far the top is to the right of the bottom, and
     /// the cells beside them: every edge between two cells leans as the
-    /// one at its right does, or else as the one at its left, and what lies
+    /// one after it does, or else as the one before it, and what lies
     /// on both sides of it, fills and lines, follows it.
     fn lean_around(
         &self,
@@ -306,15 +403,24 @@ impl Workbook {
     ) {
         let state = &self.state;
         let rtl = state.right_to_left();
-        leaning.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // The cell further on in the sheet decides how an edge leans.
+        leaning.sort_by_key(|l| l.0);
         // Places across to a quarter of a pixel, which tell edges apart.
         let place = |x: f32| (x * 4.).round() as i32;
         let mut edges: HashMap<i32, f32> = HashMap::new();
+        // Those of cells with a fill, which their neighbours' fills follow.
+        let mut filled: HashMap<i32, f32> = HashMap::new();
         let mut around: BTreeMap<i32, (u32, f32)> = BTreeMap::new();
         for &(col, x, offset) in &leaning {
             let w = state.col_width(col);
-            edges.insert(place(x), offset);
-            edges.insert(place(x + w), offset);
+            let shown = self.shown_style(CellRef::new(row, col));
+            let fills = styling::ground_color(&shown).is_some();
+            for x in [x, x + w].map(place) {
+                edges.insert(x, offset);
+                if fills {
+                    filled.insert(x, offset);
+                }
+            }
             around.insert(place(x), (col, x));
             for next in [col.checked_sub(1), Some(col + 1)].into_iter().flatten() {
                 let wide = state.shown_col_width(next.min(zcel_core::MAX_COLS - 1));
@@ -332,10 +438,16 @@ impl Workbook {
                 continue;
             }
             let w = state.col_width(col);
-            let edge = |x: f32| edges.get(&place(x)).copied().unwrap_or(0.);
+            let leans = leaning.iter().any(|l| place(l.1) == *at);
+            let of = |edges: &HashMap<i32, f32>, x: f32| {
+                let lean = edges.get(&place(x)).copied();
+                lean.unwrap_or(0.)
+            };
+            let beside = if leans { &edges } else { &filled };
             let lean = Lean {
-                left: edge(x),
-                right: edge(x + w),
+                left: of(&edges, x),
+                right: of(&edges, x + w),
+                fill: (of(beside, x), of(beside, x + w)),
                 clip,
             };
             if on_screen.contains(&col) {
@@ -343,7 +455,6 @@ impl Workbook {
             } else {
                 out.leans_in.push((col, x, lean));
             }
-            let leans = leaning.iter().any(|l| place(l.1) == *at);
             let last = !around.contains_key(&place(x + w));
             let borders = self.leaning_borders(cell, (w, h), lean, leans, last);
             if !borders.is_empty() {
@@ -378,7 +489,7 @@ impl Workbook {
     }
 
     /// Adds the turned text of `cell`, whose left edge is at `x`, and says
-    /// how far it leans when it does and is in view.
+    /// how far it leans, when it does, and whether it is in view.
     fn turned_cell(
         &self,
         cell: CellRef,
@@ -386,7 +497,7 @@ impl Workbook {
         clip: (f32, f32),
         out: &mut TurnedRow,
         window: &Window,
-    ) -> Option<f32> {
+    ) -> Option<(f32, bool)> {
         let state = &self.state;
         if state.style_at(cell).turn() == Rotation::None || state.merge_at(cell).is_some() {
             return None;
@@ -394,6 +505,16 @@ impl Workbook {
         let y = state.row_offset(cell.row);
         let (w, h) = (state.col_width(cell.col), state.row_height(cell.row));
         let degrees = state.book.cell_lean(state.sheet(), cell);
+        let degrees = degrees.map(|d| if state.right_to_left() { -d } else { d });
+        let lean = degrees.map(|degrees| {
+            let offset = lean_offset(degrees, h);
+            (offset, x + offset.min(0.), x + w + offset.max(0.))
+        });
+        if let Some((offset, left, right)) = lean
+            && (right <= clip.0 || left >= clip.1)
+        {
+            return Some((offset, false));
+        }
         let hidden = state.conditional_look(cell).is_some_and(|l| l.hide_value)
             || state.editor().is_some() && cell == state.active() && !state.editing_away();
         let style = self.shown_style(cell);
@@ -404,18 +525,25 @@ impl Workbook {
         let mut hide = |from: f32, to: f32| {
             out.hides.push((from.max(clip.0), to.min(clip.1)));
         };
-        let mut lean = None;
-        if let Some(degrees) = degrees {
-            let offset = lean_offset(degrees, h);
-            let (left, right) = (x + offset.min(0.), x + w + offset.max(0.));
-            if right <= clip.0 || left >= clip.1 {
-                return None;
+        if let Some((_, left, right)) = lean {
+            let own = |side: &Side| style.borders.get(*side).is_some();
+            if Side::ALL.iter().any(own) || styling::ground_color(&style).is_some() {
+                hide(left - 0.5, right + 0.5);
+            } else {
+                // Only its neighbours have borders: nothing is hidden but
+                // the upright line in place of which one leans.
+                for (side, edge) in [(Side::Left, x), (Side::Right, x + w)] {
+                    let side = border_lines::seen(side, state.right_to_left());
+                    let line = beside(cell, side)
+                        .and_then(|next| state.style_at(next).borders.get(opposite(side)));
+                    if line.is_some() {
+                        hide(edge - 0.5, edge + 0.5);
+                    }
+                }
             }
-            lean = Some(offset);
-            hide(left - 0.5, right + 0.5);
         }
         if let Some(text) = &text {
-            let (from, to) = (x + text.reach.0, x + text.reach.1);
+            let (from, to) = (x + text.laid.reach.0, x + text.laid.reach.1);
             if degrees.is_none() && (to <= clip.0 || from >= clip.1) {
                 return None;
             }
@@ -429,7 +557,7 @@ impl Workbook {
                 borders: Vec::new(),
             });
         }
-        lean
+        lean.map(|(offset, ..)| (offset, true))
     }
 
     /// The lines round a cell with a leaning edge from its corner: over it,
@@ -482,20 +610,20 @@ fn lines_at_angle(
     wraps: bool,
     m: &mut Screen,
 ) -> Placed {
-    let breaks = whole.runs.iter().any(|r| r.text.contains('\n'));
     let line = |pieces: Vec<Piece>, m: &Screen| (rich::line_height(&pieces, style, m), pieces);
-    let mut lines: Vec<(f32, Vec<Piece>)> = if wraps || breaks {
-        let room = if wraps {
-            cell.room(m.line(style)).max(1.)
-        } else {
-            UNWRAPPED_WIDTH
-        };
+    let mut lines: Vec<(f32, Vec<Piece>)> = if wraps {
+        let room = cell.room(m.line(style)).max(1.);
         rich::lay_out(whole, style, Some(room), m)
             .into_iter()
             .map(|l| (l.height, l.pieces))
             .collect()
     } else {
-        vec![line(rich::pieces(whole, style), m)]
+        // Line breaks show nothing in text that does not wrap.
+        let mut pieces = rich::pieces(whole, style);
+        for piece in &mut pieces {
+            piece.text.retain(|c| c != '\n');
+        }
+        vec![line(pieces, m)]
     };
     let mut widths = Vec::with_capacity(lines.len());
     for (_, pieces) in &mut lines {
@@ -567,6 +695,10 @@ fn stacked(
             ..piece.clone()
         }));
     }
+    // Spaces at its end take no room.
+    while letters.last().is_some_and(|p| p.text == " ") {
+        letters.pop();
+    }
     let line = |p: &Piece, m: &Screen| rich::raised(m.line(&p.style), p.script);
     let mut pitch = letters.iter().map(|p| line(p, m)).fold(0., f32::max);
     let mut shrunk = 1.;
@@ -627,25 +759,53 @@ fn stacked(
     (settings, (left, left + block))
 }
 
+/// Something painted of turned text, by its place from the corner of its
+/// cell; without a colour in that of the text.
+struct Mark {
+    at: Point<Pixels>,
+    color: Option<Hsla>,
+    what: Drawn,
+}
+
+enum Drawn {
+    /// A letter's picture.
+    Turned(Rc<Letter>),
+    /// An upright letter, which is the text system's to draw.
+    Level(gpui::FontId, gpui::GlyphId, f32, bool),
+    /// A bar in the plane of the text whose line starts at the place:
+    /// a line under it or through it.
+    Rule([(f32, f32); 2]),
+}
+
 impl TurnedText {
     /// Paints the text in the cell whose corner is at `corner`.
     pub(super) fn paint(&self, corner: Point<Pixels>, window: &mut Window, cx: &App) {
-        let turn = Turn::anticlockwise(f32::from(self.degrees));
-        for line in &self.lines {
-            let from = corner + point(px(line.at.0), px(line.at.1));
-            self.paint_line(line, from, &turn, window, cx);
-        }
+        let turn = Turn::anticlockwise(f32::from(self.laid.degrees));
+        let marks = self.laid.marks.get_or_init(|| {
+            let mut marks = Vec::new();
+            for line in &self.laid.lines {
+                line.marks(&turn, window, &mut marks);
+            }
+            // The row cuts the text off: of a very long one, most of it is
+            // never seen.
+            let reach = 2. * self.laid.largest;
+            marks.retain(|mark| {
+                let y = f32::from(mark.at.y);
+                matches!(mark.what, Drawn::Rule(_))
+                    || (-reach..=self.laid.height + reach).contains(&y)
+            });
+            marks
+        });
+        let color = self.color.unwrap_or_else(|| window.text_style().color);
+        paint_marks(marks, corner, color, &turn, window, cx);
     }
+}
 
-    fn paint_line(
-        &self,
-        line: &Setting,
-        from: Point<Pixels>,
-        turn: &Turn,
-        window: &mut Window,
-        cx: &App,
-    ) {
-        let shaped: Vec<_> = line
+impl Setting {
+    /// Adds what is painted of the line.
+    fn marks(&self, turn: &Turn, window: &Window, out: &mut Vec<Mark>) {
+        let from = point(px(self.at.0), px(self.at.1));
+        let shaped: Vec<_> = self
             .pieces
             .iter()
             .filter(|p| !p.text.is_empty())
@@ -653,7 +813,7 @@ impl TurnedText {
                 let drawn = piece.drawn();
                 let mut look = styling::paint_text_style(window, &drawn);
                 (look.underline, look.strikethrough) = (None, None);
-                let size = styling::font_px(&drawn) * line.shrunk;
+                let size = styling::font_px(&drawn) * self.shrunk;
                 let run = look.to_run(piece.text.len());
                 let text = SharedString::from(piece.text.clone());
                 let shaped = window.text_system().shape_line(
@@ -662,10 +822,7 @@ impl TurnedText {
                     std::slice::from_ref(&run),
                     None,
                 );
-                let color = match piece.style.font_color {
-                    Some(c) => styling::color(c).into(),
-                    None => self.color.unwrap_or(look.color),
-                };
+                let color = piece.style.font_color.map(|c| styling::color(c).into());
                 (piece, shaped, run.font, size, color)
             })
             .collect();
@@ -674,18 +831,21 @@ impl TurnedText {
             .iter()
             .map(|(_, l, ..)| (f32::from(l.ascent), f32::from(l.descent)))
             .fold((0., 0.), |a, b| if b.0 > a.0 { b } else { a });
-        let baseline = (line.height + tallest.0 - tallest.1) / 2.;
+        let baseline = (self.height + tallest.0 - tallest.1) / 2.;
         let mut along = 0.;
         for (piece, shaped, font, size, color) in &shaped {
             let wide = f32::from(shaped.width);
-            let whole = styling::font_px(&piece.style) * line.shrunk;
+            let whole = styling::font_px(&piece.style) * self.shrunk;
             let shift = rich::script_shift(whole, piece.script);
             let start = from + turn.by(along, baseline + shift);
-            paint_shaped(shaped, font, *size, *color, start, turn, window, cx);
+            shaped_marks(shaped, font, *size, *color, start, turn, window, out);
             let scale = window.scale_factor();
             let mut rule = |down: f32, thick: f32| {
-                let rule = [(along, down), (along + wide, down + thick)];
-                paint_rule(rule, from, turn, *color, window);
+                out.push(Mark {
+                    at: from,
+                    color: *color,
+                    what: Drawn::Rule([(along, down), (along + wide, down + thick)]),
+                });
             };
             use zcel_core::Underline::{Double, DoubleAccounting, None as Plain};
             match piece.style.underline {
@@ -701,6 +861,32 @@ impl TurnedText {
                 rule(baseline + shift - f32::from(shaped.ascent) * 0.27, 1.);
             }
             along += wide;
+        }
+    }
+}
+
+/// Paints marks placed from `corner`, those without a colour in `color`.
+fn paint_marks(
+    marks: &[Mark],
+    corner: Point<Pixels>,
+    color: Hsla,
+    turn: &Turn,
+    window: &mut Window,
+    cx: &App,
+) {
+    for mark in marks {
+        let at = corner + mark.at;
+        let color = mark.color.unwrap_or(color);
+        match &mark.what {
+            Drawn::Turned(letter) => paint_letter(letter, color, at, window, cx),
+            Drawn::Level(font, glyph, size, emoji) => {
+                let _ = if *emoji {
+                    window.paint_emoji(at, *font, *glyph, px(*size))
+                } else {
+                    window.paint_glyph(at, *font, *glyph, px(*size), color)
+                };
+            }
+            Drawn::Rule(bar) => paint_rule(*bar, at, turn, color, window),
         }
     }
 }
@@ -774,24 +960,42 @@ pub(super) fn paint_cells(
     window: &mut Window,
     cx: &App,
 ) {
-    for cell in cells {
-        let [left, right, top, bottom] = cell.clip;
-        let bounds = Bounds::from_corners(
+    let Some(first) = cells.first() else {
+        return;
+    };
+    let area = cells.iter().fold(first.clip, |a, c| {
+        let c = c.clip;
+        [
+            a[0].min(c[0]),
+            a[1].max(c[1]),
+            a[2].min(c[2]),
+            a[3].max(c[3]),
+        ]
+    });
+    let within = |[left, right, top, bottom]: [f32; 4]| {
+        Bounds::from_corners(
             origin + point(px(left), px(top)),
             origin + point(px(right), px(bottom)),
-        );
-        let corner = origin + point(px(cell.corner.0), px(cell.corner.1));
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for (from, to, border) in &cell.borders {
-                let color = border.color.map_or(colors::auto_border(), styling::color);
-                let at = |p: &(f32, f32)| corner + point(px(p.0), px(p.1));
-                border_lines::paint_slant(window, at(from), at(to), border.style, color.into());
-            }
-            if let Some(text) = &cell.text {
-                text.paint(corner, window, cx);
-            }
-        });
-    }
+        )
+    };
+    // In one layer: the window need not find out of each letter which of
+    // the others it lies over. In it lines are drawn before letters.
+    window.paint_layer(within(area), |window| {
+        for cell in cells {
+            let bounds = within(cell.clip);
+            let corner = origin + point(px(cell.corner.0), px(cell.corner.1));
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for (from, to, border) in &cell.borders {
+                    let color = border.color.map_or(colors::auto_border(), styling::color);
+                    let at = |p: &(f32, f32)| corner + point(px(p.0), px(p.1));
+                    border_lines::paint_slant(window, at(from), at(to), border.style, color.into());
+                }
+                if let Some(text) = &cell.text {
+                    text.paint(corner, window, cx);
+                }
+            });
+        }
+    });
 }
 
 /// Paints `text` turned `degrees` clockwise about its middle at `centre`.
@@ -820,57 +1024,56 @@ pub(super) fn paint_centred(
     let turn = Turn::clockwise(degrees);
     let below = f32::from(shaped.ascent - shaped.descent) / 2.;
     let start = centre + turn.by(-f32::from(shaped.width) / 2., below);
-    paint_shaped(&shaped, font, size, color, start, &turn, window, cx);
+    let mut marks = Vec::new();
+    shaped_marks(&shaped, font, size, None, start, &turn, window, &mut marks);
+    paint_marks(&marks, Point::default(), color, &turn, window, cx);
 }
 
-/// Paints a line of text turned about its start on the baseline.
+/// Adds the letters of a line of text turned about its `start` on the
+/// baseline.
 #[allow(clippy::too_many_arguments)]
-fn paint_shaped(
+fn shaped_marks(
     line: &gpui::ShapedLine,
     font: &gpui::Font,
     size: f32,
-    color: Hsla,
+    color: Option<Hsla>,
     start: Point<Pixels>,
     turn: &Turn,
-    window: &mut Window,
-    cx: &App,
+    window: &Window,
+    out: &mut Vec<Mark>,
 ) {
-    if turn.degrees == 0. {
-        // Level letters are the text system's to draw.
-        for run in &line.runs {
-            for glyph in &run.glyphs {
-                let at = start + point(glyph.position.x, px(0.));
-                let _ = if glyph.is_emoji {
-                    window.paint_emoji(at, run.font_id, glyph.id, px(size))
-                } else {
-                    window.paint_glyph(at, run.font_id, glyph.id, px(size), color)
-                };
-            }
-        }
-        return;
-    }
     let main = window.text_system().resolve_font(font);
+    let size_d = size * window.scale_factor();
     for run in &line.runs {
         for glyph in &run.glyphs {
-            let letter = if run.font_id == main {
-                zcel_io::raster::Letter::Numbered(glyph.id.0)
+            let at = start + turn.by(f32::from(glyph.position.x), 0.);
+            let what = if turn.degrees == 0. {
+                Drawn::Level(run.font_id, glyph.id, size, glyph.is_emoji)
             } else {
-                // Another font stood in for it.
-                match line.text.get(glyph.index..).and_then(|t| t.chars().next()) {
-                    Some(c) => zcel_io::raster::Letter::Char(c),
+                let which = if run.font_id == main {
+                    zcel_io::raster::Letter::Numbered(glyph.id.0)
+                } else {
+                    // Another font stood in for it.
+                    match line.text.get(glyph.index..).and_then(|t| t.chars().next()) {
+                        Some(c) => zcel_io::raster::Letter::Char(c),
+                        None => continue,
+                    }
+                };
+                match picture(font, main, which, size_d, turn.degrees) {
+                    Some(letter) => Drawn::Turned(letter),
                     None => continue,
                 }
             };
-            let at = start + turn.by(f32::from(glyph.position.x), 0.);
-            paint_letter(font, main, letter, size, color, at, turn, window, cx);
+            out.push(Mark { at, color, what });
         }
     }
 }
 
-/// A letter turned, kept as a picture.
+/// A letter turned, kept as a picture or, when it is large, its outline.
 struct Letter {
     name: SharedString,
     svg: String,
+    outline: Vec<Segment>,
     /// Its left and top edge from its place on the baseline, and its size,
     /// in the screen's pixels.
     at: (f32, f32),
@@ -880,6 +1083,7 @@ struct Letter {
 type LetterKey = (gpui::FontId, (bool, u32), u32, u32);
 
 thread_local! {
+    static TEXTS: RefCell<Texts> = RefCell::default();
     static LETTERS: RefCell<HashMap<LetterKey, Option<Rc<Letter>>>> = RefCell::default();
 }
 
@@ -905,14 +1109,24 @@ fn letter(
     let drawn = drawn.map(|(path, [left, top, right, bottom])| {
         let (left, top) = (left.floor() - 1., top.floor() - 1.);
         let size = (right.ceil() + 1. - left, bottom.ceil() + 1. - top);
-        let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{left} {top} {w} {h}"><path d="{path}"/></svg>"#,
-            w = size.0,
-            h = size.1,
-        );
+        let large = size.0.max(size.1) > LARGEST_PICTURE;
+        let svg = if large {
+            String::new()
+        } else {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{left} {top} {w} {h}"><path d="{d}"/></svg>"#,
+                w = size.0,
+                h = size.1,
+                d = path_data(&path),
+            )
+        };
+        let (font, (numbered, letter), points, turn) = key;
+        // What the picture is found by at every drawing: short.
+        let name = format!("/{}.{letter:x}.{points:x}.{turn:x}.{numbered}", font.0);
         Rc::new(Letter {
-            name: format!("turned letter {key:?}").into(),
+            name: name.into(),
             svg,
+            outline: if large { path } else { Vec::new() },
             at: (left, top),
             size,
         })
@@ -926,30 +1140,47 @@ fn letter(
     drawn
 }
 
-/// Paints one letter turned, its place on the baseline at `at`: to half a
-/// pixel, which is as fine as the picture of it is.
-#[allow(clippy::too_many_arguments)]
-fn paint_letter(
+/// A path as SVG writes it.
+fn path_data(path: &[Segment]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for segment in path {
+        let _ = match *segment {
+            Segment::Move((x, y)) => write!(out, "M{x:.3} {y:.3}"),
+            Segment::Line((x, y)) => write!(out, "L{x:.3} {y:.3}"),
+            Segment::Cubic((a, b), (c, d), (x, y)) => {
+                write!(out, "C{a:.3} {b:.3} {c:.3} {d:.3} {x:.3} {y:.3}")
+            }
+            Segment::Close => write!(out, "Z"),
+        };
+    }
+    out
+}
+
+/// [`letter`] by what it is, `size` screen pixels large.
+fn picture(
     font: &gpui::Font,
     main: gpui::FontId,
     which: zcel_io::raster::Letter,
-    size_px: f32,
-    color: Hsla,
-    at: Point<Pixels>,
-    turn: &Turn,
-    window: &mut Window,
-    cx: &App,
-) {
-    let scale = window.scale_factor();
-    let size_d = size_px * scale;
+    size: f32,
+    degrees: f32,
+) -> Option<Rc<Letter>> {
     let name = match which {
         zcel_io::raster::Letter::Numbered(n) => (true, n),
         zcel_io::raster::Letter::Char(c) => (false, u32::from(c)),
     };
-    let key = (main, name, size_d.to_bits(), turn.degrees.to_bits());
-    let Some(letter) = letter(font, key, which, size_d, turn.degrees) else {
+    let key = (main, name, size.to_bits(), degrees.to_bits());
+    letter(font, key, which, size, degrees)
+}
+
+/// Paints one letter turned, its place on the baseline at `at`: to half a
+/// pixel, which is as fine as the picture of it is.
+fn paint_letter(letter: &Letter, color: Hsla, at: Point<Pixels>, window: &mut Window, cx: &App) {
+    let scale = window.scale_factor();
+    if !letter.outline.is_empty() {
+        paint_outline(&letter.outline, color, at, window);
         return;
-    };
+    }
     let halves = |v: Pixels| (f32::from(v) * scale * 2.).round() / 2.;
     let (x, y) = (halves(at.x), halves(at.y));
     let bounds = Bounds::new(
@@ -965,6 +1196,26 @@ fn paint_letter(
     };
     let svg = Some(letter.svg.as_bytes());
     let _ = window.paint_svg(bounds, letter.name.clone(), svg, part, color, cx);
+}
+
+/// Fills the outline of a letter, given in the screen's pixels from its
+/// place `at`.
+fn paint_outline(outline: &[Segment], color: Hsla, at: Point<Pixels>, window: &mut Window) {
+    let scale = window.scale_factor();
+    let options = gpui::FillOptions::default().with_fill_rule(gpui::FillRule::NonZero);
+    let mut path = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(options));
+    let to = |(x, y): (f64, f64)| at + point(px(x as f32 / scale), px(y as f32 / scale));
+    for segment in outline {
+        match *segment {
+            Segment::Move(p) => path.move_to(to(p)),
+            Segment::Line(p) => path.line_to(to(p)),
+            Segment::Cubic(a, b, p) => path.cubic_bezier_to(to(p), to(a), to(b)),
+            Segment::Close => path.close(),
+        }
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
 }
 
 #[cfg(test)]
@@ -1037,6 +1288,89 @@ mod tests {
         });
     }
 
+    /// The edge a heading in view shares with one that is not leans as the
+    /// other one says.
+    #[gpui::test]
+    fn a_leaning_cell_out_of_view_still_decides_its_edge(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (cell, patch) in [("B2", bordered(45)), ("C2", bordered(-45))] {
+            book.set_input(sheet, at(cell), "A long heading").unwrap();
+            book.set_style(sheet, CellRange::single(at(cell)), patch);
+        }
+        book.set_row_height(sheet, 1, Some(zcel_core::RowHeight::custom(200.)));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.scroll_by(0, 3)));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let second = row(wb, 1, window);
+            let h = wb.state.row_height(1);
+            let lean = |col: u32| second.leans_in.iter().find(|l| l.0 == col).unwrap().2;
+            let of = lean(1);
+            assert_eq!(
+                (of.left, of.right),
+                (lean_offset(45, h), lean_offset(-45, h))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_fill_stays_upright_beside_a_leaning_cell_without_one(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let filled = |patch: StylePatch| StylePatch {
+            fill: Some(Some(zcel_core::Color::rgb(0xe2_efda))),
+            ..patch
+        };
+        for (cell, patch) in [
+            ("C2", bordered(45)),
+            ("C3", filled(bordered(45))),
+            ("B2", filled(StylePatch::default())),
+            ("B3", filled(StylePatch::default())),
+        ] {
+            book.set_input(sheet, at(cell), "Heading").unwrap();
+            book.set_style(sheet, CellRange::single(at(cell)), patch);
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let up = |row| lean_offset(45, wb.state.row_height(row));
+            let of = |line| row(wb, line, window).leans[&1];
+            // The line between them leans all the same.
+            assert_eq!((of(1).right, of(1).fill), (up(1), (0., 0.)));
+            assert_eq!((of(2).right, of(2).fill), (up(2), (0., up(2))));
+        });
+    }
+
+    /// As in Excel: headings under a line and with none of their own keep
+    /// the gridlines between them.
+    #[gpui::test]
+    fn a_neighbours_border_hides_no_gridlines(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (cell, patch) in [
+            ("B2", StylePatch::borders(Some(Border::thin()))),
+            ("C1", StylePatch::borders(Some(Border::thin()))),
+            ("C2", turn(45)),
+            ("D1", StylePatch::borders(Some(Border::thin()))),
+            ("D2", turn(45)),
+        ] {
+            book.set_input(sheet, at(cell), "Hd").unwrap();
+            book.set_style(sheet, CellRange::single(at(cell)), patch);
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let second = row(wb, 1, window);
+            let left = |col| wb.state.col_left(col);
+            assert!(second.leans.contains_key(&2) && second.leans.contains_key(&3));
+            // The right border of B2 leans; there is no other upright one.
+            assert!(second.hides(left(2)));
+            assert!(!second.hides(left(3)) && !second.hides(left(4)));
+        });
+    }
+
     #[gpui::test]
     fn turned_text_reaches_in_from_a_column_scrolled_away(cx: &mut TestAppContext) {
         let mut book = Book::new();
@@ -1087,14 +1421,89 @@ mod tests {
                 let style = wb.shown_style(at(cell));
                 wb.turned_text(at(cell), &style, size, false, window)
             };
-            let lines = text("A1", (60., 90.)).unwrap().lines;
+            // Its break ends a line only when it wraps.
+            let one = text("A1", (60., 90.)).unwrap().laid;
+            let one = &one.lines;
+            assert_eq!((one.len(), &*one[0].pieces[0].text), (1, "FirstSecond"));
+            let mut wraps = wb.shown_style(at("A1"));
+            wraps.wrap = true;
+            let two = wb.turned_text(at("A1"), &wraps, (60., 90.), false, window);
+            let lines = &two.unwrap().laid.lines;
             assert_eq!(lines.len(), 2);
             assert!(lines[1].at.0 > lines[0].at.0, "the second at the right");
             // A number too wide for its column is no row of `#`.
-            let letters = text("A2", (30., 200.)).unwrap().lines;
+            let letters = &text("A2", (30., 200.)).unwrap().laid.lines;
             let shown: String = letters.iter().map(|l| l.pieces[0].text.as_str()).collect();
             assert_eq!(shown, "1234567.5");
             assert!(text("A3", (30., 20.)).is_none());
+        });
+    }
+
+    /// As in Excel, whose cells of a right-to-left sheet are those of a
+    /// left-to-right one in a mirror.
+    #[gpui::test]
+    fn cells_lean_the_other_way_on_a_right_to_left_sheet(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (cell, patch) in [
+            ("B2", bordered(45)),
+            ("C2", bordered(-60)),
+            ("E2", turn(90)),
+        ] {
+            book.set_input(sheet, at(cell), "Heading").unwrap();
+            book.set_style(sheet, CellRange::single(at(cell)), patch);
+        }
+        book.set_right_to_left(sheet, true);
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let second = row(wb, 1, window);
+            let h = wb.state.row_height(1);
+            let (b, c) = (lean_offset(-45, h), lean_offset(60, h));
+            let edges = |col: u32| second.leans.get(&col).map(|l| (l.left, l.right));
+            // The edge between two cells is still the later one's.
+            assert_eq!(edges(1), Some((c, b)));
+            assert_eq!(edges(2), Some((c, c)));
+            let reach = |wb: &Workbook, cell: &str| {
+                let size = (wb.state.col_width(0), h);
+                let text = wb.turned_text(at(cell), &wb.shown_style(at(cell)), size, true, window);
+                text.unwrap().laid.reach
+            };
+            let mirrored = ["B2", "C2", "E2"].map(|cell| reach(wb, cell));
+            wb.state.book.set_right_to_left(sheet, false);
+            for (cell, seen) in ["B2", "C2", "E2"].into_iter().zip(mirrored) {
+                let (from, to) = reach(wb, cell);
+                let w = wb.state.col_width(0);
+                let off = (seen.0 - (w - to)).abs() + (seen.1 - (w - from)).abs();
+                assert!(off < 0.1, "{cell}: {seen:?} {from} {to}");
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn turned_text_is_laid_out_once_while_it_stays_the_same(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, at("A1"), "Heading").unwrap();
+        book.set_style(sheet, CellRange::single(at("A1")), turn(30));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let lay = |wb: &Workbook, w| {
+                let style = wb.shown_style(at("A1"));
+                wb.turned_text(at("A1"), &style, (w, 60.), false, window)
+                    .unwrap()
+                    .laid
+            };
+            let first = lay(wb, 60.);
+            assert!(Rc::ptr_eq(&first, &lay(wb, 60.)));
+            assert!(!Rc::ptr_eq(&first, &lay(wb, 70.)), "a wider column");
+            wb.state.set_cell(at("A1"), "Head").unwrap();
+            assert!(!Rc::ptr_eq(&first, &lay(wb, 60.)), "another text");
+            styling::set_zoom(2.);
+            wb.state.set_cell(at("A1"), "Heading").unwrap();
+            assert!(!Rc::ptr_eq(&first, &lay(wb, 60.)), "another zoom");
+            styling::set_zoom(1.);
         });
     }
 
@@ -1115,5 +1524,36 @@ mod tests {
         assert!(across.size.0 > 2. * across.size.1, "{:?}", across.size);
         assert_ne!(up.name, across.name);
         assert!(Rc::ptr_eq(&up, &picture(-0.).unwrap()));
+        assert!(up.outline.is_empty() && !up.svg.is_empty());
+        // 409 points at 400 % take no picture of 15 million pixels.
+        let key = (id, (false, 108), 3817.0_f32.to_bits(), 0);
+        let large = letter(&font, key, Letter::Char('l'), 3817., 45.).unwrap();
+        assert!(large.svg.is_empty() && !large.outline.is_empty());
+    }
+
+    #[gpui::test]
+    fn only_the_letters_a_row_has_room_for_are_kept_to_be_drawn(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, at("A1"), &"long ".repeat(4000))
+            .unwrap();
+        let stacked = StylePatch {
+            rotation: Some(Rotation::Stacked),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, CellRange::single(at("A1")), stacked);
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        wb.update_in(vcx, |wb, window, _| {
+            let first = row(wb, 0, window);
+            let marks = first.cells[0].text.as_ref().unwrap().laid.marks.get();
+            let marks = marks.expect("it has been drawn");
+            assert!((1..200).contains(&marks.len()), "{}", marks.len());
+            // Its last letter stands at the foot of the row, the space
+            // after it left out.
+            let low = marks.iter().map(|m| f32::from(m.at.y));
+            let low = low.fold(0., f32::max);
+            assert!(wb.state.row_height(0) - low < 10., "{low}");
+        });
     }
 }
