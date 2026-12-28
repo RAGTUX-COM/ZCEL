@@ -488,6 +488,57 @@ fn write_copies_for_excel() {
     }
 }
 
+/// Both workbooks of a move, each saved three times, and sheets of damaged
+/// files and files of other programs.
+#[test]
+#[ignore = "writes files for Excel to open"]
+fn write_moves_for_excel() {
+    let dir = PathBuf::from(std::env::var_os("ZCEL_ORACLE_DIR").unwrap());
+    let work = tempfile::tempdir().unwrap();
+    for file in FILES.map(str::to_owned).into_iter().chain(sliced()) {
+        let name = Path::new(&file).file_stem().unwrap().to_str().unwrap();
+        for kind in ["xlsx", "xlsb", "xls"] {
+            let (mut to, there) = in_format(OTHER, kind, work.path());
+            let other = work.path().join(format!("other.{kind}"));
+            std::fs::rename(&there, &other).unwrap();
+            let (mut from, source) = in_format(&file, kind, work.path());
+            let sheets = from.sheet_ids();
+            let shows = |s: &SheetId| from.sheet_visibility(*s) == SheetVisibility::Visible;
+            if !sheets[1..].iter().any(shows) {
+                from.add_sheet(None, None).unwrap();
+            }
+            let taken = dir.join(format!("{name}-moved.{kind}"));
+            let left = dir.join(format!("{name}-left.{kind}"));
+            let made = brought(&mut to, (&from, &source), &taken, &sheets[..1], true);
+            from.give_sheets(&made.sheets, &to, taken.to_str().unwrap())
+                .unwrap();
+            save(&mut to, &taken, &other);
+            save(&mut from, &left, &source);
+            for _ in 0..2 {
+                save(&mut to, &taken, &taken);
+                save(&mut from, &left, &left);
+            }
+        }
+    }
+    let bare = without_styles(&work.path().join("bare.xlsx"));
+    let upper = in_capitals(&work.path().join("upper.xlsx"));
+    for from in [
+        "excel-oracle/pictures.xlsx",
+        "metafiles/objects.xlsx",
+        OTHER,
+    ] {
+        let name = Path::new(from).file_stem().unwrap().to_str().unwrap();
+        for (to, kind) in [(&bare, "bare"), (&upper, "upper")] {
+            let out = dir.join(format!("{name}-to-{kind}.xlsx"));
+            taken(&fixture(from), to, &out);
+        }
+    }
+    for (i, lost) in LOST.iter().enumerate() {
+        let from = without(lost, &work.path().join("damaged.xlsx"));
+        taken(&from, &fixture(OTHER), &dir.join(format!("lost-{i}.xlsx")));
+    }
+}
+
 /// The file `name` with its parts put through `change`: other bytes, none,
 /// or another name.
 fn changed(
@@ -510,6 +561,53 @@ fn changed(
     }
     out.finish().unwrap();
     to.to_owned()
+}
+
+/// A workbook without styles.
+fn without_styles(to: &Path) -> PathBuf {
+    changed(OTHER, to, &|name, bytes| {
+        let mut bytes = bytes;
+        if name == "xl/styles.xml" {
+            return None;
+        }
+        if name == "[Content_Types].xml" || name == "xl/_rels/workbook.xml.rels" {
+            let xml = String::from_utf8(bytes).unwrap();
+            let kept = xml
+                .split_inclusive('>')
+                .filter(|t| !t.contains("styles.xml"));
+            bytes = kept.collect::<String>().into_bytes();
+        }
+        Some((name.to_owned(), bytes))
+    })
+}
+
+/// A workbook whose images, sheets, drawings and tables are written with
+/// capitals.
+fn in_capitals(to: &Path) -> PathBuf {
+    let upper = |s: &str| {
+        s.replace("media/image", "media/IMAGE")
+            .replace("worksheets/sheet", "worksheets/Sheet")
+            .replace("drawings/drawing", "drawings/Drawing")
+            .replace("tables/table", "tables/Table")
+    };
+    changed("excel-oracle/header-pictures.xlsx", to, &|name, bytes| {
+        let text = name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml");
+        let bytes = match text {
+            true => upper(&String::from_utf8(bytes).unwrap()).into_bytes(),
+            false => bytes,
+        };
+        Some((upper(name), bytes))
+    })
+}
+
+/// What the parts end with that a damaged file is without.
+const LOST: [&str; 6] = [".bin", ".vml", ".png", ".emf", ".rels", "drawing1.xml"];
+
+fn without(lost: &str, to: &Path) -> PathBuf {
+    changed("metafiles/objects.xlsx", to, &|name, bytes| {
+        let goes = name.ends_with(lost) && name.starts_with("xl/") && !name.contains("workbook");
+        (!goes).then(|| (name.to_owned(), bytes))
+    })
 }
 
 /// Copies the first sheet of `from` to a workbook read from `to` and saves
@@ -535,20 +633,7 @@ fn part_names(path: &Path) -> Vec<String> {
 #[test]
 fn a_file_without_styles_takes_a_sheet() {
     let dir = tempfile::tempdir().unwrap();
-    let bare = changed(OTHER, &dir.path().join("bare.xlsx"), &|name, bytes| {
-        let mut bytes = bytes;
-        if name == "xl/styles.xml" {
-            return None;
-        }
-        if name == "[Content_Types].xml" || name == "xl/_rels/workbook.xml.rels" {
-            let xml = String::from_utf8(bytes).unwrap();
-            let kept = xml
-                .split_inclusive('>')
-                .filter(|t| !t.contains("styles.xml"));
-            bytes = kept.collect::<String>().into_bytes();
-        }
-        Some((name.to_owned(), bytes))
-    });
+    let bare = without_styles(&dir.path().join("bare.xlsx"));
     let out = dir.path().join("out.xlsx");
     let book = taken(&fixture("excel-oracle/pictures.xlsx"), &bare, &out);
     assert!(book.sheet_ids().len() > 1);
@@ -558,13 +643,8 @@ fn a_file_without_styles_takes_a_sheet() {
 #[test]
 fn a_sheet_whose_parts_are_missing_is_saved() {
     let dir = tempfile::tempdir().unwrap();
-    for lost in [".bin", ".vml", ".png", ".emf", ".rels", "drawing1.xml"] {
-        let from = dir.path().join("damaged.xlsx");
-        let from = changed("metafiles/objects.xlsx", &from, &|name, bytes| {
-            let goes =
-                name.ends_with(lost) && name.starts_with("xl/") && !name.contains("workbook");
-            (!goes).then(|| (name.to_owned(), bytes))
-        });
+    for lost in LOST {
+        let from = without(lost, &dir.path().join("damaged.xlsx"));
         let out = dir.path().join("out.xlsx");
         let book = taken(&from, &fixture(OTHER), &out);
         assert!(book.sheet_ids().len() > 1, "{lost}");
@@ -582,31 +662,91 @@ fn a_sheet_whose_parts_are_missing_is_saved() {
     }
 }
 
+/// Caches that name themselves and one another, which no program writes.
+#[test]
+fn caches_that_go_round_in_circles_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = changed(
+        "corpus/pivot.xlsx",
+        &dir.path().join("circles.xlsx"),
+        &|name, bytes| {
+            let mut bytes = bytes;
+            if name.starts_with("xl/pivotCache/_rels/") {
+                let xml = String::from_utf8(bytes).unwrap();
+                let rel = |n: usize| {
+                    format!(
+                        r#"<Relationship Id="round{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="pivotCacheDefinition1.xml"/>"#
+                    )
+                };
+                let more = (0..9).map(rel).collect::<String>() + "</Relationships>";
+                bytes = xml.replace("</Relationships>", &more).into_bytes();
+            }
+            Some((name.to_owned(), bytes))
+        },
+    );
+    let source = zcel_io::load(&from).unwrap().book;
+    let pivot = source.pivot_tables()[0].sheet;
+    let mut book = zcel_io::load(&fixture(OTHER)).unwrap().book;
+    let out = dir.path().join("out.xlsx");
+    brought(&mut book, (&source, &from), &out, &[pivot], false);
+    save(&mut book, &out, &fixture(OTHER));
+    let back = zcel_io::load(&out).unwrap().book;
+    assert_eq!(back.pivot_tables().len(), 1);
+}
+
+/// A sheet of very many parts and one of another workbook that has as many.
+#[test]
+fn very_many_parts_come_in_a_moment() {
+    let dir = tempfile::tempdir().unwrap();
+    let many = |to: &str| {
+        let mut n = 0;
+        let mut rels = String::new();
+        for i in 0..1000 {
+            rels += &format!(
+                r#"<Relationship Id="more{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customProperty" Target="../customProperty/item{i}.bin"/>"#
+            );
+        }
+        let to = dir.path().join(to);
+        let mut zip = Zip::new(std::fs::File::open(fixture(OTHER)).unwrap()).unwrap();
+        let mut out = zip::ZipWriter::new(std::fs::File::create(&to).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let part = entry.name().unwrap().into_owned();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            if part.starts_with("xl/worksheets/_rels/") {
+                n += 1;
+                let xml = String::from_utf8(bytes).unwrap();
+                let end = format!("{rels}</Relationships>");
+                bytes = xml.replace("</Relationships>", &end).into_bytes();
+            }
+            out.start_file(part, options).unwrap();
+            std::io::Write::write_all(&mut out, &bytes).unwrap();
+        }
+        for i in 0..1000 {
+            out.start_file(format!("xl/customProperty/item{i}.bin"), options)
+                .unwrap();
+            std::io::Write::write_all(&mut out, format!("{i}").as_bytes()).unwrap();
+        }
+        out.finish().unwrap();
+        assert!(n > 0);
+        to
+    };
+    let (from, to) = (many("from.xlsx"), many("to.xlsx"));
+    let start = std::time::Instant::now();
+    taken(&from, &to, &dir.path().join("out.xlsx"));
+    let took = start.elapsed();
+    eprintln!("2,000 parts in {took:?}");
+    assert!(took.as_secs() < 60, "{took:?}");
+}
+
 /// A package's names are the same whatever their case: Excel calls one with
 /// two such parts damaged.
 #[test]
 fn no_two_parts_have_one_name_in_another_case() {
     let dir = tempfile::tempdir().unwrap();
-    // The images, sheets and drawings of the workbook they come to are
-    // written with capitals.
-    let upper = |s: &str| {
-        s.replace("media/image", "media/IMAGE")
-            .replace("worksheets/sheet", "worksheets/Sheet")
-            .replace("drawings/drawing", "drawings/Drawing")
-            .replace("tables/table", "tables/Table")
-    };
-    let to = changed(
-        "excel-oracle/header-pictures.xlsx",
-        &dir.path().join("upper.xlsx"),
-        &|name, bytes| {
-            let text = name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml");
-            let bytes = match text {
-                true => upper(&String::from_utf8(bytes).unwrap()).into_bytes(),
-                false => bytes,
-            };
-            Some((upper(name), bytes))
-        },
-    );
+    let to = in_capitals(&dir.path().join("upper.xlsx"));
     let out = dir.path().join("out.xlsx");
     for from in [
         "excel-oracle/pictures.xlsx",

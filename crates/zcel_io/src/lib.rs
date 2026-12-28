@@ -621,6 +621,7 @@ pub fn as_package(bytes: Vec<u8>, password: Option<Password>) -> Option<std::syn
     if !package::is_package(&bytes) {
         return None;
     }
+    archive::check_bytes(&bytes).ok()?;
     // What is damaged in it has a stand-in, as for a save into it: none of
     // it is to damage another workbook.
     let (bytes, _) = package::damage::Damage::of(bytes).ok()?;

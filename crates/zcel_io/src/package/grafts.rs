@@ -285,6 +285,9 @@ struct Shift {
     dxfs: Option<u32>,
     /// Its shared parts (images, caches) by their names there and here.
     parts: HashMap<String, String>,
+    /// The caches begun: one that names itself, or another that names it,
+    /// comes without that.
+    begun: HashSet<String>,
     /// The numbers its caches have in the workbook here, by their parts here.
     caches: HashMap<String, u32>,
     /// The places its links to other programs have here, by those there.
@@ -779,11 +782,14 @@ impl Target<'_> {
         from: &mut Origin<'_, '_>,
         part: &str,
     ) -> Result<Option<String>, Error> {
-        let Some(shift) = from.shift.as_ref() else {
+        let Some(shift) = from.shift.as_mut() else {
             return Ok(Some(part.to_owned()));
         };
         if let Some(name) = shift.parts.get(part) {
             return Ok(Some(name.clone()));
+        }
+        if !shift.begun.insert(part.to_owned()) {
+            return Ok(None);
         }
         let Some(name) = self.copy(from, part, &mut HashMap::new(), 1)? else {
             return Ok(None);
