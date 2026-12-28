@@ -1954,7 +1954,7 @@ impl Making<'_, '_> {
             );
             self.out.put(0x1020, &data);
             if kind == 0 {
-                self.dates(node, scaling, at);
+                pieces.extend(self.dates(node, scaling, at));
                 let offset = within(node, "lblOffset", 0, 1000).unwrap_or(100);
                 let align = match node.val("lblAlgn") {
                     Some("l") => 1,
@@ -1984,7 +1984,11 @@ impl Making<'_, '_> {
         self.close();
     }
 
-    fn dates(&mut self, node: &Node, scaling: &Node, cross: Option<f64>) {
+    /// Where an axis of names or dates begins, ends and is crossed, and the
+    /// units of time it counts in. Those that are not given are written as
+    /// if they were, and what is returned says beside them that Excel is to
+    /// choose: by the bits for that alone it shows every single day.
+    fn dates(&mut self, node: &Node, scaling: &Node, cross: Option<f64>) -> Option<Vec<u8>> {
         let is_dates = node.name == "dateAx";
         let unit = |name: &str| match node.val(name) {
             Some("months") => Some(1),
@@ -2007,9 +2011,9 @@ impl Making<'_, '_> {
         data.u16(least.unwrap_or(0));
         data.u16(most.unwrap_or(0));
         data.u16(major.unwrap_or(1) as u16);
-        data.u16(unit("majorTimeUnit").unwrap_or(0));
+        data.u16(unit("majorTimeUnit").or(base).unwrap_or(0));
         data.u16(minor.unwrap_or(1) as u16);
-        data.u16(unit("minorTimeUnit").unwrap_or(0));
+        data.u16(unit("minorTimeUnit").or(base).unwrap_or(0));
         data.u16(base.unwrap_or(0));
         data.u16(cross.unwrap_or(0));
         let auto = node.flag("auto").unwrap_or(true);
@@ -2017,8 +2021,8 @@ impl Making<'_, '_> {
             [
                 least.is_none(),
                 most.is_none(),
-                major.is_none(),
-                minor.is_none(),
+                major.is_none() && !is_dates,
+                minor.is_none() && !is_dates,
                 is_dates,
                 base.is_none(),
                 cross.is_none(),
@@ -2029,6 +2033,21 @@ impl Making<'_, '_> {
             .fold(0, |sum, (i, set)| sum | u16::from(*set) << i),
         );
         self.out.put(0x1062, &data);
+        let chosen = |tags: [u16; 2]| {
+            let ways = [(major, tags[0]), (minor, tags[1])].into_iter();
+            ways.filter(|(given, _)| given.is_none())
+                .map(|(_, tag)| tag)
+        };
+        let mut piece = Vec::new();
+        for tag in chosen([0x53, 0x54]) {
+            piece.extend(real(tag, 1.));
+        }
+        for tag in chosen([0x6A, 0x6B]) {
+            piece.extend([6, 0]);
+            piece.u16(tag);
+            piece.u16(0x60 + base.unwrap_or(0));
+        }
+        (is_dates && !piece.is_empty()).then_some(piece)
     }
 
     /// The units an axis counts in, whose label is in records older

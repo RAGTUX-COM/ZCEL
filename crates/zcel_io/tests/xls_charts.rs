@@ -860,7 +860,13 @@ fn axes_stay_where_and_as_they_are() {
     let (path, _) = saved_with("chart-dates", dir.path(), |_, text| text);
     let new = dir.path().join("chosen.xls");
     let mut count = 0;
+    let mut chosen = 0;
     with_records(&path, &new, |kind, data, out| {
+        // What is written says that Excel is to choose: that is dropped.
+        if kind == 0x089E && data.len() > 22 && [0x53, 0x54].contains(&data[22]) {
+            chosen += 1;
+            return;
+        }
         if kind != 0x1062 {
             put(out, kind, data);
             return;
@@ -884,6 +890,7 @@ fn axes_stay_where_and_as_they_are() {
         count += 1;
     });
     assert!(count > 4);
+    assert_eq!(chosen, count);
     let told = |path: &std::path::Path| {
         let book = zcel_io::load(path).unwrap().book;
         let target = dir.path().join("told.xlsx");
@@ -904,7 +911,10 @@ fn axes_stay_where_and_as_they_are() {
     let all = told(&new);
     let given = all.iter().filter(|t| t.contains("<c:majorTimeUnit"));
     assert_eq!(given.count(), count / 2);
-    assert!(!all.iter().any(|t| t.contains(r#"majorTimeUnit val="years""#)));
+    assert!(
+        !all.iter()
+            .any(|t| t.contains(r#"majorTimeUnit val="years""#))
+    );
 
     // The value axis of the second axes stands at the third name.
     let (path, _) = saved_with("secondary-axes", dir.path(), |_, text| text);

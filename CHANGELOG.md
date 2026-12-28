@@ -1151,7 +1151,8 @@ ordinary code changes meet the optimised build before a tag.
 - Saving as `.xls` says that a PivotChart becomes a plain chart with one
   level of names, and opening one says so too.
 - Charts in `.xls` files zcel writes look in Excel as they should where
-  they did not: axes of dates have their format, labels with words of their
+  they did not: axes of dates have their format and labels that do not
+  lie on each other, labels with words of their
   own their size, back walls of 3-D charts their color, a second value axis
   its place, and a series without a name no longer gives its chart the
   title "Chart Title".
