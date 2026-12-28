@@ -3777,7 +3777,7 @@ mod tests {
                 font: true,
             },
             Criteria::Icon {
-                style: IconStyle::Flags3,
+                style: IconStyle::Arrows3,
                 index: None,
             },
         ];
@@ -3811,7 +3811,7 @@ mod tests {
             r#"<dynamicFilter type="lastQuarter" val=""#,
             r#"<colorFilter dxfId="0"/>"#,
             r#"<colorFilter dxfId="1" cellColor="0"/>"#,
-            r#"<iconFilter iconSet="3Flags"/>"#,
+            r#"<iconFilter iconSet="3Arrows"/>"#,
             r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState></autoFilter>"#,
         ] {
             assert!(xml.contains(part), "{part}\nin\n{xml}");

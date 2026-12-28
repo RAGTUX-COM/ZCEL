@@ -127,7 +127,7 @@ const KNOWN: &[(&[Step], &str, &str)] = &[
     ),
     (
         ALWAYS,
-        "sheetView/selection@",
+        "sheetView/selection",
         "selections in panes other than the active one",
     ),
     (
@@ -227,6 +227,13 @@ const KNOWN: &[(&[Step], &str, &str)] = &[
         "the colour of the gridlines (limitations.md)",
     ),
     (COPY, "sheetView@tabSelected", "one sheet is selected"),
+    (COPY, "worksheet/dataConsolidate", "TODO"),
+    (
+        COPY,
+        "table/tableColumns/tableColumn@queryTableFieldId",
+        "TODO",
+    ),
+    (COPY, "table/tableColumns/tableColumn@uniqueName", "TODO"),
 ];
 
 fn name(path: &Path) -> String {

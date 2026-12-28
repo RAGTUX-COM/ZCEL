@@ -1153,6 +1153,10 @@ fn merge_sheet(
         "extLst",
         merge_extensions(orig.child("extLst"), built.child("extLst")),
     );
+    replace.insert(
+        "customSheetViews",
+        crate::custom_views::merge(orig.child("customSheetViews"), &built),
+    );
     // Consolidate's settings are the book's when it has them; a source in
     // another file leaves the original's.
     if let Some(c) = built.child("dataConsolidate") {
@@ -2371,6 +2375,11 @@ pub(crate) fn filter_xml(filter: &AutoFilter, sorted: bool, dxfs: &mut Vec<Strin
     }
 }
 
+/// What Excel puts before the icons of Excel 2010, by which it filters and
+/// sorts too: one it finds where the older ones go makes it refuse the
+/// whole file.
+const NEWER_ICONS: &str = r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:"#;
+
 /// The `<sortState>` for `sort`, adding the formats keys by colour refer to
 /// to `dxfs`.
 pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
@@ -2386,7 +2395,9 @@ pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
     }
     out.push_str(&format!(r#" ref="{}">"#, sort.range));
     for key in &sort.keys {
-        out.push_str("<sortCondition");
+        let newer = matches!(key.by, SortBy::Icon { style, index: Some(_) } if style.is_x14());
+        out.push_str(if newer { NEWER_ICONS } else { "<" });
+        out.push_str("sortCondition");
         if key.descending {
             out.push_str(r#" descending="1""#);
         }
@@ -2409,14 +2420,17 @@ pub(crate) fn sort_xml(sort: &SortState, dxfs: &mut Vec<String>) -> String {
                 dxfs.push(color_dxf(color, font));
                 out.push_str(&format!(r#" dxfId="{}""#, dxfs.len() - 1));
             }
-            SortBy::Icon { style, index } => {
-                out.push_str(&format!(r#" iconSet="{}""#, style.name()));
-                if let Some(index) = index {
-                    out.push_str(&format!(r#" iconId="{index}""#));
-                }
-            }
+            // By no icon Excel names no set.
+            SortBy::Icon { index: None, .. } => {}
+            SortBy::Icon {
+                style,
+                index: Some(index),
+            } => out.push_str(&format!(r#" iconSet="{}" iconId="{index}""#, style.name())),
         }
         out.push_str("/>");
+        if newer {
+            out.push_str("</mc:Choice></mc:AlternateContent>");
+        }
     }
     out.push_str("</sortState>");
     out
@@ -2517,11 +2531,26 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
                 if *font { r#" cellColor="0""# } else { "" }
             )
         }
-        Criteria::Icon { style, index } => format!(
-            r#"<iconFilter iconSet="{}"{}/>"#,
-            style.name(),
-            index.map_or_else(String::new, |i| format!(r#" iconId="{i}""#))
-        ),
+        // By no icon Excel names the first set there is.
+        Criteria::Icon { index: None, .. } => r#"<iconFilter iconSet="3Arrows"/>"#.to_owned(),
+        Criteria::Icon {
+            style,
+            index: Some(index),
+        } => {
+            let icon = format!(
+                r#"iconFilter iconSet="{}" iconId="{index}"/>"#,
+                style.name()
+            );
+            if style.is_x14() {
+                // As Excel writes it, with a filter for programs that do
+                // not know the icons, which shows every row.
+                format!(
+                    r#"{NEWER_ICONS}{icon}</mc:Choice><mc:Fallback><customFilters><customFilter val=""/><customFilter operator="notEqual" val=" "/></customFilters></mc:Fallback></mc:AlternateContent>"#
+                )
+            } else {
+                format!("<{icon}")
+            }
+        }
     })
 }
 

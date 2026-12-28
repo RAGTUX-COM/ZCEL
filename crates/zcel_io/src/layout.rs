@@ -133,6 +133,9 @@ pub struct SheetLayout {
     pub sheet_sort: Option<SortState>,
     /// Whether the reader is inside `<autoFilter>`, whose sort is its own.
     in_filter: bool,
+    /// Inside what programs that do not know a filter are to read instead
+    /// of it (`<mc:Fallback>`), which is not what the filter is.
+    in_fallback: bool,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -647,8 +650,8 @@ fn sheet_layout(
                         }
                     }
                 }
-                // Here on a sheet without cells: its `<sheetData/>` has no end.
-                "picture" => layout.background = relationship(&attributes(&e)),
+                // A sheet without cells: `<sheetData/>` has no end.
+                "sheetData" if !started => after_data = true,
                 // Loading reads these with the cells and leaves them out of
                 // the part; a whole worksheet part still has them.
                 "row" => {
@@ -696,6 +699,8 @@ struct OpenColumn {
     and: bool,
     /// It looks at a field of data types, which zcel does not filter by.
     of_field: bool,
+    /// There is something in it, whether zcel reads it or not.
+    filled: bool,
 }
 
 /// Gives the remembered sorts by colour the colours of their formats.
@@ -773,6 +778,24 @@ fn read_filter(
             max: max.and_then(number),
         })
     };
+    if tag == "Fallback" {
+        layout.in_fallback = true;
+    }
+    if layout.in_fallback {
+        return;
+    }
+    let around = [
+        "filterColumn",
+        "extLst",
+        "ext",
+        "AlternateContent",
+        "Choice",
+    ];
+    if let Some(c) = column
+        && !around.contains(&tag)
+    {
+        c.filled = true;
+    }
     if attrs.contains_key("key")
         && let Some(c) = column
     {
@@ -927,15 +950,26 @@ fn read_filter(
             let font = by == "fontColor";
             let by = match by {
                 "cellColor" | "fontColor" => SortBy::Color { color: None, font },
-                "icon" => match attrs.get("iconSet").and_then(|s| IconStyle::from_name(s)) {
-                    Some(style) => SortBy::Icon {
+                // By no icon it names no set either.
+                "icon" => match attrs.get("iconSet").map(|s| IconStyle::from_name(s)) {
+                    Some(Some(style)) => SortBy::Icon {
                         style,
                         index: attrs.get("iconId").and_then(|i| i.parse().ok()),
                     },
-                    None => return,
+                    None => SortBy::Icon {
+                        style: IconStyle::Arrows3,
+                        index: None,
+                    },
+                    Some(None) => {
+                        layout.skipped_filters += 1;
+                        return;
+                    }
                 },
                 "value" => SortBy::Value,
-                _ => return,
+                _ => {
+                    layout.skipped_filters += 1;
+                    return;
+                }
             };
             if let SortBy::Color { .. } = by
                 && let Some(dxf) = attrs.get("dxfId").and_then(|d| d.parse().ok())
@@ -965,7 +999,10 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
     if tag == "autoFilter" {
         layout.in_filter = false;
     }
-    if tag != "filterColumn" {
+    if tag == "Fallback" {
+        layout.in_fallback = false;
+    }
+    if tag != "filterColumn" || layout.in_fallback {
         return;
     }
     let Some(mut c) = column.take() else {
@@ -983,7 +1020,7 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
             .auto_filter
             .as_ref()
             .is_some_and(|f| f.buttonless.contains_key(&c.col));
-        if c.of_field || !shows_all {
+        if c.of_field || c.filled || !shows_all {
             layout.skipped_filters += 1;
         }
         return;
