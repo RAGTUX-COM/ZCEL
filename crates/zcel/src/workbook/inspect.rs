@@ -10,6 +10,7 @@ use gpui::{
 use zcel_core::{InspectItem, PackageParts};
 
 use super::a11y_shell::Access;
+use super::templates::Source;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, Workbook, colors, dialog};
 
@@ -86,10 +87,10 @@ impl Workbook {
     /// What the workbook's file holds that the book does not.
     fn package_parts(&self) -> PackageParts {
         let password = self.keys.file.as_ref();
-        match (&self.path, &self.template) {
-            (Some(path), _) => zcel_io::package_parts(path, password),
-            (None, Some(template)) => zcel_io::package_parts_in(&template.package, password),
-            (None, None) => PackageParts::default(),
+        match self.save_source() {
+            Some(Source::File(path)) => zcel_io::package_parts(&path, password),
+            Some(Source::Package(package)) => zcel_io::package_parts_in(&package, password),
+            None => PackageParts::default(),
         }
     }
 

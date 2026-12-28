@@ -20,9 +20,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
   Office Templates in Documents; a folder chosen in Excel's options is
-  not read, and there are no online templates. A workbook made from a
-  macro-enabled template and brought back by recovery has lost the
-  macros, since recovery copies are `.xlsx`.
+  not read, and there are no online templates.
 - **AutoCorrect.** The words replaced are a short list of zcel's own, not
   Excel's, and so are the abbreviations after which no sentence starts;
   the abbreviations cannot be edited. A word typed with Caps Lock on by
@@ -188,9 +186,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   differences. The Normal style (the book's default font) cannot be
   changed. Pointing at a style does not show it on the cells first. A
   built-in style that is deleted is gone until the book is closed; a
-  saved file does not say so, and the style is offered again. Undoing a
-  paste from another workbook leaves the style it brought in the book. A
-  style's tint is kept to a millionth.
+  saved file does not say so, and the style is offered again. A style's
+  tint is kept to a millionth.
 - **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
   of a selection of up to 100,000 cells; of a larger one, such as whole
   columns, only as far as the sheet is used, where Excel fills every row.
@@ -228,11 +225,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   written as separate characters, count as different here.
 - **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
   outline. On a list of five columns, one of them formulas, 20,000 rows
-  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 4
-  (release build, 2026-12-14). Replacing or removing the subtotals of a
-  list that has them moves its groups once for each subtotal row: 1.5
-  and 0.7 seconds for the smaller list, but 150 and 65 for the larger,
-  and the window waits meanwhile. Where subtotals by a second column are added above their rows and the two sets of groups
+  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 5,
+  and the window waits meanwhile. Replacing the subtotals of a list that
+  has them takes 0.5 and 7 seconds, removing them 0.3 and 2 (release
+  build, 2026-12-27, on a computer busy with other work). Where subtotals
+  by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
@@ -304,8 +301,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet's cells, the texts, the styles, the list of sheets); then zcel
   asks first and names what is lost. Of a damaged part of another kind,
   such as a drawing or a PivotTable, nothing is shown, even if part of it
-  could be read. A file whose list of the workbook's parts
-  (`xl/_rels/workbook.xml.rels`) is damaged is not opened.
+  could be read. Where a list of the file's parts is damaged or missing
+  (`[Content_Types].xml`, `_rels/.rels`, `xl/_rels/workbook.xml.rels`),
+  zcel works it out from the other parts, names it, and a save writes it
+  whole. Excel refuses a file without either of the first two, and without
+  the third repairs it to empty sheets. When several sheets are without
+  their part they are told by their numbers and order, which zcel says, as
+  another program may have numbered them otherwise. A sheet whose part is
+  gone is empty, as in Excel. A file whose `xl/workbook.xml` cannot be
+  read at all is not opened, nor is an `.xlsb` file whose
+  `xl/_rels/workbook.bin.rels` is damaged. Where the workbook's part has
+  another name than that, which Excel takes, zcel shows the cells but not
+  what is beside them, such as column widths and notes, says so, and a save
+  leaves them out. A file that names its sheets' parts in another case than
+  they have opens, but cannot be saved.
 - **Links to other workbooks** are typed, updated from their sources,
   led to another file and broken (Data > Workbook Links), with these
   differences from Excel:
@@ -326,7 +335,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     (`=[Plan.xlsx]Sheet1!A1`) needs that workbook to be open and saved.
     Excel links to an unsaved one too, and asks for a file it cannot
     find. Cells of another workbook are typed, not pointed at: clicking
-    in the other window while typing a formula writes nothing.
+    in the other window while typing a formula writes nothing. Nor can a
+    dialog's cells be pointed at in another window of the workbook, which
+    waits until the dialog is closed.
   - `SUMIF`, `COUNTIF` and the other functions that take only a range
     give `#VALUE!` for another workbook's cells, as Excel does for a
     closed source; Excel calculates them while the source is open.
@@ -1234,11 +1245,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
-    the Header and Footer dialogs, Format Text and the picture buttons
-    are disabled (pictures are put in and formatted from the Header &
-    Footer tab). A header's sections are typed on one line each, with
-    Excel's codes shown as codes. The margins' picture does not show
-    the margins moving.
+    the Header and Footer dialogs, Format Text are disabled. A header's
+    sections are typed on one line each, with Excel's codes shown as
+    codes. The margins' picture does not show the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
   - *Copy as Picture, Paste > Picture.* The picture is an image of two
@@ -1248,8 +1257,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     as far as the sheet is used, and cells more than 16,384 pixels wide or
     tall not at all; what Excel does with those was not measured. Controls
     are left out of a picture of drawings. Paste > Picture is for cells
-    copied in the same workbook, and there is no Linked Picture: one of a
-    file shows the image Excel saved in it and does not follow its cells.
+    copied in the same workbook.
+  - *Linked Picture.* Paste > Linked Picture is for cells copied in the
+    same workbook, and there is no Camera button. The cells a linked
+    picture shows cannot be changed: the formula bar does not show its
+    formula. One of a file, the Camera's too, shows the image saved in it
+    until something in the workbook changes. One whose cells are deleted,
+    are in another workbook, or are more than sixteen million pixels
+    stays as it was drawn last. On another sheet than the one shown it is
+    drawn again when that sheet is shown, and before a save, a print or
+    an export. An `.xlsb` file has linked pictures for Excel, but
+    zcel does not show those of one it opens; an `.ods` file is saved
+    without them, which the save says.
   - *Create from Selection, Define Name, Use in Formula.* A name
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it
@@ -1356,7 +1375,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the
   crash to anyone, and does not offer Excel's Document Recovery pane:
-  each recovered workbook opens in a window with a notice.
+  each recovered workbook opens in a window with a notice. A copy holds
+  what a save would have kept: of a damaged file it can be without what
+  could not be read, which the notice names, and which the file itself
+  has until you save over it.
 - **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 - **Themes.** Office Theme offers Excel's Use system setting, White and

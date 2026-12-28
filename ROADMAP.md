@@ -731,7 +731,8 @@ clipboard, on all three platforms.
   `.xlsx` copy under the configuration directory's `recovery` folder, with
   a sidecar naming the file; a save or a close removes the copy. Copies a
   crash left behind open at the next launch as unsaved changes to their
-  files, with a notice saying so.
+  files, with a notice saying so. Since 2026-12-27 the copies are `.xlsm`
+  and keep macros.
 - **M** ~~Reload prompt when the file changes on disk.~~ Done 2026-11-09. Each
   window checks its file's modification time every two seconds; a change
   made elsewhere asks to Reload or Keep This Version (warning when there
@@ -1509,7 +1510,9 @@ The one item left open is the accessibility tree, which waits on GPUI.
   headings, page order, black and white, draft, how errors print,
   headers and footers (their `&L/&C/&R` strings with `&P &N &D &T &F &Z
   &A` and the bold, italic, underline, font, size and colour codes,
-  first-page and even-page variants kept), print areas, title rows and
+  first-page and even-page variants kept; since 2026-12-27 a new print
+  area or titles keep the comment of their name, as `Name.Comment` was in
+  Excel 365 after Set and Add to Print Area), print areas, title rows and
   columns and manual breaks; it follows inserted and deleted rows and
   columns and is copied with the sheet. `zcel_io/src/print.rs` reads
   and writes `printOptions`, `pageMargins`, `pageSetup`,
@@ -1548,7 +1551,12 @@ The one item left open is the accessibility tree, which waits on GPUI.
   page item of its own, written with a text matrix); data bars and
   icon sets; printing the selection or the whole workbook from a
   choice in the preview, the workbook's pages numbered straight on as
-  Excel numbers them; View > Page Breaks, which draws automatic breaks
+  Excel numbers them (since 2026-12-27 Different First Page and Different
+  Odd & Even Pages count over the whole job too, and the pages after a
+  sheet with its own first page number go on from it: seven books exported
+  to PDF by Excel 365 are the cases of
+  `first_and_even_pages_count_over_the_whole_job` in `print/job.rs`);
+  View > Page Breaks, which draws automatic breaks
   dashed and manual ones solid in the cell area, paginating once per
   change; and the first-page and even-page headers and footers in Page
   Setup. Gaps: SVG pictures are left out of the page; rotated text is
@@ -1597,7 +1605,17 @@ The one item left open is the accessibility tree, which waits on GPUI.
   columns are inserted, so zcel leaves it too, and undo has no panes
   to put back. Quit with several windows on an unsaved book was run on
   screen and fixed: it asks once, Cancel keeps every window, and Quit
-  now runs deferred so the key window is not skipped.
+  now runs deferred so the key window is not skipped. Since 2026-12-27
+  the other windows wait while one has a dialog, a question or a running
+  tool (`hold_siblings` in `workbook/windows.rs`): a dialog keeps
+  addresses as typed, and a change made elsewhere moved the cells from
+  under them. Measured in Excel 365 with two windows on a book: the Sort
+  dialog disables every window; Goal Seek and Consolidate leave them
+  enabled for pointing at cells, but a click and keys sent to the other
+  window changed nothing. The ToolPak's and Solver's own dialogs could not
+  be measured. Decided: only the same workbook's windows wait, not those
+  of other workbooks. Held by the tests of `windows.rs`, one of which
+  opens every dialog the ribbon has.
 - **M** ~~Rich text runs in cells (read, render, write; editing later).~~
   Done 2026-11-09. `zcel_core::rich` has `RichText` (runs, with
   phonetic guides kept as raw XML) and `RunFont` (font name, size,
@@ -6043,6 +6061,39 @@ found") come back from zcel's save with nothing dropped, and
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
   protection, files with a password to open.
   Shapes and text boxes: done 2026-12-27, see "Saving as `.ods`" below.
+- **M** ~~Files whose lists of parts are damaged, and what recovery leaves
+  out.~~ Done 2026-12-27: `zcel_io/src/package/mend.rs` works out
+  `[Content_Types].xml`, `_rels/.rels` and `xl/_rels/workbook.xml.rels`
+  from the parts there are, their names, their content types and the
+  workbook's ids, for loading (`Archive::mend`) and saving (`Damage::of`)
+  alike. Loading names the part, the sheets told by their order, those
+  whose part is gone and the parts no sheet is left for. Parts that do not
+  unpack, or whose entry in the zip is overwritten, no longer fail the load
+  or the save. A save into a file that is no workbook any more says that
+  what zcel does not show goes with it. Measured in Excel 365: without
+  either of the first two it refuses the file, without the third it repairs
+  it to empty sheets; it opens what zcel saves of them without repair. It
+  also opens files with a byte order mark or UTF-16 in the lists, and with
+  backslashes or another case in targets and names, and so does zcel,
+  which takes none of these for damaged. Recovery copies are
+  `.xlsm`, so they keep macros, those of a template too; those of versions
+  before (`.xlsx`) are still found. What a copy lacks is noted beside it
+  (`.lacks`; for an encrypted workbook without naming parts) and said when
+  it is recovered, and where the workbook's file is gone, the copy stands
+  in for it, as it does where that file cannot be read or is cut short. A
+  copy made without the file has the sheet numbers of the file
+  (`package::numbered`), by which later copies and saves find each sheet's
+  parts. Tests: `zcel_io/tests/damaged_packages.rs` (also ids twice,
+  targets outside the package or in a circle, and a thousand sheets with ten
+  thousand relationships, with a limit on the time), `damaged_parts.rs`,
+  `workbook/recovery.rs`. Left: a file whose `xl/workbook.xml` cannot be
+  read at all is refused, as is an `.xlsb` file with a damaged
+  `workbook.bin.rels`; a workbook part of a name other than
+  `xl/workbook.xml` loads without what is beside the cells, and a save
+  writes the file from scratch; a file whose sheets are named in another
+  case than their parts opens and cannot be saved; copying a chart
+  or shape zcel does not make out of a file with a damaged list does not
+  read the mended one.
 
 ### 0.4-C. Everyday editing
 
@@ -6508,11 +6559,21 @@ Names groups runs; none is shown disabled.
   Picture done 2026-12-25: `zcel_io/src/range_picture.rs` draws what
   `print::layout_range` lays out, and `workbook/copy_picture.rs` has the
   dialog; the size, the gridlines and what a fill covers are as in the
-  metafiles `Range.CopyPicture` made. Left: Linked Picture, which needs a
-  picture that is drawn again when its cells change and, to be saved, the
-  `a14:cameraTool` picture with its legacy VML shape (`x:FmlaPict`,
-  `x:Camera`); links to another window's workbook; a cut leaves its formats and conditional formats
-  behind.
+  metafiles `Range.CopyPicture` made. Linked Picture done 2026-12-27: a picture
+  keeps the formula of the cells it shows (`DrawingKind::pictured_cells`),
+  which follows them as a formula does; `state/linked_pictures.rs` draws
+  it again when the cells look different, which is no step to undo;
+  `package/linked_pictures.rs` reads and writes the `a14:cameraTool`
+  picture and its legacy VML shape, the Camera's too. Excel made the
+  fixture (`tools/oracle/windows/make-linked-pictures.ps1`) and, with
+  `-Check`, read each formula and size back from files zcel wrote, once
+  a sheet was copied with its notes too. Tests:
+  `zcel_io/tests/linked_pictures.rs`, `state::linked_pictures`,
+  `workbook::copy_picture`. Decided: what a file has shows until
+  something in the workbook changes, so that opening one changes nothing.
+  Left: changing the formula of a linked picture in the formula bar, and
+  the Camera button; links to another window's workbook; a cut leaves its
+  formats and conditional formats behind.
 - **M** ~~Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.~~
@@ -6613,9 +6674,12 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   in Excel (`tests/fixtures/subtotal.txt`, recorded by
   `tools/oracle/windows/data-tools.ps1`), and `book/batch.rs` makes them
   as one step, all or none. The dialog is `workbook/subtotal.rs`, its
-  step in the grid `state/data_tools.rs`. Left: a long list with many
-  groups is slow, since each row goes in by itself
-  (`docs/limitations.md`).
+  step in the grid `state/data_tools.rs`. ~~Left: a long list with many
+  groups is slow, since each row goes in by itself.~~ Since 2026-12-27
+  the outline and the hidden rows move in one pass over a batch of rows
+  (`outline::shift_runs`), held by `runs_move_groups_as_the_edits_do_in_turn`
+  against the rows moved one at a time; times are in
+  `docs/limitations.md`.
 - **M** ~~Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique
@@ -7376,8 +7440,12 @@ dashed outline.
   and footers: read from and written to the sheet's own VML
   (`package/header_pictures.rs`), laid out at the places Excel's PDF has
   them (`zcel_io/tests/header_pictures.rs`), shown in Page Layout view,
-  put in and formatted from the Header & Footer tab. Left: SVG pictures;
-  the picture buttons of Page Setup's Header and Footer dialogs.
+  put in and formatted from the Header & Footer tab. The picture
+  buttons of Page Setup's Header and Footer dialogs done 2026-12-27
+  (`workbook/header_picture.rs`; test
+  `headers_are_chosen_ready_made_or_written_in_the_header_dialog`): the
+  picture is the setup's being made, so Cancel in either dialog leaves
+  the sheet's as it was. Left: SVG pictures.
 - **S** ~~Symbol: the dialog of a font's characters by subset, with
   recently used symbols and special characters. Done when a symbol it
   inserts is the character Excel inserts.~~ Done 2026-12-24: Insert >

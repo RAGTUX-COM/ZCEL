@@ -47,7 +47,9 @@ pub(crate) mod damage;
 pub(crate) mod drawings;
 mod equations;
 pub(crate) mod header_pictures;
+mod linked_pictures;
 pub(crate) mod links;
+pub(crate) mod mend;
 mod objects;
 mod pivot_filters;
 mod pivot_formats;
@@ -237,6 +239,49 @@ pub(crate) fn of_format(package: &[u8], format: Format) -> Result<Vec<u8>, Error
     })
 }
 
+/// `package` with the parts a save goes by under the names Excel gives them,
+/// where another program wrote those in another case or with backslashes:
+/// loading finds them so, and they are no less there for a save.
+pub(crate) fn with_usual_names(package: Vec<u8>) -> Result<Vec<u8>, Error> {
+    let Ok(mut zip) = ZipArchive::new(Cursor::new(&package[..])) else {
+        return Ok(package);
+    };
+    let names: Vec<Option<String>> = (0..zip.len())
+        .map(|i| Some(zip.name_for_index(i)?.ok()?.into_owned()))
+        .collect();
+    let there: HashSet<&str> = names.iter().flatten().map(|n| &**n).collect();
+    let usual = |name: &String| {
+        let plain = name.replace('\\', "/");
+        let known = [WORKBOOK, WORKBOOK_RELS, CONTENT_TYPES, mend::PACKAGE_RELS];
+        let known = known.iter().find(|k| k.eq_ignore_ascii_case(&plain));
+        let usual = known.map_or(plain, |k| (*k).to_owned());
+        (usual != *name && !there.contains(&*usual)).then_some(usual)
+    };
+    let mut given: HashSet<String> = HashSet::new();
+    let renamed: Vec<Option<String>> = (names.iter())
+        .map(|name| usual(name.as_ref()?).filter(|usual| given.insert(usual.clone())))
+        .collect();
+    if given.is_empty() {
+        drop(zip);
+        return Ok(package);
+    }
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (i, usual) in renamed.into_iter().enumerate() {
+        // One that is damaged so far that it cannot be copied leaves the
+        // package as it is, for `Damage::of` to say so.
+        let Ok(entry) = zip.by_index_raw(i) else {
+            drop(zip);
+            return Ok(package);
+        };
+        match usual {
+            Some(usual) => out.raw_copy_file_rename(entry, usual),
+            None => out.raw_copy_file(entry),
+        }
+        .map_err(zip_error)?;
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
 /// Whether `bytes` are an xlsx package: a zip with a workbook part.
 pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
@@ -268,6 +313,55 @@ pub(crate) fn sheet_file_ids(archive: &Archive) -> Vec<(String, u32)> {
             Some((tag.get("name")?, tag.get("sheetId")?.parse().ok()?))
         })
         .collect()
+}
+
+/// `generated`, which goes into no file, with the numbers `file_ids` the
+/// book's sheets have from theirs in place of its own: a workbook read from
+/// it, as from a recovery copy, may be saved into that file yet, or this be
+/// saved into for a book of that file, and neither is to take one sheet for
+/// another.
+pub(crate) fn numbered(generated: Vec<u8>, file_ids: &[Option<u32>]) -> Result<Vec<u8>, Error> {
+    if file_ids.iter().all(Option::is_none) {
+        return Ok(generated);
+    }
+    let mut next = zcel_core::free_number(file_ids.iter().flatten().copied());
+    let mut taken = HashSet::new();
+    let ids: Vec<u32> = (file_ids.iter())
+        .map(|id| {
+            let own = id.filter(|&id| id > 0 && taken.insert(id));
+            own.unwrap_or_else(|| {
+                next += 1;
+                next - 1
+            })
+        })
+        .collect();
+    // The writer numbers them by their order, from 1.
+    let of = |was: u32| ids.get((was as usize).checked_sub(1)?).copied();
+    crate::patched(&generated, |name, xml| {
+        if name != WORKBOOK {
+            return None;
+        }
+        let mut doc = Doc::parse(xml)?;
+        for child in &mut doc.children {
+            match local(&child.name) {
+                "sheets" => {
+                    let sheets = children(&child.xml).into_iter().map(|sheet| {
+                        let mut tag = Tag::parse(&sheet.xml)?;
+                        let id = of(tag.get("sheetId")?.parse().ok()?)?;
+                        tag.set("sheetId", id.to_string());
+                        Some(tag.to_xml(""))
+                    });
+                    let sheets = sheets.collect::<Option<String>>()?;
+                    child.xml = format!("<sheets>{sheets}</sheets>");
+                }
+                "customWorkbookViews" => {
+                    child.xml = crate::custom_views::renumbered(&child.xml, of);
+                }
+                _ => {}
+            }
+        }
+        Some(doc.to_xml())
+    })
 }
 
 /// The `original` package with the parts of `generated` the book models
@@ -318,18 +412,25 @@ pub(crate) fn merge(
     // Where each of the book's sheets goes: its original part, or a new one.
     let mut taken: HashSet<String> = orig_names.iter().cloned().collect();
     let mut matched: HashSet<u32> = HashSet::new();
+    let mut shared: HashSet<&str> = HashSet::new();
     let mut next_sheet_id = zcel_core::free_number(orig_sheets.iter().map(|s| s.sheet_id));
+    // Counted on from here: working out a free one goes through them all.
+    let mut next_rid = u64::from(rels.fresh_number());
+    let mut next_part = 1;
     let mut placed: Vec<Placed> = Vec::new();
     for (gen_sheet, file_id) in gen_sheets.iter().zip(file_ids) {
+        // Of several sheets that name one part, as Excel opens them, the
+        // first keeps it and the others get one of their own.
         let original = file_id.and_then(|id| {
-            orig_sheets
-                .iter()
-                .position(|o| o.sheet_id == id && !matched.contains(&id))
+            orig_sheets.iter().position(|o| {
+                o.sheet_id == id && !matched.contains(&id) && !shared.contains(&*o.part)
+            })
         });
         match original {
             Some(index) => {
                 let o = &orig_sheets[index];
                 matched.insert(o.sheet_id);
+                shared.insert(&o.part);
                 placed.push(Placed {
                     tag: gen_sheet.tag.clone(),
                     sheet_id: o.sheet_id,
@@ -339,8 +440,9 @@ pub(crate) fn merge(
                 });
             }
             None => {
-                let part = fresh_sheet_part(&mut taken);
-                let rid = rels.fresh_id();
+                let part = fresh_sheet_part(&mut taken, &mut next_part);
+                let rid = format!("rId{next_rid}");
+                next_rid += 1;
                 rels.add(
                     &rid,
                     WORKSHEET_REL,
@@ -363,8 +465,17 @@ pub(crate) fn merge(
             }
         }
     }
+    let kept_sheets: HashSet<usize> = placed.iter().filter_map(|p| p.original).collect();
+    let kept_ids: HashSet<&str> = placed.iter().map(|p| &*p.rid).collect();
+    let mut dropped: HashSet<&str> = HashSet::new();
     for (index, o) in orig_sheets.iter().enumerate() {
-        if placed.iter().any(|p| p.original == Some(index)) {
+        if kept_sheets.contains(&index) {
+            continue;
+        }
+        if !kept_ids.contains(&*o.rid) {
+            dropped.insert(&o.rid);
+        }
+        if shared.contains(&*o.part) {
             continue;
         }
         // Its drawing and charts go with it.
@@ -375,8 +486,10 @@ pub(crate) fn merge(
         }
         removed.insert(o.part.clone());
         removed.insert(rels_part(&o.part));
-        rels.remove(|r| r.id == o.rid);
         types.remove_part(&o.part);
+    }
+    if !dropped.is_empty() {
+        rels.remove(|r| dropped.contains(&*r.id));
     }
 
     // Differential formats: the original's that something kept still refers
@@ -1343,11 +1456,15 @@ fn for_each_dxf_id(xml: &str, mut map: impl FnMut(u32) -> Option<u32>) -> String
     }
 }
 
-fn fresh_sheet_part(taken: &mut HashSet<String>) -> String {
-    (1..)
-        .map(|n| format!("xl/worksheets/sheet{n}.xml"))
-        .find(|name| taken.insert(name.clone()))
-        .expect("some number is free")
+/// A worksheet part's name that is not `taken`, from the number `next` on.
+fn fresh_sheet_part(taken: &mut HashSet<String>, next: &mut usize) -> String {
+    loop {
+        let name = format!("xl/worksheets/sheet{next}.xml");
+        *next += 1;
+        if taken.insert(name.clone()) {
+            return name;
+        }
+    }
 }
 
 /// The relationships part of `part`: `xl/worksheets/sheet1.xml` has
@@ -1360,7 +1477,9 @@ fn rels_part(part: &str) -> String {
 }
 
 /// The part a relationship target names, relative to the part in `base`.
-fn resolve(base: &str, target: &str) -> String {
+/// Some programs write backslashes, which lead to the same part.
+pub(crate) fn resolve(base: &str, target: &str) -> String {
+    let target = &*target.replace('\\', "/");
     if let Some(absolute) = target.strip_prefix('/') {
         return absolute.to_owned();
     }
@@ -1467,11 +1586,15 @@ impl Rels {
     }
 
     fn fresh_id(&self) -> String {
+        format!("rId{}", self.fresh_number())
+    }
+
+    fn fresh_number(&self) -> u32 {
         let all = self.all();
         let used = all
             .iter()
             .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok());
-        format!("rId{}", zcel_core::free_number(used))
+        zcel_core::free_number(used)
     }
 
     /// The elements, to change them.
@@ -1564,33 +1687,58 @@ impl TypesByPart {
 }
 
 impl Types {
+    /// A list with nothing in it yet.
+    fn empty() -> Self {
+        Self {
+            doc: Doc {
+                prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                    .to_owned(),
+                root: Tag {
+                    name: "Types".to_owned(),
+                    attrs: vec![(
+                        "xmlns".to_owned(),
+                        "http://schemas.openxmlformats.org/package/2006/content-types".to_owned(),
+                    )],
+                },
+                children: Vec::new(),
+            },
+        }
+    }
+
     fn parse(xml: &str) -> Option<Self> {
         Doc::parse(xml).map(|doc| Self { doc })
     }
 
+    /// Whether `child` could be the `Override` of the part called `name`: a
+    /// name is written as it is but for entities. Going through all of a
+    /// long list for each part, reading only those is what bounds the time.
+    fn may_name(child: &Child, name: &str) -> bool {
+        child.xml.contains(name) || child.xml.contains('&')
+    }
+
     /// The content type of `part`, by override or by extension.
     fn type_of(&self, part: &str) -> Option<String> {
-        let name = format!("/{part}");
-        let tags: Vec<Tag> = self
-            .doc
-            .children
-            .iter()
-            .filter_map(|c| Tag::parse(&c.xml))
-            .collect();
-        if let Some(t) = tags
-            .iter()
-            .find(|t| local(&t.name) == "Override" && t.get("PartName").as_deref() == Some(&name))
-        {
-            return t.get("ContentType");
+        if let Some(tag) = self.override_tag(part) {
+            return tag.get("ContentType");
         }
         let extension = part.rsplit('.').next()?;
-        tags.iter()
+        (self.doc.children.iter())
+            .filter(|c| local(&c.name) == "Default")
+            .filter_map(|c| Tag::parse(&c.xml))
             .find(|t| {
-                local(&t.name) == "Default"
-                    && t.get("Extension")
-                        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+                t.get("Extension")
+                    .is_some_and(|e| e.eq_ignore_ascii_case(extension))
             })
             .and_then(|t| t.get("ContentType"))
+    }
+
+    /// The first `Override` for `part`.
+    fn override_tag(&self, part: &str) -> Option<Tag> {
+        let name = format!("/{part}");
+        (self.doc.children.iter())
+            .filter(|c| local(&c.name) == "Override" && Self::may_name(c, &name))
+            .filter_map(|c| Tag::parse(&c.xml))
+            .find(|t| t.get("PartName").as_deref() == Some(&name))
     }
 
     /// All of them, for one who asks after many parts: [`Self::type_of`]
@@ -1615,13 +1763,7 @@ impl Types {
 
     /// The content type an `Override` gives `part`, if one does.
     fn override_of(&self, part: &str) -> Option<String> {
-        let name = format!("/{part}");
-        self.doc
-            .children
-            .iter()
-            .filter_map(|c| Tag::parse(&c.xml))
-            .find(|t| local(&t.name) == "Override" && t.get("PartName").as_deref() == Some(&name))
-            .and_then(|t| t.get("ContentType"))
+        self.override_tag(part)?.get("ContentType")
     }
 
     fn add_default(&mut self, extension: &str, content_type: &str) {
@@ -1648,9 +1790,10 @@ impl Types {
     fn remove_part(&mut self, part: &str) {
         let name = format!("/{part}");
         self.doc.children.retain(|c| {
-            Tag::parse(&c.xml)
-                .and_then(|t| t.get("PartName"))
-                .is_none_or(|p| p != name)
+            !Self::may_name(c, &name)
+                || Tag::parse(&c.xml)
+                    .and_then(|t| t.get("PartName"))
+                    .is_none_or(|p| p != name)
         });
     }
 
@@ -1669,7 +1812,8 @@ impl Types {
     fn set_type(&mut self, part: &str, content_type: &str) {
         let name = format!("/{part}");
         for child in &mut self.doc.children {
-            if let Some((mut tag, inner)) = split_element(&child.xml)
+            if Self::may_name(child, &name)
+                && let Some((mut tag, inner)) = split_element(&child.xml)
                 && tag.get("PartName").as_deref() == Some(&name)
             {
                 tag.set("ContentType", escape(content_type));
@@ -1791,6 +1935,8 @@ pub(crate) struct Doc {
 
 impl Doc {
     pub(crate) fn parse(xml: &str) -> Option<Self> {
+        // The reader does not count a byte order mark in its places.
+        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
         let mut reader = Reader::from_str(xml);
         let mut depth = 0usize;
         let mut prolog_end = 0;
