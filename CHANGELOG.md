@@ -1076,6 +1076,9 @@ ordinary code changes meet the optimised build before a tag.
 - Labels that say the text of cells typed without their sheet follow the
   cells in Excel as well. They are saved for the points the series has
   now, also when its range was changed in the same go.
+- So do the title and the series of a chart whose cells are typed without
+  their sheet in Select Data (`B2:B9`), or as a name: Excel showed the
+  chart and no longer changed it with the cells.
 - Charts with a look for each of thousands of points or labels are saved
   many times faster after a change to them.
 - Parts of a chart changed twice keep what the first change set. A data
