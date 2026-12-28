@@ -144,14 +144,14 @@ pub use consolidate::{ConsolidateError, Consolidation};
 pub use contents::{SheetItem, SheetItemKind, SheetItemPlace};
 pub use controls::{Pick, Work};
 pub use create_names::{LabelSides, name_from_label};
-pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot};
+pub use custom_views::{CustomView, HiddenView, SheetCustomView, ViewsSnapshot, new_guid};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::marked_decorative;
 pub use drawings::{
-    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Drawing, DrawingId, DrawingKind,
-    DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing, Marker, Picture,
-    PictureFormat, Rules,
+    Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
+    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
+    Marker, Picture, PictureFormat, Rules,
 };
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};

@@ -2533,6 +2533,20 @@ mod tests {
                 ))],
             ),
             (
+                "Choose a SmartArt Graphic",
+                vec![Act(Box::new(crate::workbook::diagrams::InsertSmartArt))],
+            ),
+            (
+                "SmartArt Text",
+                vec![
+                    Grid(|s| {
+                        let layout = zcel_io::diagrams::OwnLayout::Steps;
+                        s.insert_diagram(layout, "One\nTwo").unwrap();
+                    }),
+                    Act(Box::new(crate::workbook::diagrams::EditSmartArt)),
+                ],
+            ),
+            (
                 "Insert Function",
                 vec![
                     Grid(|s| select(s, "E5", "E5")),
@@ -2769,12 +2783,21 @@ mod tests {
                 .collect();
             if defaults.len() == 1 {
                 let default = defaults[0];
-                if dialog_keys::press(&kinds, current, Key::Enter) != Outcome::Press(default) {
+                // Custom Lists' "List entries" has several lines, and Enter
+                // there starts the next entry, as Excel's dialog says. So
+                // do the lines of SmartArt, where its dialogs start.
+                let own_enter = |at: usize| match name {
+                    "Custom Lists" => at == 5,
+                    "Choose a SmartArt Graphic" => at == 5,
+                    "SmartArt Text" => at == 0,
+                    _ => false,
+                };
+                let starts = name.contains("SmartArt");
+                if !starts
+                    && dialog_keys::press(&kinds, current, Key::Enter) != Outcome::Press(default)
+                {
                     faults.push(format!("{name}: Enter does not press its default button"));
                 }
-                // Custom Lists' "List entries" has several lines, and Enter
-                // there starts the next entry, as Excel's dialog says.
-                let own_enter = |at: usize| name == "Custom Lists" && at == 5;
                 for at in (0..kinds.len()).filter(|i| kinds[*i] != Kind::Button) {
                     if own_enter(at) {
                         continue;

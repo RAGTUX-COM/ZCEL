@@ -752,8 +752,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, M 1
-  runs nothing (SmartArt is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; N, S C
+  runs nothing (Screenshot is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -1580,8 +1580,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 402 run a zcel command, 36 are missing
-(14 shown disabled, 22 left out with their groups), and 28 are out of
+Counts over the 466 controls: 403 run a zcel command, 35 are missing
+(13 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1667,7 +1667,7 @@ KeyTip N.
 | 6 |  | Shapes | dropdown | large | N, S H | `shape_tools::ShapesGallery`, a gallery over the window | yes | `shapes` 32/16 |
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
-| 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
+| 9 |  | SmartArt... | button | small | N, M 1 | `diagrams::InsertSmartArt`, a dialog of five layouts | yes | zcel `smartart` 32/16 |
 | 10 |  | Screenshot | dropdown | small | N, S C | menu: Available Windows... (`screenshot::ScreenshotWindow`), Screen Clipping (`screenshot::ScreenClipping`) | yes | `zcel_screenshot` 32/16 |
 | 11 | Controls | Checkbox | button | large | N, C B | `checkboxes::InsertCheckbox` | yes | `checkbox_checked` 24→32/16 |
 | 12 | Charts | Recommended Charts | button | large | N, R | `insert_chart::InsertChartDialog` (the Insert Chart dialog; zcel has no Recommended Charts page) | yes | compose: data_bar_vertical + lightbulb |

@@ -15,9 +15,9 @@ use zcel_core::TextBuffer;
 use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
-    commands, copy_picture, create_names, custom_lists, custom_views, dialog, error_checking,
-    forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages, screenshot,
-    series_dialog, signature_line, special_dialog, spelling, toolpak, what_if, working,
+    commands, copy_picture, create_names, custom_lists, custom_views, diagrams, dialog,
+    error_checking, forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages,
+    screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak, what_if, working,
     zoom_dialog,
 };
 
@@ -25,6 +25,7 @@ use super::{
 pub(super) enum Form {
     Series(series_dialog::SeriesDialog),
     CustomLists(custom_lists::CustomListsDialog),
+    Diagram(Box<diagrams::DiagramDialog>),
     AutoCorrect(Box<autocorrect::AutoCorrectDialog>),
     Spelling(Box<spelling::SpellingDialog>),
     CustomDictionary(spelling::CustomDictionaryDialog),
@@ -92,6 +93,7 @@ impl FormsUi {
             Form::HeaderPicture(d) => d.buffer(),
             Form::MoveChart(d) => d.buffer(),
             Form::CustomLists(d) => d.buffer(),
+            Form::Diagram(d) => d.buffer(),
             Form::AutoCorrect(d) => d.buffer(),
             Form::Spelling(d) => d.buffer(),
             Form::CustomDictionary(d) => d.buffer(),
@@ -132,6 +134,7 @@ impl FormsUi {
             Form::HeaderPicture(d) => d.buffer_ref(),
             Form::MoveChart(d) => d.buffer_ref(),
             Form::CustomLists(d) => d.buffer_ref(),
+            Form::Diagram(d) => d.buffer_ref(),
             Form::AutoCorrect(d) => d.buffer_ref(),
             Form::Spelling(d) => d.buffer_ref(),
             Form::CustomDictionary(d) => d.buffer_ref(),
@@ -171,7 +174,16 @@ impl FormsUi {
         match &self.dialog {
             Some(Form::CustomLists(d)) => d.in_lines(),
             Some(Form::Signature(d)) => d.in_lines(),
+            Some(Form::Diagram(d)) => d.in_lines(),
             _ => false,
+        }
+    }
+
+    /// What Enter puts in that field.
+    fn line_break(&self) -> String {
+        match &self.dialog {
+            Some(Form::Diagram(d)) => d.line_break(),
+            _ => "\n".to_owned(),
         }
     }
 
@@ -264,9 +276,10 @@ impl Workbook {
         dialog::panel(title, width, self.bar_height() + 24., window, cx)
             .key_context("FormDialog")
             .track_focus(&self.forms.focus)
-            .on_action(
-                cx.listener(|this, _: &Confirm, _, cx| in_lines(this, cx, |b| b.insert("\n"))),
-            )
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
+                let line = this.forms.line_break();
+                in_lines(this, cx, |b| b.insert(&line));
+            }))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
                 in_lines(this, cx, |b| {
                     b.move_line(true, false);
@@ -288,6 +301,7 @@ impl Workbook {
         let panel = match shown {
             Form::Series(d) => self.series_panel(d, window, cx),
             Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
+            Form::Diagram(d) => self.diagram_panel(d, window, cx),
             Form::AutoCorrect(d) => self.autocorrect_panel(d, window, cx),
             Form::Spelling(d) => self.spelling_panel(d, window, cx),
             Form::CustomDictionary(d) => self.custom_dictionary_panel(d, window, cx),

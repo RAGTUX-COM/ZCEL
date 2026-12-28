@@ -731,7 +731,8 @@ clipboard, on all three platforms.
   `.xlsx` copy under the configuration directory's `recovery` folder, with
   a sidecar naming the file; a save or a close removes the copy. Copies a
   crash left behind open at the next launch as unsaved changes to their
-  files, with a notice saying so.
+  files, with a notice saying so. Since 2026-12-27 the copies are `.xlsm`
+  and keep macros.
 - **M** ~~Reload prompt when the file changes on disk.~~ Done 2026-11-09. Each
   window checks its file's modification time every two seconds; a change
   made elsewhere asks to Reload or Keep This Version (warning when there
@@ -6059,6 +6060,39 @@ found") come back from zcel's save with nothing dropped, and
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
   protection, files with a password to open.
+- **M** ~~Files whose lists of parts are damaged, and what recovery leaves
+  out.~~ Done 2026-12-27: `zcel_io/src/package/mend.rs` works out
+  `[Content_Types].xml`, `_rels/.rels` and `xl/_rels/workbook.xml.rels`
+  from the parts there are, their names, their content types and the
+  workbook's ids, for loading (`Archive::mend`) and saving (`Damage::of`)
+  alike. Loading names the part, the sheets told by their order, those
+  whose part is gone and the parts no sheet is left for. Parts that do not
+  unpack, or whose entry in the zip is overwritten, no longer fail the load
+  or the save. A save into a file that is no workbook any more says that
+  what zcel does not show goes with it. Measured in Excel 365: without
+  either of the first two it refuses the file, without the third it repairs
+  it to empty sheets; it opens what zcel saves of them without repair. It
+  also opens files with a byte order mark or UTF-16 in the lists, and with
+  backslashes or another case in targets and names, and so does zcel,
+  which takes none of these for damaged. Recovery copies are
+  `.xlsm`, so they keep macros, those of a template too; those of versions
+  before (`.xlsx`) are still found. What a copy lacks is noted beside it
+  (`.lacks`; for an encrypted workbook without naming parts) and said when
+  it is recovered, and where the workbook's file is gone, the copy stands
+  in for it, as it does where that file cannot be read or is cut short. A
+  copy made without the file has the sheet numbers of the file
+  (`package::numbered`), by which later copies and saves find each sheet's
+  parts. Tests: `zcel_io/tests/damaged_packages.rs` (also ids twice,
+  targets outside the package or in a circle, and a thousand sheets with ten
+  thousand relationships, with a limit on the time), `damaged_parts.rs`,
+  `workbook/recovery.rs`. Left: a file whose `xl/workbook.xml` cannot be
+  read at all is refused, as is an `.xlsb` file with a damaged
+  `workbook.bin.rels`; a workbook part of a name other than
+  `xl/workbook.xml` loads without what is beside the cells, and a save
+  writes the file from scratch; a file whose sheets are named in another
+  case than their parts opens and cannot be saved; copying a chart
+  or shape zcel does not make out of a file with a damaged list does not
+  read the mended one.
 
 ### 0.4-C. Everyday editing
 
@@ -8868,8 +8902,75 @@ under "Not planned" with its reason.
     own, and only of use when Excel calls the result valid. Lines of other
     providers are shown and kept, not set up. Copy and Cut leave lines
     out, as form controls.
-- **XL** SmartArt made and edited: the layout gallery, the text pane,
-  layout by the diagram's rules. Split before starting.
+- SmartArt made and edited: the layout gallery, the text pane, layout by
+  the diagram's rules. Split 2026-12-27 into the stages below, each
+  resting on the one before; the last two are what the first four left.
+  - **M** ~~The data of a diagram: the points and connections of
+    `dgm:dataModel` read, changed and written without a window. Done when
+    the outline of every diagram in the fixture reads as Excel's text pane
+    has it, and a changed one reads back the same with what is not
+    understood of its points kept.~~ Done 2026-12-27: the model and its
+    outline in `zcel_core/src/diagram.rs`, read and changed in place in
+    `zcel_io/src/package/drawings/diagrams/data.rs`. A diagram is held
+    with its parts, so a copied sheet and one put back after a save have
+    it whole, and the parts of a deleted one leave the file. Tests in
+    `zcel_io/tests/smartart.rs`.
+  - **L** ~~An engine for layout definitions (ECMA-376 Part 1, 21.4) in
+    `zcel_core::diagram`. Done when the diagrams of the fixture, laid out
+    by the definitions in the file, have their shapes where Excel's
+    drawing part has them, and crafted definitions end in bounded time,
+    memory and stack.~~ Done 2026-12-27: `zcel_core/src/diagram/`, for
+    lines, rows, cycles, hierarchies, pyramids, composites and connectors.
+    Of 49 diagrams Excel made for this, 46 have every shape within 2% of
+    the diagram's size, in a theme font this computer lacks; of 35 of them
+    made in Calibri, 34 do and the last is 2.4% off. Of the 176 layouts
+    Excel offers, each with its empty shapes, 98 do. At most 1,000 points
+    are laid out. Tests in `zcel_core/src/diagram/tests.rs` and
+    `zcel_io/src/package/drawings/diagrams/tests.rs`, whose ignored one
+    compares any file. No file but the fixture there was holds Excel's
+    definitions; the rest was measured outside the repository.
+  - **L** ~~The text of an existing diagram edited: lines added, removed,
+    renamed, promoted and demoted, with the data and the drawing part both
+    written again. Done when Excel opens the file without repair and shows
+    the new text, and the change is one undo step.~~ Done 2026-12-27: F2,
+    a double click or Edit Text on a diagram opens its lines
+    (`workbook/diagrams.rs`, `state/diagrams.rs`,
+    `zcel_io/src/package/drawings/diagrams.rs`). Decided: before a change
+    the diagram is laid out as it is, and where that is not what the file
+    has, retyped text goes in the shapes there are, without a new size;
+    lines are added or moved by zcel's layout if it makes the same
+    shapes, and refused if not (9 of Excel's 176 layouts). Excel opened
+    every diagram of the four files so changed without a repair, and read
+    the 35 of the one asked back as SmartArt with the new lines.
+  - **L** ~~Insert > SmartArt: a gallery of layouts and the text pane. Done
+    when each layout of the gallery can be inserted, typed in and saved,
+    and Excel opens and edits it.~~ Done 2026-12-27 for Block List,
+    Vertical List, Process, Cycle and Hierarchy: one dialog with the
+    layouts, the text and a preview. Decided: the definitions, colours and
+    style are zcel's own, written from the standard with ids of their own
+    (`urn:zcel.org/diagram/...`), as Excel's are Microsoft's and stay out
+    of the repository. Excel opens the five, edits them and lays them out
+    as zcel does, to 0.05%. Two doubts: Excel shows them under zcel's
+    names and not among its own layouts, and other programs were not
+    tried. The text pane is a dialog, so what is typed is one undo step,
+    and Tab goes to the next control and does not set a line in.
+  - **M** More of SmartArt: pyramid, matrix, relationship and picture
+    layouts of zcel's own, and Excel's layouts nearer than now. Done when
+    the gallery has each of Excel's groups.
+  - **M** SmartArt Design: ~~a diagram given other colours or another
+    style, turned right to left, and laid out anew when it is sized. Done
+    when Excel reads each change back.~~ Done 2026-12-27 in the menu of a
+    diagram and wherever its size is set (`with_design` and `resized` in
+    `zcel_io/src/package/drawings/diagrams.rs`), each one undo step:
+    Excel gives the names of the colours and the style, and Reverse, for
+    the six diagrams of the fixture, and has the five layouts of zcel's own
+    the other way round. Decided: the 14 sets of colours and the four
+    styles are zcel's own, so a diagram of Excel's that is given one no
+    longer has Excel's definition of its colours or style in the file. A
+    second reader went over all of SmartArt the same day; the tests are in
+    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
+    layout; the SmartArt Design tab itself, with its KeyTips and folding
+    measured; one laid out anew when columns or rows under it are sized.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

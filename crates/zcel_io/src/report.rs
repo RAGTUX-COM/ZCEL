@@ -1,7 +1,10 @@
 //! What loading a file could not keep or did not understand, so the user
 //! hears about it once instead of finding out after saving.
 
+use std::collections::HashSet;
 use std::fmt;
+
+use crate::package::mend::OF_THE_PACKAGE;
 
 /// Content zcel does not model. Loading reads past it, and saving into the
 /// file it came from carries it through as it was, though it does not
@@ -107,6 +110,13 @@ pub enum Warning {
     /// throughout: it was read with the bad characters replaced, and
     /// stays as it was in the file until something in it is changed.
     PartRepaired(String),
+    /// Sheets, by name, whose cells were found by their order alone, since
+    /// the part that says which are whose is damaged.
+    SheetsByOrder(Vec<String>),
+    /// Sheets, by name, whose cells are not in the file: they are empty.
+    SheetsMissing(Vec<String>),
+    /// Parts of the package that hold a sheet the workbook has no name for.
+    SheetsUnnamed(Vec<String>),
     /// The hash over an encrypted file's content is not the content's, or
     /// is not there.
     Changed,
@@ -164,6 +174,15 @@ impl fmt::Display for Warning {
                 )
             }
             Self::Unreadable(what) => write!(f, "{what} could not be read"),
+            Self::PartUnreadable(part) | Self::PartDamaged(part)
+                if OF_THE_PACKAGE.contains(&&**part) =>
+            {
+                write!(
+                    f,
+                    "the part {part} of the file is damaged or missing, so what it says was \
+                     worked out from the other parts"
+                )
+            }
             Self::PartUnreadable(part) => write!(
                 f,
                 "the part {part} of the file could not be read, so what it holds is missing"
@@ -178,6 +197,28 @@ impl fmt::Display for Warning {
                 "the part {part} of the file holds text that is not valid; \
                  it was read with the bad characters replaced"
             ),
+            Self::SheetsByOrder(names) => write!(
+                f,
+                "which cells belong to {} was told by the order of the sheets alone, so check \
+                 that each name has its own cells",
+                sheets(names)
+            ),
+            Self::SheetsMissing(names) => write!(
+                f,
+                "the cells of {} are not in the file, so {} empty",
+                sheets(names),
+                if names.len() == 1 { "it is" } else { "they are" }
+            ),
+            Self::SheetsUnnamed(parts) => write!(
+                f,
+                "the file does not say which sheet {} {}, so {} not shown",
+                if parts.len() == 1 { "the part" } else { "the parts" },
+                match parts.len() {
+                    1 => format!("{} is", few(parts)),
+                    _ => format!("{} are", few(parts)),
+                },
+                if parts.len() == 1 { "it is" } else { "they are" }
+            ),
             Self::Changed => f.write_str(
                 "the file was damaged or changed after it was encrypted, so what it holds may not be what was saved",
             ),
@@ -190,6 +231,35 @@ impl fmt::Display for Warning {
                 "the .{ext} format is read only in zcel; save as .xlsx to keep changes"
             ),
         }
+    }
+}
+
+/// Sheets by name, in quotes.
+fn sheets(names: &[String]) -> String {
+    let quoted = |n: &String| format!("\u{201c}{n}\u{201d}");
+    let some: Vec<String> = names.iter().take(MOST_NAMED + 1).map(quoted).collect();
+    let one = names.len() == 1;
+    let more = names.len().saturating_sub(some.len());
+    format!(
+        "the {} {}",
+        if one { "sheet" } else { "sheets" },
+        few_of(&some, more)
+    )
+}
+
+/// How many of a long list a warning names.
+const MOST_NAMED: usize = 5;
+
+/// `names` as a list, the first few where there are many.
+fn few(names: &[String]) -> String {
+    let some = &names[..names.len().min(MOST_NAMED + 1)];
+    few_of(some, names.len() - some.len())
+}
+
+fn few_of(names: &[String], more: usize) -> String {
+    match names {
+        [first @ .., _] if more > 0 => format!("{} and {} more", first.join(", "), more + 1),
+        _ => join(names),
     }
 }
 
@@ -304,24 +374,25 @@ impl LoadReport {
         }
     }
 
-    pub(crate) fn part_unreadable(&mut self, part: &str) {
-        let warning = Warning::PartUnreadable(part.to_owned());
-        if !self.warnings.contains(&warning) {
-            self.warnings.push(warning);
+    /// Notes each of `parts` as `kind`, once. A file can have very many.
+    pub(crate) fn parts(&mut self, kind: fn(String) -> Warning, parts: Vec<String>) {
+        let same = std::mem::discriminant(&kind(String::new()));
+        let mut noted: HashSet<String> = (self.warnings.iter())
+            .filter(|w| std::mem::discriminant(*w) == same)
+            .filter_map(|w| w.part().map(str::to_owned))
+            .collect();
+        for part in parts {
+            if noted.insert(part.clone()) {
+                self.warnings.push(kind(part));
+            }
         }
     }
 
-    pub(crate) fn part_damaged(&mut self, part: &str) {
-        let warning = Warning::PartDamaged(part.to_owned());
-        if !self.warnings.contains(&warning) {
-            self.warnings.push(warning);
-        }
-    }
-
-    pub(crate) fn part_repaired(&mut self, part: &str) {
-        let warning = Warning::PartRepaired(part.to_owned());
-        if !self.warnings.contains(&warning) {
-            self.warnings.push(warning);
+    /// Notes what was found of the sheets of a file whose list of parts is
+    /// damaged; nothing for an empty list.
+    pub(crate) fn sheets(&mut self, what: fn(Vec<String>) -> Warning, names: Vec<String>) {
+        if !names.is_empty() {
+            self.warnings.push(what(names));
         }
     }
 
@@ -336,7 +407,10 @@ impl LoadReport {
             Warning::Unreadable(_)
             | Warning::PartUnreadable(_)
             | Warning::PartDamaged(_)
-            | Warning::PartRepaired(_) => 4,
+            | Warning::PartRepaired(_)
+            | Warning::SheetsByOrder(_)
+            | Warning::SheetsMissing(_)
+            | Warning::SheetsUnnamed(_) => 4,
             Warning::Changed => 5,
             Warning::Signed => 6,
             Warning::ReadOnly(_) => 7,
@@ -411,7 +485,17 @@ impl LoadReport {
             ));
         }
 
+        let mut named = 0;
+        let mut more = 0;
         for w in &self.warnings {
+            // Of many damaged parts some examples do.
+            if w.part().is_some_and(|name| !OF_THE_PACKAGE.contains(&name)) {
+                named += 1;
+                if named > MOST_NAMED {
+                    more += 1;
+                    continue;
+                }
+            }
             match w {
                 Warning::Unsupported { .. } | Warning::NotUnderstood { .. } => {}
                 other => {
@@ -425,7 +509,24 @@ impl LoadReport {
                 }
             }
         }
+        match more {
+            0 => {}
+            1 => sentences.push("1 more part of the file is damaged.".to_owned()),
+            _ => sentences.push(format!("{more} more parts of the file are damaged.")),
+        }
         Some(sentences.join(" "))
+    }
+}
+
+impl Warning {
+    /// The part of the file this says is damaged.
+    fn part(&self) -> Option<&str> {
+        match self {
+            Self::PartUnreadable(name) | Self::PartDamaged(name) | Self::PartRepaired(name) => {
+                Some(name)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -441,6 +542,30 @@ fn join(parts: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A notice names some of the parts of a file that is damaged all over,
+    /// and always those the others were found without.
+    #[test]
+    fn of_many_damaged_parts_some_are_named() {
+        let mut report = LoadReport::new();
+        let part = |n: usize| format!("xl/worksheets/sheet{n}.xml");
+        report.parts(Warning::PartDamaged, (0..50_000).map(part).collect());
+        report.parts(Warning::PartDamaged, vec![part(7)]);
+        report.parts(Warning::PartUnreadable, vec!["_rels/.rels".to_owned()]);
+        assert_eq!(report.warnings().len(), 50_001);
+        let said = report.summary().unwrap();
+        assert_eq!(said.matches("is damaged, so what it holds").count(), 5);
+        assert!(
+            said.ends_with(
+                " The part _rels/.rels of the file is damaged or missing, so what it says was \
+                 worked out from the other parts. 49995 more parts of the file are damaged."
+            ),
+            "{said}"
+        );
+        let mut report = LoadReport::new();
+        report.sheets(Warning::SheetsMissing, (0..9_000).map(part).collect());
+        assert!(report.summary().unwrap().len() < 500);
+    }
 
     #[test]
     fn warnings_read_as_sentences() {

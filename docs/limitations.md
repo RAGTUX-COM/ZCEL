@@ -20,9 +20,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
   Office Templates in Documents; a folder chosen in Excel's options is
-  not read, and there are no online templates. A workbook made from a
-  macro-enabled template and brought back by recovery has lost the
-  macros, since recovery copies are `.xlsx`.
+  not read, and there are no online templates.
 - **AutoCorrect.** The words replaced are a short list of zcel's own, not
   Excel's, and so are the abbreviations after which no sentence starts;
   the abbreviations cannot be edited. A word typed with Caps Lock on by
@@ -300,8 +298,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet's cells, the texts, the styles, the list of sheets); then zcel
   asks first and names what is lost. Of a damaged part of another kind,
   such as a drawing or a PivotTable, nothing is shown, even if part of it
-  could be read. A file whose list of the workbook's parts
-  (`xl/_rels/workbook.xml.rels`) is damaged is not opened.
+  could be read. Where a list of the file's parts is damaged or missing
+  (`[Content_Types].xml`, `_rels/.rels`, `xl/_rels/workbook.xml.rels`),
+  zcel works it out from the other parts, names it, and a save writes it
+  whole. Excel refuses a file without either of the first two, and without
+  the third repairs it to empty sheets. When several sheets are without
+  their part they are told by their numbers and order, which zcel says, as
+  another program may have numbered them otherwise. A sheet whose part is
+  gone is empty, as in Excel. A file whose `xl/workbook.xml` cannot be
+  read at all is not opened, nor is an `.xlsb` file whose
+  `xl/_rels/workbook.bin.rels` is damaged. Where the workbook's part has
+  another name than that, which Excel takes, zcel shows the cells but not
+  what is beside them, such as column widths and notes, says so, and a save
+  leaves them out. A file that names its sheets' parts in another case than
+  they have opens, but cannot be saved.
 - **Links to other workbooks** are typed, updated from their sources,
   led to another file and broken (Data > Workbook Links), with these
   differences from Excel:
@@ -1362,7 +1372,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the
   crash to anyone, and does not offer Excel's Document Recovery pane:
-  each recovered workbook opens in a window with a notice.
+  each recovered workbook opens in a window with a notice. A copy holds
+  what a save would have kept: of a damaged file it can be without what
+  could not be read, which the notice names, and which the file itself
+  has until you save over it.
 - **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 - **Themes.** Office Theme offers Excel's Use system setting, White and
@@ -1787,9 +1800,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   copied together, other applications are given the image of the last one
   selected only.
 - **SmartArt** is shown from the drawing the program that saved it left in
-  the file. It cannot be made, and its text, layout and colours cannot be
-  changed. When it is sized zcel does not lay it out anew, as Excel does: the
-  shapes keep their size, or shrink together where they no longer fit. Its
+  the file. zcel makes five layouts of its own (Block List, Vertical List,
+  Process, Cycle and Hierarchy), which Excel opens and edits under those
+  names; it has none of Excel's own. The text of any diagram is changed in
+  a dialog and not in the shapes: a line's formatting is kept but cannot
+  be changed, and Tab goes to the next control, Alt+Shift+Right setting a
+  line in. The menu of a diagram gives it other colours, another style and
+  the other way (Excel has them on a SmartArt Design tab, which zcel has
+  not): 14 sets of the theme's colours and four styles of zcel's own,
+  under its own names and not Excel's. The layout of a diagram, and a
+  single shape of it, cannot be changed. zcel lays a changed diagram out by the rules
+  in the file, and a few of Excel's layouts come out some hundredths from
+  where Excel has them, or more; Excel lays them out its own way at its
+  next change. Of a layout zcel does not follow (a line in the dialog says
+  so), retyped text keeps the size and the shapes the old had until Excel
+  opens the workbook and lays it out; lines cannot be added, removed or
+  moved, nor the diagram given colours, a style or the other way. No more
+  than 999 lines are taken. A diagram that is sized is laid out anew, but
+  not one of a layout zcel does not follow, nor one that columns or rows
+  made wider or narrower stretch: its shapes keep their size until its
+  text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not
   shown. A

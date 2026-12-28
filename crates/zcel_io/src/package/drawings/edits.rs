@@ -219,7 +219,7 @@ const FILLS: &[&str] = &[
 ];
 /// What an element may hold, in the order the schema has it; the names
 /// between bars are ways of saying the same thing.
-const LOOK: &[&[&str]] = &[
+pub(super) const LOOK: &[&[&str]] = &[
     &["xfrm"],
     &["custGeom", "prstGeom"],
     FILLS,
@@ -229,7 +229,7 @@ const LOOK: &[&[&str]] = &[
     &["sp3d"],
     &["extLst"],
 ];
-const LINE: &[&[&str]] = &[
+pub(super) const LINE: &[&[&str]] = &[
     FILLS,
     &["prstDash", "custDash"],
     &["round", "bevel", "miter"],

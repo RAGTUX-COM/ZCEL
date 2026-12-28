@@ -1826,8 +1826,14 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let smartart = shown("insert.illustrations.smartart", &facts);
-        assert!(!smartart.enabled);
+        for tab in content::TABS {
+            for control in tab.groups.iter().flat_map(|g| g.controls) {
+                let has_menu = matches!(control.kind, crate::ribbon::model::Kind::Split { .. });
+                if matches!(control.run, crate::ribbon::model::Run::Missing) && !has_menu {
+                    assert!(!control.state_in(&facts).enabled, "{}", control.id);
+                }
+            }
+        }
     }
 
     #[test]

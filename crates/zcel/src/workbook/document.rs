@@ -638,10 +638,12 @@ impl Workbook {
         cx.notify();
         let options = text.as_ref().map(|(o, _)| o.clone());
         let from_template = std::mem::take(&mut self.from_template);
-        // A workbook recovered that has no file saves into its copy, for
-        // what that holds of a template it was made from.
+        // A workbook recovered that has no file, or whose file is gone,
+        // saves into its copy, for what that holds of the file or of a
+        // template it was made from.
+        let original = (self.restoring.as_ref()).map(|(original, _)| original.clone());
         let keep_bytes =
-            from_template || matches!(&self.restoring, Some((original, _)) if original.is_none());
+            move || from_template || original.is_some_and(|o| o.is_none_or(|file| !file.exists()));
         let load = cx.background_executor().spawn({
             let path = path.clone();
             let password = password.clone();
@@ -660,7 +662,7 @@ impl Workbook {
                     }
                 };
                 loaded.and_then(|(l, bom)| {
-                    let package = keep_bytes.then(|| std::fs::read(&path)).transpose()?;
+                    let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
                     Ok((l, bom, package.map(Arc::new)))
                 })
             }
@@ -703,11 +705,12 @@ impl Workbook {
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original
                             // file and are unsaved until saved there.
-                            wb.notice = Some(Self::recovered_notice(original.as_deref()));
+                            wb.notice =
+                                Some(Self::recovered_notice(original.as_deref(), &copy, &report));
                             wb.path = original.clone();
                             wb.template = package.map(|package| templates::Template {
                                 name: "Untitled".to_owned(),
-                                macros: false,
+                                macros: zcel_io::has_macros(&package, wb.keys.file.as_ref()),
                                 package,
                             });
                             wb.file_modified = original.as_deref().and_then(modified);
@@ -759,6 +762,8 @@ impl Workbook {
                             wb.path = Some(path.clone());
                             wb.template = None;
                             wb.saved_revision = wb.state.revision();
+                            // The changes there were are given up.
+                            wb.clear_recovery();
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);

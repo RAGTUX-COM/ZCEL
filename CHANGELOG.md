@@ -285,7 +285,15 @@ ordinary code changes meet the optimised build before a tag.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
-  sized, copied and deleted. Its text and layout cannot be changed yet.
+  sized, copied and deleted.
+- Insert > SmartArt makes a diagram: a list, a process, a cycle or a
+  hierarchy, chosen and typed in one dialog that shows what comes of it.
+  Edit Text, F2 or a double click opens the lines of any diagram, Excel's
+  too: lines can be retyped, added, removed, and set a level lower or
+  higher, and the diagram is laid out again by its own rules. It stays
+  SmartArt, which Excel opens and edits. The menu of a diagram has Change
+  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
+  out anew in its size.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -1018,6 +1026,10 @@ ordinary code changes meet the optimised build before a tag.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.
+- The SmartArt on a copied sheet is saved with its drawing, one deleted
+  and brought back after a save is saved whole, and the text of a deleted
+  one is no longer left in the file. Text in a turned shape of a diagram
+  is where Excel has it.
 - On a protected sheet a locked form control can no longer be hidden,
   shown or renamed in the Selection Pane, and Move Chart no longer puts a
   chart on a sheet whose objects are protected. The text of a locked shape
@@ -1100,6 +1112,35 @@ ordinary code changes meet the optimised build before a tag.
   the damage without a word. Where the part has to be written anew, zcel
   asks first and names what will be lost. The same is said of the parts
   of `.xlsb` and `.ods` files.
+- A workbook opens though the lists of its parts (`[Content_Types].xml`,
+  `_rels/.rels`, `xl/_rels/workbook.xml.rels`) are damaged or missing.
+  zcel finds the sheets by the other parts, says which list was damaged
+  and which sheets it could tell only by their order, and saving writes a
+  file Excel opens without repair. A sheet whose part is gone is empty and
+  named. Before, such a file was refused, or its save failed.
+- A file with a part that does not unpack opens, and says which it is,
+  also when it is a picture or the macros. A part packed in a way zcel
+  cannot unpack is kept as it is when the workbook is saved.
+- Files of other programs whose lists of parts begin with a byte order
+  mark, are in UTF-16 or have backslashes in their paths open and are
+  saved, as Excel does it. Some were refused, others could be opened but
+  not saved.
+- Saving over a file that was damaged since it was opened asks first, as
+  the macros and whatever else zcel does not show are gone with it. So
+  does saving a workbook whose file cannot be read then, as on a drive
+  that is away: the macros were gone without a word.
+- Recovery after a crash keeps macros, also those of a workbook made from
+  a macro-enabled template, and what the workbook's file held if that is
+  gone. Where the copy of a damaged file lacks something, the notice says
+  what. A copy is not written over by one that holds less, as when the
+  file is cut short or its drive is away.
+- A workbook recovered from a copy made without its file no longer shows
+  or saves the notes of one sheet on another.
+- Changes given up by reading the file again are not offered for recovery
+  at the next start.
+- Setting a password for a recovered workbook closes its recovery copy at
+  once; the copy of the launch before could be read by anybody until the
+  next one was written.
 - A PivotTable zcel cannot read stays in the file when it is saved.
 - A file that does not say where its properties are, though it has them,
   can be saved.

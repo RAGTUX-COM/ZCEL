@@ -41,6 +41,7 @@ pub use super::consolidate::ConsolidateDialog;
 pub use super::copy_picture::{CopyAsPicture, PasteAsLinkedPicture, PasteAsPicture};
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
+pub use super::diagrams::InsertSmartArt;
 pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, LineSparklines, SendToBack, WinLossSparklines,
