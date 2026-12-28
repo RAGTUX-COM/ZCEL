@@ -125,7 +125,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   above that the workbook has, where Excel does not ask. Not named in the
   question, since nearly every workbook has them or little is lost: theme
   colours become plain ones; what of a chart is neither its kind, its
-  cells, its titles, its legend, its axes nor its colours is left out; a
+  cells, its titles, its legend, its axes nor its colours is left out
+  (shadows, glows, transparency, the kinds of markers, turned text, slices
+  pulled out, callouts, and labels with words of their own or from cells);
+  a
   chart series that reads a name reads the cells the name stands for, or
   keeps its last values where the name is of no cells, as in Excel's
   `.ods`. A cell with an error is written as Excel writes it, with a kind

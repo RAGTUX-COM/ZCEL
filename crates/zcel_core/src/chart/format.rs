@@ -4,6 +4,8 @@
 //! into that part of its file, and its look ([`Chart::look`]) is changed
 //! with it, which is what is drawn.
 
+use std::collections::HashMap;
+
 use super::look::{
     Family, Lettering, Look, Paint, Painted, PartLook, SeriesLook, Shade, Stroke, Surface, Symbol,
 };
@@ -334,6 +336,17 @@ impl PartFormat {
         }
     }
 
+    /// Notes that `edit` was made; `own` when the series itself says it.
+    fn note(&mut self, edit: &FormatEdit, own: bool) {
+        match (own, edit) {
+            // No fill set before does not outlive a colour.
+            (true, FormatEdit::Fill(_)) => (self.fill, self.gradient) = (None, None),
+            (true, FormatEdit::Line(_)) => self.line = None,
+            (true, _) => {}
+            (false, _) => self.set(edit.clone()),
+        }
+    }
+
     /// Each thing it sets.
     fn edits(&self) -> Vec<FormatEdit> {
         [
@@ -590,6 +603,19 @@ impl Chart {
     /// Fills the series of `index` with the colour its place gives it, as
     /// Excel's Automatic does. Says whether it could.
     pub fn fill_automatically(&mut self, index: u32) -> bool {
+        // Any other fill is known by its colour alone, which can be the
+        // automatic one: what comes in the place of these is said.
+        let more = |fill: Paint| !matches!(fill, Paint::Solid(shade) if shade.alpha >= 1.);
+        let was = self.part_surface(Part::Series(index));
+        let mut said = Vec::new();
+        if was.is_some_and(|body| more(body.fill)) {
+            said.push((Part::Series(index), self.automatic_tone(index)));
+        }
+        let points = self.bodies_apart(index);
+        let points: Vec<u32> = points
+            .into_iter()
+            .filter_map(|(point, body)| more(body.fill).then_some(point))
+            .collect();
         let color = Ink::rgb(self.automatic_color(index));
         if !self.format_part(Part::Series(index), &FormatEdit::Fill(Some(color))) {
             return false;
@@ -598,6 +624,42 @@ impl Chart {
             return false;
         };
         self.plots[plot].series[at].fill = None;
+        // Its points too are in the colours they would be.
+        let mut bodies = self.bodies_apart(index);
+        self.plots[plot].series[at].point_fills.clear();
+        let series = &self.plots[plot].series[at];
+        let (count, vary) = self.plots[plot].varied(series);
+        for (point, body) in &mut bodies {
+            let color = self.drawn_point_color(series, *point, count, vary);
+            body.fill = Paint::Solid(Shade::solid(color));
+        }
+        said.extend(points.into_iter().map(|point| {
+            let tone = match vary {
+                true => self.automatic_point_tone(point, count as u32),
+                false => self.automatic_tone(index),
+            };
+            let series = index;
+            (Part::Point { series, point }, tone)
+        }));
+        self.paint_points(index, bodies);
+        let formats = self.formats.iter().enumerate();
+        let known: HashMap<Part, usize> = formats.map(|(n, (part, _))| (*part, n)).collect();
+        for (part, tone) in said {
+            let fill = Some(Ink {
+                theme: Some(tone.picked()),
+                ..Ink::rgb(tone.rgb(&self.accents))
+            });
+            match known.get(&part) {
+                Some(n) => self.formats[*n].1.set(FormatEdit::Fill(fill)),
+                None => self.formats.push((
+                    part,
+                    PartFormat {
+                        fill: Some(fill),
+                        ..PartFormat::default()
+                    },
+                )),
+            }
+        }
         true
     }
 
@@ -781,6 +843,40 @@ impl Chart {
 
     /// Sets one thing on `part`; `false` if the part does not take it.
     pub fn format_part(&mut self, part: Part, edit: &FormatEdit) -> bool {
+        // A point given its first look of its own has the series', with what
+        // that was given since it was read.
+        let handed = match part {
+            Part::Point { series, point } if !self.points_apart(series).contains(&point) => {
+                let theirs = self.part_format(Part::Series(series));
+                let mut theirs = theirs.cloned().unwrap_or_default();
+                (theirs.reset, theirs.marker) = (false, MarkerFormat::default());
+                theirs
+            }
+            _ => PartFormat::default(),
+        };
+        // What a series is given its points with a look of their own are
+        // too, as in Excel, and they keep the rest of theirs.
+        let apart = match part {
+            Part::Series(series) if !matches!(edit, FormatEdit::Marker(_)) => {
+                Some((series, self.bodies_apart(series)))
+            }
+            _ => None,
+        };
+        if !self.set_on(part, edit, handed) {
+            return false;
+        }
+        if let Some((series, bodies)) = apart {
+            self.format_apart(series, bodies, edit);
+        }
+        if let Part::DataLabels(series) = part {
+            self.format_labels_apart(series, edit);
+        }
+        true
+    }
+
+    /// Sets it on that part alone, one with nothing set on it yet having
+    /// what is `handed` to it.
+    fn set_on(&mut self, part: Part, edit: &FormatEdit, handed: PartFormat) -> bool {
         if !self.part_takes(part).takes(edit) || !self.has_part(part) {
             return false;
         }
@@ -902,22 +998,160 @@ impl Chart {
         let at = match self.formats.iter().position(|(p, _)| *p == part) {
             Some(at) => at,
             None => {
-                self.formats.push((part, PartFormat::default()));
+                self.formats.push((part, handed));
                 self.formats.len() - 1
             }
         };
         let format = &mut self.formats[at].1;
-        match (own, edit) {
-            // No fill set before does not outlive a colour.
-            (true, FormatEdit::Fill(_)) => (format.fill, format.gradient) = (None, None),
-            (true, FormatEdit::Line(_)) => format.line = None,
-            (true, _) => {}
-            (false, _) => format.set(edit.clone()),
-        }
+        format.note(edit, own);
         if *format == PartFormat::default() {
             self.formats.remove(at);
         }
         true
+    }
+
+    /// How the points of the series of `index` that have a look of their
+    /// own are painted, in their order.
+    fn bodies_apart(&self, index: u32) -> Vec<(u32, Surface)> {
+        let Some((plot, at)) = self.series_at(index) else {
+            return Vec::new();
+        };
+        let plot = &self.plots[plot];
+        let series = &plot.series[at];
+        let (count, vary) = plot.varied(series);
+        let points = self.points_apart(index).into_iter();
+        points
+            .map(|p| (p, self.point_body(plot, series, p as usize, count, vary)))
+            .collect()
+    }
+
+    /// Sets it on the points of the series of `index` that were painted as
+    /// `bodies` says: all at once, as there can be very many.
+    fn format_apart(&mut self, index: u32, mut bodies: Vec<(u32, Surface)>, edit: &FormatEdit) {
+        let part = |point| Part::Point {
+            series: index,
+            point,
+        };
+        let takes = |point: u32| self.part_takes(part(point)).takes(edit);
+        let (Some((plot, at)), Some(true)) =
+            (self.series_at(index), bodies.first().map(|b| takes(b.0)))
+        else {
+            return;
+        };
+        let fills = &mut self.plots[plot].series[at].point_fills;
+        match edit {
+            FormatEdit::Fill(Some(ink)) => {
+                *fills = bodies.iter().map(|(point, _)| (*point, ink.rgb)).collect();
+            }
+            FormatEdit::Fill(None) | FormatEdit::Gradient(_) => fills.clear(),
+            _ => {}
+        }
+        let own = matches!(edit, FormatEdit::Fill(Some(ink)) if ink.is_plain());
+        let mut known: HashMap<u32, usize> = HashMap::new();
+        for (n, (part, _)) in self.formats.iter().enumerate() {
+            if let Part::Point { series, point } = part
+                && *series == index
+            {
+                known.insert(*point, n);
+            }
+        }
+        for (point, body) in &mut bodies {
+            shape(body, edit);
+            let n = *known.entry(*point).or_insert_with(|| {
+                self.formats.push((part(*point), PartFormat::default()));
+                self.formats.len() - 1
+            });
+            self.formats[n].1.note(edit, own);
+        }
+        self.formats.retain(|(_, f)| *f != PartFormat::default());
+        self.paint_points(index, bodies);
+    }
+
+    /// Sets it on the labels of the series of `index` that have a look of
+    /// their own, which take what the others are given as points do.
+    fn format_labels_apart(&mut self, index: u32, edit: &FormatEdit) {
+        let mut look = self.look().clone();
+        let mut known: HashMap<u32, usize> = HashMap::new();
+        for (n, (part, _)) in self.formats.iter().enumerate() {
+            if let Part::DataLabel { series, point } = part
+                && *series == index
+            {
+                known.insert(*point, n);
+            }
+        }
+        let own = look.series.iter_mut().filter(|l| l.index == index);
+        let own = own.filter_map(|l| Some((l.point?, l.labels.as_mut()?)));
+        for (point, (text, around)) in own {
+            letters(text, edit);
+            shape(around, edit);
+            let part = Part::DataLabel {
+                series: index,
+                point,
+            };
+            match known.get(&point) {
+                Some(n) => self.formats[*n].1.note(edit, false),
+                None => {
+                    let mut format = PartFormat::default();
+                    format.note(edit, false);
+                    self.formats.push((part, format));
+                }
+            }
+        }
+        self.painted = Painted::new(look);
+    }
+
+    /// Has the points of the series of `index` painted as `bodies` says.
+    fn paint_points(&mut self, index: u32, bodies: Vec<(u32, Surface)>) {
+        let Some((plot, at)) = self.series_at(index) else {
+            return;
+        };
+        let series = &self.plots[plot].series[at];
+        let (count, vary) = self.plots[plot].varied(series);
+        let mut look = self.look().clone();
+        let looks = look.series.iter().enumerate();
+        let known: HashMap<u32, usize> = looks
+            .filter(|(_, l)| l.index == index)
+            .filter_map(|(n, l)| Some((l.point?, n)))
+            .collect();
+        for (point, body) in bodies {
+            let color = Some(self.drawn_point_color(series, point, count, vary));
+            match known.get(&point) {
+                Some(n) => (look.series[*n].color, look.series[*n].body) = (color, body),
+                None => look.series.push(SeriesLook {
+                    index,
+                    point: Some(point),
+                    color,
+                    body,
+                    marker: None,
+                    labels: None,
+                }),
+            }
+        }
+        self.painted = Painted::new(look);
+    }
+
+    /// The points of the series of `index` that have a look of their own:
+    /// of a pie of Excel's, every slice.
+    fn points_apart(&self, index: u32) -> Vec<u32> {
+        let Some((plot, at)) = self.series_at(index) else {
+            return Vec::new();
+        };
+        let series = &self.plots[plot].series[at];
+        let looks = self.look().series.iter().filter(|l| l.index == index);
+        let formats = self.formats.iter().filter_map(|(part, _)| match part {
+            Part::Point { series, point } if *series == index => Some(*point),
+            _ => None,
+        });
+        let mut points: Vec<u32> = looks
+            // One known by its label alone has none.
+            .filter(|l| l.color.is_some())
+            .filter_map(|l| l.point)
+            .chain(series.point_fills.iter().map(|(point, _)| *point))
+            .chain(formats)
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        points
     }
 
     fn format_point(&mut self, look: &mut Look, index: u32, point: u32, edit: &FormatEdit) {
@@ -1313,10 +1547,12 @@ impl Chart {
             return format;
         };
         let series = &self.plots[plot].series[at];
-        let fill = match point {
-            Some(point) => super::of_point(&series.point_fills, point).copied(),
-            None => series.fill,
-        };
+        // One that is automatic is shown in the palette's.
+        let (count, vary) = self.plots[plot].varied(series);
+        let fill = Some(match point {
+            Some(point) => self.drawn_point_color(series, point, count, vary),
+            None => series.fill.unwrap_or_else(|| self.automatic_color(index)),
+        });
         if !shown(&format.fill, fill) {
             format.fill = None;
         }
@@ -1385,7 +1621,7 @@ impl Chart {
                 self.formats.push((part, reset));
             }
             for edit in format.edits() {
-                self.format_part(part, &edit);
+                self.set_on(part, &edit, PartFormat::default());
             }
         }
     }

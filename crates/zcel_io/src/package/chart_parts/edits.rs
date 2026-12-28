@@ -28,6 +28,8 @@
 //!   shade or tint, and a monochromatic palette writes them all again
 //!   when a series is added; the chart's `c:style` follows.
 
+use std::collections::{HashMap, HashSet};
+
 use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
 use zcel_core::chart::{AxisOptions, Chart, Crossing, Plot, PlotKind, Series, Source, of_point};
 
@@ -320,6 +322,33 @@ fn patch_series(
     rebuilt(xml, &kids)
 }
 
+/// The point at `i` among the `kids` of its series with the series' fill
+/// in the place of its own; `None` for one with nothing else of its own.
+fn in_theirs(kids: &[Child], i: usize) -> Option<String> {
+    let shape = |kids: &[Child]| find(kids, "spPr").map(|at| children(&kids[at].xml));
+    let filled = |k: &Child| FILLS.contains(&local(&k.name));
+    let theirs = shape(kids).unwrap_or_default();
+    let mut parts = children(&kids[i].xml);
+    let mut own = shape(&parts)?;
+    let rest = |kids: &[Child]| -> Vec<String> {
+        let rest = kids
+            .iter()
+            .filter(|k| !filled(k) && local(&k.name) != "extLst");
+        rest.map(|k| k.xml.clone()).collect()
+    };
+    let more = ["explosion", "marker", "pictureOptions"];
+    if rest(&own) == rest(&theirs) && !more.iter().any(|name| find(&parts, name).is_some()) {
+        return None;
+    }
+    let at = own.iter().position(filled).unwrap_or(0);
+    own.retain(|k| !filled(k));
+    let fill = theirs.iter().filter(|k| filled(k)).cloned();
+    own.splice(at..at, fill);
+    let at = find(&parts, "spPr")?;
+    parts[at].xml = rebuilt(&parts[at].xml, &own)?;
+    rebuilt(&kids[i].xml, &parts)
+}
+
 /// The `dPt` elements of a bar or pie series' `kids` made to give each
 /// point the colour it has in `new`: its own, or for points that vary
 /// (slices) the palette's, written out as Excel writes them. `true` if
@@ -358,6 +387,32 @@ fn patch_points(
     }
     points.sort_unstable();
     points.dedup();
+    // Where the points are among the others: there can be very many.
+    let is = |k: &Child| local(&k.name) == "dPt";
+    // After what a series starts with.
+    let start = after(
+        kids,
+        &[
+            "idx",
+            "order",
+            "tx",
+            "spPr",
+            "invertIfNegative",
+            "pictureOptions",
+            "explosion",
+            "marker",
+        ],
+        0,
+    );
+    let start = kids.iter().position(is).unwrap_or(start);
+    let mut there = HashMap::new();
+    for (i, kid) in kids.iter().enumerate().filter(|(_, k)| is(k)) {
+        if let Some(p) = index_of(&kid.xml) {
+            there.entry(p).or_insert(i);
+        }
+    }
+    let mut added: Vec<(u32, Child)> = Vec::new();
+    let mut gone: HashSet<usize> = HashSet::new();
     let mut changed = false;
     for p in points {
         let (own_old, own_new) = (own(ctx.was, old, p), own(ctx.chart, new, p));
@@ -370,10 +425,7 @@ fn patch_points(
             None if varies => Some(toned(ctx.chart.automatic_point_tone(p, count))),
             None => None,
         };
-        let at = kids
-            .iter()
-            .position(|k| local(&k.name) == "dPt" && index_of(&k.xml) == Some(p));
-        match (at, fill) {
+        match (there.get(&p).copied(), fill) {
             (Some(i), Some(fill)) => {
                 let mut parts = children(&kids[i].xml);
                 let sp = find(&parts, "spPr");
@@ -416,38 +468,32 @@ fn patch_points(
                         r#"<c:dPt><c:idx val="{p}"/>{invert}<c:bubble3D val="0"/>{shape}</c:dPt>"#
                     ),
                 );
-                // In order of index, after what a series starts with.
-                let start = after(
-                    kids,
-                    &[
-                        "idx",
-                        "order",
-                        "tx",
-                        "spPr",
-                        "invertIfNegative",
-                        "pictureOptions",
-                        "explosion",
-                        "marker",
-                    ],
-                    0,
-                );
-                let at = kids
-                    .iter()
-                    .enumerate()
-                    .skip(start)
-                    .take_while(|(_, k)| local(&k.name) == "dPt")
-                    .filter(|(_, k)| index_of(&k.xml).is_some_and(|i| i < p))
-                    .map(|(i, _)| i + 1)
-                    .last()
-                    .unwrap_or(start);
-                kids.insert(at, point);
+                added.push((p, point));
             }
-            (Some(i), None) => {
-                kids.remove(i);
-            }
+            (Some(i), None) => match in_theirs(kids, i) {
+                Some(xml) => kids[i].xml = xml,
+                None => _ = gone.insert(i),
+            },
             (None, None) => continue,
         }
         changed = true;
+    }
+    if !added.is_empty() || !gone.is_empty() {
+        let mut n = 0;
+        let mut single: Vec<(Option<u32>, Child)> = Vec::new();
+        kids.retain(|k| {
+            if is(k) && !gone.contains(&n) {
+                single.push((index_of(&k.xml), k.clone()));
+            }
+            n += 1;
+            !is(k)
+        });
+        if !added.is_empty() {
+            single.extend(added.into_iter().map(|(p, k)| (Some(p), k)));
+            // In order of index.
+            single.sort_by_key(|(p, _)| *p);
+        }
+        kids.splice(start..start, single.into_iter().map(|(_, k)| k));
     }
     changed
 }
@@ -707,6 +753,10 @@ fn patch_plot(
             Some(j)
         })
         .collect();
+    let points_of = |series: &Series| {
+        let values = series.values.as_ref();
+        values.map_or(0, |v| data.points(v, data.visible_only).0.len() as u32)
+    };
     let mut changed = false;
     let mut moved = false;
     let mut written = Vec::new();
@@ -714,10 +764,7 @@ fn patch_plot(
         match matched[k] {
             Some(j) => {
                 let (i, _) = sers[j];
-                let points = series
-                    .values
-                    .as_ref()
-                    .map_or(0, |v| data.points(v, data.visible_only).0.len() as u32);
+                let points = points_of(series);
                 match patch_series(
                     &kids[i].xml,
                     &was.series[j],
@@ -792,7 +839,7 @@ fn patch_plot(
             .cloned(),
     );
     if labels_change {
-        details::patch_labels(&mut out, was, plot, &matched, ctx);
+        details::patch_labels(&mut out, was, plot, &matched, &points_of, ctx);
     }
     Some((rebuilt(xml, &out)?, moved))
 }

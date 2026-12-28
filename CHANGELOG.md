@@ -1007,6 +1007,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A fill, an outline, a shadow or a glow set on a series of a chart reaches
+  its points that have a look of their own, as in Excel: an outline set on
+  a pie of Excel's goes round every slice, where it changed nothing. What
+  the data labels of a series are given reaches one with a look of its own.
+- Taking the fill off a bar with an outline of its own keeps the outline
+  and the rest of the chart's looks in the file, and Automatic takes the
+  place of a gradient, of no fill and of a transparent one there too.
+- Labels that say the text of cells typed without their sheet follow the
+  cells in Excel as well. They are saved for the points the series has
+  now, also when its range was changed in the same go.
+- Charts with a look for each of thousands of points or labels are saved
+  many times faster after a change to them.
 - Parts of a chart changed twice keep what the first change set. A data
   label in a look of its own now says what the rest of its series is told
   to say, a number format picked for data labels is saved, and a trendline

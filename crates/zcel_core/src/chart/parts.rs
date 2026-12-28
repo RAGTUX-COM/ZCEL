@@ -335,7 +335,7 @@ impl Part {
         }
     }
 
-    /// The index of the series it is of, or a part of.
+    /// The index of the point it is of.
     pub fn point(self) -> Option<u32> {
         match self {
             Self::Point { point, .. } | Self::DataLabel { point, .. } => Some(point),

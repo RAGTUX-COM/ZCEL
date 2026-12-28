@@ -3,6 +3,8 @@
 //! its Add Chart Element menu and Quick Layout add. What the file has of
 //! them and the chart keeps stays as the file wrote it.
 
+use std::collections::HashSet;
+
 use zcel_core::chart::{
     Chart, DataLabels, Datum, ErrorAmount, ErrorBars, LabelField, LabelPiece, LabelPos, Plot,
     PlotKind, Series, TrendKind, Trendline, of_point,
@@ -212,15 +214,28 @@ fn relabelled(
     // The labels taken away on their own, and those that are back.
     let point = |k: &Child| index_of(&k.xml).filter(|_| local(&k.name) == "dLbl");
     let deleted = |k: &Child| find(&children(&k.xml), "delete").is_some();
-    kids.retain(|k| point(k).is_none_or(|p| deleted(k) == labels.hidden.contains(&p)));
-    for p in &labels.hidden {
-        if kids.iter().any(|k| point(k) == Some(*p)) {
-            continue;
+    let hidden = |p: u32| labels.hidden.binary_search(&p).is_ok();
+    let mut there = HashSet::new();
+    kids.retain(|k| match point(k) {
+        Some(p) if deleted(k) != hidden(p) => false,
+        p => {
+            there.extend(p);
+            true
         }
-        let before = |k: &Child| point(k).is_some_and(|at| at < *p);
-        let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
-        let xml = format!(r#"<c:dLbl><c:idx val="{p}"/><c:delete val="1"/></c:dLbl>"#);
-        kids.insert(at, ctx.el("c:dLbl", xml));
+    });
+    let gone = labels.hidden.iter().filter(|p| !there.contains(p));
+    let gone: Vec<(Option<u32>, Child)> = gone
+        .map(|p| {
+            let xml = format!(r#"<c:dLbl><c:idx val="{p}"/><c:delete val="1"/></c:dLbl>"#);
+            (Some(*p), ctx.el("c:dLbl", xml))
+        })
+        .collect();
+    if !gone.is_empty() {
+        let numbered = kids.into_iter().map(|k| (point(&k), k));
+        let (mut single, rest): (Vec<_>, Vec<_>) = numbered.partition(|k| k.0.is_some());
+        single.extend(gone);
+        single.sort_by_key(|k| k.0);
+        kids = single.into_iter().chain(rest).map(|k| k.1).collect();
     }
     // One with a look or a place of its own says what the others do, as
     // in Excel, which sets it on each.
@@ -257,6 +272,7 @@ fn relabelled(
 /// its labels were and whether they are of slices or of x and y values.
 struct Labelled<'a> {
     series: &'a Series,
+    points: u32,
     was: Option<&'a DataLabels>,
     pie: bool,
     by_x: bool,
@@ -405,8 +421,7 @@ fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ct
     let mut points: Vec<u32> = labels.own.iter().map(|(p, _)| *p).collect();
     points.extend(was.into_iter().flat_map(|w| &w.own).map(|(p, _)| *p));
     if from_cells {
-        let count = of.series.values.as_ref().map_or(0, |v| v.cached.len());
-        points.extend(0..count as u32);
+        points.extend(0..of.points);
     }
     // Those written out for the cells the labels no longer say.
     points.extend(
@@ -418,18 +433,19 @@ fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ct
     points.dedup();
     points.retain(|p| labels.hidden.binary_search(p).is_err());
     let mut all_kids = std::mem::take(kids);
-    let mut single: Vec<Child> = Vec::new();
+    // Each with its point, which takes reading to know.
+    let mut single: Vec<(Option<u32>, Child)> = Vec::new();
     all_kids.retain(|k| {
         let one = local(&k.name) == "dLbl";
         if one {
-            single.push(k.clone());
+            single.push((index_of(&k.xml), k.clone()));
         }
         !one
     });
-    single.sort_by_key(|k| index_of(&k.xml));
+    single.sort_by_key(|k| k.0);
     for p in points {
         let own = of_point(&labels.own, p);
-        let at = single.binary_search_by_key(&Some(p), |k| index_of(&k.xml));
+        let at = single.binary_search_by_key(&Some(p), |k| k.0);
         let wanted = own.or(from_cells.then_some(&all));
         // What the file says stays as it is when it says that still.
         if own.is_some() && own == own_was(p) {
@@ -439,11 +455,11 @@ fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ct
             (Ok(at), _) => at,
             (Err(_), None) => continue,
             (Err(at), Some(_)) => {
-                single.insert(at, super::formats::new_label(&all_kids, p));
+                single.insert(at, (Some(p), super::formats::new_label(&all_kids, p)));
                 at
             }
         };
-        let mut parts = children(&single[at].xml);
+        let mut parts = children(&single[at].1.xml);
         let old = find(&parts, "tx").map(|i| parts.remove(i));
         if old.is_none() && wanted.is_none() {
             continue;
@@ -460,14 +476,14 @@ fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ct
             && !["layout", "spPr", "txPr"]
                 .iter()
                 .any(|name| find(&parts, name).is_some());
-        match rebuilt(&single[at].xml, &parts) {
+        match rebuilt(&single[at].1.xml, &parts) {
             _ if bare => _ = single.remove(at),
-            Some(xml) => single[at].xml = xml,
+            Some(xml) => single[at].1.xml = xml,
             None => {}
         }
     }
-    single.append(&mut all_kids);
-    *kids = single;
+    kids.extend(single.into_iter().map(|k| k.1));
+    kids.append(&mut all_kids);
 }
 
 /// The cells the labels of a series say, written among the `kids` of its
@@ -833,12 +849,13 @@ pub(super) fn same_labels(
 
 /// The `kids` of a plot's element, whose series are those of `plot`, with
 /// their data labels as `plot` has them; `matched` is as in
-/// [`same_labels`].
+/// [`same_labels`], `points` is how many a series has in the cells now.
 pub(super) fn patch_labels(
     kids: &mut [Child],
     was: &Plot,
     plot: &Plot,
     matched: &[Option<usize>],
+    points: &dyn Fn(&Series) -> u32,
     ctx: &Ctx<'_>,
 ) {
     let of = |s: &Series| labels(ctx.chart, &plot.kind, s);
@@ -858,6 +875,7 @@ pub(super) fn patch_labels(
         let same = was == of(s);
         let labelled = Labelled {
             series: s,
+            points: points(s),
             was: was.as_ref(),
             pie,
             by_x: plot.kind.has_x_values(),

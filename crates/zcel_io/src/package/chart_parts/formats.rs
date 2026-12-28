@@ -11,6 +11,8 @@
 //! `edits.rs` write; one picked from the theme is written over it here,
 //! by its name.
 
+use std::collections::{HashMap, HashSet};
+
 use zcel_core::chart::{Chart, Ink, MarkerFormat, Part, PartFormat, PlotKind};
 
 use super::super::drawings::{gradient_text, paint_xml};
@@ -300,7 +302,19 @@ fn of(kids: &[Child], names: &[&str]) -> String {
 /// series' `ser`, as Excel does before it gives the point its own; where
 /// it is.
 fn add_point(kids: &mut Vec<Child>, point: u32) -> usize {
-    let c = prefix(kids).to_owned();
+    let new = new_point(kids, point);
+    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
+    let start = after(kids, &SERIES[..start], 0);
+    let before =
+        |k: &Child| local(&k.name) == "dPt" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
+    kids.insert(at, new);
+    at
+}
+
+/// The point [`add_point`] puts in.
+fn new_point(kids: &[Child], point: u32) -> Child {
+    let c = prefix(kids);
     let invert = match find(kids, "invertIfNegative") {
         Some(_) => format!(r#"<{c}:invertIfNegative val="0"/>"#),
         None => String::new(),
@@ -309,13 +323,66 @@ fn add_point(kids: &mut Vec<Child>, point: u32) -> usize {
     let xml = format!(
         r#"<{c}:dPt><{c}:idx val="{point}"/>{invert}<{c}:bubble3D val="0"/>{look}</{c}:dPt>"#
     );
-    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
-    let start = after(kids, &SERIES[..start], 0);
-    let before =
-        |k: &Child| local(&k.name) == "dPt" && index_of(&k.xml).is_some_and(|index| index < point);
-    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
-    kids.insert(at, child(&format!("{c}:dPt"), xml));
-    at
+    child(&format!("{c}:dPt"), xml)
+}
+
+/// Changes the points or the labels (`name`) of the indices `formats` has
+/// among `kids`, those of a series' `ser` or `dLbls`, with `change`, and
+/// puts in those that are not there, as `new` makes them, at `start`: in
+/// one go, as there can be very many.
+fn change_numbered(
+    kids: &mut Vec<Child>,
+    (name, start): (&str, usize),
+    formats: &HashMap<u32, &PartFormat>,
+    new: &dyn Fn(&[Child], u32) -> Child,
+    change: &dyn Fn(&mut Vec<Child>, &PartFormat),
+) {
+    let is = |k: &Child| local(&k.name) == name;
+    let at = kids.iter().position(is).unwrap_or(start);
+    let mut single: Vec<(Option<u32>, Child)> = Vec::new();
+    kids.retain(|k| {
+        if is(k) {
+            single.push((index_of(&k.xml), k.clone()));
+        }
+        !is(k)
+    });
+    let known: HashSet<u32> = single.iter().filter_map(|(index, _)| *index).collect();
+    let mut added: Vec<u32> = formats.keys().copied().collect();
+    added.retain(|index| !known.contains(index));
+    if !added.is_empty() {
+        single.extend(added.into_iter().map(|n| (Some(n), new(kids, n))));
+        single.sort_by_key(|(index, _)| *index);
+    }
+    let mut done = HashSet::new();
+    for (index, el) in &mut single {
+        // Of two of one index the first is the one that is seen to.
+        let Some(format) = index
+            .filter(|n| done.insert(*n))
+            .and_then(|n| formats.get(&n))
+        else {
+            continue;
+        };
+        let mut parts = children(&el.xml);
+        change(&mut parts, format);
+        if let Some(xml) = rebuilt(&el.xml, &parts) {
+            el.xml = xml;
+        }
+    }
+    kids.splice(at..at, single.into_iter().map(|(_, k)| k));
+}
+
+/// Gives the element of children `kids` the shape `format` says.
+fn put_shape(
+    kids: &mut Vec<Child>,
+    format: &PartFormat,
+    order: &[&str],
+    accents: &[u32; 6],
+    decls: &str,
+) {
+    let was = find(kids, "spPr").map(|i| kids[i].xml.clone());
+    if let Some(sp) = shape(was.as_deref(), format, accents, decls) {
+        put(kids, &["spPr"], &[child("c:spPr", sp)], order, "");
+    }
 }
 
 /// Puts entry `n` of the legend among `kids`, those of the `legend`, its
@@ -333,20 +400,24 @@ fn add_entry(kids: &mut Vec<Child>, n: u32) -> usize {
     at
 }
 
-/// Gives the label at `at` among `kids`, those of a series' `dLbls`, the
-/// look of the others where it says none of its own.
-fn dress_label(kids: &mut [Child], at: usize) {
-    let mut own = children(&kids[at].xml);
-    let theirs: Vec<Child> = ["spPr", "txPr"]
-        .iter()
-        .filter(|name| find(&own, name).is_none())
+/// The look the labels of a series have, `kids` those of its `dLbls`.
+fn looks_of(kids: &[Child]) -> Vec<Child> {
+    let looks = ["spPr", "txPr"].iter();
+    looks
         .filter_map(|name| Some(kids[find(kids, name)?].clone()))
+        .collect()
+}
+
+/// Gives a label, its children `own`, the look of the others (`theirs`)
+/// where it says none of its own.
+fn dress_label(own: &mut Vec<Child>, theirs: &[Child]) {
+    let theirs: Vec<Child> = theirs
+        .iter()
+        .filter(|k| find(own, local(&k.name)).is_none())
+        .cloned()
         .collect();
     let missing: Vec<&str> = theirs.iter().map(|k| local(&k.name)).collect();
-    put(&mut own, &missing, &theirs, ONE_LABEL, "");
-    if let Some(xml) = rebuilt(&kids[at].xml, &own) {
-        kids[at].xml = xml;
-    }
+    put(own, &missing, &theirs, ONE_LABEL, "");
 }
 
 /// `kids` with the children of the element `steps` lead to changed by
@@ -368,10 +439,10 @@ pub(super) fn changed(
         (None, Step::Entry(n)) => add_entry(kids, n),
         (None, _) => return false,
     };
-    if let Step::Dressed(_) = first {
-        dress_label(kids, at);
-    }
     let mut inner = children(&kids[at].xml);
+    if let Step::Dressed(_) = first {
+        dress_label(&mut inner, &looks_of(kids));
+    }
     if !changed(&mut inner, rest, chart, change) {
         return false;
     }
@@ -1066,10 +1137,44 @@ pub(super) fn apply(
         })
         .flatten();
     let mut any = false;
+    // The points and the labels of each series that are not put back in
+    // their style.
+    let mut points: HashMap<u32, HashMap<u32, &PartFormat>> = HashMap::new();
+    let mut labels: HashMap<u32, HashMap<u32, &PartFormat>> = HashMap::new();
+    for (part, format) in &chart.formats {
+        let (of, series, point) = match part {
+            Part::Point { series, point } => (&mut points, series, point),
+            Part::DataLabel { series, point } => (&mut labels, series, point),
+            _ => continue,
+        };
+        if !format.reset {
+            of.entry(*series).or_default().insert(*point, format);
+        }
+    }
     for (part, format) in &chart.formats {
         let Some((mut steps, order)) = way(*part) else {
             continue;
         };
+        if let Part::Point { series, .. } = part
+            && !format.reset
+        {
+            if let Some(of) = points.remove(series) {
+                steps.pop();
+                any |= changed(&mut doc.children, &steps, chart, &|kids| {
+                    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
+                    let start = after(kids, &SERIES[..start], 0);
+                    let change = |kids: &mut Vec<Child>, format: &PartFormat| {
+                        put_shape(kids, format, order, &chart.accents, decls);
+                    };
+                    change_numbered(kids, ("dPt", start), &of, &new_point, &change);
+                });
+            }
+            continue;
+        }
+        // After the others, whose look they start from.
+        if matches!(part, Part::DataLabel { .. }) && !format.reset {
+            continue;
+        }
         if let Some(last) = steps.last_mut()
             && let Step::Label(point) = *last
         {
@@ -1109,10 +1214,7 @@ pub(super) fn apply(
                 }
             }
             if format.shapes() {
-                let was = find(kids, "spPr").map(|i| kids[i].xml.clone());
-                if let Some(sp) = shape(was.as_deref(), format, &chart.accents, decls) {
-                    put(kids, &["spPr"], &[child("c:spPr", sp)], order, "");
-                }
+                put_shape(kids, format, order, &chart.accents, decls);
             }
             if format.letters() {
                 letters(kids, order, format, decls);
@@ -1134,6 +1236,27 @@ pub(super) fn apply(
                 },
             );
         }
+    }
+    for (series, of) in labels {
+        // Any point: the way to them all.
+        let one = Part::DataLabel { series, point: 0 };
+        let Some((mut steps, order)) = way(one) else {
+            continue;
+        };
+        steps.pop();
+        any |= changed(&mut doc.children, &steps, chart, &|kids| {
+            let theirs = looks_of(kids);
+            let change = |kids: &mut Vec<Child>, format: &PartFormat| {
+                dress_label(kids, &theirs);
+                if format.shapes() {
+                    put_shape(kids, format, order, &chart.accents, decls);
+                }
+                if format.letters() {
+                    letters(kids, order, format, decls);
+                }
+            };
+            change_numbered(kids, ("dLbl", 0), &of, &new_label, &change);
+        });
     }
     any.then(|| doc.to_xml())
 }
