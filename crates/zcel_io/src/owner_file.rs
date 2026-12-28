@@ -490,6 +490,7 @@ mod tests {
             bytes: b"second".to_vec(),
             left_out: Vec::new(),
             damaged: Vec::new(),
+            missed: Default::default(),
         };
         let seen = Expected::Seen(crate::Stamp::of(&path));
         let written = ours.write(&file, &path, seen).unwrap();
@@ -522,6 +523,7 @@ mod tests {
             bytes: b"second".to_vec(),
             left_out: Vec::new(),
             damaged: Vec::new(),
+            missed: Default::default(),
         };
         ours.write(&file, &second, Expected::Anything).unwrap();
         assert_eq!(std::fs::read(&second).unwrap(), b"second");

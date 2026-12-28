@@ -10,10 +10,10 @@
 //! was and listed as not finished (see `unfinished.rs`), and nothing is
 //! worked out over and over any longer.
 //!
-//! zcel cannot be stopped while it calculates. So a calculation that comes
-//! by itself, with opening a file or an edit, ends in some minutes at the
-//! worst. One that is asked for (F9) may take hours, so that a book Excel
-//! works at for ten minutes is far from the end.
+//! A calculation that comes by itself, with opening a file or an edit,
+//! ends in some minutes at the worst, for not every one can be stopped (see
+//! `put_off.rs`). One that is asked for (F9) may take hours, so that a book
+//! Excel works at for ten minutes is far from the end.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,6 +61,8 @@ fn most_text() -> u64 {
 pub(super) struct Budget {
     left: Option<Arc<Left>>,
     floor: u64,
+    /// The book is a copy a data table is worked out in.
+    part: bool,
 }
 
 #[derive(Debug)]
@@ -99,6 +101,16 @@ impl Budget {
 
     pub fn close(&mut self) {
         self.left = None;
+    }
+
+    /// Makes this that of a copy for data tables: how many formulas it
+    /// works out is not shown to anybody.
+    pub fn be_part(&mut self) {
+        self.part = true;
+    }
+
+    pub fn is_part(&self) -> bool {
+        self.part
     }
 
     pub fn left(&self) -> u64 {

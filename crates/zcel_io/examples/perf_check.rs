@@ -12,7 +12,7 @@ mod workload;
 
 use std::time::{Duration, Instant};
 
-use zcel_core::CellRef;
+use zcel_core::{CalcRun, CellRef};
 
 struct Check {
     name: &'static str,
@@ -62,8 +62,11 @@ fn main() {
     let mut n = 0u32;
     let (took, ()) = fastest(20, || {
         n += 1;
-        book.set_input(data, CellRef::new(25_000, 6), &n.to_string())
-            .expect("a number");
+        // As the window has it, which stops a long calculation.
+        CalcRun::lasting(ms(60_000)).watch(|| {
+            book.set_input(data, CellRef::new(25_000, 6), &n.to_string())
+                .expect("a number");
+        });
     });
     checks.push(Check {
         name: "recalculate after one edit",
@@ -89,7 +92,7 @@ fn main() {
         took,
     });
 
-    let (took, ()) = fastest(3, || book.calculate_all());
+    let (took, ()) = fastest(3, || CalcRun::new().watch(|| book.calculate_all()));
     checks.push(Check {
         name: "recalculate everything",
         budget: ms(500),

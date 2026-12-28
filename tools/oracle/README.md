@@ -132,6 +132,7 @@ pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts sta
 pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/repeat.ps1 -Log a.log  # what Excel's Repeat (F4) does after each command
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
@@ -152,6 +153,8 @@ pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styl
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
 pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Excel makes it, and some turned, shaped and walled otherwise
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
+pwsh tools/oracle/windows/make-ods-charts.ps1           # charts Excel saves as .ods and reads again, fixtures/excel-oracle/chart-ods*
+pwsh tools/oracle/windows/make-ods-charts-more.ps1      # the same of combined charts, second axes, logarithms, dates, blanks, names, closed workbooks
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
@@ -167,6 +170,8 @@ pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and afte
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
 pwsh tools/oracle/windows/read-wordart.ps1 file.xlsx ...  # the style, transform, paint and effects of the letters of every shape, as the object model tells them, to compare a file of zcel's with one of Excel's
+pwsh tools/oracle/windows/make-chart-text.ps1 [-Out dir]  # charts whose texts are turned, struck through, raised and in several looks, saved as .xlsx and .xls, chart-text
+pwsh tools/oracle/windows/make-xls-shapes.ps1 [-Out dir]  # pictures, shapes, a group, a connector, links and a note, saved as .xlsx and .xls, old-shapes
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx

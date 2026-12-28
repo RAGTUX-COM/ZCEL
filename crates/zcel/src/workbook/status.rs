@@ -143,11 +143,14 @@ pub(super) type StatsDue = (
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
-    vec![
-        KeyBinding::new(primary("="), ZoomIn, ctx),
-        KeyBinding::new(primary("_"), ZoomOut, ctx),
-        KeyBinding::new(primary("shift--"), ZoomOut, ctx),
-    ]
+    let mut bindings = vec![KeyBinding::new(primary("="), ZoomIn, ctx)];
+    // Elsewhere Ctrl+Shift+- takes the borders off, as in Excel, and
+    // Ctrl+Alt+- zooms out (`excel_keys.rs`).
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new(primary("_"), ZoomOut, ctx));
+        bindings.push(KeyBinding::new(primary("shift--"), ZoomOut, ctx));
+    }
+    bindings
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {
@@ -504,7 +507,7 @@ impl Workbook {
                                 false => "Marked as Final",
                             }),
                     )
-                    .children(self.calculate_hint())
+                    .children(self.calculating_hint().or_else(|| self.calculate_hint()))
                     .children(self.circular_hint().map(|h| {
                         div()
                             .text_color(colors::warning_fg())

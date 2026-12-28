@@ -22,6 +22,7 @@ mod format_painter;
 mod functions;
 mod group;
 mod justify;
+mod keys;
 mod scenarios;
 mod series;
 mod solver;
@@ -95,6 +96,7 @@ pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
+pub use repeat::Again;
 
 mod edit_ranges;
 mod excess;
@@ -125,6 +127,7 @@ mod pivot_sort;
 mod pivots;
 mod properties;
 mod protection;
+mod repeat;
 mod rich;
 mod shift;
 mod slicers;
@@ -165,6 +168,7 @@ mod form_controls;
 mod formula_aids;
 mod print;
 mod shared;
+pub use shared::DocStamp;
 mod split;
 pub use spelling::{SpellCheck, Step as SpellingStep};
 pub use split::{SPLIT_BAR, Split};
@@ -848,6 +852,9 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// What F4 repeats, and the steps made so far (see `repeat.rs`).
+    repeats: repeat::Repeats,
+    steps_made: u64,
     /// The areas selected besides the current one (see `areas.rs`).
     areas: areas::Areas,
     /// The sheets selected with the one shown.
@@ -873,6 +880,8 @@ pub struct GridState {
     /// Which workbooks linked to are open, and which are to be read (see
     /// `book_links.rs`).
     link_reads: book_links::LinkReads,
+    /// End mode and what other keys leave behind (see `keys.rs`).
+    key_modes: keys::KeyModes,
 }
 
 impl GridState {
@@ -946,6 +955,7 @@ impl GridState {
             header_digits: 3,
             formula_locale: FormulaLocale::default(),
             link_reads: book_links::LinkReads::default(),
+            key_modes: keys::KeyModes::default(),
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
@@ -957,6 +967,8 @@ impl GridState {
             page_axes: Default::default(),
             refusal: None,
             refusals: 0,
+            repeats: repeat::Repeats::default(),
+            steps_made: 0,
             areas: areas::Areas::default(),
             group: group::Group::default(),
             moving_data_tables: None,
@@ -1192,6 +1204,9 @@ impl GridState {
     /// Adds a sheet after the current one and shows it, as one undoable
     /// step (undo takes the sheet out; redo brings the same sheet back).
     pub fn add_sheet(&mut self) {
+        if self.repeated(Self::add_sheet).is_some() {
+            return;
+        }
         if self.refuse_structure() {
             return;
         }
@@ -1342,6 +1357,9 @@ impl GridState {
     /// Colours the current sheet's tab (`None` takes the colour off), as
     /// one undoable step.
     pub fn set_tab_color(&mut self, color: Option<zcel_core::Color>) {
+        if self.repeated(move |s| s.set_tab_color(color)).is_some() {
+            return;
+        }
         if self.refuse_structure() {
             return;
         }
@@ -1536,6 +1554,7 @@ impl GridState {
             }
         }
         self.undo.push(change);
+        self.count_step();
         self.trim_undo();
         self.redo.clear();
     }
@@ -1808,6 +1827,7 @@ impl GridState {
             None if self.adding_to_selection() => "Add or Remove Selection",
             // F8's mode likewise.
             None if self.extending_selection() => "Extend Selection",
+            None if self.end_mode() => "End Mode",
             None => "Ready",
             Some(e) if e.point.is_some() => "Point",
             Some(e) if e.kind == EditKind::Enter => "Enter",
@@ -1871,6 +1891,26 @@ impl GridState {
         }
         self.book.calculate_all();
         self.revision += 1;
+    }
+
+    /// Puts in place what calculating the book as it `was` at `revision`
+    /// found, in `calculated`; nothing when the workbook has changed since.
+    /// What was there is in `calculated` then.
+    pub fn take_results(&mut self, revision: u64, was: &Book, calculated: &mut Book) {
+        if self.revision == revision && self.book.take_results(was, calculated) {
+            self.book.settle_slicers();
+            self.revision += 1;
+        }
+    }
+
+    /// Esc: what a calculation left waits for F9 or the next change.
+    pub fn leave_calculation(&mut self) {
+        self.book.leave_calculation();
+    }
+
+    /// Goes on with what waits since [`Self::leave_calculation`].
+    pub fn take_up_calculation(&mut self) {
+        self.book.take_up_calculation();
     }
 
     pub fn has_pending_calculation(&self) -> bool {
@@ -2942,6 +2982,9 @@ impl GridState {
     /// Arrow keys. While typing a formula they point at a reference; in
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
+        if self.jump_from_end(dir, extend) {
+            return;
+        }
         let extend = self.extends(extend);
         let before = (self.anchor, self.extent, self.active, self.origin);
         let nudging = self.drawing.is_some() && self.editor.is_none();
@@ -3125,6 +3168,10 @@ impl GridState {
                 e.point = None;
             }
             _ => {
+                if self.leave_end_mode() {
+                    self.go_end(extend);
+                    return;
+                }
                 if self.select_limit().is_some() {
                     self.limited_home();
                     return;
@@ -3136,9 +3183,12 @@ impl GridState {
         }
     }
 
-    /// End: caret to the end of its line while editing; otherwise does
-    /// nothing (no End mode yet).
+    /// End: caret to the end of its line while editing; on the grid it
+    /// turns End mode on, in which the next arrow jumps, or off again.
     pub fn end(&mut self, extend: bool) {
+        if self.editor.is_none() && !cfg!(target_os = "macos") {
+            self.toggle_end_mode();
+        }
         if let Some(e) = &mut self.editor
             && e.kind == EditKind::Edit
         {
@@ -3171,6 +3221,10 @@ impl GridState {
     /// before the caret. Does nothing outside an edit.
     pub fn delete_word_back(&mut self) {
         self.edit_text(TextBuffer::delete_word_back);
+        // On the grid Ctrl+Backspace shows the active cell.
+        if self.editor.is_none() {
+            self.scroll_into_view(self.active);
+        }
     }
 
     /// Alt+Enter: a line break in the entry, starting one if none is in
@@ -3233,6 +3287,10 @@ impl GridState {
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
         if self.editor.is_none() && self.enter_diagram() {
+            return;
+        }
+        if self.leave_end_mode() {
+            self.end_of_row();
             return;
         }
         if !self.commit() {
@@ -3597,6 +3655,7 @@ impl GridState {
         self.chart_part = None;
         self.diagram_node = None;
         self.go_home_to_edit();
+        self.leave_end_mode();
         if self.editor.is_none() {
             self.clip = None;
             self.painter = None;
@@ -3786,6 +3845,15 @@ impl GridState {
 
     /// Applies a number format to the selection, as one undoable step.
     pub fn set_number_format(&mut self, format: NumberFormat) {
+        if self
+            .repeated({
+                let format = format.clone();
+                move |s| s.set_number_format(format.clone())
+            })
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -3836,6 +3904,12 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.repeated(move |s| s.insert_lines(axis)) {
+            return result;
+        }
+        let Some(axis) = self.axis_again(axis) else {
+            return Ok(());
+        };
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.insert_lines(axis);
@@ -3854,6 +3928,12 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.repeated(move |s| s.delete_lines(axis)) {
+            return result;
+        }
+        let Some(axis) = self.axis_again(axis) else {
+            return Ok(());
+        };
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.delete_lines(axis);
@@ -4264,6 +4344,9 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
+        if self.repeated(Self::delete).is_some() {
+            return;
+        }
         if self.editor.is_none() && self.delete_drawn() {
             return;
         }

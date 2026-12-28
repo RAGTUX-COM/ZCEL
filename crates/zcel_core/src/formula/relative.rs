@@ -5,8 +5,8 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{
-    CellSource, Expr, Room, evaluate_cell, parse_with, shift_references, shift_references_wrapping,
-    within,
+    CellSource, Expr, Room, alone, evaluate_cell, parse_with, shift_references,
+    shift_references_wrapping,
 };
 use crate::{CellError, CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId};
 
@@ -100,7 +100,7 @@ impl RelativeFormula {
             steps: (left / 4).max(STEPS_FOR_A_CELL),
             bytes: Room::BYTES,
         };
-        let (result, spent) = within(room, || evaluate_cell(&expr, book, sheet, at));
+        let (result, spent) = alone(room, || evaluate_cell(&expr, book, sheet, at));
         let left = left.saturating_sub(spent.steps);
         self.left.store(left, Ordering::Relaxed);
         Some(result.value)

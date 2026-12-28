@@ -1182,6 +1182,10 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // It lists values, which a calculation under way may still change.
+        if self.is_calculating() {
+            return;
+        }
         // Nothing filters in a group, in Excel either.
         if self.state.is_grouped() {
             self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
@@ -1264,6 +1268,11 @@ impl Workbook {
         let Some((scope, col)) = self.filter_menu.as_ref().map(|m| (m.scope.clone(), m.col)) else {
             return;
         };
+        // One begun under the menu: what was ticked stays, to be taken
+        // after it.
+        if self.is_calculating() {
+            return;
+        }
         self.close_filter_menu(window, cx);
         self.update(cx, |s| s.set_column_filter_in(&scope, col, filter));
     }
@@ -1471,6 +1480,7 @@ impl Workbook {
             return;
         };
         match row {
+            MenuRow::SortAscending | MenuRow::SortDescending if self.is_calculating() => {}
             MenuRow::SortAscending | MenuRow::SortDescending => {
                 let descending = row == MenuRow::SortDescending;
                 self.close_filter_menu(window, cx);

@@ -89,7 +89,7 @@ it comes later in the plan.
 | `[DBNum1]` to `[DBNum4]` number formats | `[DBNum1][$-411]General` | the format dropped; the cell is General | `zcel_core/src/format.rs` | S | 0.4-B |
 | Cell checkboxes | an `xfpb:xfComplement` extension on the cell's `xf` (with the feature property bag part) | the extension dropped: the cells are plain TRUE and FALSE | `zcel_io/src/styles.rs` | S | 0.4-B |
 | An advanced filter | `_xlnm._FilterDatabase` and `sheetPr filterMode="1"` | both dropped (the rows stay hidden, the `Criteria` name stays) | `zcel_io/src/package.rs` (`merge_sheet_pr`), `zcel_io/src/names.rs` | S | 0.4-B |
-| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections and custom views; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
+| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but tables, PivotTables, controls and macros; `.xlsb` is read in full but for PivotTables, connections and custom views; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
 
 Kept by the same load and save, and so not data loss: slicers, the
 timeline, shapes, the text box, connector and group, SmartArt, the
@@ -280,7 +280,7 @@ on Microsoft's list is in zcel.
 | ~~Document properties~~ Done 2026-12-23 | title, tags, author and the rest edited in File > Info; `app.xml` and the modified date updated on save | kept, not updated (`docs/limitations.md`) | the page fields and the update | S | the backstage (F2) | File > Info | 0.4-K |
 | ~~Saving as `.xlsb`~~ Done 2026-12-24 | the binary workbook | read (`zcel_io/src/binary/xlsb.rs`) | a BIFF12 writer | L | none | File > Save As | 0.4-K |
 | ~~Saving as `.ods`~~ Done 2026-12-24 | OpenDocument | read, not written | an ODF writer | L | none | File > Save As | 0.4-K |
-| Saving as `.xls` | Excel 97-2003 | read (`zcel_io/src/binary/xls.rs`) | a BIFF8 writer in a compound file | XL | the compound file | File > Save As | 0.4-K |
+| Saving as `.xls`: ~~cells, formats, rules, notes and page setup~~ Done 2026-12-27; ~~pictures, shapes and charts~~ Done 2026-12-28; PivotTables, controls and macros | Excel 97-2003 | written but for those (`zcel_io/src/binary/xls/write.rs`) | the PivotTable and control records | L | none | File > Save As | 0.4-K |
 | ~~Mark as Final, Inspect Document, Check Compatibility~~ Done 2026-12-24 | the book marked read-only; hidden content listed and removed; features older versions lack listed | none | the three pages | M | the backstage (F2) | File > Info | 0.4-K |
 
 ## Not planned
@@ -406,7 +406,7 @@ not what a user waits. They were taken once.
 | 35 | Two people open the same file on a share | read | No warning; one can overwrite the other | A10 |
 | 36 | Look up in another workbook, copy a sheet to it | read | Lookups work; the copy is not possible | E6 |
 | 37 | Copy a table to Word, mail or a browser and back | read | Text only | D2 |
-| 38 | Work without a mouse | run | 20 or so of Excel's keys do nothing, Ctrl+G and Ctrl+Q do something else, F4 does not repeat | D1, D3 |
+| 38 | Work without a mouse | run | 20 or so of Excel's keys do nothing, Ctrl+G and Ctrl+Q do something else, F4 does not repeat (since 0.5 they do) | D1, D3 |
 | 39 | Touch, pen and pinch on a tablet | read | Pinch arrives from GPUI and is not used; no touch or pen events | F2, F3 |
 | 40 | Work with a screen reader | read | Checked by program only; nobody has listened | F4 |
 | 41 | Set zcel up: default font, folder, direction after Enter, own buttons | run | Options has five pages and none of these | D6, D7 |

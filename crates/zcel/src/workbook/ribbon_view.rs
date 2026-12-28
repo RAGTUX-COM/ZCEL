@@ -1236,7 +1236,7 @@ impl Workbook {
                 .collect()
         }
         let mut facts = Facts::read(&self.state);
-        facts.modal = self.is_modal();
+        facts.modal = self.is_held();
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
@@ -1344,7 +1344,7 @@ impl Workbook {
     /// The facts the ribbon shows, with what the view knows of them.
     fn ribbon_facts(&self) -> Facts {
         let mut facts = Facts::read(&self.state);
-        facts.modal = self.is_modal();
+        facts.modal = self.is_held();
         facts.field_list_open = self.fields_pane_shown();
         facts.formula_bar = self.formula_bar.shown;
         facts.focus_cell = self.focus_cell;
@@ -1595,7 +1595,7 @@ impl Workbook {
         // A dialog that leaves the grid in reach (Find and Replace) keeps
         // Alt: it is its own window in Excel, where Alt shows its access
         // keys and no KeyTips.
-        if self.is_modal() || (tips && self.dialog_has_keyboard(window)) {
+        if self.is_held() || (tips && self.dialog_has_keyboard(window)) {
             cx.propagate();
             return;
         }
@@ -1655,7 +1655,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !keytips_offered() || self.is_modal() {
+        if !keytips_offered() || self.is_held() {
             return false;
         }
         let frame = self.ribbon_frame(window, cx);
@@ -1922,7 +1922,7 @@ impl Workbook {
             }
         };
         // A dialog has the keys, though the ribbon had them when it opened.
-        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+        if self.is_held() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
             self.drop_ribbon_keys(cx);
             return None;
         }
@@ -3709,7 +3709,7 @@ impl Workbook {
         // A dialog that opened while the ribbon had the keyboard (a
         // question, a notice) takes it: the badges do not stay over it
         // with the dialog's keys swallowed.
-        if self.is_modal() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
+        if self.is_held() && (self.ribbon.keys.is_some() || self.ribbon.legacy.is_some()) {
             self.drop_ribbon_keys(cx);
         }
         // The contextual tabs follow the selection (`ribbon/tabs.rs`).

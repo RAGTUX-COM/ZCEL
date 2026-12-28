@@ -292,6 +292,21 @@ fn redraw_all(cx: &mut App) {
     }
 }
 
+/// The window shown that was opened next after `here`, or before it, the
+/// first following the last. Nothing when it is the only one.
+pub(super) fn window_beside(
+    cx: &App,
+    here: WindowHandle<Workbook>,
+    next: bool,
+) -> Option<WindowHandle<Workbook>> {
+    let mut shown = workbooks(cx);
+    shown.retain(|w| *w == here || !is_hidden(*w, cx));
+    let at = shown.iter().position(|w| *w == here)?;
+    let step = if next { 1 } else { shown.len() - 1 };
+    let other = shown[(at + step) % shown.len()];
+    (other != here).then_some(other)
+}
+
 /// The windows shown and not minimized, the active one (`front`) first
 /// and then by last use; with `book`, those on its workbook alone.
 fn by_use(cx: &mut App, front: WindowId, book: bool) -> Vec<WindowHandle<Workbook>> {
@@ -640,7 +655,7 @@ impl Workbook {
 
     /// Runs `f` with this window once it is no longer being updated, so
     /// that it is a window like the others.
-    fn with_window(
+    pub(super) fn with_window(
         &self,
         window: &Window,
         cx: &mut Context<Self>,

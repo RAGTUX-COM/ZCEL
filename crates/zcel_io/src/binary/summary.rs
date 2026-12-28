@@ -55,6 +55,37 @@ pub(super) fn parts(summary: &[u8], more: &[u8]) -> [Option<String>; 2] {
     ]
 }
 
+/// Whether the workbook has properties of its own beside those every
+/// document has: they are in a second list, by names of their own.
+pub(super) fn has_own(more: &[u8]) -> bool {
+    let named = || -> Option<bool> {
+        if Bytes(more.get(24..)?).u32()? < 2 {
+            return None;
+        }
+        let list = List::at(more, Bytes(more.get(64..)?).u32()? as usize)?;
+        // The names, in the code page's bytes, by the values' numbers.
+        let (_, at) = list.places.iter().find(|(number, _)| *number == 0)?;
+        let mut r = Bytes(list.data.get(*at..)?);
+        let wide = list.code_page == 1200;
+        for _ in 0..r.u32()? {
+            r.u32()?;
+            let count = r.u32()? as usize;
+            let name = if wide {
+                let padded = count.checked_mul(2)?.checked_next_multiple_of(4)?;
+                r.take(padded)?.iter().copied().step_by(2).collect()
+            } else {
+                r.take(count)?.to_vec()
+            };
+            // Those that start so are the program's.
+            if !name.starts_with(b"_PID_") {
+                return Some(true);
+            }
+        }
+        Some(false)
+    };
+    named().unwrap_or(false)
+}
+
 /// The first list of values in a stream.
 #[derive(Default)]
 struct List<'a> {
@@ -71,7 +102,11 @@ impl<'a> List<'a> {
 
     fn parse(stream: &'a [u8]) -> Option<Self> {
         // The byte order, versions, the count of lists and the first's id.
-        let start = Bytes(stream.get(44..)?).u32()? as usize;
+        Self::at(stream, Bytes(stream.get(44..)?).u32()? as usize)
+    }
+
+    /// The list that starts at `start`.
+    fn at(stream: &'a [u8], start: usize) -> Option<Self> {
         let data = stream.get(start..)?;
         let mut r = Bytes(data.get(4..)?);
         let count = r.u32()?;
@@ -159,6 +194,37 @@ impl<'a> List<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list of names is a stream's second, after the one every document
+    /// has.
+    #[test]
+    fn properties_of_ones_own_are_noticed() {
+        let two = |names: &[&str]| {
+            let mut list = vec![0; 4];
+            list.extend(1_u32.to_le_bytes());
+            list.extend(0_u32.to_le_bytes());
+            list.extend(16_u32.to_le_bytes());
+            list.extend((names.len() as u32).to_le_bytes());
+            for (i, name) in names.iter().enumerate() {
+                list.extend((i as u32 + 2).to_le_bytes());
+                list.extend((name.len() as u32 + 1).to_le_bytes());
+                list.extend(name.as_bytes());
+                list.push(0);
+            }
+            let mut out = vec![0; 68];
+            out[24] = 2;
+            out[64] = 68;
+            out.extend(list);
+            out
+        };
+        assert!(has_own(&two(&["_PID_HLINKS", "Project"])));
+        assert!(!has_own(&two(&["_PID_HLINKS"])));
+        assert!(!has_own(&stream(&[(2, 30, b"\x02\0\0\0A\0")])));
+        let whole = two(&["Project"]);
+        for end in 0..whole.len() {
+            let _ = has_own(&whole[..end]);
+        }
+    }
 
     /// A stream with one list of values, each after its type.
     fn stream(values: &[(u32, u32, &[u8])]) -> Vec<u8> {

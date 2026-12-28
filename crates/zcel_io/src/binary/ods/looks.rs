@@ -825,6 +825,12 @@ impl Looks {
         }
     }
 
+    /// The number format the data style `name` is; `None` for General.
+    pub(super) fn code(&self, name: &str) -> Option<String> {
+        let find = |name: &str| self.data.iter().rev().find_map(|space| space.get(name));
+        numbers::code(find(name)?, &find)
+    }
+
     /// The number of the format the data style `name` is.
     fn number(&mut self, space: usize, name: &str) -> u16 {
         let find = |name: &str| {

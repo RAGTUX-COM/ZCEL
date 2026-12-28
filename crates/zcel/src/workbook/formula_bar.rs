@@ -268,7 +268,7 @@ impl Workbook {
         let act = |act: fn(&mut GridState)| -> Press {
             Rc::new(move |this, window, cx| {
                 window.focus(&this.focus, cx);
-                this.update(cx, act);
+                this.update_at_once(cx, act);
             })
         };
         let insert_function: Press = Rc::new(|this, window, cx| {

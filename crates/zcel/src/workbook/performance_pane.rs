@@ -112,6 +112,9 @@ impl Workbook {
     }
 
     fn clear_excess(&mut self, sheets: &[SheetId], cx: &mut Context<Self>) {
+        if self.is_calculating() {
+            return;
+        }
         let mut cleared = 0;
         self.apply(cx, |s| cleared = s.clear_excess(sheets));
         if cleared > 0 {

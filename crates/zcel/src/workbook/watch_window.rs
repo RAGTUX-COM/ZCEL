@@ -56,10 +56,13 @@ impl Workbook {
 
     /// Delete Watch: the row chosen is watched no longer, and the row
     /// that takes its place is chosen.
-    fn delete_watch(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn delete_watch(&mut self, cx: &mut Context<Self>) {
         let Some(chosen) = self.task_panes.watch else {
             return;
         };
+        if self.is_calculating() {
+            return;
+        }
         let rows = self.state.watches();
         let at = rows.iter().position(|w| (w.sheet, w.at) == chosen);
         self.apply(cx, |s| s.delete_watches(&[chosen]));

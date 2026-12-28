@@ -30,6 +30,7 @@
 use std::fmt;
 
 use super::{Addr, Book, Cell, CellInput, Content, DataTable, DataTableInput, cells_of};
+use crate::calc_run::stopped;
 use crate::formula::LookupCache;
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId, column_name};
 
@@ -432,17 +433,18 @@ impl Book {
             .collect()
     }
 
-    /// Works out the table `anchor` stands for and stores its results.
-    pub(super) fn compute_data_table(&mut self, anchor: Addr) {
+    /// Works out the table `anchor` stands for and stores its results;
+    /// `false`, and none of them, when it was stopped on the way.
+    pub(super) fn compute_data_table(&mut self, anchor: Addr) -> bool {
         let Some(table) = self.data_table_standing(anchor).copied() else {
-            return;
+            return true;
         };
         if self.calc.tables_written.contains(&anchor) {
-            return;
+            return true;
         }
         // No place for its formulas and values.
         if table.range.start.row == 0 || table.range.start.col == 0 {
-            return;
+            return true;
         }
         let sheet = anchor.sheet;
         if [table.row_input, table.col_input]
@@ -453,7 +455,7 @@ impl Book {
             for at in cells_of(&table.range) {
                 self.set_data_table_result(Addr { sheet, at }, CellValue::Error(CellError::Ref));
             }
-            return;
+            return true;
         }
         let mut scratch = self.copy_for_tables();
         let (top, left) = (table.range.start.row - 1, table.range.start.col - 1);
@@ -471,6 +473,9 @@ impl Book {
             }
             for col in table.range.start.col..=table.range.end.col {
                 let at = CellRef::new(row, col);
+                if stopped() {
+                    break 'table;
+                }
                 if self.calc.budget.is_spent() {
                     // The calculation has cost what it may.
                     finished = false;
@@ -505,14 +510,19 @@ impl Book {
         }
         scratch.share_for_tables(&Self::new());
         self.tables_copy = Some(scratch);
+        if stopped() {
+            return false;
+        }
         for (at, value) in results {
             self.set_data_table_result(Addr { sheet, at }, value);
         }
         if finished {
             self.calc.unfinished.remove(&anchor);
+            self.calc.pending.remove(&anchor);
         } else {
             self.calc.unfinished.insert(anchor);
         }
+        true
     }
 
     /// The copy of the book a table's values are tried in: every formula
@@ -542,6 +552,8 @@ impl Book {
         };
         copy.calc.take_pending();
         copy.calc.unfinished.clear();
+        copy.calc.left.clear();
+        copy.calc.budget.be_part();
         copy
     }
 

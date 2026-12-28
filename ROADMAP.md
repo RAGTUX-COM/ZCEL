@@ -7805,6 +7805,14 @@ and every chart element Excel can add can be added.
   when no two dates are nearer than 28 days, and years from 365. Left: what
   `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
   patterns, and the units of an axis of dates matter most.
+  Series and points set one after the other, 2026-12-28: Excel 365, hidden,
+  opened the 31 files `zcel_io/tests/chart_series_points.rs` makes and read
+  the fills, lines, glows and labels as set. It refused the two whose labels
+  read cells with an empty cache, which is left out now. Saving labels from
+  cells was linear (100,000 took 36 s in release, and a million would have
+  taken six minutes): the part is written and read a time less, and such
+  labels are made from one, 22 s. Of what remains most is that the part,
+  some 940 bytes a label, is read again several times.
   Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
   `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
   (`make-chart-dates.ps1`). How Excel picks labels was worked out from
@@ -8818,9 +8826,114 @@ under "Not planned" with its reason.
   sheet's drawings at a command it does not know, so zcel keeps shades and
   arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
   axis, which every pie of zcel's was.
-- **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
-  compatibility losses reported first as Excel's checker does). Split
-  before starting.
+  Charts: done 2026-12-27. `ods/write/chart.rs` and `ods/chart.rs`, with
+  the files under them, write and read the looks, labels, points,
+  trendlines, error bars, axes and places of charts and how those in three
+  dimensions stand. `make-ods-charts.ps1` had Excel 365 save 43 charts as
+  `.ods` and read them again; each is written in Excel's form where it has
+  one, and else in LibreOffice's (its published source was read; the
+  program was not at hand). `ods_charts.rs` compares the charts of 17
+  workbooks before and after, and holds that each difference is named in
+  the question and nothing else is; it also holds zcel's reading of Excel's
+  file against Excel's own. Excel opened zcel's `.ods` of eleven workbooks of
+  charts and gave back what it gives of its own. Decided: where Excel and
+  the standard disagree zcel writes what Excel reads (bubbles, filled
+  radars, angles of pies) and reads by the program the file names. The
+  first slice: OpenDocument counts from the right against the clock, with 90
+  at the top, and so does LibreOffice; Excel writes and reads the same
+  attribute counted from the top. An angle with its unit (`90deg`) is the
+  top for both, and is what zcel writes for a pie that starts there.
+  Read a second time 2026-12-28, with 40 workbooks and 45 more charts of
+  Excel's (`make-ods-charts-more.ps1`): an `.xlsx` made from an `.ods` with
+  columns and dots, or a ring and dots, in one chart was one Excel refuses;
+  slices beside other series went missing in Excel. A chart saved as `.ods`
+  is held to stay as it is when it is saved again, as `.ods` or as `.xlsx`.
+  No form of a pie's angle was found that Excel and LibreOffice both read
+  right: LibreOffice reads the angle of the plot area alone, and so does
+  Excel, whatever the chart or the series says. Left: callouts and
+  labels from cells have forms in LibreOffice that Excel does not read.
+- **XL** Saving as `.xls` (BIFF8 in a compound file), split 2026-12-27 as
+  below. In each stage what the file does not hold yet is named in the
+  question zcel asks before it saves, as for `.xlsb` and `.ods`, and the
+  Compatibility Checker stays where a format's limits are listed first.
+  - **L** ~~(a) The compound file, the workbook and its sheets: values, text
+    with several fonts, fonts, number formats, fills, borders and
+    alignment with the 56 colours and the exact ones beside them, named
+    styles, widths, heights, outlines, merged cells, panes and views,
+    names, links to other workbooks, formulas and arrays with their
+    results. Done when Excel opens zcel's `.xls` of the corpus without
+    repair and reads the same values, formulas and formats as from the
+    `.xlsx`, zcel's own reader brings them back, and cells past row
+    65,536 or column IV and formulas the format has no tokens for become
+    what Excel makes of them, and are named.~~ Done 2026-12-27:
+    `binary/xls/write.rs` and the files under it write BIFF8 from the
+    `.xlsx` package a save makes. Excel 365 opened, without repair, the
+    `.xls` of the 53 workbooks of the corpus and the twins and of all
+    other fixtures (548 files), and saved the 53 as `.xlsx` with the same
+    values, formulas and formats but for what `LOSSES` in `save_xls.rs`
+    lists, which zcel's reader finds too. Decided: a password to open is
+    refused, not left out; the exact colors are in the records Excel 2007
+    added beside the 56; WRITEACCESS is blank. Left: the color of a theme
+    in part of a cell's text is written as the color; a file written on
+    a screen of another scale gets that Excel's own default row height.
+  - **L** ~~(b) Hyperlinks, notes, validation, conditional formats, the
+    AutoFilter, page setup, protection, ignored errors, watches and
+    document properties. Done when Excel and zcel's reader find each as
+    in the `.xlsx`, or the question names it. The format is offered in
+    Save As with this stage.~~ Done 2026-12-27: `write/rules.rs`,
+    `filter.rs`, `objects.rs`, `page.rs` and `about.rs`, held by
+    `save_xls.rs`. Left, and named: rules that read other sheets, which
+    Excel drops too, and the passwords of protection, whose newer hash
+    the format has no room for. A filter by groups of dates is lost
+    before this writer sees it, as in a save as `.xlsx`.
+  - **L** ~~(c) Pictures and shapes, with their text. Done when Excel shows
+    those of the corpus at the same place and size and with the same look,
+    as far as a drawing of Excel 2003 can have it.~~ Done 2026-12-27, and
+    read as well, which they were not: `binary/xls/drawings.rs` and
+    `write/shapes.rs`, held by `tests/xls_drawings.rs`. A shape is written
+    twice, as Excel does it: in the properties of Excel 2003 and, beside
+    them, as the XML of the `.xlsx`, which Excel 2007 and later read.
+    Excel 365 listed the same objects, places, forms, colors, texts, links
+    and joints in the `.xls` as in the `.xlsx` of 183 forms, the corpus and
+    our picture fixtures, with their effects. Left, and named: SmartArt,
+    ink, pictures that are only a link to a file, the picture behind a
+    sheet and those in headers and footers. Of an Excel 5.0 or 95 file
+    pictures and shapes are not read. A form with no older name and no XML
+    beside it is read as a drawn outline.
+  - **L** (d) ~~Charts, on sheets and as sheets, by the chart records of
+    Excel 2003. Done when Excel reads back the same kinds, series, axes
+    and titles from the corpus's charts.~~ Done 2026-12-28, but for what
+    is under "Left".
+    - ~~Reading.~~ Done 2026-12-27: `binary/xls/charts.rs` makes the chart
+      part of the `.xlsx` from the records, held by `tests/xls_charts.rs`
+      against the `.xlsx` Excel wrote of the same charts. The looks are
+      those of the XML Excel 2007 and later put beside the older records,
+      if its checksum (`chart_sums.rs`) says that it is still theirs.
+      Left, and named: pictures and patterns that fill parts of a chart,
+      and shapes drawn inside one. Of an Excel 5.0 or 95 file charts are
+      not read.
+    - ~~Writing.~~ Done 2026-12-28: `binary/xls/write/charts.rs` makes the
+      records from the chart's part, and puts the XML of looks and texts
+      beside them as Excel 2007 and later do. Excel takes that XML only
+      with the right checksum over the older records, texts included
+      (`chart_sums.rs`, held to Excel's numbers). `xls_charts.rs` saves
+      every chart fixture and reads it again; Excel 365 opened them all
+      and read the same kinds, series, axes, titles, legends, labels and
+      looks as from the `.xls` it saves itself.
+      Left, and named: the kinds of Excel 2016 and later (Excel leaves
+      them out too), pictures that fill parts, shapes drawn in a chart,
+      rounded corners, labels read from cells, series that are filtered
+      out, axes that cross at the least value, titles past 255 letters and
+      points past the 32,000th. Since the second reading of 2026-12-28,
+      which compared the pictures Excel exports of 161 such charts with
+      those of the `.xlsx`, and where they differed with those of the
+      `.xls` Excel saves itself, also: side walls that look other than the
+      back one, and the page setup of a chart among cells. What charts take
+      of a file is held to 128 MB. A PivotChart becomes a chart of its cells
+      until PivotTables are written (e), its names on one level.
+  - **L** (e) Tables, sparklines left aside, PivotTables with their
+    caches, form controls and macros. Done when Excel lists each again and
+    macros run after a save as `.xls`.
 - **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.~~ Done 2026-12-25, but for what is under "Left".
@@ -9185,9 +9298,18 @@ Excel does without saying so.
   `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
   `heap_probe` fails at 1 GB). What a calculation may take is bounded
   (`book/budget.rs`), and a formula it does not finish keeps its value
-  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
-  where the window is drawn; the status bar does not say which formulas are
-  not finished.
+  (`book/unfinished.rs`). ~~Left: a calculation cannot be stopped, and runs
+  where the window is drawn;~~ Done 2026-12-27: one that lasts longer than
+  a moment goes on beside the window and Esc ends it
+  (`zcel_core/src/calc_run.rs`, `book/put_off.rs`,
+  `zcel/src/workbook/calculating.rs`, whose tests hold it; the design is in
+  `docs/architecture.md`, "Long calculations"). Left: sorting, filtering,
+  formats, drags of cells to another place, defining names, Calculation
+  Options, dialogs that write cells and pivot tables calculate where the
+  window is drawn, as do Goal Seek and a data table being made, and none of
+  these can be stopped; a formula that takes minutes is
+  begun anew after each pause; the status bar does not say which formulas
+  are not finished.
 - **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
@@ -9463,7 +9585,7 @@ places at every scale.
 
 Exit: hands trained on Excel do not stop.
 
-- **M** D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
+- **M** ~~D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
   Ctrl+Shift+', Ctrl+Shift+*, Ctrl+Shift+& and _, Ctrl+2, 3 and 4,
   Ctrl+6, Ctrl+., Ctrl+/ and \, Shift+F4 and F5, F3, Alt+F1, Ctrl+F2,
   Ctrl+F4, Ctrl+Tab, Ctrl+F9 and F10, Alt+PageUp and PageDown,
@@ -9472,7 +9594,16 @@ Exit: hands trained on Excel do not stop.
   Most have their command already. Decide: Ctrl+G as Excel's on Windows
   and Linux, Cmd+G stays on macOS. Test: a table of keys and commands
   held against Microsoft's list. Files: `zcel/src/workbook.rs`
-  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.
+  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.~~ Done
+  2026-12-28: `workbook/excel_keys.rs` has the bindings and
+  `state/keys.rs` what they do; the table of Microsoft's list is in
+  `excel_keys/tests.rs` (`every_published_key_runs_its_command`), with the
+  keys zcel has nothing for and why. Decided: Linux has the same keys as
+  Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
+  on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
+  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
+  lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
   the clipboard and reads one from a browser, Word or mail. zcel has text
   and pictures only, and says it waits on GPUI. A crate that writes HTML
@@ -9483,11 +9614,22 @@ Exit: hands trained on Excel do not stop.
   from Excel and a browser as fixtures; the test clipboard, never the
   user's. Files: `zcel/src/workbook/clipboard.rs`, a new
   `zcel_io/src/html.rs`.
-- **M** D3. F4 and Ctrl+Y repeat the last command (Excel, by its
+- **M** ~~D3. F4 and Ctrl+Y repeat the last command (Excel, by its
   documentation): a format, an insertion, a deletion, a paste. zcel's F4
   only turns `$` in an entry. Needs: the last command kept as something
   that can run again at the selection. Test: bold, fill, insert row,
-  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.
+  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.~~
+  Done 2026-12-28: a command says in its first line that it can be
+  repeated (`GridState::repeated`, `state/repeat.rs`), and is kept with
+  what it was asked for: bold repeats as bold on, a decimal place as the
+  format it gave, as Excel's Repeat did (`tools/oracle/windows/repeat.ps1`,
+  run on 24 of its commands). What several commands of a dialog did repeats
+  together, in one undo step. The tests of `workbook/repeat.rs` go through
+  the kinds by F4 and Ctrl+Y. A filter is not repeated, as in Excel. Left:
+  sorting, and what is done to a drawing. The repeated paste is after
+  Excel's documentation, as measuring it takes the clipboard; decided on
+  review that it does nothing once something else was copied, and that a
+  command of which only a part can be repeated is not repeated at all.
 - **M** D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
@@ -9541,10 +9683,20 @@ Exit: hands trained on Excel do not stop.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
   `zcel/src/workbook/find.rs`, `clipboard.rs`.
-- **S** D10. Go To and the Name Box take several areas (`A1,C3`) and
+- **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
-  the name box.
+  the name box.~~ Done 2026-12-28: `Book::areas_meant_by` reads them and
+  `state/names.rs` goes there; tests
+  `several_areas_are_gone_to_with_names_among_them` and, by keys, the one
+  in `workbook/go_to.rs`. Left: an intersection typed with a space.
+- **S** ~~Dragging the edge of one of several selected columns or rows
+  sizes them all, a double click fits them all, and a tip says the size.~~
+  Done 2026-12-28: `GridState::end_col_resize` and `end_row_resize` in
+  `state/sizes.rs`, the tip in `workbook/line_sizes.rs`, whose tests drag
+  with the mouse: areas apart, the whole sheet, columns dragged shut, one
+  undo step. The tip's words are Excel's as they are commonly seen; they
+  were not read off a running Excel.
 - **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new
