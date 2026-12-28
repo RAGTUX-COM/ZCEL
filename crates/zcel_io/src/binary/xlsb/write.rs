@@ -1209,8 +1209,9 @@ impl Writer<'_> {
 
         if !self.links.runs.is_empty() || !books.is_empty() {
             out.mark(353);
-            out.mark(357);
-            let mut numbers: BTreeMap<u32, u32> = BTreeMap::from([(0, 0)]);
+            // The workbook itself is the last: the macros of controls name
+            // the others by their places in this list.
+            let mut numbers: BTreeMap<u32, u32> = BTreeMap::new();
             for (i, (relation, book)) in books.iter().zip(&self.links.books).enumerate() {
                 if !book.gone {
                     numbers.insert(i as u32 + 1, numbers.len() as u32);
@@ -1219,10 +1220,12 @@ impl Writer<'_> {
                     out.put(355, &data);
                 }
             }
+            let own = numbers.len() as u32;
+            out.mark(357);
             let mut data = Vec::new();
             data.u32(self.links.runs.len() as u32);
             for (book, first, last) in &self.links.runs {
-                data.u32(numbers.get(book).copied().unwrap_or(0));
+                data.u32(numbers.get(book).copied().unwrap_or(own));
                 data.i32(*first);
                 data.i32(*last);
             }

@@ -138,7 +138,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     not those of cells, past the some 8,000 bytes a record has for them
     (Excel writes them all, and then cannot open its own file), and links
     to cells the format cannot name. The macro of a group is not kept; an
-    `.xlsx` has no place for it either.
+    `.xlsx` has no place for it either. Controls that only the drawing with
+    the notes' boxes has, which are those of an `.xlsb` and those Excel 2007
+    wrote, are left out.
   - Of tables: those past the last row or column, their alternative texts,
     and sorts by icons newer than Excel 2007. A formula that names a
     table's column reads its cells, in Excel's `.xls` files too. Excel

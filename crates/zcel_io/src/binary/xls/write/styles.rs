@@ -179,8 +179,10 @@ pub(super) struct Styles {
     /// The number of each of the workbook's cell formats.
     cells: Vec<u16>,
     named: Records,
-    /// The names of the styles, in lower case and in order.
-    names: Vec<String>,
+    /// The names of the styles in lower case, with their numbers, and how
+    /// many styles there are: two may have one name.
+    names: HashMap<String, u32>,
+    named_count: u32,
 }
 
 impl Styles {
@@ -198,7 +200,8 @@ impl Styles {
             newer: Vec::new(),
             cells: Vec::new(),
             named: Records::default(),
-            names: Vec::new(),
+            names: HashMap::new(),
+            named_count: 0,
         };
         let nothing = Node::default();
         let mut fonts: Vec<&Node> = of("fonts").collect();
@@ -292,16 +295,22 @@ impl Styles {
         }
         if !has_normal {
             out.named.put(0x0293, &[0, 0x80, 0, 0xFF]);
-            out.names.push("normal".to_owned());
+            out.note_name("normal");
         }
         out
     }
 
+    /// Counts the style called `name`, just written.
+    fn note_name(&mut self, name: &str) {
+        self.names
+            .entry(name.to_lowercase())
+            .or_insert(self.named_count);
+        self.named_count += 1;
+    }
+
     /// The number of the style called `name`.
     pub(super) fn place_of_name(&self, name: &str) -> Option<u32> {
-        let name = name.to_lowercase();
-        let place = self.names.iter().position(|n| *n == name);
-        place.map(|place| place as u32)
+        self.names.get(&name.to_lowercase()).copied()
     }
 
     /// The record's number of the workbook's cell format `place`.
@@ -676,7 +685,7 @@ impl Styles {
             data.long(&name);
         }
         self.named.put(0x0293, &data);
-        self.names.push(name.to_lowercase());
+        self.note_name(&name);
         let kind = match builtin {
             None => 0,
             Some(3..=7) => 5,

@@ -589,7 +589,10 @@ impl Writer<'_> {
                 book.names = list("definedNames", "name");
                 let address = root.get("r:id").and_then(|id| {
                     let mut links = links(self.archive, &link.target);
-                    links.remove(id).map(|l| l.target)
+                    let link = links.remove(id)?;
+                    // One that is only a name has a mark for `encoded`.
+                    let missing = link.kind == "xlPathMissing";
+                    Some(if missing { "\0" } else { "" }.to_owned() + &link.target)
                 });
                 found = Some((address.unwrap_or_default(), root));
             } else {
@@ -937,6 +940,9 @@ fn put_name(name: &str, sheet: Option<usize>, hidden: bool, formula: &Narrow, ou
 /// drive or server, then the folders one by one.
 fn encoded(address: &str) -> String {
     let plain = percent_decoded(address);
+    if let Some(name) = plain.strip_prefix('\0') {
+        return name.to_owned();
+    }
     let file = plain
         .strip_prefix("file:///")
         .or_else(|| plain.strip_prefix("file:"));

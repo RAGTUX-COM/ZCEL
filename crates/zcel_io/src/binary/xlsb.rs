@@ -1719,8 +1719,12 @@ impl Converter {
         } else {
             format!("<definedNames>{names}</definedNames>")
         };
+        // Excel refuses a file with a list of no sheets' values.
+        if !data.is_empty() {
+            data = format!("<sheetDataSet>{data}</sheetDataSet>");
+        }
         format!(
-            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{data}</sheetDataSet></externalBook></externalLink>"#,
+            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}{data}</externalBook></externalLink>"#,
             escape(&relation)
         )
     }

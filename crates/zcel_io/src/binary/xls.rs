@@ -674,6 +674,8 @@ struct DefinedName {
 struct Book {
     /// Its file, for another workbook.
     target: Option<String>,
+    /// Nothing says where that is.
+    missing: bool,
     /// Its functions are the add-ins'.
     add_in: bool,
     sheets: Vec<String>,
@@ -750,6 +752,9 @@ const NOTE: u16 = 0x19;
 
 const OLD_MACROS: &str = "macros of Excel 4, whose sheets are plain ones now,";
 const CHANGES: &str = "the history of changes";
+/// The kind of link to a workbook of which nothing says where it is.
+const PATH_MISSING: &str =
+    "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlPathMissing";
 /// The one of the macros that zcel writes is the first kind Office had, which
 /// all of them read; the others are said again beside it in a package.
 const SIGNATURE: &str = "the signature of the macros";
@@ -962,8 +967,12 @@ impl Converter {
                             self.lose("links to other programs");
                         }
                         let sheets = (0..count).map_while(|_| text(r)).collect();
+                        // One that says no path, as nobody saved it yet, is
+                        // only a name.
+                        let missing = !target.contains(['\u{1}', '\u{3}']);
                         Book {
                             target: Some(external_path(&target)),
+                            missing,
                             sheets,
                             ..Book::default()
                         }
@@ -1042,15 +1051,16 @@ impl Converter {
             0x088E => {
                 r.take(16)?;
                 let counts = [r.u16()?, r.u16()?];
-                self.out.table_styles = String::from("<tableStyles");
+                let mut start = String::from("<tableStyles");
                 for (count, name) in counts
                     .into_iter()
                     .zip(["defaultTableStyle", "defaultPivotStyle"])
                 {
                     let style = text_value(&r.utf16(count.into())?);
-                    let _ = write!(self.out.table_styles, r#" {name}="{style}""#);
+                    let _ = write!(start, r#" {name}="{style}""#);
                 }
-                self.out.table_styles.push('>');
+                self.out.table_styles = start + ">";
+                self.in_table_style = false;
             }
             0x088D => {
                 r.take(12)?;
@@ -1742,9 +1752,11 @@ impl Converter {
                 "spreadsheetml.externalLink",
                 book.xml(),
             );
+            let usual = format!("{OFFICE}externalLinkPath");
+            let kind = if book.missing { PATH_MISSING } else { &usual };
             let link = format!(
-                r#"<Relationship Id="rId1" Type="{OFFICE}externalLinkPath" Target="{}" TargetMode="External"/>"#,
-                escape(target)
+                r#"<Relationship Id="rId1" Type="{kind}"{} TargetMode="External"/>"#,
+                attr("Target", target)
             );
             more.push((
                 format!("xl/externalLinks/_rels/externalLink{n}.xml.rels"),
@@ -4225,6 +4237,34 @@ mod tests {
             record(END, &[]),
         ]
         .concat()
+    }
+
+    /// The record that starts the table styles, cut short or there twice,
+    /// leaves whole XML.
+    #[test]
+    fn a_damaged_start_of_table_styles_leaves_whole_xml() {
+        let start = Wide::default().0;
+        let head = [&start[..], &[0; 12], &[144, 0, 0, 0]].concat();
+        let short = record(0x088E, &[&head[..], &[200, 0, 200, 0, 1, 0]].concat());
+        let whole = record(0x088E, &[&head[..], &[0; 4]].concat());
+        let style = record(
+            0x088F,
+            &[&[0; 12][..], &[6, 0, 0, 0, 0, 0, 1, 0, b'S', 0]].concat(),
+        );
+        for (globals, styles) in [
+            ([&short[..], &style].concat(), 0),
+            ([&whole[..], &style, &whole, &style].concat(), 1),
+        ] {
+            let parts = parts(&stream(&globals, &[0], &sheet(1.)));
+            let xml = &parts["xl/styles.xml"];
+            assert_eq!(xml.matches("</tableStyle>").count(), styles, "{xml}");
+            assert_eq!(xml.matches("<tableStyle ").count(), styles, "{xml}");
+            assert_eq!(
+                xml.matches("<tableStyles").count(),
+                xml.matches("<tableStyles>").count() + xml.matches("<tableStyles ").count(),
+                "{xml}"
+            );
+        }
     }
 
     /// Excel refuses a file with an empty list of sheets' values.

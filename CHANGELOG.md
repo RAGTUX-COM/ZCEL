@@ -1275,6 +1275,15 @@ ordinary code changes meet the optimised build before a tag.
   those of an `.xls` do, is the Sum of its column where the file says so. One
   that was typed stays the formula it is, as in Excel.
 - Such a total takes in a row added at the end of its table, as in Excel.
+- Form controls of an `.xlsb` file, and those Excel 2007 wrote, are named
+  before a save as `.xls` leaves them out.
+- A link to a workbook that was never saved is still only a name after a
+  save, where it had become a path into the folder of the file.
+- In a workbook saved as `.xlsb`, a control that runs a macro of another
+  workbook runs that one and not one of its own.
+- Excel refused the `.xlsx` of an `.xlsb` workbook with a link to another
+  workbook of which it kept no values.
+- An `.xls` file whose record of table styles is damaged is read.
 - Excel refused the `.xlsx` of an `.xls` workbook with a link to another
   workbook of which it kept no values.
 - A conditional formatting rule that compares with a division such as
