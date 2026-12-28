@@ -1469,7 +1469,8 @@ fn fresh_sheet_part(taken: &mut HashSet<String>, next: &mut usize) -> String {
     loop {
         let name = format!("xl/worksheets/sheet{next}.xml");
         *next += 1;
-        if taken.insert(name.clone()) {
+        if !is_taken(taken, &name) {
+            taken.insert(name.clone());
             return name;
         }
     }
@@ -2757,7 +2758,7 @@ fn bring_sheet_parts(
             continue;
         };
         let part = resolve("xl/worksheets", &target);
-        let name = if taken.contains(&part) && !removed.contains(&part) {
+        let name = if is_taken(taken, &part) && !removed.contains(&part) {
             fresh_part(&part, taken)
         } else {
             part.clone()
@@ -2851,8 +2852,14 @@ fn fresh_part(part: &str, taken: &HashSet<String>) -> String {
     let base = &stem[..stem.len() - digits];
     (1..)
         .map(|n| format!("{base}{n}.{extension}"))
-        .find(|name| !taken.contains(name))
+        .find(|name| !is_taken(taken, name))
         .expect("some number is free")
+}
+
+/// Whether a part called `name` is among `taken`. Names that differ in case
+/// alone are one: Excel calls a package with both damaged.
+fn is_taken(taken: &HashSet<String>, name: &str) -> bool {
+    taken.contains(name) || taken.iter().any(|t| t.eq_ignore_ascii_case(name))
 }
 
 // ---- Advanced filters --------------------------------------------------

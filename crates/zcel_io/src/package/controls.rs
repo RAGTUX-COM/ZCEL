@@ -440,7 +440,7 @@ impl Parts<'_, '_> {
     fn fresh(&self, stem: &str, extension: &str) -> String {
         (1..)
             .map(|n| format!("{stem}{n}.{extension}"))
-            .find(|name| !self.taken.contains(name) && !self.changed.contains_key(name))
+            .find(|name| !super::is_taken(&self.taken, name) && !self.changed.contains_key(name))
             .expect("some number is free")
     }
 

@@ -3214,7 +3214,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     let fresh = |taken: &mut HashSet<String>, stem: &str| -> String {
         let name = (1..)
             .map(|n| format!("{stem}{n}.xml"))
-            .find(|name| !taken.contains(name))
+            .find(|name| !super::is_taken(taken, name))
             .expect("some number is free");
         taken.insert(name.clone());
         name

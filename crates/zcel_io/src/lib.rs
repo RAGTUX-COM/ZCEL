@@ -618,7 +618,13 @@ pub fn as_package(bytes: Vec<u8>, password: Option<Password>) -> Option<std::syn
         ..SaveOptions::default()
     };
     let (bytes, _) = open_source(bytes, &options).ok()?;
-    package::is_package(&bytes).then(|| bytes.into())
+    if !package::is_package(&bytes) {
+        return None;
+    }
+    // What is damaged in it has a stand-in, as for a save into it: none of
+    // it is to damage another workbook.
+    let (bytes, _) = package::damage::Damage::of(bytes).ok()?;
+    Some(bytes.into())
 }
 
 pub mod characters;

@@ -22,18 +22,21 @@ use super::drawings::{dir_of, relative};
 use super::links::{self, numbers};
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
-    WORKBOOK_RELS, Zip, bytes_of, children, entry_names, for_each_dxf_id, fresh_part, local,
-    malformed, merge_children, rels_part, required, rewrite_zip, sheet_entries, split_element,
-    text, zip_error,
+    WORKBOOK_RELS, Zip, bytes_of, children, entry_names, for_each_dxf_id, fresh_part, is_taken,
+    local, malformed, merge_children, rels_part, required, rewrite_zip, sheet_entries,
+    split_element, text, zip_error,
 };
 use crate::Error;
-use crate::archive::Archive;
 
 const CONNECTIONS: &str = "xl/connections.xml";
 const CONNECTIONS_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 const CONNECTIONS_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections";
+
+const STYLES_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+const STYLES_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 
 /// How long a chain of parts naming one another is followed.
 const MOST_DEEP: usize = 32;
@@ -264,6 +267,16 @@ fn find_pivots(
     }
 }
 
+/// The checksum and the length of what an entry holds, by which images that
+/// may be the same are found without reading all of them.
+type Sum = (u32, u64);
+
+fn sum_of(zip: &mut Zip<'_>, name: &str) -> Option<Sum> {
+    let at = zip.index_for_name(name)?;
+    let entry = zip.by_index_raw(at).ok()?;
+    Some((entry.crc32(), entry.size()))
+}
+
 /// What of another package was put into the target before, for the sheets
 /// that come after it.
 #[derive(Default)]
@@ -322,12 +335,13 @@ struct Target<'a> {
     workbook: Doc,
     rels: Rels,
     types: Types,
+    /// The names of its parts, and of those added.
     taken: HashSet<String>,
     replaced: HashMap<String, Vec<u8>>,
     added: Vec<(String, Vec<u8>)>,
     /// Its images, by what they hold, once one from another package is
     /// looked for.
-    media: Option<HashMap<Vec<u8>, String>>,
+    media: Option<HashMap<Sum, Vec<String>>>,
     next_sheet: u32,
     /// The blocks of shape numbers its legacy drawings claim, once one is
     /// copied.
@@ -579,8 +593,8 @@ impl Target<'_> {
         self.blocks = Some(used);
         for (name, bytes) in &mut self.added[first..] {
             let numbered = is_vml(name)
-                || name.starts_with("xl/drawings/drawing")
-                || name.starts_with("xl/worksheets/sheet");
+                || name.ends_with(".xml")
+                    && ["xl/drawings", "xl/worksheets"].contains(&dir_of(name));
             if numbered && let Some(new) = with_blocks(&String::from_utf8_lossy(bytes), &blocks) {
                 *bytes = new.into_bytes();
             }
@@ -604,14 +618,15 @@ impl Target<'_> {
             return Ok(None);
         }
         let content_type = from.types.type_of(part);
-        let is_xml = part.ends_with(".xml");
-        let mut xml = match is_xml {
-            true => match text(&mut from.zip, part) {
-                Some(xml) => Some(xml),
-                None => return Ok(None),
-            },
-            false => None,
+        // A damaged file may name what it has not, or what cannot be read:
+        // the copy does without, as the sheet itself does.
+        let (mut xml, mut other) = match part.ends_with(".xml") {
+            true => (text(&mut from.zip, part), None),
+            false => (None, bytes_of(&mut from.zip, part).ok()),
         };
+        if xml.is_none() && other.is_none() {
+            return Ok(None);
+        }
         let is_table = (content_type.as_deref()).is_some_and(|t| t.ends_with(".table+xml"));
         if let Some(xml) = xml.as_mut().filter(|_| is_table) {
             match with_table_number(xml, from.tables) {
@@ -626,8 +641,8 @@ impl Target<'_> {
         let mut cache = None;
         let rels_name = rels_part(part);
         let rels = text(&mut from.zip, &rels_name).and_then(|x| Rels::parse(&x));
+        let mut gone: Vec<String> = Vec::new();
         if let Some(mut rels) = rels {
-            let mut gone: Vec<String> = Vec::new();
             for child in rels.children_mut() {
                 let Some((mut tag, inner)) = split_element(&child.xml) else {
                     continue;
@@ -671,7 +686,7 @@ impl Target<'_> {
         let bytes = match xml {
             Some(mut xml) => {
                 if deep == 0 {
-                    xml = sheet_of_its_own(&xml, from.shift.is_some()).unwrap_or(xml);
+                    xml = sheet_of_its_own(&xml, from.shift.is_some(), &gone).unwrap_or(xml);
                 }
                 if let Some(id) = cache.filter(|_| part.starts_with("xl/pivotTables/"))
                     && let Some(mut doc) = Doc::parse(&xml)
@@ -687,7 +702,7 @@ impl Target<'_> {
                 }
                 xml.into_bytes()
             }
-            None => bytes_of(&mut from.zip, part)?,
+            None => other.take().unwrap_or_default(),
         };
         self.type_like(&name, content_type.as_deref());
         self.added.push((name.clone(), bytes));
@@ -714,25 +729,38 @@ impl Target<'_> {
         if let Some(name) = shift.parts.get(part) {
             return Ok(Some(name.clone()));
         }
-        let Ok(bytes) = bytes_of(&mut from.zip, part) else {
+        let sum = sum_of(&mut from.zip, part);
+        let (Some(sum), Ok(bytes)) = (sum, bytes_of(&mut from.zip, part)) else {
             return Ok(None);
         };
         let zip = &mut self.zip;
         let names = &self.names;
         let media = self.media.get_or_insert_with(|| {
-            let images = names.iter().filter(|n| n.starts_with("xl/media/"));
-            images
-                .filter_map(|n| Some((bytes_of(zip, n).ok()?, n.clone())))
-                .collect()
+            let mut media: HashMap<Sum, Vec<String>> = HashMap::new();
+            for name in names.iter().filter(|n| n.starts_with("xl/media/")) {
+                if let Some(sum) = sum_of(zip, name) {
+                    media.entry(sum).or_default().push(name.clone());
+                }
+            }
+            media
         });
-        let name = match media.get(&bytes) {
+        let alike = media.entry(sum).or_default();
+        let added = &self.added;
+        let there = alike.iter().find(|name| {
+            let new = added.iter().find(|(n, _)| n == *name);
+            match new {
+                Some((_, there)) => *there == bytes,
+                None => bytes_of(zip, name).is_ok_and(|there| there == bytes),
+            }
+        });
+        let name = match there {
             Some(name) => name.clone(),
             None => {
-                let name = match self.taken.contains(part) {
+                let name = match is_taken(&self.taken, part) {
                     true => fresh_part(part, &self.taken),
                     false => part.to_owned(),
                 };
-                media.insert(bytes.clone(), name.clone());
+                alike.push(name.clone());
                 self.taken.insert(name.clone());
                 self.added.push((name.clone(), bytes));
                 let content_type = from.types.type_of(part);
@@ -858,10 +886,25 @@ impl Target<'_> {
         let theirs = text(&mut from.zip, STYLES).and_then(|x| Doc::parse(&x));
         let theirs: Vec<String> = theirs.as_ref().map(formats).unwrap_or_default();
         let own = self.text(STYLES).and_then(|x| Doc::parse(&x));
-        let mut own = own.ok_or_else(|| malformed(STYLES))?;
+        let mut own = match own {
+            Some(own) => own,
+            // A file may do without.
+            None => {
+                let bytes = empty()?;
+                let mut zip = ZipArchive::new(Cursor::new(&bytes[..])).map_err(zip_error)?;
+                let plain = required(&mut zip, STYLES)?;
+                if !self.rels.all().iter().any(|r| r.kind == STYLES_REL) {
+                    let rid = self.rels.fresh_id();
+                    self.rels.add(&rid, STYLES_REL, "styles.xml");
+                }
+                self.type_like(STYLES, Some(STYLES_TYPE));
+                Doc::parse(&plain).ok_or_else(|| malformed(STYLES))?
+            }
+        };
         let mut all: Vec<String> = formats(&own);
         shift.dxfs = Some(all.len() as u32);
         if theirs.is_empty() {
+            self.put(STYLES, own.to_xml());
             return Ok(());
         }
         all.extend(theirs);
@@ -972,14 +1015,28 @@ fn with_table_number(xml: &str, tables: &[(u32, u32)]) -> Option<String> {
 }
 
 /// A sheet's part without what names that sheet alone. `far` for one that
-/// goes to another workbook, which has other views.
-fn sheet_of_its_own(xml: &str, far: bool) -> Option<String> {
+/// goes to another workbook, which has other views. What names a part that
+/// did not come, by a relationship in `gone`, stays out too.
+fn sheet_of_its_own(xml: &str, far: bool, gone: &[String]) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
     doc.root.remove("xr:uid");
     doc.children
         .retain(|c| !(far && local(&c.name) == "customSheetViews"));
+    let names_gone =
+        |xml: &str| (gone.iter()).any(|id| xml.contains(&format!(":id=\"{}\"", super::escape(id))));
     for child in &mut doc.children {
         match local(&child.name) {
+            "pageSetup" if names_gone(&child.xml) => {
+                let (mut tag, inner) = split_element(&child.xml)?;
+                tag.attrs.retain(|(name, _)| local(name) != "id");
+                child.xml = tag.to_xml(inner);
+            }
+            "drawing" | "legacyDrawing" | "legacyDrawingHF" | "picture" | "oleObjects"
+            | "controls"
+                if names_gone(&child.xml) =>
+            {
+                child.xml.clear();
+            }
             "sheetPr" => {
                 let (mut tag, inner) = split_element(&child.xml)?;
                 tag.remove("codeName");
@@ -1025,8 +1082,9 @@ pub(crate) fn carried(
         (None, None) => return None,
     };
     let package = package?.clone();
-    let there = super::sheet_file_ids(&Archive::from_bytes(package.to_vec()).ok()?);
-    there.iter().find(|(_, n)| *n == id)?;
+    let there = Origin::open(&package, &[], None).ok()??;
+    there.sheets.get(&id)?;
+    drop(there);
     Some(Arc::new(zcel_core::CarriedSheet {
         package,
         sheet: id,

@@ -615,7 +615,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
             None => {
                 let part = (1..)
                     .map(|n| format!("xl/externalLinks/externalLink{n}.xml"))
-                    .find(|p| !taken.contains(p))
+                    .find(|p| !super::is_taken(&taken, p))
                     .expect("some number is free");
                 taken.insert(part.clone());
                 added.push((
