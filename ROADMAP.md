@@ -883,9 +883,9 @@ lost; see M0):
   reference part lacking `$` is stored relative to A1 and read relative
   to the cell using the name, round the sheet's edges (`Sheet1!A1048576`
   is the cell above), exactly as Excel does it (checked with a resaved
-  workbook); dependencies follow the cell too. The Name Manager still
-  shows the definition as stored, where Excel shows it relative to the
-  active cell.
+  workbook); dependencies follow the cell too. Since 2026-12-28 the
+  Name Manager shows and takes the definition relative to the active
+  cell, as Excel does.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
 

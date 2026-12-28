@@ -1549,8 +1549,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     the dialog itself.
   - *Name Manager.* A name's comment is shown and not edited, one
     name is selected at a time, and Delete does not ask first (Undo
-    brings the name back). The names of tables are listed, as in
-    Excel, and can be renamed. A value of many cells is cut after 255
+    brings the name back). Formulas that use a name are not rewritten
+    when it is renamed, and show `#NAME?` until they are changed; Excel
+    rewrites them. The names of tables are listed, as in Excel, and can
+    be renamed, with the formulas that use them. A value of many cells is cut after 255
     characters. New Name does not take a name that is there already;
     Excel leaves such a name as it was too, and what it says then was
     not seen, so the words were not checked.
