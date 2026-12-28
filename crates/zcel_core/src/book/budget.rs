@@ -6,8 +6,14 @@
 //!
 //! When it is used up, a formula still has a [`FLOOR`] to itself, more for
 //! a book with more in it, so that however many ordinary formulas a book
-//! has none of them goes without; but one that wants more is `#NUM!`, and
-//! nothing is worked out over and over any longer.
+//! has none of them goes without; but one that wants more is left as it
+//! was and listed as not finished (see `unfinished.rs`), and nothing is
+//! worked out over and over any longer.
+//!
+//! zcel cannot be stopped while it calculates. So a calculation that comes
+//! by itself, with opening a file or an edit, ends in about a minute. One
+//! that is asked for (F9) may take more than an hour, which is more than
+//! books take that Excel is in earnest used for.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,10 +22,9 @@ use crate::formula::{Evaluation, Room, Spent};
 use crate::{CellError, CellValue};
 
 /// Steps for one calculation, each about a nanosecond.
-const WHOLE: u64 = 1 << 34;
-
-/// The most of them one formula may take, however many are left.
-const MOST: u64 = 1 << 32;
+const WHOLE: u64 = 1 << 36;
+/// Steps for one that somebody asked for.
+const WHOLE_ASKED: u64 = 1 << 42;
 
 /// The steps every formula may take whatever the others took, and more
 /// for each cell of the book.
@@ -33,12 +38,12 @@ const EVALUATION: u64 = 256;
 /// cell holds 32,767 characters and a few letters ask for them (`REPT`).
 const MOST_TEXT: u64 = 1 << 30;
 
-fn whole() -> u64 {
+fn whole(asked: bool) -> u64 {
     #[cfg(test)]
     if let Some(steps) = tests::STEPS.get() {
-        return steps;
+        return if asked { steps << 6 } else { steps };
     }
-    WHOLE
+    if asked { WHOLE_ASKED } else { WHOLE }
 }
 
 fn most_text() -> u64 {
@@ -78,14 +83,14 @@ fn text_of(value: &CellValue) -> u64 {
 }
 
 impl Budget {
-    /// Starts a calculation of a book of `cells` cells; `false` when it is
-    /// part of one that is running.
-    pub fn open(&mut self, cells: usize) -> bool {
+    /// Starts a calculation of a book of `cells` cells, which somebody may
+    /// have `asked` for; `false` when it is part of one that is running.
+    pub fn open(&mut self, cells: usize, asked: bool) -> bool {
         if self.left.is_some() {
             return false;
         }
         self.left = Some(Arc::new(Left {
-            steps: AtomicU64::new(whole()),
+            steps: AtomicU64::new(whole(asked)),
             text: AtomicU64::new(most_text()),
         }));
         self.floor = FLOOR + FLOOR_PER_CELL * cells as u64;
@@ -103,10 +108,10 @@ impl Budget {
         }
     }
 
-    /// What the next formula may take.
+    /// What the next formula may take: a quarter of what is left.
     pub fn room(&self) -> Room {
         Room {
-            steps: (self.left() / 4).min(MOST).max(self.floor),
+            steps: (self.left() / 4).max(self.floor),
             bytes: Room::BYTES,
         }
     }
@@ -120,8 +125,8 @@ impl Budget {
     }
 
     /// Counts a formula that was evaluated and gave `result`, in place of
-    /// the value `before`; with more text than there is room for it gives
-    /// an error.
+    /// the value `before`; with more text than there is room for it is not
+    /// finished.
     pub fn evaluated(&self, spent: Spent, result: &mut Evaluation, before: Option<&CellValue>) {
         self.charge(EVALUATION + spent.steps);
         let Some(left) = &self.left else { return };
@@ -131,6 +136,7 @@ impl Budget {
             None => {
                 result.value = CellValue::Error(CellError::Num);
                 result.spill = None;
+                result.unfinished = true;
                 room
             }
         };
@@ -236,8 +242,10 @@ pub(super) mod tests {
                 (s, CellRef::new(r, 0), format!("=A{before}+1"))
             })
             .collect();
+        // It was not to end, so it is as it was.
         book.apply(&edits);
-        assert!(show(&book, s, "A1").parse::<f64>().unwrap() > 500.);
+        assert_eq!(show(&book, s, "A1"), "0");
+        assert_eq!(book.unfinished_formulas(), 500);
         STEPS.set(None);
         // As many times as Excel goes at most.
         let mut book = Book::new();
@@ -267,7 +275,10 @@ pub(super) mod tests {
         book.make_data_table(s, table, None, Some(at("A1")))
             .unwrap();
         assert_eq!(show(&book, s, "D5"), "55");
+        // One that shows nothing yet is an error, and is known not to be
+        // its result.
         assert_eq!(show(&book, s, "D1504"), "#NUM!");
+        assert!(book.is_unfinished(s, at("D5")));
         STEPS.set(None);
     }
 }

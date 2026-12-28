@@ -111,6 +111,8 @@ impl Eval<'_> {
         }
         let depth = self.lambda_depth.get();
         if depth >= MAX_LAMBDA_DEPTH {
+            // A name worked out here is something else less deep.
+            self.looped.set(true);
             return Arg::Value(Value::Error(CellError::Num));
         }
         // The locals it adds are copies, those of texts letter by letter.

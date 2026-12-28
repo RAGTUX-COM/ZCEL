@@ -277,6 +277,9 @@ pub struct Evaluation {
     /// (the season FORECAST.ETS finds by itself, at times), where it has
     /// `#N/A`.
     pub declined: bool,
+    /// Whether it took more than it may, so that nothing it gives counts
+    /// (see `eval/meter.rs`).
+    pub unfinished: bool,
     /// References worked out while evaluating, by OFFSET, INDIRECT and
     /// spill references, which the formula's text does not show.
     pub reads: Vec<(SheetId, CellRange)>,
@@ -675,7 +678,8 @@ impl<'a> Eval<'a> {
             _ => self.value(expr),
         };
         // Whatever was made of it on the way, as with IFERROR.
-        let result = match is_out() {
+        let unfinished = is_out();
+        let result = match unfinished {
             true => Value::Error(CellError::Num),
             false => result,
         };
@@ -696,6 +700,7 @@ impl<'a> Eval<'a> {
             arrays: self.arrays.get(),
             volatile: self.volatile.get(),
             declined: self.declined.get(),
+            unfinished,
             reads,
         }
     }
@@ -786,6 +791,9 @@ impl Eval<'_> {
         };
         let depth = self.depth.get();
         if depth >= MAX_NAME_DEPTH {
+            // Met less deep it is something else, so none of the names
+            // on the way here may be kept.
+            self.looped.set(true);
             return error(CellError::Num);
         }
         spend(256);

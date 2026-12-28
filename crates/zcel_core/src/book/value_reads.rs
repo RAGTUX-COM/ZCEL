@@ -407,8 +407,8 @@ impl Book {
                         unsettled.within(sheet, range, most)
                     });
                     match watched {
-                        Some((result, met)) if met.is_empty() => {
-                            self.calc.record(cell, &result);
+                        Some((mut result, met)) if met.is_empty() => {
+                            self.record(cell, &mut result);
                             let shown = self.place(cell, result.value, result.spill);
                             self.set_result(cell, shown);
                             met

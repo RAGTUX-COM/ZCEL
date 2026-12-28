@@ -33,6 +33,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+mod unfinished;
 pub(crate) use rich::text_input;
 pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
@@ -249,6 +250,7 @@ pub use timelines::{
     DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
     TimelineShown, TimelineTies, timeline_days_label,
 };
+pub use unfinished::StoredValue;
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -399,7 +401,8 @@ pub enum CellInput {
     },
     /// A formula (with its `=`) copied, moved or put back along with the
     /// value it shows. Under manual calculation it goes on showing that
-    /// until it is calculated, and otherwise is as if typed.
+    /// until it is calculated, and otherwise is as if typed, but goes on
+    /// showing it when calculating does not finish it.
     Shown {
         formula: String,
         value: CellValue,
@@ -804,6 +807,8 @@ pub struct Book {
     names: names::Names,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// What formulas showed that were written since it last ran.
+    earlier: unfinished::Earlier,
     /// The copy data tables are worked out in, while a calculation runs
     /// (see `data_table_calc.rs`).
     tables_copy: Option<Box<Book>>,
@@ -908,6 +913,7 @@ impl Book {
             runs: Arc::default(),
             names: names::Names::default(),
             calc: calc::Calc::default(),
+            earlier: unfinished::Earlier::default(),
             tables_copy: None,
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
@@ -1745,6 +1751,13 @@ impl Book {
     /// array that spills, for the rest of its values.
     fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
         match input {
+            CellInput::Typed(formula)
+                if self.calc.unfinished.contains(&addr)
+                    && self.calc.spills.active_area(addr).is_none()
+                    && let Some(value) = self.cell(addr).map(Cell::value).cloned() =>
+            {
+                CellInput::Shown { formula, value }
+            }
             CellInput::Typed(text)
                 if self.calc.is_pending(addr) && self.calc.spills.active_area(addr).is_none() =>
             {
@@ -1882,6 +1895,12 @@ impl Book {
                 if !self.settings.automatic {
                     self.set_result(addr, value.clone());
                 }
+                self.earlier.give(StoredValue {
+                    sheet: addr.sheet,
+                    at: addr.at,
+                    value: value.clone(),
+                    block: None,
+                });
             }
             CellInput::Typed(input) => self.write_input(addr, input),
             CellInput::Kept(kept) => {
@@ -1931,12 +1950,14 @@ impl Book {
         };
         match &mut content {
             Content::Formula(f) => {
+                self.earlier.wrote(addr);
                 f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
                 let deps = f.deps.clone();
                 self.link(addr, &deps);
                 implicit = self.infer_format(addr.sheet, &f.expr);
             }
             Content::Copy(c) => {
+                self.earlier.wrote(addr);
                 if let Some(deps) = c.deps.clone() {
                     self.link(addr, &deps);
                 }
@@ -2831,6 +2852,7 @@ impl Book {
         }
         let mut in_place: Vec<Addr> = rewrites.keys().filter(|a| !moved(a)).copied().collect();
         in_place.sort_unstable();
+        self.keep_arrays(sheet, &in_place, moves);
         // The copies that move leave their runs together.
         self.leave_runs_where(sheet, |at| axis.of(at) >= first);
         for &addr in &in_place {
@@ -2969,6 +2991,12 @@ impl Book {
         // Not shared yet: its neighbours may be unlinked while their lines
         // move (see `Book::share_if_copy`).
         let (mut content, _) = self.lenient_content(&input)?;
+        self.earlier.give(StoredValue {
+            sheet: addr.sheet,
+            at: addr.at,
+            value: self.cell(addr)?.value().clone(),
+            block: None,
+        });
         if let Content::Formula(f) = &mut content {
             f.fixed = fixed;
             f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);

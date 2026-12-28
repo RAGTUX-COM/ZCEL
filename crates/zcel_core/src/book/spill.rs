@@ -94,6 +94,16 @@ impl Spills {
         self.by_anchor.iter().filter_map(hit).collect()
     }
 
+    /// The array `anchor` shows, unless it is blocked.
+    pub fn array(&self, anchor: Addr) -> Option<Spilled> {
+        let spill = self.by_anchor.get(&anchor).filter(|s| !s.blocked)?;
+        Some(Spilled {
+            rows: spill.area.rows(),
+            cols: spill.area.cols(),
+            values: spill.values.clone(),
+        })
+    }
+
     /// Anchors other than `cell` whose array takes in `cell`, or would.
     pub fn anchors_covering(&self, cell: Addr) -> impl Iterator<Item = Addr> + '_ {
         self.by_anchor

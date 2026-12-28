@@ -458,6 +458,7 @@ impl Book {
         let mut scratch = self.copy_for_tables();
         let (top, left) = (table.range.start.row - 1, table.range.start.col - 1);
         let mut results: Vec<(CellRef, CellValue)> = Vec::new();
+        let mut finished = true;
         // The values are read from the copy as it stands, row by row: one
         // that itself depends on the input cell is read as the last value
         // tried left it, which is what Excel does.
@@ -472,16 +473,27 @@ impl Book {
                 let at = CellRef::new(row, col);
                 if self.calc.budget.is_spent() {
                     // The calculation has cost what it may.
+                    finished = false;
                     if results.len() >= MOST_RESULTS {
                         break 'table;
                     }
-                    results.push((at, CellValue::Error(CellError::Num)));
+                    if self.get(sheet, at).is_none() {
+                        results.push((at, CellValue::Error(CellError::Num)));
+                    }
                     continue;
                 }
                 self.calc.budget.charge(RESULT);
                 if let Some(input) = live(table.row_input) {
                     let value = scratch.get(sheet, CellRef::new(top, col)).cloned();
                     scratch.try_value(sheet, input, value);
+                }
+                if !scratch.calc.unfinished.is_empty() {
+                    // What it reads may rest on another value tried.
+                    finished = false;
+                    if self.get(sheet, at).is_none() {
+                        results.push((at, CellValue::Error(CellError::Num)));
+                    }
+                    continue;
                 }
                 // An empty formula cell shows 0, as a reference to it does.
                 let value = scratch
@@ -495,6 +507,11 @@ impl Book {
         self.tables_copy = Some(scratch);
         for (at, value) in results {
             self.set_data_table_result(Addr { sheet, at }, value);
+        }
+        if finished {
+            self.calc.unfinished.remove(&anchor);
+        } else {
+            self.calc.unfinished.insert(anchor);
         }
     }
 
@@ -524,6 +541,7 @@ impl Book {
             }
         };
         copy.calc.take_pending();
+        copy.calc.unfinished.clear();
         copy
     }
 

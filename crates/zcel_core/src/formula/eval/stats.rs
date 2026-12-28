@@ -8,9 +8,6 @@ use super::array::Array;
 use super::{Arg, Eval, Result, Value, spend};
 use crate::{CellError, CellValue};
 
-/// The `k`-th fraction of the way through sorted `values`, interpolating
-/// between neighbours: `PERCENTILE.INC` (`exclusive == false`) puts the
-/// ends at 0 and 1, `PERCENTILE.EXC` at `1/(n+1)` and `n/(n+1)`.
 /// Each number of `all` once, in the order they first come, with how
 /// often it is there.
 fn counted(all: &[f64]) -> Vec<(f64, usize)> {
@@ -28,6 +25,9 @@ fn counted(all: &[f64]) -> Vec<(f64, usize)> {
     out
 }
 
+/// The `k`-th fraction of the way through sorted `values`, interpolating
+/// between neighbours: `PERCENTILE.INC` (`exclusive == false`) puts the
+/// ends at 0 and 1, `PERCENTILE.EXC` at `1/(n+1)` and `n/(n+1)`.
 fn percentile(values: &[f64], k: f64, exclusive: bool) -> Result<f64> {
     let n = values.len() as f64;
     if values.is_empty() {

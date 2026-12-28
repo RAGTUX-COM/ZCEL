@@ -20,7 +20,7 @@ use super::dynamic::{directed, keeps};
 use super::fold::{cmp_text, fold_hash};
 use super::functions::arity;
 use super::lambda::Lambda;
-use super::{Arg, Eval, Result, Value, spend};
+use super::{Arg, Eval, Result, Value, is_out, spend};
 use crate::{CellError, CellRange, SheetId};
 
 /// What `field_headers` says about the first row of the data.
@@ -383,6 +383,10 @@ impl GroupCache {
         // Threads that ask at the same moment each build one, and each
         // is kept until it is the least recently used.
         let grouping = Arc::new(build(rows)?);
+        // Made with cells missing (see `LookupCache::index`).
+        if is_out() {
+            return Err(CellError::Num);
+        }
         let size = grouping.size;
         if size <= MAX_GROUPING_SIZE {
             let mut entries = self.lock();
