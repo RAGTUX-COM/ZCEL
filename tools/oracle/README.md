@@ -207,6 +207,7 @@ pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Exce
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-warning.ps1 -Log sort.log -Seconds 1500  # when the Data tab's sorts and Remove Duplicates ask their Sort Warning, and what they then sort
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-arrays.ps1 -Log arrays.log -Seconds 200  # which arrays go with the rows sorted, and which Excel refuses to tear
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/calculated-columns.ps1 -Log tables.log -Seconds 1500  # when a formula fills a table's column, what Undo takes back, and where a table's name can stand alone
 pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)

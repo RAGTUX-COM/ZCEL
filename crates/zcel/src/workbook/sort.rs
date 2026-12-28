@@ -222,12 +222,13 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(scope) = self.state.sort_scope(expand) else {
-            self.notice = Some(super::document::Notice::error(
-                "Select a cell in the data to sort",
-            ));
-            cx.notify();
-            return;
+        let scope = match self.state.sort_scope(expand) {
+            Ok(scope) => scope,
+            Err(why) => {
+                self.notice = Some(super::document::Notice::error(why));
+                cx.notify();
+                return;
+            }
         };
         self.sort_ui.dialog = Some(SortDialogState {
             sheet: self.state.sheet(),

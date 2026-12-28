@@ -163,6 +163,18 @@ try {
     $table = { Put-List $head; $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1) | Out-Null }
     $filter = { Put-List $head; [void] $s.Range('A1:C6').AutoFilter() }
     $hidden = { Put-List $head; [void] $s.Range('A1:C6').AutoFilter(2, '>2') }
+    # A heading over five cells: numbers as dates when `d` is before them.
+    function Put-Days([string[]] $cells, [string] $format = 'yyyy-mm-dd') {
+        Put-List 'N'
+        $r = 2
+        foreach ($c in $cells) {
+            $cell = $s.Cells($r, 1); $r++
+            if ($c -match '^d') { $cell.NumberFormat = $format; $cell.Value2 = [double] $c.Substring(1) } elseif ($c -match '^\d') { $cell.Value2 = [double] $c } elseif ($c) { $cell.Value2 = $c }
+        }
+    }
+    $total = { Put-List $head; $t = $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1); $t.ShowTotals = $true }
+    $hollow = { Put-List 'NSC', 'd.v', 'b.w', 'e.x', 'a.y', 'c.z'; $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1) | Out-Null }
+    $right = { Put-List $head; $s.ListObjects.Add(1, $s.Range('B1:C6'), $null, 1) | Out-Null }
     # What is made, what is selected, and what the case is called.
     $cases = @(
         @('one column under its heading', { Put-List $head }, 'A2:A6'),
@@ -210,6 +222,30 @@ try {
         @('part of two rows', { Put-List 'dba', '312' }, 'A1:B1'),
         @('past the end, from under it', { Put-List $head }, 'A2:A9', 'A9'),
         @('two columns, the second active', { Put-List $head }, 'A2:B6', 'B3'),
+        @('order of dates', { Put-Days 'd46000', 'd45000', 'd47000', 'd44000', 'd45500' }, 'A2:A6'),
+        @('order of text, then dates', { Put-Days 'x', 'd45000', 'd47000', 'd44000', 'd45500' }, 'A2:A6'),
+        @('order of a number, then dates', { Put-Days '5', 'd45000', 'd47000', 'd44000', 'd45500' }, 'A2:A6'),
+        @('order of a date, then numbers', { Put-Days 'd46000', '3', '4', '1', '2' }, 'A2:A6'),
+        @('order of a date, then text', { Put-Days 'd46000', 'c', 'b', 'a', 'd' }, 'A2:A6'),
+        @('order of an empty cell, then dates', { Put-Days '', 'd45000', 'd47000', 'd44000', 'd45500' }, 'A2:A6'),
+        @('order of three dates and two texts', { Put-Days 'x', 'd45000', 'd47000', 'd44000', 'y' }, 'A2:A6'),
+        @('order of two dates and three numbers', { Put-Days '1', 'd45000', 'd47000', '4', '3' }, 'A2:A6'),
+        @('order of times', { Put-Days @('d0.5', 'd0.25', 'd0.75', 'd0.1', 'd0.2') 'h:mm' }, 'A2:A6'),
+        @('order of a number, then text', { Put-Days '5', 'c', 'b', 'a', 'd' }, 'A2:A6'),
+        @('order of text, then numbers', { Put-Days 'x', '3', '4', '1', '2' }, 'A2:A6'),
+        @('table, a cell of its totals row', $total, 'A7'),
+        @('table, a cell of its headings', $total, 'A1'),
+        @('table, an empty column', $hollow, 'B3'),
+        @('across a table''s edge, outside active', $right, 'A2:B6'),
+        @('across a table''s edge, inside active', $right, 'A2:B6', 'B3'),
+        @('over a table and beside it', $right, 'A1:C6'),
+        @('a whole column of a table', $right, 'B1:B1048576'),
+        @('a column of a table and empty cells under it', $right, 'B2:B9'),
+        @('the empty cells under a table and it', $right, 'B9:B2', 'B9'),
+        @('beside a table, one column', $right, 'A2:A6'),
+        @('beside a table, one cell', $right, 'A3'),
+        @('from a table past its end', { & $table; $s.Range('A7').Value2 = '0'; $s.Range('A8').Value2 = '1' }, 'A2:A8'),
+        @('filtered, two columns', $hidden, 'A2:B6'),
         @('two areas', { Put-List $head }, 'A2:A6,C2:C6')
     )
     $commands = @(@('A to Z', 'SortAscendingExcel'), @('Z to A', 'SortDescendingExcel'), @('Sort dialog', 'SortDialog'), @('Remove Duplicates', 'RemoveDuplicates'), @('its colour on top', '12943'))

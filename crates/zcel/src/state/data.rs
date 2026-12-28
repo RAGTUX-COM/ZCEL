@@ -68,12 +68,7 @@ impl GridState {
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
-        let nothing = if self.selection_is_cell() {
-            "Select a cell in the data to sort"
-        } else {
-            "There is nothing to sort there"
-        };
-        let scope = self.sort_scope(expand).ok_or(nothing)?;
+        let scope = self.sort_scope(expand)?;
         let rows = scope
             .data()
             .ok_or("There are no rows under the headings to sort")?;
@@ -242,9 +237,10 @@ impl GridState {
         }
     }
 
-    /// What the first value in `col` of `range`'s data rows is: the Sort
-    /// dialog names the orders by it as Excel does, "Smallest to Largest",
-    /// "Oldest to Newest" or "A to Z", and each the other way round.
+    /// What most of the values in `col` of `range`'s data rows are: the
+    /// Sort dialog names the orders by it as Excel does, "Smallest to
+    /// Largest", "Oldest to Newest" or "A to Z", and each the other way
+    /// round. Times alone are numbers there.
     pub fn sort_column_kind(
         &self,
         range: CellRange,
@@ -252,16 +248,36 @@ impl GridState {
         header: bool,
         across: bool,
     ) -> FilterKind {
-        let first =
-            Self::sort_cells(range, col, header, across).find_map(|at| Some((at, self.value(at)?)));
-        match first {
-            Some((at, CellValue::Number(_)))
-                if self.format_at(at).is_some_and(NumberFormat::is_date) =>
-            {
-                FilterKind::Date
+        let cells = Self::sort_cells(range, col, header, across);
+        self.kind_of_most(cells, NumberFormat::has_calendar_date)
+    }
+
+    /// What most of `cells` hold: text, or numbers, or dates when most of
+    /// the numbers have a format that is one.
+    fn kind_of_most(
+        &self,
+        cells: impl Iterator<Item = CellRef>,
+        is_date: impl Fn(&NumberFormat) -> bool,
+    ) -> FilterKind {
+        let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
+        for at in cells {
+            match self.value(at) {
+                Some(CellValue::Number(_)) => {
+                    numbers += 1;
+                    if self.format_at(at).is_some_and(&is_date) {
+                        dates += 1;
+                    }
+                }
+                Some(CellValue::Text(_)) => texts += 1,
+                _ => {}
             }
-            Some((_, CellValue::Number(_))) => FilterKind::Number,
-            _ => FilterKind::Text,
+        }
+        if numbers <= texts {
+            FilterKind::Text
+        } else if dates * 2 > numbers {
+            FilterKind::Date
+        } else {
+            FilterKind::Number
         }
     }
 
@@ -335,7 +351,9 @@ impl GridState {
             .book
             .sort(self.sheet, range, &keys)
             .map_err(|e| match e {
-                SortError::MergedCells | SortError::DataTable => e.message(),
+                SortError::MergedCells | SortError::DataTable | SortError::PartOfArray => {
+                    e.message()
+                }
                 _ => "Those rows cannot be sorted",
             })?;
         // The marked cells may have moved.
@@ -404,29 +422,11 @@ impl GridState {
         let Some(data) = self.filter_in(scope).and_then(AutoFilter::data) else {
             return FilterKind::Text;
         };
-        let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
-        for row in data.start.row..=data.end.row.min(data.start.row + 10_000) {
-            let at = CellRef::new(row, col);
-            match self.value(at) {
-                Some(CellValue::Number(_)) => {
-                    numbers += 1;
-                    if self.format_at(at).is_some_and(NumberFormat::is_date) {
-                        dates += 1;
-                    }
-                }
-                Some(CellValue::Text(_)) => texts += 1,
-                _ => {}
-            }
-        }
-        if numbers > texts {
-            if dates * 2 > numbers {
-                FilterKind::Date
-            } else {
-                FilterKind::Number
-            }
-        } else {
-            FilterKind::Text
-        }
+        let rows = data.start.row..=data.end.row.min(data.start.row + 10_000);
+        self.kind_of_most(
+            rows.map(|row| CellRef::new(row, col)),
+            NumberFormat::is_date,
+        )
     }
 
     /// Filters a column of the AutoFilter (or with `None` shows all its

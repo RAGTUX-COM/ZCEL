@@ -6,7 +6,7 @@ use zcel_core::{
 };
 
 use super::protection::DATA_TOOL;
-use super::sort_warning::SortScope;
+use super::sort_warning::{PARTLY_IN_A_TABLE, SortScope};
 use super::{Change, GridState};
 
 /// What Excel says where a tool needs a list and the selection has none.
@@ -94,9 +94,11 @@ impl GridState {
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
-        self.sort_scope(expand)
-            .filter(|s| !self.book.inputs_in(self.sheet, s.range).is_empty())
-            .ok_or(NO_LIST)
+        match self.sort_scope(expand) {
+            Ok(s) if !self.book.inputs_in(self.sheet, s.range).is_empty() => Ok(s),
+            Err(PARTLY_IN_A_TABLE) => Err(PARTLY_IN_A_TABLE),
+            _ => Err(NO_LIST),
+        }
     }
 
     /// Data > Remove Duplicates over `list`: how many rows went, and how
