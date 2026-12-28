@@ -467,7 +467,7 @@ mod tests {
 
         // A syntax error is found in the invariant form and kept open.
         s.select(at("B1"), false);
-        s.type_text("=SUMME(1;");
+        s.type_text("=SUMME(");
         assert!(!s.commit());
         assert!(s.editor().is_some());
         s.cancel();

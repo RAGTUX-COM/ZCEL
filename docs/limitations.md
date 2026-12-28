@@ -412,18 +412,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain
   CSV type writes. Fields are always loaded as data, never as formulas.
-- **Cell entry.** Typed numbers, dates and times are read as Excel 365
-  reads them in English (United States), whatever the computer's
-  settings. Where they still differ: digits of other scripts (`٣`) stay
-  text; an entry starting with a sign or `@` that makes no formula
-  (`@ann`, `+49 (0) 30 123`) is text, where Excel refuses it with a
-  message, and so is a telephone number with spaces (`+49 30 123`), of
-  which Excel makes the number 4930123; the list of functions does not
-  open in an entry begun with a sign; and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
-  made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
-  may round a time that ends in exactly half a second to the other
-  second. Every known difference is in
-  `crates/zcel_core/src/entry/oracle/known.txt`.
+- **Cell entry.** Typed numbers, dates and times are read as Excel 365 reads
+  them in English (United States), whatever the computer's settings. Where
+  they still differ: digits of other scripts (`٣`) stay text; an entry
+  starting with a sign or `@` that makes no formula (`@ann`, `+49 (0) 30
+  123`) is text, where Excel refuses it with a message, and so is a
+  telephone number with spaces (`+49 30 123`), of which Excel makes the
+  number 4930123; the list of functions does not open in an entry begun with
+  a sign; and of the mistyped formulas Excel corrects these are refused:
+  `=1**2` (100 in Excel), `=1+*2`, `=1 2`, `=A 1`, `=1A`, `=>1`, `=1.2.3`,
+  `="a"b"`, and `=SUM(A1;A3)`, of which Excel makes `A1:A3`; `=$5` (5 in
+  Excel) is `#NAME?`; `=` alone is refused and not text; `#BUSY!`,
+  `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar may round a time
+  that ends in exactly half a second to the other second. Every known
+  difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
 - **Text cells.** What is typed into a cell formatted as Text is text, as
   in Excel. Text typed there stays text when the cell is given another
   format and entered again (F2, Enter), where Excel then reads it: zcel

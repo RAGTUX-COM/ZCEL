@@ -10,6 +10,7 @@ mod functions;
 mod legacy;
 mod locale;
 mod locale_names;
+mod mend;
 mod parse;
 mod r1c1;
 mod reference_arguments;
@@ -31,6 +32,8 @@ pub use external::{
 };
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
+pub use mend::Mended;
+pub(crate) use mend::mend;
 pub use shared::{SharedTree, may_be_copy};
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 

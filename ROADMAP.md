@@ -9229,13 +9229,16 @@ Exit: hands trained on Excel do not stop.
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
   `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
-- **S** D5. Formulas corrected. Excel closes `=SUM(A2` by itself (seen,
-  over COM too) and, by its documentation, offers a correction for
-  others (`==1+1`, `=SUM(1,2))`). zcel stays in the entry with an
-  error. Needs: the closing brackets added when that alone makes the
-  formula good; the offer for the known slips. Test: a list of slips,
-  with what Excel makes of each. Files: `zcel_core/src/formula/` (a new
-  `mend.rs`), `zcel/src/state.rs`.
+- **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
+  offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
+  the entry with an error.~~ Done 2026-12-27:
+  `zcel_core/src/formula/mend.rs` closes brackets and quotes when that
+  alone makes the formula good, and for the known slips a question offers
+  the correction; No goes back to the entry. The results are Excel's for
+  44 of the slips in `tools/oracle/windows/slips-cases.txt`, tests in
+  `mend.rs` and by keys in `zcel/src/workbook/entry_tests.rs`. Alerts are
+  off where Excel was watched, so which corrections it asks about first is
+  by its documentation. Left: the slips listed in `docs/limitations.md`.
 - **M** D6. Options people look for: the default font and size, sheets in
   a new book, default folder and format, direction after Enter, fixed
   decimals, separators. zcel's Options has General, Formulas, Proofing,

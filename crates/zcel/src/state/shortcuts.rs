@@ -10,7 +10,8 @@ use zcel_core::{Axis, CellInput, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, Shee
 use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
-use super::{EditKind, GridState, MAX_TILED_EDITS, PART_OF_ARRAY};
+use super::validation::Resume;
+use super::{GridState, MAX_TILED_EDITS, PART_OF_ARRAY};
 
 impl GridState {
     /// Ctrl+Enter: writes the entry being typed into every selected cell
@@ -24,15 +25,10 @@ impl GridState {
         let Some(text) = self.entered_input() else {
             return;
         };
-        if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = self.book.check_formula(src)
-            && let Some(editor) = &mut self.editor
-        {
-            editor.kind = EditKind::Edit;
-            editor.point = None;
-            self.error = Some(e.to_string());
+        let Some(text) = self.mended_entry(text) else {
+            self.refused(Resume::All);
             return;
-        }
+        };
         // Every area selected is filled, as in Excel.
         let areas = self.areas();
         let cells: u64 = areas
@@ -49,6 +45,7 @@ impl GridState {
             return;
         }
         if !self.passes_validation(&text) {
+            self.refused(Resume::All);
             return;
         }
         let (sheet, active) = (self.sheet, self.active);

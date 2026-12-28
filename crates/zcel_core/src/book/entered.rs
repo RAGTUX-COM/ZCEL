@@ -6,6 +6,7 @@ use std::borrow::Cow;
 
 use super::rich::text_input;
 use super::{Book, Content};
+use crate::formula::{Mended, mend};
 use crate::{CellRef, CellValue, NumberFormat, SheetId};
 
 impl Book {
@@ -34,6 +35,12 @@ impl Book {
         } else {
             text.to_owned()
         }
+    }
+
+    /// What `src`, a formula without its `=` that
+    /// [`Book::check_formula`] refuses, was likely meant to be.
+    pub fn mend_formula(&self, src: &str) -> Option<Mended> {
+        mend(src, &|src| self.check_formula(src).is_ok())
     }
 
     /// The text of a cell without the `'` that zcel keeps it text by, where

@@ -76,6 +76,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A formula typed without its last brackets or closing quote is entered
+  with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
+  `=A1=>2`, `=2(3)`, `=1,000+2`) zcel offers the formula it takes to be
+  meant.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature

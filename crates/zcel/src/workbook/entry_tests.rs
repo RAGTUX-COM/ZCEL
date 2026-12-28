@@ -824,3 +824,50 @@ fn undo_takes_back_a_composition_whole(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes(primary("z"));
     assert_eq!(entry(&wb, vcx).as_deref(), Some("a"));
 }
+
+#[gpui::test]
+fn a_formula_left_open_is_closed_and_a_slip_is_asked_about(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "1"), ("A2", "2")]);
+    for (keys, held) in [("=SUM(A1:A2", "=SUM(A1:A2)"), ("+SUM(A1", "=+SUM(A1)")] {
+        go(&wb, vcx, "C1");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(bar(&wb, vcx, "C1"), held);
+        assert!(!vcx.has_pending_prompt());
+    }
+    let before = steps(&wb, vcx);
+    // No goes back to the entry, as it was typed.
+    go(&wb, vcx, "C2");
+    vcx.simulate_input("==A1+1");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let (_, detail) = vcx.pending_prompt().expect("a question");
+    assert_eq!(detail, "=A1+1");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("==A1+1"));
+    // Yes enters it and goes on as Enter does.
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert_eq!(bar(&wb, vcx, "C2"), "=A1+1");
+    assert_eq!(steps(&wb, vcx), before + 1);
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.state.active()), at("C3"));
+    // Over a selection the answer is for all of it.
+    go(&wb, vcx, "D1:D2");
+    vcx.simulate_input("=A1*2)");
+    vcx.simulate_keystrokes(primary("enter"));
+    vcx.run_until_parked();
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert_eq!(value(&wb, vcx, "D2"), number(4.));
+    // What cannot be put right says why, and the entry stays.
+    go(&wb, vcx, "C3");
+    vcx.simulate_input("=SUM(");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("=SUM("));
+}

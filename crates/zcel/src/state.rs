@@ -33,7 +33,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use zcel_core::formula::FormulaLocale;
+use zcel_core::formula::{FormulaLocale, Mended};
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
     Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -1548,7 +1548,14 @@ impl GridState {
             return None;
         }
         let invariant = self.typed_input(&format!("={typed}"));
-        self.book.signed_formula(invariant.strip_prefix('=')?)
+        let typed = invariant.strip_prefix('=')?;
+        self.book.signed_formula(typed).or_else(|| {
+            // `+SUM(A1` lacks what `=SUM(A1` may lack too.
+            match self.book.mend_formula(typed)? {
+                Mended::Closed(whole) => self.book.signed_formula(&whole),
+                Mended::Offered(_) => None,
+            }
+        })
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -1607,6 +1614,10 @@ impl GridState {
             self.confirm(true);
             return;
         }
+        let Some(text) = self.mended_entry(text) else {
+            self.refused(Resume::Array);
+            return;
+        };
         let (sheet, range) = (self.sheet, self.selection());
         if range.start != self.active {
             self.error = Some("Select the block from its top-left cell to enter an array".into());
@@ -3154,15 +3165,9 @@ impl GridState {
         let Some(text) = self.entered_input() else {
             return true;
         };
-        if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = self.book.check_formula(src)
-            && let Some(editor) = &mut self.editor
-        {
-            editor.kind = EditKind::Edit;
-            editor.point = None;
-            self.error = Some(e.to_string());
+        let Some(text) = self.mended_entry(text) else {
             return false;
-        }
+        };
         if self.input(self.active).unwrap_or_default() != text
             && let Err(e) = self.type_links(&text)
             && let Some(editor) = &mut self.editor
@@ -4425,14 +4430,14 @@ mod tests {
     #[test]
     fn syntax_error_keeps_editor_open() {
         let mut s = state();
-        s.type_text("=SUM(1,");
+        s.type_text("=SUM(");
         s.confirm(true);
         assert_eq!(s.active(), at("A1"));
         assert_eq!(s.mode_label(), "Edit");
         assert!(s.error().is_some());
         s.select(at("C3"), false); // clicking away is refused too
         assert_eq!(s.active(), at("A1"));
-        s.type_text("2)");
+        s.type_text("1,2)");
         s.confirm(true);
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(3.0)));
         assert_eq!((s.active(), s.error()), (at("A2"), None));
