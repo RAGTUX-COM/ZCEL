@@ -277,7 +277,10 @@ The scripts must reach nobody's printer, screen, keyboard or clipboard, so
   a window of the same Excel on the desktop people use ends it. No keys can
   be sent there: a script posts messages to its Excel's window or uses UI
   Automation. `rundesk.ps1` fails when the script did, whose words are in
-  the log.
+  the log. Its `-ScriptArgs` may hold arguments only: a file name with a
+  `;`, `|` or `&` in it stands in quotes, and what would run a second
+  command is refused before anything starts
+  (`tools/excel_equation/test-rundesk.ps1` tries that, without Excel).
 - Alerts stay off. Only `Show-OwnExcel -Alerts` turns them on, for an
   Excel that is on the screen by leave.
 - Excel stays hidden. A script that has to show it, or whose hidden Excel
