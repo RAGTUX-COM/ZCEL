@@ -1,22 +1,17 @@
 //! Commands of the ribbon over what the grid already models, which need
-//! no dialog of their own: Home's Orientation list, AutoFit and Move or
-//! Copy Sheet; Page Layout's margins, orientation, paper, Scale to Fit
+//! no dialog of their own: Home's Orientation list and AutoFit;
+//! Page Layout's margins, orientation, paper, Scale to Fit
 //! and what prints of the gridlines and headings; Formulas' Calculation
 //! Options; and Review's way through the notes and comments. What each
 //! does to the book is in `state/` (`styling.rs`, `sizes.rs`, `notes.rs`,
 //! `print.rs`).
 
-use gpui::{
-    Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
-    actions, div, prelude::*,
-};
+use gpui::{Action, Context, Div, MenuItem, SharedString, Window, actions, prelude::*};
+use zcel_core::Rotation;
 use zcel_core::print::{Margins, Orientation};
-use zcel_core::{Rotation, SheetVisibility};
 
-use super::dialog_field::column;
+use super::Workbook;
 use super::document::Notice;
-use super::forms::Form;
-use super::{Cancel, Confirm, Workbook, controls, dialog, widgets};
 use crate::state::Again;
 
 actions!(
@@ -320,19 +315,6 @@ pub fn calculation_menu(now: CalcMode) -> Vec<MenuItem> {
     menu
 }
 
-/// Width of Excel's Move or Copy dialog, and the height of its list.
-const MOVE_W: f32 = 260.;
-const MOVE_LIST_H: f32 = 150.;
-
-/// Move or Copy, open: the sheets with a tab, each by its place in tab
-/// order, and after them the end; the one picked; and whether a copy is
-/// made.
-pub(super) struct MoveOrCopyDialog {
-    before: Vec<(usize, SharedString)>,
-    picked: usize,
-    copy: bool,
-}
-
 /// Fits the columns selected to the cells selected in them.
 pub(super) fn fit_columns(s: &mut crate::state::GridState, window: &Window) {
     let steps = s.steps_made();
@@ -467,126 +449,6 @@ impl Workbook {
             }));
         }
         cx.notify();
-    }
-
-    fn open_move_or_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let book = &self.state.book;
-        let ids = book.sheet_ids();
-        let mut before: Vec<(usize, SharedString)> = ids
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| book.sheet_visibility(**id) == SheetVisibility::Visible)
-            .map(|(index, id)| (index, book.sheet_name(*id).to_owned().into()))
-            .collect();
-        let here = book.sheet_index(self.state.sheet());
-        let picked = before
-            .iter()
-            .position(|(index, _)| Some(*index) == here)
-            .unwrap_or(0);
-        before.push((ids.len(), "(move to end)".into()));
-        let form = Form::MoveOrCopy(MoveOrCopyDialog {
-            before,
-            picked,
-            copy: false,
-        });
-        self.open_form(form, window, cx);
-    }
-
-    fn edit_move_or_copy(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut MoveOrCopyDialog)) {
-        if let Some(Form::MoveOrCopy(d)) = &mut self.forms.dialog {
-            f(d);
-            cx.notify();
-        }
-    }
-
-    fn apply_move_or_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Form::MoveOrCopy(d)) = &self.forms.dialog else {
-            return;
-        };
-        let (copy, before) = (d.copy, d.before.get(d.picked).map(|(index, _)| *index));
-        self.close_form(window, cx);
-        let Some(before) = before else {
-            return;
-        };
-        let mut result = Ok(());
-        self.update(cx, |s| {
-            if copy {
-                result = s.copy_sheet_to(before);
-            } else {
-                s.move_sheet_before(before);
-            }
-        });
-        if let Err(e) = result {
-            self.notice = Some(Notice::error(e.to_string()));
-        }
-    }
-
-    pub(super) fn move_or_copy_panel(
-        &self,
-        d: &MoveOrCopyDialog,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        // The label is made before the rows it names, so that Alt+B
-        // reaches the list and not the button made after it.
-        let before = dialog::label("&Before sheet:");
-        let rows: Vec<_> = d
-            .before
-            .iter()
-            .enumerate()
-            .map(|(i, (_, name))| {
-                let picked = d.picked == i;
-                let pick = move |this: &mut Self, cx: &mut Context<Self>| {
-                    this.edit_move_or_copy(cx, |d| d.picked = i);
-                };
-                let option = dialog::option(
-                    div(),
-                    i,
-                    name.clone(),
-                    picked,
-                    picked,
-                    cx,
-                    move |this, _, cx| pick(this, cx),
-                );
-                controls::list_row(option, picked, false)
-                    .truncate()
-                    .child(name.clone())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            pick(this, cx);
-                            if event.click_count >= 2 {
-                                this.apply_move_or_copy(window, cx);
-                            }
-                        }),
-                    )
-            })
-            .collect();
-        let book: SharedString = self.display_name().into();
-        let list = widgets::list_box("Before sheet", MOVE_LIST_H).children(rows);
-        let copy = dialog::checkbox("&Create a copy", d.copy, cx, |this, _, cx| {
-            this.edit_move_or_copy(cx, |d| d.copy = !d.copy);
-        });
-        self.form_panel("Move or Copy", MOVE_W, window, cx)
-            .child(
-                column()
-                    .gap_1()
-                    .child("Move selected sheets")
-                    .child(div().child("To book:"))
-                    .child(div().pl_2().truncate().child(book))
-                    .child(before)
-                    .child(list)
-                    .child(copy),
-            )
-            .child(dialog::buttons([
-                dialog::default_button("OK", cx, Self::apply_move_or_copy),
-                dialog::button("Cancel", cx, Self::close_form),
-            ]))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                this.apply_move_or_copy(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_form(window, cx)))
     }
 }
 

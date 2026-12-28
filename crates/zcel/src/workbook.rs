@@ -441,6 +441,7 @@ mod menu;
 mod merges;
 mod more_colors;
 mod motion;
+mod move_copy;
 mod name_box;
 mod names;
 mod navigation;

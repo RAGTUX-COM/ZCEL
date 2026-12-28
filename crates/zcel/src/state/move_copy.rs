@@ -3,9 +3,27 @@
 //! copies are selected in their place. What a copy takes along is
 //! `zcel_core`'s `book/across.rs`.
 
-use zcel_core::{SheetError, SheetId, SheetsUndo};
+use zcel_core::{Arrival, Book, SheetError, SheetId, SheetVisibility, SheetsUndo};
 
 use super::{GridState, SheetStep};
+
+/// What Excel says when no sheet would be left to show.
+const NONE_LEFT: &str = "A workbook must contain at least one visible worksheet. To hide, \
+                         delete, or move the selected sheet(s), you must first insert a new \
+                         sheet or unhide a sheet that is already hidden.";
+
+/// What Excel says when the structure of the workbook the sheets are to go
+/// to is protected.
+const TAKES_NONE: &str = "That workbook is protected and cannot be changed.";
+
+/// The sheets brought from another workbook with what each became here,
+/// what they came without, and the names called otherwise here.
+#[derive(Debug, Default)]
+pub struct Brought {
+    pub sheets: Vec<(SheetId, SheetId)>,
+    pub left: Vec<&'static str>,
+    pub renamed: Vec<(String, String)>,
+}
 
 impl GridState {
     /// The sheets whose tabs are selected, in tab order.
@@ -102,6 +120,81 @@ impl GridState {
         for (index, sheet) in there.into_iter().enumerate() {
             self.book.move_sheet(sheet, index);
         }
+    }
+
+    /// Why `sheets` may not leave for another workbook, if they may not: a
+    /// new one, or one that is open, which may take them all.
+    pub fn keeps_sheets(&self, sheets: &[SheetId], to_new: bool) -> Option<String> {
+        if let Some(why) = self.final_reason() {
+            return Some(why.to_owned());
+        }
+        if self.book.structure_locked() {
+            return Some(super::protection::STRUCTURE.to_owned());
+        }
+        let ids = self.book.sheet_ids();
+        let mut left = ids.iter().filter(|s| !sheets.contains(s)).peekable();
+        if left.peek().is_none() && !to_new {
+            return None;
+        }
+        let shows = |s: &SheetId| self.book.sheet_visibility(*s) == SheetVisibility::Visible;
+        (!left.any(shows)).then(|| NONE_LEFT.to_owned())
+    }
+
+    /// Why no sheet of another workbook can be put in this one.
+    pub fn takes_no_sheets(&self) -> Option<String> {
+        if let Some(why) = self.final_reason() {
+            return Some(why.to_owned());
+        }
+        (self.book.structure_locked()).then(|| TAKES_NONE.to_owned())
+    }
+
+    /// Puts copies of `sheets` of another workbook at position `index` in
+    /// tab order and shows them, as one undoable step.
+    pub fn bring_sheets(
+        &mut self,
+        arrival: &Arrival<'_>,
+        sheets: &[SheetId],
+        index: usize,
+    ) -> Result<Brought, String> {
+        if let Some(why) = self.takes_no_sheets() {
+            return Err(why);
+        }
+        if !self.commit() {
+            return Err("That workbook has an entry open that cannot be finished.".to_owned());
+        }
+        let view = self.view();
+        let made = self.book.bring_sheets(arrival, sheets, index);
+        let made = made.map_err(|e| e.to_string())?;
+        self.record_sheet(SheetStep::Copied(Box::new(made.undo)), view);
+        self.show_copies(&made.sheets, sheets[0]);
+        Ok(Brought {
+            sheets: made.sheets,
+            left: made.left,
+            renamed: made.renamed,
+        })
+    }
+
+    /// Takes out sheets that went to the workbook `to`, which links call
+    /// `path`, as one undoable step: each with what it is there.
+    pub fn give_sheets(
+        &mut self,
+        sheets: &[(SheetId, SheetId)],
+        to: &Book,
+        path: &str,
+    ) -> Result<(), SheetError> {
+        if self.refuse_structure() || !self.commit() {
+            return Ok(());
+        }
+        let view = self.view();
+        let going: Vec<SheetId> = sheets.iter().map(|s| s.0).collect();
+        let next = self.shown_after(&going);
+        let undo = self.book.give_sheets(sheets, to, path)?;
+        self.ungroup_sheets();
+        for sheet in going {
+            self.leave_sheet(sheet, next);
+        }
+        self.record_sheet(SheetStep::Copied(Box::new(undo)), view);
+        Ok(())
     }
 
     /// The sheet to show once `going` have left: the next that stays, or

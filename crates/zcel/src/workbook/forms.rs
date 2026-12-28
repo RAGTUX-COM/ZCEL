@@ -15,8 +15,8 @@ use zcel_core::TextBuffer;
 use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
-    commands, copy_picture, create_names, custom_lists, custom_views, diagrams, dialog,
-    error_checking, excel_keys, forecast_sheet, format_control, function_dialogs, header_picture,
+    copy_picture, create_names, custom_lists, custom_views, diagrams, dialog, error_checking,
+    excel_keys, forecast_sheet, format_control, function_dialogs, header_picture, move_copy,
     pivot_pages, screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak,
     what_if, working, zoom_dialog,
 };
@@ -59,7 +59,7 @@ pub(super) enum Form {
     Signature(Box<signature_line::SignatureDialog>),
     ScreenWindows(screenshot::WindowsDialog),
     ScreenClipping(screenshot::ClippingDialog),
-    MoveOrCopy(commands::MoveOrCopyDialog),
+    MoveOrCopy(move_copy::MoveOrCopyDialog),
     FillAcross(crate::state::FillAcross),
 }
 
