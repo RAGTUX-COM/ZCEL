@@ -7,7 +7,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use zcel_core::chart::{Chart, Fade, FormatEdit, Ink, Mark, Part, SeriesPart, Source, layout};
+use zcel_core::chart::{
+    Chart, ChartElement, Fade, FormatEdit, Ink, LabelChoice, Mark, Part, SeriesPart, Source, layout,
+};
 use zcel_core::shape::color::ShapeColor;
 use zcel_core::shape::{Gradient, GradientWay};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
@@ -197,6 +199,40 @@ fn a_look_given_to_the_labels_reaches_one_with_its_own() {
         assert_eq!(labels.matches(r#" b="1""#).count(), 3, "{labels}");
         assert_eq!(labels.matches(r#" i="1""#).count(), 1, "{labels}");
         assert!(!labels.contains("FF0000"), "{labels}");
+    }
+}
+
+#[test]
+fn a_label_with_its_own_look_keeps_it_among_callouts() {
+    let bold = |c: &mut Chart| {
+        let mut labels = c.plots[0].series[0].labels().cloned().unwrap_or_default();
+        labels.value = true;
+        c.plots[0].series[0].set_labels(Some(labels));
+        let one = Part::DataLabel {
+            series: 0,
+            point: 1,
+        };
+        set(one, FormatEdit::Bold(true))(c);
+    };
+    let call = |c: &mut Chart| {
+        let callout = ChartElement::DataLabels(Some(LabelChoice::Callout));
+        assert!(c.pick_element(callout));
+    };
+    // As in Excel, it stays without a box. `saved` holds that it is drawn
+    // before a save as after it.
+    let both = |c: &mut Chart| {
+        bold(c);
+        call(c);
+    };
+    for steps in [&[&both as Change<'_>][..], &[&bold, &call]] {
+        let xml = saved(BARS, steps);
+        assert!(xml.contains("wedgeRectCallout"), "{xml}");
+        let one = &xml[xml.find("<c:dLbl>").unwrap()..xml.find("</c:dLbl>").unwrap()];
+        assert!(
+            one.contains("<c:spPr><a:noFill/><a:ln><a:noFill/>"),
+            "{one}"
+        );
+        assert!(one.contains(r#" b="1""#), "{one}");
     }
 }
 

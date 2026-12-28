@@ -1079,6 +1079,9 @@ ordinary code changes meet the optimised build before a tag.
 - So do the title and the series of a chart whose cells are typed without
   their sheet in Select Data (`B2:B9`), or as a name: Excel showed the
   chart and no longer changed it with the cells.
+- A data label with a look of its own keeps it when the labels are made
+  callouts, as in Excel. It was drawn so, and had a box and grey words when
+  the workbook was opened again.
 - Charts with a look for each of thousands of points or labels are saved
   many times faster after a change to them, and those with a label read
   from a cell for each of very many points in two thirds of the time.
