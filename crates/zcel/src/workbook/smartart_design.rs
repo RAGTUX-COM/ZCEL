@@ -14,6 +14,7 @@ use gpui::{
     SharedString, Window, actions, canvas, div, point, prelude::*, px, size,
 };
 use zcel_core::diagram::{Entry, NodeEdit, Outline};
+use zcel_core::shape::ShapeTheme;
 use zcel_core::{Anchor, Book, Diagram, DrawingId, Theme};
 use zcel_io::diagrams::{Design, OwnColors, OwnLayout, OwnStyle, new_diagram, with_design};
 use zcel_io::{FontBook, raster};
@@ -120,6 +121,8 @@ struct Subject {
     layout: OwnLayout,
     colors: OwnColors,
     theme: Theme,
+    /// The fills and effects of the theme, by which the styles differ.
+    shapes: ShapeTheme,
     /// Pixels of the window to each of the samples'.
     scale: f32,
 }
@@ -140,6 +143,7 @@ fn draw(subject: &Subject) -> [Vec<Option<raster::Raster>>; 2] {
     let fonts = FontBook::system();
     let mut book = Book::new();
     book.set_theme(subject.theme.clone());
+    book.set_shape_theme(subject.shapes.clone());
     let sheet = book.first_sheet();
     let one = |layout: OwnLayout, looks: &[Design]| {
         let levels: &[usize] = match layout {
@@ -230,6 +234,7 @@ impl Workbook {
                 layout: read.design.layout.unwrap_or(OwnLayout::Blocks),
                 colors: read.design.colors.unwrap_or(OwnColors::Accent(1)),
                 theme: self.state.book.theme().clone(),
+                shapes: self.state.book.shape_theme().clone(),
                 scale: window.scale_factor() * IN_GALLERY / LAID_OUT.0,
             });
         if self.smartart_samples.of == now {
@@ -408,6 +413,17 @@ impl Workbook {
             let press: Press = Rc::new(move |this, _, cx| {
                 this.update(cx, |s| s.select_diagram_node(Some(&id)));
             });
+            // Outside the shape, as its own colour can be much like it.
+            let frame = is.then(|| {
+                div()
+                    .absolute()
+                    .top(px(-3.))
+                    .left(px(-3.))
+                    .right(px(-3.))
+                    .bottom(px(-3.))
+                    .border_2()
+                    .border_color(colors::grid_selection())
+            });
             let node = Access::new(Role::GraphicsObject, name)
                 .selected(is)
                 .current(is)
@@ -419,7 +435,7 @@ impl Workbook {
                     .top(px(y))
                     .w(px(w))
                     .h(px(h))
-                    .when(is, |d| d.border_1().border_color(colors::grid_selection()))
+                    .children(frame)
                     .into_any_element(),
             );
         }
@@ -570,6 +586,26 @@ mod tests {
             assert_eq!(wb.ribbon.tab(), "home");
             assert!(wb.smartart_samples.styles.is_empty());
         });
+    }
+
+    /// The styles differ by the fills and effects of the book's theme.
+    #[test]
+    fn the_samples_of_the_styles_differ() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let file = dir.join("../zcel_io/tests/fixtures/excel-oracle/smartart.xlsx");
+        let book = zcel_io::load(&file).unwrap().book;
+        let subject = Subject {
+            layout: OwnLayout::Blocks,
+            colors: OwnColors::Accent(1),
+            theme: book.theme().clone(),
+            shapes: book.shape_theme().clone(),
+            scale: 0.5,
+        };
+        let [_, styles] = draw(&subject);
+        let pixels: Vec<_> = styles.into_iter().map(|s| s.unwrap().rgba).collect();
+        for (n, one) in pixels.iter().enumerate() {
+            assert!(!pixels[..n].contains(one), "{n}");
+        }
     }
 
     #[gpui::test]

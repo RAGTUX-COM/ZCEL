@@ -453,8 +453,12 @@ pub struct DesignNow {
 
 /// What `diagram` names under a relationship type that ends with `kind`.
 fn part_of(diagram: &Diagram, kind: &str) -> Option<String> {
-    let part = diagram.parts.rels.iter().find_map(|rel| match rel.target {
-        CarriedTarget::Part(at) if rel.kind.ends_with(kind) => diagram.parts.parts.get(at),
+    part_in(&diagram.parts, kind)
+}
+
+fn part_in(parts: &Carried, kind: &str) -> Option<String> {
+    let part = parts.rels.iter().find_map(|rel| match rel.target {
+        CarriedTarget::Part(at) if rel.kind.ends_with(kind) => parts.parts.get(at),
         _ => None,
     })?;
     Some(crate::archive::lenient(part.bytes.to_vec()).0)
@@ -517,6 +521,15 @@ pub fn shown_in(diagram: &Diagram) -> Shown {
         })
     };
     made().unwrap_or_default()
+}
+
+/// The drawing part `xml` of a diagram read from a file with `parts`, as
+/// Excel shows it, where that is not as the part has it.
+pub(super) fn as_shown(xml: &str, parts: &Carried) -> Option<String> {
+    let [data, _, style, colors] = RELS.map(|(_, kind)| kind);
+    let look = |kind| part_in(parts, kind).unwrap_or_default();
+    let looks = || looks::Looks::read(&look(style), &look(colors));
+    picture::as_shown(xml, &part_in(parts, data)?, looks)
 }
 
 /// The design `diagram` has now.
@@ -669,15 +682,19 @@ impl Opened {
     /// `drawing` with these parts, showing what they say.
     fn finish(self, drawing: &Drawing, outline: Outline) -> Option<Drawing> {
         let drawn = &self.carried.parts[self.at[4]];
-        let object = super::super::shapes::read_diagram(&self.text(4), &mut |id| {
-            let rel = drawn.rels.iter().find(|r| r.id == id)?;
-            let CarriedTarget::Part(at) = rel.target else {
-                return None;
-            };
-            let part = self.carried.parts.get(at)?;
-            let extension = part.name.rsplit('.').next();
-            Picture::from_bytes(part.bytes.to_vec(), extension).map(Arc::new)
-        })?;
+        let xml = self.text(4);
+        let looks = || looks::Looks::read(&self.text(2), &self.text(3));
+        let shown = picture::as_shown(&xml, &self.text(0), looks);
+        let object =
+            super::super::shapes::read_diagram(shown.as_deref().unwrap_or(&xml), &mut |id| {
+                let rel = drawn.rels.iter().find(|r| r.id == id)?;
+                let CarriedTarget::Part(at) = rel.target else {
+                    return None;
+                };
+                let part = self.carried.parts.get(at)?;
+                let extension = part.name.rsplit('.').next();
+                Picture::from_bytes(part.bytes.to_vec(), extension).map(Arc::new)
+            })?;
         let (xml, was) = drawing.source.as_ref()?;
         let names = match &drawing.kind {
             DrawingKind::Diagram(diagram) => Arc::clone(&diagram.names),

@@ -7,6 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use zcel_core::diagram::{Entry, Outline};
+use zcel_core::shape::color::ShapeColor;
+use zcel_core::shape::{Object, ObjectKind};
 use zcel_core::{
     Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingKind,
     Marker,
@@ -1120,4 +1122,47 @@ fn a_diagram_of_its_own_size_is_not_drawn_anew() {
     let new = size_at(&book, sheet, &now.anchor).unwrap();
     let wide = resized(&book, sheet, &now, old, fonts).unwrap();
     assert_eq!(resized(&book, sheet, &wide, new, fonts), None);
+}
+
+/// The colours of the letters of a diagram's shapes that say none of their
+/// own, as they are shown.
+fn letters(drawing: &Drawing) -> Vec<Option<ShapeColor>> {
+    let DrawingKind::Diagram(diagram) = &drawing.kind else {
+        panic!("no diagram");
+    };
+    fn of(object: &Object) -> Vec<Option<ShapeColor>> {
+        match &object.kind {
+            ObjectKind::Shape(shape) if shape.text.is_some() => {
+                vec![shape.style.as_ref().and_then(|s| s.text.clone())]
+            }
+            ObjectKind::Group { members, .. } => members.iter().flat_map(of).collect(),
+            _ => Vec::new(),
+        }
+    }
+    of(&diagram.object)
+}
+
+/// A pyramid's text is in shapes of its own that are not seen. Excel draws
+/// it in their black, where the drawing in the file has the white of the
+/// triangle's own letters, which does not show beside a narrow top.
+#[test]
+fn the_text_of_a_pyramid_is_in_its_own_colour() {
+    let (book, bytes) = load();
+    let sheet = book.first_sheet();
+    let (white, black) = (ShapeColor::theme(0), ShapeColor::theme(1));
+    let was = named(&book, "pyramid1");
+    assert_eq!(letters(&was), vec![Some(black.clone()); 3]);
+    assert_eq!(letters(&named(&book, "default")), vec![Some(white); 5]);
+    // What is made anew too, and the file still says what Excel writes.
+    let new = retyped(&book, &was, 0, "Fewer");
+    assert_eq!(letters(&new), vec![Some(black.clone()); 3]);
+    let fonts = |xml: &str| {
+        xml.matches("<a:fontRef idx=\"minor\"><a:schemeClr val=\"lt1\"/>")
+            .count()
+    };
+    assert_eq!((fonts(&drawn(&was)), fonts(&drawn(&new))), (3, 3));
+    let mut saved_book = book;
+    assert!(saved_book.set_drawing(sheet, new));
+    let back = named(&read(&saved(&saved_book, &bytes), "xlsx"), "pyramid1");
+    assert_eq!(letters(&back), vec![Some(black); 3]);
 }

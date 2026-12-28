@@ -1119,6 +1119,10 @@ ordinary code changes meet the optimised build before a tag.
   new one beside that shape, and Add Bullet adds after all lines there, as
   in Excel. Reset Graphic takes a picture out of a shape it was put in by
   hand, and leaves those in a layout's places for pictures.
+- The text of a SmartArt pyramid is in the colour Excel shows it in; it was
+  white, and unreadable where it is wider than the top. The samples of the
+  SmartArt styles look like the styles, and the frame of a selected shape
+  stands clear of it.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.
