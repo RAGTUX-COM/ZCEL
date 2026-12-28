@@ -508,6 +508,10 @@ mod tests {
         assert_eq!(text(vcx).as_deref(), Some(""));
         vcx.simulate_keystrokes(primary("y"));
         assert_eq!(text(vcx).as_deref(), Some("=A1+7"));
+        vcx.simulate_keystrokes(&format!("f2 shift-left {}", primary("x")));
+        assert_eq!(text(vcx).as_deref(), Some("=A1+"));
+        vcx.simulate_keystrokes(primary("v"));
+        assert_eq!(text(vcx).as_deref(), Some("=A1+7"));
         vcx.simulate_input("8");
         // The formula bar's Enter.
         press(&wb, vcx, "Enter");

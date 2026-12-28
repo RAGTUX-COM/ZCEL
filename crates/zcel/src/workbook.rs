@@ -4191,9 +4191,6 @@ impl Workbook {
                 };
                 this.cell_context_menu(this.state.active(), &event, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &Paste, _, cx| {
-                this.paste_with(crate::state::PasteSpecial::default(), cx);
-            }))
             .on_action(cx.listener(|this, _: &clipboard::PasteValues, _, cx| {
                 this.paste_with(crate::state::PasteSpecial::values(), cx);
             }))
