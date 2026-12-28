@@ -1,7 +1,7 @@
 //! What a sheet has for ranges of its cells: filters, conditional formats,
 //! validations and sparklines.
 
-use super::super::super::filters::{DYNAMIC, operator};
+use super::super::super::filters::{DYNAMIC, date_group, operator};
 use super::super::super::model::{comparison_name, icon_set_name};
 use super::super::super::source::{is_set, number, rects, whole};
 use super::super::super::xml::{Child, Node};
@@ -66,18 +66,7 @@ fn condition(node: &Node, out: &mut Records) {
                     data.wide(&unescape_excel(item.get("val").unwrap_or_default()));
                     out.put(167, &data);
                 } else if item.is("dateGroupItem") {
-                    let of = |name: &str| whole::<u16>(item, name).unwrap_or(0);
-                    data.u16(of("year"));
-                    data.u16(of("month"));
-                    data.u32(of("day").into());
-                    for name in ["hour", "minute", "second"] {
-                        data.u16(of(name));
-                    }
-                    let grouping = item.get("dateTimeGrouping").unwrap_or("year");
-                    let kinds = ["year", "month", "day", "hour", "minute", "second"];
-                    let kind = kinds.iter().position(|k| *k == grouping);
-                    data.u32(kind.unwrap_or(0) as u32);
-                    out.put(175, &data);
+                    out.put(175, &date_group(item));
                 }
             }
             out.mark(166);

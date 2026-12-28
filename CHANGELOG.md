@@ -1222,6 +1222,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Excel opens workbooks with a column filtered by years, months or days
+  that zcel saved as `.xls` or `.xlsb`. It refused the whole file. Such
+  filters are also read whole from the files Excel writes: their dates
+  and the empty cells and texts beside them were left out of `.xlsb`
+  ones, and their hours and minutes changed places in `.xls` ones.
+- `=SUM(AddOne(A1:A5))`, with a `LAMBDA` that has a name or a macro's
+  function, gives the same number in Excel after it was saved as `.xlsb`
+  or `.xls`; Excel read it as `=SUM(@AddOne(A1:A5))`.
 - Pictures in `.xls` and `.ods` files keep their images when the workbook
   is saved more than once: after a drawing was deleted, others showed its
   neighbours' pictures from the second save on, and shapes with a picture
