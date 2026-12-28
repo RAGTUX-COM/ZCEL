@@ -298,6 +298,112 @@ mod tests {
         }
     }
 
+    /// The parts of a package.
+    fn parts(path: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let count = zip.len();
+        let part = |i| {
+            let mut file = zip.by_index(i).unwrap();
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
+            (file.name().unwrap().into_owned(), bytes)
+        };
+        (0..count).map(part).collect()
+    }
+
+    /// A workbook at `path` whose file claims a signature.
+    fn sign(path: &std::path::Path) {
+        const KIND: &str =
+            "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature";
+        let book = Book::new();
+        zcel_io::save(&book, book.first_sheet(), path).unwrap();
+        let mut all = parts(path);
+        for (name, bytes) in &mut all {
+            if name == "_rels/.rels" {
+                let text = String::from_utf8(bytes.clone()).unwrap();
+                let origin = format!(
+                    r#"<Relationship Id="rIdSig" Type="{KIND}/origin" Target="_xmlsignatures/origin.sigs"/></Relationships>"#
+                );
+                *bytes = text.replace("</Relationships>", &origin).into_bytes();
+            }
+        }
+        let rels = format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{KIND}/signature" Target="sig1.xml"/></Relationships>"#
+        );
+        for (name, text) in [
+            ("origin.sigs", ""),
+            ("_rels/origin.sigs.rels", &*rels),
+            ("sig1.xml", "<Signature/>"),
+        ] {
+            all.push((format!("_xmlsignatures/{name}"), text.as_bytes().to_vec()));
+        }
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, bytes) in all {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(name, options).unwrap();
+            std::io::Write::write_all(&mut zip, &bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    /// The bar of the file before, closed, does not keep the next one's
+    /// away: nothing else says that it is signed.
+    #[gpui::test]
+    fn a_signed_file_says_so_in_a_window_whose_bar_was_closed(cx: &mut TestAppContext) {
+        let folder = crate::test_folder::Folder::new("signed-bar");
+        let file = folder.join("Signed.xlsx");
+        sign(&file);
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.final_bar_closed = true;
+            wb.load_in_place(file.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.state.is_signed()));
+        assert!(said().iter().any(|s| s.starts_with("Signed. ")));
+    }
+
+    /// A password is a change to save, which would take the signatures.
+    #[gpui::test]
+    fn a_signed_workbook_is_given_no_password(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(signed_book(), None, None, cx));
+        wb.update(vcx, |wb, cx| {
+            assert!(
+                wb.set_password(zcel_io::Password::new("k".to_owned()), cx)
+                    .is_err()
+            );
+            assert!(!wb.is_encrypted() && !wb.is_dirty());
+        });
+    }
+
+    /// Changes recovered belong to a file that is still signed, which a
+    /// save over it asks about.
+    #[gpui::test]
+    fn recovered_changes_to_a_signed_file_ask_before_they_are_saved(cx: &mut TestAppContext) {
+        let folder = crate::test_folder::Folder::new("signed-recovered");
+        let (file, copy) = (folder.join("Signed.xlsx"), folder.join("copy.xlsx"));
+        sign(&file);
+        let before = std::fs::read(&file).unwrap();
+        let book = Book::new();
+        zcel_io::save(&book, book.first_sheet(), &copy).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((Some(file.clone()), copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        for (answer, saved) in [("No", false), ("Yes", true)] {
+            let task = wb.update_in(vcx, |wb, window, cx| wb.save(false, window, cx));
+            vcx.run_until_parked();
+            assert!(vcx.has_pending_prompt(), "{answer}");
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(gpui::block_on(task), saved);
+            assert_eq!(std::fs::read(&file).unwrap() == before, !saved);
+        }
+        assert!(!wb.read_with(vcx, |wb, _| wb.state.is_signed()));
+    }
+
     /// Whatever the ribbon runs, its menus and the default button of the
     /// dialogs it opens included, a final workbook saves as it was.
     #[gpui::test]

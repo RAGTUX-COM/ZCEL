@@ -691,6 +691,7 @@ impl Workbook {
                         let locale = wb.state.formula_locale();
                         let revision = wb.state.revision();
                         wb.state = GridState::new(book);
+                        wb.final_bar_closed = false;
                         // What was worked out for the book before, here
                         // and in the other windows, is by its revision.
                         wb.state.count_on_from(revision);
@@ -719,6 +720,12 @@ impl Workbook {
                                 properties.drop_custom_xml = true;
                                 wb.state.book.set_properties(properties);
                             }
+                            // Nor that the file is signed, which a save
+                            // over it asks about.
+                            let signed = wb.path.as_deref().is_some_and(|original| {
+                                zcel_io::is_signed(original, wb.keys.file.as_ref())
+                            });
+                            wb.state.book.set_signed(signed);
                             // The notes read are the copy's, not the
                             // original's the next save carries parts from.
                             wb.state.book.forget_loaded_notes();

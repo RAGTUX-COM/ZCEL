@@ -13,6 +13,7 @@ pub use chart_design::ChartPlace;
 mod autocorrect;
 mod fill;
 mod final_mark;
+pub use final_mark::SIGNED;
 mod format_painter;
 mod functions;
 mod group;

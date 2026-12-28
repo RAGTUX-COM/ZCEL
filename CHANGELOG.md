@@ -88,7 +88,8 @@ ordinary code changes meet the optimised build before a tag.
   captured before you choose, and only the picture inserted is kept.
 - A workbook that is digitally signed says so in a bar above the sheet
   and opens to be read. Edit Anyway, and saving it, ask first, since the
-  file saved has no signatures.
+  file saved has no signatures. So does saving changes recovered for one,
+  and it is given no password before Edit Anyway.
 - Insert Picture and Format Picture work in the Header and Footer dialogs
   of Page Setup.
 - Paste > Linked Picture: a picture of the copied cells that follows

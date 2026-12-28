@@ -8844,6 +8844,7 @@ under "Not planned" with its reason.
     says so first: the workbook opens to be read, with a bar, and both
     Edit Anyway and a save ask. Excel asks at Edit Anyway, as Microsoft
     describes it; that was not measured, since it takes a certificate.
+    Recovered changes ask too when the file they are for is still signed.
     zcel leaves the file alone until it is saved.
   - Left: signing, checking signatures and the Signatures pane. It would
     take: the person's certificates and a signature made with a key that
