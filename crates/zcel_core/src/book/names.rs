@@ -7,8 +7,9 @@
 //! definitions usually name their sheet: `Data!$B$2:$B$20`.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::ops::Deref;
 
 use super::{Addr, Book};
 use crate::formula::{self, Expr, FormulaError};
@@ -66,9 +67,56 @@ impl DefinedName {
     pub fn comment(&self) -> Option<&str> {
         self.comment.as_deref()
     }
+}
 
-    fn is(&self, name: &str, scope: Option<SheetId>) -> bool {
-        self.scope == scope && self.name.to_lowercase() == name.to_lowercase()
+/// The defined names of a book, in the order they were defined, and where
+/// each is among them.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Names {
+    list: Vec<DefinedName>,
+    /// By the sheet a name belongs to and its lower-cased spelling.
+    places: HashMap<(Option<SheetId>, String), usize>,
+}
+
+impl Deref for Names {
+    type Target = [DefinedName];
+
+    fn deref(&self) -> &[DefinedName] {
+        &self.list
+    }
+}
+
+impl From<Vec<DefinedName>> for Names {
+    fn from(list: Vec<DefinedName>) -> Self {
+        let mut names = Self::default();
+        for name in list {
+            names.push(name);
+        }
+        names
+    }
+}
+
+impl Names {
+    /// Where the name spelt `name` that belongs to exactly `scope` is.
+    fn find(&self, name: &str, scope: Option<SheetId>) -> Option<usize> {
+        self.places.get(&(scope, name.to_lowercase())).copied()
+    }
+
+    fn push(&mut self, name: DefinedName) {
+        let key = (name.scope, name.name.to_lowercase());
+        self.places.entry(key).or_insert(self.list.len());
+        self.list.push(name);
+    }
+
+    /// A name to change, but for its scope and what it is found by.
+    fn at_mut(&mut self, place: usize) -> &mut DefinedName {
+        &mut self.list[place]
+    }
+
+    fn remove(&mut self, place: usize) -> DefinedName {
+        let removed = self.list.remove(place);
+        *self = std::mem::take(&mut self.list).into();
+        removed
     }
 }
 
@@ -134,10 +182,8 @@ impl Book {
     /// The definition of `name` in exactly `scope` (`None`: the book),
     /// without its `=`.
     pub fn name_formula(&self, name: &str, scope: Option<SheetId>) -> Option<&str> {
-        self.names
-            .iter()
-            .find(|n| n.is(name, scope))
-            .map(|n| n.formula.as_str())
+        let place = self.names.find(name, scope)?;
+        Some(self.names[place].formula.as_str())
     }
 
     /// Defines `name` in `scope` (`None`: the whole book) as `formula`, with
@@ -192,12 +238,9 @@ impl Book {
     /// Puts a name in, keeping the hidden flag and comment of the one it
     /// replaces, and returns that one's definition.
     fn place_name(&mut self, mut defined: DefinedName) -> Option<String> {
-        let previous = match self
-            .names
-            .iter_mut()
-            .find(|n| n.is(&defined.name, defined.scope))
-        {
-            Some(slot) => {
+        let previous = match self.names.find(&defined.name, defined.scope) {
+            Some(place) => {
+                let slot = self.names.at_mut(place);
                 defined.hidden = slot.hidden;
                 defined.comment = slot.comment.take();
                 Some(std::mem::replace(slot, defined).formula)
@@ -245,7 +288,8 @@ impl Book {
         hidden: bool,
         comment: Option<&str>,
     ) {
-        if let Some(n) = self.names.iter_mut().find(|n| n.is(name, scope)) {
+        if let Some(place) = self.names.find(name, scope) {
+            let n = self.names.at_mut(place);
             n.hidden = hidden;
             n.comment = comment.map(str::to_owned);
         }
@@ -284,9 +328,9 @@ impl Book {
                     .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
         };
         let (old, mut kept): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.names).into_iter().partition(ours);
+            (std::mem::take(&mut self.names).list.into_iter()).partition(ours);
         kept.extend(names);
-        self.names = kept;
+        self.names = kept.into();
         self.names_changed(Vec::new());
         old
     }
@@ -295,7 +339,7 @@ impl Book {
     /// Formulas using it show `#NAME?`, or fall back to a book-wide name of
     /// the same spelling.
     pub fn remove_name(&mut self, name: &str, scope: Option<SheetId>) -> Option<String> {
-        let i = self.names.iter().position(|n| n.is(name, scope))?;
+        let i = self.names.find(name, scope)?;
         let removed = self.names.remove(i);
         self.names_changed(Vec::new());
         Some(removed.formula)
@@ -313,7 +357,7 @@ impl Book {
             };
         };
         // A name standing for a name, at most as deep as evaluation goes.
-        for _ in 0..32 {
+        for _ in 0..formula::MAX_NAME_DEPTH {
             match expr {
                 Expr::Ref(at) => return Some((sheet, CellRange::single(*at))),
                 Expr::Range(r) => return Some((sheet, *r)),
@@ -346,8 +390,9 @@ impl Book {
     /// The name a formula on `sheet` means by `name`: the sheet's own, else
     /// the book's. Returns its index in `names`.
     fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
-        let find = |scope| self.names.iter().position(|n| n.is(name, scope));
-        find(Some(sheet)).or_else(|| find(None))
+        self.names
+            .find(name, Some(sheet))
+            .or_else(|| self.names.find(name, None))
     }
 
     pub(super) fn name_expr(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
@@ -366,6 +411,8 @@ impl Book {
         let defined = &self.names[self.resolve_name(sheet, name)?];
         match origin {
             Some(at) if defined.relative && (at.row != 0 || at.col != 0) => {
+                // Read anew at each use, which the formula using it pays for.
+                formula::spend(64 * defined.formula.len() as u64);
                 let text = formula::shift_references_wrapping(
                     &defined.formula,
                     i64::from(at.row),
@@ -387,20 +434,33 @@ impl Book {
         expr: &Expr,
     ) -> Vec<(SheetId, CellRange)> {
         let mut out = Vec::new();
+        // Each name is read once, and after what uses it rather than
+        // inside it: names may stand for names thousands deep.
         let mut seen = HashSet::new();
-        self.collect_dependencies(sheet, origin, expr, &mut out, &mut seen);
+        let mut waiting = vec![(sheet, Cow::Borrowed(expr))];
+        while let Some((sheet, expr)) = waiting.pop() {
+            self.collect_dependencies(sheet, origin, &expr, &mut out);
+            expr.for_each_name(&mut |on, name| {
+                let on = on.unwrap_or(sheet);
+                if self.resolve_name(on, name).is_some_and(|i| seen.insert(i))
+                    && let Some(definition) = self.name_expr_at(on, name, origin)
+                {
+                    waiting.push((on, definition));
+                }
+            });
+        }
         out.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
         out.dedup();
         out
     }
 
+    /// Adds what the references written in `expr` read.
     fn collect_dependencies(
         &self,
         sheet: SheetId,
         origin: Option<CellRef>,
         expr: &Expr,
         out: &mut Vec<(SheetId, CellRange)>,
-        seen: &mut HashSet<usize>,
     ) {
         out.extend(
             expr.references()
@@ -420,16 +480,6 @@ impl Book {
                 out.push((on, range));
             }
         });
-        let mut used = Vec::new();
-        expr.for_each_name(&mut |on, name| used.push((on.unwrap_or(sheet), name)));
-        for (on, name) in used {
-            // A name that refers to itself is read once.
-            if self.resolve_name(on, name).is_some_and(|i| seen.insert(i))
-                && let Some(definition) = self.name_expr_at(on, name, origin)
-            {
-                self.collect_dependencies(on, origin, &definition, out, seen);
-            }
-        }
     }
 
     /// Relinks and recalculates every formula that uses a name, after names
@@ -468,19 +518,21 @@ impl Book {
         let expr = self
             .read_definition(&self.names[i].formula)
             .unwrap_or(Expr::Error(CellError::Ref));
-        self.names[i].expr = expr;
+        self.names.at_mut(i).expr = expr;
     }
 
     /// Rewrites definitions for a renamed sheet (`Some(new)`) or a deleted
     /// one (`None`). Names that belong to a deleted sheet go with it.
     pub(super) fn rename_sheet_in_names(&mut self, sheet: SheetId, old: &str, new: Option<&str>) {
         if new.is_none() {
-            self.names.retain(|n| n.scope != Some(sheet));
+            let mut left = std::mem::take(&mut self.names).list;
+            left.retain(|n| n.scope != Some(sheet));
+            self.names = left.into();
         }
         for i in 0..self.names.len() {
             let text = formula::rename_sheet_references(&self.names[i].formula, old, new);
             if text != self.names[i].formula {
-                self.names[i].formula = text;
+                self.names.at_mut(i).formula = text;
                 // Renaming keeps sheet ids, so only a deletion changes meaning.
                 if new.is_none() {
                     self.reparse_name(i);
@@ -505,8 +557,9 @@ impl Book {
             };
             let text = formula::adjust_references(&self.names[i].formula, edit, &on_edited_sheet);
             if text != self.names[i].formula {
-                self.names[i].relative = formula::has_relative_references(&text);
-                self.names[i].formula = text;
+                let name = self.names.at_mut(i);
+                name.relative = formula::has_relative_references(&text);
+                name.formula = text;
                 self.reparse_name(i);
             }
         }

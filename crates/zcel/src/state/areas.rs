@@ -546,6 +546,7 @@ impl GridState {
             self.keep_areas(held);
             self.redo = redo;
         }
+        self.lay_out_after_steps();
         self.trim_undo();
         done
     }

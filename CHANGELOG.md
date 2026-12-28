@@ -325,8 +325,14 @@ ordinary code changes meet the optimised build before a tag.
   too: lines can be retyped, added, removed, and set a level lower or
   higher, and the diagram is laid out again by its own rules. It stays
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
-  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
-  out anew in its size.
+  Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
+  sized, or whose columns or rows are, is laid out anew in its size.
+- The SmartArt Design tab, while a diagram is selected: galleries of
+  layouts and styles, Change Colors, Reset Graphic, Text Pane, and the
+  commands for a single shape. A click on the selected diagram, or Enter,
+  selects a shape; the arrows go to the next, Esc back to the whole, Delete
+  takes the shape out, and Add Shape, Add Bullet, Promote, Demote and Move
+  Before and After do to it what they do in Excel.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -916,6 +922,10 @@ ordinary code changes meet the optimised build before a tag.
   and in the text fields of the window: they take back a run of typing, a
   deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
   longer throws the whole entry away; Escape does that.
+- On a scaled screen columns are as wide as Excel's: at 175% a column
+  nobody has resized is 7% wider than before, and amounts that fit in
+  Excel no longer show as hashes. The widths in your files are not
+  changed.
 - A press on a locked object of a protected sheet does nothing and says
   nothing; the message comes only when a change is tried, as in Excel.
 - Pictures inserted together, or dropped together on the window, are one
@@ -1000,6 +1010,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Security
 
+- A workbook of a few kilobytes could make zcel hang, use all the memory
+  there is or end, by what its formulas say: defined names or LAMBDAs that
+  each use the one before twice, arrays made inside arrays, text doubled
+  over and over, columns of running totals tens of thousands long, spills
+  over most of a sheet, iterative calculation asked to go round billions of
+  times, data tables of slow formulas, and functions given enormous counts.
+  A formula now has a limit to the time and memory it takes, as a whole
+  calculation has. One that goes past it keeps the value it had, or the one
+  the file has for it, and the status bar says how many formulas are not
+  finished; F9 calculates them with far more time.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
@@ -1093,6 +1113,34 @@ ordinary code changes meet the optimised build before a tag.
   made Text afterwards becomes text when it is entered again.
 - Replace gives a cell the format of a date or an amount it makes, as
   typing one does.
+- A width given to all columns of a sheet, or to 256 or more next to each
+  other, is still there when the file is opened again; zcel saved it and
+  then read past it, and the next save took it out of the file.
+- Columns whose width is in the file without the mark that someone set it
+  (other programs write them so, and Excel for some of its own) have that
+  width, as in Excel, and keep it when the workbook is saved.
+- Columns with a style, a group or a collapsed group on a sheet with a
+  Standard Width of its own keep that width in Excel; zcel wrote them at
+  the usual one, or so that Excel hid the column beside a collapsed group.
+- Drawings on a sheet whose Standard Width is not the usual stand where
+  Excel has them, and stay there in Excel when they are moved in zcel.
+- Sheets with a Standard Width of their own print, and go into a PDF file,
+  with columns of that width.
+- A column whose edge is dragged and put back keeps the width it had.
+- Ctrl+1 with a chart, picture or shape selected opens its Format pane, and
+  with a form control Format Control; it opened Format Cells, whose OK
+  changed the cells behind the object.
+- The fill handle is no longer drawn over a chart or shape that covers it.
+- Text in the last frozen column runs on over empty cells beside it while
+  the sheet is not scrolled.
+- Column widths of Excel files saved on a scaled screen are written back as
+  they were read; zcel rounded them to the pixels of a screen at 100%, and
+  dropped the ones as wide as a default column there.
+- The galleries of the Table Design, Sparkline and Equation tabs no longer
+  draw their last pictures below the gallery at some scales.
+- The boxes of Page Layout > Scale to Fit end at one edge, a title too
+  long for a list in a dialog ends in an ellipsis, and the instructions
+  in Signature Setup can be read in full.
 - A fill, an outline, a shadow or a glow set on a series of a chart reaches
   its points that have a look of their own, as in Excel: an outline set on
   a pie of Excel's goes round every slice, where it changed nothing. What
@@ -1117,12 +1165,49 @@ ordinary code changes meet the optimised build before a tag.
   it whatever its paragraph says.
 - A chart whose file holds a line, a place or an angle far beyond what
   Excel sets opens at once, and no longer stops zcel.
+- Sorting, clearing or writing again a long list with thousands of lookups
+  over it no longer takes tens of gigabytes of memory: 200,000 rows by 10
+  beside 20,000 VLOOKUPs take some seconds and under 1 GB.
+- A LAMBDA may call itself 5,000 deep, about as deep as in Excel, not 200.
+- Defined names that use one another more than 32 deep give their value,
+  up to 2,048 of them, and names that each use the one before twice no
+  longer take twice as long with each.
+- Text too long for a cell is what Excel makes it: `&` ends at 32,767
+  characters, SUBSTITUTE and REPLACE give `#VALUE!`, CONCAT, TEXTJOIN and
+  ARRAYTOTEXT `#CALC!`.
+- BINOM.INV, BINOM.DIST.RANGE, NEGBINOM.DIST and HYPGEOM.DIST answer at
+  once for millions of trials, FREQUENCY and MODE for a million values, and
+  counts of 2,147,483,648 or more are `#NUM!` as in Excel.
+- Long columns of formulas that read cells by INDIRECT or OFFSET, and long
+  columns of running totals, calculate many times faster and in far less
+  memory.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or
   signature lines selected took the cells under them, and a paste then
   moved those. They say now that these are not copied, and which were left
   out when other objects are selected too.
+- Delete and Backspace with a part of a chart selected (its legend, title,
+  an axis, a series) deleted the whole chart. They take that part alone, as
+  Clear Contents did and as Excel does; with the plot area selected they do
+  nothing. A point selected takes its series with it, and an entry of the
+  legend can be deleted by itself. Entries deleted in Excel are no longer
+  drawn, and stay deleted when the file is saved.
+- Undo and redo of a command on a shape of a diagram select the shape
+  that was selected then, so Delete after an undo no longer takes the
+  whole diagram, nor does it when the shape has gone meanwhile.
+- A diagram over columns that were hidden and shown again came back
+  squeezed. It is laid out in the size it comes to, also after a column is
+  widened for a number typed in it, and once for many columns at a time,
+  which took seconds with many diagrams.
+- Add Shape works on a line that is written in another's shape and puts the
+  new one beside that shape, and Add Bullet adds after all lines there, as
+  in Excel. Reset Graphic takes a picture out of a shape it was put in by
+  hand, and leaves those in a layout's places for pictures.
+- The text of a SmartArt pyramid is in the colour Excel shows it in; it was
+  white, and unreadable where it is wider than the top. The samples of the
+  SmartArt styles look like the styles, and the frame of a selected shape
+  stands clear of it.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.

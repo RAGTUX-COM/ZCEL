@@ -7,7 +7,7 @@ use std::hash::{Hash as _, Hasher as _};
 
 use super::array::{Area, Array};
 use super::math::random;
-use super::{Arg, Eval, Result, Value, compare};
+use super::{Arg, Eval, Result, Value, compare, spend};
 use crate::{CellError, CellPicture};
 
 /// Ascending order for sorting: numbers, text (ignoring case), pictures,
@@ -78,22 +78,30 @@ fn listed(v: Value) -> Vec<Value> {
 
 impl Eval<'_> {
     /// The rows (or with `by_col`, the columns) of an area, in order.
-    fn lines(&self, area: &Area, by_col: bool) -> Vec<Vec<Value>> {
-        let (n, len) = if by_col {
-            (area.cols(), area.rows())
-        } else {
-            (area.rows(), area.cols())
-        };
-        (0..n)
-            .map(|i| {
-                (0..len)
-                    .map(|j| {
-                        let (r, c) = if by_col { (j, i) } else { (i, j) };
-                        self.area_get(area, r, c)
-                    })
-                    .collect()
+    fn lines(&self, area: &Area, by_col: bool) -> Result<Vec<Vec<Value>>> {
+        area.read_whole(true)?;
+        let n = if by_col { area.cols() } else { area.rows() };
+        Ok((0..n).map(|i| self.line(area, by_col, i)).collect())
+    }
+
+    /// Row (or with `by_col`, column) `i` of an area.
+    fn line(&self, area: &Area, by_col: bool, i: u32) -> Vec<Value> {
+        let len = if by_col { area.rows() } else { area.cols() };
+        (0..len)
+            .map(|j| {
+                let (r, c) = if by_col { (j, i) } else { (i, j) };
+                self.area_get(area, r, c)
             })
             .collect()
+    }
+
+    /// What sorting `n` lines takes, which `#NUM!` stops when it is more
+    /// than a formula may.
+    fn sorts(n: usize) -> Result<()> {
+        match spend(n as u64 * 16 * u64::from(n.max(2).ilog2())) {
+            true => Ok(()),
+            false => Err(CellError::Num),
+        }
     }
 
     /// Puts rows (or columns) back together into an array.
@@ -182,6 +190,7 @@ impl Eval<'_> {
             }
             "RANDARRAY" => {
                 self.volatile.set(true);
+                self.drawn.set(true);
                 let (rows, cols) = (opt(0, 1.)?.trunc(), opt(1, 1.)?.trunc());
                 let (low, high) = (opt(2, 0.)?, opt(3, 1.)?);
                 let whole = self.flag(args, 4)?;
@@ -220,12 +229,11 @@ impl Eval<'_> {
                 } else {
                     return Err(CellError::Value);
                 };
-                let lines = self.lines(&area, by_col);
                 let mut kept = Vec::new();
-                for (i, line) in (0u32..).zip(&lines) {
+                for i in 0..if by_col { area.cols() } else { area.rows() } {
                     let (r, c) = if by_col { (0, i) } else { (i, 0) };
                     if keeps(&self.area_get(&include, r, c))? {
-                        kept.push(line);
+                        kept.push(i);
                     }
                 }
                 if kept.is_empty() {
@@ -234,7 +242,16 @@ impl Eval<'_> {
                         Some(a) => Ok(self.deref(a.clone())),
                     };
                 }
-                Self::from_lines(&kept, by_col)
+                // Only the lines kept count, of however large an area.
+                let array = match by_col {
+                    true => Array::build(area.rows(), kept.len() as u32, |r, c| {
+                        self.area_get(&area, r, kept[c as usize])
+                    })?,
+                    false => Array::build(kept.len() as u32, area.cols(), |r, c| {
+                        self.area_get(&area, kept[r as usize], c)
+                    })?,
+                };
+                Ok(array.into_value())
             }
             "SORT" => {
                 let area = self.area(&args[0])?;
@@ -255,7 +272,8 @@ impl Eval<'_> {
                 };
                 let orders = self.orders(args.get(2))?;
                 let ascending = |i: usize| *orders.get(i).unwrap_or(&orders[0]);
-                let lines = self.lines(&area, by_col);
+                let lines = self.lines(&area, by_col)?;
+                Self::sorts(lines.len())?;
                 let mut sorted: Vec<&Vec<Value>> = lines.iter().collect();
                 sorted.sort_by(|a, b| {
                     keys.iter()
@@ -296,7 +314,8 @@ impl Eval<'_> {
                     keys.push((values, order[0]));
                 }
                 let by_col = by_col.unwrap_or(false);
-                let lines = self.lines(&area, by_col);
+                let lines = self.lines(&area, by_col)?;
+                Self::sorts(lines.len())?;
                 let mut order: Vec<usize> = (0..lines.len()).collect();
                 order.sort_by(|&a, &b| {
                     keys.iter()
@@ -331,6 +350,9 @@ impl Eval<'_> {
                 {
                     return Err(CellError::Value);
                 }
+                if !spend(text.len() as u64 * 8 * (cols.len() + rows.len()) as u64) {
+                    return Err(CellError::Num);
+                }
                 let lines = split_text(&text, &rows, ignore_case);
                 let mut grid: Vec<Vec<Value>> = lines
                     .iter()
@@ -347,6 +369,9 @@ impl Eval<'_> {
                     return Err(CellError::Calc);
                 }
                 let width = grid.iter().map(Vec::len).max().unwrap_or(0) as u32;
+                if u64::from(width) * grid.len() as u64 > super::array::MAX_CELLS {
+                    return Err(CellError::Num);
+                }
                 for row in &mut grid {
                     row.resize(width as usize, pad.clone());
                 }
@@ -457,6 +482,7 @@ impl Eval<'_> {
                     return Err(CellError::Value);
                 }
                 let by_col = self.flag(args, 2)?;
+                area.read_whole(true)?;
                 let mut values = Vec::new();
                 let (outer, inner) = if by_col {
                     (area.cols(), area.rows())
@@ -525,7 +551,8 @@ impl Eval<'_> {
                 let area = self.area(&args[0])?;
                 let by_col = self.flag(args, 1)?;
                 let exactly_once = self.flag(args, 2)?;
-                let lines = self.lines(&area, by_col);
+                let lines = self.lines(&area, by_col)?;
+                spend(64 * area.cells());
                 let mut counts: HashMap<String, (usize, usize)> = HashMap::new();
                 for (i, line) in lines.iter().enumerate() {
                     counts.entry(unique_key(line)).or_insert((i, 0)).1 += 1;

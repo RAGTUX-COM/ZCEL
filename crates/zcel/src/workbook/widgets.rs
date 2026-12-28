@@ -765,7 +765,7 @@ pub(super) fn row(
         move |wb, w, cx| select(wb, w, cx),
     );
     controls::list_row(on_press(el, cx, choose.clone()), selected, false)
-        .child(name)
+        .child(controls::row_text(name))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {

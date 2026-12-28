@@ -8,6 +8,20 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# The build `tools/zcel_shots` pictures: zcel driven by a script, on a
+# desktop of its own and on no other (`workbook/shots.rs`). Never part of a
+# release: it does not compile without debug assertions, and a test looks at
+# the scripts that build one. What it switches on is what the tests have
+# below, so it brings in no crate that is not in Cargo.lock for them.
+shots = [
+    "gpui/test-support",
+    "gpui_platform/test-support",
+    "windows-sys/Win32_System_DataExchange",
+    "windows-sys/Win32_System_JobObjects",
+    "windows-sys/Win32_System_StationsAndDesktops",
+]
+
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
@@ -82,3 +96,12 @@ tempfile = "3.27.0"
 # Reads the parts of a saved package, to compare two saves
 # (`workbook/integration_tests.rs`): what zcel_io reads packages with.
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target."cfg(windows)".dev-dependencies]
+# What only the `shots` feature calls, for the tests of it: which desktop a
+# process is on, and what it may reach (`workbook/shots/desk.rs`).
+windows-sys = { version = "0.61.2", features = [
+    "Win32_System_DataExchange",
+    "Win32_System_JobObjects",
+    "Win32_System_StationsAndDesktops",
+] }

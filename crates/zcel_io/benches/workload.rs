@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 use zcel_core::{Book, CellRef, SheetId};
 
+/// What cells are to hold.
+pub type Edits = Vec<(SheetId, CellRef, String)>;
+
 /// Rows of the big sheet: with [`COLS`] columns it holds a million cells.
 pub const ROWS: u32 = 50_000;
 /// Columns of the big sheet, the last of which holds formulas.
@@ -134,6 +137,32 @@ pub fn lookup_book(rows: u32, lookups: u32, formula: &str) -> Book {
     }
     book.apply(&edits);
     book
+}
+
+/// A list of `rows` by 10 with `lookups` lookups over it beside it, which
+/// is cleared and then written back the other way up, as sorting does.
+/// Gives the book and the two edits.
+pub fn sorted_list(rows: u32, lookups: u32) -> (Book, [Edits; 2]) {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let cell = |row: u32, col: u32| match col {
+        0 => format!("k{}", (u64::from(row) * 7919) % u64::from(rows)),
+        _ => number(row, col).to_string(),
+    };
+    let list = || (0..rows).flat_map(|row| (0..10).map(move |col| (row, col)));
+    let mut edits: Edits = list()
+        .map(|(row, col)| (sheet, CellRef::new(row, col), cell(row, col)))
+        .collect();
+    for i in 0..lookups {
+        let key = (u64::from(i) * 104_729) % u64::from(rows);
+        let lookup = format!("=VLOOKUP(\"k{key}\",A$1:J${rows},{},FALSE)", 2 + i % 9);
+        edits.push((sheet, CellRef::new(i, 12), lookup));
+    }
+    book.apply(&edits);
+    let cleared = list().map(|(row, col)| (sheet, CellRef::new(row, col), String::new()));
+    let turned = |(row, col)| (sheet, CellRef::new(rows - 1 - row, col), cell(row, col));
+    let written = list().map(turned).collect();
+    (book, [cleared.collect(), written])
 }
 
 /// A table of `rows` records under the headings `key` and `value` (keys

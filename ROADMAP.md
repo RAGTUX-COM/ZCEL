@@ -7699,8 +7699,10 @@ and every chart element Excel can add can be added.
   Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
-  radar chart's category labels, walls and floors are not parts; a
-  legend entry is selected and cannot be deleted; a filled series of lines
+  radar chart's category labels, walls and floors are not parts; ~~a
+  legend entry is selected and cannot be deleted~~ (done 2026-12-27:
+  `Chart::legend_hidden`, whose places follow their series and trendlines
+  as measured in Excel); a filled series of lines
   takes no fill for its markers; gradients, pictures and effects on a part.
   Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
   plot area and a single label are dragged, and the legend and the plot
@@ -9082,9 +9084,28 @@ under "Not planned" with its reason.
     styles are zcel's own, so a diagram of Excel's that is given one no
     longer has Excel's definition of its colours or style in the file. A
     second reader went over all of SmartArt the same day; the tests are in
-    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
-    layout; the SmartArt Design tab itself, with its KeyTips and folding
-    measured; one laid out anew when columns or rows under it are sized.
+    `zcel_io/tests/smartart_kept.rs`. A diagram takes another layout
+    since the same day, in its menu too (`Design::Layout`): its lines,
+    their levels and looks, the fills of its boxes, its colours, style and
+    size stay, and what was moved, sized or turned by hand and the way
+    from right to left go, all as Excel does it. Excel opened the saves
+    and read each back with what it had
+    (`tools/oracle/windows/read-smartart.ps1`). The SmartArt Design tab is
+    there since the same day, with Excel's groups, KeyTips and folding
+    (docs/design-ribbon.md), and a shape of a diagram is selected with a
+    click or Enter for its commands. Decided: the galleries are as wide as
+    Excel's though zcel has fewer to show in them, so that the tab folds
+    where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
+    Format tab for a diagram is left out, since zcel formats no single
+    shape. Columns and rows that are sized, hidden or shown lay out anew
+    the diagrams over them, in the same step, as measured in Excel. A
+    second reader went over this the same day: Excel opens a save made
+    after each of the commands on a shape without repair and reads the
+    lines zcel has, in the six diagrams of the fixture and in zcel's five
+    layouts (`write_shape_commands_for_excel`). Left:
+    the same for a filter and for lines put in, which Excel does too, and
+    for lines taken out and folded groups, not measured; Layout, Add
+    Assistant and Convert to Shapes.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in
@@ -9124,19 +9145,18 @@ Lanes that can run at once:
 Exit: no everyday entry, sort, save or print gives something else than
 Excel does without saying so.
 
-- **M** A1. Recalculation without a list of every edge. Excel sorts
-  200,000 rows beside 20,000 VLOOKUPs over them in 9.8 s and 343 MB. zcel
-  takes memory until it is stopped (47 GB seen), because
-  `recalculate_once` stores for each changed cell all the formulas that
-  read it. Needs: changed cells taken together as ranges, so that a
-  formula waits once for the block of changed constants it reads and
-  edges are kept between formulas only; the order of evaluation and the
-  finding of cycles stay. Test: the existing tests of `calc.rs`, results
-  equal to the old walk's over random books, and a new case in
-  `zcel_io/benches/workload.rs` (clear and sort 200,000 by 10 beside
-  20,000 lookups) under 1 GB and in time that does not grow with
-  changed cells times formulas. Files: `zcel_core/src/book/calc.rs`,
-  `book/deps.rs`.
+- **M** ~~A1. Recalculation without a list of every edge.~~ Done
+  2026-12-27. Many changed cells without a formula are taken together and
+  each formula is asked once whether it reads any of them; edges are kept
+  between formulas, and past 8 million of them a formula waits for one cell
+  at a time. 200,000 rows by 10 beside 20,000 VLOOKUPs are cleared in 2 s
+  and sorted in 4 s with 757 MB at most (`sorted_list` in
+  `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
+  `heap_probe` fails at 1 GB). What a calculation may take is bounded
+  (`book/budget.rs`), and a formula it does not finish keeps its value
+  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
+  where the window is drawn; the status bar does not say which formulas are
+  not finished.
 - **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
@@ -9289,7 +9309,7 @@ German Excel does. The language of the interface is not part of it.
 Exit: a workbook opened beside Excel shows the same numbers in the same
 places at every scale.
 
-- **M** C1. Column widths of the screen's scale. At 175% Excel's default
+- **M** ~~C1. Column widths of the screen's scale. At 175% Excel's default
   column is 120 device pixels and zcel's 112, so amounts that fit in
   Excel are hashes in zcel. Needs: widths worked out from the digit
   of the default font at the screen's scale (7, 9, 11, 13, 15 pixels at
@@ -9297,7 +9317,27 @@ places at every scale.
   PDF pages laid out apart from the screen. Test: `Range.Text` and
   `Range.Width` of Excel for a sheet of widths and amounts against
   zcel's fit at each scale. Only 175% can be measured here. Files:
-  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.
+  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.~~ Done
+  2026-12-27 for columns and the row headers' width: `GridState` counts
+  them in the digit of the screen (`set_font_metrics` takes its scale)
+  and gives them in logical pixels. Decision 12 of `docs/design.md` says
+  what that costs. Widths read from a file are written back as they are
+  (`with_widths` in `zcel_io/src/outline.rs`; the writer rounded them to
+  sevenths of a digit). Pages,
+  Page Layout view and pictures of cells do not follow the screen. Held
+  by `columns_are_whole_pixels_of_the_screen_as_wide_as_excels` (widths
+  read from Excel at 175%), `a_screen_changes_no_width_but_one_that_is_dragged`
+  and `paper_and_pictures_are_laid_out_alike_on_every_screen`. Read a
+  second time the same day: every `<col>` goes back as it was, also one
+  of 256 columns and more and one without `customWidth`, which Excel
+  counts all the same (`ColWidth::custom`, `zcel_io/tests/col_widths.rs`);
+  offsets of drawings are pixels into their column and no share of 64; and
+  pages take the sheet's standard width. Left: rows
+  (35 pixels at 175% where Excel has 34; the default height is kept in
+  the book in points, so rounding it by the screen must first be kept
+  apart from what is saved); hashes at 100% to 150% where the text is a
+  hair wider than its column, as zcel's digits are not whole pixels; and
+  a measurement of Excel at any scale but 175%.
 - **M** C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so
@@ -9440,7 +9480,7 @@ dialog to do what Excel does in one.
 
 ### 0.5-F. Reach
 
-- **S** F1. A tool that pictures zcel. Nobody on the team sees most
+- **S** ~~F1. A tool that pictures zcel. Nobody on the team sees most
   dialogs drawn. The survey's scratch driver worked: a build with GPUI's
   `test-support`, `Window::render_to_image`, a script of actions, on the
   private desktop of `tools/excel_equation/rundesk.ps1`. Needs: a cargo
@@ -9450,7 +9490,20 @@ dialog to do what Excel does in one.
   only in a private folder: pictures show paths and the user's name and
   are not committed. Test: the tool refuses any other desktop. Files:
   `Cargo.toml`, `zcel/src/main.rs`, `tools/zcel_shots/`. Do it first:
-  every item with a dialog can then be looked at.
+  every item with a dialog can then be looked at.~~ Done
+  2026-12-27: `tools/zcel_shots/shots.ps1` with its page, over
+  `zcel/src/workbook/shots.rs` and `shots/desk.rs` behind the cargo
+  feature `shots`. A script of steps drives the window, with a zcel
+  started afresh for each part, and chooses the book, the theme, the
+  scale (100% to 400%, whatever the screen has) and the size. The build
+  refuses every desktop but one of `rundesk.ps1`'s that is not on the
+  screen, before it opens anything, and does not compile for a release.
+  It can reach neither the clipboard, which private desktops share with
+  the user's, nor another program, and Insert > Screenshot finds windows
+  drawn for it there. Pictures are refused a folder in a repository. The
+  release's dependencies are the same crates with the same features;
+  `Cargo.lock` gained two optional edges between crates it had. Held by
+  the tests of `workbook/shots.rs` and `shots/desk.rs`.
 - **S** F2. Pinch to zoom. `docs/limitations.md` says it waits on GPUI,
   but `gpui-pre-windows` 0.3.12 sends pinches from a touchpad and `on_pinch`
   exists. Test: a pinch event in a window test, by hand once. Files: the

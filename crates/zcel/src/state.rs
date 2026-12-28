@@ -102,6 +102,7 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod copy_drawings;
+mod diagram_nodes;
 mod diagrams;
 mod drawings;
 mod linked_pictures;
@@ -196,10 +197,6 @@ pub use what_if::GoalSeekRefusal;
 use styling::FormatLayers;
 pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
 
-/// Width of a column nobody has resized, in characters as files store
-/// them when a digit of the default font is 7 pixels wide: Excel's 8.43
-/// digits plus cell padding, which is 64 pixels.
-pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
 /// What a cell spends besides its text, in pixels: two of padding on each
 /// side plus the gridline, as in Excel.
 pub const CELL_CHROME: f32 = 5.;
@@ -481,7 +478,7 @@ impl SizeStep {
 struct Fitted {
     /// The revision, resize count and digit width the heights were
     /// computed for.
-    key: (u64, u64, u32, u32),
+    key: (u64, u64, u32, u32, u32),
     rows: Vec<u32>,
     /// What each cell's text measured, to measure only what changed.
     measured: HashMap<CellRef, Measured>,
@@ -668,6 +665,13 @@ pub struct GridState {
     chart_part: Option<(zcel_core::DrawingId, zcel_core::chart::Part)>,
     /// The parts of the selected chart as last asked for.
     chart_parts: std::cell::RefCell<Option<chart_parts::PartsFor>>,
+    /// The line of the selected diagram whose shape is selected, by the
+    /// line's id (`state/diagram_nodes.rs`).
+    diagram_node: Option<(zcel_core::DrawingId, String)>,
+    /// The diagrams over lines that were sized, to be laid out anew.
+    sized_diagrams: diagrams::Sized,
+    /// What the parts of the diagram last selected say, as last read.
+    diagram_read: std::cell::RefCell<Option<diagram_nodes::ReadFor>>,
     /// The shape last typed in, with how many steps there were to undo
     /// and the revision that made: typing on goes into the same step.
     typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
@@ -734,10 +738,15 @@ pub struct GridState {
     /// The zoom this window last gave each sheet; the others have the
     /// file's (see [`GridState::take_zoom`]).
     zooms: HashMap<SheetId, f32>,
-    /// Width of the widest digit of the book's default font, in whole
-    /// pixels at 100 %: converts column widths, which files store in
-    /// characters, to pixels.
+    /// Width of the widest digit of the book's default font at 100 %
+    /// zoom, in whole pixels of the screen: converts column widths,
+    /// which files store in characters, to pixels.
     digit_width: f32,
+    /// The same on a screen at 100 %, which paper is laid out by.
+    page_digit: f32,
+    /// Pixels of the screen to a logical one. The state counts in
+    /// logical pixels; only columns are whole on the screen.
+    scale: f32,
     /// Height of a row of the book's default font, in pixels at 100 %:
     /// the height of the column headers.
     font_row: f32,
@@ -828,6 +837,9 @@ impl GridState {
             old_groups: Vec::new(),
             chart_part: None,
             chart_parts: Default::default(),
+            diagram_node: None,
+            sized_diagrams: Default::default(),
+            diagram_read: Default::default(),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
             timing: timelines::TimelineSession::default(),
@@ -858,6 +870,8 @@ impl GridState {
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
+            page_digit: 7.,
+            scale: 1.,
             font_row: DEFAULT_ROW_H,
             header_digits: 3,
             formula_locale: FormulaLocale::default(),
@@ -1428,12 +1442,25 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        if change.lines.is_none()
+            && let Some(size) = change.size.take()
+        {
+            change.size = Some(self.note_sized(size, change.view.sheet));
+            // One of several steps that are to be one waits for the others.
+            if !self.areas.taking_steps()
+                && !self.group.spreading()
+                && let Some(before) = self.lay_out_noted()
+            {
+                change.drawings.get_or_insert(before);
+            }
+        }
         self.settle_arrows(&change);
         self.touch_links(&change);
         if !self.on_chart_sheet() {
             let selected = self.selected_in_order();
             if let Some(step) = &mut change.drawings {
                 step.2 = selected;
+                step.3[1] = self.diagram_node.clone();
             }
         }
         self.undo.push(change);
@@ -1769,12 +1796,37 @@ impl GridState {
     // ---- Columns ---------------------------------------------------------
 
     /// Tells the state how wide the widest digit of the book's default
-    /// font is, in whole pixels at 100 %.
+    /// font is on a screen at 100 %, in whole pixels.
+    #[cfg(test)]
     pub fn set_digit_width(&mut self, width: f32) {
-        if width > 0. && width != self.digit_width {
-            self.digit_width = width;
+        self.set_digits(width, width, 1.);
+    }
+
+    /// Tells the state the widest digit's width in whole pixels on the
+    /// screen, `scale` of which make a logical one, and on one at 100 %.
+    fn set_digits(&mut self, screen: f32, page: f32, scale: f32) {
+        let now = (self.digit_width, self.page_digit, self.scale);
+        if screen > 0. && page > 0. && scale > 0. && (screen, page, scale) != now {
+            (self.digit_width, self.page_digit, self.scale) = (screen, page, scale);
             self.origin = self.clamp_origin(self.origin);
         }
+    }
+
+    /// The digit columns are counted in, and the pixels of it that make
+    /// a logical one: those of the screen, or in Page Layout view, where
+    /// the cells must fill the paper as they will be printed, those of a
+    /// screen at 100 %.
+    fn col_units(&self) -> (f32, f32) {
+        if self.in_page_layout() {
+            (self.page_digit, 1.)
+        } else {
+            (self.digit_width, self.scale)
+        }
+    }
+
+    /// The digit columns are counted in; see [`GridState::col_units`].
+    fn digit(&self) -> f32 {
+        self.col_units().0
     }
 
     /// Tells the state the metrics of the font the book's default font
@@ -1783,10 +1835,18 @@ impl GridState {
     /// whatever height the screen the file was last saved on gave them.
     /// Like fitting rows, this is how the sheet is shown and not a change
     /// to the document.
-    pub fn set_font_metrics(&mut self, font: FontMetrics) {
+    ///
+    /// `scale` is how many pixels of the screen make a logical one.
+    /// Columns are whole pixels of the screen, as Excel's are, so that
+    /// they are a little wider at some scales than at others.
+    pub fn set_font_metrics(&mut self, font: FontMetrics, scale: f32) {
         let default = self.book.default_font();
         let points = default.size.points();
-        self.set_digit_width(metrics::digit_px(font, points));
+        self.set_digits(
+            metrics::digit_px(font, points, scale),
+            metrics::digit_px(font, points, 1.),
+            scale,
+        );
         let row = metrics::row_px(font, points, metrics::PX_PER_POINT);
         let natural = metrics::px_to_points(row);
         if row != self.font_row || default.row_points != natural {
@@ -1803,10 +1863,14 @@ impl GridState {
     /// Pixels for a stored width, by Excel's rule (see
     /// [`metrics::stored_to_px`]).
     fn chars_to_pixels(&self, chars: f32) -> f32 {
-        (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
-            .round()
-            .max(Self::min_col_width(self.zoom))
-            * self.formula_widening()
+        self.drawn_col_width(metrics::stored_to_px(chars, self.digit()), self.zoom)
+    }
+
+    /// The logical pixels a column takes at `zoom` that takes `natural`
+    /// pixels of the screen at 100 %.
+    fn drawn_col_width(&self, natural: f32, zoom: f32) -> f32 {
+        let (_, scale) = self.col_units();
+        ((natural * zoom).round() / scale).max(Self::min_col_width(zoom)) * self.formula_widening()
     }
 
     /// The narrowest a column is drawn at `zoom`.
@@ -1815,8 +1879,9 @@ impl GridState {
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
-        let pixels = pixels / self.formula_widening();
-        metrics::px_to_stored((pixels / self.zoom).round(), self.digit_width)
+        let (digit, scale) = self.col_units();
+        let pixels = pixels * scale / self.formula_widening();
+        metrics::px_to_stored((pixels / self.zoom).round(), digit)
     }
 
     /// Height of the column headers, in pixels: a row of the book's
@@ -1842,7 +1907,13 @@ impl GridState {
         if !self.show_headings() {
             return 0.;
         }
-        (metrics::header_px(self.header_digits, self.digit_width) * self.zoom).round()
+        self.header_width_at(self.zoom)
+    }
+
+    /// The width the row headers have at `zoom` where they show.
+    fn header_width_at(&self, zoom: f32) -> f32 {
+        let (digit, scale) = self.col_units();
+        (metrics::header_px(self.header_digits, digit) * zoom).round() / scale
     }
 
     /// Gives the row headers room for the number of the last row on
@@ -1931,15 +2002,12 @@ impl GridState {
     /// eight pixels, as Excel makes a new sheet's columns; or what the
     /// sheet's file says instead (see [`zcel_core::DefaultColWidth`]).
     pub fn default_col_width(&self) -> f32 {
-        (self.default_col_px() * self.zoom)
-            .round()
-            .max(Self::min_col_width(self.zoom))
-            * self.formula_widening()
+        self.drawn_col_width(self.default_col_px(self.digit()), self.zoom)
     }
 
-    /// [`GridState::default_col_width`] at 100 %.
-    fn default_col_px(&self) -> f32 {
-        let digit = self.digit_width;
+    /// [`GridState::default_col_width`] at 100 % zoom, in the pixels a
+    /// digit is `digit` wide in.
+    fn default_col_px(&self, digit: f32) -> f32 {
         let default = self.book.default_col_width(self.sheet);
         match (default.width, default.base) {
             (Some(width), _) => metrics::stored_to_px(width, digit),
@@ -1955,23 +2023,33 @@ impl GridState {
             .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
     }
 
-    /// How wide the columns are on the screen at 100%, for a picture of
-    /// cells that is as large as they are.
+    /// How wide the columns are on a screen at 100%, for a picture of
+    /// cells, which is the same whatever screen it is made on.
     pub fn screen_geometry(&self) -> zcel_core::print::Geometry {
         zcel_core::print::Geometry {
-            digit_px: self.digit_width,
-            default_col_px: self.default_col_px(),
+            digit_px: self.page_digit,
+            default_col_px: self.default_col_px(self.page_digit),
             ..zcel_core::print::Geometry::WINDOWS
+        }
+    }
+
+    /// The pixels of [`GridState::col_units`] a column takes at 100 %.
+    fn col_px(&self, col: u32) -> f32 {
+        match self.book.col_width(self.sheet, col) {
+            Some(chars) => metrics::stored_to_px(chars, self.digit()),
+            None => self.default_col_px(self.digit()),
         }
     }
 
     /// The width column `col` would have at `zoom`.
     fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
-        let natural = match self.book.col_width(self.sheet, col) {
-            Some(chars) => metrics::stored_to_px(chars, self.digit_width),
-            None => self.default_col_px(),
-        };
-        (natural * zoom).round().max(Self::min_col_width(zoom)) * self.formula_widening()
+        self.drawn_col_width(self.col_px(col), zoom)
+    }
+
+    /// The logical pixels Excel gives a column at 100 %, however little
+    /// that is and whatever the sheet shows.
+    fn natural_col_width(&self, col: u32) -> f32 {
+        self.col_px(col) / self.col_units().1
     }
 
     /// Resizes a column to `width` pixels. The book keeps the width in
@@ -1986,10 +2064,14 @@ impl GridState {
             return;
         }
         self.drag_shut(Axis::Cols, col, false);
-        let width = width.round();
-        if width == self.col_width(col) {
+        // One drawn at the least width may be no whole pixels.
+        let now = self.col_width(col);
+        let (_, scale) = self.col_units();
+        let whole = (width * scale).round() / scale;
+        if width == now || whole == now {
             return;
         }
+        let width = whole;
         let chars = (width != self.default_col_width()).then(|| self.pixels_to_chars(width));
         self.book.set_col_width(self.sheet, col, chars);
         self.resizes += 1;
@@ -2005,6 +2087,16 @@ impl GridState {
     /// [`GridState::col_width_setting`]) as one undoable step. A drag
     /// that shut the column hid it, with the width it had before.
     pub fn record_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        let now = self.col_width_setting(col);
+        if !self.is_col_hidden(col) && now != before && !now.is_some_and(|w| w.fitted) {
+            // Dragged back to where it was, a column keeps the width it
+            // had: that of a file may be no whole pixels of this screen.
+            let shown = self.col_width(col);
+            self.book.put_col_width(self.sheet, col, before);
+            if self.col_width(col) != shown {
+                self.book.put_col_width(self.sheet, col, now);
+            }
+        }
         if self.col_resized_in_group(col, before) {
             return;
         }
@@ -2258,7 +2350,8 @@ impl GridState {
         let key = (
             self.revision,
             self.resizes,
-            self.digit_width.to_bits(),
+            self.digit().to_bits(),
+            self.col_units().1.to_bits(),
             self.font_row.to_bits(),
         );
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
@@ -2725,8 +2818,9 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
-        // The arrows walk the parts of a chart that is selected.
-        if self.editor.is_none() && self.walk_chart_part(dir) {
+        // The arrows walk the parts of a chart that is selected, and from a
+        // shape of a diagram to the next.
+        if self.editor.is_none() && (self.walk_chart_part(dir) || self.walk_diagram_node(dir)) {
             return;
         }
         // A chart sheet has no cell to go to or point at.
@@ -2991,6 +3085,9 @@ impl GridState {
 
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
+        if self.editor.is_none() && self.enter_diagram() {
+            return;
+        }
         if !self.commit() {
             self.refused(Resume::Confirm(forward));
             return;
@@ -3347,6 +3444,7 @@ impl GridState {
     pub fn cancel(&mut self) {
         self.drawing = None;
         self.chart_part = None;
+        self.diagram_node = None;
         self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;
@@ -3855,6 +3953,7 @@ impl GridState {
             && sheet_step.is_none()
         {
             self.select_drawings(&step.2.clone());
+            self.diagram_node = step.3[1].clone();
         }
         let change = Change {
             edits,
@@ -3940,7 +4039,7 @@ impl GridState {
     /// Backspace: delete before the caret, or clear the active cell and start
     /// typing into it.
     pub fn backspace(&mut self) {
-        if self.editor.is_none() && self.delete_drawing() {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3955,7 +4054,7 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
-        if self.editor.is_none() && self.delete_drawing() {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3972,6 +4071,13 @@ impl GridState {
                 self.delete_cells(unticks);
             }
         }
+    }
+
+    /// What Delete, Backspace and Clear Contents all take first: the part
+    /// of a chart or the shape of a diagram that is selected, or else the
+    /// drawings that are. Says whether anything of them took the key.
+    pub(super) fn delete_drawn(&mut self) -> bool {
+        self.delete_chart_part() || self.delete_diagram_node() || self.delete_drawing()
     }
 
     /// Empties the selected cells. `unticks` is what becomes of the
@@ -4892,7 +4998,7 @@ mod tests {
         // as tall: 64 by 20 pixel cells under 20 pixel headers, beside
         // row headers of three digits.
         let (revision, depth) = (s.revision(), s.undo.len());
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         assert_eq!(s.default_col_width(), 64.);
         assert_eq!(s.default_row_height(), 20.);
         assert_eq!((s.header_width(), s.header_height()), (26., 20.));
@@ -4912,14 +5018,14 @@ mod tests {
             size: FontSize::from_points(16.),
             row_points: 20.4,
         });
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         assert_eq!(s.book.default_font().row_points, 21.);
         assert_eq!(s.default_row_height(), 28.);
         assert_eq!(s.default_col_width(), 96.);
         assert_eq!((s.header_width(), s.header_height()), (40., 28.));
         // A row someone gave a height keeps it.
         s.set_row_height(2, 30.);
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         assert_eq!(s.row_height(2), 30.);
     }
 
@@ -4927,7 +5033,7 @@ mod tests {
     fn a_sheets_default_column_width_is_the_one_its_file_gives() {
         use zcel_core::DefaultColWidth;
         let mut s = GridState::new(Book::new());
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         let sheet = s.sheet();
         let set = |s: &mut GridState, base, width| {
             s.book
@@ -4967,10 +5073,110 @@ mod tests {
         assert_eq!(s.default_col_width(), 64.);
     }
 
+    /// Excel 365 on a 168 dpi screen, 2026-12-27: `Range.Width` of a
+    /// column whose file stores the width, in device pixels.
+    #[test]
+    fn columns_are_whole_pixels_of_the_screen_as_wide_as_excels() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet();
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.75);
+        let device = |w: f32| (w * 1.75 * 1000.).round() / 1000.;
+        assert_eq!(device(s.default_col_width()), 120.);
+        let excels = [
+            (9.140_625, 119.),
+            (8.710_937_5, 113.),
+            (10.710_937_5, 139.),
+            (5.5, 71.),
+            (12., 156.),
+            (12.5, 162.),
+            (20., 260.),
+            (3.2, 42.),
+            (15.285_156, 199.),
+            (9.230_469, 120.),
+        ];
+        for (stored, wide) in excels {
+            s.book.set_col_width(sheet, 1, Some(stored));
+            assert_eq!(device(s.col_width(1)), wide, "{stored}");
+        }
+        // The default column of other screens, by the same rule.
+        for (scale, wide) in [(1., 64.), (1.25, 80.), (1.5, 96.), (2., 136.)] {
+            s.set_font_metrics(FontMetrics::CALIBRI, scale);
+            assert_eq!(s.default_col_width() * scale, wide, "{scale}");
+        }
+    }
+
+    #[test]
+    fn a_screen_changes_no_width_but_one_that_is_dragged() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet();
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
+        s.book.set_col_width(sheet, 1, Some(9.140_625));
+        for scale in [1.25, 1.5, 1.75, 2., 1.] {
+            s.set_font_metrics(FontMetrics::CALIBRI, scale);
+            // Dragged nowhere, a column keeps what the file says.
+            let (was, bare) = (s.col_width(1), s.col_width(2));
+            s.set_col_width(1, was);
+            s.set_col_width(2, bare);
+            assert_eq!(s.book.col_width(sheet, 1), Some(9.140_625));
+            assert_eq!(s.book.col_width(sheet, 2), None);
+            // Nor does it change when it is dragged off and back.
+            let before = s.col_width_setting(1);
+            let steps = s.undo.len();
+            s.set_col_width(1, was + 30.);
+            s.set_col_width(1, was);
+            s.record_col_resize(1, before);
+            assert_eq!(s.book.col_width(sheet, 1), Some(9.140_625), "{scale}");
+            assert_eq!(s.undo.len(), steps);
+            // Dragged, it stands where it was let go, to a pixel.
+            s.set_col_width(3, 100.);
+            assert!((s.col_width(3) - 100.).abs() <= 0.5 / scale);
+        }
+    }
+
+    #[test]
+    fn a_file_opened_and_saved_at_175_percent_keeps_its_widths() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (dir.path().join("a.xlsx"), dir.path().join("b.xlsx"));
+        let mut book = Book::new();
+        let sheet = GridState::new(book.clone()).sheet();
+        let widths = [9.140_625, 8.710_937_5, 5.5, 3.199_218_8, 0.5];
+        for (col, width) in (0..).zip(widths) {
+            book.set_col_width(sheet, col, Some(width));
+        }
+        zcel_io::save(&book, sheet, &first).unwrap();
+        let mut s = GridState::new(zcel_io::load(&first).unwrap().book);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.75);
+        s.set_viewport(400., 600.);
+        zcel_io::save(&s.book, s.sheet(), &second).unwrap();
+        let again = zcel_io::load(&second).unwrap().book;
+        let sheet = GridState::new(again.clone()).sheet();
+        for (col, width) in (0..).zip(widths) {
+            assert_eq!(again.col_width(sheet, col), Some(width));
+        }
+        assert_eq!(again.col_width(sheet, 5), None);
+        assert_eq!(again.default_col_width(sheet).width, None);
+    }
+
+    #[test]
+    fn paper_and_pictures_are_laid_out_alike_on_every_screen() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet();
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
+        s.book.set_col_width(sheet, 1, Some(12.));
+        s.set_view_mode(zcel_core::SheetViewMode::PageLayout);
+        let seen = |s: &GridState| {
+            let pages = s.page_axes().unwrap();
+            (pages, s.col_width(0), s.col_width(1), s.screen_geometry())
+        };
+        let before = seen(&s);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.75);
+        assert!(before == seen(&s));
+    }
+
     #[test]
     fn row_headers_widen_as_longer_row_numbers_scroll_into_view() {
         let mut s = GridState::new(Book::new());
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         s.set_viewport(10. * DEFAULT_ROW_H, 5. * 64.);
         s.fit_row_header();
         assert_eq!(s.header_width(), 26.);
@@ -4993,7 +5199,7 @@ mod tests {
     #[test]
     fn row_headers_fit_the_last_row_drawn_past_hidden_and_frozen_rows() {
         let mut s = GridState::new(Book::new());
-        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_font_metrics(FontMetrics::CALIBRI, 1.);
         let sheet = s.sheet();
         s.set_viewport(10. * DEFAULT_ROW_H, 5. * 64.);
         // Rows 991 to 995 hidden: from row 990 the screen shows rows 990

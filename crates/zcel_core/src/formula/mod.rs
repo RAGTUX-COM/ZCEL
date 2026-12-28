@@ -43,8 +43,9 @@ pub use eval::{
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 pub(crate) use eval::{
-    EqualCounts, Given, Laid, ListCriteria, call_function, evaluate_areas, list_headings,
-    text_as_number, wildcard_span,
+    EqualCounts, Given, Laid, ListCriteria, MAX_NAME_DEPTH, Room, STACK, Spent, call_function,
+    evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span, with_stack,
+    within,
 };
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,

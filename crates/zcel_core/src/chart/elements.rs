@@ -543,6 +543,10 @@ impl Chart {
             }
             ChartElement::Legend(pos) => {
                 self.legend = pos;
+                // One put back later has all its entries, as in Excel.
+                if pos.is_none() {
+                    self.legend_hidden.clear();
+                }
                 self.set_place(Part::Legend, None);
             }
             ChartElement::DataTable(table) => self.data_table = table,

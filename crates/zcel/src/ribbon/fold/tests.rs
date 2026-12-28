@@ -129,6 +129,19 @@ fn every_control_can_be_reached_at_every_width() {
 }
 
 #[test]
+fn fields_over_each_other_end_at_one_edge() {
+    let group = TABS
+        .iter()
+        .flat_map(|t| t.groups)
+        .find(|g| g.id == "page_layout.scale_to_fit")
+        .unwrap();
+    let laid = layout_group(group, Stage::Template(0), &Metrics::default(), &Segoe);
+    let ends: Vec<f32> = laid.controls.iter().map(|c| c.rect.x + c.rect.w).collect();
+    assert_eq!(ends.len(), 3);
+    assert!(ends.iter().all(|e| *e == ends[0]), "{ends:?}");
+}
+
+#[test]
 fn controls_stand_inside_their_group_and_do_not_overlap() {
     let metrics = Metrics::default();
     for tab in TABS {
@@ -381,6 +394,10 @@ const WHOLE: &[&str] = &[
     "sparkline.show",
     "sparkline.style",
     "sparkline.group",
+    "smartart_design.create_graphic",
+    "smartart_design.layouts",
+    "smartart_design.smartart_styles",
+    "smartart_design.reset",
     "slicer.slicer",
     "slicer.slicer_styles",
     "slicer.buttons",

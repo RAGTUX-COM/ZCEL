@@ -219,7 +219,11 @@ impl Sizes {
             .into_iter()
             .map(|(at, (last, size))| (at, last, size));
         let rows = rows.into_iter().map(|(at, size)| (at, at, size));
-        let width = number(&format, "defaultColWidth").map_or(64. / 96., wide);
+        let base = number(&format, "baseColWidth").map(|digits| digits as u32);
+        let width = number(&format, "defaultColWidth").map_or_else(
+            || f64::from(zcel_core::print::base_col_px(base.unwrap_or(8), 7.)) / 96.,
+            wide,
+        );
         let height = number(&format, "defaultRowHeight").unwrap_or(15.) / 72.;
         Self {
             columns: Edges::new(columns, width),

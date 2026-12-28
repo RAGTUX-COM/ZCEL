@@ -342,4 +342,25 @@ pub static TABS: &[Tab] = &[
             1546.7, 1413.3, 1333.3, 1253.3, 1160.0, 933.3, 800.0, 666.7, 573.3,
         ],
     },
+    Tab {
+        id: "smartart_design",
+        groups: &[
+            (
+                "smartart_design.create_graphic",
+                &[335.4, 274.3],
+                Some(70.9),
+            ),
+            ("smartart_design.layouts", &[407.4, 263.4, 68.0], None),
+            (
+                "smartart_design.smartart_styles",
+                &[818.9, 746.9, 674.9, 602.9, 530.9, 458.9, 314.9, 113.7],
+                Some(65.7),
+            ),
+            ("smartart_design.reset", &[120.6], None),
+        ],
+        steps: &[
+            1813.3, 1733.3, 1666.7, 1586.7, 1520.0, 1453.3, 1306.7, 1160.0, 1093.3, 906.7, 706.7,
+            653.3,
+        ],
+    },
 ];

@@ -1,6 +1,8 @@
 //! The drawing part of a diagram (`dsp:drawing`): the shapes a layout made,
 //! in the colours and the style of the diagram, as Excel writes them.
 
+use std::collections::{HashMap, HashSet};
+
 use zcel_core::diagram::{Form, LaidParagraph, LaidShape, LaidText, Layout, Model};
 use zcel_core::shape::geometry::Geometry;
 
@@ -53,6 +55,14 @@ pub(super) fn places(xml: &str) -> Option<Vec<[f64; 4]>> {
         Some([n(off, "x")?, n(off, "y")?, n(ext, "cx")?, n(ext, "cy")?])
     };
     tree.all("sp").map(place).collect()
+}
+
+/// The points the shapes of the drawing part `xml` are, by their ids.
+pub(super) fn points(xml: &str) -> Option<Vec<String>> {
+    let root = Node::parse(xml)?;
+    let shapes = root.at(&["drawing", "spTree"])?.all("sp");
+    let id = |sp: &Node| sp.attr("modelId").unwrap_or_default().to_owned();
+    Some(shapes.map(id).collect())
 }
 
 fn whole(value: f64) -> String {
@@ -387,6 +397,69 @@ fn paragraph(line: &LaidParagraph, own: Option<&Element>, own_sizes: bool) -> El
         out = out.holding(end);
     }
     out
+}
+
+/// The drawing part `xml` as Excel shows it. A layout can write the text of
+/// a shape in another that is not seen, as a pyramid does. The drawing has
+/// that text in the shape and names the letters of the shape for it; Excel
+/// shows them in the colour the look of the other gives. `None` when no
+/// text is written so.
+pub(super) fn as_shown(xml: &str, data: &str, looks: impl FnOnce() -> Looks) -> Option<String> {
+    let data = Node::parse(data)?;
+    let mut parents: HashMap<&str, &str> = HashMap::new();
+    let mut shows: HashMap<&str, Vec<&str>> = HashMap::new();
+    for link in data.at(&["dataModel", "cxnLst"])?.all("cxn") {
+        let (Some(from), Some(to)) = (link.attr("srcId"), link.attr("destId")) else {
+            continue;
+        };
+        match link.attr("type") {
+            Some("presParOf") => drop(parents.insert(to, from)),
+            Some("presOf") => shows.entry(to).or_default().push(from),
+            _ => {}
+        }
+    }
+    shows.values_mut().for_each(|from| from.sort_unstable());
+    let drawn: HashSet<String> = points(xml)?.into_iter().collect();
+    // The looks of the texts not drawn, by the shape each may be in: the one
+    // it is part of, or one beside it, that shows the same.
+    let mut texts: HashMap<(&str, &[&str]), &str> = HashMap::new();
+    for point in data.at(&["dataModel", "ptLst"])?.all("pt") {
+        let id = point.attr("modelId").unwrap_or_default();
+        let look = point.child("prSet").and_then(|p| p.attr("presStyleLbl"));
+        if let (Some(look), Some(parent), Some(from)) = (look, parents.get(id), shows.get(id))
+            && !drawn.contains(id)
+        {
+            texts.entry((parent, from)).or_insert(look);
+        }
+    }
+    if texts.is_empty() {
+        return None;
+    }
+    let mut root = Element::parse(xml)?;
+    let mut read = None;
+    let mut looks_of = Some(looks);
+    let shapes = root.child_mut("spTree")?.items.iter_mut();
+    for sp in shapes.filter_map(Item::element_mut) {
+        let id = sp.tag.get("modelId").unwrap_or_default();
+        let Some(from) = shows.get(&*id) else {
+            continue;
+        };
+        let beside = parents.get(&*id).copied().into_iter().chain([&*id]);
+        let look = beside
+            .filter_map(|p| texts.get(&(p, from.as_slice())))
+            .next();
+        let Some(font) = look.and_then(|look| {
+            let looks = read.get_or_insert_with(|| looks_of.take().map(|read| read()));
+            let (style, _) = looks.as_ref()?.of(look, 0, 1);
+            style.child("fontRef").cloned()
+        }) else {
+            continue;
+        };
+        if let Some(own) = sp.child_mut("style").and_then(|s| s.child_mut("fontRef")) {
+            *own = font;
+        }
+    }
+    read.map(|_| PROLOG.to_owned() + &root.to_xml())
 }
 
 /// The drawing part `xml` with the texts that `after` has other than

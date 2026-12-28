@@ -11,7 +11,7 @@
 #![allow(clippy::excessive_precision)]
 
 use super::engineering::erfc;
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, Result, Value, spend};
 use crate::CellError;
 
 const LANCZOS_G: f64 = 7.;
@@ -459,6 +459,109 @@ fn f_inv(p: f64, d1: f64, d2: f64) -> f64 {
     d2 * x / (d1 * (1. - x))
 }
 
+/// The most trials, and the largest population, the binomial and the
+/// hypergeometric distribution are worked out for: Excel gives `#NUM!`
+/// for more.
+const MOST_TRIALS: f64 = 2_147_483_647.;
+
+/// How many terms of a distribution are added up one by one, before it is
+/// worked out as a whole.
+const MOST_TERMS: f64 = 1000.;
+
+/// The chances of the counts a distribution gives, as shares of one
+/// another: from the likeliest count down and up for as long as they add
+/// anything.
+struct Shares {
+    first: f64,
+    shares: Vec<f64>,
+}
+
+impl Shares {
+    /// Of the counts `low` to `high`, `ratio` giving how many times as
+    /// likely as a count the one after it is.
+    fn new(low: f64, high: f64, likeliest: f64, ratio: impl Fn(f64) -> f64) -> Self {
+        /// A share too small to change the sum of the others.
+        const NOTHING: f64 = 1e-20;
+        let likeliest = likeliest.clamp(low, high);
+        let mut shares = Vec::new();
+        let (mut share, mut k) = (1., likeliest);
+        while k > low && share > NOTHING {
+            k -= 1.;
+            share /= ratio(k);
+            shares.push(share);
+        }
+        shares.reverse();
+        shares.push(1.);
+        let (first, mut share, mut k) = (k, 1., likeliest);
+        while k < high && share > NOTHING {
+            share *= ratio(k);
+            shares.push(share);
+            k += 1.;
+        }
+        // At most a few hundred thousand, of the largest numbers taken.
+        spend(16 * shares.len() as u64);
+        Self { first, shares }
+    }
+
+    /// Of successes in `n` trials.
+    fn binomial(n: f64, p: f64) -> Self {
+        let odds = p / (1. - p);
+        Self::new(0., n, ((n + 1.) * p).floor(), |k| (n - k) / (k + 1.) * odds)
+    }
+
+    /// The chance of `low` to `high`.
+    fn between(&self, low: f64, high: f64) -> f64 {
+        let place = |k: f64| (k - self.first).clamp(0., self.shares.len() as f64) as usize;
+        let (from, to) = (place(low), place(high + 1.));
+        let all: f64 = self.shares.iter().sum();
+        self.shares[from..to].iter().sum::<f64>() / all
+    }
+
+    /// The fewest that are, with all fewer, as likely as `alpha`.
+    fn fewest(&self, alpha: f64) -> f64 {
+        let wanted = alpha * self.shares.iter().sum::<f64>();
+        let mut sum = 0.;
+        let fewer = self.shares.iter().take_while(|share| {
+            sum += *share;
+            sum < wanted
+        });
+        self.first + fewer.count() as f64
+    }
+}
+
+/// The chance of `low` to `high` successes in `n` trials.
+fn binomial_range(low: f64, high: f64, n: f64, p: f64) -> f64 {
+    if high - low >= MOST_TERMS && p > 0. && p < 1. {
+        return Shares::binomial(n, p).between(low, high);
+    }
+    let mut sum = 0.;
+    let mut k = low;
+    while k <= high {
+        sum += binomial_pmf(k, n, p);
+        k += 1.;
+    }
+    sum
+}
+
+/// The chance of `low` to `x` successes, of which `low` is the fewest
+/// there can be.
+fn hypergeometric_cdf(x: f64, low: f64, n: f64, successes: f64, population: f64) -> f64 {
+    if x - low >= MOST_TERMS {
+        let likeliest = ((n + 1.) * (successes + 1.) / (population + 2.)).floor();
+        let shares = Shares::new(low, n.min(successes), likeliest, |k| {
+            (n - k) * (successes - k) / ((k + 1.) * (population - successes - n + k + 1.))
+        });
+        return shares.between(low, x);
+    }
+    let mut sum = 0.;
+    let mut k = low;
+    while k <= x {
+        sum += hypergeometric_pmf(k, n, successes, population);
+        k += 1.;
+    }
+    sum
+}
+
 fn hypergeometric_pmf(x: f64, n: f64, successes: f64, population: f64) -> f64 {
     (ln_choose(successes, x) + ln_choose(population - successes, n - x) - ln_choose(population, n))
         .exp()
@@ -612,6 +715,7 @@ impl Eval<'_> {
                 if (expected.rows(), expected.cols()) != (rows, cols) {
                     return Err(CellError::NA);
                 }
+                actual.read_whole(false)?;
                 let mut statistic = 0.;
                 for r in 0..rows {
                     for c in 0..cols {
@@ -697,21 +801,28 @@ impl Eval<'_> {
             "BINOM.DIST.RANGE" => {
                 let (n, p, s) = (num(0)?.trunc(), num(1)?, num(2)?.trunc());
                 let s2 = opt(3, s)?.trunc();
-                if n < 0. || !(0. ..=1.).contains(&p) || s < 0. || s > n || s2 < s || s2 > n {
+                if !(0. ..=MOST_TRIALS).contains(&n)
+                    || !(0. ..=1.).contains(&p)
+                    || s < 0.
+                    || s > n
+                    || s2 < s
+                    || s2 > n
+                {
                     return Err(num_err);
                 }
-                let mut sum = 0.;
-                let mut k = s;
-                while k <= s2 {
-                    sum += binomial_pmf(k, n, p);
-                    k += 1.;
-                }
-                sum
+                binomial_range(s, s2, n, p)
             }
             "BINOM.INV" | "CRITBINOM" => {
                 let (n, p, alpha) = (num(0)?.trunc(), num(1)?, num(2)?);
-                if n < 0. || !(0. ..=1.).contains(&p) || alpha <= 0. || alpha >= 1. {
+                if !(0. ..=MOST_TRIALS).contains(&n)
+                    || !(0. ..=1.).contains(&p)
+                    || alpha <= 0.
+                    || alpha >= 1.
+                {
                     return Err(num_err);
+                }
+                if n > MOST_TERMS && p > 0. && p < 1. {
+                    return Ok(Value::Number(Shares::binomial(n, p).fewest(alpha)));
                 }
                 let mut k = 0.;
                 let mut cdf = binomial_pmf(0., n, p);
@@ -729,7 +840,9 @@ impl Eval<'_> {
                 }
                 let pmf =
                     |k: f64| (ln_choose(k + s - 1., k) + s * p.ln() + k * (1. - p).ln()).exp();
-                if cumulative {
+                if cumulative && f > MOST_TERMS {
+                    beta_i(p, s, f + 1.)
+                } else if cumulative {
                     let mut sum = 0.;
                     let mut k = 0.;
                     while k <= f {
@@ -877,17 +990,13 @@ impl Eval<'_> {
                     || successes <= 0.
                     || successes > population
                     || population <= 0.
+                    || population > MOST_TRIALS
                 {
                     return Err(num_err);
                 }
                 if cumulative {
-                    let mut sum = 0.;
-                    let mut k = (n - population + successes).max(0.);
-                    while k <= x {
-                        sum += hypergeometric_pmf(k, n, successes, population);
-                        k += 1.;
-                    }
-                    sum
+                    let low = (n - population + successes).max(0.);
+                    hypergeometric_cdf(x, low, n, successes, population)
                 } else {
                     hypergeometric_pmf(x, n, successes, population)
                 }

@@ -38,6 +38,13 @@ pub enum FillAcross {
     Formats,
 }
 
+impl Group {
+    /// Whether a command is running once for each sheet of the group.
+    pub(super) fn spreading(&self) -> bool {
+        self.spreading
+    }
+}
+
 impl GridState {
     /// The sheets grouped with the one shown, itself among them, in the
     /// book's order: none unless two or more are. A sheet since hidden
@@ -315,6 +322,7 @@ impl GridState {
                 let _ = self.revert(step);
             }
         }
+        self.lay_out_after_steps();
         true
     }
 

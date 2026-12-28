@@ -24,17 +24,36 @@
 //! is listed with all the cells it spills into. Excel does the same
 //! (`Range.DirectPrecedents`, `Range.DirectDependents`).
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{Addr, Book, Cell, cells_of};
 use crate::formula::Expr;
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
-/// How many names deep a definition is followed, as when evaluating.
-const MAX_NAME_DEPTH: u8 = 32;
 /// The most areas followed for a formula. Names of unions of names, and
 /// unions with only a space between them, stand for any number.
 const MOST_TRACED: usize = 1 << 16;
+/// How deep references are followed inside one another, names that stand
+/// for names among them. It takes stack, of which a thread working in the
+/// background has little.
+const MOST_NESTED: u16 = 256;
+
+/// Cells of several sheets.
+type Areas = Vec<(SheetId, CellRange)>;
+
+/// What tracing one formula has found of the names it uses, each of which
+/// is followed once however often it is used: a name may use another
+/// twice, that one a third twice, and so on.
+#[derive(Default)]
+struct Followed {
+    /// The names whose definitions were read, by the sheet they are read
+    /// on and in lower case.
+    read: HashSet<(SheetId, String)>,
+    /// The cells names stand for; `None` for one that stands for something
+    /// else, or is still being followed.
+    areas: HashMap<(SheetId, String), Option<Areas>>,
+}
 
 impl Book {
     /// The cells the formula in `at` reads directly, as ranges, sorted and
@@ -48,7 +67,26 @@ impl Book {
         };
         let expr = formula.expr();
         let mut out = Vec::new();
-        self.collect_read(anchor.sheet, Some(anchor.at), &expr, 0, &mut out);
+        let mut followed = Followed::default();
+        let mut waiting = vec![(anchor.sheet, Cow::Borrowed(&*expr))];
+        while let Some((on, expr)) = waiting.pop() {
+            let mut names = Vec::new();
+            self.collect_read(
+                on,
+                Some(anchor.at),
+                &expr,
+                &mut followed,
+                &mut names,
+                &mut out,
+            );
+            for (on, name) in names {
+                if followed.read.insert((on, name.to_lowercase()))
+                    && let Some(definition) = self.name_expr_at(on, &name, Some(anchor.at))
+                {
+                    waiting.push((on, definition));
+                }
+            }
+        }
         out.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
         out.dedup();
         out
@@ -194,23 +232,26 @@ impl Book {
         out
     }
 
-    /// Adds what `expr`, in a formula in `origin` on `sheet`, reads.
+    /// Adds what `expr`, in a formula in `origin` on `sheet`, reads, and
+    /// to `names` those in it that do not stand for a reference alone
+    /// (see [`Book::reference_areas`]), whose definitions it reads too.
     fn collect_read(
         &self,
         sheet: SheetId,
         origin: Option<CellRef>,
         expr: &Expr,
-        depth: u8,
+        followed: &mut Followed,
+        names: &mut Vec<(SheetId, String)>,
         out: &mut Vec<(SheetId, CellRange)>,
     ) {
         if out.len() > MOST_TRACED {
             return;
         }
-        if let Some(areas) = self.reference_areas(sheet, origin, expr, depth) {
+        if let Some(areas) = self.reference_areas(sheet, origin, expr, 0, followed) {
             out.extend(areas);
             return;
         }
-        let mut each = |e: &Expr| self.collect_read(sheet, origin, e, depth, out);
+        let mut each = |e: &Expr| self.collect_read(sheet, origin, e, followed, names, out);
         match expr {
             Expr::Unary(_, e) => each(e),
             Expr::Binary(_, l, r) | Expr::Intersect(l, r) | Expr::RangeOf(l, r) => {
@@ -223,27 +264,9 @@ impl Book {
                 args.iter().for_each(each);
             }
             Expr::Array(rows) => rows.iter().flatten().for_each(each),
-            Expr::Name(name) => self.collect_name(sheet, origin, name, depth, out),
-            Expr::SheetName(on, name) => self.collect_name(*on, origin, name, depth, out),
+            Expr::Name(name) => names.push((sheet, name.to_string())),
+            Expr::SheetName(on, name) => names.push((*on, name.to_string())),
             _ => {}
-        }
-    }
-
-    /// Adds what the definition of `name` reads, for a name that does not
-    /// stand for a reference alone (see [`Book::reference_areas`]).
-    fn collect_name(
-        &self,
-        sheet: SheetId,
-        origin: Option<CellRef>,
-        name: &str,
-        depth: u8,
-        out: &mut Vec<(SheetId, CellRange)>,
-    ) {
-        if depth >= MAX_NAME_DEPTH {
-            return;
-        }
-        if let Some(definition) = self.name_expr_at(sheet, name, origin) {
-            self.collect_read(sheet, origin, &definition, depth + 1, out);
         }
     }
 
@@ -253,13 +276,18 @@ impl Book {
         sheet: SheetId,
         origin: Option<CellRef>,
         name: &str,
-        depth: u8,
+        depth: u16,
+        followed: &mut Followed,
     ) -> Option<Vec<(SheetId, CellRange)>> {
-        if depth >= MAX_NAME_DEPTH {
-            return None;
+        let key = (sheet, name.to_lowercase());
+        if let Some(known) = followed.areas.get(&key) {
+            return known.clone();
         }
+        followed.areas.insert(key.clone(), None);
         let definition = self.name_expr_at(sheet, name, origin)?;
-        self.reference_areas(sheet, origin, &definition, depth + 1)
+        let areas = self.reference_areas(sheet, origin, &definition, depth + 1, followed);
+        followed.areas.insert(key, areas.clone());
+        areas
     }
 
     /// The cells `expr` stands for when it is a reference written out: a
@@ -271,8 +299,13 @@ impl Book {
         sheet: SheetId,
         origin: Option<CellRef>,
         expr: &Expr,
-        depth: u8,
+        depth: u16,
+        followed: &mut Followed,
     ) -> Option<Vec<(SheetId, CellRange)>> {
+        if depth >= MOST_NESTED {
+            return None;
+        }
+        let depth = depth + 1;
         Some(match expr {
             Expr::Ref(at) => vec![(sheet, CellRange::single(*at))],
             Expr::Range(r) => vec![(sheet, *r)],
@@ -300,12 +333,14 @@ impl Book {
                 .ok()
                 .into_iter()
                 .collect(),
-            Expr::Name(name) => return self.name_areas(sheet, origin, name, depth),
-            Expr::SheetName(on, name) => return self.name_areas(*on, origin, name, depth),
+            Expr::Name(name) => return self.name_areas(sheet, origin, name, depth, followed),
+            Expr::SheetName(on, name) => {
+                return self.name_areas(*on, origin, name, depth, followed);
+            }
             Expr::Union(parts) => {
                 let mut all = Vec::new();
                 for part in parts.iter() {
-                    all.extend(self.reference_areas(sheet, origin, part, depth)?);
+                    all.extend(self.reference_areas(sheet, origin, part, depth, followed)?);
                     if all.len() > MOST_TRACED {
                         return None;
                     }
@@ -313,8 +348,8 @@ impl Book {
                 all
             }
             Expr::Intersect(l, r) => {
-                let l_areas = self.reference_areas(sheet, origin, l, depth)?;
-                let r_areas = self.reference_areas(sheet, origin, r, depth)?;
+                let l_areas = self.reference_areas(sheet, origin, l, depth, followed)?;
+                let r_areas = self.reference_areas(sheet, origin, r, depth, followed)?;
                 if known_only_when_run(l) || known_only_when_run(r) {
                     return Some(l_areas.into_iter().chain(r_areas).collect());
                 }
@@ -332,8 +367,8 @@ impl Book {
                     .collect()
             }
             Expr::RangeOf(l, r) => {
-                let l = self.reference_areas(sheet, origin, l, depth)?;
-                let r = self.reference_areas(sheet, origin, r, depth)?;
+                let l = self.reference_areas(sheet, origin, l, depth, followed)?;
+                let r = self.reference_areas(sheet, origin, r, depth, followed)?;
                 let mut areas = l.into_iter().chain(r);
                 let (s, first) = areas.next()?;
                 let whole = areas.try_fold(first, |whole, (t, area)| {

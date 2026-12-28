@@ -2,9 +2,11 @@
 //! for, as those of conditional formats and of computed criteria are.
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{
-    CellSource, Expr, evaluate_cell, parse_with, shift_references, shift_references_wrapping,
+    CellSource, Expr, Room, evaluate_cell, parse_with, shift_references, shift_references_wrapping,
+    within,
 };
 use crate::{CellError, CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId};
 
@@ -19,7 +21,14 @@ pub(crate) struct RelativeFormula {
     /// The formula one row down and one column right, to tell relative
     /// references (which moved) from absolute ones.
     probe: Option<Expr>,
+    /// Steps left for all the cells it is read for, which may be many.
+    left: AtomicU64,
 }
+
+/// The steps a formula may take over all the cells it is read for, each
+/// about a nanosecond, and those it may take for a cell once they are gone.
+const STEPS: u64 = 1 << 33;
+const STEPS_FOR_A_CELL: u64 = 1 << 24;
 
 impl RelativeFormula {
     pub(crate) fn new(book: &dyn CellSource, text: &str, anchor: CellRef) -> Self {
@@ -33,6 +42,7 @@ impl RelativeFormula {
             anchor,
             base: parse(text),
             probe: lines_up.then(|| parse(&probe)).flatten(),
+            left: AtomicU64::new(STEPS),
         }
     }
 
@@ -85,7 +95,15 @@ impl RelativeFormula {
         at: CellRef,
     ) -> Option<CellValue> {
         let expr = self.at(book, at)?;
-        Some(evaluate_cell(&expr, book, sheet, at).value)
+        let left = self.left.load(Ordering::Relaxed);
+        let room = Room {
+            steps: (left / 4).max(STEPS_FOR_A_CELL),
+            bytes: Room::BYTES,
+        };
+        let (result, spent) = within(room, || evaluate_cell(&expr, book, sheet, at));
+        let left = left.saturating_sub(spent.steps);
+        self.left.store(left, Ordering::Relaxed);
+        Some(result.value)
     }
 }
 

@@ -471,8 +471,17 @@ pub(crate) fn read_within(
     let legend_overlay = chart
         .child("legend")
         .is_some_and(|l| l.flag("overlay") == Some(true));
+    let entries = chart.child("legend").into_iter();
+    let gone = entries.flat_map(|l| l.all("legendEntry")).filter(|e| {
+        let delete = e.child("delete");
+        delete.is_some_and(|_| e.flag("delete") != Some(false))
+    });
+    let mut legend_hidden: Vec<u32> = gone.filter_map(|e| e.val("idx")?.parse().ok()).collect();
+    legend_hidden.sort_unstable();
+    legend_hidden.dedup();
     let mut chart = Chart {
         legend_overlay,
+        legend_hidden,
         title: None,
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
         title_overlay,
