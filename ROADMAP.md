@@ -9634,11 +9634,19 @@ dialog to do what Excel does in one.
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:
   `zcel/src/workbook/validation.rs`.
-- **S** E5. Names and small faults: values and the filter in Name
+- **S** ~~E5. Names and small faults: values and the filter in Name
   Manager, a question before Define Name overwrites a name, the cell's
   own code shown and selected in the Custom list, Insert Function's
   opening text cut off. Files: `zcel/src/workbook/names.rs`,
-  `format_cells/number.rs`, `function_dialogs.rs`.
+  `format_cells/number.rs`, `function_dialogs.rs`.~~
+  Done 2026-12-28, each as Excel was seen to do it. The Name Manager has
+  the Value column, the Filter menu, the tables' names and the box under
+  the list in which a reference is changed (`zcel/src/state/name_manager.rs`
+  and `workbook/names.rs`). New Name refuses a name that is there: Excel
+  leaves that name as it was and comes back to the dialog, so there is no
+  question to answer. Format Cells opens the Custom list on the cell's own
+  code, and Insert Function's box wraps its text on two lines. Held by the
+  tests of those files. Left: a name's comment is not edited.
 - **L** E6. Sheets moved or copied to another open workbook, and copies
   that keep PivotTables, slicers and timelines. Excel does both; zcel's
   dialog has no "To book" and a copied sheet loses them. Needs styles,

@@ -1264,9 +1264,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
-  functions of several forms show one form, without asking which; its
-  boxes have no button that folds the dialog away (cells can be pressed
-  while it is open); a whole column's value is written from its first 64
+  functions of several forms show one form, without asking which; a
+  whole column's value is written from its first 64
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
@@ -1446,9 +1445,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
-  - *Name Manager.* The list has no Value column and no Filter; a
-    name's comment is shown and not edited; what a name refers to is
-    changed in Edit Name, not in the box under the list.
+  - *Name Manager.* A name's comment is shown and not edited, and one
+    name is selected at a time. The names of tables are listed, as in
+    Excel, and can be renamed. A value of many cells is cut after 255
+    characters. New Name does not take a name that is there already;
+    Excel leaves such a name as it was too, and what it says then was
+    not seen, so the words were not checked.
   - *Calculation Options.* A dialog of its own holding the Calculation
     options of Excel's Options. Partial and Recalculate workbook before
     saving are disabled. Maximum Iterations is a field, not a spin box,

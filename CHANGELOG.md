@@ -84,6 +84,9 @@ ordinary code changes meet the optimised build before a tag.
   the arrows to the caret, and a button in the box folds the dialog away
   while you pick. Another sheet's cells come with its name. These boxes
   show and take R1C1 in a workbook that uses it.
+- The Name Manager shows each name's value, filters the list by scope,
+  errors and tables, lists the tables' names, and changes what a name
+  refers to in the box under the list.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the
@@ -1194,6 +1197,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- New Name no longer goes over a name that is there already without a
+  word; it says so and leaves the name as it was, as Excel does.
+- Format Cells opens the Custom list on the cell's own code, and the
+  opening text of Insert Function is no longer cut off.
+- F4 turns a reference of whole rows or columns, such as `$2:$2`, through
+  its forms.
 - In the Format pane an axis could be made logarithmic with an end at zero
   or below, and Excel then refused the workbook. Such an end is automatic
   now, and is not taken.

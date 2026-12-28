@@ -618,12 +618,17 @@ impl GridState {
             .active_table()
             .map(|t| t.name.clone())
             .ok_or(TableError::NoSuchTable.message())?;
+        self.rename_table_named(&name, new_name)
+    }
+
+    /// Renames the table `name` of any sheet, as [`Self::rename_table`].
+    pub fn rename_table_named(&mut self, name: &str, new_name: &str) -> Result<(), &'static str> {
         let new_name = new_name.trim().to_owned();
         let undo_len = self.undo.len();
         let mut names = Vec::new();
         self.change_tables(false, |book, _| {
-            let plan = book.plan_rename(&name, &new_name)?;
-            book.replace_table(&name, plan.table)?;
+            let plan = book.plan_rename(name, &new_name)?;
+            book.replace_table(name, plan.table)?;
             names = plan.names;
             Ok(plan.inputs)
         })?;

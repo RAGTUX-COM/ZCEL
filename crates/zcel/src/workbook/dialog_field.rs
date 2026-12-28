@@ -21,6 +21,10 @@ use super::text_input::{Surface, TextTarget};
 use super::{LINE_H, Workbook, colors, controls, dialog, widgets};
 use crate::workbook::tokens::TokenStyle;
 
+/// The lines of a text drawn whole in a box of a few: two fit in Insert
+/// Function's, as in Excel's.
+pub(super) const WHOLE_LINE_H: f32 = 16.;
+
 /// A group of a dialog as Excel frames one: its caption over a frame
 /// round `content`.
 pub(super) fn framed(caption: impl IntoElement, content: impl IntoElement) -> Div {
@@ -61,7 +65,29 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: Press,
     ) -> Div {
-        let content = if active {
+        // A text of one line that is selected whole is drawn as it is when
+        // nobody types in it, on as many lines as it needs: typing takes
+        // its place.
+        let whole = tall
+            && active
+            && !text.contains('\n')
+            && self.text_of(target).is_some_and(|b| {
+                let (all, is) = (0..b.text().len(), b.selection());
+                !all.is_empty() && is == Some(all)
+            });
+        let content = if whole {
+            div()
+                .w_full()
+                .relative()
+                .line_height(px(WHOLE_LINE_H))
+                .child(
+                    div()
+                        .bg(colors::text_selection())
+                        .debug_selector(|| "whole-text".to_owned())
+                        .child(SharedString::from(text.to_owned())),
+                )
+                .child(self.text_layer(Surface::Field(target), cx))
+        } else if active {
             self.text_view(Surface::Field(target), LINE_H, window, cx)
         } else {
             let shown = if secret {

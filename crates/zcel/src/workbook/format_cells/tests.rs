@@ -434,6 +434,10 @@ fn a_custom_format_is_listed_and_deleted_from_every_cell(cx: &mut TestAppContext
     vcx.run_until_parked();
     // The book's own code is under Excel's, and lit.
     assert_eq!(of(Role::ListBoxOption, kg).selected, Some(true));
+    // It is at the end of the list, which has come to it.
+    let hidden = wb.read_with(vcx, |wb, _| -wb.format_cells.codes.offset().y);
+    let above = (CUSTOM.len() + 1) as f32 * controls::LIST_ROW_H - number::CUSTOM_H;
+    assert!(hidden >= gpui::px(above), "{hidden:?}");
     vcx.simulate_keystrokes("alt-d");
     assert!(of(Role::Button, "Delete").disabled, "General is Excel's");
     assert!(!seen::last_frame().iter().any(|a| a.label == kg));

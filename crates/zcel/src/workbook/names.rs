@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Stateful, Window, actions, div, prelude::*, px,
+    Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, PromptLevel,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{CellRef, SheetId, TextBuffer};
 
@@ -17,7 +17,7 @@ use super::create_names::CreateFromSelection;
 use super::dialog_field::{self, column, error_line, glyph_button, row};
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, formula_bar, widgets};
-use crate::state::{BoxStyle, NameInfo};
+use crate::state::{BoxStyle, ListedName, NameFilter};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [NameManager, DefineName]);
@@ -26,6 +26,13 @@ const DIALOG_CONTEXT: &str = "NameManager";
 const ROW_H: f32 = 24.;
 /// Relative references in a name are kept as for a formula in A1.
 const NAME_CELL: CellRef = CellRef::new(0, 0);
+/// How cells are written into a box for what a name refers to.
+const NAME_BOX: BoxStyle = BoxStyle {
+    from: Some(NAME_CELL),
+    ..BoxStyle::FORMULA.named()
+};
+const NO_DEFINITION: &str = "Type what the name refers to";
+const KEEP_CHANGES: &str = "Do you want to save the changes you made to the name reference?";
 const DROPDOWN_W: f32 = 240.;
 /// The chevron of the name box (10 pixels, 6 from the box's edge).
 const NAME_CHEVRON: f32 = 10.;
@@ -41,6 +48,8 @@ pub(super) enum Field {
 pub(super) struct NameForm {
     /// The name being edited, or `None` for a new one.
     editing: Option<(String, Option<SheetId>)>,
+    /// It is a table's name, of which only the name itself can be changed.
+    table: bool,
     name: TextBuffer,
     refers_to: TextBuffer,
     scope: Option<SheetId>,
@@ -50,8 +59,14 @@ pub(super) struct NameForm {
 }
 
 pub(super) struct NameDialog {
-    names: Vec<NameInfo>,
+    /// The names the filter leaves.
+    names: Vec<ListedName>,
+    filter: NameFilter,
     selected: Option<usize>,
+    /// The box under the list: what the selected name refers to, and
+    /// whether it is being typed in.
+    refers_to: TextBuffer,
+    typing: bool,
     form: Option<NameForm>,
     error: Option<String>,
     /// New Name opened by itself (Define Name), not from the manager:
@@ -61,6 +76,9 @@ pub(super) struct NameDialog {
 
 pub(super) struct NamesUi {
     pub(super) dialog: Option<NameDialog>,
+    /// The question whether to keep what was typed under the list is
+    /// being asked.
+    asking: bool,
     pub(super) focus: FocusHandle,
     /// The name box's dropdown of names is open.
     pub(super) dropdown: bool,
@@ -70,13 +88,17 @@ impl NamesUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             dialog: None,
+            asking: false,
             focus: cx.focus_handle(),
             dropdown: false,
         }
     }
 
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
-        let form = self.dialog.as_mut()?.form.as_mut()?;
+        let d = self.dialog.as_mut()?;
+        let Some(form) = &mut d.form else {
+            return d.typing.then_some(&mut d.refers_to);
+        };
         Some(match form.field {
             Field::Name => &mut form.name,
             Field::RefersTo => &mut form.refers_to,
@@ -84,7 +106,10 @@ impl NamesUi {
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
-        let form = self.dialog.as_ref()?.form.as_ref()?;
+        let d = self.dialog.as_ref()?;
+        let Some(form) = &d.form else {
+            return d.typing.then_some(&d.refers_to);
+        };
         Some(match form.field {
             Field::Name => &form.name,
             Field::RefersTo => &form.refers_to,
@@ -117,13 +142,152 @@ impl Workbook {
         }
         self.names.dropdown = false;
         self.names.dialog = Some(NameDialog {
-            names: self.state.name_list(),
+            names: Vec::new(),
+            filter: NameFilter::default(),
             selected: None,
+            refers_to: TextBuffer::default(),
+            typing: false,
             form: None,
             error: None,
             alone: false,
         });
+        // Excel's opens with the first name selected.
+        self.list_names(0);
         window.focus(&self.names.focus, cx);
+        cx.notify();
+    }
+
+    /// What a name refers to, as it is shown and typed.
+    fn shown_definition(&self, name: &ListedName) -> String {
+        let formula = format!("={}", name.info.formula);
+        self.state.shown_input(&formula, NAME_CELL).into_owned()
+    }
+
+    /// Reads the names again and selects the one at `row`, or the last.
+    fn list_names(&mut self, row: usize) {
+        let names = self.state.listed_names();
+        let Some(d) = &mut self.names.dialog else {
+            return;
+        };
+        let filter = d.filter;
+        d.names = names.into_iter().filter(|n| filter.leaves(n)).collect();
+        self.choose_name(row);
+    }
+
+    /// Selects the name at `row` of the list, or the last.
+    fn choose_name(&mut self, row: usize) {
+        let row = self.names.dialog.as_ref().and_then(|d| {
+            let last = d.names.len().checked_sub(1)?;
+            Some(row.min(last))
+        });
+        let chosen = row.and_then(|i| self.names.dialog.as_ref()?.names.get(i));
+        let shown = chosen.map(|n| self.shown_definition(n));
+        if let Some(d) = &mut self.names.dialog {
+            d.selected = row;
+            d.refers_to = TextBuffer::new(shown.unwrap_or_default());
+            d.typing = false;
+            d.error = None;
+        }
+    }
+
+    /// Whether the box under the list holds something else than the
+    /// selected name refers to.
+    fn refers_to_changed(&self) -> bool {
+        let Some(d) = self.names.dialog.as_ref().filter(|d| d.form.is_none()) else {
+            return false;
+        };
+        let chosen = d.selected.and_then(|i| d.names.get(i));
+        chosen.is_some_and(|n| self.shown_definition(n) != d.refers_to.text())
+    }
+
+    /// The definition typed as `text`, in the formula language and the
+    /// reference style of the workbook, as it is kept. `None` without one.
+    fn typed_definition(&self, text: &str) -> Option<String> {
+        let typed = text.trim();
+        let typed = typed.strip_prefix('=').unwrap_or(typed);
+        let kept = self.state.typed_input(&format!("={typed}"), NAME_CELL);
+        let kept = kept.strip_prefix('=').unwrap_or_default().to_owned();
+        (!kept.trim_start_matches('=').is_empty()).then_some(kept)
+    }
+
+    /// Gives the selected name what the box under the list holds. False,
+    /// with the reason said, when it cannot be.
+    fn take_refers_to(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.refers_to_changed() {
+            return true;
+        }
+        let Some(d) = &self.names.dialog else {
+            return true;
+        };
+        let Some((row, name)) = d.selected.and_then(|i| Some((i, d.names.get(i)?))) else {
+            return true;
+        };
+        let (name, scope) = (name.info.name.clone(), name.info.scope);
+        let result = match self.typed_definition(d.refers_to.text()) {
+            None => Err(NO_DEFINITION.to_owned()),
+            Some(kept) => {
+                let mut result = Ok(());
+                self.apply(cx, |s| result = s.define_name(&name, scope, &kept));
+                result
+            }
+        };
+        cx.notify();
+        match result {
+            Ok(()) => {
+                self.list_names(row);
+                true
+            }
+            Err(e) => {
+                self.edit_name_dialog(cx, |d| d.error = Some(e));
+                false
+            }
+        }
+    }
+
+    /// Runs `then` once what was typed under the list is settled: Excel
+    /// asks whether to keep it when another name is chosen or the dialog
+    /// closed.
+    fn settle_refers_to(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.names.asking {
+            return;
+        }
+        if !self.refers_to_changed() {
+            return then(self, window, cx);
+        }
+        self.names.asking = true;
+        let answers = ["Yes", "No"];
+        let answer = window.prompt(PromptLevel::Warning, KEEP_CHANGES, None, &answers, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |wb, window, cx| {
+                wb.names.asking = false;
+                let settled = match answer {
+                    Ok(0) => wb.take_refers_to(cx),
+                    Ok(_) => {
+                        wb.drop_refers_to(cx);
+                        true
+                    }
+                    Err(_) => false,
+                };
+                if settled {
+                    then(wb, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Puts back what the selected name refers to in the box under the
+    /// list.
+    fn drop_refers_to(&mut self, cx: &mut Context<Self>) {
+        if let Some(row) = self.names.dialog.as_ref().and_then(|d| d.selected) {
+            self.choose_name(row);
+        }
         cx.notify();
     }
 
@@ -149,6 +313,7 @@ impl Workbook {
         }
         self.start_name_form(false, cx);
         self.edit_name_dialog(cx, |d| {
+            d.names.clear();
             if let Some(form) = &mut d.form {
                 form.name = TextBuffer::new(proposed);
                 form.name.select_all();
@@ -191,11 +356,7 @@ impl Workbook {
         let dialog = self.names.dialog.as_ref();
         let shown = dialog
             .and_then(|d| d.names.get(d.selected?))
-            .map(|n| {
-                self.state
-                    .shown_input(&format!("={}", n.formula), NAME_CELL)
-                    .into_owned()
-            })
+            .map(|n| self.shown_definition(n))
             .unwrap_or_default();
         self.edit_name_dialog(cx, |d| {
             d.error = None;
@@ -204,15 +365,17 @@ impl Workbook {
                 .flatten();
             d.form = Some(match existing {
                 Some(n) => NameForm {
-                    editing: Some((n.name.clone(), n.scope)),
-                    name: TextBuffer::new(n.name.clone()),
+                    editing: Some((n.info.name.clone(), n.info.scope)),
+                    table: n.table,
+                    name: TextBuffer::new(n.info.name.clone()),
                     refers_to: TextBuffer::new(shown),
-                    scope: n.scope,
-                    comment: n.comment.clone().unwrap_or_default(),
+                    scope: n.info.scope,
+                    comment: n.info.comment.clone().unwrap_or_default(),
                     field: Field::Name,
                 },
                 None => NameForm {
                     editing: None,
+                    table: false,
                     name: TextBuffer::default(),
                     refers_to: TextBuffer::new(definition),
                     scope: None,
@@ -229,64 +392,63 @@ impl Workbook {
             return;
         };
         let name = form.name.text().trim().to_owned();
-        // Typed in the formula language, kept in the invariant form.
-        let typed = form.refers_to.text().trim();
-        let typed = typed.strip_prefix('=').unwrap_or(typed);
-        let refers_to = self.state.typed_input(&format!("={typed}"), NAME_CELL);
-        let refers_to = refers_to.strip_prefix('=').unwrap_or_default().to_owned();
-        let (scope, editing) = (form.scope, form.editing.clone());
-        if refers_to.trim_start_matches('=').is_empty() {
-            self.edit_name_dialog(cx, |d| {
-                d.error = Some("Type what the name refers to".to_owned());
+        let refers_to = self.typed_definition(form.refers_to.text());
+        let (scope, editing, table) = (form.scope, form.editing.clone(), form.table);
+        let old = editing.as_ref().map(|(name, on)| (name.as_str(), *on));
+        let result = if table {
+            let old = old.map(|(name, _)| name).unwrap_or_default();
+            let mut result = Ok(());
+            if old != name {
+                self.apply(cx, |s| result = s.rename_table_named(old, &name));
+            }
+            result.map_err(str::to_owned)
+        } else if let Some(taken) = self.state.name_is_taken(&name, scope, old) {
+            Err(taken.to_owned())
+        } else if let Some(refers_to) = refers_to {
+            let mut result = Ok(());
+            self.apply(cx, |s| {
+                result = match old {
+                    Some(old) => s.edit_name(old, &name, scope, &refers_to),
+                    None => s.define_name(&name, scope, &refers_to),
+                };
             });
-            return;
-        }
-        let mut result = Ok(());
-        self.apply(cx, |s| {
-            result = match &editing {
-                Some((old, old_scope)) => s.edit_name((old, *old_scope), &name, scope, &refers_to),
-                None => s.define_name(&name, scope, &refers_to),
-            };
-        });
+            result
+        } else {
+            Err(NO_DEFINITION.to_owned())
+        };
         let alone = self.names.dialog.as_ref().is_some_and(|d| d.alone);
         if alone && result.is_ok() {
             self.close_name_manager(window, cx);
             return;
         }
-        let names = self.state.name_list();
-        self.edit_name_dialog(cx, |d| match result {
-            Ok(()) => {
-                d.form = None;
-                d.error = None;
-                d.selected = names
-                    .iter()
-                    .position(|n| n.name.eq_ignore_ascii_case(&name) && n.scope == scope);
-                d.names = names;
-            }
-            Err(e) => d.error = Some(e),
+        if let Err(e) = result {
+            self.edit_name_dialog(cx, |d| d.error = Some(e));
+            return;
+        }
+        self.edit_name_dialog(cx, |d| d.form = None);
+        self.list_names(0);
+        let row = self.names.dialog.as_ref().and_then(|d| {
+            let same = |n: &ListedName| n.info.name.eq_ignore_ascii_case(&name);
+            let mut names = d.names.iter();
+            names.position(|n| same(n) && (table || n.info.scope == scope))
         });
+        if let Some(row) = row {
+            self.choose_name(row);
+        }
     }
 
     fn delete_selected_name(&mut self, cx: &mut Context<Self>) {
-        let Some(n) = self
-            .names
-            .dialog
-            .as_ref()
-            .and_then(|d| d.selected.and_then(|i| d.names.get(i)))
-            .cloned()
-        else {
+        let Some((row, name)) = self.names.dialog.as_ref().and_then(|d| {
+            let row = d.selected?;
+            Some((row, d.names.get(row)?.info.clone()))
+        }) else {
             return;
         };
         self.apply(cx, |s| {
-            s.delete_name(&n.name, n.scope);
+            s.delete_name(&name.name, name.scope);
         });
-        let names = self.state.name_list();
-        self.edit_name_dialog(cx, |d| {
-            d.names = names;
-            d.selected = None;
-            d.form = None;
-            d.error = None;
-        });
+        self.list_names(row);
+        cx.notify();
     }
 
     /// Goes to a name's cells, as typing it in the name box would.
@@ -455,10 +617,7 @@ impl Workbook {
             name,
             buffer.text(),
             form.field == field,
-            (field == Field::RefersTo).then_some(BoxStyle {
-                from: Some(NAME_CELL),
-                ..BoxStyle::FORMULA.named()
-            }),
+            (field == Field::RefersTo).then_some(NAME_BOX),
             window,
             cx,
             move |this, _, cx| {
@@ -496,7 +655,12 @@ impl Workbook {
         let labels: Vec<SharedString> = scopes.iter().map(|(label, _)| label.clone()).collect();
         let at = scopes.iter().position(|(_, scope)| *scope == form.scope);
         let scope_label = lead(dialog::label("&Scope:"));
-        let scope = widgets::combo("Scope", &labels, at, &[], SCOPE_W, cx, {
+        // A table is the workbook's.
+        let fixed: Vec<usize> = match form.table {
+            true => (1..labels.len()).collect(),
+            false => Vec::new(),
+        };
+        let scope = widgets::combo("Scope", &labels, at, &fixed, SCOPE_W, cx, {
             move |this, at, _, cx| {
                 let scope = scopes[at].1;
                 this.edit_name_dialog(cx, |d| {
@@ -513,7 +677,11 @@ impl Workbook {
             .h(px(COMMENT_H))
             .items_start();
         let refers_label = lead(dialog::label("&Refers to:"));
-        let refers_to = self.nm_field(Field::RefersTo, form, window, cx).flex_1();
+        let refers_to = match form.table {
+            true => dialog_field::disabled_field("Refers to", form.refers_to.text().to_owned()),
+            false => self.nm_field(Field::RefersTo, form, window, cx),
+        };
+        let refers_to = refers_to.flex_1();
         let title = if form.editing.is_some() {
             "Edit Name"
         } else {
@@ -555,103 +723,117 @@ impl Workbook {
             .border_b_1()
             .border_color(colors::stroke1())
             .child(cell(NAME_W).child("Name"))
+            .child(cell(VALUE_W).child("Value"))
             .child(cell(REFERS_W).child("Refers To"))
             .child(cell(SCOPE_COL_W).child("Scope"))
             .child(div().child("Comment"));
         // The list is made first and the buttons after it, so that the
         // keys start in the list as Excel's do, though the buttons stand
         // over it.
-        let list = widgets::list_box("Names", LIST_H).overflow_hidden();
+        let list = widgets::list_box("Names", LIST_H - controls::LIST_ROW_H - 3.);
         let rows: Vec<Stateful<Div>> = d
             .names
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                let formula = format!("={}", n.formula);
-                let formula = self.state.shown_input(&formula, NAME_CELL);
-                let name = format!("{}, {formula}, {}", n.name, n.scope_label);
+                let formula = self.shown_definition(n);
+                // As Excel's list tells a screen reader.
+                let name = format!(
+                    "{}, Value: {}, Refers To: {formula}, Scope: {}",
+                    n.info.name, n.value, n.info.scope_label
+                );
                 let selected = d.selected == Some(i);
-                let row = dialog::option(div(), i, name, selected, selected, cx, {
-                    move |this, _, cx| {
-                        this.edit_name_dialog(cx, |d| {
-                            d.selected = Some(i);
-                            d.error = None;
+                let current = selected && !d.typing;
+                let row = dialog::option(div(), i, name, selected, current, cx, {
+                    move |this, window, cx| {
+                        this.settle_refers_to(window, cx, move |this, _, cx| {
+                            this.choose_name(i);
+                            cx.notify();
                         });
                     }
                 });
+                let part = |width: f32, text: &str| {
+                    cell(width).child(controls::row_text(text.replace('\n', " ")).pr_1())
+                };
+                let comment = n.info.comment.as_deref().unwrap_or_default();
                 controls::list_row(row, selected, false)
                     .cursor_pointer()
-                    .child(cell(NAME_W).child(SharedString::from(n.name.clone())))
-                    .child(cell(REFERS_W).child(SharedString::from(formula)))
-                    .child(cell(SCOPE_COL_W).child(SharedString::from(n.scope_label.clone())))
-                    .child(
-                        div()
-                            .overflow_hidden()
-                            .child(SharedString::from(n.comment.clone().unwrap_or_default())),
-                    )
+                    .child(part(NAME_W, &n.info.name))
+                    .child(part(VALUE_W, &n.value))
+                    .child(part(REFERS_W, &formula))
+                    .child(part(SCOPE_COL_W, &n.info.scope_label))
+                    .child(controls::row_text(comment.replace('\n', " ")))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             window.focus(&this.names.focus, cx);
-                            this.edit_name_dialog(cx, |d| {
-                                d.selected = Some(i);
-                                d.error = None;
+                            let twice = event.click_count >= 2;
+                            this.settle_refers_to(window, cx, move |this, _, cx| {
+                                this.choose_name(i);
+                                cx.notify();
+                                if twice {
+                                    this.start_name_form(true, cx);
+                                }
                             });
-                            if event.click_count >= 2 {
-                                this.start_name_form(true, cx);
-                            }
                         }),
                     )
             })
             .collect();
-        let list = list.child(header).children(rows);
+        let list = list.children(rows);
         let chosen = d.selected.and_then(|i| d.names.get(i));
-        let new = dialog::button("&New\u{2026}", cx, |this, _, cx| {
-            this.start_name_form(false, cx)
+        let new = dialog::button("&New\u{2026}", cx, |this, window, cx| {
+            this.settle_refers_to(window, cx, |this, _, cx| this.start_name_form(false, cx));
         });
         // Without a name selected Excel greys Edit and Delete.
-        let (edit, delete) = if chosen.is_some() {
-            (
-                dialog::button("&Edit\u{2026}", cx, |this, _, cx| {
-                    this.start_name_form(true, cx)
-                }),
-                dialog::button("&Delete", cx, |this, _, cx| this.delete_selected_name(cx)),
-            )
-        } else {
-            (
-                dialog::disabled_button("&Edit\u{2026}"),
-                dialog::disabled_button("&Delete"),
-            )
+        let edit = match chosen {
+            Some(_) => dialog::button("&Edit\u{2026}", cx, |this, window, cx| {
+                this.settle_refers_to(window, cx, |this, _, cx| this.start_name_form(true, cx));
+            }),
+            None => dialog::disabled_button("&Edit\u{2026}"),
         };
-        // zcel lists every name: Excel's Filter menu it has not.
+        // A table goes with its cells, not from here.
+        let delete = match chosen {
+            Some(n) if !n.table => {
+                dialog::button("&Delete", cx, |this, _, cx| this.delete_selected_name(cx))
+            }
+            _ => dialog::disabled_button("&Delete"),
+        };
         let bar = div()
             .mt_1()
             .flex()
             .items_center()
             .justify_between()
             .child(dialog::buttons([new, edit, delete]).mt_0())
-            .child(dialog::disabled_button("&Filter").min_w(px(controls::BUTTON_W)));
-        // What the selected name refers to. Excel's box can be typed in,
-        // with a button each to take and to drop the change; zcel changes
-        // a name in Edit Name.
-        let refers = chosen.map(|n| {
-            let formula = format!("={}", n.formula);
-            self.state.shown_input(&formula, NAME_CELL).into_owned()
+            .child(Self::name_filter_menu(d.filter, cx));
+        let changed = self.refers_to_changed();
+        let shown = d.refers_to.text();
+        let label = dialog::label("&Refers to:");
+        let field = match chosen {
+            Some(n) if !n.table => self.dialog_ref_field(
+                TextTarget::Names,
+                "Refers to",
+                shown,
+                d.typing,
+                NAME_BOX,
+                window,
+                cx,
+                |this, _, cx| this.edit_name_dialog(cx, |d| d.typing = true),
+            ),
+            _ => dialog_field::disabled_field("Refers to", shown.to_owned()),
+        };
+        let mark = |press: Press| changed.then_some(press);
+        let cancel: Press = Rc::new(|this, _, cx| this.drop_refers_to(cx));
+        let enter: Press = Rc::new(|this, _, cx| {
+            this.take_refers_to(cx);
         });
-        let refers_to = column()
-            .mt_1()
-            .child(widgets::disabled_label("&Refers to:"))
-            .child(
-                row()
-                    .gap_0p5()
-                    .child(glyph_button("Cancel", Glyph::Close, cx, None))
-                    .child(glyph_button("Enter", Glyph::Check, cx, None))
-                    .child(
-                        dialog_field::disabled_field("Refers to", refers.unwrap_or_default())
-                            .flex_1(),
-                    ),
-            );
+        let refers_to = column().mt_1().child(label).child(
+            row()
+                .gap_0p5()
+                .child(glyph_button("Cancel", Glyph::Close, cx, mark(cancel)))
+                .child(glyph_button("Enter", Glyph::Check, cx, mark(enter)))
+                .child(field.flex_1().min_w_0()),
+        );
         dialog::panel(
             "Name Manager",
             DIALOG_W,
@@ -660,14 +842,65 @@ impl Workbook {
             cx,
         )
         .child(bar)
-        .child(div().mt_1().child(list))
+        .child(div().mt_1().child(header).child(list))
         .child(refers_to)
         .children(error_line(d.error.as_deref()))
         .child(dialog::buttons([dialog::default_button(
             "Close",
             cx,
-            Self::close_name_manager,
+            Self::leave_name_manager,
         )]))
+    }
+
+    /// The Filter of the Name Manager: of each pair of its items one or
+    /// neither is on.
+    fn name_filter_menu(filter: NameFilter, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = |part: Option<bool>, is: bool| part == Some(is);
+        let items = [
+            ("Clear Filter", false, false),
+            (
+                "Names Scoped to Worksheet",
+                on(filter.worksheet, true),
+                true,
+            ),
+            (
+                "Names Scoped to Workbook",
+                on(filter.worksheet, false),
+                false,
+            ),
+            ("Names with Errors", on(filter.errors, true), true),
+            ("Names without Errors", on(filter.errors, false), false),
+            ("Defined Names", on(filter.tables, false), true),
+            ("Table Names", on(filter.tables, true), false),
+        ];
+        let width = controls::BUTTON_W;
+        widgets::menu_button("&Filter", &items, width, cx, |this, at, window, cx| {
+            this.settle_refers_to(window, cx, move |this, _, cx| {
+                this.edit_name_dialog(cx, |d| {
+                    let turn = |part: &mut Option<bool>, to: bool| {
+                        *part = (*part != Some(to)).then_some(to);
+                    };
+                    match at {
+                        1 | 2 => turn(&mut d.filter.worksheet, at == 1),
+                        3 | 4 => turn(&mut d.filter.errors, at == 3),
+                        5 | 6 => turn(&mut d.filter.tables, at == 6),
+                        _ => d.filter = NameFilter::default(),
+                    }
+                });
+                this.list_names(0);
+            });
+        })
+    }
+
+    /// Close, and Enter in the list. In the box under it Enter takes what
+    /// was typed first.
+    fn leave_name_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typing = self.names.dialog.as_ref().is_some_and(|d| d.typing);
+        if typing && !self.dialog_keys.on_control() && self.refers_to_changed() {
+            self.take_refers_to(cx);
+            return;
+        }
+        self.settle_refers_to(window, cx, Self::close_name_manager);
     }
 
     pub(super) fn render_name_manager(
@@ -689,13 +922,16 @@ impl Workbook {
                     if in_form {
                         this.save_name_form(window, cx);
                     } else {
-                        this.close_name_manager(window, cx);
+                        this.leave_name_manager(window, cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     let in_form = this.names.dialog.as_ref().is_some_and(|d| d.form.is_some());
                     if in_form {
                         this.leave_name_form(window, cx);
+                    } else if this.refers_to_changed() {
+                        // The first Escape is the box's.
+                        this.drop_refers_to(cx);
                     } else {
                         this.close_name_manager(window, cx);
                     }
@@ -716,13 +952,13 @@ impl Workbook {
 }
 
 /// Excel's Name Manager is 563 wide with its frame and its list 276
-/// high; the columns of the list are the widths Excel opens with, less
-/// Value, which zcel does not list.
+/// high, its header included.
 const DIALOG_W: f32 = 563.;
 const LIST_H: f32 = 276.;
-const NAME_W: f32 = 130.;
-const REFERS_W: f32 = 200.;
-const SCOPE_COL_W: f32 = 80.;
+const NAME_W: f32 = 110.;
+const VALUE_W: f32 = 120.;
+const REFERS_W: f32 = 160.;
+const SCOPE_COL_W: f32 = 70.;
 /// New Name and Edit Name: 314 wide, labels 59, the scope's combo box
 /// 159 and the comment's box 80 high.
 const FORM_W: f32 = 314.;
@@ -732,8 +968,8 @@ const COMMENT_H: f32 = 80.;
 
 #[cfg(test)]
 mod tests {
-    use gpui::accesskit::Role;
-    use gpui::{TestAppContext, VisualTestContext};
+    use gpui::accesskit::{Role, Toggled};
+    use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::Book;
 
     use super::*;
@@ -767,22 +1003,12 @@ mod tests {
         });
         vcx.dispatch_action(NameManager);
         vcx.run_until_parked();
-        // Nothing is selected: Edit and Delete wait, as does what zcel
-        // has not (Filter, and typing in Refers to).
+        // The first name is selected, and what it refers to can be typed
+        // under the list; the two buttons there wait for a change.
         assert_eq!(
             of(Role::Button, "New\u{2026}").shortcut.as_deref(),
             Some("Alt+N")
         );
-        assert!(of(Role::Button, "Edit\u{2026}").disabled);
-        assert!(of(Role::Button, "Delete").disabled);
-        assert!(of(Role::Button, "Filter").disabled);
-        assert!(of(Role::TextInput, "Refers to").disabled);
-        of(Role::ListBox, "Names");
-        // The row selected, its definition shows under the list and the
-        // two buttons wake.
-        keys(vcx, "tab");
-        let refers = of(Role::TextInput, "Refers to");
-        assert_eq!(refers.value.as_deref(), Some("=Sheet1!B2"));
         assert_eq!(
             of(Role::Button, "Edit\u{2026}").shortcut.as_deref(),
             Some("Alt+E")
@@ -791,6 +1017,17 @@ mod tests {
             of(Role::Button, "Delete").shortcut.as_deref(),
             Some("Alt+D")
         );
+        assert_eq!(
+            of(Role::Button, "Filter").shortcut.as_deref(),
+            Some("Alt+F")
+        );
+        of(Role::ListBox, "Names");
+        let refers = of(Role::TextInput, "Refers to");
+        assert_eq!(refers.value.as_deref(), Some("=Sheet1!B2"));
+        assert_eq!(refers.shortcut.as_deref(), Some("Alt+R"));
+        for mark in ["Cancel", "Enter"] {
+            assert!(of(Role::Button, mark).disabled);
+        }
         // Alt+E opens Edit Name in the manager's place.
         keys(vcx, "alt-e");
         let frame = seen::last_frame();
@@ -849,5 +1086,171 @@ mod tests {
         assert!(shown("Name Manager") && !shown("New Name"));
         keys(vcx, "escape");
         assert!(wb.read_with(vcx, |wb, _| wb.names.dialog.is_none()));
+    }
+
+    /// The Name Manager over the names `Bad`, `Rate` and `Sum` and a
+    /// table.
+    fn manager(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let at = |cell: &str| cell.parse().unwrap();
+                for (cell, input) in [("B2", "20"), ("D1", "Kind"), ("D2", "a")] {
+                    s.set_cell(at(cell), input).unwrap();
+                }
+                s.define_name("Rate", None, "Sheet1!$B$2").unwrap();
+                s.define_name("Bad", None, "1/0").unwrap();
+                s.define_name("Sum", None, "SUM(Sheet1!$B$2:$B$3)").unwrap();
+                let table = zcel_core::CellRange::new(at("D1"), at("D2"));
+                s.insert_table(table, true).unwrap();
+            });
+        });
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn rows() -> Vec<String> {
+        let options = seen::last_frame().into_iter();
+        // The ribbon's galleries have options too.
+        let options =
+            options.filter(|a| a.role == Role::ListBoxOption && a.label.contains(", Refers To: "));
+        options.map(|a| a.label.to_string()).collect()
+    }
+
+    fn definition(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, name: &str) -> String {
+        wb.read_with(vcx, |wb, _| {
+            let formula = wb.state.book.name_formula(name, None);
+            formula.unwrap_or_default().to_owned()
+        })
+    }
+
+    #[gpui::test]
+    fn the_list_has_the_values_and_the_filter_leaves_some(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        assert_eq!(
+            rows(),
+            [
+                "Bad, Value: #DIV/0!, Refers To: =1/0, Scope: Workbook",
+                "Rate, Value: 20, Refers To: =Sheet1!$B$2, Scope: Workbook",
+                "Sum, Value: {...}, Refers To: =SUM(Sheet1!$B$2:$B$3), Scope: Workbook",
+                "Table1, Value: {\"a\"}, Refers To: =Sheet1!$D$2, Scope: Workbook",
+            ]
+        );
+        // The menu opens with its key, and Down goes to its items.
+        keys(vcx, "alt-f");
+        let menu: Vec<_> = seen::last_frame()
+            .into_iter()
+            .filter(|a| a.role == Role::MenuItemCheckBox)
+            .map(|a| (a.label.to_string(), a.toggled == Some(Toggled::True)))
+            .collect();
+        let names: Vec<&str> = menu.iter().map(|(name, _)| &**name).collect();
+        assert_eq!(
+            names,
+            [
+                "Clear Filter",
+                "Names Scoped to Worksheet",
+                "Names Scoped to Workbook",
+                "Names with Errors",
+                "Names without Errors",
+                "Defined Names",
+                "Table Names",
+            ]
+        );
+        assert!(menu.iter().all(|(_, on)| !on));
+        keys(vcx, "down down down down enter");
+        let left = rows();
+        assert_eq!(left.len(), 3);
+        assert!(left[0].starts_with("Rate"));
+        assert_eq!(
+            of(Role::TextInput, "Refers to").value.as_deref(),
+            Some("=Sheet1!$B$2")
+        );
+        // The tables beside it: both have to fit. The item is ticked.
+        keys(vcx, "enter");
+        assert_eq!(
+            of(Role::MenuItemCheckBox, "Names without Errors").toggled,
+            Some(Toggled::True)
+        );
+        keys(vcx, "down down down down down down enter");
+        assert_eq!(rows().len(), 1);
+        assert!(rows()[0].starts_with("Table1"));
+        // A table is renamed there, not deleted or pointed elsewhere.
+        assert!(of(Role::Button, "Delete").disabled);
+        assert!(of(Role::TextInput, "Refers to").disabled);
+        keys(vcx, "alt-e");
+        assert!(of(Role::TextInput, "Refers to").disabled);
+        keys(vcx, "ctrl-a K i n d s enter");
+        assert!(rows()[0].starts_with("Kinds,"));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.book.tables()[0].name, "Kinds");
+        });
+        keys(vcx, "alt-f enter");
+        assert_eq!(rows().len(), 4);
+    }
+
+    #[gpui::test]
+    fn what_a_name_refers_to_is_changed_under_the_list(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        keys(vcx, "down");
+        assert_eq!(
+            of(Role::TextInput, "Refers to").value.as_deref(),
+            Some("=Sheet1!$B$2")
+        );
+        // Typed, and taken by Enter; the dialog stays.
+        keys(vcx, "alt-r ctrl-a = 5 enter");
+        assert_eq!(definition(&wb, vcx, "Rate"), "5");
+        assert!(rows()[1].starts_with("Rate, Value: 5,"));
+        // Escape first gives the box back what it had.
+        keys(vcx, "alt-r ctrl-a 7 escape");
+        assert_eq!(
+            of(Role::TextInput, "Refers to").value.as_deref(),
+            Some("=5")
+        );
+        assert_eq!(definition(&wb, vcx, "Rate"), "5");
+        // Going on asks.
+        keys(vcx, "alt-r ctrl-a 7 alt-n");
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("No");
+        vcx.run_until_parked();
+        assert_eq!(of(Role::TextInput, "Name").value.as_deref(), Some(""));
+        // The buttons beside the box come after it.
+        keys(vcx, "escape alt-r ctrl-a 8 tab tab enter");
+        assert_eq!(definition(&wb, vcx, "Rate"), "8");
+        // Cells are picked for it as for any box.
+        keys(vcx, "alt-r ctrl-a");
+        crate::workbook::range_pick::pick(&wb, vcx, "B2:B3");
+        keys(vcx, "enter");
+        assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2:$B$3");
+        // Close asks as well, and closes with the answer.
+        keys(vcx, "alt-r ctrl-a 9 tab tab tab enter");
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("Yes");
+        vcx.run_until_parked();
+        assert_eq!(definition(&wb, vcx, "Rate"), "9");
+        assert!(wb.read_with(vcx, |wb, _| wb.names.dialog.is_none()));
+    }
+
+    #[gpui::test]
+    fn new_name_does_not_go_over_a_name_that_is_there(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        keys(vcx, "alt-n r a t e enter");
+        let said = wb.read_with(vcx, |wb, _| {
+            wb.names.dialog.as_ref().and_then(|d| d.error.clone())
+        });
+        assert_eq!(
+            said.as_deref(),
+            Some("The name you entered already exists. Enter a unique name.")
+        );
+        assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2");
+        // The sheet can have one of that name.
+        keys(vcx, "alt-s down enter");
+        assert_eq!(rows().len(), 5);
+        assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2");
     }
 }

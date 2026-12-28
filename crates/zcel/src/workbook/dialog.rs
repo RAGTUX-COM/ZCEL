@@ -922,7 +922,12 @@ impl Workbook {
         // label names, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
         let keyed = own && matches!(kind, Kind::Radio { .. });
-        if matches!(kind, Kind::Button | Kind::Default | Kind::Check) || lone || keyed {
+        if matches!(
+            kind,
+            Kind::Button | Kind::Default | Kind::Check | Kind::Menu
+        ) || lone
+            || keyed
+        {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -959,7 +964,10 @@ impl Workbook {
         let Some((dialog, at)) = self.dialog_keys.focused() else {
             return false;
         };
-        if self.dialog_keys.dialogs[dialog][at].kind != Kind::Combo {
+        if !matches!(
+            self.dialog_keys.dialogs[dialog][at].kind,
+            Kind::Combo | Kind::Menu
+        ) {
             return false;
         }
         self.press_stop(dialog, at, window, cx);
@@ -1996,11 +2004,8 @@ mod tests {
                 .filter(|a| a.role == Role::ListBoxOption)
                 .position(|a| a.selected == Some(true))
         };
-        // Nothing is selected as the dialog opens. Tab enters the list and
-        // selects its first row; Down and Up move the selection and stop
-        // at the ends.
-        assert_eq!(selected(), None);
-        assert!(after(vcx, "tab").starts_with("Alpha"));
+        // The first is selected as the dialog opens, and the keys start in
+        // the list; Down and Up move the selection and stop at the ends.
         assert_eq!(selected(), Some(0));
         assert!(after(vcx, "down").starts_with("Beta"));
         assert!(after(vcx, "down").starts_with("Gamma"));
@@ -2100,20 +2105,22 @@ mod tests {
         }
         vcx.dispatch_action(NameManager);
         vcx.run_until_parked();
-        assert!(after(vcx, "tab").starts_with("Alpha"));
         assert_eq!(after(vcx, "tab"), "New\u{2026}");
         assert_eq!(after(vcx, "tab"), "Edit\u{2026}");
         assert_eq!(after(vcx, "tab"), "Delete");
-        // Delete leaves nothing selected, so Edit and Delete go; the focus
-        // goes on to Close rather than to nothing.
+        // While a name is left Delete stays. Without one Edit and Delete
+        // go, and the focus goes on to Filter rather than to nothing.
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        assert_eq!(focused(), ["Delete"]);
         vcx.simulate_keystrokes("space");
         vcx.run_until_parked();
         let names = wb.read_with(vcx, |wb, _| wb.state.book.names().len());
-        assert_eq!(names, 1);
-        assert_eq!(focused(), ["Close"]);
+        assert_eq!(names, 0);
+        assert_eq!(focused(), ["Filter"]);
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.on_control()));
         // And the keys go on from there.
-        assert!(after(vcx, "tab").starts_with("Beta"));
+        assert_eq!(after(vcx, "tab"), "Close");
     }
 
     #[gpui::test]
@@ -2856,7 +2863,9 @@ mod tests {
                 {
                     faults.push(format!("{name}: Enter does not press its default button"));
                 }
-                for at in (0..kinds.len()).filter(|i| kinds[*i] != Kind::Button) {
+                // A button, or one with a menu, has its own.
+                let pressed = [Kind::Button, Kind::Menu];
+                for at in (0..kinds.len()).filter(|i| !pressed.contains(&kinds[*i])) {
                     if own_enter(at) {
                         continue;
                     }

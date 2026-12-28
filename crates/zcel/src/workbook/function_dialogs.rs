@@ -866,6 +866,14 @@ mod tests {
         let (wb, vcx) = open(&[("A2", "4"), ("A3", "6")], cx);
         press(vcx, "shift-f3");
         assert_eq!(dialog(&wb, vcx), "insert");
+        // What the search box says at first is whole, on two lines, and
+        // typing takes its place.
+        let hint = vcx.debug_bounds("whole-text").expect("shown");
+        assert_eq!(
+            hint.size.height,
+            px(2. * crate::workbook::dialog_field::WHOLE_LINE_H)
+        );
+        assert!(hint.size.height <= px(SEARCH_H));
         vcx.simulate_input("average");
         press(vcx, "enter");
         let picked = vcx.update(|_, cx| match &wb.read(cx).forms.dialog {

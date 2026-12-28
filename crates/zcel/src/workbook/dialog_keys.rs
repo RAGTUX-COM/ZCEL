@@ -34,6 +34,8 @@ pub(super) enum Kind {
     /// A combo box, closed: the arrows step its value and Space opens its
     /// list.
     Combo,
+    /// A button that drops a menu: the arrows, Space and Enter open it.
+    Menu,
     /// A slider: the arrows step its value.
     Slider,
     /// A text field with a pair of arrows: Up and Down step its value,
@@ -280,7 +282,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             },
             // A combo box goes down its list; a slider grows to the right
             // and upwards.
-            (Some(c), Some(Kind::Combo)) => {
+            (Some(c), Some(Kind::Combo | Kind::Menu)) => {
                 Outcome::Adjust(c, matches!(key, Key::Down | Key::Right))
             }
             (Some(c), Some(Kind::Slider)) => {
@@ -312,7 +314,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
         // button; a surface without one (the backstage, a task pane) has
         // it for its own.
         Key::Enter => match (current, kind) {
-            (Some(c), Some(Kind::Button | Kind::Default)) => Outcome::Press(c),
+            (Some(c), Some(Kind::Button | Kind::Default | Kind::Menu)) => Outcome::Press(c),
             (Some(_), Some(Kind::Lines)) => Outcome::Pass,
             _ => match kinds.iter().position(|k| *k == Kind::Default) {
                 Some(default) => Outcome::Press(default),

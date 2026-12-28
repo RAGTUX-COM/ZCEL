@@ -84,6 +84,7 @@ mod conditional;
 mod create_names;
 #[cfg(test)]
 mod cut_over;
+mod name_manager;
 mod names;
 mod navigation;
 #[cfg(test)]
@@ -91,6 +92,7 @@ mod sort_keys;
 mod sort_warning;
 
 pub use create_names::NamesMade;
+pub use name_manager::{ListedName, NameFilter};
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
