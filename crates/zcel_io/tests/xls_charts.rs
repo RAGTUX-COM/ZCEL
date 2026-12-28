@@ -533,13 +533,12 @@ fn what_charts_share_is_not_written_without_end() {
     assert!(lost.contains(&said), "{lost:?}");
 }
 
-/// Saving a PivotChart says that it is one no more.
+/// A PivotChart stays one, with all of its fields' buttons or none.
 #[test]
 fn what_becomes_of_pivot_charts_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let (_, lost) = saved_with("pivot-charts", dir.path(), |_, text| text);
-    let said = "PivotCharts, which become plain charts with one level of names";
-    assert!(lost.contains(&said), "{lost:?}");
+    assert_eq!(lost, ["which field buttons PivotCharts show"]);
 }
 
 /// Values past the 65,536th are said to be left out like those before them,

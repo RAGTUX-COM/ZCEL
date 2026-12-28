@@ -4,10 +4,10 @@ use super::super::super::model::Color;
 
 /// A part, or as much of it as is not in the file yet.
 #[derive(Default)]
-pub(super) struct Records(pub Vec<u8>);
+pub(in crate::binary) struct Records(pub Vec<u8>);
 
 impl Records {
-    pub(super) fn put(&mut self, kind: u16, data: &[u8]) {
+    pub(in crate::binary) fn put(&mut self, kind: u16, data: &[u8]) {
         if kind < 0x80 {
             self.0.push(kind as u8);
         } else {
@@ -24,12 +24,12 @@ impl Records {
     }
 
     /// A record that says all by being there.
-    pub(super) fn mark(&mut self, kind: u16) {
+    pub(in crate::binary) fn mark(&mut self, kind: u16) {
         self.put(kind, &[]);
     }
 
     /// `inside` between the marks for what Excel 2010 added.
-    pub(super) fn newer(&mut self, inside: impl FnOnce(&mut Self)) {
+    pub(in crate::binary) fn newer(&mut self, inside: impl FnOnce(&mut Self)) {
         self.put(35, &[2, 14, 0, 0]);
         inside(self);
         self.mark(36);
@@ -37,7 +37,7 @@ impl Records {
 }
 
 /// What records are made of.
-pub(super) trait Put {
+pub(in crate::binary) trait Put {
     fn u16(&mut self, value: u16);
     fn u32(&mut self, value: u32);
     fn i32(&mut self, value: i32);

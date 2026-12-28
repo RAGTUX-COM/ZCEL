@@ -26,7 +26,7 @@ use crate::package::pivots::cache_date;
 
 /// What of the PivotTables is written, before anything is.
 #[derive(Default)]
-pub(super) struct Pivots {
+pub(in crate::binary) struct Pivots {
     /// The records of each part, by its name in lower case.
     pub parts: HashMap<String, Vec<u8>>,
     /// The names of the tables written, and of those left out.
@@ -40,7 +40,7 @@ impl Pivots {
     ///
     /// `from` is the day the workbook counts from, by those of 1900, and
     /// `connections` are those that are written.
-    pub(super) fn read(
+    pub(in crate::binary) fn read(
         archive: &Archive,
         list: &[(String, String)],
         from: f64,
@@ -107,12 +107,12 @@ impl Pivots {
         out
     }
 
-    pub(super) fn has(&self, part: &str) -> bool {
+    pub(in crate::binary) fn has(&self, part: &str) -> bool {
         self.parts.contains_key(&part.to_ascii_lowercase())
     }
 
     /// Whether every table called `name` is written.
-    pub(super) fn has_table(&self, name: &str) -> bool {
+    pub(in crate::binary) fn has_table(&self, name: &str) -> bool {
         self.tables.contains(name) && !self.gone.contains(name)
     }
 
@@ -1163,7 +1163,7 @@ fn value(node: &Node, out: &mut Records) -> Option<()> {
 }
 
 /// A date and time as `2024-01-15T00:00:00`.
-fn date(text: &str, out: &mut Vec<u8>) -> Option<()> {
+pub(in crate::binary) fn date(text: &str, out: &mut Vec<u8>) -> Option<()> {
     let (day, time) = text.split_once('T').unwrap_or((text, "00:00:00"));
     let mut day = day.split('-').map(|n| n.parse::<u16>().ok());
     let (year, month, day) = (day.next()??, day.next()??, day.next()??);

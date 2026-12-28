@@ -530,6 +530,36 @@ impl Making<'_, '_> {
         self.out.mark(0x1034);
     }
 
+    /// The PivotTable the chart is of, which needs no more: Excel works out
+    /// again what the chart shows.
+    fn pivot(&mut self, root: &Node) -> Option<()> {
+        let name = &root.child("pivotSource")?.child("name")?.text;
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let mut data = vec![0x58, 0x08, 0, 0, 0, 0, u8::try_from(units.len()).ok()?];
+        if !self.writer.pivots.has_table_of(name) {
+            return None;
+        }
+        data.units(&units);
+        self.out.put(0x0858, &data);
+        let exts = root.child("extLst").into_iter();
+        let options = exts
+            .flat_map(|list| list.all("ext"))
+            .find_map(|ext| ext.child("pivotOptions"));
+        let shows = |name: &str| options.and_then(|o| o.flag(name)).unwrap_or(false);
+        let hides = !shows("dropZonesVisible");
+        // All the buttons are there, or none.
+        let some = ["Filter", "Categories", "Data"]
+            .iter()
+            .any(|name| !shows(&format!("dropZone{name}")));
+        if some && !hides {
+            self.lose("which field buttons PivotCharts show");
+        }
+        let mut data = vec![0x59, 0x08, 0, 0, u8::from(hides)];
+        data.resize(12, 0);
+        self.out.put(0x0859, &data);
+        Some(())
+    }
+
     fn space(&mut self, root: &Node, size: [f64; 2], is_sheet: bool) {
         let nothing = Node::default();
         let chart = root.child("chart").unwrap_or(&nothing);
@@ -550,10 +580,10 @@ impl Making<'_, '_> {
         if root.child("userShapes").is_some() {
             self.lose("shapes drawn in charts");
         }
-        if root.child("pivotSource").is_some() {
-            self.lose("PivotCharts, which become plain charts with one level of names");
-        }
         self.ink = self.ink_of(root.child("txPr"), &self.ink.clone());
+        if root.child("pivotSource").is_some() && self.pivot(root).is_none() {
+            self.lose("PivotCharts, which become plain charts");
+        }
         self.out.number(0x1001, 0);
         let mut data = Vec::new();
         data.u32(0);

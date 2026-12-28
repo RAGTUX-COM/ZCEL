@@ -170,13 +170,20 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: PivotTables and ActiveX controls
+  hold is named before it is written: slicers and ActiveX controls
   among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
   place, with their text, links and the cells they are tied to, and are
   written when any workbook is saved as `.xls`.
+- PivotTables and PivotCharts of `.xls` files are read as such and not as
+  plain cells and charts: they can be refreshed, filtered and laid out
+  anew, stay when the file is saved in place or as `.xlsx`, and are
+  written when any workbook is saved as `.xls`, those with one cache
+  sharing it still. Ranks and other calculations newer than Excel 2007,
+  repeated labels, and tables whose data comes from a connection are named
+  before the file is written.
 - Charts and chart sheets of `.xls` files are read, shown and kept when
   the file is saved as `.xlsx` or in place, and are written when any
   workbook is saved as `.xls`. What such a chart cannot have, like the

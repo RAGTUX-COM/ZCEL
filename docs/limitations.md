@@ -91,9 +91,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2003, and zcel does not write all of it. Before the file is written zcel
   asks, and names those of these that the workbook has:
   - What the format holds and zcel does not write yet:
-    ActiveX controls, embedded objects,
-    PivotTables (their cells stay, as plain values and formats),
-    connections, scenarios, how sheets were consolidated, custom views,
+    ActiveX controls, embedded objects, connections, scenarios, how sheets were consolidated, custom views,
     the sort a sheet remembers, pictures in headers and footers and behind
     a sheet, phonetic guides, custom document properties, custom XML data,
     XML maps, the history of changes of a shared workbook, digital
@@ -106,7 +104,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     past 4,050 (as many as Excel reads), slicers, timelines, sparklines, checkboxes, threads of
     comments (a note with all their text), pictures and data types in
     cells, rules for input and conditional formats that read other sheets,
-    what Excel 2010 added to data bars, and the newer kind of password on
+    what Excel 2010 added to data bars, a PivotTable whose cache has a text
+    of more than 255 letters or whose values come from a connection or the
+    data model (its cells stay, as plain values and formats), that a
+    PivotTable repeats its item labels, its alternative text, calculations
+    newer than Excel 2007 such as ranks (the values are shown until the
+    next refresh), and the newer kind of password on
     protected sheets, ranges and the workbook (they stay protected,
     without it). Excel leaves most of these out
     too.
@@ -127,9 +130,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     walls that is not that of the back one, and the headers and the page on
     its side that a chart among cells has for printing it alone (its paper,
     margins and centering are the usual ones too, which zcel does not ask
-    about). A PivotChart
-    becomes a chart of the cells, whose names are those of the innermost
-    level. Of charts that take more than 128 MB together, which a file has
+    about). A PivotChart shows all the buttons of its fields or none, and
+    is a plain chart if its PivotTable is left out. Of charts that take more than 128 MB together, which a file has
     whose frames share one large chart, the later ones are left out, and
     of a chart so long the looks and labels of its later points. Excel 2007
     and later show the others with their looks and fonts; an older Excel shows the
@@ -279,10 +281,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   among series of other kinds, with which Excel opens no workbook. A radar that shares the second axes with
   other series is put on the first, for the same reason. The slices of a pie of
   LibreOffice's that go round against the clock go round with it here.
+- **PivotTables in `.xls` files, in Excel.** Excel shows a row that says
+  "Values" over several values once it refreshes a PivotTable of an `.xls`,
+  also where the workbook it was saved from left that row out: the format
+  has no place for the setting. zcel does not ask about it, and keeps the
+  row out when it reads the file, as the cells show it was.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain:
-  ActiveX controls, PivotTables and tables of SharePoint or of an XML map
+  ActiveX controls, PivotTables of a connection, an OLAP cube or a built-in name, and
+  tables of SharePoint or of an XML map
   (their cells stay, as plain values and formats), connections and queries, custom views,
   scenarios, how sheets were consolidated, the sort a sheet remembers,
   phonetic guides, pictures in headers and footers and behind a sheet,
@@ -302,8 +310,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   has the plain colors, gradients and places Excel 2003 knew. Pictures and
   patterns that fill parts of a chart, and shapes drawn inside one, are
   left out, and so are the headers and page setup that a chart among cells
-  has for printing it alone. A PivotChart shows the values it was saved with and no longer
-  follows a PivotTable. Of charts that take more than 128 MB together the
+  has for printing it alone. Of charts that take more than 128 MB together the
   later ones are left out, and of one with more than 200,000 records,
   values not counted, or 1,000 series, what comes after; the message names
   these.

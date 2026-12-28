@@ -277,7 +277,7 @@ pub(super) fn decode(refs: &Refs, rgce: &[u8], extra: &[u8], at: (u32, u32)) -> 
                     let table = table_reference(refs, r.take(12)?)?;
                     pieces.add(&[&std::mem::take(&mut before), &table])?
                 }
-                0x1D if refs.wide => {
+                0x1D => {
                     let name = refs.pivot.get(r.u32()? as usize)?;
                     pieces.add(&[&std::mem::take(&mut before), name])?
                 }

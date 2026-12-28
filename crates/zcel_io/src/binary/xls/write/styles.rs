@@ -169,6 +169,8 @@ pub(super) struct Styles {
     /// Each font's place, for the texts that have fonts of their own.
     known: HashMap<Font, u16>,
     numbers: Records,
+    /// The numbers the workbook's number formats have here.
+    given: HashMap<u16, u16>,
     /// The number of each number format's code, and the next free one.
     codes: HashMap<String, u16>,
     count: usize,
@@ -193,6 +195,7 @@ impl Styles {
             fonts: Vec::new(),
             known: HashMap::new(),
             numbers: Records::default(),
+            given: HashMap::new(),
             codes: HashMap::new(),
             count: 0,
             next: OWN_NUMBERS,
@@ -293,6 +296,7 @@ impl Styles {
                 out.style(node, place_of_style(place) as u16);
             }
         }
+        out.given = numbers;
         if !has_normal {
             out.named.put(0x0293, &[0, 0x80, 0, 0xFF]);
             out.note_name("normal");
@@ -437,6 +441,12 @@ impl Styles {
         out.extend([units.len() as u8, 1]);
         out.extend(units.iter().flat_map(|unit| unit.to_le_bytes()));
         self.number_of_text(Font(out), lost)
+    }
+
+    /// The number here of the workbook's number format `number`.
+    pub(super) fn number_given(&self, number: u32) -> u16 {
+        let number = u16::try_from(number).unwrap_or(0);
+        self.given.get(&number).copied().unwrap_or(number)
     }
 
     /// The number of the format `code`, which is one more if none has it.

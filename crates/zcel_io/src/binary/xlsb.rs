@@ -3,7 +3,7 @@
 //! the very parts an .xlsx file has.
 
 mod connections;
-mod pivots;
+pub(super) mod pivots;
 mod slicers;
 pub(super) mod sorts;
 mod views;
@@ -45,6 +45,11 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 
 /// The records of a part: each one's number and what it holds.
 struct Records<'a>(&'a [u8]);
+
+/// The records of a part, each with its number.
+pub(super) fn records(part: &[u8]) -> impl Iterator<Item = (u16, Bytes<'_>)> {
+    Records(part)
+}
 
 impl<'a> Iterator for Records<'a> {
     type Item = (u16, Bytes<'a>);

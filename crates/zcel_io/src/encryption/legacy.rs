@@ -15,6 +15,8 @@ use super::{Opened, Password, damaged, same, unsupported, with_password};
 use crate::Error;
 
 const STREAM: &str = "/Workbook";
+/// Where the caches of PivotTables are.
+const CACHES: &str = "/_SX_DB_CUR";
 const FILE_PASS: u16 = 0x2F;
 /// Bytes under one key.
 const BLOCK: usize = 1024;
@@ -53,6 +55,17 @@ pub(super) fn open(bytes: &[u8], password: Option<&Password>) -> Result<Option<O
     let mut out = cfb::CompoundFile::open(Cursor::new(bytes.to_vec()))
         .and_then(|mut file| {
             file.open_stream(STREAM)?.write_all(&stream)?;
+            // The caches of PivotTables are encrypted the same way.
+            let caches: Vec<_> = match file.read_storage(CACHES) {
+                Ok(entries) => entries.map(|entry| entry.path().to_owned()).collect(),
+                Err(_) => Vec::new(),
+            };
+            for name in caches {
+                let mut stream = Vec::new();
+                file.open_stream(&name)?.read_to_end(&mut stream)?;
+                info.decrypt(&root, &mut stream);
+                file.open_stream(&name)?.write_all(&stream)?;
+            }
             file.flush()?;
             Ok(file.into_inner())
         })
