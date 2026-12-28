@@ -21,14 +21,14 @@ pub enum ThemeChoice {
 
 /// Where the revisions of previews are counted from, above any a workbook
 /// comes to.
-const PREVIEWS: u64 = 1 << 62;
+pub(super) const PREVIEWS: u64 = 1 << 62;
 
 /// A theme shown and not applied: what puts back the workbook's own.
 #[derive(Debug, Clone)]
 pub(super) struct ThemePreview {
     was: ThemeSnapshot,
     kept: Theme,
-    revision: u64,
+    pub(super) revision: u64,
 }
 
 /// Whether two sets of effects are the same whatever each is called.
@@ -128,7 +128,7 @@ impl GridState {
     /// as pointing at a gallery does: no change of it, and nothing saves
     /// it so.
     pub fn preview_theme(&mut self, theme: Theme) {
-        self.end_theme_preview();
+        self.end_preview();
         let protected = self.book.active_protection(self.sheet).is_some();
         if protected || theme.is_same(self.book.theme()) {
             return;
@@ -136,8 +136,8 @@ impl GridState {
         let kept = self.book.theme().clone();
         let was = self.book.apply_theme(theme);
         // What is worked out for a revision is worked out anew.
-        let shown = PREVIEWS + self.theme_previews;
-        self.theme_previews += 1;
+        let shown = PREVIEWS + self.previews;
+        self.previews += 1;
         self.theme_preview = Some(Box::new(ThemePreview {
             was,
             kept,
@@ -153,16 +153,9 @@ impl GridState {
         }
     }
 
+    #[cfg(test)]
     pub fn is_previewing_theme(&self) -> bool {
         self.theme_preview.is_some()
-    }
-
-    /// The revision the workbook is at, whatever it is shown in.
-    pub fn kept_revision(&self) -> u64 {
-        match &self.theme_preview {
-            Some(preview) => preview.revision,
-            None => self.revision,
-        }
     }
 
     /// The theme the workbook has, whatever it is shown in.

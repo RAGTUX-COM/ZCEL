@@ -663,6 +663,11 @@ impl Workbook {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn rule_bar_asks(&self) -> bool {
+        self.conditional.pending.is_some()
+    }
+
     fn open_rule_bar(&mut self, pending: Pending, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.commit() {
             cx.notify();

@@ -641,6 +641,40 @@ pub(super) fn set_helper_buttons((paste, insert): (bool, bool), cx: &mut App) {
     }
 }
 
+const QUICK_ANALYSIS_BUTTON: &str = "quick-analysis-button";
+
+/// Whether the button of Quick Analysis comes up at cells selected, as it
+/// does unless the settings say not to; in tests it does.
+pub(super) fn quick_analysis_button() -> bool {
+    let settings = match cfg!(test) {
+        true => Vec::new(),
+        false => read_settings(settings_file()),
+    };
+    quick_analysis_button_in(&settings)
+}
+
+fn quick_analysis_button_in(settings: &[(String, String)]) -> bool {
+    let mut chosen = settings.iter().rev();
+    let chosen = chosen.find(|(k, _)| k == QUICK_ANALYSIS_BUTTON);
+    chosen.is_none_or(|(_, v)| !v.eq_ignore_ascii_case("off"))
+}
+
+/// Keeps that choice, and puts it in force in the other windows.
+pub(super) fn set_quick_analysis_button(on: bool, cx: &mut App) {
+    if cfg!(not(test)) {
+        let value = if on { "on" } else { "off" };
+        write_setting(settings_file(), QUICK_ANALYSIS_BUTTON, value);
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.quick.button = on;
+                cx.notify();
+            });
+        }
+    }
+}
+
 const FORMULA_BAR: &str = "formula-bar";
 
 /// Whether the settings show the formula bar, as they do unless told not
@@ -1007,6 +1041,9 @@ mod tests {
         assert_eq!(helper_buttons_in(&[]), (true, true));
         let off = parse_settings("paste-options-button = off\ninsert-options-button = on");
         assert_eq!(helper_buttons_in(&off), (false, true));
+        assert!(quick_analysis_button_in(&off));
+        let off = parse_settings("quick-analysis-button = off");
+        assert!(!quick_analysis_button_in(&off));
         let mut options = ErrorCheckOptions::default();
         options.background = false;
         options.set(ErrorCheck::EmptyCellReference, true);

@@ -25,7 +25,8 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
-    `paste-options-button` and `insert-options-button` (`on` or `off`),
+    `paste-options-button`, `insert-options-button` and
+    `quick-analysis-button` (`on` or `off`),
     `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
@@ -78,6 +79,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Quick Analysis, by Ctrl+Q or the button at the corner of cells selected
+  that hold data: conditional formats, recommended charts, totals under or
+  beside the cells, a table or PivotTable, and sparklines, with the choices
+  Excel gives for numbers, texts and dates. The sheet shows what a choice
+  makes while it is pointed at or the keys are on it; picking it is one step
+  for Undo. The button leaves the corner to Paste, AutoFill and Insert
+  Options. Options > General leaves it off, kept as `quick-analysis-button`.
 - A button comes up at cells just pasted, filled by the handle or inserted,
   as in Excel: Paste Options (Ctrl alone opens it), AutoFill Options and
   Insert Options, each with the other ways to do it. Alt+Shift+F10 opens
@@ -1147,8 +1155,7 @@ ordinary code changes meet the optimised build before a tag.
   they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
   Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
   removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
-  is Excel's Quick Analysis, which zcel does not have yet, and the status
-  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  is Excel's Quick Analysis. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
   cells beside them go, where they took or added whole rows at once.
   Ctrl+A selects the block of data first and the whole sheet when pressed
   again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
