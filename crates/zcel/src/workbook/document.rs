@@ -636,6 +636,8 @@ impl Workbook {
             file_name(&path)
         )));
         cx.notify();
+        let run = zcel_core::CalcRun::new();
+        self.loading_run = Some(run.clone());
         let options = text.as_ref().map(|(o, _)| o.clone());
         let from_template = std::mem::take(&mut self.from_template);
         // A workbook recovered that has no file, or whose file is gone,
@@ -647,8 +649,9 @@ impl Workbook {
         let load = cx.background_executor().spawn({
             let path = path.clone();
             let password = password.clone();
+            let run = run.clone();
             async move {
-                let loaded = match text {
+                let read = || match text {
                     None => {
                         zcel_io::load_with_password(&path, password.as_ref()).map(|l| (l, false))
                     }
@@ -661,26 +664,32 @@ impl Workbook {
                         zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
                     }
                 };
-                loaded.and_then(|(l, bom)| {
+                run.watch(read).and_then(|(l, bom)| {
                     let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
                     Ok((l, bom, package.map(Arc::new)))
                 })
             }
         });
         cx.spawn_in(window, async move |this, cx| {
+            // The status bar says how far a long calculation is.
+            let _telling = this.update(cx, |_, cx| Self::tell_of_loading(cx));
             let loaded = load.await;
             let _ = this.update_in(cx, |wb, window, cx| {
                 if wb.loading.as_deref() != Some(path.as_path()) {
                     return;
                 }
                 wb.loading = None;
+                wb.loading_run = None;
                 match loaded {
                     Ok((loaded, bom, package)) => {
                         let Loaded {
-                            book,
+                            mut book,
                             report,
                             encrypted,
                         } = loaded;
+                        // What Esc ended waits for F9 or a change.
+                        book.leave_calculation();
+                        wb.calculating = None;
                         let password = password.filter(|_| encrypted);
                         wb.keys = Keys {
                             next: password.clone(),
@@ -884,7 +893,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        if self.is_busy() {
+        if self.is_busy() || self.save_waits {
             return Task::ready(false);
         }
         // A file in a format zcel only reads is saved as .xlsx instead.
@@ -964,6 +973,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
+        if self.is_calculating() {
+            return self.when_calculated(window, cx, |wb, window, cx| wb.save_to(path, window, cx));
+        }
         let name = file_name(&path);
         let mut book = self.book_to_save(cx);
         // The file says who saved it; the time is put in as it is written.

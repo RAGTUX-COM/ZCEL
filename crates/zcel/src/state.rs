@@ -156,6 +156,7 @@ mod form_controls;
 mod formula_aids;
 mod print;
 mod shared;
+pub use shared::DocStamp;
 mod split;
 pub use spelling::{SpellCheck, Step as SpellingStep};
 pub use split::{SPLIT_BAR, Split};
@@ -1679,6 +1680,26 @@ impl GridState {
         }
         self.book.calculate_all();
         self.revision += 1;
+    }
+
+    /// Puts in place what calculating the book as it `was` at `revision`
+    /// found, in `calculated`; nothing when the workbook has changed since.
+    /// What was there is in `calculated` then.
+    pub fn take_results(&mut self, revision: u64, was: &Book, calculated: &mut Book) {
+        if self.revision == revision && self.book.take_results(was, calculated) {
+            self.book.settle_slicers();
+            self.revision += 1;
+        }
+    }
+
+    /// Esc: what a calculation left waits for F9 or the next change.
+    pub fn leave_calculation(&mut self) {
+        self.book.leave_calculation();
+    }
+
+    /// Goes on with what waits since [`Self::leave_calculation`].
+    pub fn take_up_calculation(&mut self) {
+        self.book.take_up_calculation();
     }
 
     pub fn has_pending_calculation(&self) -> bool {

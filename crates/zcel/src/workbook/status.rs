@@ -504,7 +504,7 @@ impl Workbook {
                                 false => "Marked as Final",
                             }),
                     )
-                    .children(self.calculate_hint())
+                    .children(self.calculating_hint().or_else(|| self.calculate_hint()))
                     .children(self.circular_hint().map(|h| {
                         div()
                             .text_color(colors::warning_fg())

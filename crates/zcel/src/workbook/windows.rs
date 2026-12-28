@@ -70,7 +70,7 @@ impl Workbook {
     }
 
     /// The other windows on this book that are still open.
-    fn others(&self, cx: &Context<Self>) -> Vec<WeakEntity<Workbook>> {
+    pub(super) fn others(&self, cx: &Context<Self>) -> Vec<WeakEntity<Workbook>> {
         let me = cx.entity().downgrade();
         self.siblings
             .as_ref()
@@ -217,6 +217,7 @@ impl Workbook {
                 wb.file_modified = saved.modified;
                 wb.keys = saved.keys.clone();
                 wb.synced_saved = Some(saved);
+                wb.settle_calculation(cx);
                 cx.notify();
             });
         }
@@ -359,7 +360,11 @@ impl Workbook {
         }
         // Their titles lose or change their numbers.
         for other in others {
-            let _ = other.update(cx, |_, cx| cx.notify());
+            let _ = other.update(cx, |wb, cx| {
+                // One of them goes on with what this one calculated.
+                wb.settle_calculation(cx);
+                cx.notify();
+            });
         }
         true
     }

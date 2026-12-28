@@ -369,6 +369,7 @@ mod border_lines;
 mod break_preview;
 mod breaks;
 mod calc;
+mod calculating;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
@@ -852,6 +853,12 @@ pub struct Workbook {
     saved_revision: u64,
     /// The file being read into this window, while it loads.
     loading: Option<PathBuf>,
+    /// Its calculation, which Esc ends.
+    loading_run: Option<zcel_core::CalcRun>,
+    /// A calculation of the book on another thread (`calculating.rs`).
+    calculating: Option<calculating::Calculating>,
+    /// A save waits for the calculation.
+    save_waits: bool,
     /// The book is being written to its file.
     saving: bool,
     /// When the file was last written, as far as this window knows, to
@@ -924,7 +931,7 @@ pub struct Workbook {
     siblings: Option<std::rc::Rc<windows::Siblings>>,
     /// Tells them when a dialog opens here and closes.
     dialogs_watched: Option<gpui::Subscription>,
-    synced: (u64, usize, usize, bool, bool),
+    synced: crate::state::DocStamp,
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's),
@@ -1080,6 +1087,9 @@ impl Workbook {
             from_template: false,
             saved_revision: 0,
             loading: None,
+            loading_run: None,
+            calculating: None,
+            save_waits: false,
             saving: false,
             file_modified: None,
             watcher: None,
@@ -1133,7 +1143,7 @@ impl Workbook {
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
             dialogs_watched: None,
-            synced: (0, 0, 0, false, false),
+            synced: Default::default(),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
@@ -1255,10 +1265,10 @@ impl Workbook {
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
-    /// over the grid: the grid's own commands wait then. Dialogs apply
-    /// their work with [`Workbook::apply`].
+    /// over the grid or a calculation is under way: the grid's own commands
+    /// wait then. Dialogs apply their work with [`Workbook::apply`].
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        if self.is_modal() {
+        if self.is_modal() || self.is_calculating() {
             return;
         }
         // Whatever is done next, a picture being cropped is cropped first.
@@ -1286,6 +1296,7 @@ impl Workbook {
             self.notice = Some(Notice::error(refusal));
         }
         self.sync_siblings(cx);
+        self.settle_calculation(cx);
         cx.notify();
     }
 
@@ -1299,7 +1310,7 @@ impl Workbook {
         f: impl FnOnce(&mut GridState),
     ) {
         if self.focus.is_focused(window) {
-            self.update(cx, f);
+            self.update_at_once(cx, f);
         } else {
             cx.propagate();
         }
@@ -1318,7 +1329,7 @@ impl Workbook {
         let active = self.state.active();
         let kept = self.state.editor().is_none() && self.state.kept_formula(active).is_some();
         if !kept {
-            self.update(cx, edit);
+            self.update_at_once(cx, edit);
             return;
         }
         let answer = window.prompt(
@@ -1333,7 +1344,7 @@ impl Workbook {
         );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
-                let _ = this.update(cx, |wb, cx| wb.update(cx, edit));
+                let _ = this.update(cx, |wb, cx| wb.update_at_once(cx, edit));
             }
         })
         .detach();
@@ -1433,6 +1444,20 @@ impl Workbook {
             return;
         }
         window.focus(&self.focus, cx);
+        // Cells are selected and pointed at, and nothing else, while a
+        // calculation is under way.
+        if self.is_calculating() {
+            let in_entry = self.state.editor().is_some()
+                && cell == self.state.active()
+                && !self.state.editing_points();
+            if in_entry {
+                self.text_mouse_down(Surface::Cell, event, window, cx);
+            } else {
+                self.update_at_once(cx, |s| s.click(cell, event.modifiers.shift));
+                self.drag = Drag::Cells;
+            }
+            return;
+        }
         if self.begin_objects(event, cx) {
             return;
         }
@@ -1598,7 +1623,7 @@ impl Workbook {
             self.drag = Drag::None;
             if let Some(target) = self.state.fill_to_adjacent() {
                 let series = !event.modifiers.control;
-                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
             }
             return;
         }
@@ -1656,7 +1681,7 @@ impl Workbook {
             }
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
-                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
             }
             // Let go where it was picked up, a press with Ctrl was a
             // Ctrl+click on a selected cell.
@@ -2000,7 +2025,7 @@ impl Workbook {
             _ => Axis::Rows,
         });
         let mut result = Ok(());
-        self.update(cx, |s| {
+        self.update_in_a_moment(cx, |s| {
             result = if insert {
                 s.insert_lines(axis)
             } else {
@@ -3700,8 +3725,8 @@ impl Workbook {
 }
 
 macro_rules! handlers {
-    ($el:expr, $cx:expr, { $($action:ty => $body:expr),* $(,)? }) => {
-        $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.update(cx, $body))))*
+    ($el:expr, $cx:expr, $run:ident, { $($action:ty => $body:expr),* $(,)? }) => {
+        $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.$run(cx, $body))))*
     };
 }
 
@@ -3765,6 +3790,8 @@ impl Render for Workbook {
         // A window that waits for another's dialog runs no command at all.
         let root = if self.waits_for_sibling() {
             root
+        } else if self.is_calculating() {
+            Self::calculating_handlers(root, cx)
         } else {
             self.all_handlers(root, cx)
         };
@@ -3852,13 +3879,21 @@ fn entering<E: IntoElement>(
 impl Workbook {
     /// The handlers of every command of the window.
     fn all_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        let root = Self::group_refusals(root, cx);
-        let root = Self::shape_keys(root, cx);
-        let root = Self::grid_handlers(root, cx);
+        let root = Self::calculating_handlers(root, cx);
+        let root = Self::number_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
         let root = Self::file_handlers(root, cx);
         self.late_handlers(root, cx)
+    }
+
+    /// The commands there are while a calculation is under way.
+    fn calculating_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
+        let root = Self::grid_handlers(root, cx);
+        let root = Self::entry_handlers(root, cx);
+        Self::window_handlers(root, cx)
     }
 
     /// The window's root, before its handlers.
@@ -3938,7 +3973,7 @@ impl Workbook {
     }
 
     fn grid_handlers(root: Div, cx: &mut Context<Self>) -> Div {
-        handlers!(root, cx, {
+        handlers!(root, cx, update_at_once, {
             MoveLeft => |s| s.key_arrow(Direction::Left, false),
             MoveRight => |s| s.key_arrow(Direction::Right, false),
             SelectUp => |s| s.arrow(Direction::Up, true),
@@ -3981,6 +4016,13 @@ impl Workbook {
             DeleteWordBack => GridState::delete_word_back,
             GoToStart => GridState::go_home,
             SelectAll => GridState::select_all,
+            Undo => GridState::undo,
+            Redo => GridState::redo,
+        })
+    }
+
+    fn number_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        handlers!(root, cx, update, {
             FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
@@ -3995,8 +4037,6 @@ impl Workbook {
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
             IncreaseDecimal => |s| s.change_decimals(1),
             DecreaseDecimal => |s| s.change_decimals(-1),
-            Undo => GridState::undo,
-            Redo => GridState::redo,
         })
     }
 
@@ -4021,27 +4061,55 @@ impl Workbook {
         Self::on_pivot_pane_actions(root, cx)
     }
 
+    /// Entries, selecting and calculating.
+    fn entry_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        handlers!(root, cx, update_at_once, {
+            AddToSelection => GridState::toggle_adding,
+            ExtendSelection => GridState::toggle_extending,
+            NextSheet => |s| s.cycle_sheet(1),
+            PreviousSheet => |s| s.cycle_sheet(-1),
+            calc::CalculateNow => GridState::calculate_now,
+            calc::CalculateSheet => GridState::calculate_sheet,
+            calc::CalculateAll => GridState::calculate_all,
+        })
+        .on_action(cx.listener(|this, _: &EditCell, window, cx| {
+            this.edit_active(GridState::toggle_edit, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &NewLine, window, cx| {
+            this.edit_active(GridState::insert_newline, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+            if this.menu_open() {
+                this.close_menu(cx);
+            } else if this.state.editor().is_some() || !this.end_calculation(cx) {
+                this.update_at_once(cx, GridState::escape);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+            this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
+        }))
+        .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+            this.step_completion_or(1, cx, |s| s.arrow(Direction::Down, false));
+        }))
+        .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+            this.accept_completion_or(cx, |s| s.tab(true));
+        }))
+        .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
+            this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
+            this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &InsertDate, window, cx| {
+            this.grid_only(window, cx, |s| s.insert_now(false));
+        }))
+        .on_action(cx.listener(|this, _: &InsertTime, window, cx| {
+            this.grid_only(window, cx, |s| s.insert_now(true));
+        }))
+    }
+
     fn command_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         validation::on_actions(styling::on_actions(root, cx), cx)
-            .on_action(cx.listener(|this, _: &EditCell, window, cx| {
-                this.edit_active(GridState::toggle_edit, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
-                this.update(cx, GridState::toggle_adding);
-            }))
-            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
-                this.update(cx, GridState::toggle_extending);
-            }))
-            .on_action(cx.listener(|this, _: &NewLine, window, cx| {
-                this.edit_active(GridState::insert_newline, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                if this.menu_open() {
-                    this.close_menu(cx);
-                } else {
-                    this.update(cx, GridState::escape);
-                }
-            }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
                 this.toggle_menu_bar(window, cx);
             }))
@@ -4059,27 +4127,6 @@ impl Workbook {
                     first_mouse: false,
                 };
                 this.cell_context_menu(this.state.active(), &event, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
-            }))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                this.step_completion_or(1, cx, |s| s.arrow(Direction::Down, false));
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.accept_completion_or(cx, |s| s.tab(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
-                this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
-                this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &InsertDate, window, cx| {
-                this.grid_only(window, cx, |s| s.insert_now(false));
-            }))
-            .on_action(cx.listener(|this, _: &InsertTime, window, cx| {
-                this.grid_only(window, cx, |s| s.insert_now(true));
             }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
@@ -4121,41 +4168,14 @@ impl Workbook {
                     this.open_calc_dialog(window, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &calc::CalculateNow, _, cx| {
-                this.update(cx, GridState::calculate_now);
-            }))
-            .on_action(cx.listener(|this, _: &calc::CalculateSheet, _, cx| {
-                this.update(cx, GridState::calculate_sheet);
-            }))
-            .on_action(cx.listener(|this, _: &calc::CalculateAll, _, cx| {
-                this.update(cx, GridState::calculate_all);
-            }))
             .on_action(cx.listener(|this, _: &sort::SortDialog, window, cx| {
                 this.open_sort_dialog(window, cx);
             }))
     }
 
-    fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+    /// Opening, saving and closing. A save waits for the calculation.
+    fn window_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
-            .on_action(
-                cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
-                    this.browse_for_template(window, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, action: &recent::OpenRecent, window, cx| {
-                    this.open_path(action.path.clone(), window, cx);
-                }),
-            )
-            .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
-            .on_action(
-                cx.listener(|_, action: &settings::SetFormulaLanguage, _, cx| {
-                    settings::set_formula_language(action.tag, cx);
-                }),
-            )
-            .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
-                settings::set_office_theme(action.theme, cx);
-            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if !this.final_and_saved() {
@@ -4165,66 +4185,78 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();
             }))
-            .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
-                window.focus(&this.focus, cx);
-                this.update(cx, GridState::add_sheet);
-            }))
-            .on_action(
-                cx.listener(|this, _: &RenameSheet, window, cx| this.start_rename(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &DeleteSheet, window, cx| this.delete_sheet(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &NextSheet, _, cx| this.update(cx, |s| s.cycle_sheet(1))),
-            )
-            .on_action(cx.listener(|this, _: &PreviousSheet, _, cx| {
-                this.update(cx, |s| s.cycle_sheet(-1));
-            }))
-            .on_action(cx.listener(|this, _: &InsertRows, _, cx| {
-                this.edit_lines(true, Some(Axis::Rows), cx);
-            }))
-            .on_action(cx.listener(|this, _: &InsertColumns, _, cx| {
-                this.edit_lines(true, Some(Axis::Cols), cx);
-            }))
-            .on_action(cx.listener(|this, _: &DeleteRows, _, cx| {
-                this.edit_lines(false, Some(Axis::Rows), cx);
-            }))
-            .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
-                this.edit_lines(false, Some(Axis::Cols), cx);
-            }))
-            .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(true, Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(true, Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(false, Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &DeleteCellsLeft, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(false, Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
-            .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
-            .on_action(cx.listener(|this, _: &HideRows, _, cx| {
-                this.hide_lines(Axis::Rows, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &UnhideRows, _, cx| {
-                this.hide_lines(Axis::Rows, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &HideColumns, _, cx| {
-                this.hide_lines(Axis::Cols, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
-                this.hide_lines(Axis::Cols, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
-            .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
-            .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }))
+    }
+
+    fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(
+            cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
+                this.browse_for_template(window, cx);
+            }),
+        )
+        .on_action(
+            cx.listener(|this, action: &recent::OpenRecent, window, cx| {
+                this.open_path(action.path.clone(), window, cx);
+            }),
+        )
+        .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
+        .on_action(
+            cx.listener(|_, action: &settings::SetFormulaLanguage, _, cx| {
+                settings::set_formula_language(action.tag, cx);
+            }),
+        )
+        .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
+            settings::set_office_theme(action.theme, cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
+            window.focus(&this.focus, cx);
+            this.update(cx, GridState::add_sheet);
+        }))
+        .on_action(cx.listener(|this, _: &RenameSheet, window, cx| this.start_rename(window, cx)))
+        .on_action(cx.listener(|this, _: &DeleteSheet, window, cx| this.delete_sheet(window, cx)))
+        .on_action(cx.listener(|this, _: &InsertRows, _, cx| {
+            this.edit_lines(true, Some(Axis::Rows), cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertColumns, _, cx| {
+            this.edit_lines(true, Some(Axis::Cols), cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteRows, _, cx| {
+            this.edit_lines(false, Some(Axis::Rows), cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
+            this.edit_lines(false, Some(Axis::Cols), cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(false, Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &DeleteCellsLeft, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(false, Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
+        .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
+        .on_action(cx.listener(|this, _: &HideRows, _, cx| {
+            this.hide_lines(Axis::Rows, true, cx);
+        }))
+        .on_action(cx.listener(|this, _: &UnhideRows, _, cx| {
+            this.hide_lines(Axis::Rows, false, cx);
+        }))
+        .on_action(cx.listener(|this, _: &HideColumns, _, cx| {
+            this.hide_lines(Axis::Cols, true, cx);
+        }))
+        .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
+            this.hide_lines(Axis::Cols, false, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
+        .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
+        .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
     }
 
     fn late_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {

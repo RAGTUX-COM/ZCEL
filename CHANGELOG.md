@@ -76,6 +76,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A long calculation no longer freezes the window, and Esc stops it. After a
+  moment the status bar says "Calculating: (8 threads) 35%", as Excel's
+  does, and the calculation goes on beside the window, where cells can be
+  selected and typed in while other commands wait. Typing makes it pause
+  until the entry is done. After Esc the cells it did not come to keep their
+  values, the status bar says "Calculate", and F9 or the next change goes
+  on. This holds for F9, for typing, clearing, filling, pasting, inserting
+  and deleting cells, for Undo, and for opening a file; a save waits for the
+  values.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -1076,6 +1085,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- MMULT gives the error of a cell that is a whole argument, as in
+  `=MMULT(A1:B2,H1:H1)` with `#N/A` in H1, before the `#VALUE!` for text in
+  the other matrix, as Excel does.
 - A fill, an outline, a shadow or a glow set on a series of a chart reaches
   its points that have a look of their own, as in Excel: an outline set on
   a pie of Excel's goes round every slice, where it changed nothing. What

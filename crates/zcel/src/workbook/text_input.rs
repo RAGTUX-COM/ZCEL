@@ -367,7 +367,7 @@ impl Workbook {
         f: impl FnOnce(&mut TextBuffer),
     ) {
         match target {
-            TextTarget::Cell => self.update(cx, |s| s.edit_text(f)),
+            TextTarget::Cell => self.update_at_once(cx, |s| s.edit_text(f)),
             TextTarget::NameBox => {
                 if let Some(b) = &mut self.name_box {
                     f(b);

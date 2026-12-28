@@ -201,7 +201,7 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
-        self.refusable(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
+        self.refusable_in_a_moment(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
     }
 
     /// The copy of cells the clipboard's `item` is: this window's own, or
