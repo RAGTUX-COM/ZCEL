@@ -6,11 +6,10 @@
 //! variable of LET or a parameter of LAMBDA spelt like one, from where it
 //! is named to the end of the call.
 
-use std::ops::Range;
-
 use super::functions;
 use super::parse::{
-    RangeText, SheetLookup, Spanned, Token, quote_sheet_name, rewrite_tokens, split_qualified_ends,
+    RangeText, SheetLookup, Token, bound_params, quote_sheet_name, rewrite_tokens,
+    split_qualified_ends,
 };
 
 /// A defined name being renamed, for the text of one formula.
@@ -21,11 +20,15 @@ pub(crate) struct Renaming<'a> {
     /// (without its quotes and `!`), is the one being renamed: a sheet may
     /// have a name of its own spelt like the book's.
     pub(crate) ours: &'a dyn Fn(Option<&str>) -> bool,
+    /// Whether the new name, written where the old one stood (alone or
+    /// after this prefix), would mean another.
+    pub(crate) hidden: &'a dyn Fn(Option<&str>) -> bool,
     pub(crate) sheets: SheetLookup<'a>,
     /// Whether the word may be a table's too, with brackets after it.
     pub(crate) tables: bool,
     /// A sheet from which the new name is seen, to write before it where a
-    /// variable of LET or LAMBDA spelt like it would be read instead.
+    /// variable of LET or LAMBDA, or a name of the formula's sheet, spelt
+    /// like it would be read instead.
     pub(crate) seen_from: &'a str,
 }
 
@@ -37,9 +40,7 @@ pub(crate) fn rename_name(src: &str, renaming: &Renaming) -> Option<String> {
     }
     let tokens = split_qualified_ends(rewrite_tokens(src), renaming.sheets);
     let old = renaming.old.to_lowercase();
-    let new = renaming.new.to_lowercase();
-    let bound = bindings(&tokens);
-    let is_bound = |i: usize, name: &str| bound.iter().any(|(n, at)| n == name && at.contains(&i));
+    let bound = bound_params(&tokens);
     let mut out = String::with_capacity(src.len() + 16);
     let mut copied = 0;
     // The end of whole columns, `OLD:ONE`, whose letters are no names.
@@ -72,12 +73,17 @@ pub(crate) fn rename_name(src: &str, renaming: &Renaming) -> Option<String> {
             Some(Token::Sheet(prefix)) => Some(prefix.as_str()),
             _ => None,
         };
-        if prefix.is_none() && is_bound(i, &old) || !(renaming.ours)(prefix) {
+        if prefix.is_none() && bound.binds(i, &old) || !(renaming.ours)(prefix) {
             continue;
         }
-        out.push_str(&src[copied..*start]);
-        // Only a name that is not called can have a sheet before it.
-        if prefix.is_none() && !called && is_bound(i, &new) {
+        let hidden = (renaming.hidden)(prefix);
+        // Another sheet comes in the place of the one there is.
+        let from = match prefix {
+            Some(_) if hidden => tokens[i - 1].1,
+            _ => *start,
+        };
+        out.push_str(&src[copied..from]);
+        if hidden || prefix.is_none() && bound.binds(i, renaming.new) {
             out.push_str(&quote_sheet_name(renaming.seen_from));
             out.push('!');
         }
@@ -102,61 +108,6 @@ fn may_name(src: &str, name: &str) -> bool {
     windows.any(|w| w.eq_ignore_ascii_case(name))
 }
 
-/// The names LET and LAMBDA give, lower-cased, each with the tokens in
-/// which it is meant: where it is given, and from after its value on. The
-/// value of a LET variable is worked out before there is one, so in
-/// `LET(Rate,Rate+1,Rate)` the second is the name outside.
-fn bindings(tokens: &[Spanned]) -> Vec<(String, Range<usize>)> {
-    let mut out = Vec::new();
-    for (i, (token, _, _)) in tokens.iter().enumerate() {
-        let Token::Ident(function) = token else {
-            continue;
-        };
-        let lambda = function.eq_ignore_ascii_case("LAMBDA");
-        if !lambda && !function.eq_ignore_ascii_case("LET")
-            || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen)
-        {
-            continue;
-        }
-        let mut starts = vec![i + 2];
-        let mut depth = 0usize;
-        let mut end = tokens.len();
-        for (j, (token, _, _)) in tokens.iter().enumerate().skip(i + 1) {
-            match token {
-                Token::LParen | Token::LBrace => depth += 1,
-                Token::RParen | Token::RBrace => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        end = j;
-                        break;
-                    }
-                }
-                Token::Comma if depth == 1 => starts.push(j + 1),
-                _ => {}
-            }
-        }
-        let named = starts.len() - 1;
-        for (k, &at) in starts[..named].iter().enumerate() {
-            if !lambda && k % 2 == 1 {
-                continue;
-            }
-            let (Some((Token::Ident(name), _, _)) | Some((Token::Bracket(name), _, _))) =
-                tokens.get(at)
-            else {
-                continue;
-            };
-            let name = name.trim().to_lowercase();
-            let from = match lambda {
-                true => at,
-                false => starts.get(k + 2).copied().unwrap_or(end),
-            };
-            out.push((name.clone(), at..at + 1));
-            out.push((name, from..end));
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +118,7 @@ mod tests {
             old: "Old",
             new: "New",
             ours: &|prefix| prefix.is_none_or(|p| p.eq_ignore_ascii_case("Data")),
+            hidden: &|_| false,
             sheets: &|name| (name == "Data" || name == "My Data").then_some(SheetId(0)),
             seen_from: "My Data",
             tables: false,
@@ -217,6 +169,10 @@ mod tests {
                 "SUM(LET(z,New,LET(Old,3,Old)),New)",
             ),
             ("LET(a,{1,2},Old,3,a+Old)", "LET(a,{1,2},Old,3,a+Old)"),
+            (
+                "LET(a,\"),(\",b,'a,(b'!Old+T[[a],[b]],Old,3,a+Old)",
+                "LET(a,\"),(\",b,'a,(b'!Old+T[[a],[b]],Old,3,a+Old)",
+            ),
             ("MAP(Old,LAMBDA(q,q*2))", "MAP(New,LAMBDA(q,q*2))"),
         ] {
             assert_eq!(renamed(src), new);
@@ -232,6 +188,10 @@ mod tests {
             "LET(New,5,New+'My Data'!New)"
         );
         assert_eq!(renamed("LET(New,Old,New)+Old"), "LET(New,New,New)+New");
+        assert_eq!(
+            renamed("LET(New,5,New+Old(3))"),
+            "LET(New,5,New+'My Data'!New(3))"
+        );
     }
 
     #[test]

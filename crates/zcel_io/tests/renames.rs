@@ -165,3 +165,88 @@ fn renamed_names_are_saved() {
         assert_eq!(again.display(one, sum), book.display(one, sum), "{kind}");
     }
 }
+
+/// Excel's own files after `Old` was called `Neu`, `Fn` `Gn` and `SO` `SN`
+/// where formulas have variables spelt so: `LET(Neu,5,Neu+Neu)` to look at,
+/// and 12 where `Neu` is 7.
+#[test]
+fn a_name_and_a_variable_of_one_spelling_are_told_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    for from in ["variables.xlsx", "variables.xlsb"] {
+        let book = load(from);
+        assert_variables(&book, from);
+        for kind in ["xlsx", "xlsb", "ods"] {
+            let path = dir.path().join(format!("again.{kind}"));
+            let options = zcel_io::SaveOptions::default();
+            zcel_io::save_with(&book, book.first_sheet(), &path, None, options).unwrap();
+            let again = zcel_io::load(&path).unwrap().book;
+            assert_variables(&again, &format!("{from} as {kind}"));
+            if kind != "xlsx" {
+                continue;
+            }
+            // Excel opens no workbook with a variable that has no prefix.
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            let mut xml = String::new();
+            let mut part = zip.by_name("xl/worksheets/sheet1.xml").unwrap();
+            std::io::Read::read_to_string(&mut part, &mut xml).unwrap();
+            let rule = "_xlfn.LET(_xlpm.Neu,5,_xlpm.Neu+Sheet1!Neu)=12</formula";
+            assert_eq!(xml.matches(rule).count(), 2, "{xml}");
+            assert!(
+                !xml.contains("!_xlpm.") && !xml.contains("LET(Neu"),
+                "{xml}"
+            );
+        }
+    }
+}
+
+fn assert_variables(book: &Book, what: &str) {
+    let mut book = book.clone();
+    book.calculate_all();
+    let one = book.first_sheet();
+    let shown = [
+        "8",
+        "12",
+        "14",
+        "9",
+        "20",
+        "25",
+        "12",
+        "20",
+        "9_xlpm.q,",
+        "7",
+        "6",
+        "12",
+    ];
+    for (row, want) in shown.iter().enumerate() {
+        let at = CellRef::new(row as u32, 0);
+        let have = book.display(one, at).unwrap_or_default();
+        assert_eq!(have, *want, "{what} {at} {:?}", book.input(one, at));
+    }
+    let two = book.sheet_ids()[1];
+    assert_eq!(
+        book.display(two, CellRef::new(0, 0)).unwrap(),
+        "25",
+        "{what}"
+    );
+    assert_eq!(
+        book.display(two, CellRef::new(1, 0)).unwrap(),
+        "12",
+        "{what}"
+    );
+    let input = book.input(one, CellRef::new(1, 0)).unwrap().into_owned();
+    assert_eq!(input, "=LET(Neu,5,Neu+Sheet1!Neu)", "{what}");
+    // Entered again it means what it did.
+    book.set_input(one, CellRef::new(1, 0), &input).unwrap();
+    assert_eq!(
+        book.display(one, CellRef::new(1, 0)).unwrap(),
+        "12",
+        "{what}"
+    );
+    let rule = format!("{:?}", book.conditional_rules(one)[0].rule);
+    assert!(
+        rule.contains("LET(Neu,5,Neu+Sheet1!Neu)=12"),
+        "{what} {rule}"
+    );
+    let check = &book.validations(one)[0].validation().formula1;
+    assert_eq!(check, "LET(Neu,5,Neu+Sheet1!Neu)=12", "{what}");
+}

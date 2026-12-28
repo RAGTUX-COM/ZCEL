@@ -547,6 +547,15 @@ mod tests {
         assert_eq!(s.undo.len(), steps);
         assert_eq!(typed(&s, "C1"), "=Rate");
         assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+        // Nor is the definition when a formula would grow too long.
+        let long = format!("=Rate{}", "+Rate".repeat(1200));
+        s.set_cell(at("C2"), &long).unwrap();
+        let steps = s.undo.len();
+        let e = s.edit_name(("Rate", None), "Rates_of_tax", None, "9");
+        assert!(e.unwrap_err().contains("8192"));
+        assert_eq!(s.undo.len(), steps);
+        assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+        assert_eq!(typed(&s, "C1"), "=Rate");
         // Nothing of a workbook marked as final is changed.
         s.set_final(true);
         let _ = s.edit_name(("Rate", None), "Tax", None, "2");

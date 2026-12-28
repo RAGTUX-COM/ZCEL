@@ -7,6 +7,8 @@
 //! the cells it spills into hold only cached values, which loading skips
 //! so the formula can spill there again.
 
+use std::borrow::Cow;
+
 use rust_xlsxwriter::{Format as XlsxFormat, Formula, Worksheet};
 use zcel_core::{Book, CellError, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
 
@@ -15,12 +17,17 @@ use crate::{Error, package};
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007, and the ranges of an advanced
 /// filter, a print area and print titles by the names they have in the
-/// book.
-pub(crate) fn strip_prefixes(text: &str) -> String {
-    let text = text
+/// book. `seen_from` gives a sheet from which formulas here see a name,
+/// to write before one a variable of LET or LAMBDA hides
+/// ([`formula::params_from_file`]).
+pub(crate) fn strip_prefixes(text: &str, seen_from: &dyn Fn(&str) -> String) -> String {
+    let named = match text.contains("_xlpm.") {
+        true => Cow::Owned(formula::params_from_file(text, seen_from)),
+        false => Cow::Borrowed(text),
+    };
+    let text = named
         .replace("_xlfn._xlws.", "")
         .replace("_xlfn.", "")
-        .replace("_xlpm.", "")
         .replace("_xleta.", "")
         .replace("_xlnm.Criteria", zcel_core::CRITERIA_NAME)
         .replace("_xlnm.Extract", zcel_core::EXTRACT_NAME)
@@ -287,12 +294,13 @@ pub(crate) fn future_prefixes(src: &str) -> String {
 }
 
 /// Formula text as zcel writes it, from the text in a file.
-pub(crate) fn from_file(text: &str) -> String {
+/// `seen_from`: see [`strip_prefixes`].
+pub(crate) fn from_file(text: &str, seen_from: &dyn Fn(&str) -> String) -> String {
     // Most formulas have none of what is translated, and each translation
     // tokenizes the whole text, so they are only made where the text
     // holds what they look for.
     let mut src = if text.contains("_xl") {
-        strip_prefixes(text)
+        strip_prefixes(text, seen_from)
     } else {
         text.to_owned()
     };
@@ -332,6 +340,14 @@ pub(crate) fn to_file(src: &str) -> String {
     } else {
         src
     }
+}
+
+/// The formula of a conditional format or a validation rule as files store
+/// it. Excel refuses a whole workbook over a LET or LAMBDA whose names
+/// have no prefix.
+pub(crate) fn rule_to_file(src: &str) -> String {
+    let src = formula::eta_to_file(&formula::canonical(src));
+    future_prefixes(&formula::params_to_file(&src))
 }
 
 /// What stands between a function's name and its bracket while the writer
@@ -541,10 +557,16 @@ mod tests {
 
     #[test]
     fn prefixes_of_newer_functions_are_stripped() {
-        assert_eq!(strip_prefixes("_xlfn.CONCAT(A1,B1)"), "CONCAT(A1,B1)");
-        assert_eq!(strip_prefixes("_xlfn._xlws.SORT(A1:A3)"), "SORT(A1:A3)");
         assert_eq!(
-            strip_prefixes("SUM(_xlfn._xlws.FILTER(A:A,B:B>1))"),
+            strip_prefixes("_xlfn.CONCAT(A1,B1)", &|_| String::new()),
+            "CONCAT(A1,B1)"
+        );
+        assert_eq!(
+            strip_prefixes("_xlfn._xlws.SORT(A1:A3)", &|_| String::new()),
+            "SORT(A1:A3)"
+        );
+        assert_eq!(
+            strip_prefixes("SUM(_xlfn._xlws.FILTER(A:A,B:B>1))", &|_| String::new()),
             "SUM(FILTER(A:A,B:B>1))"
         );
     }
@@ -604,7 +626,7 @@ mod tests {
                 "DSUM(A1:B4,\"V\",Criteria)+ROWS(Extract)",
             ),
         ] {
-            assert_eq!(from_file(file), ours);
+            assert_eq!(from_file(file, &|_| "My Data".to_owned()), ours);
         }
     }
 }

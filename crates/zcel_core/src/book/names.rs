@@ -159,6 +159,8 @@ pub enum NameError {
     NoSuchName,
     /// There is a name spelt like it.
     Taken,
+    /// With it, a formula would be longer than one can be.
+    FormulaTooLong,
     Formula(FormulaError),
 }
 
@@ -173,6 +175,10 @@ impl fmt::Display for NameError {
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
             Self::NoSuchName => f.write_str("That name no longer exists"),
             Self::Taken => f.write_str("The name you entered already exists. Enter a unique name."),
+            Self::FormulaTooLong => f.write_str(
+                "With this name a formula that uses it would be longer than 8192 characters. \
+                 Enter a shorter name.",
+            ),
             Self::Formula(e) => write!(f, "The definition is not a valid formula: {e}"),
         }
     }

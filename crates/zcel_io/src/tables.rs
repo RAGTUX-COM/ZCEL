@@ -42,7 +42,7 @@ pub(crate) fn read_tables(
             let Some(xml) = archive.read_entry(&target) else {
                 continue;
             };
-            if let Some(table) = parse_table(&xml, sheet, &dxfs) {
+            if let Some(table) = parse_table(&xml, (sheet, &sheet_name), &dxfs) {
                 out.push(FileTable { table });
             }
         }
@@ -93,7 +93,7 @@ fn resolve_target(dir: &str, target: &str) -> String {
 
 pub(crate) fn parse_table(
     xml: &str,
-    sheet: SheetId,
+    (sheet, sheet_name): (SheetId, &str),
     dxfs: &[Option<zcel_core::Color>],
 ) -> Option<Table> {
     let mut reader = Reader::from_str(xml);
@@ -182,7 +182,7 @@ pub(crate) fn parse_table(
                 if let Some(column) = columns.last_mut() {
                     // As cells' formulas are read, so that the column's
                     // cells are seen to hold it.
-                    let text = crate::arrays::from_file(&formula_text);
+                    let text = crate::arrays::from_file(&formula_text, &|_| sheet_name.to_owned());
                     if in_formula == Some(true) {
                         column.calculated_formula = Some(text);
                     } else {

@@ -1328,6 +1328,14 @@ ordinary code changes meet the optimised build before a tag.
   controls, and the other workbooks open. A sheet's name and the
   workbook's of the same spelling are told apart; variables of `LET` and
   `LAMBDA` and text in quotes stay. One Undo takes all of it back.
+- A workbook with `LET` or `LAMBDA` in a conditional format or a validation
+  rule, or with an array constant before a later variable of `LET`
+  (`=LET(x,{1,2},y,3,SUM(x)+y)`), was saved so that Excel refused to open
+  it. `=LET(Tax,Tax+1,Tax)` gave `#NAME?` in Excel after saving.
+- In Excel's files a defined name beside a variable of `LET` or `LAMBDA`
+  spelt alike was taken for the variable, which gave another number. It is
+  shown as `Sheet1!Tax` now. A `LAMBDA` a name holds can be called with a
+  sheet before it, `=Sheet1!AddOne(3)`.
 - A print area that is a name of up to three letters (`=Tax`) is read from a
   file as that name, not as the column of those letters.
 - Renaming a table, or typing a new heading, is followed by formulas zcel

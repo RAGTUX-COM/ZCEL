@@ -12,6 +12,7 @@
 //! the dependency index and their values. Only those that a changed name
 //! hides or uncovers something for are worked out again.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -113,9 +114,18 @@ impl Book {
             return Ok(Rewritten::default());
         }
         let lower = old.to_lowercase();
-        let (affected_names, affected) = match lower == new.to_lowercase() {
-            true => (HashSet::new(), HashSet::new()),
-            false => self.names_unsettled(&lower, &new.to_lowercase()),
+        let renamed = lower != new.to_lowercase();
+        // The new name of the whole book is not seen from sheets that have
+        // one of their own spelt so. What uses it there says a sheet from
+        // which it is, or it would come to mean the sheet's.
+        let hides =
+            |s: SheetId| renamed && scope.is_none() && self.names.find(new, Some(s)).is_some();
+        let all = self.sheet_ids();
+        let hidden = all.iter().any(|&s| hides(s));
+        let lone = all.iter().copied().find(|&s| !hides(s));
+        let (affected_names, affected) = match renamed {
+            true => self.names_unsettled(&lower, &new.to_lowercase(), hidden && lone.is_none()),
+            false => (HashSet::new(), HashSet::new()),
         };
         let file = file.map(str::to_lowercase);
         // The only one of its spelling is meant by the definitions of the
@@ -126,8 +136,10 @@ impl Book {
             .filter(|n| n.name().to_lowercase() == lower)
             .count()
             == 1;
-        let first = self.first_sheet();
         let sheets = |name: &str| self.worksheet_by_name(name);
+        // Excel takes such a name, and then cannot save the workbook as
+        // .xlsx. Here the formula could not be read again.
+        let too_long = Cell::new(false);
         let rewrite = |on: Option<SheetId>, src: &str| {
             let seen = |sheet| self.resolve_name(sheet, &old) == Some(place);
             let ours = |prefix: Option<&str>| {
@@ -147,15 +159,26 @@ impl Book {
                     _ => false,
                 }
             };
+            let hidden = |prefix: Option<&str>| {
+                lone.is_some()
+                    && match prefix {
+                        Some(prefix) => self.sheet_by_name(prefix).is_some_and(hides),
+                        None => on.map_or(hidden, hides),
+                    }
+            };
+            let seen_from = on.or(scope).filter(|&s| !hides(s)).or(lone);
             let renaming = Renaming {
                 old: &old,
                 new,
                 ours: &ours,
+                hidden: &hidden,
                 sheets: &sheets,
-                seen_from: self.sheet_name(on.or(scope).unwrap_or(first)),
+                seen_from: self.sheet_name(seen_from.unwrap_or_else(|| self.first_sheet())),
                 tables: false,
             };
-            formula::rename_name(src, &renaming)
+            let text = formula::rename_name(src, &renaming)?;
+            too_long.set(too_long.get() || text.chars().count() > formula::MAX_FORMULA_CHARS);
+            Some(text)
         };
         let uses = |expr: &Expr| {
             let mut found = false;
@@ -164,6 +187,9 @@ impl Book {
             found || super::external::reads_external(expr)
         };
         let mut after = self.texts_rewritten(&rewrite, &uses, true);
+        if too_long.get() {
+            return Err(NameError::FormulaTooLong);
+        }
         let names = after.names.get_or_insert_with(|| self.names.clone());
         names.rename(place, new);
         after.affected = self.formulas_naming(&affected, &affected_names);
@@ -179,11 +205,17 @@ impl Book {
 
     /// The words that may mean something else once the name `old` is
     /// called `new` (both lower-cased): `new` in formulas, and, in either,
-    /// the names whose definitions depend on that.
-    fn names_unsettled(&self, old: &str, new: &str) -> (HashSet<String>, HashSet<String>) {
+    /// the names whose definitions depend on that. For `hidden`, every sheet
+    /// has a name called `new` already, which what uses `old` comes to mean.
+    fn names_unsettled(
+        &self,
+        old: &str,
+        new: &str,
+        hidden: bool,
+    ) -> (HashSet<String>, HashSet<String>) {
         let alike = |n: &&super::DefinedName| n.name().to_lowercase() == old;
         // A definition of the whole book means one of several by who uses it.
-        let several = self.names.iter().filter(alike).count() > 1;
+        let several = hidden || self.names.iter().filter(alike).count() > 1;
         let mut unsettled: HashSet<String> = HashSet::new();
         loop {
             let before = unsettled.len();
@@ -205,7 +237,11 @@ impl Book {
         if unsettled.contains(old) {
             unsettled.insert(new.to_owned());
         }
-        (unsettled, HashSet::from([new.to_owned()]))
+        let mut used = HashSet::from([new.to_owned()]);
+        if hidden {
+            used.insert(old.to_owned());
+        }
+        (unsettled, used)
     }
 
     /// The formulas in cells that use one of these names (lower-cased).
@@ -276,6 +312,7 @@ impl Book {
             old,
             new,
             ours: &ours,
+            hidden: &|_| false,
             sheets: &sheets,
             seen_from: "",
             tables: true,
@@ -825,6 +862,204 @@ mod tests {
         println!("taken back in {:?}", start.elapsed());
         assert_eq!(book.get(s, last), Some(&odd));
         assert_eq!(input(&book, s, "D99999"), "=SUM(Rate)+A99999");
+    }
+
+    /// Excel 16 (build 20625) goes on giving what the formulas gave; there
+    /// they read `=Tax`, and mean the sheet's once saved and opened again.
+    #[test]
+    fn a_name_that_a_sheet_has_too_keeps_its_formulas_values() {
+        let (mut book, one) = book();
+        let two = book.add_sheet(None, None).unwrap();
+        book.define_name("Rate", None, "1").unwrap();
+        book.define_name("Tax", Some(one), "20").unwrap();
+        book.define_name("Uses", None, "Rate+1").unwrap();
+        let cells = [
+            ("C1", "=Rate", "=Sheet2!Tax", "1"),
+            ("C2", "=Sheet1!Rate+Tax", "=Sheet2!Tax+Tax", "21"),
+            ("C3", "=Uses", "=Uses", "2"),
+        ];
+        for (cell, formula, _, _) in cells {
+            book.set_input(one, at(cell), formula).unwrap();
+        }
+        book.set_input(two, at("C1"), "=Rate").unwrap();
+        let was = book.rename_name("Rate", None, "Tax", None).unwrap();
+        for _ in 0..2 {
+            for (cell, _, formula, shown) in cells {
+                assert_eq!(input(&book, one, cell), formula);
+                assert_eq!(show(&book, one, cell), shown, "{cell}");
+            }
+            assert_eq!(input(&book, two, "C1"), "=Tax");
+            assert_eq!(book.name_formula("Uses", None), Some("Sheet2!Tax+1"));
+            book.calculate_all();
+        }
+        book.swap_rewritten(was);
+        assert_eq!(input(&book, one, "C2"), "=Sheet1!Rate+Tax");
+    }
+
+    #[test]
+    fn a_name_that_makes_a_formula_too_long_is_refused() {
+        // Two thousand signs in a row go deep, unoptimised above all.
+        let run = std::thread::Builder::new().stack_size(64 << 20);
+        run.spawn(rename_in_a_long_formula).unwrap().join().unwrap();
+    }
+
+    fn rename_in_a_long_formula() {
+        let (mut book, s) = book();
+        book.define_name("q_", None, "1").unwrap();
+        let long = format!("=q_{}", "+q_".repeat(2700));
+        book.set_input(s, at("C1"), &long).unwrap();
+        book.set_input(s, at("C2"), "=q_").unwrap();
+        let err = book.rename_name("q_", None, "quota", None).unwrap_err();
+        assert_eq!(err, NameError::FormulaTooLong);
+        assert_eq!(input(&book, s, "C2"), "=q_");
+        assert_eq!(show(&book, s, "C1"), "2701");
+        book.rename_name("q_", None, "qt", None).unwrap();
+        assert_eq!(input(&book, s, "C2"), "=qt");
+    }
+
+    /// Only what means the renamed name of that very workbook follows.
+    #[test]
+    fn another_workbook_follows_its_own_link_alone() {
+        const A: &str = r"C:\a\Source.xlsx";
+        let (mut book, s) = book();
+        for path in [A, r"C:\b\Source.xlsx"] {
+            book.add_external(path);
+        }
+        // Its own of that spelling, and one that comes to be spelt so.
+        book.define_name("Tax", None, "1").unwrap();
+        for (cell, formula, new) in [
+            (
+                "C1",
+                r"='C:\a\Source.xlsx'!Rate*2",
+                r"='C:\a\Source.xlsx'!Tax*2",
+            ),
+            (
+                "C2",
+                r"='C:\b\Source.xlsx'!Rate",
+                r"='C:\b\Source.xlsx'!Rate",
+            ),
+            ("C3", "=SUM(Rate,Sheet1!Rate)", "=SUM(Rate,Sheet1!Rate)"),
+            (
+                "C4",
+                r#"="'C:\a\Source.xlsx'!Rate"&'C:\a\Source.xlsx'!Rate2"#,
+                r#"="'C:\a\Source.xlsx'!Rate"&'C:\a\Source.xlsx'!Rate2"#,
+            ),
+            (
+                "C5",
+                r"=LET(Rate,5,Rate+'C:\a\Source.xlsx'!Rate+Tax)",
+                r"=LET(Rate,5,Rate+'C:\a\Source.xlsx'!Tax+Tax)",
+            ),
+            (
+                "C6",
+                r"='C:\a\[Source.xlsx]Rate'!A1",
+                r"='C:\a\[Source.xlsx]Rate'!A1",
+            ),
+        ] {
+            book.set_input(s, at(cell), formula).unwrap();
+            let was = input(&book, s, cell);
+            assert!(
+                !book.follow_name_of(A, Some("Sheet1"), "Rate", "Tax"),
+                "{cell}"
+            );
+            let follows = formula != new;
+            assert_eq!(
+                book.follow_name_of(A, None, "Rate", "Tax"),
+                follows,
+                "{cell}"
+            );
+            assert_eq!(input(&book, s, cell), new, "{cell}");
+            // Taken back there, it is taken back here.
+            book.follow_name_of(A, None, "Tax", "Rate");
+            assert_eq!(input(&book, s, cell), was, "{cell}");
+            assert_eq!(book.names().len(), 2);
+            book.set_input(s, at(cell), "").unwrap();
+        }
+    }
+
+    /// Names of cells, of formulas and of one another, on two sheets,
+    /// renamed one after another and taken back: every value is what a full
+    /// calculation gives, and every text what it was.
+    #[test]
+    fn values_are_those_of_a_full_calculation() {
+        // Names that call one another go deep, unoptimised above all.
+        let run = std::thread::Builder::new().stack_size(256 << 20);
+        run.spawn(rename_at_random).unwrap().join().unwrap();
+    }
+
+    fn rename_at_random() {
+        let mut seed = 7u64;
+        let mut pick = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        const WORDS: [&str; 6] = ["Aa", "Bb", "Cc", "Tax", "R_1", "\u{e9}t\u{e9}"];
+        let all = |book: &Book| -> Vec<String> {
+            let mut out = Vec::new();
+            for sheet in book.sheet_ids() {
+                for row in 0..12 {
+                    let cell = CellRef::new(row, 3);
+                    let text = book.input(sheet, cell).unwrap_or_default();
+                    out.push(format!("{text} {:?}", book.get(sheet, cell)));
+                }
+            }
+            out.extend(
+                book.names()
+                    .iter()
+                    .map(|n| format!("{} {}", n.name(), n.formula())),
+            );
+            out
+        };
+        let mut done = 0;
+        for _ in 0..60 {
+            let (mut book, one) = book();
+            let two = book.add_sheet(None, None).unwrap();
+            let scopes = [None, Some(one), Some(two)];
+            for _ in 0..5 {
+                let (w, v) = (WORDS[pick(6)], WORDS[pick(6)]);
+                let text = match pick(4) {
+                    0 => format!("Sheet1!$A${}", pick(3) + 1),
+                    1 => format!("{}*2", pick(9)),
+                    2 => format!("LAMBDA({v},{v}+{w})(1)"),
+                    _ => format!("{v}+1"),
+                };
+                book.define_name(w, scopes[pick(3)], &text).unwrap();
+            }
+            for sheet in [one, two] {
+                for row in 0..12 {
+                    let (w, v) = (WORDS[pick(6)], WORDS[pick(6)]);
+                    let text = match pick(6) {
+                        0 => format!("={w}+{v}"),
+                        1 => format!("=LET({w},{{1,2}},{v},{v}+1,SUM({w})+{v}+Sheet1!{w})"),
+                        2 => format!("=Sheet1!{w}&\"{w}\"&{v}"),
+                        3 => format!("=IFERROR({w},D{}+1)", (row + 5) % 12 + 1),
+                        4 => format!("=INDIRECT(\"{w}\")"),
+                        _ => format!("=SUM({w},Sheet1!A1)"),
+                    };
+                    book.set_input(sheet, CellRef::new(row, 3), &text).unwrap();
+                }
+            }
+            book.calculate_all();
+            let mut steps = Vec::new();
+            for _ in 0..6 {
+                let (old, new, scope) = (WORDS[pick(6)], WORDS[pick(6)], scopes[pick(3)]);
+                let was = all(&book);
+                if let Ok(step) = book.rename_name(old, scope, new, None) {
+                    done += 1;
+                    let shown = all(&book);
+                    let mut full = book.clone();
+                    full.calculate_all();
+                    assert_eq!(shown, all(&full), "{old} to {new} in {scope:?}");
+                    steps.push((step, was));
+                }
+            }
+            for (step, was) in steps.into_iter().rev() {
+                book.swap_rewritten(step);
+                assert_eq!(all(&book), was, "taken back");
+            }
+        }
+        assert!(done > 40, "{done}");
     }
 
     /// Under manual calculation what is not worked out shows what it did.

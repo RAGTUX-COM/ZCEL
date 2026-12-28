@@ -59,10 +59,16 @@ impl GridState {
             }
         }
         let file = self.own_file().map(str::to_owned);
-        let was = self
-            .book
-            .rename_name(old, scope, new, file.as_deref())
-            .map_err(refused)?;
+        let was = match self.book.rename_name(old, scope, new, file.as_deref()) {
+            Ok(was) => was,
+            Err(e) => {
+                // The definition is as it was too.
+                for step in self.undo.split_off(undo_len).into_iter().rev() {
+                    let _ = self.revert(step);
+                }
+                return Err(refused(e));
+            }
+        };
         self.record_rename(RenameStep {
             was,
             scope,
