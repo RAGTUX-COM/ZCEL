@@ -36,7 +36,10 @@ fn edit_moment(
     locale: &EntryLocale,
     system: DateSystem,
 ) -> Option<String> {
-    let serial = if (0. ..1.).contains(&n) {
+    let (shows_date, shows_time) = format.shows_date_and_time();
+    // A time of day has no date, unless its format shows one: that is
+    // January 1 of 1904 in a workbook that counts from there.
+    let serial = if (0. ..1.).contains(&n) && !shows_date {
         n
     } else {
         system.to_1900(n)
@@ -45,7 +48,6 @@ fn edit_moment(
     let day = serial.floor();
     let seconds = whole_seconds(serial - day) % 86_400;
     serial_to_datetime(day)?;
-    let (shows_date, shows_time) = format.shows_date_and_time();
     let mut out = String::new();
     if shows_date || serial >= 1. {
         out = NumberFormat::new(locale.short_date).format(day);
@@ -74,4 +76,22 @@ fn whole_seconds(part: f64) -> i64 {
     // One rounding for the product and the difference together.
     let past_half = part.mul_add(DAY, -(below + 0.5)) >= 0.;
     below as i64 + i64::from(past_half)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Typed again, `1/0/1900` would be a text.
+    #[test]
+    fn the_first_day_of_1904_is_edited_as_that_day() {
+        let edit = |n, format: &str| {
+            let format = NumberFormat::new(format.to_owned());
+            edit_number(n, Some(&format), &EntryLocale::EN_US, DateSystem::From1904)
+        };
+        assert_eq!(edit(0., "m/d/yyyy"), "1/1/1904");
+        assert_eq!(edit(0.5, "m/d/yyyy h:mm"), "1/1/1904  12:00:00 PM");
+        assert_eq!(edit(0.5, "h:mm"), "12:00:00 PM");
+        assert_eq!(edit(1., "m/d/yyyy"), "1/2/1904");
+    }
 }

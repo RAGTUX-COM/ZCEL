@@ -517,3 +517,34 @@ fn values_of_data_tables_are_written_as_results() {
     }
     assert_eq!((texts, numbers), (vec![8, 6, 6, 6, 6], vec![5; 4]));
 }
+
+/// A date a filter shows is written as Excel writes it: it refuses the
+/// whole workbook for a record without the six bytes it does not use.
+#[test]
+fn dates_of_filters_are_as_long_as_excel_wants() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/date-filters.xlsx");
+    let book = zcel_io::load(&from).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    zcel_io::save_as(&book, book.first_sheet(), &to, Some(&from)).unwrap();
+    let date = |sheet: usize| {
+        let name = format!("xl/worksheets/sheet{sheet}.bin");
+        let bytes = saved::bytes(&to, &name);
+        let all = records(&bytes);
+        let (_, data) = all.iter().find(|(kind, _)| *kind == 175).unwrap();
+        data.to_vec()
+    };
+    // All of 2024, and one second of a day.
+    assert_eq!(
+        date(1),
+        [
+            0xE8, 7, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
+    );
+    assert_eq!(
+        date(6),
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 12, 0, 30, 0, 30, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0
+        ]
+    );
+}

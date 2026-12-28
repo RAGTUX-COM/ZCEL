@@ -1330,6 +1330,39 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A formula that gives a function by its name, such as
+  `=GROUPBY(A1:A9,B1:B9,SUM)` or `=MAP(A1:A3,SQRT)`, works in Excel after
+  saving as `.ods`. It was `#NAME?` or `#VALUE!`.
+- A formula that says `=R2C2`, `=R*2` or `=C` in a workbook in A1 means
+  the cells it names in the R1C1 style, as in Excel, in cells, in names
+  and in Go To. It was `#NAME?`, and Excel refused to open the whole
+  workbook zcel saved with it.
+- In a workbook with dates from 1904, a cell holding January 1, 1904 is
+  edited as `1/1/1904`. It was `1/0/1900`, which Enter made a text.
+- In a filtered list, Delete, Clear, Ctrl+Enter, Ctrl+D, formats and
+  deleting rows leave the rows alone that the filter hides, as in Excel.
+  They took them along: deleting the rows of one customer from a list
+  filtered by that customer deleted the others between them too, without
+  a word. Cells in a filtered list no longer move past hidden rows; zcel
+  says so, as Excel does. Thousands of rows apart from one another are
+  deleted in a moment.
+- Saving a large workbook takes about a tenth less time again: each
+  sheet was written a second time to put in heights of rows, also when
+  every row had the usual one.
+- Texts sort as in Excel, as words do in a dictionary: `Äpfel` beside
+  `Apfel` and before `Zaun`, where letters with accents came after `z`,
+  and `co-op` beside `coop`. `<` and `>` in formulas, `COUNTIF` and the
+  like, `MATCH`, `VLOOKUP` and `XLOOKUP` in sorted lists, `SORT`, filters
+  and PivotTables go by the same order, and give Excel's results where
+  they did not.
+- Excel opens workbooks with a column filtered by years, months or days
+  that zcel saved as `.xls` or `.xlsb`. It refused the whole file. Such
+  filters are also read whole from the files Excel writes: their dates
+  and the empty cells and texts beside them were left out of `.xlsb`
+  ones, and their hours and minutes changed places in `.xls` ones.
+- `=SUM(AddOne(A1:A5))`, with a `LAMBDA` that has a name or a macro's
+  function, gives the same number in Excel after it was saved as `.xlsb`
+  or `.xls`; Excel read it as `=SUM(@AddOne(A1:A5))`.
 - A table with alternative text was not read, and lost on saving.
 - A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`), as
   those of an `.xls` do, is the Sum of its column where the file says so. One

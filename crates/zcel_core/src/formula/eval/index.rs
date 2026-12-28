@@ -18,9 +18,10 @@ use super::criteria::{
     Criterion, Glob, Order, Span, Unequal, Wanted, glob_match_folded, glob_prefix, text_as_number,
 };
 use super::ets::EtsCache;
-use super::fold::{FoldedText, cmp_text, fold_hash, with_folded};
+use super::fold::{FoldedText, cmp_text, fold_hash};
 use super::groupby::GroupCache;
 use super::{CellSource, compare_numbers, is_out};
+use crate::collation::beside_prefix;
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// Ranges with fewer cells than this are searched cell by cell: an index
@@ -607,11 +608,11 @@ impl RangeIndex {
             return None;
         }
         let texts = self.text_order(cells);
-        let folded = FoldedText::from_lower(prefix);
-        // Text below the prefix, then text starting with it.
-        let start = texts.partition_point(|p| folded.cmp_text(self.text_at(cells, *p)).is_lt());
-        let len = texts[start..]
-            .partition_point(|p| starts_with_folded(self.text_at(cells, *p), folded.as_str()));
+        // Text below the prefix, then text whose letters start with its;
+        // the pattern tells which of those have its accents and hyphens.
+        let beside = |p: &u32| beside_prefix(self.text_at(cells, *p), &prefix);
+        let start = texts.partition_point(|p| beside(p).is_lt());
+        let len = texts[start..].partition_point(|p| beside(p).is_eq());
         Some(start..start + len)
     }
 
@@ -857,13 +858,6 @@ fn ordered_range<T>(
         Order::Gt => at_most()..values.len(),
         Order::Ge => below()..values.len(),
     }
-}
-
-/// Whether text, ignoring case, starts with lower-cased `prefix`.
-fn starts_with_folded(text: &str, prefix: &str) -> bool {
-    with_folded(text, |chars| {
-        prefix.chars().all(|p| chars.next() == Some(p))
-    })
 }
 
 /// Cells an index picked out for a criterion: runs of positions, and

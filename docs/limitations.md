@@ -225,7 +225,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   title of a chart that is the name of its only series becomes words, and no
   longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  cells, as in Excel's `.ods`; a cell with an empty text in it is an empty one
+  when the file is opened, so that COUNTA no longer counts it, and Excel reads
+  a tab in a text as a space, both as in its own `.ods`. Some of a chart is
+  written in words only
   LibreOffice and zcel know, and Excel passes over it as it does in
   LibreOffice's files: turned text, where a data label was moved to, a title
   or legend that lies over the plot, how far a trendline goes past the
@@ -703,7 +706,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
-  when it is typed in R1C1.
+  when it is typed in R1C1. In a workbook in A1 a cell, a name and Go To
+  take R1C1 references as well, as in Excel; the formulas of conditional
+  formats and data validation refuse them, where Excel takes them.
 - **Ranges picked for a dialog.** While a box that takes a reference has
   the keyboard, the sheet under the dialog can be used: a press, a drag,
   Shift, Ctrl for one more area, a header and the arrows write into the
@@ -984,6 +989,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
+- **The order of texts.** Sorting, comparing with `<`, filters, criteria
+  and lookups in sorted lists put texts in the order Excel has on a
+  computer set to English: accents and case count after the letters, and
+  hyphens and apostrophes last. Excel follows the system's language
+  (Swedish has å, ä and ö after z), which zcel does not. Chinese
+  characters go by their code points, where Excel goes by strokes or
+  sounds. Excel takes `ß` for equal to `ss` and `é` for equal to the same
+  letter written as two characters; to zcel they are neighbours, but not
+  equal.
+- **Filtered lists.** Delete, Clear, Ctrl+Enter, the Fill commands,
+  formats and deleting rows take the rows that show, as in Excel. Copy
+  and the format painter still take the hidden rows along, and rows are
+  inserted for every row selected, hidden ones too, where Excel counts
+  those that show. Deleting single cells across hidden rows is refused;
+  Excel offers to delete the sheet's whole rows instead.
 - **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
   cut, filled and sorted as in Excel, but a transposed paste leaves
   sparklines out (Excel refuses it), and a copy pasted into another

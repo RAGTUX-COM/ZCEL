@@ -2286,6 +2286,9 @@ mod tests {
         assert!(book.check_rule_formula("ROWS(Fruit)>2").is_err());
         assert!(book.check_rule_formula("SUM(Fruit[Count])>2").is_err());
         assert!(book.check_rule_formula("ROWS(Whole)>2").is_ok());
+        assert!(book.check_rule_formula("C>5").is_err());
+        assert!(book.check_rule_formula("R1C1>5").is_err());
+        assert!(book.check_rule_formula("SUM(C:C,R5)>C5").is_ok());
     }
 
     #[test]

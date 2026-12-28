@@ -10,6 +10,7 @@ mod book;
 mod calc_run;
 pub mod chart;
 pub mod checkbox;
+mod collation;
 pub mod conditional;
 pub mod control;
 pub mod delimited;

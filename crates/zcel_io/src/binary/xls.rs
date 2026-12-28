@@ -3522,22 +3522,7 @@ impl Sheet {
         let column = self.columns_of(table).get_mut(&index)?;
         if r.0.len() == 24 && column.listed && r.0[0] != 6 {
             // A date and how much of it counts.
-            let mut date = [0_u16; 6];
-            for part in &mut date {
-                *part = r.u16()?;
-            }
-            r.u32()?;
-            let grouping = r.u32()?;
-            let [year, month, day, hour, minute, second] = date;
-            let wide = Wide::default()
-                .u16(year)
-                .u16(month)
-                .u32(day.into())
-                .u16(hour)
-                .u16(minute)
-                .u16(second)
-                .u32(grouping);
-            column.records.push((175, wide.0));
+            column.records.push((175, r.0.to_vec()));
             return Some(());
         }
         let condition = Condition::read(r)?;

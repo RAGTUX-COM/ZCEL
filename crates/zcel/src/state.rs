@@ -131,6 +131,7 @@ mod drawings;
 mod linked_pictures;
 pub mod metrics;
 mod notes;
+mod past_filter;
 mod pivot_charts;
 mod pivot_drill;
 pub mod pivot_fields;
@@ -652,8 +653,8 @@ impl Measured {
 enum LinesStep {
     /// Put the book back as it was before the edit.
     Undo(Box<LinesUndo>),
-    /// Make the edit again.
-    Redo(SheetId, LineEdit),
+    /// Make the edits again.
+    Redo(SheetId, Vec<LineEdit>),
 }
 
 /// Where the user is on a sheet: selection and scroll position.
@@ -1800,7 +1801,12 @@ impl GridState {
         if !is_text || !typed.starts_with(['+', '-', '@']) {
             return None;
         }
-        let invariant = self.typed_input(&format!("={typed}"), at);
+        let formula = format!("={typed}");
+        // The `c` of `- a b c` is a word where references are in A1.
+        if !self.is_r1c1() && self.typed_in_a1_at(&formula, at) != formula {
+            return None;
+        }
+        let invariant = self.typed_input(&formula, at);
         let typed = invariant.strip_prefix('=')?;
         self.book.signed_formula(typed).or_else(|| {
             // `+SUM(A1` lacks what `=SUM(A1` may lack too.
@@ -4236,20 +4242,34 @@ impl GridState {
     /// Inserts or deletes the lines of every area selected, when several
     /// are, as one undoable step: the last lines first, so each area's
     /// are where they were when its turn comes. Lines selected twice are
-    /// refused, as in Excel.
+    /// refused, as in Excel. Of a filtered list the rows that show are
+    /// deleted.
     fn lines_of_areas(&mut self, axis: Axis, insert: bool) -> Option<Result<(), LinesError>> {
-        if !self.spreads() {
+        let shown = (axis == Axis::Rows && !insert).then(|| self.shown_areas());
+        let shown = shown.flatten();
+        if !self.spreads() && shown.is_none() {
             return None;
         }
         let span = |a: &CellRange| match axis {
             Axis::Rows => (a.start.row, a.end.row),
             Axis::Cols => (a.start.col, a.end.col),
         };
-        let mut areas = self.areas();
+        let mut areas = shown.unwrap_or_else(|| self.areas());
         areas.sort_by_key(|a| std::cmp::Reverse(span(a)));
         if areas.windows(2).any(|w| span(&w[1]).1 >= span(&w[0]).0) {
             self.refuse(OVERLAPPING_SELECTIONS);
             return Some(Ok(()));
+        }
+        if axis == Axis::Rows && !insert && areas.len() > 1 {
+            let edits = areas
+                .iter()
+                .map(|a| LineEdit::delete(axis, a.start.row, a.rows()));
+            let done = self.edit_lines_with(edits.collect(), |book, sheet, edits| {
+                book.edit_lines_together(sheet, edits)
+            });
+            if let Some(result) = done {
+                return Some(result);
+            }
         }
         let mut result = Ok(());
         self.over_these(areas, |s| {
@@ -4273,13 +4293,41 @@ impl GridState {
     }
 
     fn edit_lines(&mut self, edit: LineEdit) -> Result<(), LinesError> {
-        if !self.commit() || self.refuse_deleting(&edit) {
+        if !self.commit() {
             return Ok(());
+        }
+        let undo_len = self.undo.len();
+        let made = self.edit_lines_with(vec![edit], |book, sheet, _| {
+            Some(book.edit_lines(sheet, edit))
+        });
+        made.unwrap_or(Ok(()))?;
+        if self.undo.len() > undo_len && edit.insert && edit.axis == Axis::Rows {
+            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
+            let rows = CellRange::new(
+                CellRef::new(edit.start, 0),
+                CellRef::new(last, MAX_COLS - 1),
+            );
+            self.fill_new_rows(rows, undo_len);
+        }
+        Ok(())
+    }
+
+    /// Makes `edits` with `make` as one step. `None` when `make` does not
+    /// take them.
+    fn edit_lines_with(
+        &mut self,
+        edits: Vec<LineEdit>,
+        make: impl FnOnce(&mut Book, SheetId, Vec<LineEdit>) -> Option<Result<LinesUndo, LinesError>>,
+    ) -> Option<Result<(), LinesError>> {
+        if !self.commit() || edits.iter().any(|edit| self.refuse_deleting(edit)) {
+            return Some(Ok(()));
         }
         let view = self.view();
         let frozen = self.frozen();
-        let undo_len = self.undo.len();
-        let undo = self.book.edit_lines(self.sheet, edit)?;
+        let undo = match make(&mut self.book, self.sheet, edits)? {
+            Ok(undo) => undo,
+            Err(e) => return Some(Err(e)),
+        };
         self.revision += 1;
         self.follow_split(frozen);
         self.active = self.merge_anchor(self.active);
@@ -4289,15 +4337,7 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             ..Change::at(view)
         });
-        if edit.insert && edit.axis == Axis::Rows {
-            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
-            let rows = CellRange::new(
-                CellRef::new(edit.start, 0),
-                CellRef::new(last, MAX_COLS - 1),
-            );
-            self.fill_new_rows(rows, undo_len);
-        }
-        Ok(())
+        Some(Ok(()))
     }
 
     pub fn revision(&self) -> u64 {
@@ -4429,15 +4469,15 @@ impl GridState {
         let sheet_back = sheet_back.and_then(|step| self.revert_sheet(step));
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
-                let (sheet, edit) = self.book.undo_lines(*undo);
-                Some(LinesStep::Redo(sheet, edit))
+                let (sheet, edits) = self.book.undo_lines(*undo);
+                Some(LinesStep::Redo(sheet, edits))
             }
             // The book is as it was when the edit first worked, so it works again.
-            LinesStep::Redo(sheet, edit) => self
-                .book
-                .edit_lines(sheet, edit)
-                .ok()
-                .map(|undo| LinesStep::Undo(Box::new(undo))),
+            LinesStep::Redo(sheet, edits) => match edits[..] {
+                [edit] => self.book.edit_lines(sheet, edit).ok(),
+                _ => (self.book.edit_lines_together(sheet, edits)).and_then(Result::ok),
+            }
+            .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
         let settings = change.settings.map(|step| self.revert_settings(step));
@@ -4664,8 +4704,11 @@ impl GridState {
     /// checkbox cells among them (see [`GridState::delete_unticks`]):
     /// `None` leaves them empty boxes.
     fn delete_cells(&mut self, unticks: Option<bool>) {
-        // Every area selected is cleared, as in Excel.
-        if self.over_areas(|s| s.delete_cells(unticks)) {
+        // Every area selected is cleared, as in Excel, and of a filtered
+        // list what shows.
+        if self.over_shown(|s| s.delete_cells(unticks))
+            || self.over_areas(|s| s.delete_cells(unticks))
+        {
             return;
         }
         let (sheet, range) = (self.sheet, self.selection());

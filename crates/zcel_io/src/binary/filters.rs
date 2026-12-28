@@ -5,6 +5,8 @@ use std::fmt::Write;
 use super::formula::number;
 use super::model::{attr, flag, text_value};
 use super::reader::Bytes;
+use super::source::whole;
+use super::xml::Node;
 
 /// The filter as its records come, .xlsb's numbers.
 pub(super) struct Filter {
@@ -82,7 +84,7 @@ impl Filter {
         match kind {
             // One begins where the last was to end.
             163 | 164 => self.end(COLUMN),
-            166 => self.end(VALUES),
+            166 | 5082 => self.end(VALUES),
             173 => self.end(CUSTOM),
             _ => {}
         }
@@ -214,11 +216,36 @@ impl Filter {
                 }
                 let _ = write!(out, r#" val="{}"/>"#, text_value(&text));
             }
+            // The same beside others only a newer Excel filters by, after
+            // the header such records have: a text or empty cells, a date.
+            5081 => {
+                *out += "<filters>";
+                self.open.push(VALUES);
+            }
+            5083 if self.open.last() == Some(&VALUES) => {
+                r.take(4)?;
+                let empty = r.u8()? & 2 != 0;
+                r.take(4)?;
+                let text = r.wide_or_none()?;
+                *out += &match text {
+                    _ if empty => r#"<filter blank="1"/>"#.to_owned(),
+                    text => format!(r#"<filter val="{}"/>"#, text_value(&text?)),
+                };
+            }
+            5094 if self.open.last() == Some(&VALUES) => {
+                r.take(4)?;
+                return self.read(175, r);
+            }
             175 => {
                 let year = r.u16()?;
                 let month = r.u16()?;
                 let day = r.u32()?;
                 let (hour, minute, second) = (r.u16()?, r.u16()?, r.u16()?);
+                // Before the last come six bytes of nothing, which files
+                // zcel once wrote do not have.
+                if r.0.len() > 4 {
+                    r.take(6)?;
+                }
                 let grouping = r.u32()? as usize;
                 let parts = [
                     ("year", u32::from(year)),
@@ -254,6 +281,26 @@ impl Filter {
         }
         self.out + "</autoFilter>"
     }
+}
+
+/// A `<dateGroupItem>` as both formats have it. Without the six bytes
+/// Excel leaves unused it does not open the workbook.
+pub(super) fn date_group(node: &Node) -> Vec<u8> {
+    let of = |name: &str| whole::<u16>(node, name);
+    let mut data = Vec::new();
+    data.extend(of("year").unwrap_or(0).to_le_bytes());
+    // Excel names the first month and day where the year is all.
+    data.extend(of("month").unwrap_or(1).to_le_bytes());
+    data.extend(u32::from(of("day").unwrap_or(1)).to_le_bytes());
+    for name in ["hour", "minute", "second"] {
+        data.extend(of(name).unwrap_or(0).to_le_bytes());
+    }
+    data.extend([0; 6]);
+    let grouping = node.get("dateTimeGrouping").unwrap_or("year");
+    let kinds = ["year", "month", "day", "hour", "minute", "second"];
+    let kind = kinds.iter().position(|k| *k == grouping);
+    data.extend((kind.unwrap_or(0) as u32).to_le_bytes());
+    data
 }
 
 /// The comparison of a custom filter, by its number in both formats;
@@ -292,6 +339,42 @@ mod tests {
         assert_eq!(
             filter.xml(),
             r#"<autoFilter ref="A1:B9"><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn><sortState/></autoFilter>"#
+        );
+    }
+
+    /// Excel writes a filter that lists dates in the records of a newer
+    /// one, here as it wrote them for empty cells, a text and a month.
+    #[test]
+    fn dates_listed_by_a_newer_excel_are_read() {
+        let mut filter = Filter::new("A1:A7".into());
+        let mut text = vec![0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 5, 0, 0, 0];
+        text.extend("apple".encode_utf16().flat_map(u16::to_le_bytes));
+        let records: [(u16, &[u8]); 7] = [
+            (163, &[0; 6]),
+            (5081, &[0; 12]),
+            (
+                5083,
+                &[
+                    0, 0, 0, 0, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                ],
+            ),
+            (5083, &text),
+            (
+                5094,
+                &[
+                    0, 0, 0, 0, 0xE8, 7, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 1,
+                    0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF,
+                ],
+            ),
+            (5082, &[]),
+            (164, &[]),
+        ];
+        for (kind, data) in records {
+            filter.record(kind, Bytes(data));
+        }
+        assert_eq!(
+            filter.xml(),
+            r#"<autoFilter ref="A1:A7"><filterColumn colId="0"><filters><filter blank="1"/><filter val="apple"/><dateGroupItem year="2024" month="3" dateTimeGrouping="month"/></filters></filterColumn></autoFilter>"#
         );
     }
 }

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use zcel_core::formula::{A1Text, from_r1c1, to_r1c1};
+use zcel_core::formula::{A1Text, from_either_style, from_r1c1, to_r1c1};
 use zcel_core::{CellInput, CellRange, CellRef, DateSystem, RefStyle, SheetId};
 
 use super::{Change, GridState};
@@ -144,8 +144,8 @@ impl GridState {
         }
     }
 
-    /// Text typed in the workbook's reference style, in A1. A1 text is
-    /// understood in either.
+    /// Text typed in the workbook's reference style, in A1. Either style is
+    /// understood in both.
     pub(super) fn typed_in_a1<'a>(&self, typed: &'a str) -> Cow<'a, str> {
         self.typed_in_a1_at(typed, self.entry_cell())
     }
@@ -154,7 +154,7 @@ impl GridState {
         if self.is_r1c1() {
             Cow::Owned(from_r1c1(typed, at))
         } else {
-            Cow::Borrowed(typed)
+            Cow::Owned(from_either_style(typed, at))
         }
     }
 
@@ -528,6 +528,25 @@ mod tests {
         }
         let expected = ["=R3C2", "=R3C[-1]", "=RC2", "=RC[-1]"].map(|r| format!("{r}*2+R1C1"));
         assert_eq!(seen, expected);
+    }
+
+    /// Excel does not open a file with `R2C2` or `R` left as a name.
+    #[test]
+    fn a_workbook_in_a1_takes_r1c1_references_too() {
+        let mut s = GridState::new(Book::new());
+        for (typed, held) in [
+            ("=R2C2+1", "=$B$2+1"),
+            ("=SUM(R[1]C:R[2]C)", "=SUM(D5:D6)"),
+            ("=LET(c,A1,c*2)", "=LET(c,A1,c*2)"),
+        ] {
+            s.select(at("D4"), false);
+            s.type_text(typed);
+            s.confirm(true);
+            assert_eq!(s.input(at("D4")).as_deref(), Some(held));
+        }
+        assert_eq!(s.typed_input("=R3C1:R4C1", at("A1")), "=$A$3:$A$4");
+        s.define_name("Both", None, "Sheet1!R3C1:R4C1").unwrap();
+        assert_eq!(s.book.name_formula("Both", None), Some("Sheet1!$A$3:$A$4"));
     }
 
     #[test]

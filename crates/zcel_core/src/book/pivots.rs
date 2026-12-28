@@ -1767,7 +1767,7 @@ pub(super) fn item_order(a: &str, b: &str) -> std::cmp::Ordering {
     let ((ra, na), (rb, nb)) = (rank(a), rank(b));
     ra.cmp(&rb)
         .then(na.total_cmp(&nb))
-        .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+        .then_with(|| crate::collation::compare(a, b))
 }
 
 /// An item's text as the cell value it came from: a number where it
