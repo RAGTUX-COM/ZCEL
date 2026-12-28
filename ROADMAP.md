@@ -9244,8 +9244,8 @@ Excel does without saying so.
   `workbook/sort_warning.rs`), and as Excel does leaves the headings
   selected with the data where they are, and names the columns by
   headings just over the selection. The tests are in both files, by keys
-  and a click in a window. Left: the command that puts a cell's colour on
-  top, which zcel has only in the Sort dialog.
+  and a click in a window. The commands that put a cell's colour on
+  top came with D8.
 - **L** A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9513,13 +9513,19 @@ Exit: hands trained on Excel do not stop.
   the context menu, order, reset). Test: settings saved, read, reset; an
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
-- **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
-  Excel has all three; zcel's date list is
-  flat. Test: a filter by year saved as `dateGroupItem` and read by
-  Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
-  `zcel_core/src/book/filter.rs`.
+- **M** ~~D8. The AutoFilter list by year, month and day for dates, Sort by
+  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  flat.~~ Done 2026-12-28: the dialog's words and the tree of dates
+  (`workbook/filter_dates.rs`) came first, then Sort by Color in the
+  filter's list with Custom Sort after the colours
+  (`workbook/filter.rs`), and Sort in the cell menu with Put Selected
+  Cell Color, Font Color and Formatting Icon On Top, which ask the Sort
+  Warning where Excel does. No Fill, Automatic and No Icon sort too, in
+  the Sort dialog as well, and colours of conditional formats count. The
+  orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
+  tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
+  names for colours and icons.
 - **S** D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when

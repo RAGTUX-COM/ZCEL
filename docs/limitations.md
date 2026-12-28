@@ -1341,10 +1341,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     `crates/zcel_core/tests/oracle/sort-keys.txt`. In place of Excel's
     "Custom List…", which opens Custom Lists, the Order box lists every
     custom list, forwards and backwards; a list is made in File >
-    Options. A level set to Cell Color with No Cell Color, Font Color
-    with Automatic or an icon with No Cell Icon is left out of the sort.
-    Cell Color and Font Color go by the cells' own formats, not by what
-    a conditional format paints. An icon is named by its place in its
+    Options. An icon is named by its place in its
     set ("Icon 1 of 3", the lowest values' first) where Excel shows the
     picture alone. Sorting left to right moves each column as a copy and
     paste would, so it is refused on a protected sheet, in a table and
@@ -1422,14 +1419,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     The menus of Insert > Charts name the subtypes and do not picture
     them. Edit Chart is zcel's own arrangement; the chart types in its
     gallery are named, not pictured.
-  - *AutoFilter.* The flyout is Excel's in content and width. Sort by
-    Color and Sheet View are shown disabled; the flyout has no resize
+  - *AutoFilter.* The flyout is Excel's in content and width. Sheet
+    View is shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
     room for. Ticks of dates are written in the form Excel 2007
     introduced, which every Excel reads; today's Excel writes an
     extension of it, and calls its own file damaged where blanks are
-    ticked beside dates. Excel's colour submenus and its Date Filters submenu were not
-    measured: zcel's are its own arrangement of the same choices, and
+    ticked beside dates. The colour submenus hold what Excel's do in
+    its order, but name a colour by its number and not as "RGB(255, 0,
+    0)", nor an icon by Excel's words ("Red Down Arrow"). Their sizes and
+    the Date Filters submenu were not measured: zcel's are its own arrangement of the same choices, and
     the items of a conditions submenu have no access keys. Custom
     AutoFilter's values are plain fields where Excel has combo boxes
     listing the column's values. The first condition has no blank

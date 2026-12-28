@@ -4,6 +4,8 @@
 
 use gpui::{Context, Div, Window, div, prelude::*};
 
+use zcel_core::LookPart;
+
 use super::data_tools::DataDialog;
 use super::{Cancel, Confirm, Workbook, dialog};
 
@@ -17,6 +19,8 @@ pub(super) enum Asking {
     Sort {
         descending: bool,
     },
+    /// The cell menu's Put Selected Cell Color On Top, and the two after it.
+    OnTop(LookPart),
     SortDialog,
     RemoveDuplicates,
 }
@@ -54,6 +58,7 @@ impl Workbook {
         self.close_data_dialog(window, cx);
         match then {
             Asking::Sort { descending } => self.sort_cells(descending, expand, cx),
+            Asking::OnTop(part) => self.put_cells_on_top(part, expand, cx),
             Asking::SortDialog => self.show_sort_dialog(expand, window, cx),
             Asking::RemoveDuplicates => self.show_duplicates(expand, window, cx),
         }

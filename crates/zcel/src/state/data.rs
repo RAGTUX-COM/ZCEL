@@ -2,7 +2,8 @@
 
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellValue, Color, ColumnFilter, FilterScope, FilterSnapshot,
-    NumberFormat, SheetId, SortError, SortKey, SortUndo, column_name,
+    IconLook, IconStyle, LookPart, NumberFormat, SheetId, SortBy, SortError, SortKey, SortUndo,
+    column_name,
 };
 
 /// What a filtered column mostly holds, which decides the conditions its
@@ -65,15 +66,66 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        let (rows, col) = self.sort_rows(expand)?;
+        self.sort_range(rows, vec![sort_key(col, descending)])
+    }
+
+    /// The rows a sort by the active cell takes, and the column it goes by.
+    fn sort_rows(&self, expand: bool) -> Result<(CellRange, u32), &'static str> {
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
         let scope = self.sort_scope(expand)?;
-        let rows = scope
-            .data()
-            .ok_or("There are no rows under the headings to sort")?;
-        let col = self.sort_column(scope.range);
-        self.sort_range(rows, vec![sort_key(col, descending)])
+        let rows = scope.data().ok_or(NOTHING_UNDER_HEADINGS)?;
+        Ok((rows, self.sort_column(scope.range)))
+    }
+
+    /// Puts the cells of the active cell's column that look as it does on
+    /// top, by their fill, their font colour or their conditional format's
+    /// icon, as one undoable step: the cell menu's Put Selected Cell Color
+    /// On Top and the two after it. As in Excel, a cell with no fill counts
+    /// as white and one in the automatic colour as black, so that cells
+    /// without a colour stay where they are, while cells without an icon go
+    /// before those with one.
+    pub fn put_look_on_top(&mut self, part: LookPart, expand: bool) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let (rows, col) = self.sort_rows(expand)?;
+        let eval = self.book.conditional_eval(self.sheet);
+        let (fill, font) = self.book.shown_colors(&eval, self.active);
+        let by = match part {
+            LookPart::Fill => SortBy::Color {
+                color: Some(fill.unwrap_or(Color::rgb(0xFFFFFF))),
+                font: false,
+            },
+            LookPart::Font => SortBy::Color {
+                color: Some(font.unwrap_or(Color::BLACK)),
+                font: true,
+            },
+            LookPart::Icon => {
+                let look = self.book.conditional_look(&eval, self.active);
+                match look.and_then(|l| l.icon) {
+                    Some(icon) => SortBy::Icon {
+                        style: icon.style,
+                        index: Some(icon.index as u8),
+                    },
+                    None => SortBy::Icon {
+                        style: IconStyle::Arrows3,
+                        index: None,
+                    },
+                }
+            }
+        };
+        self.sort_range(rows, vec![look_key(col, by)])?;
+        let filter = self.filter_at(self.active);
+        if let Some(scope) = filter
+            .filter(|(_, f)| f.data() == Some(rows))
+            .map(|(scope, _)| scope)
+        {
+            self.remember_sort(&scope, rows, col, false, by);
+        }
+        Ok(())
     }
 
     /// The cells of `range` a sort level looks at: those of the column
@@ -118,9 +170,9 @@ impl GridState {
             }
         };
         for at in Self::sort_cells(range, line, header, across) {
-            let style = self.style_at(at);
-            add(&mut looks.fills, style.shown_fill());
-            add(&mut looks.fonts, style.font_color);
+            let (fill, font) = self.book.shown_colors(&eval, at);
+            add(&mut looks.fills, fill);
+            add(&mut looks.fonts, font);
             let icon = self.book.conditional_look(&eval, at).and_then(|l| l.icon);
             if let Some(icon) = icon.filter(|icon| !looks.icons.contains(icon)) {
                 looks.icons.push(icon);
@@ -322,27 +374,67 @@ impl GridState {
         col: u32,
         descending: bool,
     ) -> Result<(), &'static str> {
+        self.sort_filter_by(scope, col, descending, SortBy::Value)
+    }
+
+    /// Puts the rows of the filter's data whose cells in `col` look as `by`
+    /// says on top, as its Sort by Color does.
+    pub fn sort_filter_by_look(
+        &mut self,
+        scope: &FilterScope,
+        col: u32,
+        by: SortBy,
+    ) -> Result<(), &'static str> {
+        self.sort_filter_by(scope, col, false, by)
+    }
+
+    fn sort_filter_by(
+        &mut self,
+        scope: &FilterScope,
+        col: u32,
+        descending: bool,
+        by: SortBy,
+    ) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
         }
         let data = self
             .filter_in(scope)
             .and_then(AutoFilter::data)
-            .ok_or("There are no rows under the headings to sort")?;
-        self.sort_range(data, vec![sort_key(col, descending)])?;
-        // Files remember the sort for the sort dialog.
+            .ok_or(NOTHING_UNDER_HEADINGS)?;
+        let key = match by {
+            SortBy::Value => sort_key(col, descending),
+            by => look_key(col, by),
+        };
+        self.sort_range(data, vec![key])?;
+        self.remember_sort(scope, data, col, descending, by);
+        Ok(())
+    }
+
+    /// Notes with the filter how its data was sorted: files remember it for
+    /// the sort dialog.
+    fn remember_sort(
+        &mut self,
+        scope: &FilterScope,
+        data: CellRange,
+        col: u32,
+        descending: bool,
+        by: SortBy,
+    ) {
         if let Some(mut filter) = self.filter_in(scope).cloned() {
             let key = CellRange::new(
                 CellRef::new(data.start.row, col),
                 CellRef::new(data.end.row, col),
             );
             filter.sort_state = Some(zcel_core::SortState {
-                keys: vec![zcel_core::SortCondition::by_value(key, descending)],
+                keys: vec![zcel_core::SortCondition {
+                    by,
+                    ..zcel_core::SortCondition::by_value(key, descending)
+                }],
                 ..zcel_core::SortState::new(data)
             });
             self.book.set_filter_in(self.sheet, scope, Some(filter));
         }
-        Ok(())
     }
 
     fn sort_range(&mut self, range: CellRange, keys: Vec<SortKey>) -> Result<(), &'static str> {
@@ -498,6 +590,31 @@ impl GridState {
     }
 }
 
+const NOTHING_UNDER_HEADINGS: &str = "There are no rows under the headings to sort";
+
+/// The key that puts the cells of `col` that look as `by` says on top.
+fn look_key(col: u32, by: SortBy) -> SortKey {
+    let key = SortKey::ascending(col);
+    match by {
+        SortBy::Value => key,
+        SortBy::Color { color, font: false } => match color {
+            Some(color) => key.by_color(color),
+            None => key.by_plain(LookPart::Fill),
+        },
+        SortBy::Color { color, font: true } => match color {
+            Some(color) => key.by_font_color(color),
+            None => key.by_plain(LookPart::Font),
+        },
+        SortBy::Icon { style, index } => match index {
+            Some(index) => key.by_icon(IconLook {
+                style,
+                index: usize::from(index),
+            }),
+            None => key.by_plain(LookPart::Icon),
+        },
+    }
+}
+
 fn sort_key(col: u32, descending: bool) -> SortKey {
     if descending {
         SortKey::descending(col)
@@ -538,6 +655,110 @@ mod tests {
             s.set_cell(at(cell), input).unwrap();
         }
         s
+    }
+
+    /// The rows of a list by their letters, after each was sorted as
+    /// Excel 365 did it (`tools/oracle/windows/sort-by-color.ps1`): fills,
+    /// font colours, and three arrows on the first six numbers.
+    fn coloured(icons: bool) -> GridState {
+        let mut s = state();
+        let at = |a: &str| a.parse::<CellRef>().unwrap();
+        s.set_cell(at("A1"), "N").unwrap();
+        s.set_cell(at("B1"), "S").unwrap();
+        for (row, letter) in (1..).zip('a'..='h') {
+            let n = (row + 1).to_string();
+            s.set_cell(CellRef::new(row, 0), &n).unwrap();
+            s.set_cell(CellRef::new(row, 1), &letter.to_string())
+                .unwrap();
+        }
+        for (cell, rgb) in [("A3", 0xFF0000), ("A5", 0xFFFF00), ("A6", 0xFF0000)] {
+            s.select(at(cell), false);
+            s.set_fill(Some(Color::rgb(rgb)));
+        }
+        s.select(at("A8"), false);
+        s.set_fill(Some(Color::rgb(0x00FF00)));
+        for (cell, rgb) in [("A4", 0x0000FF), ("A6", 0x0000FF), ("A7", 0xFF0000)] {
+            s.select(at(cell), false);
+            s.set_font_color(Some(Color::rgb(rgb)));
+        }
+        if icons {
+            s.select(at("A2"), false);
+            s.select(at("A7"), true);
+            let set = zcel_core::IconSet::new(IconStyle::Arrows3);
+            let format = zcel_core::StylePatch::default();
+            s.add_conditional_rule(zcel_core::Rule::IconSet(set), format, false)
+                .unwrap();
+        }
+        s.select(at("A1"), false);
+        s.toggle_filter().unwrap();
+        s
+    }
+
+    fn letters(s: &GridState) -> String {
+        (1..9)
+            .filter_map(|row| s.display(CellRef::new(row, 1)))
+            .collect()
+    }
+
+    #[test]
+    fn sort_by_color_orders_the_rows_as_excel() {
+        let red = Color::rgb(0xFF0000);
+        let (fill, font) = (
+            |color| SortBy::Color { color, font: false },
+            |color| SortBy::Color { color, font: true },
+        );
+        let icon = |index| SortBy::Icon {
+            style: IconStyle::Arrows3,
+            index,
+        };
+        for (by, icons, rows) in [
+            (fill(Some(red)), false, "beacdfgh"),
+            (fill(Some(Color::rgb(0xFFFF00))), false, "dabcefgh"),
+            (fill(None), false, "acfhbdeg"),
+            (font(Some(Color::rgb(0x0000FF))), false, "ceabdfgh"),
+            (font(Some(red)), false, "fabcdegh"),
+            (font(None), false, "abdghcef"),
+            (icon(Some(0)), true, "abcdefgh"),
+            (icon(Some(1)), true, "cdabefgh"),
+            (icon(Some(2)), true, "efabcdgh"),
+            (icon(None), true, "ghabcdef"),
+        ] {
+            let mut s = coloured(icons);
+            s.sort_filter_by_look(&FilterScope::Sheet, 0, by).unwrap();
+            assert_eq!(letters(&s), rows, "{by:?}");
+            let sort = s.auto_filter().unwrap().sort_state.clone().unwrap();
+            assert_eq!(sort.keys[0].by, by);
+            s.undo();
+            assert_eq!(letters(&s), "abcdefgh", "{by:?}");
+        }
+    }
+
+    #[test]
+    fn a_cells_look_goes_on_top_as_in_excel() {
+        for (cell, part, rows) in [
+            ("A3", LookPart::Fill, "beacdfgh"),
+            ("A5", LookPart::Fill, "dabcefgh"),
+            // No fill of its own to put on top.
+            ("A2", LookPart::Fill, "abcdefgh"),
+            ("A4", LookPart::Font, "ceabdfgh"),
+            ("A7", LookPart::Font, "fabcdegh"),
+            ("A2", LookPart::Font, "abcdefgh"),
+            ("A3", LookPart::Icon, "abcdefgh"),
+            ("A7", LookPart::Icon, "efabcdgh"),
+            ("A9", LookPart::Icon, "ghabcdef"),
+        ] {
+            let mut s = coloured(part == LookPart::Icon);
+            s.select(cell.parse().unwrap(), false);
+            s.put_look_on_top(part, false).unwrap();
+            assert_eq!(letters(&s), rows, "{cell} {part:?}");
+        }
+        // A second sort starts from the order the first left.
+        let mut s = coloured(false);
+        for cell in ["A3", "A5"] {
+            s.select(cell.parse().unwrap(), false);
+            s.put_look_on_top(LookPart::Fill, false).unwrap();
+        }
+        assert_eq!(letters(&s), "beacdfgh");
     }
 
     #[test]

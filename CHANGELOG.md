@@ -102,6 +102,13 @@ ordinary code changes meet the optimised build before a tag.
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the
   link.
+- Sort by Color in the AutoFilter list puts the cells of a fill, a font
+  colour or an icon on top, or those with none, and Custom Sort after the
+  colours opens the Sort dialog on the list. The cell menu has Sort, with
+  Put Selected Cell Color, Font Color and Formatting Icon On Top, which ask
+  before they part cells from the data beside them, as in Excel. In the
+  Sort dialog No Cell Color, Automatic and No Cell Icon sort too, and the
+  colours conditional formats paint count wherever a sort goes by colour.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.

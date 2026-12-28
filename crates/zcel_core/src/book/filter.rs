@@ -1019,7 +1019,7 @@ impl Book {
     /// The fill and font colour a cell shows, a conditional format's over
     /// its own, as Excel's filter by colour sees them (`None`: no fill, or
     /// the automatic font colour).
-    fn shown_colors(
+    pub fn shown_colors(
         &self,
         eval: &super::ConditionalEval,
         at: CellRef,

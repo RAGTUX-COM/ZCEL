@@ -48,7 +48,7 @@ pub use book::{
     CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind, ExternalBook,
     ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList, FilterOp,
     FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits,
-    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, MAX_MERGE_CELLS, Mention,
+    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart, MAX_MERGE_CELLS, Mention,
     MergeError, NameError, NoButton, Note, NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight,
     SavedLooks, SheetCustomView, SheetError, SheetFormats, SheetView, SheetViewMode,
     SheetVisibility, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit,

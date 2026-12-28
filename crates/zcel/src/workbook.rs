@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
+    LookPart, MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
 use crate::state::{GridState, ScrollBar};
@@ -795,6 +795,9 @@ actions!(
         DecreaseDecimal,
         SortAscending,
         SortDescending,
+        PutCellColorOnTop,
+        PutFontColorOnTop,
+        PutIconOnTop,
         ToggleFilter,
         Undo,
         Redo,
@@ -3631,6 +3634,8 @@ impl Workbook {
                 ],
             }),
             MenuItem::separator(),
+            filter::sort_submenu(&self.state),
+            MenuItem::separator(),
             MenuItem::submenu(Menu {
                 disabled: false,
                 name: "Number Format".into(),
@@ -4251,6 +4256,15 @@ impl Workbook {
             .on_action(
                 cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)),
             )
+            .on_action(cx.listener(|this, _: &PutCellColorOnTop, window, cx| {
+                this.put_on_top(LookPart::Fill, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PutFontColorOnTop, window, cx| {
+                this.put_on_top(LookPart::Font, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PutIconOnTop, window, cx| {
+                this.put_on_top(LookPart::Icon, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);

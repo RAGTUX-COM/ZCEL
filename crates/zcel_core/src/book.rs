@@ -221,7 +221,7 @@ pub use solver::{
     SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
     SolverModelError, SolverRelation, SolverReport, SolverRun,
 };
-pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use sort::{LookPart, SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
