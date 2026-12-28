@@ -68,6 +68,7 @@ fn data(book: &Book, range: &str) -> PivotSource {
     let (a, b) = range.split_once(':').unwrap();
     let sheet = book.sheet_by_name("Data").unwrap();
     PivotSource {
+        book: None,
         sheet: Some(book.sheet_name(sheet).to_owned()),
         range: Some(CellRange::new(at(a), at(b))),
         name: None,

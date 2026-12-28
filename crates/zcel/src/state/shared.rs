@@ -151,7 +151,7 @@ impl GridState {
     /// dropped. Rows and columns inserted or deleted among the frozen ones
     /// change how many are, and the rest scrolls along, as in Excel.
     pub fn adopt(&mut self, doc: Document) {
-        self.end_theme_preview();
+        self.end_preview();
         let mut book = doc.book;
         book.look_as(&self.book);
         let before = std::mem::replace(&mut self.book, book);

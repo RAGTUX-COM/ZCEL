@@ -10,6 +10,7 @@ mod book;
 mod calc_run;
 pub mod chart;
 pub mod checkbox;
+mod collation;
 pub mod conditional;
 pub mod control;
 pub mod delimited;
@@ -28,6 +29,7 @@ pub mod paint;
 mod panes;
 pub mod print;
 mod properties;
+pub mod quick_analysis;
 mod range;
 pub mod rich;
 mod search;
@@ -46,16 +48,17 @@ mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
-    AutoFilter, Book, BoxCorner, CellInput, ColWidth, ColumnFilter, Condition, Criteria,
-    CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind, ExternalBook,
-    ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList, FilterOp,
-    FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits,
-    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart, MAX_MERGE_CELLS, Mention,
-    MergeError, NameError, NoButton, Note, NoteBox, NoteSnapshot, RemovedSheet, Reply, Rewritten,
-    RowHeight, SavedLooks, SheetCustomView, SheetError, SheetFormats, SheetView, SheetViewMode,
-    SheetVisibility, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit,
-    Table, TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot,
-    ViewsSnapshot, compare_values, new_guid,
+    Arrival, AutoFilter, Book, BoxCorner, CarriedSheet, CellInput, ColWidth, ColumnFilter,
+    Condition, Criteria, CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind,
+    ExternalBook, ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList,
+    FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo,
+    LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart,
+    MAX_MERGE_CELLS, Mention, MergeError, NameChoice, NameError, NoButton, Note, NoteBox,
+    NoteSnapshot, RemovedSheet, Reply, Rewritten, RowHeight, SavedLooks, SheetCustomView,
+    SheetError, SheetFormats, SheetOrigin, SheetView, SheetViewMode, SheetVisibility, SheetsCopied,
+    SheetsUndo, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
+    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot,
+    compare_values, new_guid,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,

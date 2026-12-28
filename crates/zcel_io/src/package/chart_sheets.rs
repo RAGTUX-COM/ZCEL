@@ -70,8 +70,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
         let made = Doc::parse(&xml).ok_or_else(|| malformed(&entry.part))?;
         let part = (1..)
             .map(|n| format!("xl/chartsheets/sheet{n}.xml"))
-            .find(|name| taken.insert(name.clone()))
+            .find(|name| !super::is_taken(&taken, name))
             .expect("some number is free");
+        taken.insert(part.clone());
         types.remove_part(&entry.part);
         types.add_override(&part, CHART_SHEET_TYPE);
         rels.remove(|r| r.id == entry.rid);

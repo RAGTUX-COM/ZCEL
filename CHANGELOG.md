@@ -25,7 +25,8 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
-    `paste-options-button` and `insert-options-button` (`on` or `off`),
+    `paste-options-button`, `insert-options-button` and
+    `quick-analysis-button` (`on` or `off`),
     `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
@@ -78,6 +79,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Move or Copy Sheet has "To book": the sheets selected go to another open
+  workbook or a new one, moved or copied, with their formats, styles,
+  names, tables, PivotTables, slicers, drawings, notes and rules. Formulas
+  that read a sheet left behind become links, and those of the workbook a
+  sheet left read it where it went. Where both workbooks have a name, zcel
+  asks which to use, and it says what could not come along. Each of the
+  two workbooks can undo it.
+- A copied sheet keeps its PivotTables, slicers, timelines, ActiveX
+  controls, printer settings, queries and the ranges Consolidate remembers,
+  also when the sheet it was copied from is deleted later. Move or Copy and
+  Duplicate Sheet take all sheets selected.
+- Quick Analysis, by Ctrl+Q or the button at the corner of cells selected
+  that hold data: conditional formats, recommended charts, totals under or
+  beside the cells, a table or PivotTable, and sparklines, with the choices
+  Excel gives for numbers, texts and dates. The sheet shows what a choice
+  makes while it is pointed at or the keys are on it; picking it is one step
+  for Undo. The button leaves the corner to Paste, AutoFill and Insert
+  Options. Options > General leaves it off, kept as `quick-analysis-button`.
 - A button comes up at cells just pasted, filled by the handle or inserted,
   as in Excel: Paste Options (Ctrl alone opens it), AutoFill Options and
   Insert Options, each with the other ways to do it. Alt+Shift+F10 opens
@@ -151,8 +170,8 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: tables, PivotTables,
-  controls and macros among it, and what is past row 65,536 or column IV.
+  hold is named before it is written: PivotTables and ActiveX controls
+  among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
@@ -162,6 +181,17 @@ ordinary code changes meet the optimised build before a tag.
   the file is saved as `.xlsx` or in place, and are written when any
   workbook is saved as `.xls`. What such a chart cannot have, like the
   kinds that came with Excel 2016, is named before the file is written.
+- Form controls of `.xls` files (buttons, check boxes, option buttons,
+  lists, scroll bars and the rest) are read, shown, worked and kept, with
+  the cells they are linked to and the macro each runs, and are written
+  when any workbook is saved as `.xls`. The macros that shapes, pictures
+  and charts run are kept too.
+- Tables of `.xls` files are read and kept, with their total rows,
+  calculated columns, filters, sorts, looks and styles, also those of the
+  workbook's own, and are written when any workbook is saved as `.xls`.
+- The macros of an `.xls` file stay in it when it is saved, and go with a
+  workbook from `.xls` to `.xlsm` or `.xlsb` and back, with their digital
+  signature. zcel does not run them.
 - A long calculation no longer freezes the window, and Esc stops it. After a
   moment the status bar says "Calculating: (8 threads) 35%", as Excel's
   does, and the calculation goes on beside the window, where cells can be
@@ -1138,8 +1168,7 @@ ordinary code changes meet the optimised build before a tag.
   they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
   Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
   removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
-  is Excel's Quick Analysis, which zcel does not have yet, and the status
-  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  is Excel's Quick Analysis. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
   cells beside them go, where they took or added whole rows at once.
   Ctrl+A selects the block of data first and the whole sheet when pressed
   again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
@@ -1341,6 +1370,58 @@ ordinary code changes meet the optimised build before a tag.
 - Renaming a table, or typing a new heading, is followed by formulas zcel
   keeps without calculating them and by charts, and a PivotTable made of a
   renamed table can be refreshed.
+- A filter in an `.ods` file that asks for one of several values in one
+  column and for something else in another keeps both when the file is
+  opened and saved.
+- A formula that gives a function by its name, such as
+  `=GROUPBY(A1:A9,B1:B9,SUM)` or `=MAP(A1:A3,SQRT)`, works in Excel after
+  saving as `.ods`. It was `#NAME?` or `#VALUE!`.
+- A formula that says `=R2C2`, `=R*2` or `=C` in a workbook in A1 means
+  the cells it names in the R1C1 style, as in Excel, in cells, in names
+  and in Go To. It was `#NAME?`, and Excel refused to open the whole
+  workbook zcel saved with it.
+- In a workbook with dates from 1904, a cell holding January 1, 1904 is
+  edited as `1/1/1904`. It was `1/0/1900`, which Enter made a text.
+- In a filtered list, Delete, Clear, Ctrl+Enter, Ctrl+D, formats and
+  deleting rows leave the rows alone that the filter hides, as in Excel.
+  They took them along: deleting the rows of one customer from a list
+  filtered by that customer deleted the others between them too, without
+  a word. Cells in a filtered list no longer move past hidden rows; zcel
+  says so, as Excel does. Thousands of rows apart from one another are
+  deleted in a moment.
+- Saving a large workbook takes about a tenth less time again: each
+  sheet was written a second time to put in heights of rows, also when
+  every row had the usual one.
+- Texts sort as in Excel, as words do in a dictionary: `Äpfel` beside
+  `Apfel` and before `Zaun`, where letters with accents came after `z`,
+  and `co-op` beside `coop`. `<` and `>` in formulas, `COUNTIF` and the
+  like, `MATCH`, `VLOOKUP` and `XLOOKUP` in sorted lists, `SORT`, filters
+  and PivotTables go by the same order, and give Excel's results where
+  they did not.
+- Excel opens workbooks with a column filtered by years, months or days
+  that zcel saved as `.xls` or `.xlsb`. It refused the whole file. Such
+  filters are also read whole from the files Excel writes: their dates
+  and the empty cells and texts beside them were left out of `.xlsb`
+  ones, and their hours and minutes changed places in `.xls` ones.
+- `=SUM(AddOne(A1:A5))`, with a `LAMBDA` that has a name or a macro's
+  function, gives the same number in Excel after it was saved as `.xlsb`
+  or `.xls`; Excel read it as `=SUM(@AddOne(A1:A5))`.
+- A table with alternative text was not read, and lost on saving.
+- A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`), as
+  those of an `.xls` do, is the Sum of its column where the file says so. One
+  that was typed stays the formula it is, as in Excel.
+- Such a total takes in a row added at the end of its table, as in Excel.
+- Form controls of an `.xlsb` file, and those Excel 2007 wrote, are named
+  before a save as `.xls` leaves them out.
+- A link to a workbook that was never saved is still only a name after a
+  save, where it had become a path into the folder of the file.
+- In a workbook saved as `.xlsb`, a control that runs a macro of another
+  workbook runs that one and not one of its own.
+- Excel refused the `.xlsx` of an `.xlsb` workbook with a link to another
+  workbook of which it kept no values.
+- An `.xls` file whose record of table styles is damaged is read.
+- Excel refused the `.xlsx` of an `.xls` workbook with a link to another
+  workbook of which it kept no values.
 - The fill handle goes on as Excel's does from a number beside texts (it
   counts), from a lone time (by the hour), from dates at month ends (at
   month ends), and from a lone number with Ctrl held (it counts).

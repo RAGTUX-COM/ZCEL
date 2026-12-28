@@ -370,8 +370,8 @@ fn with_named_styles(styles: &mut String) {
     styles.push_str(&names.concat());
 }
 
-/// Without tables, charts and pictures, which zcel says it does not read
-/// from an .xls file, and the parts that name them.
+/// Without tables, charts and pictures, whose parts are not written alike
+/// (`xls_tables.rs` and `xls_charts.rs` compare them), and what names them.
 fn without_objects(parts: &mut Vec<(String, String)>) {
     parts.retain(|(name, _)| {
         !["xl/tables/", "xl/charts/", "xl/drawings/", "xl/media/"]
@@ -504,10 +504,10 @@ fn an_excel_95_workbooks_links_and_texts_are_what_excel_reads_of_it() {
     assert!(warnings.contains("pictures"), "{warnings}");
 }
 
-/// What zcel does not read from an .xls file, it says; its picture is the
-/// one of its twin, and its chart is there (`xls_charts.rs` looks at those).
+/// Its picture is the one of its twin, its chart is there (`xls_charts.rs`
+/// looks at those), and nothing of it is said not to be read.
 #[test]
-fn an_xls_workbooks_tables_are_reported() {
+fn an_xls_workbooks_objects_are_there() {
     assert_twin("objects.xls");
     let warnings = |name: &str| {
         let loaded = zcel_io::load(&twin(name)).unwrap();
@@ -525,8 +525,8 @@ fn an_xls_workbooks_tables_are_reported() {
         all.find_map(|d| d.kind.image().cloned()).unwrap()
     };
     assert!(image("objects.xls") == image("objects.xlsx"));
-    let formulas = warnings("formulas.xls");
-    assert!(formulas.contains("tables"), "{formulas}");
+    assert_eq!(warnings("formulas.xls"), "[]");
+    assert_eq!(load("formulas.xls").tables().len(), 1);
 }
 
 /// Saving the binary workbook as .xlsx keeps what zcel does not model, as

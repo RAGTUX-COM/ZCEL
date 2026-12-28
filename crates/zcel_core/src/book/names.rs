@@ -144,6 +144,30 @@ impl Names {
     }
 }
 
+/// A name to add to a book, as [`Book::add_names`] takes it.
+#[derive(Debug, Clone)]
+pub(super) struct NewName {
+    pub name: String,
+    pub scope: Option<SheetId>,
+    pub formula: String,
+    opaque: bool,
+    hidden: bool,
+    comment: Option<String>,
+}
+
+impl NewName {
+    pub fn of(name: &DefinedName) -> Self {
+        Self {
+            name: name.name.clone(),
+            scope: name.scope,
+            formula: name.formula.clone(),
+            opaque: name.opaque,
+            hidden: name.hidden,
+            comment: name.comment.clone(),
+        }
+    }
+}
+
 /// Why a name could not be defined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameError {
@@ -287,6 +311,48 @@ impl Book {
         };
         self.names_changed(Vec::new());
         previous
+    }
+
+    /// Adds names that were sound where they were, but for one the book has
+    /// already. Nothing is worked out again.
+    pub(super) fn add_names(&mut self, names: Vec<NewName>) {
+        for new in names {
+            if self.names.find(&new.name, new.scope).is_some() {
+                continue;
+            }
+            let read = match new.opaque {
+                true => None,
+                false => self.read_definition(&new.formula).ok(),
+            };
+            self.names.push(DefinedName {
+                opaque: read.is_none(),
+                relative: read.is_some() && formula::has_relative_references(&new.formula),
+                expr: read.unwrap_or(Expr::Error(CellError::Ref)),
+                name: new.name,
+                scope: new.scope,
+                formula: new.formula,
+                hidden: new.hidden,
+                comment: new.comment,
+            });
+        }
+    }
+
+    /// Gives names the definitions `f` says, or leaves those it says nothing
+    /// of. Nothing is worked out again.
+    pub(super) fn redefine_names(&mut self, f: &dyn Fn(&DefinedName) -> Option<String>) {
+        for i in 0..self.names.len() {
+            let Some(text) = f(&self.names[i]).filter(|t| *t != self.names[i].formula) else {
+                continue;
+            };
+            let read = match self.names[i].opaque {
+                true => None,
+                false => self.read_definition(&text).ok(),
+            };
+            let name = self.names.at_mut(i);
+            name.formula = text;
+            name.opaque = read.is_none();
+            name.expr = read.unwrap_or(Expr::Error(CellError::Ref));
+        }
     }
 
     /// Defines `name` as text zcel does not read: a reference to another

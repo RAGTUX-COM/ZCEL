@@ -287,6 +287,19 @@ pub(super) fn helper_button(name: &str, side: f32) -> Div {
         .child(chrome::icon("chevron_down", side * 0.35, color))
 }
 
+/// The button of Quick Analysis, `side` wide, in the same frame.
+pub(super) fn quick_button(side: f32) -> Div {
+    let color = on_sheet(0x424242, colors::fg1);
+    panes::bordered(div(), styling::hairline())
+        .size(px(side))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_color(on_sheet(0xA6ACB3, colors::fg1))
+        .bg(on_sheet(0xFFFFFF, colors::bg1))
+        .child(chrome::icon("table_lightning", side * 0.8, color))
+}
+
 /// The button beside a cell error checking marks, `side` wide: an
 /// exclamation mark in a circle, in the frame of a dropdown button. Its
 /// look is zcel's, not Excel's.

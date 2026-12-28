@@ -41,6 +41,9 @@ pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
 mod accessibility;
+mod across;
+#[cfg(test)]
+mod across_tests;
 mod advanced_filter;
 mod arguments;
 mod auto_outline;
@@ -132,6 +135,7 @@ mod views;
 mod watches;
 
 pub use accessibility::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
+pub use across::{Arrival, CarriedSheet, NameChoice, SheetOrigin, SheetsCopied, SheetsUndo};
 pub use advanced_filter::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -749,6 +753,11 @@ struct SheetData {
     /// whose drawing part its drawings were read from, so a save can copy
     /// what they refer to (charts, images) from there.
     drawings_from: Option<u32>,
+    /// For a copy, where it has its part of a file from (see `across.rs`).
+    origin: Option<across::SheetOrigin>,
+    /// The tables of that part that are on the copy, by the numbers they
+    /// have there and here.
+    origin_tables: Vec<(u32, u32)>,
     /// The colour of its tab, when it has one.
     tab_color: Option<crate::Color>,
     /// The picture its cells lie on, repeated.
@@ -1028,6 +1037,8 @@ impl Book {
                 visibility: SheetVisibility::Visible,
                 file_id: None,
                 drawings_from: None,
+                origin: None,
+                origin_tables: Vec::new(),
                 tab_color: None,
                 background: None,
                 view: None,
@@ -1174,6 +1185,8 @@ impl Book {
                 visibility: SheetVisibility::Visible,
                 file_id: None,
                 drawings_from: None,
+                origin: None,
+                origin_tables: Vec::new(),
                 tab_color: None,
                 background: None,
                 view: None,
@@ -1479,70 +1492,6 @@ impl Book {
         self.recalculate(&touched);
     }
 
-    /// Copies a sheet, cells, formatting, settings, drawings and all, to a
-    /// new sheet right after it named `<name> (2)` (or the next free
-    /// number). The copy's formulas read what the original's read, the
-    /// original sheet included. Its charts and sparklines read the copy
-    /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays. So do its tables, which are copied
-    /// under names of their own, and what names them on the copy.
-    pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
-        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
-        let mut data = self.sheets[index].clone();
-        let base = data.name.clone();
-        data.name = (2..)
-            .map(|n| format!("{base} ({n})"))
-            .find(|n| self.validate_name(n, None).is_ok())
-            .expect("some number is free");
-        if data.name.chars().count() > MAX_SHEET_NAME {
-            return Err(SheetError::NameTooLong);
-        }
-        let id = SheetId(self.next_id);
-        self.next_id += 1;
-        data.id = id;
-        // The copy has no part in the file the original came from, but
-        // what its drawings refer to is in the original's.
-        data.drawings_from = data.drawings_from.or(data.file_id);
-        data.file_id = None;
-        data.visibility = SheetVisibility::Visible;
-        // Excel's copy of a sheet is not watched.
-        data.grid.watches.clear();
-        drawings::leave_pivots(&mut data.grid, sheet);
-        drawings::retarget(&mut data.grid, &base, &data.name);
-        sparklines::retarget(&mut data.grid, &base, &data.name);
-        let cells: Vec<(CellRef, Cell)> =
-            std::mem::take(&mut data.grid.cells).into_iter().collect();
-        self.sheets.insert(index + 1, data);
-        self.copy_print_names(sheet, id, &base);
-        let renames = self.copy_tables(sheet, id);
-        let mut touched = Vec::with_capacity(cells.len());
-        for (at, mut cell) in cells {
-            let addr = Addr { sheet: id, at };
-            if let Some(input) = tables::renamed_input(&cell, &renames) {
-                self.write_cell_input(addr, &input);
-                if let Some(c) = self.cell_mut(addr) {
-                    c.implicit = cell.implicit;
-                }
-                touched.push(addr);
-                continue;
-            }
-            // What the copy's formulas read on their own sheet is on the
-            // copy.
-            match &mut cell.content {
-                Content::Formula(f) => f.deps = self.dependencies(id, Some(at), &f.expr),
-                Content::Copy(c) if c.deps.is_some() => {
-                    c.deps = Some(Box::new(self.dependencies(id, Some(at), &c.expr())));
-                }
-                _ => {}
-            }
-            self.put(addr, cell);
-            touched.push(addr);
-        }
-        self.recalculate(&touched);
-        self.renumber_pivot_charts(id);
-        Ok(id)
-    }
-
     /// Moves a sheet to position `index` in tab order.
     pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
         if let Some(from) = self.sheet_index(sheet) {
@@ -1765,6 +1714,12 @@ impl Book {
     /// and is worked out. Text that does not parse is left to the checks
     /// that say why.
     pub fn check_rule_formula(&self, src: &str) -> Result<(), String> {
+        // Excel would open no file that keeps `C` or `R1C1` as a name.
+        if formula::from_either_style(src, CellRef::new(0, 0)) != src {
+            return Err("A rule takes references such as C5 or $C$5, not those of \
+                        the R1C1 style (R5C3, R or C alone)."
+                .to_owned());
+        }
         let joins = formula::parse_with(src, &|name| self.worksheet_by_name(name))
             .is_ok_and(|expr| expr.joins_references());
         if joins {
@@ -2901,6 +2856,20 @@ impl Book {
         self.edit_runs(sheet, vec![edit])
     }
 
+    /// Makes `edits` in turn in one pass over the cells and formulas, which
+    /// deletes thousands of rows apart from one another in the time of a
+    /// few. `None`, having done nothing, for edits that have to be made one
+    /// by one: it takes rows deleted from the last ones up, or inserted
+    /// from the first ones down, on a sheet without data tables.
+    pub fn edit_lines_together(
+        &mut self,
+        sheet: SheetId,
+        edits: Vec<LineEdit>,
+    ) -> Option<Result<LinesUndo, LinesError>> {
+        self.takes_runs(sheet, &edits)
+            .then(|| self.edit_runs(sheet, edits))
+    }
+
     /// Whether [`Book::edit_runs`] makes `edits` in one pass: rows, in an
     /// order [`LineRuns`] takes, with no data table to refuse one halfway.
     fn takes_runs(&self, sheet: SheetId, edits: &[LineEdit]) -> bool {
@@ -3002,15 +2971,9 @@ impl Book {
         })
     }
 
-    /// Reverses an [`Book::edit_lines`]. Returns the sheet and edit that
-    /// redo it.
-    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, LineEdit) {
-        let (sheet, edits) = self.undo_runs(undo);
-        (sheet, edits[0])
-    }
-
-    /// Reverses a [`Book::edit_runs`].
-    fn undo_runs(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
+    /// Reverses an [`Book::edit_lines`] or [`Book::edit_lines_together`].
+    /// Returns the sheet and the edits that redo it.
+    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
         let LinesUndo {
             sheet,
             edits,
@@ -4210,12 +4173,12 @@ mod tests {
         );
         assert_eq!(book.row_height(S, 3), None);
 
-        let (sheet, edit) = book.undo_lines(undo);
+        let (sheet, edits) = book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
         assert_eq!(show(&book, "C1"), "5");
 
         // Redoing gives the same result as the first time.
-        let undo = book.edit_lines(sheet, edit).unwrap();
+        let undo = book.edit_lines(sheet, edits[0]).unwrap();
         assert_eq!(book.input(S, at("D1")).as_deref(), Some("=SUM(A2:A2)"));
         book.undo_lines(undo);
 

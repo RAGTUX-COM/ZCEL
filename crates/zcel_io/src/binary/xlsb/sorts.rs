@@ -9,22 +9,22 @@ use super::{range_of, ranges_of, read_range, read_ranges};
 use crate::rich::escape_excel;
 
 /// The settings of a sort, by their place among its flags.
-pub(super) const SETTINGS: [&str; 3] = ["columnSort", "caseSensitive", "sortMethod"];
+pub(in crate::binary) const SETTINGS: [&str; 3] = ["columnSort", "caseSensitive", "sortMethod"];
 /// The one way of sorting there is a flag for besides the usual.
-pub(super) const STROKES: &str = "stroke";
+pub(in crate::binary) const STROKES: &str = "stroke";
 /// What is sorted by, by number: the values, or how the cells look.
-pub(super) const BY: [&str; 4] = ["value", "cellColor", "fontColor", "icon"];
+pub(in crate::binary) const BY: [&str; 4] = ["value", "cellColor", "fontColor", "icon"];
 
 /// A sort while its records are read.
 #[derive(Default)]
-pub(super) struct Sorting {
+pub(in crate::binary) struct Sorting {
     out: String,
     /// One of its keys could not be read.
     pub broken: bool,
 }
 
 impl Sorting {
-    pub(super) fn new(r: &mut Bytes) -> Option<Self> {
+    pub(in crate::binary) fn new(r: &mut Bytes) -> Option<Self> {
         let flags = r.u16()?;
         let mut out = String::from("<sortState");
         for (at, name) in SETTINGS.into_iter().enumerate() {
@@ -43,14 +43,14 @@ impl Sorting {
 
     /// Adds a key; a `newer` one sorts by a set of icons Excel 2007 does
     /// not have.
-    pub(super) fn key(&mut self, r: &mut Bytes, newer: bool) {
+    pub(in crate::binary) fn key(&mut self, r: &mut Bytes, newer: bool) {
         match key(r, newer) {
             Some(key) => self.out += &key,
             None => self.broken = true,
         }
     }
 
-    pub(super) fn xml(self) -> String {
+    pub(in crate::binary) fn xml(self) -> String {
         self.out + "</sortState>"
     }
 }
@@ -256,7 +256,7 @@ impl Consolidation {
     }
 
     /// `<dataConsolidate>`, or nothing without one.
-    pub(super) fn xml(self) -> String {
+    pub(in crate::binary) fn xml(self) -> String {
         let Some(settings) = self.settings else {
             return String::new();
         };

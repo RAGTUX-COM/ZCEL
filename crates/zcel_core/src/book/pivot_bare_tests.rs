@@ -35,6 +35,7 @@ fn book() -> (Book, usize) {
     }
     let index = book.add_pivot_table(PivotTable {
         source: PivotSource {
+            book: None,
             sheet: None,
             range: Some(CellRange::new(at("A1"), at("E8"))),
             name: None,

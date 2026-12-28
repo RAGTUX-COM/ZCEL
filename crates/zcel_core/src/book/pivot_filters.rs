@@ -160,7 +160,10 @@ impl PivotLabelTest {
                     PivotCompare::NotEndsWith => !like(format!("*{value}")),
                     PivotCompare::Contains => like(format!("*{value}*")),
                     PivotCompare::NotContains => !like(format!("*{value}*")),
-                    other => other.holds(label.cmp(&value), label.cmp(&high.to_lowercase())),
+                    other => {
+                        let to = |other: &str| crate::collation::compare(&label, other);
+                        other.holds(to(&value), to(high))
+                    }
                 }
             }
             Self::Date {

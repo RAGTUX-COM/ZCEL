@@ -8114,8 +8114,7 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`state/copy_drawings.rs`, `Book::paste_timeline`, and
   `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
-  styles, drawn as the first built-in one; copying a timeline with its
-  sheet, which waits for PivotTables that are copied so, and as itself
+  styles, drawn as the first built-in one; copying a timeline as itself
   into another workbook; saving where it is scrolled to; timelines of a
   data model.
 - **M** ~~Recommended PivotTables. Done when the first recommendation for
@@ -8934,9 +8933,52 @@ under "Not planned" with its reason.
       back one, and the page setup of a chart among cells. What charts take
       of a file is held to 128 MB. A PivotChart becomes a chart of its cells
       until PivotTables are written (e), its names on one level.
-  - **L** (e) Tables, sparklines left aside, PivotTables with their
-    caches, form controls and macros. Done when Excel lists each again and
-    macros run after a save as `.xls`.
+  - **L** (e) ~~Tables, form controls and macros.~~ Done 2026-12-28;
+    PivotTables with their caches are left. Done when Excel lists each
+    again.
+    - ~~Macros.~~ Done 2026-12-28: the VBA project goes byte by byte
+      between the storage in an `.xls` and `vbaProject.bin`, with its
+      first kind of signature (`save_xls.rs`). It is never run, so that
+      macros run after a save was not tried.
+    - ~~Form controls.~~ Done 2026-12-28: `binary/xls/controls.rs` and
+      `write/controls.rs`, held to Excel's `controls.xls` and its twin by
+      `xls_controls.rs`. Excel lists every control the same as in the
+      file it saved.
+    - ~~Tables.~~ Done 2026-12-28: `binary/xls/tables.rs` and
+      `write/tables.rs`, held to Excel's `tables.xls` and its twin by
+      `xls_tables.rs`. Excel lists the tables, totals, filters and styles
+      the same as in the file it saved. Left, and named: tables of
+      SharePoint and XML maps, alternative texts, and sorts of a sheet.
+    - PivotTables with their caches. The cells stay as plain ones and the
+      question before the save names them; the four steps are only of use
+      together, since what is read and not written is still lost in a save
+      in place. What Excel 365's own files have (looked at on 2026-12-28,
+      with no code written yet):
+      - **M** (e1) The caches, there and back. Each is a stream
+        `_SX_DB_CUR/0001` and on: `SXDB` (`00C6`), `SXDBEX` (`0122`), for
+        each field `SXFDB` (`00C7`), `01BB` and its shared items (`00CD`
+        for texts), then for each row the places of those in one `SXDBB`
+        (`00C8`), a byte each, and the numbers that are not shared as
+        `SXNUM` (`00C9`), and `EOF`. The workbook's own records name the
+        stream (`00D5`), the kind of source (`00E3`) and the source
+        (`DCONREF`, `0051`). Several PivotTables share one cache.
+      - **L** (e2) The views, there and back: `SXVIEW` (`00B0`) with its
+        cells, for each field `SXVD`, its `SXVI`s and `SXVDEX` (`00B1`,
+        `00B2`, `0100`), the fields on rows and columns (`SXIVD`, `00B4`),
+        `SXPI`, the values (`SXDI`, `00C5`), the lines (`SXLI`, `00B5`, in
+        which a line says how many items it has of the one before), `SXEX`
+        (`00F1`), formats (`00FB`, `00F0`, `00F2`) and `0802` and `0810`.
+      - **M** (e3) What came after Excel 2003 is in `SXADDL` (`0864`), a
+        class and a kind in the sixth and seventh byte, for the cache in
+        the workbook's records and for the view after its own: the version,
+        the names of the fields, the style, and filters.
+      - **S** (e4) PivotCharts: `0858` at the start of the chart names the
+        PivotTable by file, sheet and name, `[book.xls]Sheet!PivotTable1`,
+        with the file's name of the time. Until then they are charts of
+        their cells.
+      The model of `xl/pivotTables` and `xl/pivotCache` from records is in
+      `binary/xlsb/pivots.rs` and `binary/xlsb/write/pivots.rs` (3,200
+      lines), which these can be held against.
 - **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.~~ Done 2026-12-25, but for what is under "Left".
@@ -9645,7 +9687,7 @@ Exit: hands trained on Excel do not stop.
   keys zcel has nothing for and why. Decided: Linux has the same keys as
   Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
   on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
-  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  whole rows lost what stood beside them. Quick Analysis came with D11. Left:
   Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
   lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
@@ -9768,10 +9810,19 @@ Exit: hands trained on Excel do not stop.
   with the mouse: areas apart, the whole sheet, columns dragged shut, one
   undo step. The tip's words are Excel's as they are commonly seen; they
   were not read off a running Excel.
-- **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
+- **M** ~~D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new
-  `zcel/src/workbook/quick_analysis.rs`.
+  `zcel/src/workbook/quick_analysis.rs`.~~ Done 2026-12-28:
+  `zcel_core/src/quick_analysis.rs` has what is offered and what the totals
+  write, held against Excel 365 by `tests/quick_analysis_oracle.rs`
+  (`tools/oracle/windows/quick-analysis.ps1`); `state/quick_analysis.rs`
+  what a choice does, `state/preview.rs` the sheet shown with a choice and
+  not changed, `workbook/quick_analysis.rs` the button and its callout.
+  Decided: charts and tables are shown on the sheet, where Excel shows a
+  picture of them over the callout; totals replace what is under or beside
+  the cells without asking, as one step. Left: what `docs/limitations.md`
+  lists under Quick Analysis.
 
 ### 0.5-E. Dialogs finished
 
@@ -9834,12 +9885,30 @@ dialog to do what Excel does in one.
   question to answer. Format Cells opens the Custom list on the cell's own
   code, and Insert Function's box wraps its text on two lines. Held by the
   tests of those files. Left: a name's comment is not edited.
-- **L** E6. Sheets moved or copied to another open workbook, and copies
-  that keep PivotTables, slicers and timelines. Excel does both; zcel's
-  dialog has no "To book" and a copied sheet loses them. Needs styles,
-  names, tables and links carried over. Test: Excel's copy of the same
-  sheet, part for part. Files: `zcel/src/workbook/commands.rs`,
-  `zcel_core/src/book/` (a new module).
+- **L** ~~E6. Sheets moved or copied to another open workbook, and copies
+  that keep PivotTables, slicers and timelines.~~ Done 2026-12-28. What a
+  copy takes along and how its formulas change is
+  `zcel_core/src/book/across.rs`, after Excel 365's `Sheet.Copy` and
+  `Sheet.Move` on the same files. What zcel keeps and shows nowhere
+  (printer settings, ActiveX controls, queries, PivotTable records) is
+  copied in the file: before a save each copy gets the parts of its
+  original under names of their own (`zcel_io/src/package/grafts.rs`), so
+  the original may go afterwards. The dialog with "To book" is
+  `zcel/src/workbook/move_copy.rs`, the steps `state/move_copy.rs`.
+  Tests: `book/across_tests.rs`, `zcel_io/tests/sheets_copied.rs` (18
+  workbooks in .xlsx, .xlsb, .xls and .ods, both workbooks saved three
+  times, the original deleted between; Excel opened the copies made
+  within a workbook and in another without a repair), and the dialog's own.
+  Decided: taking sheets to another workbook is one step to undo in each
+  of the two, though Excel cannot undo it; No to the question about a name
+  brings it as `Name_2`, where Excel asks for one; a 3-D reference keeps
+  reading the sheets it read, where Excel's copy has `#REF!`; an ActiveX
+  control is copied as itself, where Excel's automated copy is a picture;
+  a workbook without a file is linked to by the name in its title.
+  Left: a tab dragged to another window; a sheet's own macros; tables
+  mapped to XML; a slicer whose table stays behind, which Excel keeps
+  though it filters nothing. Excel's question about names was not seen, as
+  an automated Excel asks nothing.
 - **M** E7. Printed pages: notes and comments (at the end or as shown), rich text in
   the PDF with its own runs, SVG pictures printed. Test: the text runs of
   the PDF. Files: `zcel/src/workbook/print.rs` and the PDF writer.

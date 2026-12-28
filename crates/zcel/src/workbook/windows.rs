@@ -187,7 +187,7 @@ impl Workbook {
     /// here since it last did, and whether it is saved if that changed.
     pub(super) fn sync_siblings(&mut self, cx: &mut Context<Self>) {
         // A theme only shown is this window's.
-        if self.siblings.is_none() || self.state.is_previewing_theme() {
+        if self.siblings.is_none() || self.state.is_previewing() {
             return;
         }
         let stamp = self.state.doc_stamp();
@@ -312,7 +312,7 @@ impl Workbook {
     /// The book as a save writes it. A file has the view of one window:
     /// that is the first one's, whichever is saved from.
     pub(super) fn book_to_save(&mut self, cx: &mut Context<Self>) -> zcel_core::Book {
-        self.state.end_theme_preview();
+        self.state.end_preview();
         self.sync_siblings(cx);
         let first = (!self.leads_siblings())
             .then(|| self.others(cx).into_iter().next())

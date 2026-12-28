@@ -107,7 +107,8 @@ pub(crate) fn parse_table(
     loop {
         match reader.read_event() {
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
-                "table" => {
+                // The alternative text is in an `x14:table` in it.
+                "table" if table.is_none() => {
                     let mut a = attributes(&e);
                     let range = parse_range(a.get("ref")?)?;
                     let name = a.remove("name")?;

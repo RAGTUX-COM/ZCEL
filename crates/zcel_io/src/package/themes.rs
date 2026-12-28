@@ -96,7 +96,7 @@ pub(crate) fn apply(package: Vec<u8>, theme: &Theme) -> Result<Vec<u8>, Error> {
             let extension = picture.format.extension();
             let part = (1..)
                 .map(|n| format!("xl/media/image{n}.{extension}"))
-                .find(|p| !taken.contains(p))
+                .find(|p| !super::is_taken(&taken, p))
                 .expect("there is always a further number");
             taken.insert(part.clone());
             let id = if rels.by_id(&id).is_none() {

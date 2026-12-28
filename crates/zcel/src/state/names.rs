@@ -333,6 +333,7 @@ impl GridState {
             // A file with both is one Excel says is damaged.
             return Err(format!("\"{}\" is already the name of a table", table.name));
         }
+        let formula = &formula::from_either_style(formula, CellRef::new(0, 0));
         self.type_links(&format!("={formula}"))?;
         // Excel makes one for the whole workbook the sheet's.
         let scope = self.scope_given(name, scope);

@@ -361,7 +361,7 @@ impl GridState {
         outcome.map_err(range_error)
     }
 
-    fn record_sparklines(&mut self, before: SparklineSnapshot) {
+    pub(super) fn record_sparklines(&mut self, before: SparklineSnapshot) {
         self.record_sparklines_since(before, self.undo.len());
     }
 

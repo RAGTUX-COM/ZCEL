@@ -704,6 +704,7 @@ mod tests {
         };
         book.add_pivot_table(PivotTable {
             source: PivotSource {
+                book: None,
                 sheet: Some("Data".to_owned()),
                 range: Some(range("A1:E13")),
                 name: None,
@@ -731,6 +732,7 @@ mod tests {
 
     fn other_data() -> PivotSource {
         PivotSource {
+            book: None,
             sheet: Some("Data".to_owned()),
             range: Some(range("G1:J4")),
             name: None,
@@ -932,6 +934,7 @@ mod tests {
         table.totals_rows = 1;
         book.add_table(table).unwrap();
         let source = PivotSource {
+            book: None,
             sheet: None,
             range: None,
             name: Some("List".to_owned()),
@@ -991,6 +994,7 @@ mod tests {
             &[&headings, &["1", "2", "3", "4", "5", "6", "7", "8"]],
         );
         let source = PivotSource {
+            book: None,
             sheet: None,
             range: Some(range("A1:H2")),
             name: None,
@@ -1241,6 +1245,7 @@ mod tests {
         };
         book.add_pivot_table(PivotTable {
             source: PivotSource {
+                book: None,
                 sheet: None,
                 range: Some(range("A1:B9")),
                 name: None,

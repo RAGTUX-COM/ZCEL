@@ -91,9 +91,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2003, and zcel does not write all of it. Before the file is written zcel
   asks, and names those of these that the workbook has:
   - What the format holds and zcel does not write yet:
-    form and ActiveX controls, embedded objects,
-    tables and PivotTables (their cells stay, as plain values and formats;
-    a formula that names a table's column reads its cells), macros,
+    ActiveX controls, embedded objects,
+    PivotTables (their cells stay, as plain values and formats),
     connections, scenarios, how sheets were consolidated, custom views,
     the sort a sheet remembers, pictures in headers and footers and behind
     a sheet, phonetic guides, custom document properties, custom XML data,
@@ -135,10 +134,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     of a chart so long the looks and labels of its later points. Excel 2007
     and later show the others with their looks and fonts; an older Excel shows the
     nearest of 56 colors and no effects, which zcel does not ask about.
+  - Of form controls: the last lines of a list that has its own lines and
+    not those of cells, past the some 8,000 bytes a record has for them
+    (Excel writes them all, and then cannot open its own file), and links
+    to cells the format cannot name. The macro of a group is not kept; an
+    `.xlsx` has no place for it either. Controls that only the drawing with
+    the notes' boxes has, which are those of an `.xlsb` and those Excel 2007
+    wrote, are left out.
+  - Of tables: those past the last row or column, their alternative texts,
+    and sorts by icons newer than Excel 2007. A formula that names a
+    table's column reads its cells, in Excel's `.xls` files too. Excel
+    2003 and older show plain cells.
   - The theme's color in part of a cell's text is written as the color it
     is now, which zcel does not ask about.
   - A password to open is refused: zcel reads the old encryption and does
     not write it.
+  - Of macros, which are kept: the signatures Office added in 2014 and
+    2020 beside the first kind, which is written. Macros stay in the
+    file byte by byte and are not run.
   Functions newer than Excel 2003 are written as Excel writes them, and
   work again in a newer Excel. The Compatibility Checker lists what older
   versions of Excel would not show.
@@ -212,7 +225,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   title of a chart that is the name of its only series becomes words, and no
   longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  cells, as in Excel's `.ods`; a cell with an empty text in it is an empty one
+  when the file is opened, so that COUNTA no longer counts it, and Excel reads
+  a tab in a text as a space, both as in its own `.ods`. Some of a chart is
+  written in words only
   LibreOffice and zcel know, and Excel passes over it as it does in
   LibreOffice's files: turned text, where a data label was moved to, a title
   or legend that lies over the plot, how far a trendline goes past the
@@ -265,9 +281,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: form
-  and ActiveX controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views,
+  `.xlsx` you save does not contain:
+  ActiveX controls, PivotTables and tables of SharePoint or of an XML map
+  (their cells stay, as plain values and formats), connections and queries, custom views,
   scenarios, how sheets were consolidated, the sort a sheet remembers,
   phonetic guides, pictures in headers and footers and behind a sheet,
   embedded objects, dialog sheets, custom document properties, custom XML
@@ -275,7 +291,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   of a shared workbook. SmartArt and linked pictures of cells become
   pictures, and a picture linked to a file does not follow the file. The
   message shown on
-  opening names those the file has. Text properties of the document are
+  opening names those the file has. Macros are kept in an `.xlsm`, but for
+  those of Excel 5.0 and 95. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
   A formula zcel cannot decode keeps its value. Pictures in the format of
@@ -689,7 +706,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
-  when it is typed in R1C1.
+  when it is typed in R1C1. In a workbook in A1 a cell, a name and Go To
+  take R1C1 references as well, as in Excel; the formulas of conditional
+  formats and data validation refuse them, where Excel takes them.
 - **Ranges picked for a dialog.** While a box that takes a reference has
   the keyboard, the sheet under the dialog can be used: a press, a drag,
   Shift, Ctrl for one more area, a header and the arrows write into the
@@ -970,6 +989,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
+- **The order of texts.** Sorting, comparing with `<`, filters, criteria
+  and lookups in sorted lists put texts in the order Excel has on a
+  computer set to English: accents and case count after the letters, and
+  hyphens and apostrophes last. Excel follows the system's language
+  (Swedish has å, ä and ö after z), which zcel does not. Chinese
+  characters go by their code points, where Excel goes by strokes or
+  sounds. Excel takes `ß` for equal to `ss` and `é` for equal to the same
+  letter written as two characters; to zcel they are neighbours, but not
+  equal.
+- **Filtered lists.** Delete, Clear, Ctrl+Enter, the Fill commands,
+  formats and deleting rows take the rows that show, as in Excel. Copy
+  and the format painter still take the hidden rows along, and rows are
+  inserted for every row selected, hidden ones too, where Excel counts
+  those that show. Deleting single cells across hidden rows is refused;
+  Excel offers to delete the sheet's whole rows instead.
 - **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
   cut, filled and sorted as in Excel, but a transposed paste leaves
   sparklines out (Excel refuses it), and a copy pasted into another
@@ -1017,9 +1051,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   screen, or one a few pixels wider where zcel's letters are wider and a
   number would not fit; wrapped text at a slant is taken for unwrapped,
   where Excel's width goes by the row's height too. Default Width refuses 0, where Excel hides
-  every column without a width of its own. Move or Copy Sheet moves or
-  copies within the book: there is no "To book" list, since a sheet
-  cannot yet be carried to another workbook.
+  every column without a width of its own. A tab cannot be dragged to
+  another window; Move or Copy Sheet has "To book" for that.
 - **Page Layout's lists.** Size lists twelve common papers where Excel
   lists those of the printer; on Windows the Print page says when the
   printer does not list the one chosen. Margins has Normal, Wide and Narrow and no
@@ -1052,8 +1085,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Notes menu was not read from Excel and stays on. The
   number format an entry keeps (`5` typed over `12%`) is kept on the
   sheet shown only. Hiding a group's sheets is one step to undo,
-  where Excel brings them back one at a time. Move or Copy and Rename
-  act on the sheet shown. A column fitted by a
+  where Excel brings them back one at a time. Rename acts on the sheet
+  shown. A column fitted by a
   double-click on its edge takes the same width on every sheet; Excel
   fits each to its own cells (Format > AutoFit Column Width does). Cut
   cells are pasted on the sheet shown alone. Fill > Across Worksheets
@@ -1239,7 +1272,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet in view only; what Excel does was not measured. What named a
   table or a column of it that was deleted keeps the name, shows an error
   and is saved with it, where Excel writes `#REF!`; Excel opens such a
-  file without complaint. A table's name typed in other letters (`sales`) keeps them,
+  file without complaint. A row added at a table's end is taken in by the
+  formulas of its totals row that name all of its rows by their place; Excel
+  does so in every formula and name of the workbook. A table's name typed in other letters (`sales`) keeps them,
   as names do, where Excel writes the table's own. Where a
   table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
@@ -1403,8 +1438,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
 - **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
-- **Keys.** Quick Analysis (Ctrl+Q) is not there; the key says so in the
-  status bar. Ctrl+6 hides the drawings of the window it is pressed in and
+- **Quick Analysis.** Its pictures are zcel's own. The choices for a
+  PivotTable and those that open a dialog show nothing on the sheet first,
+  nor does one that takes longer than 150 ms. Greater Than, Less Than, Equal
+  To and Text Contains ask in the bar of conditional formats, not in a
+  dialog. Totals replace what is under or beside the cells without asking;
+  whether Excel asks was not measured. A column of totals beside a part of a
+  table's rows gets zcel's name for a new column, where Excel may go on with
+  the names before it (Mar after Jan and Feb). When Excel's button goes away
+  beside the other buttons at the corner was not measured.
+- **Keys.** Ctrl+6 hides the drawings of the window it is pressed in and
   is not saved with the workbook, where Excel saves it. Ctrl+F2 edits the
   cell as F2 does and does not go to the formula bar. Ctrl+Shift+' puts a
   date that a formula gives in as its number. Insert and Delete Cells
@@ -2037,16 +2080,38 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an extension and numbers the points 1, 2, 3; zcel keeps it in the
   series. The caches of a range that did not change still go stale when
   the cells it reads are edited, until Excel redraws the chart.
-- **Copying a sheet** takes its tables, charts, shapes and pictures
-  along. The tables get a new name, the old one with a number after it,
-  which is not always the number Excel would give. The charts and
-  sparklines read the copy where they read the original, as Excel's
-  copies do. Its PivotTables are not copied, only their cells, nor are its slicers,
-  timelines and ActiveX controls, the printer's own settings, a colour
-  of the gridlines, the query that fills a table, and what Consolidate
-  remembers of ranges in other workbooks. A copy saved, and saved again after the sheet it
-  was copied from was deleted, has its charts written afresh (dropping
-  formatting zcel does not model) and loses its shapes.
+- **Copying a sheet** takes along what Excel's copy has, PivotTables,
+  slicers, timelines, controls, printer settings and queries among it.
+  The differences: the tables' new names have a number after them which is
+  not always the one Excel would give. A reference over several sheets
+  goes on reading those it read, where Excel's copy has `#REF!`. Sheets
+  copied together read each other's tables, where in Excel they read the
+  originals'. An ActiveX control is copied; the automated Excel this was
+  compared with leaves a picture of it. The code of a sheet in a workbook
+  with macros is not copied, and zcel says so. A table filled from an XML
+  map is copied without the map.
+- **Moving or copying sheets to another workbook** follows Excel, with
+  these differences. It can be undone, in each of the two workbooks by
+  itself. A move is undone in the workbook the sheet came from first, so
+  that the sheet is never in neither, and Redo does not take it out again.
+  A workbook all of whose sheets moved closes, as in Excel, but stays open
+  if it has changes not saved and not all of it went along. Where
+  both have a name with another meaning, Yes uses the one that is there,
+  and No brings the other as `Name_2`, where Excel asks what to call it;
+  Excel's question was not seen, as an Excel run by a program does not ask.
+  A name called as a table there comes as `Name_2` too, and zcel says so;
+  Excel asks for another.
+  Conditional formats, validation and sparklines that read a sheet left
+  behind do not come along, as in Excel, but zcel says so. So it does of
+  slicers and timelines whose table stays behind; Excel keeps those of a
+  PivotTable, filtering nothing. Dates between a workbook that counts from
+  1900 and one from 1904 keep their numbers, as in Excel, which zcel says
+  too; a new workbook counts as the one the sheets are from does, where
+  Excel's counts from 1900. Of a reference over several sheets of which
+  some come along, the whole becomes a link with its value kept, where
+  Excel has `#REF!`. Links to a workbook that has no file yet give the
+  name in its title, and lead to its file once it is saved while the
+  others are open.
 - **Shapes** are made from the gallery, typed in and changed: colour,
   line, theme style, form, size and turn. The Font and Alignment groups
   change the whole text of a shape, not the letters selected. There are
@@ -2380,8 +2445,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   after the year 9997 among a timeline's, where Excel refuses to refresh
   the PivotTable, take the timeline away. A timeline style of the
   workbook's own is kept, and drawn as Timeline Style Light 1. Where a
-  timeline is scrolled to is each window's and is not saved. Timelines are
-  not copied with their sheet, whose PivotTables are not either. Pasted in
+  timeline is scrolled to is each window's and is not saved. Pasted in
   another workbook a timeline is a picture, where Excel puts one there
   that filters nothing. With the cursor
   in no table or PivotTable, Insert Timeline and Insert Slicer ask for one,
@@ -2389,8 +2453,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - Slicers: those of tables and PivotTables are drawn, filter and are
   saved. Those of a data model (an OLAP source) are kept in the file and
   shown as a frame with their name, and opening the file says so. A slicer style of
-  the workbook's own is kept, and drawn as Slicer Style Light 1. Slicers
-  are not copied with their sheet, where Excel copies them. One is not
+  the workbook's own is kept, and drawn as Slicer Style Light 1. One is not
   pasted in another workbook, which does not have what it filters. A
   slicer or timeline on a sheet
   that runs from right to left is mirrored on screen, and not on paper or
@@ -2412,9 +2475,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is filtered or rearranged; one given to a single point does so only
   until the workbook is closed. How a combination chart takes a filter
   that hides some of its series was not compared with Excel. A chart whose
-  file says nothing of its field buttons shows none. A sheet copied with a
-  PivotTable and its chart has the chart as an ordinary one of the same
-  values, since zcel copies the cells and not the table. The PivotChart
+  file says nothing of its field buttons shows none. The PivotChart
   Analyze tab has no active field: Expand Field and Collapse Field work on
   the chart's axis. The tab after it is called Chart Design, where Excel
   calls it Design. "PivotChart & PivotTable", on the Data Model, is

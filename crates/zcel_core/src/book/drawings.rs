@@ -788,6 +788,24 @@ pub struct Drawings {
 }
 
 impl Drawings {
+    /// Each drawing, to change it.
+    pub(super) fn items_mut(&mut self) -> impl Iterator<Item = &mut Drawing> {
+        self.items.iter_mut()
+    }
+
+    /// Takes out objects linked to a file or program, which are nothing
+    /// without the link of the workbook they name. Returns whether there
+    /// were any.
+    pub(super) fn drop_linked(&mut self) -> bool {
+        let is_linked = |drawing: &Drawing| match &drawing.kind {
+            DrawingKind::Embedded(object) => object.element.contains(" link=\""),
+            _ => false,
+        };
+        let count = self.items.len();
+        self.items.retain(|drawing| !is_linked(drawing));
+        self.items.len() < count
+    }
+
     pub(super) fn list(&self) -> &DrawingList {
         &self.items
     }
@@ -1675,39 +1693,6 @@ impl Book {
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     for drawing in grid.drawings.items.iter_mut() {
         drawing.anchor.shift(edit);
-    }
-}
-
-/// Makes ordinary charts of the PivotCharts of a copied sheet whose
-/// tables were on it, `from`: the copy has the tables' cells alone.
-pub(super) fn leave_pivots(grid: &mut Grid, from: SheetId) {
-    for drawing in grid.drawings.items.iter_mut() {
-        if let DrawingKind::Chart(chart) = &drawing.kind
-            && let Some((on, _)) = chart.pivot.as_ref().and_then(|l| l.table.as_ref())
-            && *on == from
-        {
-            drawing.kind = DrawingKind::Chart(Arc::new(chart.without_pivot()));
-        }
-    }
-}
-
-/// Makes a copied sheet's drawings its own: its charts and the shapes
-/// linked to a cell read the copy where they read the sheet it was copied
-/// from, named `from`, and what they read elsewhere stays. Each keeps the
-/// element it was read from, which a save writes into the copy's own
-/// drawing part.
-pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
-    super::slicers::leave_behind(&mut grid.drawings.items);
-    super::timelines::leave_behind(&mut grid.drawings.items);
-    for drawing in grid.drawings.items.iter_mut() {
-        let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
-        if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
-            drawing.kind = kind;
-        }
-        // A signature names one line of the workbook.
-        if let DrawingKind::Signature(line) = &drawing.kind {
-            drawing.kind = DrawingKind::Signature(Arc::new(line.copied()));
-        }
     }
 }
 

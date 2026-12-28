@@ -68,6 +68,9 @@ pub(super) struct LinksUi {
     /// The revision another workbook's change made here, and how many
     /// workbooks it came through.
     handed: Option<(u64, u8)>,
+    /// What links to this workbook call it while it has no file, once
+    /// another has any (`move_copy.rs`).
+    pub(super) called: Option<String>,
 }
 
 /// Whether two paths are written alike. Nothing is asked of the disk.
@@ -103,6 +106,14 @@ impl Workbook {
     pub(super) fn settle_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let here = window.window_handle().window_id();
         let mine = self.path.as_deref().map(link_path);
+        if let (Some(path), Some(_)) = (&mine, &self.links_ui.called)
+            && !self.is_busy()
+            && !self.is_calculating()
+        {
+            let was = self.links_ui.called.take().expect("just looked at");
+            self.lead_readers(was, path.clone(), cx);
+        }
+        let mine = mine.or_else(|| self.links_ui.called.clone());
         let links = self.state.book.external_books().iter();
         let links = links
             .filter(|b| !b.broken && !b.path.is_empty())
@@ -167,6 +178,23 @@ impl Workbook {
                         wb.links_ui.handed = Some((wb.state.revision(), through + 1));
                         wb.links_ui.status.insert(path.clone(), Status::Refreshed);
                         cx.notify();
+                    }
+                });
+            }
+        });
+    }
+
+    /// Leads the links of open workbooks to this one, which was saved for
+    /// the first time and was called `was`, to its file, as Excel does.
+    fn lead_readers(&mut self, was: String, path: String, cx: &mut Context<Self>) {
+        let book = self.state.book.clone();
+        cx.defer(move |cx| {
+            for handle in other_windows(cx).collect::<Vec<_>>() {
+                let _ = handle.update(cx, |wb, _, cx| {
+                    let read = wb.state.book.external_index(&was);
+                    // One of several windows on it does it for all.
+                    if let Some(index) = read.filter(|_| wb.leads_siblings()) {
+                        wb.apply(cx, |s| s.change_link_source(index, &path, &book));
                     }
                 });
             }

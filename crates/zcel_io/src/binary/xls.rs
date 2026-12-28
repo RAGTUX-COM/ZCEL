@@ -8,10 +8,14 @@
 
 mod chart_sums;
 mod charts;
+mod controls;
 mod drawings;
+mod macros;
 mod shape_kinds;
+mod tables;
 mod write;
 
+pub(crate) use macros::has_project;
 pub(crate) use write::write;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -20,6 +24,7 @@ use std::io::{Cursor, Read};
 
 use zcel_core::CellRange;
 
+use controls::Control;
 use drawings::{Art, Cells, Images, Kind, Made, Making, NoteBox, Words};
 
 use super::filters::Filter;
@@ -33,7 +38,8 @@ use super::older;
 use super::reader::Bytes;
 use super::xlsb::{
     IGNORED, Range, View, book_protection, column, data_table, dxf_xml, pane, range_of, ranges_of,
-    rk, selection, sheet_end, sheet_format, sheet_properties, sheet_protection, top_left,
+    rk, selection, sheet_end, sheet_format, sheet_properties, sheet_protection, table_style,
+    table_style_element, top_left,
 };
 use super::{Converted, zip_parts};
 use crate::Error;
@@ -483,7 +489,7 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     // Excel 4.0 and older wrote the records alone, without a file round
     // them.
     if let Some(version @ ..5) = older::version(bytes) {
-        return read(bytes, version, bytes.len(), [None, None]).map(Some);
+        return read(bytes, version, bytes.len(), Beside::default()).map(Some);
     }
     if !bytes.starts_with(&crate::encryption::COMPOUND_FILE) {
         return Ok(None);
@@ -506,13 +512,32 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
         "/\u{5}DocumentSummaryInformation",
     ]
     .map(|name| stream_of(&mut file, name).unwrap_or_default());
-    let about = super::summary::parts(&summary, &more);
-    let mut converted = read(&stream, version, bytes.len(), about)?;
+    // Those of Excel 5 and 95 have modules of another kind.
+    let project = (version == 8)
+        .then(|| macros::project(&mut file, bytes.len()))
+        .flatten();
+    let has_project = project.is_some();
+    let signature = super::summary::signature(&more);
+    let signed = signature.and_then(macros::signature);
     let mut beside = Vec::new();
+    if has_project && signature.is_some() && signed.is_none() {
+        beside.push(SIGNATURE);
+    }
+    let mut converted = read(
+        &stream,
+        version,
+        bytes.len(),
+        Beside {
+            about: super::summary::parts(&summary, &more),
+            signature: signed.filter(|_| has_project),
+            project,
+        },
+    )?;
     if super::summary::has_own(&more) {
         beside.push("custom document properties");
     }
     if let Ok(entries) = file.read_storage("/") {
+        let entries = entries.filter(|entry| !has_project || entry.name() != &macros::STORAGE[1..]);
         beside.extend(entries.filter_map(|entry| beside_the_book(entry.name())));
     }
     for what in beside {
@@ -547,13 +572,18 @@ fn beside_the_book(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The workbook in the stream `stream` of a file of `size` bytes.
-fn read(
-    stream: &[u8],
-    version: u8,
-    size: usize,
+/// What a package has that is not in the workbook's stream.
+#[derive(Default)]
+struct Beside {
+    /// The properties of the document.
     about: [Option<String>; 2],
-) -> Result<Converted, Error> {
+    /// The macros, and their signature.
+    project: Option<Vec<u8>>,
+    signature: Option<Vec<u8>>,
+}
+
+/// The workbook in the stream `stream` of a file of `size` bytes.
+fn read(stream: &[u8], version: u8, size: usize, beside: Beside) -> Result<Converted, Error> {
     let rewritten;
     let (stream, lost) = if version == 8 {
         (stream, Vec::new())
@@ -574,7 +604,7 @@ fn read(
     if converter.tabs.iter().all(|t| t.kept.is_none()) {
         return Err(Error::NoWorksheet);
     }
-    converter.finish(stream, about)
+    converter.finish(stream, beside)
 }
 
 /// What follows a formula's tokens: arrays of any size, in as many records
@@ -644,6 +674,8 @@ struct DefinedName {
 struct Book {
     /// Its file, for another workbook.
     target: Option<String>,
+    /// Nothing says where that is.
+    missing: bool,
     /// Its functions are the add-ins'.
     add_in: bool,
     sheets: Vec<String>,
@@ -700,6 +732,11 @@ struct Converter {
     charts: Vec<String>,
     /// The bytes left for more of them.
     room_of_charts: usize,
+    tables: tables::Tables,
+    /// The places among the looks of those table styles and sorts name.
+    looks: Vec<Option<u32>>,
+    /// The table style whose parts come next still lacks its end.
+    in_table_style: bool,
     lost: Vec<&'static str>,
 }
 
@@ -715,6 +752,12 @@ const NOTE: u16 = 0x19;
 
 const OLD_MACROS: &str = "macros of Excel 4, whose sheets are plain ones now,";
 const CHANGES: &str = "the history of changes";
+/// The kind of link to a workbook of which nothing says where it is.
+const PATH_MISSING: &str =
+    "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlPathMissing";
+/// The one of the macros that zcel writes is the first kind Office had, which
+/// all of them read; the others are said again beside it in a package.
+const SIGNATURE: &str = "the signature of the macros";
 const PUBLISHED: &str = "what is published as web pages";
 
 impl Converter {
@@ -924,8 +967,12 @@ impl Converter {
                             self.lose("links to other programs");
                         }
                         let sheets = (0..count).map_while(|_| text(r)).collect();
+                        // One that says no path, as nobody saved it yet, is
+                        // only a name.
+                        let missing = !target.contains(['\u{1}', '\u{3}']);
                         Book {
                             target: Some(external_path(&target)),
+                            missing,
                             sheets,
                             ..Book::default()
                         }
@@ -1004,15 +1051,41 @@ impl Converter {
             0x088E => {
                 r.take(16)?;
                 let counts = [r.u16()?, r.u16()?];
-                self.out.table_styles = String::from("<tableStyles");
+                let mut start = String::from("<tableStyles");
                 for (count, name) in counts
                     .into_iter()
                     .zip(["defaultTableStyle", "defaultPivotStyle"])
                 {
                     let style = text_value(&r.utf16(count.into())?);
-                    let _ = write!(self.out.table_styles, r#" {name}="{style}""#);
+                    let _ = write!(start, r#" {name}="{style}""#);
                 }
-                self.out.table_styles += "/>";
+                self.out.table_styles = start + ">";
+                self.in_table_style = false;
+            }
+            0x088D => {
+                r.take(12)?;
+                let look = dxf_xml(*r).map(|look| {
+                    self.out.conditional.push(look);
+                    self.out.conditional.len() as u32 - 1
+                });
+                self.looks.push(look);
+            }
+            0x088F if !self.out.table_styles.is_empty() => {
+                r.take(12)?;
+                let flags = r.u16()?;
+                let count = r.u32()?;
+                let size = r.u16()?;
+                let name = r.utf16(size.into())?;
+                if std::mem::replace(&mut self.in_table_style, true) {
+                    self.out.table_styles += "</tableStyle>";
+                }
+                self.out.table_styles += &table_style(&name, flags >> 1, count);
+            }
+            0x0890 if self.in_table_style => {
+                r.take(12)?;
+                let (element, size) = (r.u32()?, r.u32()?);
+                let look = self.looks.get(r.u32()? as usize).copied().flatten()?;
+                self.out.table_styles += &table_style_element(element, size, look)?;
             }
             0x01A9 => self.lose("custom views"),
             0x0801 => self.lose(PUBLISHED),
@@ -1435,8 +1508,14 @@ impl Converter {
         out
     }
 
-    fn finish(mut self, stream: &[u8], about: [Option<String>; 2]) -> Result<Converted, Error> {
+    fn finish(mut self, stream: &[u8], beside: Beside) -> Result<Converted, Error> {
         self.list_formats();
+        if !self.out.table_styles.is_empty() {
+            if self.in_table_style {
+                self.out.table_styles += "</tableStyle>";
+            }
+            self.out.table_styles += "</tableStyles>";
+        }
         let mut parts: Vec<(String, String, String)> = Vec::new();
         let mut related = String::new();
         let mut sheet_list = String::new();
@@ -1445,6 +1524,11 @@ impl Converter {
         };
         let mut notes = 0;
         let mut drawings = 0;
+        // The legacy drawings, the blocks of numbers their shapes have
+        // taken, and the parts of the controls.
+        let mut legacy = 0;
+        let mut blocks = 0;
+        let mut control_parts = 0;
         let mut more: Vec<(String, Vec<u8>)> = Vec::new();
         let theme = match self.theme.take().and_then(|package| theme_in(&package)) {
             Some(theme) => String::from_utf8_lossy(&theme).into_owned(),
@@ -1521,7 +1605,10 @@ impl Converter {
             }
             sheet.read(&mut self, i, data);
             let mut links = std::mem::take(&mut sheet.relations);
-            let made = sheet.drawing(&mut self, &looks, data);
+            // Each sheet's shapes are numbered in blocks of their own:
+            // Excel takes one for another's where two sheets share them.
+            let first = (blocks + 1) * SHAPES;
+            let mut made = sheet.drawing(&mut self, &looks, data, first + 1);
             if let Some(drawing) = made.part {
                 drawings += 1;
                 part(
@@ -1541,22 +1628,71 @@ impl Converter {
                 );
                 sheet.xml.drawing = r#"<drawing r:id="drawing"/>"#.into();
             }
-            if let Some((comments, drawing)) = sheet.comments(&self.fonts, &made.notes) {
+            let mut shapes = String::new();
+            let mut list = String::new();
+            let mut shape_count = 0;
+            for (i, control) in std::mem::take(&mut made.controls).into_iter().enumerate() {
+                control_parts += 1;
+                shapes += &control.shape;
+                list += &control.item;
+                more.push((
+                    format!("xl/ctrlProps/ctrlProp{control_parts}.xml"),
+                    control.props.into_bytes(),
+                ));
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="{}" Type="{OFFICE}ctrlProp" Target="../ctrlProps/ctrlProp{control_parts}.xml"/>"#,
+                    controls::relation(i)
+                );
+                shape_count += 1;
+            }
+            if !list.is_empty() {
+                sheet.xml.controls = controls::list(&list);
+            }
+            let boxes = first + 1 + shape_count;
+            if let Some((comments, drawing)) = sheet.comments(&self.fonts, &made.notes, boxes) {
                 notes += 1;
+                shape_count += sheet.notes.len() as u32;
                 part(
                     format!("xl/comments{notes}.xml"),
                     "spreadsheetml.comments",
                     comments,
                 );
+                shapes.insert_str(0, &drawing);
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="notes" Type="{OFFICE}comments" Target="../comments{notes}.xml"/>"#
+                );
+            }
+            if !shapes.is_empty() {
+                legacy += 1;
+                let last = blocks + 1 + shape_count / SHAPES;
+                let claimed: Vec<String> = (blocks + 1..=last).map(|b| b.to_string()).collect();
+                blocks = last;
+                let kind = if list.is_empty() {
+                    ""
+                } else {
+                    controls::SHAPE_TYPE
+                };
                 more.push((
-                    format!("xl/drawings/vmlDrawing{notes}.vml"),
-                    drawing.into_bytes(),
+                    format!("xl/drawings/vmlDrawing{legacy}.vml"),
+                    legacy_drawing(&claimed.join(","), &format!("{kind}{shapes}")).into_bytes(),
                 ));
                 let _ = write!(
                     links,
-                    r#"<Relationship Id="notes" Type="{OFFICE}comments" Target="../comments{notes}.xml"/><Relationship Id="boxes" Type="{OFFICE}vmlDrawing" Target="../drawings/vmlDrawing{notes}.vml"/>"#
+                    r#"<Relationship Id="boxes" Type="{OFFICE}vmlDrawing" Target="../drawings/vmlDrawing{legacy}.vml"/>"#
                 );
                 sheet.xml.legacy_drawing = r#"<legacyDrawing r:id="boxes"/>"#.into();
+            }
+            for n in &sheet.tables_made {
+                let _ = write!(
+                    links,
+                    r#"<Relationship Id="table{n}" Type="{OFFICE}table" Target="../tables/table{n}.xml"/>"#
+                );
+                sheet
+                    .xml
+                    .tables
+                    .push(format!(r#"<tablePart r:id="table{n}"/>"#));
             }
             if !sheet.printer.is_empty() && sheet.page.is_some() {
                 let _ = write!(
@@ -1589,6 +1725,17 @@ impl Converter {
             );
         }
 
+        for (i, table) in std::mem::take(&mut self.tables.parts)
+            .into_iter()
+            .enumerate()
+        {
+            part(
+                format!("xl/tables/table{}.xml", i + 1),
+                "spreadsheetml.table",
+                table,
+            );
+        }
+
         let mut references = String::new();
         let mut number_of_book = 0;
         for book in &self.books {
@@ -1605,9 +1752,11 @@ impl Converter {
                 "spreadsheetml.externalLink",
                 book.xml(),
             );
+            let usual = format!("{OFFICE}externalLinkPath");
+            let kind = if book.missing { PATH_MISSING } else { &usual };
             let link = format!(
-                r#"<Relationship Id="rId1" Type="{OFFICE}externalLinkPath" Target="{}" TargetMode="External"/>"#,
-                escape(target)
+                r#"<Relationship Id="rId1" Type="{kind}"{} TargetMode="External"/>"#,
+                attr("Target", target)
             );
             more.push((
                 format!("xl/externalLinks/_rels/externalLink{n}.xml.rels"),
@@ -1662,13 +1811,13 @@ impl Converter {
                 "docProps/core.xml",
                 "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
                 "application/vnd.openxmlformats-package.core-properties+xml",
-                &about[0],
+                &beside.about[0],
             ),
             (
                 "docProps/app.xml",
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties",
                 "application/vnd.openxmlformats-officedocument.extended-properties+xml",
-                &about[1],
+                &beside.about[1],
             ),
         ] {
             let Some(data) = data else { continue };
@@ -1682,6 +1831,39 @@ impl Converter {
                 &part[9..part.len() - 4]
             );
             more.push((part.into(), data.clone().into_bytes()));
+        }
+        for n in 1..=control_parts {
+            let _ = write!(
+                kinds,
+                r#"<Override PartName="/xl/ctrlProps/ctrlProp{n}.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/>"#
+            );
+        }
+        if let Some(project) = beside.project {
+            const TO: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
+            const KIND: &str = "application/vnd.ms-office.vbaProject";
+            let _ = write!(
+                kinds,
+                r#"<Override PartName="/xl/vbaProject.bin" ContentType="{KIND}"/>"#
+            );
+            let _ = write!(
+                related,
+                r#"<Relationship Id="macros" Type="{TO}" Target="vbaProject.bin"/>"#
+            );
+            more.push(("xl/vbaProject.bin".into(), project));
+            if let Some(signature) = beside.signature {
+                let _ = write!(
+                    kinds,
+                    r#"<Override PartName="/xl/vbaProjectSignature.bin" ContentType="{KIND}Signature"/>"#
+                );
+                let link = format!(
+                    r#"<Relationship Id="rId1" Type="{TO}Signature" Target="vbaProjectSignature.bin"/>"#
+                );
+                more.push((
+                    "xl/_rels/vbaProject.bin.rels".into(),
+                    relationships(&link).into_bytes(),
+                ));
+                more.push(("xl/vbaProjectSignature.bin".into(), signature));
+            }
         }
         more.append(&mut self.images.files);
         let types = format!(
@@ -1952,8 +2134,14 @@ impl Book {
                 format!(r#"<sheetData sheetId="{sheet}"{failed}>{rows}</sheetData>"#)
             })
             .collect();
+        // Excel refuses a file with a list of no sheets' values.
+        let values = if values.is_empty() {
+            values
+        } else {
+            format!("<sheetDataSet>{values}</sheetDataSet>")
+        };
         format!(
-            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="rId1"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{values}</sheetDataSet></externalBook></externalLink>"#
+            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="rId1"><sheetNames>{sheets}</sheetNames>{names}{values}</externalBook></externalLink>"#
         )
     }
 }
@@ -2181,7 +2369,22 @@ struct Sheet {
     filter: Option<Filter>,
     /// The columns of the filter written, by a record of either age.
     filter_columns: BTreeMap<u16, FilterColumn>,
-    column: u16,
+    /// What the records that continue others say more of.
+    continued: Continued,
+    /// The records of its tables, and the numbers of their parts.
+    tables: Vec<tables::Records>,
+    tables_made: Vec<usize>,
+}
+
+/// What the values and dates after a newer record are of.
+#[derive(Default)]
+enum Continued {
+    #[default]
+    Nothing,
+    /// A column of the filter of the sheet, or of the table at the place.
+    Column(Option<usize>, u16),
+    /// The sort of the table at the place.
+    Sorting(usize),
 }
 
 /// A column's filter: the records .xlsb would have for it.
@@ -2191,6 +2394,76 @@ struct FilterColumn {
     records: Vec<(u16, Vec<u8>)>,
     /// How many criteria the list has that are still to come.
     listed: bool,
+}
+
+impl FilterColumn {
+    /// The older record of a filter, and the column it is of.
+    fn read(r: &mut Bytes) -> Option<(u16, Self)> {
+        let index = r.u16()?;
+        let flags = r.u16()?;
+        let mut column = FilterColumn::default();
+        let conditions = [Condition::read(r)?, Condition::read(r)?];
+        let mut texts = Vec::new();
+        for condition in &conditions {
+            texts.push(match condition.kind {
+                6 => Some(r.chars(usize::from(condition.data[4]))?),
+                _ => None,
+            });
+        }
+        let used: Vec<_> = conditions
+            .iter()
+            .zip(&texts)
+            .filter(|(c, _)| c.kind != 0)
+            .collect();
+        let new = Wide::default;
+        if flags & 0x10 != 0 {
+            let least = conditions[0].number();
+            let bits = (flags >> 5 & 1) | (flags >> 6 & 1) << 1 | u16::from(least.is_some()) << 2;
+            let value = least.unwrap_or(0.);
+            column.records.push((
+                170,
+                new().u8(bits as u8).f64(f64::from(flags >> 7)).f64(value).0,
+            ));
+        } else if !used.is_empty()
+            && used
+                .iter()
+                .enumerate()
+                .all(|(i, (c, _))| c.kind == 0xC || c.kind != 0xE && flags >> (2 + i) & 1 != 0)
+        {
+            // One or two values picked from the list.
+            let blank = used.iter().any(|(c, _)| c.kind == 0xC);
+            column.records.push((165, new().u32(blank.into()).0));
+            for (condition, text) in used {
+                if let Some(value) = condition.shown(text.as_deref()) {
+                    column.records.push((167, new().text(&value).0));
+                }
+            }
+            column.records.push((166, Vec::new()));
+        } else if !used.is_empty() {
+            let and = used.len() == 2 && flags & 3 == 0;
+            column.records.push((172, new().u32(and.into()).0));
+            for (condition, text) in used {
+                column.records.push((174, condition.wide(text.as_deref())));
+            }
+            column.records.push((173, Vec::new()));
+        }
+        Some((index, column))
+    }
+}
+
+/// Writes the columns of a filter.
+fn put_filter(filter: &mut Filter, columns: BTreeMap<u16, FilterColumn>) {
+    for (index, column) in columns {
+        let start = Wide::default().u32(index.into()).u16(column.hidden.into());
+        filter.record(163, start.bytes());
+        for (kind, data) in &column.records {
+            filter.record(*kind, Bytes(data));
+        }
+        if column.listed {
+            filter.record(166, Bytes(&[]));
+        }
+        filter.record(164, Bytes(&[]));
+    }
 }
 
 impl Sheet {
@@ -2203,6 +2476,10 @@ impl Sheet {
         for record in substream(stream) {
             let _ = self.record(book, tab, record);
         }
+        let list = std::mem::take(&mut self.tables);
+        let cells = &self.cells;
+        let formula = |at: (u32, u32)| tables::formula_in(cells.get(&at)?);
+        self.tables_made = tables::read(list, book, &formula);
         self.write();
     }
 
@@ -2288,6 +2565,7 @@ impl Sheet {
                             lefts: Vec::new(),
                             tops: Vec::new(),
                         },
+                        first: 0,
                         lost: &mut |what| {
                             if !lost.contains(&what) {
                                 lost.push(what);
@@ -2703,9 +2981,28 @@ impl Sheet {
                     unlocked: flags & 1 == 0,
                     unprinted: flags & 0x10 == 0,
                 };
+                let place = self.art.objects.len();
                 self.art.objects.push((self.art.bytes.len(), self.object));
+                if let Some(name) = holds(record.data, 0x04)
+                    && let Some(name) = controls::formula(book, name)
+                {
+                    self.art.macros.insert(place, name);
+                }
+                let mut its_own = false;
+                if controls::is_one(self.object.kind) {
+                    // Of a long list, some lines come in the records after
+                    // it.
+                    let long = controls::has_lines(kind) && !record.more.is_empty();
+                    let (mut control, whole) = Control::read(book, kind, record.data);
+                    if long && !whole {
+                        let all = joined(record.data, &record.more);
+                        control = Control::read(book, kind, &all).0;
+                        its_own = true;
+                    }
+                    self.art.controls.insert(place, control);
+                }
                 // The drawing goes on after it.
-                for more in &record.more {
+                for more in record.more.iter().filter(|_| !its_own) {
                     self.art.bytes.extend(*more);
                 }
             }
@@ -2792,9 +3089,32 @@ impl Sheet {
             0x00E9 => book.lose("the picture behind a sheet"),
             0x0866 => book.lose("pictures in headers and footers"),
             0x0801 => book.lose(PUBLISHED),
-            0x0872 | 0x0878 => book.lose("tables, whose cells are plain ones now,"),
+            0x0872 | 0x0878 => {
+                let data = joined(record.data, &record.more).into_owned();
+                self.tables.push(tables::Records::new(data));
+            }
+            0x0875 => {
+                r.take(12)?;
+                let data = joined(r.0, &record.more);
+                self.tables.last_mut()?.go_on(&data);
+            }
+            0x0877 => {
+                let data = joined(record.data, &record.more);
+                self.tables.last_mut()?.more(&mut Bytes(&data))?;
+            }
             0x01AD | 0x0876 => book.lose("connections to outside data"),
-            0x0090 | 0x0895 => book.lose(super::xlsb::SORTING),
+            0x0895 => {
+                self.continued = Continued::Nothing;
+                let data = joined(record.data, &record.more);
+                let Some(sorting) = tables::sorting(&mut Bytes(&data), &self.tables) else {
+                    book.lose(super::xlsb::SORTING);
+                    return Some(());
+                };
+                let place = self.tables.len() - 1;
+                self.tables[place].sorting = Some(sorting);
+                self.continued = Continued::Sorting(place);
+            }
+            0x0090 => book.lose(super::xlsb::SORTING),
             0x00B0 => book.lose("PivotTables, whose cells are plain values now,"),
             0x009D if self.filter.is_none() => {
                 let name = &book.names[*book.filters.get(&tab)?];
@@ -2807,9 +3127,18 @@ impl Sheet {
                 let range = CellRange::new(first.parse().ok()?, last.parse().ok()?);
                 self.filter = Some(Filter::new(range.to_string()));
             }
-            0x009E => self.filter_column(r)?,
+            0x009E => {
+                let (index, column) = FilterColumn::read(r)?;
+                self.filter_columns.insert(index, column);
+            }
             0x087E => self.newer_filter(book, r)?,
-            0x087F => self.criterion(r)?,
+            0x087F => match self.continued {
+                Continued::Sorting(place) => {
+                    let sorting = self.tables[place].sorting.as_mut()?;
+                    tables::sort_by(sorting, r, &book.looks);
+                }
+                _ => self.criterion(r)?,
+            },
             0x0014 => self.texts[0] = text(r).filter(|t| !t.is_empty()),
             0x0015 => self.texts[1] = text(r).filter(|t| !t.is_empty()),
             0x089C => {
@@ -3121,57 +3450,11 @@ impl Sheet {
 
     // Filters.
 
-    fn filter_column(&mut self, r: &mut Bytes) -> Option<()> {
-        let index = r.u16()?;
-        let flags = r.u16()?;
-        let mut column = FilterColumn::default();
-        let conditions = [Condition::read(r)?, Condition::read(r)?];
-        let mut texts = Vec::new();
-        for condition in &conditions {
-            texts.push(match condition.kind {
-                6 => Some(r.chars(usize::from(condition.data[4]))?),
-                _ => None,
-            });
-        }
-        let used: Vec<_> = conditions
-            .iter()
-            .zip(&texts)
-            .filter(|(c, _)| c.kind != 0)
-            .collect();
-        let new = Wide::default;
-        if flags & 0x10 != 0 {
-            let least = conditions[0].number();
-            let bits = (flags >> 5 & 1) | (flags >> 6 & 1) << 1 | u16::from(least.is_some()) << 2;
-            let value = least.unwrap_or(0.);
-            column.records.push((
-                170,
-                new().u8(bits as u8).f64(f64::from(flags >> 7)).f64(value).0,
-            ));
-        } else if !used.is_empty()
-            && used
-                .iter()
-                .enumerate()
-                .all(|(i, (c, _))| c.kind == 0xC || c.kind != 0xE && flags >> (2 + i) & 1 != 0)
-        {
-            // One or two values picked from the list.
-            let blank = used.iter().any(|(c, _)| c.kind == 0xC);
-            column.records.push((165, new().u32(blank.into()).0));
-            for (condition, text) in used {
-                if let Some(value) = condition.shown(text.as_deref()) {
-                    column.records.push((167, new().text(&value).0));
-                }
-            }
-            column.records.push((166, Vec::new()));
-        } else if !used.is_empty() {
-            let and = used.len() == 2 && flags & 3 == 0;
-            column.records.push((172, new().u32(and.into()).0));
-            for (condition, text) in used {
-                column.records.push((174, condition.wide(text.as_deref())));
-            }
-            column.records.push((173, Vec::new()));
-        }
-        self.filter_columns.insert(index, column);
-        Some(())
+    /// The place of the table `id`, which is among the last ones: what is
+    /// said of a table follows it.
+    fn table(&self, id: u32) -> Option<usize> {
+        let place = self.tables.len().checked_sub(1)?;
+        (self.tables[place].id() == Some(id)).then_some(place)
     }
 
     fn newer_filter(&mut self, book: &mut Converter, r: &mut Bytes) -> Option<()> {
@@ -3181,10 +3464,11 @@ impl Sheet {
         let (by, dynamic) = (r.u32()?, r.u32()?);
         let count = r.u32()?.saturating_add(r.u32()?);
         r.take(6)?;
-        // A table's, which are not read.
-        if r.u32()? != u32::MAX {
-            return None;
-        }
+        self.continued = Continued::Nothing;
+        let table = match r.u32()? {
+            u32::MAX => None,
+            id => Some(self.table(id)?),
+        };
         r.take(16)?;
         let mut column = FilterColumn {
             hidden,
@@ -3215,33 +3499,30 @@ impl Sheet {
             }
             _ => return None,
         }
-        self.filter_columns.insert(index, column);
-        self.column = index;
+        self.columns_of(table).insert(index, column);
+        self.continued = Continued::Column(table, index);
         Some(())
+    }
+
+    /// What the columns of the sheet's filter or of a table's are filtered
+    /// by.
+    fn columns_of(&mut self, table: Option<usize>) -> &mut BTreeMap<u16, FilterColumn> {
+        match table {
+            Some(place) => &mut self.tables[place].filters,
+            None => &mut self.filter_columns,
+        }
     }
 
     /// One more value of the newer filter before.
     fn criterion(&mut self, r: &mut Bytes) -> Option<()> {
         r.take(12)?;
-        let column = self.filter_columns.get_mut(&self.column)?;
+        let Continued::Column(table, index) = self.continued else {
+            return None;
+        };
+        let column = self.columns_of(table).get_mut(&index)?;
         if r.0.len() == 24 && column.listed && r.0[0] != 6 {
             // A date and how much of it counts.
-            let mut date = [0_u16; 6];
-            for part in &mut date {
-                *part = r.u16()?;
-            }
-            r.u32()?;
-            let grouping = r.u32()?;
-            let [year, month, day, hour, minute, second] = date;
-            let wide = Wide::default()
-                .u16(year)
-                .u16(month)
-                .u32(day.into())
-                .u16(hour)
-                .u16(minute)
-                .u16(second)
-                .u32(grouping);
-            column.records.push((175, wide.0));
+            column.records.push((175, r.0.to_vec()));
             return Some(());
         }
         let condition = Condition::read(r)?;
@@ -3279,7 +3560,8 @@ impl Sheet {
     }
 
     /// Its pictures and shapes, and the boxes of its notes.
-    fn drawing(&mut self, book: &mut Converter, looks: &Looks, stream: &[u8]) -> Made {
+    /// The shapes of the legacy drawing are numbered from `first` on.
+    fn drawing(&mut self, book: &mut Converter, looks: &Looks, stream: &[u8], first: u32) -> Made {
         let mut art = std::mem::take(&mut self.art);
         if art.objects.is_empty() {
             return Made::default();
@@ -3328,6 +3610,7 @@ impl Sheet {
             palette: &looks.palette,
             theme: &looks.theme,
             cells,
+            first,
             lost: &mut |what| {
                 if !lost.contains(&what) {
                     lost.push(what);
@@ -3340,8 +3623,14 @@ impl Sheet {
         made
     }
 
-    /// The notes' part and the drawing of their boxes; `None` without any.
-    fn comments(&self, fonts: &[Font], boxes: &HashMap<u16, NoteBox>) -> Option<(String, String)> {
+    /// The notes' part and the shapes of their boxes, which are numbered
+    /// from `first` on; `None` without any.
+    fn comments(
+        &self,
+        fonts: &[Font],
+        boxes: &HashMap<u16, NoteBox>,
+        first: u32,
+    ) -> Option<(String, String)> {
         if self.notes.is_empty() {
             return None;
         }
@@ -3376,7 +3665,7 @@ impl Sheet {
             let _ = write!(
                 shapes,
                 r##"<v:shape id="_x0000_s{}" type="#_x0000_t202" style="position:absolute;visibility:{}" fillcolor="{color}" o:insetmode="auto"><v:fill color2="{color}"/><v:shadow color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>"##,
-                1025 + i,
+                first as usize + i,
                 if note.shown { "visible" } else { "hidden" },
                 anchor.unwrap_or_else(|| format!(
                     "{}, 15, {}, 10, {}, 15, {}, 4",
@@ -3397,7 +3686,7 @@ impl Sheet {
                 "{DECLARATION}<comments {MAIN}><authors>{authors}</authors><commentList>{list}</commentList></comments>"
             ),
             format!(
-                r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>{shapes}</xml>"#
+                r#"<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>{shapes}"#
             ),
         ))
     }
@@ -3523,17 +3812,7 @@ impl Sheet {
         }
 
         if let Some(mut filter) = self.filter.take() {
-            for (index, column) in std::mem::take(&mut self.filter_columns) {
-                let start = new().u32(index.into()).u16(column.hidden.into());
-                filter.record(163, start.bytes());
-                for (kind, data) in &column.records {
-                    filter.record(*kind, Bytes(data));
-                }
-                if column.listed {
-                    filter.record(166, Bytes(&[]));
-                }
-                filter.record(164, Bytes(&[]));
-            }
+            put_filter(&mut filter, std::mem::take(&mut self.filter_columns));
             xml.filter = filter.xml();
         }
 
@@ -3861,6 +4140,17 @@ impl Address {
     }
 }
 
+/// How many numbers of shapes are in a block.
+const SHAPES: u32 = 1024;
+
+/// A sheet's legacy drawing of `shapes`, which claims the blocks of numbers
+/// `blocks`.
+fn legacy_drawing(blocks: &str, shapes: &str) -> String {
+    format!(
+        r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="{blocks}"/></o:shapelayout>{shapes}</xml>"#
+    )
+}
+
 /// The part `kind` of an object's record, if it has one.
 fn holds(record: &[u8], kind: u16) -> Option<&[u8]> {
     let mut r = Bytes(record);
@@ -3911,7 +4201,7 @@ mod tests {
     fn parts(stream: &[u8]) -> HashMap<String, String> {
         let mut converter = Converter::default();
         converter.workbook(stream);
-        let package = converter.finish(stream, [None, None]).unwrap().bytes;
+        let package = converter.finish(stream, Beside::default()).unwrap().bytes;
         let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
         (0..zip.len())
             .map(|i| {
@@ -3932,6 +4222,49 @@ mod tests {
             record(END, &[]),
         ]
         .concat()
+    }
+
+    /// The record that starts the table styles, cut short or there twice,
+    /// leaves whole XML.
+    #[test]
+    fn a_damaged_start_of_table_styles_leaves_whole_xml() {
+        let start = Wide::default().0;
+        let head = [&start[..], &[0; 12], &[144, 0, 0, 0]].concat();
+        let short = record(0x088E, &[&head[..], &[200, 0, 200, 0, 1, 0]].concat());
+        let whole = record(0x088E, &[&head[..], &[0; 4]].concat());
+        let style = record(
+            0x088F,
+            &[&[0; 12][..], &[6, 0, 0, 0, 0, 0, 1, 0, b'S', 0]].concat(),
+        );
+        for (globals, styles) in [
+            ([&short[..], &style].concat(), 0),
+            ([&whole[..], &style, &whole, &style].concat(), 1),
+        ] {
+            let parts = parts(&stream(&globals, &[0], &sheet(1.)));
+            let xml = &parts["xl/styles.xml"];
+            assert_eq!(xml.matches("</tableStyle>").count(), styles, "{xml}");
+            assert_eq!(xml.matches("<tableStyle ").count(), styles, "{xml}");
+            assert_eq!(
+                xml.matches("<tableStyles").count(),
+                xml.matches("<tableStyles>").count() + xml.matches("<tableStyles ").count(),
+                "{xml}"
+            );
+        }
+    }
+
+    /// Excel refuses a file with an empty list of sheets' values.
+    #[test]
+    fn a_book_without_values_has_no_list_of_them() {
+        let mut book = Book {
+            sheets: vec!["A".to_owned()],
+            ..Book::default()
+        };
+        assert!(!book.xml().contains("sheetDataSet"));
+        book.values.insert(0, String::new());
+        assert!(
+            book.xml()
+                .contains(r#"<sheetDataSet><sheetData sheetId="0"></sheetData></sheetDataSet>"#)
+        );
     }
 
     #[test]
@@ -3957,7 +4290,7 @@ mod tests {
             let stream = stream(&[], &[0], &sheet.concat());
             let mut converter = Converter::default();
             converter.workbook(&stream);
-            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            let lost = converter.finish(&stream, Beside::default()).unwrap().lost;
             assert_eq!(lost, [what]);
         }
     }
@@ -3985,7 +4318,7 @@ mod tests {
             let stream = stream(&record(kind, &data), &[0], &sheet(1.));
             let mut converter = Converter::default();
             converter.workbook(&stream);
-            let lost = converter.finish(&stream, [None, None]).unwrap().lost;
+            let lost = converter.finish(&stream, Beside::default()).unwrap().lost;
             assert_eq!(lost, what);
         }
     }
@@ -4124,7 +4457,7 @@ mod tests {
                 author: format!("A{}", row % 2),
             });
         }
-        let (comments, _) = sheet.comments(&[], &HashMap::new()).unwrap();
+        let (comments, _) = sheet.comments(&[], &HashMap::new(), 1025).unwrap();
         assert_eq!(comments.matches("said once").count(), 1);
         assert_eq!(comments.matches("<comment ").count(), 50);
         assert_eq!(comments.matches("<author>").count(), 2);

@@ -987,18 +987,24 @@ impl Book {
     }
 }
 
-/// Makes a copied sheet's sparklines read the copy where they read the
-/// sheet it was copied from, named `from`; what they read elsewhere stays.
-pub(super) fn retarget(grid: &mut super::Grid, from: &str, to: &str) {
-    let rename = |f: &str| formula::rename_sheet_references(f, from, Some(to));
-    grid.sparklines = grid.sparklines.map(|g| {
+/// `sparklines` with what they read put through `text`, without those
+/// `goes` says cannot be where they are now.
+pub(super) fn rewritten(
+    sparklines: &Sparklines,
+    text: &dyn Fn(&str) -> String,
+    goes: &mut dyn FnMut(&str) -> bool,
+) -> Sparklines {
+    let goes = std::cell::RefCell::new(goes);
+    sparklines.map(|g| {
         let mut g = g.clone();
-        for sparkline in &mut g.sparklines {
-            sparkline.formula = rename(&sparkline.formula);
-        }
-        g.date_axis = g.date_axis.as_deref().map(rename);
+        g.sparklines.retain_mut(|sparkline| {
+            sparkline.formula = text(&sparkline.formula);
+            !goes.borrow_mut()(&sparkline.formula)
+        });
+        g.date_axis = g.date_axis.as_deref().map(text);
+        g.date_axis.take_if(|dates| goes.borrow_mut()(dates));
         g
-    });
+    })
 }
 
 /// Lays a sparkline out in a cell `w` by `h` pixels. `dates`, for a

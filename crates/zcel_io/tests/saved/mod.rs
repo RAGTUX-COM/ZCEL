@@ -378,3 +378,12 @@ pub fn part(path: &Path, name: &str) -> String {
     zip.by_name(name).unwrap().read_to_string(&mut out).unwrap();
     out
 }
+
+/// A part of a workbook that is a ZIP archive, as its bytes.
+#[allow(dead_code)]
+pub fn bytes(path: &Path, name: &str) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut out = Vec::new();
+    zip.by_name(name).unwrap().read_to_end(&mut out).unwrap();
+    out
+}

@@ -46,6 +46,7 @@ pub(crate) mod controls;
 pub(crate) mod damage;
 pub(crate) mod drawings;
 mod equations;
+pub(crate) mod grafts;
 pub(crate) mod header_pictures;
 mod linked_pictures;
 pub(crate) mod links;
@@ -290,9 +291,13 @@ pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
 }
 
-/// Whether the package in `bytes`, which may be encrypted under
+/// Whether the package or the .xls workbook in `bytes`, which may be encrypted under
 /// `password`, holds a VBA project. A macro-enabled file may hold none.
 pub fn has_macros(bytes: &[u8], password: Option<&Password>) -> bool {
+    // An .xls is a compound file as an encrypted package is.
+    if bytes.starts_with(&encryption::COMPOUND_FILE) && crate::binary::xls_has_macros(bytes) {
+        return true;
+    }
     ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
         .is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }
@@ -1468,7 +1473,8 @@ fn fresh_sheet_part(taken: &mut HashSet<String>, next: &mut usize) -> String {
     loop {
         let name = format!("xl/worksheets/sheet{next}.xml");
         *next += 1;
-        if taken.insert(name.clone()) {
+        if !is_taken(taken, &name) {
+            taken.insert(name.clone());
             return name;
         }
     }
@@ -2756,7 +2762,7 @@ fn bring_sheet_parts(
             continue;
         };
         let part = resolve("xl/worksheets", &target);
-        let name = if taken.contains(&part) && !removed.contains(&part) {
+        let name = if is_taken(taken, &part) && !removed.contains(&part) {
             fresh_part(&part, taken)
         } else {
             part.clone()
@@ -2850,8 +2856,14 @@ fn fresh_part(part: &str, taken: &HashSet<String>) -> String {
     let base = &stem[..stem.len() - digits];
     (1..)
         .map(|n| format!("{base}{n}.{extension}"))
-        .find(|name| !taken.contains(name))
+        .find(|name| !is_taken(taken, name))
         .expect("some number is free")
+}
+
+/// Whether a part called `name` is among `taken`. Names that differ in case
+/// alone are one: Excel calls a package with both damaged.
+fn is_taken(taken: &HashSet<String>, name: &str) -> bool {
+    taken.contains(name) || taken.iter().any(|t| t.eq_ignore_ascii_case(name))
 }
 
 // ---- Advanced filters --------------------------------------------------

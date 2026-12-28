@@ -436,6 +436,27 @@ impl Book {
     }
 }
 
+/// Calls the named styles of a sheet's cells, rows and columns what `f` says.
+pub(super) fn map_style_names(grid: &mut Grid, f: &mut dyn FnMut(StyleName) -> StyleName) {
+    let mut layers = grid.styles.as_slice().to_vec();
+    let mut changed = false;
+    for (_, patch) in &mut layers {
+        if let Some(Some(name)) = &mut patch.named_style {
+            let new = f(*name);
+            changed |= new != *name;
+            *name = new;
+        }
+    }
+    if changed {
+        grid.styles = layers.into();
+    }
+    let lines = grid.col_styles.values_mut();
+    let lines = lines.chain(grid.row_styles.values_mut());
+    for style in lines.chain(grid.cell_styles.values_mut()) {
+        style.named_style = style.named_style.map(&mut *f);
+    }
+}
+
 impl SheetLooks {
     /// Gives `grid` its styles back (not its number formats).
     pub(super) fn put_styles(self, grid: &mut Grid) {

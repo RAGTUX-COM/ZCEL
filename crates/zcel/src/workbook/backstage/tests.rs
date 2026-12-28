@@ -513,7 +513,7 @@ fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
     use Question::{DropMacros, Replace};
     assert_eq!(questions(false, SaveFormat::Xlsx, false), []);
     assert_eq!(questions(false, SaveFormat::Xlsx, true), [Replace]);
-    // A workbook with macros keeps them only as a macro-enabled one.
+    // A workbook with macros keeps them only in a type that has them.
     for format in [
         SaveFormat::Xlsx,
         SaveFormat::CsvUtf8,
@@ -525,6 +525,7 @@ fn save_asks_before_it_leaves_macros_behind_or_replaces_a_file() {
     }
     assert_eq!(questions(true, SaveFormat::Xlsm, true), [Replace]);
     assert_eq!(questions(true, SaveFormat::Xltm, false), []);
+    assert_eq!(questions(true, SaveFormat::Xls, false), []);
     assert_eq!(questions(true, SaveFormat::Xltx, false), [DropMacros]);
     // A PDF is the pages; the workbook keeps its macros.
     assert_eq!(questions(true, SaveFormat::Pdf, false), []);

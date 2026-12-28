@@ -45,7 +45,7 @@ pub(crate) fn split_prefix(prefix: &str) -> Option<(String, Option<&str>)> {
 
 /// The prefix that names `sheet` of the workbook at `path`, or its names,
 /// with its quotes where it needs them and without the `!`.
-fn prefix(path: &str, sheet: Option<&str>) -> String {
+pub(crate) fn prefix(path: &str, sheet: Option<&str>) -> String {
     let name = book_file_name(path);
     let folder = &path[..path.len() - name.len()];
     let numbered = path.bytes().all(|b| b.is_ascii_digit());

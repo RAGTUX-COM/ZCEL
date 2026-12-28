@@ -330,7 +330,11 @@ impl Workbook {
     /// is: past the far corner of `range`, or as near as is on screen.
     /// Whole rows and columns have no such corner; there it is at the
     /// active cell's.
-    fn helper_place(&self, range: CellRange, (w, h): (f32, f32)) -> Option<(f32, f32, f32)> {
+    pub(super) fn helper_place(
+        &self,
+        range: CellRange,
+        (w, h): (f32, f32),
+    ) -> Option<(f32, f32, f32)> {
         let side = BUTTON * self.state.zoom();
         let (origin, frozen, active) = (
             self.state.origin(),
@@ -365,9 +369,12 @@ impl Workbook {
         (left >= 0. && top >= 0.).then_some((left, top, side))
     }
 
-    /// The button beside the cells last pasted, filled or inserted.
+    /// The button beside the cells last pasted, filled or inserted, or
+    /// with none there that of Quick Analysis.
     pub(super) fn helper_button(&self, area: (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
-        let (owner, range) = self.helper_offered()?;
+        let Some((owner, range)) = self.helper_offered() else {
+            return self.analysis_button(area, cx);
+        };
         let (left, top, side) = self.helper_place(range, area)?;
         let (name, icon) = match owner {
             PASTE_OPTIONS => ("Paste Options", "clipboard_paste"),

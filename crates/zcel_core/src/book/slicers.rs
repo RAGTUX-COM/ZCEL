@@ -1192,12 +1192,6 @@ impl PivotTable {
     }
 }
 
-/// Takes the slicers off a copied sheet: what they filter is on the sheet
-/// it was copied from.
-pub(super) fn leave_behind(drawings: &mut Vec<Drawing>) {
-    drawings.retain(|d| !matches!(d.kind, DrawingKind::Slicer(_)));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::pivots::{Aggregate, DataField, PivotField, PivotSource};
@@ -1272,6 +1266,7 @@ mod tests {
         for (name, place, row, value) in [("One", "A3", 0, 4), ("Two", "E3", 1, 3)] {
             book.add_pivot_table(PivotTable {
                 source: PivotSource {
+                    book: None,
                     sheet: Some("Data".to_owned()),
                     range: Some(range("A1:E11")),
                     name: None,
@@ -1679,12 +1674,12 @@ mod tests {
         assert_eq!(count(&book), (1, 1));
         book.undo_lines(undo);
         assert_eq!(count(&book), (2, 2));
-        // A copy of the sheet has no table, and no slicers.
+        // A copy of the sheet has a table with slicers of its own.
         book.duplicate_sheet(sheet).unwrap();
-        assert_eq!(count(&book), (2, 2));
+        assert_eq!(count(&book), (4, 4));
         book.remove_table("Sales");
         assert!(book.settle_slicers());
-        assert_eq!(count(&book), (0, 0));
+        assert_eq!(count(&book), (2, 2));
     }
 
     #[test]

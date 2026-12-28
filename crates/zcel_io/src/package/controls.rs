@@ -97,7 +97,7 @@ pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, F
 
 /// Blocks of shape numbers past this are not counted: a number that is the
 /// greatest leaves no room for the next.
-const MOST_BLOCKS: u32 = 1 << 21;
+pub(super) const MOST_BLOCKS: u32 = 1 << 21;
 
 /// The numbers of the controls and objects of a sheet that are hidden,
 /// which only its legacy drawing says.
@@ -440,7 +440,7 @@ impl Parts<'_, '_> {
     fn fresh(&self, stem: &str, extension: &str) -> String {
         (1..)
             .map(|n| format!("{stem}{n}.{extension}"))
-            .find(|name| !self.taken.contains(name) && !self.changed.contains_key(name))
+            .find(|name| !super::is_taken(&self.taken, name) && !self.changed.contains_key(name))
             .expect("some number is free")
     }
 
@@ -462,7 +462,7 @@ impl Parts<'_, '_> {
 }
 
 /// The blocks of shape numbers a legacy drawing claims.
-fn blocks_of(xml: &str) -> Vec<u32> {
+pub(super) fn blocks_of(xml: &str) -> Vec<u32> {
     xml.split("idmap")
         .skip(1)
         .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())
@@ -516,7 +516,7 @@ pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String
 
 /// `name` as the id of a shape: what an XML name cannot hold is written
 /// by its number, `My letter` as `My_x0020_letter`.
-pub(super) fn shape_id(name: &str) -> String {
+pub(crate) fn shape_id(name: &str) -> String {
     let mut out = String::new();
     for (at, c) in name.char_indices() {
         let rest = &name[at + c.len_utf8()..];
@@ -971,7 +971,7 @@ fn write_sheet(
 
 /// A sheet's list of controls as Excel has it, for readers of the newer
 /// format only.
-pub(super) fn for_newer(list: &str) -> String {
+pub(crate) fn for_newer(list: &str) -> String {
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
          xmlns:x14=\"{X14_NS}\">{list}</mc:Choice></mc:AlternateContent>"

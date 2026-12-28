@@ -340,6 +340,7 @@ fn made() -> Book {
     for (name, row) in [("First", 20), ("Second", 40)] {
         let mut pivot = PivotTable::new(name, sheet, CellRef::new(row, 0));
         pivot.source = PivotSource {
+            book: None,
             sheet: Some(book.sheet_name(sheet).to_owned()),
             range: Some(CellRange::new(CellRef::new(0, 0), CellRef::new(4, 2))),
             name: None,
