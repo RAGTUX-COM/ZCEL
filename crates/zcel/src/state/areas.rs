@@ -954,7 +954,7 @@ pub(crate) mod tests {
             s.set_cell(at(cell), "5").unwrap();
         }
         selecting(&mut s, "A1:A2,C1:C2");
-        assert_eq!(s.sort_by_active(false), Err(MULTIPLE_SELECTIONS));
+        assert_eq!(s.sort_by_active(false, false), Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.toggle_filter(), Err(MULTIPLE_SELECTIONS));
         let keys = || vec![zcel_core::SortKey::ascending(0)];
         let sorted = s.sort_with_keys(range("A1:A2"), false, keys());
@@ -962,7 +962,7 @@ pub(crate) mod tests {
         let sorted = s.sort_left_to_right(range("A1:C1"), keys());
         assert_eq!(sorted, Err(MULTIPLE_SELECTIONS));
         assert_eq!(s.subtotal_list(), Err(MULTIPLE_SELECTIONS));
-        assert_eq!(s.duplicates_list(), Err(MULTIPLE_SELECTIONS));
+        assert_eq!(s.duplicates_list(false), Err(MULTIPLE_SELECTIONS));
         assert!(s.text_to_columns_source().is_err());
         assert_eq!(s.advanced_filter_ranges(), Err(MULTIPLE_SELECTIONS));
         let consolidation = zcel_core::Consolidation {
@@ -1258,13 +1258,13 @@ pub(crate) mod tests {
                 s.try_paste(Some(&text)).is_err()
             }
             "hide-rows" => s.hide_lines(Axis::Rows).is_err(),
-            "sort" => s.sort_by_active(false).is_err(),
+            "sort" => s.sort_by_active(false, false).is_err(),
             "filter" => s.toggle_filter().is_err(),
             "table" => {
                 let (scope, headers) = s.table_insert_scope();
                 s.insert_table(scope, headers).is_err()
             }
-            "remove-duplicates" => s.duplicates_list().is_err(),
+            "remove-duplicates" => s.duplicates_list(false).is_err(),
             "text-to-columns" => s.text_to_columns_source().is_err(),
             "subtotal" => s.subtotal_list().is_err(),
             "group" => s.group_lines(Axis::Rows).is_err(),

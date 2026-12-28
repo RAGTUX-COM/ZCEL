@@ -60,6 +60,7 @@ pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
+pub use sort_warning::SortScope;
 
 mod panes;
 mod scroll;
@@ -82,6 +83,7 @@ mod names;
 mod navigation;
 #[cfg(test)]
 mod sort_keys;
+mod sort_warning;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;

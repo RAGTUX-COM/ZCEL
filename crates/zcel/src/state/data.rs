@@ -59,77 +59,26 @@ impl GridState {
         self.book.filter_at(self.sheet, at)
     }
 
-    /// Sorts by the active cell's column, as one undoable step. Inside a
-    /// filter this sorts the filter's rows. A single selected cell sorts
-    /// the block of data around it, leaving out a first row that looks
-    /// like headings; a larger selection sorts just its rows.
-    pub fn sort_by_active(&mut self, descending: bool) -> Result<(), &'static str> {
+    /// Sorts by the active cell's column, as one undoable step: the cells
+    /// [`GridState::sort_scope`] has, but for headings.
+    pub fn sort_by_active(&mut self, descending: bool, expand: bool) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
         }
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
-        let col = self.active.col;
-        let (selection, single) = (self.selection(), self.selection_is_cell());
-        let in_filter = self
-            .book
-            .table_at(self.sheet, self.active)
-            .filter(|_| single)
-            .map(|t| t.data_range())
-            .or_else(|| {
-                self.auto_filter()
-                    .filter(|f| single && f.range.contains(self.active))
-                    .map(|f| f.data())
-            });
-        let range = match in_filter {
-            Some(data) => data.ok_or("There are no rows under the headings to sort")?,
-            None if single => {
-                let region = self
-                    .data_region()
-                    .ok_or("Select a cell in the data to sort")?;
-                if self.book.has_header_row(self.sheet, region, col) {
-                    CellRange::new(
-                        CellRef::new(region.start.row + 1, region.start.col),
-                        region.end,
-                    )
-                } else {
-                    region
-                }
-            }
-            None => self
-                .used_part(selection)
-                .ok_or("There is nothing to sort there")?,
-        };
-        self.sort_range(range, vec![sort_key(col, descending)])
-    }
-
-    /// What the Sort dialog works on: the block of data around the active
-    /// cell (the filter's block inside a filter, the selection's used part
-    /// when more than a cell is selected), and whether its first row looks
-    /// like headings.
-    pub fn sort_scope(&self) -> Option<(CellRange, bool)> {
-        let (selection, single) = (self.selection(), self.selection_is_cell());
-        if let Some(table) = self
-            .book
-            .table_at(self.sheet, self.active)
-            .filter(|_| single)
-        {
-            return Some((table.filter_range(), table.header_rows > 0));
-        }
-        if let Some(filter) = self
-            .auto_filter()
-            .filter(|f| single && f.range.contains(self.active))
-        {
-            return Some((filter.range, true));
-        }
-        let range = if single {
-            self.data_region()?
+        let nothing = if self.selection_is_cell() {
+            "Select a cell in the data to sort"
         } else {
-            self.used_part(selection)?
+            "There is nothing to sort there"
         };
-        let header = self.book.has_header_row(self.sheet, range, self.active.col);
-        Some((range, header))
+        let scope = self.sort_scope(expand).ok_or(nothing)?;
+        let rows = scope
+            .data()
+            .ok_or("There are no rows under the headings to sort")?;
+        let col = self.sort_column(scope.range);
+        self.sort_range(rows, vec![sort_key(col, descending)])
     }
 
     /// The cells of `range` a sort level looks at: those of the column
@@ -293,19 +242,27 @@ impl GridState {
         }
     }
 
-    /// Whether the first value in `col` of `range`'s data rows is a number:
-    /// the Sort dialog then names the orders "Smallest to Largest" and
-    /// "Largest to Smallest", as Excel does, and "A to Z" otherwise.
-    pub fn sort_column_is_numeric(
+    /// What the first value in `col` of `range`'s data rows is: the Sort
+    /// dialog names the orders by it as Excel does, "Smallest to Largest",
+    /// "Oldest to Newest" or "A to Z", and each the other way round.
+    pub fn sort_column_kind(
         &self,
         range: CellRange,
         col: u32,
         header: bool,
         across: bool,
-    ) -> bool {
-        Self::sort_cells(range, col, header, across)
-            .find_map(|at| self.value(at))
-            .is_some_and(|v| matches!(v, zcel_core::CellValue::Number(_)))
+    ) -> FilterKind {
+        let first =
+            Self::sort_cells(range, col, header, across).find_map(|at| Some((at, self.value(at)?)));
+        match first {
+            Some((at, CellValue::Number(_)))
+                if self.format_at(at).is_some_and(NumberFormat::is_date) =>
+            {
+                FilterKind::Date
+            }
+            Some((_, CellValue::Number(_))) => FilterKind::Number,
+            _ => FilterKind::Text,
+        }
     }
 
     /// Sorts `range` by `keys` (the first deciding first), leaving out
@@ -504,7 +461,7 @@ impl GridState {
 
     /// `range` cut down to the sheet's used rows and columns, so whole
     /// columns do not mean a million rows.
-    fn used_part(&self, range: CellRange) -> Option<CellRange> {
+    pub(super) fn used_part(&self, range: CellRange) -> Option<CellRange> {
         let used = self.book.used_range(self.sheet)?;
         let end = CellRef::new(
             range.end.row.min(used.end.row),
@@ -593,16 +550,16 @@ mod tests {
     fn sorting_a_cell_sorts_its_data_under_the_headings() {
         let mut s = list();
         s.select(at("C4"), false);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
         assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
         assert_eq!(s.input(at("E9")).as_deref(), Some("elsewhere"));
 
         // By text, the headings are still found from the other column.
         s.select(at("B3"), false);
-        s.sort_by_active(false).unwrap();
+        s.sort_by_active(false, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "cat", "bee", "Ant"]);
 
         // Each sort is one step to undo and redo.
@@ -615,7 +572,7 @@ mod tests {
         assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
 
         s.select(at("H20"), false);
-        assert!(s.sort_by_active(false).is_err(), "no data there");
+        assert!(s.sort_by_active(false, false).is_err(), "no data there");
     }
 
     #[test]
@@ -625,7 +582,8 @@ mod tests {
         s.set_cell(at("B6"), "ant").unwrap();
         s.set_cell(at("C6"), "7").unwrap();
         s.select(at("B3"), false);
-        let (range, header) = s.sort_scope().unwrap();
+        let scope = s.sort_scope(false).unwrap();
+        let (range, header) = (scope.range, scope.header);
         assert_eq!((range.to_string().as_str(), header), ("B2:C6", true));
         assert_eq!(s.sort_column_label(range, 1, true), "Name (B)");
         assert_eq!(s.sort_column_label(range, 1, false), "Column B");
@@ -653,11 +611,11 @@ mod tests {
         let mut s = list();
         s.select(at("C3"), false);
         s.select(at("B4"), true);
-        s.sort_by_active(false).unwrap();
+        s.sort_by_active(false, false).unwrap();
         assert_eq!(column(&s, "C", 2..=5), ["Score", "7", "9", "8"]);
         // Whole columns sort the used rows, headings included.
         s.select_columns(2, false);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "C", 2..=5), ["9", "8", "7", ""]);
         assert_eq!(s.input(at("C1048576")), None);
     }

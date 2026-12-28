@@ -216,6 +216,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `(5)`, `1 1/2`, `5-Jan-24`. With a decimal comma chosen, Excel also
   reads the commas of a formula among the pieces as decimal ones; zcel
   takes the formula as it is written.
+- **Sort Warning.** zcel asks where Excel 16.0 was seen to, in its own
+  words. Rows of a sheet that is protected are asked about before the
+  sort is refused.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents
@@ -966,10 +969,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a protected sheet refuses (fonts, fills, alignment, number formats,
   sorting and filtering, validation, outlines, tracing) is enabled in
   the ribbon and answered with a notice, where Excel greys it.
-- **Tables.** A formula typed over one cell of a calculated column
-  changes that cell alone; Excel gives the whole column the new formula.
-  Where a table is to move down for its header row and a
-  merged cell lies across its columns below, zcel refuses where Excel
+- **Tables.** A column whose cells all hold one formula counts as
+  calculated even where the file says no formula for it; Excel then
+  leaves the column alone when one of them is changed, and gives new
+  rows none. A table's name typed in other letters (`sales`) keeps them,
+  as names do, where Excel writes the table's own. Where a
+  table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
   solid fill. What else a file's element has (a pattern or gradient
   fill, a border set to none over another element's) is saved as the

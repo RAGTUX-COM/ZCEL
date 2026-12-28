@@ -6,6 +6,7 @@ use zcel_core::{
 };
 
 use super::protection::DATA_TOOL;
+use super::sort_warning::SortScope;
 use super::{Change, GridState};
 
 /// What Excel says where a tool needs a list and the selection has none.
@@ -87,21 +88,15 @@ impl GridState {
     }
 
     /// The list Remove Duplicates would work on (a table without its total
-    /// row, whichever of its cells are selected), and whether its first
-    /// row reads as headings.
-    pub fn duplicates_list(&self) -> Result<(CellRange, bool), &'static str> {
+    /// row, whichever of its cells are selected), as
+    /// [`GridState::sort_scope`] finds it, with its headings.
+    pub fn duplicates_list(&self, expand: bool) -> Result<SortScope, &'static str> {
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
-        if let Some(table) = self.book.table_at(self.sheet, self.active) {
-            return Ok((table.filter_range(), table.header_rows > 0));
-        }
-        let list = self.tool_list();
-        if self.book.inputs_in(self.sheet, list).is_empty() {
-            return Err(NO_LIST);
-        }
-        let headed = self.book.has_header_row(self.sheet, list, list.start.col);
-        Ok((list, headed))
+        self.sort_scope(expand)
+            .filter(|s| !self.book.inputs_in(self.sheet, s.range).is_empty())
+            .ok_or(NO_LIST)
     }
 
     /// Data > Remove Duplicates over `list`: how many rows went, and how
@@ -267,7 +262,8 @@ mod tests {
     fn removed_duplicates_come_back_with_one_undo() {
         let mut s = state();
         s.select(at("A2"), false);
-        let (list, headed) = s.duplicates_list().unwrap();
+        let scope = s.duplicates_list(false).unwrap();
+        let (list, headed) = (scope.range, scope.header);
         assert_eq!((list.to_string().as_str(), headed), ("A1:B4", true));
         assert_eq!(s.remove_duplicates(list, &[0], headed), Ok((1, 2)));
         assert_eq!(s.display(at("B3")).as_deref(), Some("4"));
@@ -281,7 +277,8 @@ mod tests {
     #[test]
     fn a_protected_sheet_keeps_its_rows() {
         let mut s = state();
-        let (list, headed) = s.duplicates_list().unwrap();
+        let scope = s.duplicates_list(false).unwrap();
+        let (list, headed) = (scope.range, scope.header);
         s.protect_sheet(Default::default(), "");
         assert!(s.remove_duplicates(list, &[0], headed).is_err());
         assert_eq!(s.display(at("A3")).as_deref(), Some("East"));

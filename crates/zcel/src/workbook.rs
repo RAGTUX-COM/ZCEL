@@ -492,6 +492,7 @@ mod slicer_dialogs;
 mod slicers;
 mod solver;
 mod sort;
+mod sort_warning;
 mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
@@ -4219,8 +4220,12 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
                 this.hide_lines(Axis::Cols, false, cx);
             }))
-            .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
-            .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
+            .on_action(
+                cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);

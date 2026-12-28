@@ -76,6 +76,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Sorting one column of a list no longer tears its rows apart unasked.
+  When data beside the selection would be left out, Sort A to Z, Z to A,
+  the Sort dialog and Remove Duplicates ask first, as Excel does:
+  expand the selection, or go on with it alone. In a table the whole
+  table is sorted.
+- A formula changed in a calculated column of a table changes the whole
+  column, and one typed or pasted beside a table fills the new column.
+  Undo takes back the fill first, then the table's growth, then the
+  entry. A column with a value typed over one of its cells keeps them
+  all, and new rows still get its formula. A new column with no
+  heading is Column1, or the next number free, as in Excel.
+- A table's name alone is its data in formulas and defined names:
+  `=ROWS(Sales)`, `=VLOOKUP(A1,Sales,2)`.
+- The Sort dialog calls the orders of dates Oldest to Newest and Newest
+  to Oldest.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
