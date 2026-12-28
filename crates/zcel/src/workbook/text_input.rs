@@ -51,6 +51,8 @@ pub(super) enum TextTarget {
     Conditional(conditional::Field),
     /// The current field of the New Formatting Rule dialog.
     RuleDialog,
+    /// "Applies to" of a rule in the Rules Manager.
+    RuleRanges,
     /// The Page Setup dialog's current field.
     PageSetup,
     /// The table dialog's field.
@@ -218,6 +220,7 @@ impl Workbook {
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
             TextTarget::RuleDialog,
+            TextTarget::RuleRanges,
             TextTarget::PageSetup,
             TextTarget::Table,
             TextTarget::Protection,
@@ -273,6 +276,7 @@ impl Workbook {
             TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
             TextTarget::RuleDialog => &self.conditional.dialog_focus,
+            TextTarget::RuleRanges => self.conditional.panel_focus(),
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
@@ -327,6 +331,7 @@ impl Workbook {
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
             TextTarget::RuleDialog => self.conditional.dialog_buffer_ref(),
+            TextTarget::RuleRanges => self.conditional.panel_buffer_ref(),
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
@@ -437,6 +442,11 @@ impl Workbook {
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+            TextTarget::RuleRanges => {
+                if let Some(b) = self.conditional.panel_buffer() {
+                    f(b);
+                }
+            }
             TextTarget::RuleDialog => {
                 if let Some(b) = self.conditional.dialog_buffer() {
                     f(b);
@@ -481,7 +491,7 @@ impl Workbook {
                 if let Some(b) = self.forms.buffer() {
                     f(b);
                 }
-                self.argument_typed(cx);
+                self.arguments_edited(cx);
             }
             TextTarget::Calc => {
                 if let Some(b) = self.calc_ui.buffer() {
@@ -599,7 +609,7 @@ impl Workbook {
         // on the clipboard has them from.
         let text = match target {
             TextTarget::Shape => Cow::Owned(zcel_core::math::edit::cleaned(text)),
-            _ => Cow::Borrowed(text),
+            _ => Cow::Borrowed(self.fitting(target, range.clone(), text)),
         };
         self.edit_text_of(target, cx, |b| match range {
             Some(range) => b.replace(range, &text),
@@ -1021,15 +1031,21 @@ impl Workbook {
                 return;
             };
             let text = this.lines_for(target, &text);
+            let text = this.fitting(target, None, &text).to_owned();
             this.edit_text_of(target, cx, |b| b.paste(&text));
         }))
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if matches!(target, TextTarget::Note | TextTarget::HeaderFooter)
-                || target == TextTarget::Form && this.forms.lines_active()
-            {
-                this.edit_text_of(target, cx, |b| b.insert("\n"));
+            let lines = match target {
+                TextTarget::Note | TextTarget::HeaderFooter => true,
+                TextTarget::Form => this.forms.lines_active(),
+                TextTarget::Validation => this.validation.lines_active(),
+                _ => false,
+            };
+            if lines {
+                let line = this.fitting(target, None, "\n");
+                this.edit_text_of(target, cx, |b| b.insert(line));
             }
         }))
         // Undo and Redo in a field are of its text, never of the sheet
@@ -1060,12 +1076,28 @@ impl Workbook {
         }
     }
 
+    /// What `target` has room for of `text`, which goes where `range` or
+    /// else what is selected is: the messages of Data Validation take so
+    /// many characters.
+    fn fitting<'a>(
+        &self,
+        target: TextTarget,
+        range: Option<Range<usize>>,
+        text: &'a str,
+    ) -> &'a str {
+        match (target, &self.validation.dialog) {
+            (TextTarget::Validation, Some(d)) => d.fitting(range, text),
+            _ => text,
+        }
+    }
+
     /// What `target` takes of `text` from elsewhere: a field holds one
     /// line, the first; a note keeps its line breaks.
     fn lines_for(&self, target: TextTarget, text: &str) -> String {
         let several = match target {
             TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => true,
             TextTarget::Form => self.forms.lines_active(),
+            TextTarget::Validation => self.validation.lines_active(),
             _ => false,
         };
         if several {

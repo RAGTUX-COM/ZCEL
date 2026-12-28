@@ -258,9 +258,7 @@ impl Book {
                 if ranges.is_empty() {
                     return None;
                 }
-                let (from, to) = (rule.anchor(), anchor_of(&ranges));
-                rule.ranges = ranges;
-                rebase(&mut rule, from, to);
+                rule.apply_to(ranges);
                 Some(rule)
             })
             .collect();
@@ -842,6 +840,16 @@ fn grow(rule: &mut ConditionalRule, copy: &ConditionalRule) -> bool {
     let to = rule.anchor();
     rebase(rule, from, to);
     true
+}
+
+impl ConditionalRule {
+    /// Gives the rule other cells (never none). When their top-left corner
+    /// is another its formulas are rewritten for it.
+    pub fn apply_to(&mut self, ranges: Vec<CellRange>) {
+        let (from, to) = (self.anchor(), anchor_of(&ranges));
+        self.ranges = ranges;
+        rebase(self, from, to);
+    }
 }
 
 /// Rewrites a rule's formulas, written for `from`, for `to`.

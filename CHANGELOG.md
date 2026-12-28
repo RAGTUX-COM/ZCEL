@@ -25,6 +25,7 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
@@ -76,6 +77,42 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Every box of a dialog that takes a reference takes cells picked on the
+  sheet: data validation, conditional formats, names, print areas and
+  titles, PivotTables, Goal Seek, data tables, scenarios, Solver, Function
+  Arguments and the rest, as charts had it. The mouse, the arrows with
+  Shift and Ctrl, row and column headers and F4 work as in Excel, F2 gives
+  the arrows to the caret, and a button in the box folds the dialog away
+  while you pick. Another sheet's cells come with its name. These boxes
+  show and take R1C1 in a workbook that uses it.
+- The Name Manager shows each name's value, filters the list by scope,
+  errors and tables, lists the tables' names, and changes what a name
+  refers to in the box under the list.
+- The Conditional Formatting Rules Manager lists the rules of the
+  selection, of this sheet or of another, changes the cells a rule applies
+  to in its row, and keeps every change until OK or Apply. Cancel leaves
+  the workbook as it was.
+- The messages of Data Validation take several lines, with Enter between
+  them, and "Apply these changes to all other cells with the same
+  settings" selects those cells and changes them with the one edited.
+- Turned and stacked text is drawn turned in the sheet, at any angle, over
+  the cells beside it as Excel draws it: wrapped, shrunk, in runs, merged
+  and aligned both ways. The sides and the fill of a cell with borders lean
+  with its text. Setting an angle or typing grows the row to the height
+  Excel gives it, unless somebody set the row's height; opening a file
+  changes no height.
+- AutoFit Column Width and a double click on a column's edge measure each
+  cell in its own font, size and weight, and turned text as it stands, and
+  give Excel's widths. Cells in hidden rows count and those merged across
+  columns do not, a filter button gets its room, and a column with nothing
+  in it keeps its width, all as in Excel.
+- The status bar shows the average, the least, the largest and the sum of
+  the selection in the active cell's number format, as Excel does, and only
+  the count when a cell of it holds an error. A right
+  click anywhere on it, or Shift+F10 on its controls, chooses which are
+  shown, and the choice is kept (`status-bar` in the settings).
+- Long text whose column is scrolled out of sight, or that the freeze line
+  cuts, shows where it runs on over the empty cells in view.
 - On Windows zcel prints on a printer chosen on the Print page, with
   copies, a range of pages, one or both sides and collation, on the paper
   and the way round each sheet is set up for. The default printer comes
@@ -1238,6 +1275,31 @@ ordinary code changes meet the optimised build before a tag.
   the Sum of its column, as in Excel.
 - Excel refused the `.xlsx` of an `.xls` workbook with a link to another
   workbook of which it kept no values.
+- A conditional formatting rule that compares with a division such as
+  `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
+  date.
+- Relative references of a name are shown and typed in the Name Manager
+  as from the active cell, as Excel has them: with C5 active, `=B5` is the
+  cell to the left wherever the name is used. They were counted from A1. A
+  reference typed without a sheet gets the sheet shown.
+- A name keeps its comment when it is renamed or given another scope, and
+  gets it back when its deletion is undone.
+- The Name Manager and the Rules Manager scroll to the name or rule
+  selected, and thousands of names no longer make the Name Manager slow.
+- The messages of Data Validation take no more characters than Excel's:
+  32 for a title, 255 for an input message and 225 for an error message.
+- "Apply these changes to all other cells with the same settings" no
+  longer takes minutes for a rule over thousands of separate ranges.
+- The font and size lists of Format Cells open at the font and the size of
+  the cell.
+- A pivot table's conditional format stays the table's when it is edited in
+  the Rules Manager.
+- New Name no longer goes over a name that is there already without a
+  word; it says so and leaves the name as it was, as Excel does.
+- Format Cells opens the Custom list on the cell's own code, and the
+  opening text of Insert Function is no longer cut off.
+- F4 turns a reference of whole rows or columns, such as `$2:$2`, through
+  its forms.
 - Pictures in `.xls` and `.ods` files keep their images when the workbook
   is saved more than once: after a drawing was deleted, others showed its
   neighbours' pictures from the second save on, and shapes with a picture

@@ -336,15 +336,7 @@ pub(super) struct MoveOrCopyDialog {
 /// Fits the columns selected to the cells selected in them.
 pub(super) fn fit_columns(s: &mut crate::state::GridState, window: &Window) {
     let steps = s.steps_made();
-    s.fit_selected_cols(|s, at| {
-        let text = if s.show_formulas() {
-            s.formula_in_cell(at)
-        } else {
-            s.display(at)
-        }?;
-        let width = super::text_width(window, &text).ceil();
-        Some(width + crate::state::CELL_CHROME + 1.)
-    });
+    s.fit_selected_cols(|s, at| super::col_fit::needed(s, at, window));
     if s.steps_made() != steps {
         s.can_be_repeated(Again::FitColumns);
     }

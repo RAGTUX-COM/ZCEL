@@ -10,6 +10,7 @@ use super::dialog_field::{column, disabled_field, error_line, framed, labelled, 
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
+use crate::state::BoxStyle;
 
 actions!(zcel, [AdvancedFilterDialog, ClearFilter, ReapplyFilter]);
 
@@ -92,7 +93,7 @@ impl Workbook {
             }
         };
         let [list, criteria, copy_to] = ranges.map(|range| {
-            TextBuffer::new(range.map_or_else(String::new, |r| self.absolute_reference(r, false)))
+            TextBuffer::new(range.map_or_else(String::new, |r| self.absolute_reference(r)))
         });
         let mut form = AdvancedForm {
             copy: false,
@@ -147,7 +148,6 @@ impl Workbook {
     }
 
     fn confirm_advanced(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(DataDialog::AdvancedFilter(d)) = &self.data_ui.dialog else {
             return;
         };
@@ -219,12 +219,16 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::DataTool,
             name,
             d.text_of(field).text(),
             d.field == field,
-            false,
+            match field {
+                Field::List => BoxStyle::CELLS,
+                // Excel names the sheet here, its own too.
+                Field::Criteria | Field::CopyTo => BoxStyle::CELLS.named(),
+            },
             window,
             cx,
             move |this, _, cx| this.change_advanced(cx, |d| d.enter(field)),
@@ -372,13 +376,7 @@ mod tests {
         assert_eq!(value("List range").as_deref(), Some("$A$1:$A$4"));
         press(vcx, "alt-c");
         // On another sheet, dragged from its first cell to its last.
-        wb.update_in(vcx, |wb, window, cx| {
-            let other = wb.state.book.sheet_by_name("Other").unwrap();
-            wb.point_data_sheet(other, window, cx);
-            wb.point_data_dialog(at("B2"), false, window, cx);
-            wb.point_data_dialog(at("B3"), true, window, cx);
-        });
-        vcx.run_until_parked();
+        crate::workbook::range_pick::pick_on(&wb, vcx, "Other", "B2:B3");
         assert_eq!(value("Criteria range").as_deref(), Some("Other!$B$2:$B$3"));
         press(vcx, "enter");
         let hidden = |wb: &Workbook| {

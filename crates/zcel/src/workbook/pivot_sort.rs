@@ -25,7 +25,7 @@ use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::pivot_filter::item_shown;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, controls, dialog, flyout, sheet_look, widgets};
-use crate::state::GridState;
+use crate::state::{BoxStyle, GridState};
 
 const MENU_W: f32 = 267.;
 const SUB_W: f32 = 230.;
@@ -941,10 +941,8 @@ impl Workbook {
             Some(data) => {
                 let line = if d.by_line {
                     let pivot = self.state.book.pivot_tables().get(d.index);
-                    let text = d.texts[0].text().trim().replace('$', "");
-                    text.parse::<CellRef>()
-                        .ok()
-                        .and_then(|at| pivot?.line_through(d.field, at))
+                    let cell = self.state.range_here(d.texts[0].text());
+                    cell.and_then(|cell| pivot?.line_through(d.field, cell.start))
                         .ok_or("Type the cell of a value in the PivotTable.")?
                 } else {
                     Vec::new()
@@ -1470,7 +1468,14 @@ impl Workbook {
         });
         dialog::join([&mut total, &mut values]);
         let cell = d.by_line.then(|| {
-            let cell = self.pivot_text("Cell of the line", &d.texts[0], 0, window, cx);
+            let cell = self.pivot_box(
+                "Cell of the line",
+                &d.texts[0],
+                0,
+                BoxStyle::CELLS,
+                window,
+                cx,
+            );
             div().pl_4().child(cell.w(px(120.)))
         });
         body.child(heading("Sort by"))

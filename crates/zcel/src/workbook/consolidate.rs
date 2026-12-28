@@ -9,6 +9,7 @@ use super::data_tools::DataDialog;
 use super::dialog_field::{column, error_line, framed};
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, widgets};
+use crate::state::BoxStyle;
 
 actions!(zcel, [ConsolidateDialog]);
 
@@ -120,7 +121,6 @@ impl Workbook {
         if typed && !self.add_reference(cx) {
             return;
         }
-        self.data_dialog_home(cx);
         let Some(options) = self.consolidate_form().map(|d| d.options.clone()) else {
             return;
         };
@@ -166,12 +166,12 @@ impl Workbook {
             ));
         let reference_label = dialog::label("&Reference:");
         let reference = self
-            .dialog_field(
+            .dialog_ref_field(
                 TextTarget::DataTool,
                 "Reference",
                 d.reference.text(),
                 true,
-                false,
+                BoxStyle::CELLS,
                 window,
                 cx,
                 |_, _, _| {},
@@ -310,12 +310,7 @@ mod tests {
             assert!(wb.consolidate_form().unwrap().error.is_some());
         });
         press(vcx, "a 1 : b 2 alt-a");
-        wb.update_in(vcx, |wb, window, cx| {
-            assert!(wb.data_takes_cells());
-            wb.point_data_sheet(other, window, cx);
-            wb.point_data_dialog(at("A1"), false, window, cx);
-            wb.point_data_dialog(at("B1"), true, window, cx);
-        });
+        crate::workbook::range_pick::pick_on(&wb, vcx, "Other", "A1:B1");
         press(vcx, "alt-a");
         let listed: Vec<String> = seen::last_frame()
             .iter()

@@ -145,7 +145,7 @@ impl Workbook {
     }
 
     /// Where a cell's top left corner is in the window.
-    fn cell_in_window(&self, cell: CellRef) -> Point<Pixels> {
+    pub(super) fn cell_in_window(&self, cell: CellRef) -> Point<Pixels> {
         let (dx, dy) = self.pane_shift();
         let (header_w, header_h) = self.header_size();
         point(

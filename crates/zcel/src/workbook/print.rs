@@ -19,12 +19,13 @@ use gpui::{
     Action, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window,
     actions, div, prelude::*, px,
 };
+use zcel_core::formula::FormulaLocale;
 use zcel_core::print::{
     HeaderContext, HeaderPages, HeaderPicture, HeaderSlot, Orientation, PageOrder, PageSetup,
     PrintErrors, absolute_range, cols_of, cols_range, join_sections, paper_size, parse_range,
     parse_ranges, render_section, rows_of, rows_range, split_sections,
 };
-use zcel_core::{SheetId, TextBuffer};
+use zcel_core::{Axis, SheetId, TextBuffer};
 use zcel_io::Exported;
 
 use super::a11y_shell::Access;
@@ -32,6 +33,7 @@ use super::dialog_field::{column, error_line, heading, row};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, primary, widgets};
+use crate::state::{BoxStyle, Writing};
 
 actions!(
     zcel,
@@ -150,6 +152,20 @@ impl Field {
         self as usize
     }
 
+    /// How it takes cells picked on the sheet, if it does.
+    fn takes_cells(self) -> Option<BoxStyle> {
+        let lines = match self {
+            Self::PrintArea => None,
+            Self::TitleRows => Some(Axis::Rows),
+            Self::TitleCols => Some(Axis::Cols),
+            _ => return None,
+        };
+        Some(BoxStyle {
+            lines,
+            ..BoxStyle::CELLS
+        })
+    }
+
     /// The field's name, as Excel's dialog names it to a screen reader.
     fn label(self) -> &'static str {
         match self {
@@ -187,6 +203,8 @@ pub(super) struct PageSetupDialog {
     hf_pages: HfPages,
     /// The Header or Footer dialog over this one.
     custom: Option<Custom>,
+    /// How the ranges are shown and typed.
+    writing: Writing,
 }
 
 /// The Header or Footer dialog (Custom Header, Custom Footer), and what
@@ -337,6 +355,16 @@ impl PageSetupDialog {
             error: None,
             hf_pages: HfPages::Odd,
             custom: None,
+            writing: Writing::a1(FormulaLocale::EnUs),
+        }
+    }
+
+    /// Shows the ranges as the workbook writes references.
+    fn write_as(&mut self, writing: Writing) {
+        self.writing = writing;
+        for field in [Field::PrintArea, Field::TitleRows, Field::TitleCols] {
+            let shown = writing.shown(self.texts[field.index()].text());
+            self.texts[field.index()] = TextBuffer::new(&shown);
         }
     }
 
@@ -546,12 +574,16 @@ impl PageSetupDialog {
         Self::set_hf(&mut s, self.hf_pages, self.hf_fields());
         let name = self.sheet_name.clone();
         let own = |sheet: &str| sheet.eq_ignore_ascii_case(&name);
-        s.print_area = match self.text(Field::PrintArea) {
+        let range = |f: Field| {
+            let typed = self.text(f);
+            self.writing.typed(typed.strip_prefix('=').unwrap_or(typed))
+        };
+        s.print_area = match range(Field::PrintArea).as_str() {
             "" => Vec::new(),
             t => parse_ranges(t, own)
                 .ok_or_else(|| format!("\u{201c}{t}\u{201d} is not a range on this sheet"))?,
         };
-        s.title_rows = match self.text(Field::TitleRows) {
+        s.title_rows = match range(Field::TitleRows).as_str() {
             "" => None,
             t => Some(
                 strip_sheet(t)
@@ -562,7 +594,7 @@ impl PageSetupDialog {
                     })?,
             ),
         };
-        s.title_cols = match self.text(Field::TitleCols) {
+        s.title_cols = match range(Field::TitleCols).as_str() {
             "" => None,
             t => Some(
                 strip_sheet(t)
@@ -873,11 +905,13 @@ impl Workbook {
         }
         let sheet = self.state.sheet();
         self.print_ui.from_preview = self.print_ui.preview.is_some();
-        self.print_ui.dialog = Some(PageSetupDialog::new(
+        let mut dialog = PageSetupDialog::new(
             sheet,
             self.state.book.sheet_name(sheet),
             self.state.print_setup().into_owned(),
-        ));
+        );
+        dialog.write_as(self.state.writing());
+        self.print_ui.dialog = Some(dialog);
         window.focus(&self.print_ui.focus, cx);
         cx.notify();
     }
@@ -1230,12 +1264,13 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::PageSetup,
             field.label(),
             d.texts[field.index()].text(),
             d.typing() == Some(field),
-            false,
+            // Opened from the backstage, it has no sheet to pick on.
+            field.takes_cells().filter(|_| !self.print_ui.from_preview),
             window,
             cx,
             move |this, _, cx| this.edit_page_setup(cx, |d| d.field = field),
