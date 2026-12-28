@@ -174,10 +174,10 @@ pub(crate) fn read(
                 let data = part_rels.get(rid).filter(|r| !r.external)?;
                 let id = read.diagram_drawing(&data.part(dir_of(&part)))?;
                 let drawn = part_rels.get(&*id).filter(|r| !r.external)?;
-                let object = read.diagram(&drawn.part(dir_of(&part)))?;
                 let mut named = relationship_ids(xml);
                 named.push(id.to_string());
                 let parts = diagrams::carried(&read, &part_rels, &part, &named);
+                let object = read.diagram(&drawn.part(dir_of(&part)), parts.as_ref())?;
                 let data = read.archive.read_shared(&data.part(dir_of(&part)))?;
                 Some(Arc::new(Diagram {
                     object,
@@ -365,10 +365,15 @@ impl PartsRead<'_> {
         })
     }
 
-    /// The diagram as its drawing part has it drawn.
-    fn diagram(&self, name: &str) -> Option<Arc<Object>> {
+    /// The diagram as its drawing part has it drawn, `parts` being all that
+    /// belong to it.
+    fn diagram(&self, name: &str, parts: Option<&Carried>) -> Option<Arc<Object>> {
         self.part(&self.diagrams, name, || {
             let xml = self.archive.read_entry(name)?;
+            let xml = match parts.and_then(|p| diagrams::as_shown(&xml, p)) {
+                Some(shown) => shown.into(),
+                None => xml,
+            };
             let rels = self
                 .rels(name)
                 .map_or_else(HashMap::new, |rels| rels.by_ids());
@@ -2183,10 +2188,8 @@ fn with_own_size(xml: &str, size: (i64, i64)) -> String {
 /// the sizes Excel gives the columns and rows.
 pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i64), (i64, i64)) {
     const EMU: f64 = zcel_core::EMU_PER_PIXEL as f64;
-    let col = |c: u32| match book.is_col_hidden(sheet, c) {
-        true => 0.,
-        false => f64::from(book.col_width(sheet, c).map_or(64., |w| (w * 7.).round())),
-    };
+    let geometry = zcel_core::print::Geometry::WINDOWS;
+    let col = |c: u32| f64::from(book.col_px(sheet, c, &geometry));
     let row = |r: u32| match book.is_row_hidden(sheet, r) {
         true => 0.,
         false => f64::from(book.row_points(sheet, r)) * 96. / 72.,
@@ -2212,7 +2215,8 @@ pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i
             .col_widths_in(sheet, 0..m.col)
             .map(|(c, _)| (c, book.is_col_hidden(sheet, c)));
         let hidden = book.hidden_cols_in(sheet, 0..m.col);
-        let x = before(cols, hidden, m.col, 64., &col);
+        let usual = f64::from(book.usual_col_px(sheet, &geometry));
+        let x = before(cols, hidden, m.col, usual, &col);
         let rows = &mut book
             .row_heights_in(sheet, 0..m.row)
             .map(|(r, _)| (r, book.is_row_hidden(sheet, r)));

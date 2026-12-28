@@ -12,7 +12,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use super::{Addr, Book};
-use crate::formula::{self, Expr, FormulaError};
+use crate::formula::{self, Expr, FormulaError, StructuredRef};
 use crate::{CellError, CellRange, CellRef, LineEdit, SheetId};
 
 /// Longest name other spreadsheets accept.
@@ -349,6 +349,9 @@ impl Book {
     /// stands for a cell or a range (possibly through other names).
     pub fn name_target(&self, sheet: SheetId, name: &str) -> Option<(SheetId, CellRange)> {
         let Some(mut expr) = self.name_expr(sheet, name) else {
+            if let Some(data) = self.table_data(name) {
+                return Some(data);
+            }
             // A print area that is one plain range is no name here.
             let is_area = name.eq_ignore_ascii_case(super::PRINT_AREA_NAME);
             return match self.page_setup(sheet).print_area[..] {
@@ -362,7 +365,11 @@ impl Book {
                 Expr::Ref(at) => return Some((sheet, CellRange::single(*at))),
                 Expr::Range(r) => return Some((sheet, *r)),
                 Expr::SheetRef(s, r) => return Some((*s, *r)),
-                Expr::Name(n) => expr = self.name_expr(sheet, n)?,
+                Expr::Name(n) => match self.name_expr(sheet, n) {
+                    Some(definition) => expr = definition,
+                    None => return self.table_data(n),
+                },
+                Expr::Structured(s) => return self.resolve_structured(s, sheet, None).ok(),
                 _ => return None,
             }
         }
@@ -395,20 +402,35 @@ impl Book {
             .or_else(|| self.names.find(name, None))
     }
 
+    /// The data of the table called `name`, which its name alone stands for
+    /// in a formula, as `Sales[]` does.
+    pub(super) fn table_data(&self, name: &str) -> Option<(SheetId, CellRange)> {
+        let table = self.table_named(name)?;
+        let data = table.resolve(&StructuredRef::default(), None).ok()?;
+        Some((table.sheet, data))
+    }
+
     pub(super) fn name_expr(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
         self.resolve_name(sheet, name).map(|i| &self.names[i].expr)
     }
 
     /// What `name` stands for in a formula on `sheet` in cell `origin`: a
     /// definition with relative references is moved from A1 to there,
-    /// round the sheet's edges.
+    /// round the sheet's edges. The name of a table stands for its data.
     pub(super) fn name_expr_at(
         &self,
         sheet: SheetId,
         name: &str,
         origin: Option<CellRef>,
     ) -> Option<Cow<'_, Expr>> {
-        let defined = &self.names[self.resolve_name(sheet, name)?];
+        let Some(i) = self.resolve_name(sheet, name) else {
+            let table = self.table_named(name)?;
+            return Some(Cow::Owned(Expr::Structured(Box::new(StructuredRef {
+                table: Some(table.name.clone()),
+                ..StructuredRef::default()
+            }))));
+        };
+        let defined = &self.names[i];
         match origin {
             Some(at) if defined.relative && (at.row != 0 || at.col != 0) => {
                 // Read anew at each use, which the formula using it pays for.
@@ -442,7 +464,11 @@ impl Book {
             self.collect_dependencies(sheet, origin, &expr, &mut out);
             expr.for_each_name(&mut |on, name| {
                 let on = on.unwrap_or(sheet);
-                if self.resolve_name(on, name).is_some_and(|i| seen.insert(i))
+                let Some(i) = self.resolve_name(on, name) else {
+                    out.extend(self.table_data(name));
+                    return;
+                };
+                if seen.insert(i)
                     && let Some(definition) = self.name_expr_at(on, name, origin)
                 {
                     waiting.push((on, definition));
@@ -537,6 +563,17 @@ impl Book {
                 if new.is_none() {
                     self.reparse_name(i);
                 }
+            }
+        }
+    }
+
+    /// Rewrites the definitions zcel understands by `f`.
+    pub(super) fn rewrite_definitions(&mut self, f: impl Fn(&str) -> String) {
+        for i in 0..self.names.len() {
+            let text = f(&self.names[i].formula);
+            if !self.names[i].opaque && text != self.names[i].formula {
+                self.names.at_mut(i).formula = text;
+                self.reparse_name(i);
             }
         }
     }

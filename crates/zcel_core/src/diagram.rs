@@ -10,6 +10,7 @@
 //! [`LayoutError`] once it has done more than any real diagram needs.
 
 pub mod definition;
+mod nodes;
 mod place;
 mod route;
 #[cfg(test)]
@@ -21,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::shape::text::TextBody;
 
+pub use nodes::{NodeEdit, added_to, edited};
 pub use place::{
     Form, LaidParagraph, LaidShape, LaidText, Layout, LayoutError, MOST_POINTS, lay_out,
 };
@@ -97,6 +99,8 @@ pub struct Link {
     pub to: String,
     /// The place of `to` among what is under `from`.
     pub order: u32,
+    /// The place of `from` among what `to` shows.
+    pub dest_order: u32,
     /// The points that stand for the way down to `to` and on from it.
     pub par: Option<String>,
     pub sib: Option<String>,

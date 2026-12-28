@@ -22,6 +22,7 @@ NAMES = {
     "chart_design": "Chart Design", "chart_format": "Chart Format",
     "picture_format": "Picture Format", "sparkline": "Sparkline", "shape_format": "Shape Format",
     "pivot_chart_analyze": "PivotChart Analyze", "slicer": "Slicer", "timeline": "Timeline", "equation": "Equation",
+    "smartart_design": "SmartArt Design",
 }
 
 

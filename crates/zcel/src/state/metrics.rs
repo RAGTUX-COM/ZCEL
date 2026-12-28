@@ -107,10 +107,11 @@ pub fn row_px(font: FontMetrics, points: f32, px_per_point: f32) -> f32 {
     2. * top - em + descent + 1.
 }
 
-/// The width in pixels of the widest digit of a font of `points` at
-/// 100 %, whole and at least one: 7 for Calibri 11.
-pub fn digit_px(font: FontMetrics, points: f32) -> f32 {
-    round(font.digit * points_to_px(points)).max(1.)
+/// The width in device pixels of the widest digit of a font of `points`
+/// on a screen of `scale` device pixels to the logical one, whole and at
+/// least one: 7 for Calibri 11 at 100 % and 13 at 175 %.
+pub fn digit_px(font: FontMetrics, points: f32, scale: f32) -> f32 {
+    round(font.digit * points_to_px(points) * scale).max(1.)
 }
 
 /// What a column spends besides its characters when a digit is `digit`
@@ -470,20 +471,20 @@ mod tests {
     #[test]
     fn the_default_column_is_64_pixels_of_a_7_pixel_digit() {
         assert_eq!(points_to_px(11.), 44. / 3.);
-        assert_eq!(digit_px(FontMetrics::CALIBRI, 11.), 7.);
+        assert_eq!(digit_px(FontMetrics::CALIBRI, 11., 1.), 7.);
         assert_eq!(col_padding(7.), 5.);
         assert_eq!(default_col_px(7.), 64.);
         assert_eq!(px_to_stored(64., 7.), 9.140_625);
         assert_eq!(stored_to_px(9.140_625, 7.), 64.);
         assert_eq!(px_to_chars(64., 7.), 8.43);
         // Arial 11's digit is a pixel wider, and its sheets an eighth.
-        assert_eq!(digit_px(ARIAL, 11.), 8.);
+        assert_eq!(digit_px(ARIAL, 11., 1.), 8.);
         assert_eq!(default_col_px(8.), 72.);
         // Read from Excel as the rows above were, at 4/7 of each size:
         // 64 pixels and 8.43 characters for Calibri 11, 72 for Arial 11,
         // and three digits of row header 26 pixels wide (their edge found
         // on the screen), seven more for each further digit.
-        assert_eq!(header_px(3, digit_px(FontMetrics::CALIBRI, 11.)), 26.);
+        assert_eq!(header_px(3, digit_px(FontMetrics::CALIBRI, 11., 1.)), 26.);
     }
 
     #[test]
@@ -506,16 +507,16 @@ mod tests {
             (72., 424.),
         ];
         for (size, column) in measured {
-            let digit = digit_px(FontMetrics::CALIBRI, size);
+            let digit = digit_px(FontMetrics::CALIBRI, size, 1.);
             assert_eq!(default_col_px(digit), column, "Calibri {size}");
         }
         // At 14 points (19 pixels to the em) GDI's hinted digit is 10
         // pixels where the design width rounds to 9, and Excel's column
         // is 88 where the rule gives 80; at 8 points (11 to the em) it is
         // 6 where the rule has 5, and the column 56 where the rule has 48.
-        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 14.)), 80.);
+        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 14., 1.)), 80.);
         assert_eq!(default_col_px(10.), 88.);
-        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 8.)), 48.);
+        assert_eq!(default_col_px(digit_px(FontMetrics::CALIBRI, 8., 1.)), 48.);
         assert_eq!(default_col_px(6.), 56.);
     }
 

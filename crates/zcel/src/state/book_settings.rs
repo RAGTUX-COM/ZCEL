@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(number(&s, "A1"), 2.26);
         s.select(at("A1"), false);
         s.select(at("A2"), true);
-        s.sort_by_active(false).unwrap();
+        s.sort_by_active(false, false).unwrap();
         assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.26, 2.26));
         s.fill_to(CellRange::new(at("A1"), at("A4")));
         assert_eq!((number(&s, "A3"), number(&s, "A4")), (3.26, 4.26));
@@ -396,7 +396,7 @@ mod tests {
             ("@SUM(C1)", "=SUM($A:$A)"),
             ("-5", "-5"),
             // The same in both styles, and left to what A1 does with it.
-            ("-Rate", "-Rate"),
+            ("-Rate", "=-Rate"),
             ("-5 R", "-5 R"),
         ] {
             let mut s = r1c1(&[]);
@@ -405,6 +405,33 @@ mod tests {
             assert!(s.commit(), "{typed}");
             assert_eq!(s.input(at("B2")).as_deref(), Some(input), "{typed}");
         }
+    }
+
+    /// What a formula lacks is added to it in R1C1 too.
+    #[test]
+    fn an_unclosed_entry_is_closed_in_r1c1() {
+        for (typed, input) in [
+            ("=SUM(RC[-1]", "=SUM(A2)"),
+            ("+SUM(RC[-1]", "=+SUM(A2)"),
+            ("+RC1*(1+2", "=+$A2*(1+2)"),
+        ] {
+            let mut s = r1c1(&[]);
+            s.select(at("B2"), false);
+            s.type_text(typed);
+            assert!(s.commit(), "{typed}");
+            assert_eq!(s.input(at("B2")).as_deref(), Some(input), "{typed}");
+        }
+    }
+
+    #[test]
+    fn f4_goes_round_after_a_sign_in_r1c1() {
+        let mut s = r1c1(&[]);
+        s.select(at("B2"), false);
+        s.type_text("+RC[-1]");
+        s.toggle_absolute();
+        assert_eq!(s.editor.as_ref().unwrap().buffer.text(), "+R2C1");
+        assert!(s.commit());
+        assert_eq!(s.input(at("B2")).as_deref(), Some("=+$A$2"));
     }
 
     /// Opened and closed again, a formula is what it was.

@@ -71,8 +71,8 @@ pub use book::{
 };
 pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
-    TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
+    TableElement, TableFormat, TableInput, TableLooks, TableRename, TableStyleDef, TableStyleKept,
+    TotalsCell, TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
     valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};

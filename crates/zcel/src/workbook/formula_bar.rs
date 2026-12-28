@@ -528,9 +528,12 @@ mod tests {
         vcx.simulate_click(name_box, gpui::Modifiers::none());
         assert!(vcx.update(|window, cx| wb.read(cx).name_box_focus.is_focused(window)));
         vcx.simulate_input("C5");
-        // The grid's Undo does not reach past the box.
-        vcx.simulate_keystrokes(primary("z"));
-        wb.read_with(vcx, |wb, _| assert_eq!(a1(wb).as_deref(), Some("5")));
+        // Undo is of the box's text and does not reach past it.
+        for _ in 0..2 {
+            vcx.simulate_keystrokes(primary("z"));
+            wb.read_with(vcx, |wb, _| assert_eq!(a1(wb).as_deref(), Some("5")));
+        }
+        vcx.simulate_keystrokes(primary("y"));
         vcx.simulate_keystrokes("enter");
         wb.read_with(vcx, |wb, _| {
             assert_eq!(wb.state.active(), CellRef::new(4, 2));

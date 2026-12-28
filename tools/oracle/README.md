@@ -131,6 +131,7 @@ pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, REPAIRED, REFUS
 pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts started and left running, and ends them
 pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
@@ -207,7 +208,11 @@ pwsh tools/oracle/windows/make-new-rules.ps1           # Excel's New Formatting 
 pwsh tools/oracle/windows/make-themes.ps1               # measures every installed theme, colour set and font pair into tools/themes/themes.tsv (then `python tools/themes/generate.py`), and makes theme-src.xlsx, theme-facet.xlsx and theme-parts.xlsx with -Out
 pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/entry-keys.ps1 -Log keys.log  # what Excel makes of entries typed by keys: text cells, signs, undo before Enter, and the mistakes of slips-cases.txt
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-warning.ps1 -Log sort.log -Seconds 1500  # when the Data tab's sorts and Remove Duplicates ask their Sort Warning, and what they then sort
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-arrays.ps1 -Log arrays.log -Seconds 200  # which arrays go with the rows sorted, and which Excel refuses to tear
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/calculated-columns.ps1 -Log tables.log -Seconds 1500  # when a formula fills a table's column, what Undo takes back, and where a table's name can stand alone
 pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Addr, Book, Cell, Grid, Note};
+use super::{Addr, Book, Cell, CellInput, Grid, Note};
 use crate::formula;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, Color, IconLook, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -105,6 +105,8 @@ pub enum SortError {
     NoSuchSheet,
     /// The range holds results of a data table, which do not move.
     DataTable,
+    /// An array in the range takes in more than the cells of one row.
+    PartOfArray,
 }
 
 impl SortError {
@@ -115,6 +117,7 @@ impl SortError {
             Self::MergedCells => "To sort, all the merged cells need to be the same size",
             Self::NoSuchSheet => "That sheet no longer exists",
             Self::DataTable => crate::DataTableError::PartOfDataTable.message(),
+            Self::PartOfArray => "You can't change part of an array",
         }
     }
 }
@@ -149,6 +152,8 @@ pub struct SortUndo {
     /// The sheet's groups and hidden rows, as they were, when the sort
     /// moved grouped rows.
     lines: Option<Box<super::outline::SortedLines>>,
+    /// Where the drawings that went with their rows were.
+    drawings: Vec<(crate::DrawingId, crate::Anchor)>,
 }
 
 impl SortUndo {
@@ -302,6 +307,7 @@ impl Book {
         {
             return Err(SortError::DataTable);
         }
+        self.check_sort_arrays(sheet, range)?;
         let eval = self.conditional_eval(sheet);
         let outlined = grid.outline.has_rows_in(range.start.row..=range.end.row);
         let rows: Vec<u32> = (range.start.row..=range.end.row)
@@ -337,6 +343,34 @@ impl Book {
             .map(|(to, from)| (rows[from], rows[to]))
             .collect();
         Ok(self.move_rows(sheet, range, keys, &dest, outlined, true))
+    }
+
+    /// Checks that the arrays in `range`, spilled or entered with
+    /// Ctrl+Shift+Enter, can go with its rows: as in Excel, each is in the
+    /// cells of one row there.
+    pub(super) fn check_sort_arrays(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> Result<(), SortError> {
+        let kept = self
+            .grid(sheet)
+            .filter(|_| self.has_kept)
+            .into_iter()
+            .flat_map(|g| g.cells.values())
+            .filter_map(|cell| cell.kept()?.array);
+        let stays = |block: CellRange| {
+            block
+                .intersection(&range)
+                .is_some_and(|shared| !block.is_single() && (block.rows() > 1 || shared != block))
+        };
+        if self.fixed_arrays_in(sheet, range).into_iter().any(stays)
+            || self.spill_areas(sheet).any(stays)
+            || kept.into_iter().any(stays)
+        {
+            return Err(SortError::PartOfArray);
+        }
+        Ok(())
     }
 
     /// The columns of `range` in the order a sort from left to right
@@ -413,7 +447,7 @@ impl Book {
 
     /// Moves the cells of `range` in each row of `dest` to the row it
     /// gives, with what goes along with them: `outlined` the rows' groups,
-    /// `rules` their data validation. The rows only trade places: `dest`
+    /// `rules` their data validation and drawings. The rows only trade places: `dest`
     /// gives each of its rows once. [`Book::undo_sort`] puts them back.
     pub(super) fn move_rows(
         &mut self,
@@ -463,6 +497,13 @@ impl Book {
             .map(|(at, n)| (*at, n.clone()))
             .collect();
 
+        let drawings = if rules {
+            self.sorted_drawings(sheet, range, dest)
+        } else {
+            Vec::new()
+        };
+        let drawings = self.swap_anchors(sheet, drawings);
+
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
             .filter_map(|at| Some((*at, self.take(Addr { sheet, at: *at })?)))
@@ -471,15 +512,31 @@ impl Book {
         for (from, cell) in &taken {
             let to = CellRef::new(dest[&from.row], from.col);
             let addr = Addr { sheet, at: to };
-            let shifted = cell.formula().map(|_| {
-                let input = cell.input();
-                let src = input.strip_prefix('=').unwrap_or(&input);
-                let rows = i64::from(to.row) - i64::from(from.row);
-                format!("={}", formula::shift_references(src, rows, 0))
-            });
+            let rows = i64::from(to.row) - i64::from(from.row);
+            let shift = |src: &str| formula::shift_references(src, rows, 0);
+            let shifted = match cell.to_input() {
+                // One zcel cannot read moves as text, with its value.
+                CellInput::Kept(kept) => {
+                    Some(CellInput::Kept(kept.moved(shift(&kept.formula), rows, 0)))
+                }
+                CellInput::Array {
+                    formula,
+                    rows,
+                    cols,
+                } => Some(CellInput::Array {
+                    formula: format!("={}", shift(formula.strip_prefix('=').unwrap_or(&formula))),
+                    rows,
+                    cols,
+                }),
+                _ => cell.formula().map(|_| {
+                    let input = cell.input();
+                    let src = input.strip_prefix('=').unwrap_or(&input);
+                    CellInput::Typed(format!("={}", shift(src)))
+                }),
+            };
             match shifted {
                 Some(input) => {
-                    self.write_input(addr, &input);
+                    self.write_cell_input(addr, &input);
                     // It computes what it did before, so keeps its format.
                     if let Some(c) = self.cell_mut(addr) {
                         c.implicit = cell.implicit.clone();
@@ -562,6 +619,7 @@ impl Book {
             notes,
             links,
             lines,
+            drawings,
         }
     }
 
@@ -582,7 +640,9 @@ impl Book {
             notes,
             links,
             lines,
+            drawings,
         } = undo;
+        self.swap_anchors(sheet, drawings);
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
         let current: Vec<CellRef> = self
@@ -873,6 +933,129 @@ mod tests {
                 .unwrap_err(),
             SortError::KeyOutsideRange
         );
+    }
+
+    /// As Excel 365 did it (tools/oracle/windows/sort-arrays.ps1).
+    #[test]
+    fn arrays_move_with_their_row_or_are_not_torn() {
+        let list = || {
+            let mut book = Book::new();
+            let s = book.first_sheet();
+            for (row, key) in (2..).zip(["d", "b", "a", "c"]) {
+                book.set_input(s, at(&format!("A{row}")), key).unwrap();
+                book.set_input(s, at(&format!("B{row}")), &row.to_string())
+                    .unwrap();
+            }
+            (book, s)
+        };
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        let by_a = [SortKey::ascending(0)];
+        // In one cell, or in cells of one row.
+        for last in ["C", "D"] {
+            let (mut book, s) = list();
+            for row in 2..=5 {
+                let block = range(&format!("C{row}"), &format!("{last}{row}"));
+                book.set_array_formula(s, block, &format!("=B{row}*{{1,2}}"))
+                    .unwrap();
+            }
+            let undo = book.sort(s, range("A2", "D5"), &by_a).unwrap();
+            for row in 2..=5 {
+                let cell = at(&format!("C{row}"));
+                assert_eq!(book.input(s, cell).unwrap(), format!("=B{row}*{{1,2}}"));
+                let block = range(&format!("C{row}"), &format!("{last}{row}"));
+                assert_eq!(book.fixed_array(s, cell), Some(block));
+            }
+            assert_eq!(book.display(s, at("C2")).as_deref(), Some("4"));
+            book.undo_sort(undo);
+            assert_eq!(book.display(s, at("C2")).as_deref(), Some("2"));
+            assert!(book.fixed_array(s, at("C5")).is_some());
+        }
+        for (a, b, input) in [
+            ("D3", "E3", "=B3*{1,2}"),
+            ("C3", "C4", "=B3:B4*2"),
+            ("C2", "C5", "=B2:B5*2"),
+            ("C5", "C6", "=B2:B3*2"),
+        ] {
+            let (mut book, s) = list();
+            book.set_array_formula(s, range(a, b), input).unwrap();
+            let sorted = book.sort(s, range("A2", "D5"), &by_a);
+            assert_eq!(sorted.err(), Some(SortError::PartOfArray), "{a}:{b}");
+            assert_eq!(book.display(s, at("A2")).as_deref(), Some("d"));
+        }
+        for (cell, input, moves) in [
+            ("C2", "=B2:B3*2", false),
+            ("C1", "=B1:B4&\"x\"", false),
+            ("C2", "=B2*{1,2}", true),
+        ] {
+            let (mut book, s) = list();
+            book.set_input(s, at(cell), input).unwrap();
+            let sorted = book.sort(s, range("A2", "D5"), &by_a);
+            assert_eq!(sorted.is_ok(), moves, "{input}");
+        }
+    }
+
+    /// Drawings in one row go with it, however they are placed.
+    #[test]
+    fn drawings_in_a_row_move_with_it() {
+        use crate::{Anchor, DrawingKind, EMU_PER_PIXEL, Follows, Marker, Picture};
+        let px = |n: i64| n * EMU_PER_PIXEL;
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (row, key) in (2..).zip(["d", "b", "a", "c"]) {
+            book.set_input(s, at(&format!("A{row}")), key).unwrap();
+        }
+        let two = |row, to| Anchor::TwoCell {
+            from: Marker::new(1, px(2), row, px(2)),
+            to: Marker::new(1, px(40), to, px(12)),
+            follows: Follows::MoveAndSize,
+            size: None,
+        };
+        let one = |row| Anchor::OneCell {
+            from: Marker::new(1, px(2), row, px(2)),
+            size: (px(20), px(10)),
+        };
+        let at_y = |y| Anchor::Absolute {
+            pos: (px(70), px(y)),
+            size: (px(20), px(10)),
+        };
+        // Rows from 0, 20 pixels each: `a` is in 3 and goes to 1.
+        let before = [two(3, 3), one(3), at_y(62), two(1, 2), two(9, 9)];
+        let after = [two(1, 1), one(1), at_y(22), two(1, 2), two(9, 9)];
+        let ids = before.map(|anchor| {
+            let gif = Picture::from_bytes(b"GIF89a\x05\0\x04\0".to_vec(), None);
+            let kind = DrawingKind::picture(Arc::new(gif.unwrap()));
+            book.add_drawing(s, anchor, kind, None).unwrap()
+        });
+        let anchors = |book: &Book| ids.map(|id| book.drawing(s, id).unwrap().anchor);
+        let range = CellRange::new(at("A2"), at("C5"));
+        let undo = book.sort(s, range, &[SortKey::ascending(0)]).unwrap();
+        assert_eq!(anchors(&book), after);
+        book.undo_sort(undo);
+        assert_eq!(anchors(&book), before);
+    }
+
+    /// A formula zcel only keeps reads its own row's cells where it goes.
+    #[test]
+    fn a_kept_formula_moves_with_its_row() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let kept = |row: u32, value: f64| crate::KeptFormula {
+            formula: format!("VLOOKUP(A{row},[1]Sheet1!$A:$C,2,0)"),
+            value: CellValue::Number(value),
+            array: None,
+            dynamic: false,
+        };
+        for (row, key) in (1..).zip(["b", "a"]) {
+            book.set_input(s, at(&format!("A{row}")), key).unwrap();
+            let input = CellInput::Kept(kept(row, f64::from(row)));
+            book.apply_inputs(&[(s, at(&format!("B{row}")), input)]);
+        }
+        let list = CellRange::new(at("A1"), at("B2"));
+        let undo = book.sort(s, list, &[SortKey::ascending(0)]).unwrap();
+        assert_eq!(book.kept_formula(s, at("B1")), Some(&kept(1, 2.)));
+        assert_eq!(book.kept_formula(s, at("B2")), Some(&kept(2, 1.)));
+        book.undo_sort(undo);
+        assert_eq!(book.kept_formula(s, at("B1")), Some(&kept(1, 1.)));
     }
 
     #[test]

@@ -44,7 +44,8 @@ impl GridState {
                 // the function is called in the formula language.
                 let end = text.len() - (formula.len() - arguments.end);
                 let start = end - reference;
-                let mut editor = Editor::new(&text, EditKind::Enter, (self.sheet, at));
+                let buffer = zcel_core::TextBuffer::typed_over(self.held_buffer(), &text);
+                let mut editor = Editor::with_buffer(buffer, EditKind::Enter, (self.sheet, at));
                 editor.buffer.select(start..end);
                 editor.point = range.map(|r| Point {
                     start,

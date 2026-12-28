@@ -47,6 +47,7 @@ fn full_facts() -> Facts {
             Context::Chart,
             Context::Picture,
             Context::Shape,
+            Context::Diagram,
             Context::Slicer,
             Context::Timeline,
             Context::Sparkline,
@@ -71,6 +72,11 @@ fn full_facts() -> Facts {
             resets: true,
             styled: true,
             layouts: vec!["Legend".into()],
+            ..Default::default()
+        }),
+        diagram: Some(crate::ribbon::facts::DiagramFacts {
+            on_shape: true,
+            edits: NodeEdit::ALL.into(),
             ..Default::default()
         }),
         pivot_filters: true,
@@ -228,7 +234,7 @@ fn keytips_within_a_tab_do_not_clash() {
 
 /// The items that are on or off by whether sheets are grouped.
 /// Then those that need several objects selected.
-const OFF_ITEMS: [&str; 22] = [
+const OFF_ITEMS: [&str; 26] = [
     // While no name is defined.
     "Apply Names\u{2026}",
     // In a group, where no drawing can be selected.
@@ -257,6 +263,11 @@ const OFF_ITEMS: [&str; 22] = [
     // These two for a shape that can hold text, which a line cannot.
     "Text Colors\u{2026}",
     "Outline Colors\u{2026}",
+    // With no shape of a diagram selected.
+    "Add Shape After",
+    "Add Shape Before",
+    "Add Shape Above",
+    "Add Shape Below",
 ];
 
 /// Checks that `items` are zcel's commands, submenus included.
@@ -561,6 +572,7 @@ fn mapping() -> BTreeMap<&'static str, Vec<Row>> {
         ("Chart Format (contextual)", "chart_format"),
         ("Picture Format (contextual)", "picture_format"),
         ("Shape Format (contextual)", "shape_format"),
+        ("SmartArt Design (contextual)", "smartart_design"),
         ("Slicer (contextual)", "slicer"),
         ("Timeline (contextual)", "timeline"),
         ("Sparkline (contextual)", "sparkline"),

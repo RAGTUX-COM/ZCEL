@@ -87,9 +87,13 @@ impl GridState {
             .book
             .plan_shift_cells(self.sheet, band, axis, insert, Inserted::Grow)
             .map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
         self.apply_shift(plan)?;
         if insert {
             self.format_inserted(band, axis);
+        }
+        if insert && axis == Axis::Rows {
+            self.fill_new_rows(band, undo_len);
         }
         Ok(())
     }

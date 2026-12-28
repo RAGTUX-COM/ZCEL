@@ -638,7 +638,7 @@ impl Chart {
     /// colour) and the look of the series before it, and reads the same
     /// categories; what it reads is left to set.
     pub fn add_series(&mut self) -> usize {
-        self.keeping_title(Self::put_series)
+        self.keeping_title(|chart| chart.keeping_entries(Self::put_series))
     }
 
     fn put_series(&mut self) -> usize {
@@ -680,7 +680,7 @@ impl Chart {
     /// too, unless it is the last. The others keep their indexes, and so
     /// their colours, as in Excel. `false` if there is no such series.
     pub fn remove_series(&mut self, n: usize) -> bool {
-        self.keeping_title(|chart| chart.take_series(n))
+        self.keeping_title(|chart| chart.keeping_entries(|chart| chart.take_series(n)))
     }
 
     fn take_series(&mut self, n: usize) -> bool {

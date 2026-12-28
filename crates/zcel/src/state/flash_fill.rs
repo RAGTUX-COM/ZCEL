@@ -98,7 +98,8 @@ impl GridState {
             let formula =
                 text.starts_with(['=', '\'', '+', '-', '@']) && text.parse::<f64>().is_err();
             let input = if formula { format!("'{text}") } else { text };
-            Some((sheet, CellRef::new(row, col), input))
+            let at = CellRef::new(row, col);
+            Some((sheet, at, self.book.placed_into(sheet, at, &input)))
         });
         Some(edits.collect())
     }

@@ -137,12 +137,18 @@ pub(crate) fn parse_table(
                         totals_label: a.remove("totalsRowLabel").map(plain),
                         totals_function: a.remove("totalsRowFunction"),
                         calculated_formula: None,
+                        calculated_array: false,
                         totals_formula: None,
                     });
                 }
                 "calculatedColumnFormula" => {
                     in_formula = Some(true);
                     formula_text.clear();
+                    let a = attributes(&e);
+                    let array = a.get("array").is_some_and(|v| v == "1" || v == "true");
+                    if let Some(column) = columns.last_mut() {
+                        column.calculated_array = array;
+                    }
                 }
                 "totalsRowFormula" => {
                     in_formula = Some(false);
@@ -174,7 +180,9 @@ pub(crate) fn parse_table(
                 ) =>
             {
                 if let Some(column) = columns.last_mut() {
-                    let text = crate::arrays::strip_prefixes(&formula_text);
+                    // As cells' formulas are read, so that the column's
+                    // cells are seen to hold it.
+                    let text = crate::arrays::from_file(&formula_text);
                     if in_formula == Some(true) {
                         column.calculated_formula = Some(text);
                     } else {
