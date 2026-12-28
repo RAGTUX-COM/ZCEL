@@ -475,7 +475,18 @@ fn what_charts_share_is_not_written_without_end() {
         if part.contains("drawings/") {
             let start = text.find("<xdr:twoCellAnchor").unwrap();
             let end = text.find("</xdr:twoCellAnchor>").unwrap() + "</xdr:twoCellAnchor>".len();
-            let more = text[start..end].repeat(600);
+            // Half of them alike, and half each of another size.
+            let one = &text[start..end];
+            let mut more = one.repeat(300);
+            let to = one.find("<xdr:to>").unwrap();
+            let after = one.find("</xdr:to>").unwrap();
+            for i in 0..300 {
+                let corner = format!(
+                    "<xdr:to><xdr:col>9</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>30</xdr:row><xdr:rowOff>0</xdr:rowOff>",
+                    i * 100
+                );
+                more += &format!("{}{corner}{}", &one[..to], &one[after..]);
+            }
             return format!("{}{more}{}", &text[..end], &text[end..]);
         }
         text.replacen(
@@ -742,4 +753,204 @@ fn titles_with_words_like_parts_keep_their_looks() {
         .unwrap();
     assert!(text.contains("Factor r:id= 5 Größe 値"), "{text}");
     assert!(text.contains(r#"<a:schemeClr val="accent4""#), "{text}");
+}
+
+/// What Excel shows by, found by looking at its pictures of the charts, as
+/// neither reading them back nor its object model tells of it.
+#[test]
+fn charts_look_as_those_of_the_xlsx() {
+    let dir = tempfile::tempdir().unwrap();
+    let told = |change: &dyn Fn(String) -> String| {
+        let (path, lost) = saved_with("chart-3d-views", dir.path(), |part, text| {
+            if part.contains("drawings/") {
+                text
+            } else {
+                change(text)
+            }
+        });
+        let mut all = Vec::new();
+        with_records(&path, &dir.path().join("same.xls"), |kind, data, out| {
+            all.push((kind, data.to_vec()));
+            put(out, kind, data);
+        });
+        (all, lost)
+    };
+    let cut = |text: String, from: &str, to: &str| match (text.find(from), text.find(to)) {
+        (Some(a), Some(b)) => format!("{}{}", &text[..a], &text[b + to.len()..]),
+        _ => text,
+    };
+    let holds = |data: &[u8], text: &str| data.windows(text.len()).any(|w| w == text.as_bytes());
+
+    // Both walls have one look in records, and it is the back one's.
+    let (records, lost) = told(&|text| {
+        let text = cut(text, "<c:sideWall>", "</c:sideWall>");
+        let text = cut(text, "<c:backWall>", "</c:backWall>");
+        let wall = |name: &str, color: &str| {
+            format!(
+                r#"<c:{name}><c:thickness val="0"/><c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></c:spPr></c:{name}>"#
+            )
+        };
+        let walls = wall("sideWall", "A1B2C3") + &wall("backWall", "C3B2A1");
+        text.replacen("<c:plotArea>", &format!("{walls}<c:plotArea>"), 1)
+    });
+    assert!(records.iter().any(|(_, d)| holds(d, "C3B2A1")));
+    assert!(!records.iter().any(|(_, d)| holds(d, "A1B2C3")));
+    assert!(lost.iter().any(|l| l.contains("side walls")), "{lost:?}");
+
+    // One series gives a chart its name for a title, if it has one: the
+    // record that ties text to the chart is there or not.
+    let of_chart = |records: &[(u16, Vec<u8>)]| {
+        let tied = |(kind, data): &&(u16, Vec<u8>)| *kind == 0x1027 && data[..2] == [1, 0];
+        records.iter().filter(tied).count()
+    };
+    let alone = |named: bool| {
+        told(&|text| {
+            let text = cut(text, "<c:title>", "</c:title>");
+            let text = text.replace(
+                r#"<c:autoTitleDeleted val="1"/>"#,
+                r#"<c:autoTitleDeleted val="0"/>"#,
+            );
+            let start = text.find("<c:ser>").unwrap();
+            let first = text.find("</c:ser>").unwrap() + "</c:ser>".len();
+            let last = text.rfind("</c:ser>").unwrap() + "</c:ser>".len();
+            let one = text[start..first].to_owned();
+            let one = if named {
+                one
+            } else {
+                cut(one, "<c:tx>", "</c:tx>")
+            };
+            format!("{}{one}{}", &text[..start], &text[last..])
+        })
+        .0
+    };
+    assert!(of_chart(&alone(true)) > 0);
+    assert_eq!(of_chart(&alone(false)), 0);
+
+    // Dates have their format, though it is that of the cells; and words
+    // without a look of their own say that they have none.
+    let (records, _) = told(&|text| {
+        let text = text.replace("<c:catAx>", "<c:dateAx>");
+        let text = text.replace("</c:catAx>", "</c:dateAx>");
+        let text = cut(text, "<c:title>", "</c:title>");
+        let title = r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>own</a:t></a:r></a:p></c:rich></c:tx></c:title>"#;
+        let text = text.replacen("<c:chart>", &format!("<c:chart>{title}"), 1);
+        let Some(from) = text.find("<c:dateAx>") else {
+            return text; // a pie
+        };
+        let format = text[from..].find("<c:numFmt ").unwrap() + from;
+        let end = text[format..].find("/>").unwrap() + format;
+        format!(
+            r#"{}<c:numFmt formatCode="yyyy\-mm\-dd" sourceLinked="1"{}"#,
+            &text[..format],
+            &text[end..]
+        )
+    });
+    assert!(records.iter().any(|(kind, _)| *kind == 0x104E));
+    let words = |d: &[u8]| holds(d, "<a:t>xxx</a:t>");
+    let of_words: Vec<_> = records.iter().filter(|(_, d)| words(d)).collect();
+    assert!(!of_words.is_empty());
+    assert!(of_words.iter().all(|(_, d)| holds(d, "<a:defRPr>")));
+}
+
+/// Excel writes units of time it chose as if they were given; and the place
+/// where an axis of names is crossed is said twice.
+#[test]
+fn axes_stay_where_and_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, _) = saved_with("chart-dates", dir.path(), |_, text| text);
+    let new = dir.path().join("chosen.xls");
+    let mut count = 0;
+    with_records(&path, &new, |kind, data, out| {
+        if kind != 0x1062 {
+            put(out, kind, data);
+            return;
+        }
+        // One month, as Excel has it, chosen by itself or not by turns.
+        let mut data = data.to_vec();
+        data[4..12].copy_from_slice(&[1, 0, 1, 0, 1, 0, 1, 0]);
+        data[16] = 0xD3;
+        put(out, kind, &data);
+        if count % 2 == 0 {
+            let mut more = vec![0x9E, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            more.extend(36_u32.to_le_bytes());
+            more.extend([0, 0, 4, 0]);
+            for tag in [0x53, 0x54] {
+                more.extend([3, 0, tag, 0, 0, 0, 0, 0]);
+                more.extend(1_f64.to_le_bytes());
+            }
+            more.extend([6, 0, 0x6A, 0, 0x61, 0, 6, 0, 0x6B, 0, 0x61, 0]);
+            put(out, 0x089E, &more);
+        }
+        count += 1;
+    });
+    assert!(count > 4);
+    let told = |path: &std::path::Path| {
+        let book = zcel_io::load(path).unwrap().book;
+        let target = dir.path().join("told.xlsx");
+        zcel_io::save_as(&book, book.first_sheet(), &target, Some(path)).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&target).unwrap()).unwrap();
+        let mut all = Vec::new();
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            if name.starts_with("xl/charts/chart") {
+                let mut text = String::new();
+                entry.read_to_string(&mut text).unwrap();
+                all.push(text);
+            }
+        }
+        all
+    };
+    let all = told(&new);
+    let given = all.iter().filter(|t| t.contains("<c:majorTimeUnit"));
+    assert_eq!(given.count(), count / 2);
+    assert!(!all.iter().any(|t| t.contains(r#"majorTimeUnit val="years""#)));
+
+    // The value axis of the second axes stands at the third name.
+    let (path, _) = saved_with("secondary-axes", dir.path(), |_, text| text);
+    let mut places = Vec::new();
+    with_records(&path, &new, |kind, data, out| {
+        if kind == 0x1062 {
+            places.push((data[14], data[16] & 0x40 == 0));
+        }
+        put(out, kind, data);
+    });
+    assert!(places.contains(&(3, true)), "{places:?}");
+}
+
+/// The headers and a page on its side that a chart among cells has for
+/// printing it alone are named as left out, in both directions.
+#[test]
+fn pages_of_charts_on_sheets_are_said_to_be_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let print = r#"<c:printSettings><c:headerFooter><c:oddHeader>&amp;CMine</c:oddHeader></c:headerFooter><c:pageSetup orientation="landscape"/></c:printSettings></c:chartSpace>"#;
+    let is_said = |text: &str| text.contains("page setup of charts");
+    let what = |path: &std::path::Path| {
+        let report = zcel_io::load(path).unwrap().report;
+        is_said(&report.summary().unwrap_or_default())
+    };
+    let (path, lost) = saved_with("chart-extras", dir.path(), |part, text| {
+        if part.contains("drawings/") {
+            return text;
+        }
+        let end = text
+            .find("<c:printSettings>")
+            .unwrap_or(text.find("</c:chartSpace>").unwrap());
+        format!("{}{print}", &text[..end])
+    });
+    assert!(lost.iter().any(|l| is_said(l)), "{lost:?}");
+    assert!(!what(&path));
+    let new = dir.path().join("lies.xls");
+    let mut in_chart = false;
+    with_records(&path, &new, |kind, data, out| {
+        let mut data = data.to_vec();
+        if kind == 0x0809 {
+            in_chart = data[2] == 0x20;
+        }
+        if kind == 0x00A1 && in_chart {
+            data[10] = 0;
+        }
+        put(out, kind, &data);
+    });
+    assert!(what(&new));
 }

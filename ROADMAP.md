@@ -8859,7 +8859,12 @@ under "Not planned" with its reason.
       them out too), pictures that fill parts, shapes drawn in a chart,
       rounded corners, labels read from cells, series that are filtered
       out, axes that cross at the least value, titles past 255 letters and
-      points past the 32,000th. A PivotChart becomes a chart of its cells
+      points past the 32,000th. Since the second reading of 2026-12-28,
+      which compared the pictures Excel exports of 161 such charts with
+      those of the `.xlsx`, and where they differed with those of the
+      `.xls` Excel saves itself, also: side walls that look other than the
+      back one, and the page setup of a chart among cells. What charts take
+      of a file is held to 128 MB. A PivotChart becomes a chart of its cells
       until PivotTables are written (e), its names on one level.
   - **L** (e) Tables, sparklines left aside, PivotTables with their
     caches, form controls and macros. Done when Excel lists each again and

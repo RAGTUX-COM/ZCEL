@@ -319,6 +319,16 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
     if whole.first(0x0858).is_some() {
         (with.with.lost)("PivotCharts, which are plain charts here");
     }
+    let has_texts = [0x0014, 0x0015]
+        .iter()
+        .any(|kind| whole.first(*kind).is_some_and(|n| !n.data.is_empty()));
+    // Upright pages have the second bit; the third says that nothing is known.
+    let lies = whole
+        .first(0x00A1)
+        .is_some_and(|n| n.data.len() >= 12 && n.u16(10) & 6 == 0);
+    if has_texts || lies {
+        (with.with.lost)(PAGES);
+    }
     let nothing = Node {
         kind: 0,
         data: Cow::default(),
@@ -339,6 +349,9 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
     *reader.with.room = room.saturating_sub(out.len());
     Some(out)
 }
+
+/// What a chart among cells has for printing it alone.
+pub(super) const PAGES: &str = "the headers and the page setup of charts on sheets";
 
 /// A chart with nothing in it.
 pub(super) fn nothing() -> String {
@@ -2040,23 +2053,23 @@ impl<'a> Reader<'a, '_, '_, '_> {
         out += &element("lblOffset", label.map_or(100, |l| l.u16(4)).min(1000));
         if let Some(dates) = dates.filter(|_| is_dates) {
             let flags = dates.u16(16);
-            let unit = |n: f64| match n as u16 {
+            let unit = |n: u16| match n {
                 0 => "days",
                 1 => "months",
                 _ => "years",
             };
             if flags & 0x20 == 0 {
-                out += &element("baseTimeUnit", unit(dates.u16(12).into()));
+                out += &element("baseTimeUnit", unit(dates.u16(12)));
             }
-            for (bit, at, tags, names) in [
-                (4, 4, [0x53, 0x6A], ["majorUnit", "majorTimeUnit"]),
-                (8, 8, [0x54, 0x6B], ["minorUnit", "minorTimeUnit"]),
+            // Excel writes the units it chose by itself as if they were given,
+            // and beside them what they are; not so those that were given.
+            for (bit, at, tag, names) in [
+                (4, 4, 0x53, ["majorUnit", "majorTimeUnit"]),
+                (8, 8, 0x54, ["minorUnit", "minorTimeUnit"]),
             ] {
-                if flags & bit == 0 {
-                    let count = number_in(&more, tags[0]).unwrap_or(dates.u16(at).into());
-                    let of = number_in(&more, tags[1]).unwrap_or(dates.u16(at + 2).into());
-                    out += &element(names[0], plain(count.max(1.)));
-                    out += &element(names[1], unit(of));
+                if flags & bit == 0 && number_in(&more, tag).is_none() {
+                    out += &element(names[0], dates.u16(at).max(1));
+                    out += &element(names[1], unit(dates.u16(at + 2)));
                 }
             }
         } else {

@@ -38,6 +38,7 @@ const SERIES: &str = "some series of charts, of which there are too many";
 const CELLS: &str = "some cells that charts show, whose values stay";
 const POINTS: &str = "the looks and labels of some points of charts";
 const TITLES: &str = "the ends of long titles in charts";
+const WALLS: &str = "side walls of charts that look other than the back ones";
 
 const ROOT: &str = r#"<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#;
 
@@ -146,14 +147,14 @@ impl Writer<'_> {
             self.room_of_charts = self.room_of_charts.checked_sub(data.len())?;
             return Some(data.clone());
         }
-        let xml = String::from_utf8(super::bytes(self.archive, name)?).ok()?;
         // Each part is read once for nothing.
-        if !self.charts.insert(name.to_owned()) {
-            self.room_of_charts = self.room_of_charts.checked_sub(xml.len())?;
-        }
+        let again = self.charts.get(name).copied().unwrap_or(0);
+        self.room_of_charts = self.room_of_charts.checked_sub(again)?;
         if self.room_of_charts == 0 {
             return None;
         }
+        let xml = String::from_utf8(super::bytes(self.archive, name)?).ok()?;
+        self.charts.insert(name.to_owned(), xml.len());
         let whole = Node::parse(&xml)?;
         let root = whole.child("chartSpace")?;
         let font = self.styles.first_font(10.);
@@ -360,8 +361,15 @@ fn rich_xml(node: &Node) -> Option<String> {
             continue;
         }
         let mut head = String::from("<a:p>");
-        if let Some(look) = child.child("pPr") {
-            put_xml(look, &mut head);
+        match child.child("pPr") {
+            Some(look) => put_xml(look, &mut head),
+            None => head.push_str("<a:pPr></a:pPr>"),
+        }
+        // Without this one Excel shows runs that have no size at 18 points,
+        // whatever the older records say.
+        if child.at(&["pPr", "defRPr"]).is_none() {
+            let end = head.rfind("<a:extLst").or(head.rfind("</a:pPr>"));
+            head.insert_str(end.unwrap_or(head.len()), "<a:defRPr></a:defRPr>");
         }
         out.push_str(&head);
         for run in &child.children {
@@ -529,6 +537,16 @@ impl Making<'_, '_> {
         if root.flag("roundedCorners") == Some(true) {
             self.lose("rounded corners of charts");
         }
+        let print = root.child("printSettings").filter(|_| !is_sheet);
+        let has_texts = print
+            .and_then(|p| p.child("headerFooter"))
+            .is_some_and(|h| h.children.iter().any(|t| !t.text.is_empty()));
+        let lies = print
+            .and_then(|p| p.child("pageSetup"))
+            .is_some_and(|p| p.attr("orientation") == Some("landscape"));
+        if has_texts || lies {
+            self.lose("the headers and the page setup of charts on sheets");
+        }
         if root.child("userShapes").is_some() {
             self.lose("shapes drawn in charts");
         }
@@ -652,7 +670,7 @@ impl Making<'_, '_> {
         if let Some(over) = chart.flag("showDLblsOverMax") {
             pieces.extend(small(0x5B, over.into()));
         }
-        for (name, tag) in [("floor", 0x36), ("sideWall", 0x35)] {
+        for (name, tag) in [("floor", 0x36), ("backWall", 0x35)] {
             let thick = chart
                 .child(name)
                 .and_then(|w| within(w, "thickness", 0, 100));
@@ -682,8 +700,10 @@ impl Making<'_, '_> {
     fn titles(&mut self, chart: &Node, groups: &[Group]) {
         let deleted = chart.flag("autoTitleDeleted").unwrap_or(false);
         let title = chart.child("title");
-        // A chart of one series has its name for a title unless told not to.
-        let one = groups.iter().flat_map(|g| g.node.all("ser")).count() == 1;
+        // A chart of one series has its name for a title unless told not to;
+        // one without a name has no title.
+        let mut all = groups.iter().flat_map(|g| g.node.all("ser"));
+        let one = all.next().is_some_and(|s| s.child("tx").is_some()) && all.next().is_none();
         if title.is_none() && !deleted && !one {
             return;
         }
@@ -1805,7 +1825,16 @@ impl Making<'_, '_> {
         if has_axes {
             let walls = is_deep && !second;
             let wall = |name: &str| chart.child(name).and_then(|w| w.child("spPr"));
-            let sides = walls.then(|| wall("sideWall").or(wall("backWall")));
+            // Records have one look for both walls, which is the back one's.
+            let sides = walls.then(|| wall("backWall").or(wall("sideWall")));
+            if let (true, Some(back), Some(side)) = (walls, wall("backWall"), wall("sideWall")) {
+                let [mut a, mut b] = [String::new(), String::new()];
+                put_xml(back, &mut a);
+                put_xml(side, &mut b);
+                if a != b {
+                    self.lose(WALLS);
+                }
+            }
             let floor = walls.then(|| wall("floor"));
             self.axis(0, names, values, sides);
             self.axis(1, values, names, floor);
@@ -1971,7 +2000,9 @@ impl Making<'_, '_> {
         );
         let (major, minor) = (of("majorUnit"), of("minorUnit"));
         let base = unit("baseTimeUnit").filter(|_| is_dates);
-        let cross = day(cross.filter(|_| is_dates));
+        // Names have their place here too: without it the other axis stands at
+        // the first, whatever their own record says.
+        let cross = day(cross);
         let mut data = Vec::new();
         data.u16(least.unwrap_or(0));
         data.u16(most.unwrap_or(0));
@@ -2066,7 +2097,16 @@ impl Making<'_, '_> {
 
     fn axis_looks(&mut self, node: &Node, missing: bool, wall: Option<Option<&Node>>) {
         let deleted = missing || node.flag("delete").unwrap_or(false);
-        if let Some(format) = self.format_of(node) {
+        // Dates have theirs even where it is that of the cells: without it
+        // Excel shows them as their unit is, such as months.
+        let format = match node.child("numFmt").and_then(|f| f.attr("formatCode")) {
+            Some(code) if node.name == "dateAx" => {
+                let Writer { styles, lost, .. } = &mut *self.writer;
+                Some(styles.number_of(code, lost))
+            }
+            _ => self.format_of(node),
+        };
+        if let Some(format) = format {
             self.out.number(0x104E, format);
         }
         let mark = |name: &str, usual: u8| match node.val(name) {

@@ -1150,6 +1150,13 @@ ordinary code changes meet the optimised build before a tag.
   `.xls`.
 - Saving as `.xls` says that a PivotChart becomes a plain chart with one
   level of names, and opening one says so too.
+- Charts in `.xls` files zcel writes look in Excel as they should where
+  they did not: axes of dates have their format, labels with words of their
+  own their size, back walls of 3-D charts their color, a second value axis
+  its place, and a series without a name no longer gives its chart the
+  title "Chart Title".
+- An axis of dates whose units Excel chose by itself keeps them when its
+  `.xls` file is opened and saved; months had become years.
 - Workbooks made to be a trap, with thousands of frames that show one large
   chart or thousands of points that share a long look, no longer fill the
   memory when they are opened from or saved as `.xls`.

@@ -136,8 +136,9 @@ struct Writer<'a> {
     filters: Vec<(usize, Range)>,
     drawings: Drawings,
     looks_of_shapes: shapes::Looks,
-    /// The parts of the charts written, and the bytes left for more.
-    charts: HashSet<String>,
+    /// The parts of the charts written with their lengths, and the bytes left
+    /// for more.
+    charts: HashMap<String, usize>,
     room_of_charts: usize,
     /// The chart on a sheet written last: its part, the sheet, how large it
     /// is, and its records.
@@ -214,7 +215,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         filters: Vec::new(),
         drawings: Drawings::default(),
         looks_of_shapes: shapes::Looks::new(theme_text.as_deref()),
-        charts: HashSet::new(),
+        charts: HashMap::new(),
         room_of_charts: charts::MOST_BYTES,
         last_chart: None,
     };

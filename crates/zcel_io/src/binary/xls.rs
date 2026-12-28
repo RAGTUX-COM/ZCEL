@@ -2249,7 +2249,8 @@ impl Sheet {
         self.write();
         let mut lost = Vec::new();
         let target = self.charts(book, looks, &[stream], &mut lost);
-        for what in lost {
+        // A sheet that is a chart keeps its page, which is the sheet's.
+        for what in lost.into_iter().filter(|what| *what != charts::PAGES) {
             book.lose(what);
         }
         target.into_iter().next().flatten().unwrap_or_else(|| {

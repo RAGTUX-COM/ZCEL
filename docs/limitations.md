@@ -122,7 +122,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     fill parts of a chart, shapes drawn inside one, rounded corners,
     labels read from cells, series that are filtered out, axes that cross
     at the least value (they cross where Excel chooses), the end of a
-    title past 255 letters and points past the 32,000th. A PivotChart
+    title past 255 letters, points past the 32,000th, the look of side
+    walls that is not that of the back one, and the headers and the page on
+    its side that a chart among cells has for printing it alone (its paper,
+    margins and centering are the usual ones too, which zcel does not ask
+    about). A PivotChart
     becomes a chart of the cells, whose names are those of the innermost
     level. Of charts that take more than 128 MB together, which a file has
     whose frames share one large chart, the later ones are left out, and
@@ -247,7 +251,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   of its letters, and some forms the places of their handles, and a chart
   has the plain colors, gradients and places Excel 2003 knew. Pictures and
   patterns that fill parts of a chart, and shapes drawn inside one, are
-  left out. A PivotChart shows the values it was saved with and no longer
+  left out, and so are the headers and page setup that a chart among cells
+  has for printing it alone. A PivotChart shows the values it was saved with and no longer
   follows a PivotTable. Of charts that take more than 128 MB together the
   later ones are left out, and of one with more than 200,000 records,
   values not counted, or 1,000 series, what comes after; the message names
