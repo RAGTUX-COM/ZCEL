@@ -16,6 +16,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   writes into the package it was loaded from, so parts zcel does not
   model (VBA project, charts, pictures, threaded comments, pivot caches,
   printer settings and so on) are copied through unchanged.
+- **Data-loss risk: a file that is gone while it is open.** What zcel does
+  not model it reads from the workbook's file at each save. If that file
+  was deleted or moved, or its drive is away, macros and the like cannot
+  be saved; zcel asks first. Excel holds all of the workbook in memory.
 - **Templates.** A template opened from Explorer or the command line
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
@@ -331,6 +335,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     that reads one shows the value the file has.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
+  A link's `display` text, which Excel shows nowhere, goes; so does the
+  mark that a built-in cell style was changed, though not the change.
+  Text that needs an apostrophe to stay text (`007`) is written with
+  Excel's mark for one, also where the file read had none: Excel then
+  shows the apostrophe while the cell is edited, and keeps it text. Notes
+  written anew, when a note, or the rows above one, changed, are locked
+  as new ones are.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
 - **Encrypted workbooks** (password to open). zcel opens Agile encryption
@@ -1086,7 +1097,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rounded as Excel's are. A custom view keeps the size and place of the
   window for Excel, but showing it does not move zcel's window; the views
   a file has of its chart sheets stay in the file as they were. Rows and
-  columns Excel froze out of sight are shown with the frozen ones. The
+  columns Excel froze out of sight are shown with the frozen ones, and
+  the saved file has them so too. Of a split view only the selection of
+  the pane in use is saved, and of a frozen one not that it was split
+  before. The
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
@@ -1625,7 +1639,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the cells it reads are edited, until Excel redraws the chart.
 - **Copying a sheet** takes its charts, shapes and pictures along, and
   its charts and sparklines read the copy where they read the original,
-  as Excel's copies do. A copy saved, and saved again after the sheet it
+  as Excel's copies do. Its tables get names of their own, which may
+  end in another number than Excel gives; data validation and conditional
+  formats that name a table go on reading the original's. Its
+  PivotTables are not copied, only their cells, nor are its slicers,
+  timelines and ActiveX controls, the printer's own settings and a colour
+  of the gridlines. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,

@@ -38,6 +38,29 @@ fn step(e: &BytesStart, attrs: &[(String, String)]) -> String {
     }
 }
 
+/// What an attribute is set to when that is one of a few things: yes, no
+/// or a word of the format's own, as `=1` or `=frozen`. Nothing for others,
+/// numbers of things and names among them.
+fn word(key: &str, value: &str) -> String {
+    const OTHERS: [&str; 17] = [
+        "count", "size", "idx", "i", "r", "s", "si", "cm", "vm", "v", "x", "min", "max", "data",
+        "field", "name", "display",
+    ];
+    if key.ends_with("Id") || key.ends_with("ID") || OTHERS.contains(&key) {
+        return String::new();
+    }
+    match value {
+        "1" | "true" => "=1".to_owned(),
+        "0" | "false" => "=0".to_owned(),
+        v if v.starts_with(|c: char| c.is_ascii_lowercase())
+            && v.chars().all(|c| c.is_ascii_alphabetic()) =>
+        {
+            format!("={v}")
+        }
+        _ => String::new(),
+    }
+}
+
 /// The facts of one part.
 fn part_facts(kind: &str, xml: &str, facts: &mut Facts) {
     let mut reader = Reader::from_str(xml);
@@ -58,9 +81,11 @@ fn part_facts(kind: &str, xml: &str, facts: &mut Facts) {
                     .collect();
                 path.push(step(&e, &attrs));
                 let at = format!("{kind} {}", path.join("/"));
-                for (key, _) in &attrs {
+                for (key, value) in &attrs {
                     if !key.starts_with("xmlns") {
-                        *facts.entry(format!("{at}@{}", local(key))).or_default() += 1;
+                        let key = local(key);
+                        let fact = format!("{at}@{key}{}", word(key, value));
+                        *facts.entry(fact).or_default() += 1;
                     }
                 }
                 *facts.entry(at).or_default() += 1;

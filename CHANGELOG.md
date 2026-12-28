@@ -76,6 +76,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The AutoFilter list shows a column's dates as Excel does, by year, month,
+  day, hour, minute and second, with groups that open and close (Left and
+  Right on the keyboard) and tick all the dates in them.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The
@@ -987,6 +990,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Saving no longer drops, without a word: a filter by groups of dates
+  (2024, or March of it), which came back as a filter that hides nothing;
+  the sort a filter remembers, and any sort by colour, icon or custom
+  list; a filter heading's hidden button; cells that hold an empty text;
+  and the mark that a text was typed after an apostrophe, without which
+  `007` became a number when the cell was next edited in Excel.
+- Row heights fitted to their contents were saved as if set by hand, so
+  Excel no longer fitted them, and heights and column widths were rounded
+  to whole pixels. Both are saved as they are.
+- When the file a workbook was opened from is gone, saving asks first, as
+  macros and other content that only the file held cannot be saved.
+- A copied sheet has its tables, named as Excel names them, and its
+  formulas read them. The copy had plain cells before.
+- A PivotTable made of several ranges of its own workbook follows the
+  workbook's name on Save As.
+- A PivotTable's conditional format for an item that is filtered out stays
+  when rows or columns are inserted.
+- A screen reader follows the keyboard through the AutoFilter list.
 - On a protected sheet a locked form control can no longer be hidden,
   shown or renamed in the Selection Pane, and Move Chart no longer puts a
   chart on a sheet whose objects are protected. The text of a locked shape
