@@ -188,11 +188,14 @@ struct Rewrite<'a> {
     names: Renames<'a>,
 }
 
+/// A name called otherwise: whose it is, what it was called and what it is.
+type Renamed = (Option<SheetId>, String, String);
+
 /// Names called otherwise where a sheet goes, by the sheet they belong to or
 /// `None` for the workbook's.
 struct Renames<'a> {
     from: &'a Book,
-    names: Vec<(Option<SheetId>, String, String)>,
+    names: Vec<Renamed>,
 }
 
 impl Renames<'_> {
@@ -966,9 +969,9 @@ impl Book {
         from: &Book,
         placed: &[(SheetId, SheetId)],
         far: Option<&Arrival<'_>>,
-    ) -> (Vec<NewName>, Vec<(Option<SheetId>, String, String)>) {
+    ) -> (Vec<NewName>, Vec<Renamed>) {
         let new_of = |old: SheetId| placed.iter().find(|p| p.0 == old).map(|p| p.1);
-        let mut renames: Vec<(Option<SheetId>, String, String)> = Vec::new();
+        let mut renames: Vec<Renamed> = Vec::new();
         let mut out: Vec<NewName> = Vec::new();
         match far {
             None => {

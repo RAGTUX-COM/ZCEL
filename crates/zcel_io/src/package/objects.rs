@@ -26,6 +26,7 @@ use super::controls::{
 };
 use super::drawings::copies::{Carrier, each_tag};
 use super::drawings::{Out, dir_of, marker, names_of, place_of, relationship_ids};
+use super::grafts::without_ids;
 use super::{
     CONTENT_TYPES, Child, Doc, Rel, Rels, Tag, Types, TypesByPart, children, escape, local,
     malformed, rels_part, split_element, vml,
@@ -617,6 +618,14 @@ pub(super) fn write_sheet(
         rels.remove(|r| r.id == *id);
     }
     for (drawing, object) in wanted {
+        // Excel refuses a file with an object whose part is not in it, as
+        // of a damaged one: it stays out.
+        let list = usize::from(object.is_control);
+        let there = object.carried.rels.iter().map(|r| r.id.clone()).collect();
+        let entry = Entry::parse(&object.element, list);
+        if (entry.and_then(|e| e.rid)).is_some_and(|id| !HashSet::contains(&there, &id)) {
+            continue;
+        }
         changed = true;
         legacy.number_apart(out);
         let number = legacy.next_number(out, &numbered_so_far);
@@ -633,7 +642,6 @@ pub(super) fn write_sheet(
                 (book, sheet),
                 (&name, &mut legacy.rels, &mut shape_claimed),
             );
-            let list = usize::from(object.is_control);
             let xml = match Entry::parse(&object.element, list) {
                 Some(entry)
                     if entry
@@ -649,8 +657,9 @@ pub(super) fn write_sheet(
             let xml = controls::with_visibility(&xml, drawing.hidden).unwrap_or(xml);
             legacy.add(xml, object.shape_type.as_deref());
         }
-        let list = usize::from(object.is_control);
-        let element = numbered(&object.element, list, number);
+        let looks = |name: &str| local(name) == LISTS[list].2;
+        let element = without_ids(&object.element, ":id=\"", &there, looks);
+        let element = numbered(&element, list, number);
         let element = bind(
             out,
             &element,

@@ -644,8 +644,9 @@ impl Target<'_> {
         let mut cache = None;
         let rels_name = rels_part(part);
         let rels = text(&mut from.zip, &rels_name).and_then(|x| Rels::parse(&x));
-        let mut gone: Vec<String> = Vec::new();
+        let mut there: HashSet<String> = HashSet::new();
         if let Some(mut rels) = rels {
+            let mut gone: Vec<String> = Vec::new();
             for child in rels.children_mut() {
                 let Some((mut tag, inner)) = split_element(&child.xml) else {
                     continue;
@@ -656,20 +657,20 @@ impl Target<'_> {
                 if tag.get("TargetMode").as_deref() == Some("External") || target.starts_with('#') {
                     continue;
                 }
-                let there = super::resolve(dir_of(part), &target);
+                let to = super::resolve(dir_of(part), &target);
                 let new = if ["/slicer", "/timeline", "/tableSingleCells"]
                     .iter()
                     .any(|k| kind.ends_with(k))
                 {
                     None
                 } else if kind.ends_with("/pivotCacheDefinition") {
-                    self.bring_cache(from, &there)?
-                } else if there.starts_with("xl/media/") {
-                    self.bring_image(from, &there)?
-                } else if from.sheets.values().any(|(p, _)| *p == there) || there == WORKBOOK {
-                    from.shift.is_none().then(|| there.clone())
+                    self.bring_cache(from, &to)?
+                } else if to.starts_with("xl/media/") {
+                    self.bring_image(from, &to)?
+                } else if from.sheets.values().any(|(p, _)| *p == to) || to == WORKBOOK {
+                    from.shift.is_none().then(|| to.clone())
                 } else {
-                    self.copy(from, &there, copied, deep + 1)?
+                    self.copy(from, &to, copied, deep + 1)?
                 };
                 match new {
                     Some(new) => {
@@ -682,6 +683,7 @@ impl Target<'_> {
                 }
             }
             rels.remove(|r| gone.contains(&r.id));
+            there.extend(rels.all().into_iter().map(|r| r.id));
             let rels_name = rels_part(&name);
             self.taken.insert(rels_name.clone());
             self.added.push((rels_name, rels.to_xml().into_bytes()));
@@ -689,7 +691,7 @@ impl Target<'_> {
         let bytes = match xml {
             Some(mut xml) => {
                 if deep == 0 {
-                    xml = sheet_of_its_own(&xml, from.shift.is_some(), &gone).unwrap_or(xml);
+                    xml = sheet_of_its_own(&xml, from.shift.is_some(), &there).unwrap_or(xml);
                 }
                 if let Some(id) = cache.filter(|_| part.starts_with("xl/pivotTables/"))
                     && let Some(mut doc) = Doc::parse(&xml)
@@ -705,7 +707,17 @@ impl Target<'_> {
                 }
                 xml.into_bytes()
             }
-            None => other.take().unwrap_or_default(),
+            None => {
+                let bytes = other.take().unwrap_or_default();
+                let picture = |name: &str| local(name) == "imagedata";
+                match part.ends_with(".vml") {
+                    true => {
+                        let xml = String::from_utf8_lossy(&bytes);
+                        without_ids(&xml, ":relid=\"", &there, picture).into_bytes()
+                    }
+                    false => bytes,
+                }
+            }
         };
         self.type_like(&name, content_type.as_deref());
         self.added.push((name.clone(), bytes));
@@ -1021,27 +1033,24 @@ fn with_table_number(xml: &str, tables: &[(u32, u32)]) -> Option<String> {
 }
 
 /// A sheet's part without what names that sheet alone. `far` for one that
-/// goes to another workbook, which has other views. What names a part that
-/// did not come, by a relationship in `gone`, stays out too.
-fn sheet_of_its_own(xml: &str, far: bool, gone: &[String]) -> Option<String> {
+/// goes to another workbook, which has other views. What names a part by a
+/// relationship that is not `there` stays out too: Excel opens no file that
+/// has such.
+fn sheet_of_its_own(xml: &str, far: bool, there: &HashSet<String>) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
     doc.root.remove("xr:uid");
     doc.children
         .retain(|c| !(far && local(&c.name) == "customSheetViews"));
-    let names_gone =
-        |xml: &str| (gone.iter()).any(|id| xml.contains(&format!(":id=\"{}\"", super::escape(id))));
     for child in &mut doc.children {
         match local(&child.name) {
-            "pageSetup" if names_gone(&child.xml) => {
-                let (mut tag, inner) = split_element(&child.xml)?;
-                tag.attrs.retain(|(name, _)| local(name) != "id");
-                child.xml = tag.to_xml(inner);
-            }
+            "pageSetup" => child.xml = without_ids(&child.xml, ":id=\"", there, |_| true),
+            // Lists of them may stand in one for newer versions.
             "drawing" | "legacyDrawing" | "legacyDrawingHF" | "picture" | "oleObjects"
-            | "controls"
-                if names_gone(&child.xml) =>
-            {
-                child.xml.clear();
+            | "controls" | "AlternateContent" => {
+                // One whose picture alone is missing stays.
+                let looks = |name: &str| matches!(local(name), "objectPr" | "controlPr");
+                let xml = without_ids(&child.xml, ":id=\"", there, looks);
+                child.xml = without_gone(&xml, there).unwrap_or_default();
             }
             "sheetPr" => {
                 let (mut tag, inner) = split_element(&child.xml)?;
@@ -1063,6 +1072,59 @@ fn sheet_of_its_own(xml: &str, far: bool, gone: &[String]) -> Option<String> {
     }
     doc.children.retain(|c| !c.xml.is_empty());
     Some(doc.to_xml())
+}
+
+/// The ids of relationships that attributes ending in `key` hold in `xml`,
+/// with where each begins.
+fn ids_in<'a>(xml: &'a str, key: &'a str) -> impl Iterator<Item = (usize, &'a str)> {
+    xml.match_indices(key).filter_map(move |(at, _)| {
+        let from = at + key.len();
+        let len = xml[from..].find('"')?;
+        Some((from, &xml[from..from + len]))
+    })
+}
+
+/// `xml` without the attributes ending in `key` whose relationship is not
+/// `there`, in the elements `of` picks by name.
+pub(super) fn without_ids(
+    xml: &str,
+    key: &str,
+    there: &HashSet<String>,
+    of: impl Fn(&str) -> bool,
+) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut done = 0;
+    for (from, id) in ids_in(xml, key).filter(|(_, id)| !there.contains(*id)) {
+        let before = &xml[..from];
+        let element = before.rfind('<').map_or("", |i| &before[i + 1..]);
+        let name = element.split(char::is_whitespace).next().unwrap_or("");
+        let Some(start) = before.rfind(char::is_whitespace) else {
+            continue;
+        };
+        if start >= done && of(name) {
+            out.push_str(&xml[done..start]);
+            done = from + id.len() + 1;
+        }
+    }
+    out.push_str(&xml[done..]);
+    out
+}
+
+/// The element `xml` without those in it that name a relationship that is
+/// not `there`; `None` if it does, or if nothing is left in it for that.
+fn without_gone(xml: &str, there: &HashSet<String>) -> Option<String> {
+    let names_gone = |xml: &str| ids_in(xml, ":id=\"").any(|(_, id)| !there.contains(id));
+    if !names_gone(xml) {
+        return Some(xml.to_owned());
+    }
+    let (tag, _) = split_element(xml)?;
+    if names_gone(&tag.to_xml("")) {
+        return None;
+    }
+    let kept: String = (children(xml).iter())
+        .filter_map(|c| without_gone(&c.xml, there))
+        .collect();
+    (!kept.is_empty()).then(|| tag.to_xml(&kept))
 }
 
 /// A package for `book`, which has no file, to put sheets into.

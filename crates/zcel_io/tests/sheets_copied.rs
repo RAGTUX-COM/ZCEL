@@ -536,16 +536,25 @@ fn write_moves_for_excel() {
     for (i, lost) in LOST.iter().enumerate() {
         let from = without(lost, &work.path().join("damaged.xlsx"));
         taken(&from, &fixture(OTHER), &dir.join(format!("lost-{i}.xlsx")));
+        let pictures = changed(
+            "excel-oracle/pictures.xlsx",
+            &work.path().join("damaged.xlsx"),
+            &|name, bytes| {
+                let goes = name.ends_with(lost) && !name.contains("workbook");
+                (!goes || !name.starts_with("xl/")).then(|| (name.to_owned(), bytes))
+            },
+        );
+        let out = dir.join(format!("lost-pictures-{i}.xlsx"));
+        taken(&pictures, &fixture(OTHER), &out);
     }
 }
 
+/// A part by its name, or none.
+type Part = Option<(String, Vec<u8>)>;
+
 /// The file `name` with its parts put through `change`: other bytes, none,
 /// or another name.
-fn changed(
-    name: &str,
-    to: &Path,
-    change: &dyn Fn(&str, Vec<u8>) -> Option<(String, Vec<u8>)>,
-) -> PathBuf {
+fn changed(name: &str, to: &Path, change: &dyn Fn(&str, Vec<u8>) -> Part) -> PathBuf {
     let mut zip = Zip::new(std::fs::File::open(fixture(name)).unwrap()).unwrap();
     let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
     let options = zip::write::SimpleFileOptions::default();
@@ -570,6 +579,11 @@ fn without_styles(to: &Path) -> PathBuf {
         if name == "xl/styles.xml" {
             return None;
         }
+        if name.starts_with("xl/tables/") {
+            // The one that names a format of theirs.
+            let xml = String::from_utf8(bytes).unwrap();
+            bytes = xml.replace(r#" dataDxfId="0""#, "").into_bytes();
+        }
         if name == "[Content_Types].xml" || name == "xl/_rels/workbook.xml.rels" {
             let xml = String::from_utf8(bytes).unwrap();
             let kept = xml
@@ -587,6 +601,8 @@ fn in_capitals(to: &Path) -> PathBuf {
     let upper = |s: &str| {
         s.replace("media/image", "media/IMAGE")
             .replace("worksheets/sheet", "worksheets/Sheet")
+            .replace("_rels/sheet", "_rels/Sheet")
+            .replace("_rels/drawing", "_rels/Drawing")
             .replace("drawings/drawing", "drawings/Drawing")
             .replace("tables/table", "tables/Table")
     };
@@ -647,6 +663,7 @@ fn a_sheet_whose_parts_are_missing_is_saved() {
         let from = without(lost, &dir.path().join("damaged.xlsx"));
         let out = dir.path().join("out.xlsx");
         let book = taken(&from, &fixture(OTHER), &out);
+        nothing_dangles(&out, lost);
         assert!(book.sheet_ids().len() > 1, "{lost}");
         if lost == "drawing1.xml" {
             // No workbook that lacks this is saved over, copy or none.
@@ -739,6 +756,35 @@ fn very_many_parts_come_in_a_moment() {
     let took = start.elapsed();
     eprintln!("2,000 parts in {took:?}");
     assert!(took.as_secs() < 60, "{took:?}");
+}
+
+/// Fails if a sheet or a legacy drawing names a relationship it has not,
+/// for which Excel refuses the whole file.
+fn nothing_dangles(path: &Path, what: &str) {
+    let mut zip = Zip::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = |name: &str| {
+        let mut out = String::new();
+        let mut entry = zip.by_name(name).ok()?;
+        entry.read_to_string(&mut out).ok()?;
+        Some(out)
+    };
+    for name in part_names(path) {
+        let Some((dir, file)) = name.rsplit_once('/') else {
+            continue;
+        };
+        let key = match dir {
+            "xl/worksheets" => " r:id=\"",
+            "xl/drawings" if file.ends_with(".vml") => " o:relid=\"",
+            _ => continue,
+        };
+        let rels = text(&format!("{dir}/_rels/{file}.rels")).unwrap_or_default();
+        let xml = text(&name).unwrap();
+        for (at, _) in xml.match_indices(key) {
+            let id = xml[at + key.len()..].split('"').next().unwrap();
+            let there = rels.contains(&format!(" Id=\"{id}\""));
+            assert!(there, "{what}: {name} names {id}");
+        }
+    }
 }
 
 /// A package's names are the same whatever their case: Excel calls one with
