@@ -9642,7 +9642,7 @@ Exit: hands trained on Excel do not stop.
   keys zcel has nothing for and why. Decided: Linux has the same keys as
   Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
   on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
-  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  whole rows lost what stood beside them. Quick Analysis came with D11. Left:
   Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
   lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
@@ -9765,10 +9765,19 @@ Exit: hands trained on Excel do not stop.
   with the mouse: areas apart, the whole sheet, columns dragged shut, one
   undo step. The tip's words are Excel's as they are commonly seen; they
   were not read off a running Excel.
-- **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
+- **M** ~~D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new
-  `zcel/src/workbook/quick_analysis.rs`.
+  `zcel/src/workbook/quick_analysis.rs`.~~ Done 2026-12-28:
+  `zcel_core/src/quick_analysis.rs` has what is offered and what the totals
+  write, held against Excel 365 by `tests/quick_analysis_oracle.rs`
+  (`tools/oracle/windows/quick-analysis.ps1`); `state/quick_analysis.rs`
+  what a choice does, `state/preview.rs` the sheet shown with a choice and
+  not changed, `workbook/quick_analysis.rs` the button and its callout.
+  Decided: charts and tables are shown on the sheet, where Excel shows a
+  picture of them over the callout; totals replace what is under or beside
+  the cells without asking, as one step. Left: what `docs/limitations.md`
+  lists under Quick Analysis.
 
 ### 0.5-E. Dialogs finished
 

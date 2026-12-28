@@ -28,6 +28,7 @@ pub mod paint;
 mod panes;
 pub mod print;
 mod properties;
+pub mod quick_analysis;
 mod range;
 pub mod rich;
 mod search;

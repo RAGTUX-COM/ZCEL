@@ -140,7 +140,7 @@ impl GridState {
     /// Changes the book's tables with `f`, which returns the cells to write
     /// with the change, as one undoable step; with `layers`, the sheet's
     /// formats are kept for undo too.
-    fn change_tables(
+    pub(super) fn change_tables(
         &mut self,
         layers: bool,
         f: impl FnOnce(&mut Book, SheetId) -> Result<Vec<(SheetId, CellRef, String)>, TableError>,

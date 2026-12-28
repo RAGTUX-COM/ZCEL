@@ -1403,8 +1403,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
 - **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
-- **Keys.** Quick Analysis (Ctrl+Q) is not there; the key says so in the
-  status bar. Ctrl+6 hides the drawings of the window it is pressed in and
+- **Quick Analysis.** Its pictures are zcel's own. The choices for a
+  PivotTable and those that open a dialog show nothing on the sheet first,
+  nor does one that takes longer than 150 ms. Greater Than, Less Than, Equal
+  To and Text Contains ask in the bar of conditional formats, not in a
+  dialog. Totals replace what is under or beside the cells without asking;
+  whether Excel asks was not measured. A column of totals beside a part of a
+  table's rows gets zcel's name for a new column, where Excel may go on with
+  the names before it (Mar after Jan and Feb). When Excel's button goes away
+  beside the other buttons at the corner was not measured.
+- **Keys.** Ctrl+6 hides the drawings of the window it is pressed in and
   is not saved with the workbook, where Excel saves it. Ctrl+F2 edits the
   cell as F2 does and does not go to the formula bar. Ctrl+Shift+' puts a
   date that a formula gives in as its number. Insert and Delete Cells

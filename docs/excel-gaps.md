@@ -482,7 +482,8 @@ Excel from memory and `docs/design.md`, not side by side:
 - The Print page has a disabled printer list that says "Chosen in the
   system's Print dialog", which no longer comes up on Windows (A6; since
   2026-12-28 zcel prints by itself there).
-- The context menu of a cell has no Sort, Filter, Quick Analysis, Pick
+- The context menu of a cell has no Sort, Filter, Quick Analysis (which
+  Ctrl+Q and the button at the selection open since D11), Pick
   From Drop-down List or Define Name (D4).
 - The Open page has no search box and no pinned files (D7).
 

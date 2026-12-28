@@ -3,7 +3,6 @@ use gpui::{point, px};
 use zcel_core::{Book, CellRange, CellRef};
 
 use super::super::{CONTEXT, GRID, Workbook, key_bindings};
-use super::NO_QUICK_ANALYSIS;
 use crate::workbook::forms::Form;
 
 /// Where a key is pressed.
@@ -473,10 +472,12 @@ const BLOCK: &[(&str, &str)] = &[
 ];
 
 #[gpui::test]
-fn ctrl_q_says_there_is_no_quick_analysis_and_quits_nothing(cx: &mut TestAppContext) {
+fn ctrl_q_without_data_says_so_and_quits_nothing(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
+    go(&wb, vcx, "J20:J20");
     press(vcx, "ctrl-q");
-    assert_eq!(notice(&wb, vcx).as_deref(), Some(NO_QUICK_ANALYSIS));
+    let said = notice(&wb, vcx).unwrap();
+    assert!(said.contains("two or more cells with data"), "{said}");
     // Also while a cell is edited, which goes on.
     press(vcx, "f2 ctrl-q");
     assert!(entry(&wb, vcx).is_some());

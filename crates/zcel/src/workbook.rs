@@ -498,6 +498,7 @@ mod printers;
 mod printing;
 mod prompt;
 mod protection;
+mod quick_analysis;
 mod range_pick;
 mod recent;
 mod recovery;
@@ -876,6 +877,7 @@ pub struct Workbook {
     focus: FocusHandle,
     drag: Drag,
     helpers: cell_helpers::HelpersUi,
+    quick: quick_analysis::QuickUi,
     /// What a dragged drawing's edges go to.
     snaps: crate::state::Snaps,
     /// Select Objects is on.
@@ -1130,6 +1132,7 @@ impl Workbook {
             focus: cx.focus_handle(),
             drag: Drag::None,
             helpers: cell_helpers::HelpersUi::new(),
+            quick: quick_analysis::QuickUi::new(cx),
             snaps: shape_tools::shared_snaps(cx),
             select_objects: false,
             asking_drop: None,
@@ -1295,6 +1298,7 @@ impl Workbook {
             || self.tables.is_modal()
             || self.table_styles.is_modal()
             || self.themes.is_modal()
+            || self.quick.is_open()
             || self.symbols.is_open()
             || self.shape_tools.is_modal()
             || self.equation.is_modal()
@@ -3994,6 +3998,7 @@ impl Render for Workbook {
         self.menu.bar_top = self.title_bar_height();
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
+        self.settle_quick_analysis(window);
         let started = std::time::Instant::now();
         let grid =
             keyboard::drawing(Part::Grid, || self.render_grid(window, cx)).into_any_element();
@@ -4575,6 +4580,7 @@ impl Workbook {
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_helper_actions(root, cx);
+        let root = Self::on_quick_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
         let root = Self::on_excel_key_actions(root, cx);
         let root = self.find_actions(root, cx);
@@ -4712,6 +4718,9 @@ impl Workbook {
         });
         entering(over, "motion: themes", DIALOG, || {
             dialog::scope(|| self.render_themes(window, cx))
+        });
+        entering(over, "motion: quick_analysis", FLYOUT, || {
+            dialog::scope(|| self.render_quick_analysis(window, cx))
         });
         entering(over, "motion: symbols", DIALOG, || {
             dialog::scope(|| self.render_symbols(window, cx))

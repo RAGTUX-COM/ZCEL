@@ -331,6 +331,18 @@ impl Workbook {
             .collect()
     }
 
+    /// `chart` laid out `size` large and drawn at `scale`.
+    pub(super) fn small_chart(
+        &self,
+        chart: &Chart,
+        size: (f32, f32),
+        scale: f32,
+        window: &Window,
+    ) -> Div {
+        let styled = zcel_io::chart_in_its_style(chart, &self.state.book, self.state.sheet());
+        drawing(&self.chart_marks(&styled, size, window), size, scale)
+    }
+
     fn chart_marks(&self, chart: &Chart, size: (f32, f32), window: &Window) -> Rc<[Mark]> {
         let data = self.state.book.chart_data(self.state.sheet(), chart);
         let measure = |text: &str, size: f32, face: Face| {

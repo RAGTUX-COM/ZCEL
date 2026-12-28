@@ -131,7 +131,7 @@ impl Workbook {
             || self.loading.is_some()
             || !self.is_calculating()
             || !self.leads_siblings()
-            || self.state.is_previewing_theme()
+            || self.state.is_previewing()
         {
             return;
         }

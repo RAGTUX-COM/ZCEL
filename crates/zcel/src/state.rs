@@ -181,7 +181,10 @@ mod clipboard;
 mod copied;
 mod form_controls;
 mod formula_aids;
+mod preview;
 mod print;
+mod quick_analysis;
+pub use quick_analysis::QuickChoice;
 mod shared;
 pub use shared::DocStamp;
 mod split;
@@ -841,10 +844,12 @@ pub struct GridState {
     /// document differs from what was last saved.
     revision: u64,
     linked_pictures: linked_pictures::LinkedPictures,
-    /// A theme the workbook is shown in and does not have, and how many
-    /// there have been.
+    /// A theme the workbook is shown in and does not have, what a command
+    /// would make of it shown in its place, and how many of either there
+    /// have been.
     theme_preview: Option<Box<theme::ThemePreview>>,
-    theme_previews: u64,
+    book_preview: Option<Box<preview::BookPreview>>,
+    previews: u64,
     /// Bumped by each step of dragging a row or column to a new size,
     /// which changes where things sit but not what the cells hold, so
     /// only what depends on sizes is worked out again while dragging.
@@ -1015,7 +1020,8 @@ impl GridState {
             revision: 0,
             linked_pictures: Default::default(),
             theme_preview: None,
-            theme_previews: 0,
+            book_preview: None,
+            previews: 0,
             resizes: 0,
             origin: start.origin,
             viewport_height: DEFAULT_ROW_H,
