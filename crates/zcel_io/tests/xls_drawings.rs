@@ -378,19 +378,17 @@ fn left_out(from: &Path) -> Vec<&'static str> {
 }
 
 /// Buttons and boxes to tick have a shape in the drawing that only says
-/// where they are: it is not a shape to write.
+/// where they are: it is not a shape to write (`xls_controls.rs` has what
+/// is).
 #[test]
 fn what_stands_for_controls_is_no_shape() {
     let dir = tempfile::tempdir().unwrap();
     let from = fixture("excel-oracle/form-controls.xlsx");
-    assert!(left_out_of(&from, dir.path()).contains(&"form controls"));
+    assert_eq!(left_out_of(&from, dir.path()), Vec::<&str>::new());
     let to = dir.path().join("a.xls");
-    saved_as(&from, &to);
-    let shown = objects(&to);
-    assert!(
-        !shown.iter().any(|line| line.contains("button")),
-        "{shown:#?}"
-    );
+    let book = saved_as(&from, &to);
+    let mut drawings = book.drawings(book.first_sheet());
+    assert!(drawings.all(|d| matches!(d.kind, DrawingKind::Control(_))));
 }
 
 fn left_out_of(from: &Path, dir: &Path) -> Vec<&'static str> {

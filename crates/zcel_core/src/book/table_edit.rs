@@ -15,8 +15,8 @@ use super::{Addr, Book};
 use crate::CellInput;
 use crate::formula::{self, Expr, StructuredRef};
 use crate::{
-    CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId, StylePatch, Table, TableColumn,
-    TableError, TableStyleInfo, column_name,
+    Axis, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch, Table,
+    TableColumn, TableError, TableStyleInfo, column_name,
 };
 
 /// A cell input, where it goes.
@@ -341,6 +341,51 @@ impl Book {
         self.room_under(&t, t.range.end.row + 1 - t.totals_rows)
     }
 
+    /// The formulas of the totals row of the table called `name`, to which a
+    /// row was just added after row `last`, that have to take it in: as
+    /// Excel has it, cells named by their place are followed by the new row
+    /// where they were all the rows of columns of the table, with its
+    /// header or without.
+    pub fn plan_totals_over_new_row(&self, name: &str, last: u32) -> Vec<TableInput> {
+        let Some((t, totals)) = self
+            .table_named(name)
+            .and_then(|t| Some((t, t.totals_range()?)))
+        else {
+            return Vec::new();
+        };
+        let top = t.range.start.row;
+        let (first, columns) = (top + t.header_rows, t.range.start.col..=t.range.end.col);
+        let own = self.sheet_name(t.sheet);
+        let edit = LineEdit::insert(Axis::Rows, last, 1);
+        let longer = |src: &str| {
+            let mut out = src.to_owned();
+            for part in formula::reference_spans(src).into_iter().rev() {
+                let (from, to) = (part.range.start, part.range.end);
+                let here = (part.sheet.as_deref()).is_none_or(|s| s.eq_ignore_ascii_case(own));
+                let whole = (top..=first).contains(&from.row) && to.row == last;
+                if !here || !whole || !columns.contains(&from.col) || !columns.contains(&to.col) {
+                    continue;
+                }
+                // The end moves, and the start stays.
+                if let Some(colon) = src[part.span.clone()].rfind(':') {
+                    let end = part.span.start + colon + 1..part.span.end;
+                    let moved = formula::adjust_references(&src[end.clone()], &edit, &|_| true);
+                    out.replace_range(end, &moved);
+                }
+            }
+            (out != src).then_some(out)
+        };
+        let cells = totals.start.col..=totals.end.col;
+        cells
+            .filter_map(|col| {
+                let at = CellRef::new(totals.start.row, col);
+                let input = self.input(t.sheet, at)?;
+                let src = input.strip_prefix('=')?;
+                Some((at, format!("={}", longer(src)?)))
+            })
+            .collect()
+    }
+
     fn room_under(&self, t: &Table, row: u32) -> Result<Option<CellRange>, TableError> {
         if row >= MAX_ROWS {
             return Err(TableError::NoRoom);
@@ -573,22 +618,14 @@ impl Book {
                 _ => TotalsCell::Empty,
             };
         };
-        let column = table.columns.get(index).map(|c| c.name.as_str());
+        let column = table.columns.get(index);
         if let (Ok(Expr::Call(name, args)), Some(column)) = (formula::parse(src), column)
             && name.eq_ignore_ascii_case("SUBTOTAL")
-            && let [Expr::Number(code), Expr::Structured(sref)] = &args[..]
-            && sref.items == crate::TableItems::default()
-            && sref
-                .table
-                .as_deref()
-                .is_none_or(|n| n.eq_ignore_ascii_case(&table.name))
-            && sref
-                .columns
-                .as_ref()
-                .is_some_and(|(c, to)| c.eq_ignore_ascii_case(column) && to.is_none())
+            && let [Expr::Number(code), cells] = &args[..]
             && let Some((f, ..)) = TOTALS_FUNCTIONS
                 .into_iter()
                 .find(|(_, _, _, n)| f64::from(*n) == *code)
+            && is_whole_column(cells, table, at.col, column, f)
         {
             return TotalsCell::Function(f);
         }
@@ -1464,6 +1501,37 @@ fn style_difference(own: &crate::CellStyle, shown: &crate::CellStyle) -> StylePa
     p
 }
 
+/// Whether `cells` are those of `column` of `table`, in column `col` of its
+/// sheet, by its name or, as files of Excel 97 to 2003 have it, by their
+/// place. By their place they are a total `function` only where the file
+/// said so: typed, such a formula is one of the user's own, as in Excel.
+fn is_whole_column(
+    cells: &Expr,
+    table: &Table,
+    col: u32,
+    column: &TableColumn,
+    function: TotalsFunction,
+) -> bool {
+    match cells {
+        Expr::Structured(sref) => {
+            let of = sref.table.as_deref();
+            let columns = sref.columns.as_ref();
+            sref.items == crate::TableItems::default()
+                && of.is_none_or(|n| n.eq_ignore_ascii_case(&table.name))
+                && columns
+                    .is_some_and(|(c, to)| c.eq_ignore_ascii_case(&column.name) && to.is_none())
+        }
+        Expr::Range(range) => {
+            column.totals_function.as_deref() == Some(function.file_name())
+                && table.data_range().is_some_and(|data| {
+                    let (start, end) = (data.start.row, data.end.row);
+                    *range == CellRange::new(CellRef::new(start, col), CellRef::new(end, col))
+                })
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1726,6 +1794,27 @@ mod tests {
         assert_eq!(
             book.totals_cell(&t, 1),
             TotalsCell::Function(TotalsFunction::Sum)
+        );
+        // The column by its place, as the file of an .xls says it is one,
+        // and other cells.
+        for (cells, expected) in [
+            ("B2:B4", TotalsCell::Function(TotalsFunction::Sum)),
+            ("B2:B3", TotalsCell::Custom("SUBTOTAL(109,B2:B3)".into())),
+            ("A2:A4", TotalsCell::Custom("SUBTOTAL(109,A2:A4)".into())),
+        ] {
+            let input = format!("=SUBTOTAL(109,{cells})");
+            book.set_input(s, at("B5"), &input).unwrap();
+            let mut read = t.clone();
+            read.columns[1].totals_function = Some("sum".into());
+            assert_eq!(book.totals_cell(&read, 1), expected);
+        }
+        // Typed, it is the user's own formula, which stays as it is.
+        book.set_input(s, at("B5"), "=SUBTOTAL(109,B2:B4)").unwrap();
+        let mut typed = t.clone();
+        typed.columns[1].totals_function = None;
+        assert_eq!(
+            book.totals_cell(&typed, 1),
+            TotalsCell::Custom("SUBTOTAL(109,B2:B4)".into())
         );
         // Another function.
         let (cell, input) = book

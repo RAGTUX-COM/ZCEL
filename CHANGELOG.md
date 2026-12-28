@@ -149,8 +149,8 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: tables, PivotTables,
-  controls and macros among it, and what is past row 65,536 or column IV.
+  hold is named before it is written: PivotTables and ActiveX controls
+  among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
@@ -160,6 +160,17 @@ ordinary code changes meet the optimised build before a tag.
   the file is saved as `.xlsx` or in place, and are written when any
   workbook is saved as `.xls`. What such a chart cannot have, like the
   kinds that came with Excel 2016, is named before the file is written.
+- Form controls of `.xls` files (buttons, check boxes, option buttons,
+  lists, scroll bars and the rest) are read, shown, worked and kept, with
+  the cells they are linked to and the macro each runs, and are written
+  when any workbook is saved as `.xls`. The macros that shapes, pictures
+  and charts run are kept too.
+- Tables of `.xls` files are read and kept, with their total rows,
+  calculated columns, filters, sorts, looks and styles, also those of the
+  workbook's own, and are written when any workbook is saved as `.xls`.
+- The macros of an `.xls` file stay in it when it is saved, and go with a
+  workbook from `.xls` to `.xlsm` or `.xlsb` and back, with their digital
+  signature. zcel does not run them.
 - A long calculation no longer freezes the window, and Esc stops it. After a
   moment the status bar says "Calculating: (8 threads) 35%", as Excel's
   does, and the calculation goes on beside the window, where cells can be
@@ -1319,6 +1330,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A table with alternative text was not read, and lost on saving.
+- A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`), as
+  those of an `.xls` do, is the Sum of its column where the file says so. One
+  that was typed stays the formula it is, as in Excel.
+- Such a total takes in a row added at the end of its table, as in Excel.
+- Form controls of an `.xlsb` file, and those Excel 2007 wrote, are named
+  before a save as `.xls` leaves them out.
+- A link to a workbook that was never saved is still only a name after a
+  save, where it had become a path into the folder of the file.
+- In a workbook saved as `.xlsb`, a control that runs a macro of another
+  workbook runs that one and not one of its own.
+- Excel refused the `.xlsx` of an `.xlsb` workbook with a link to another
+  workbook of which it kept no values.
+- An `.xls` file whose record of table styles is damaged is read.
+- Excel refused the `.xlsx` of an `.xls` workbook with a link to another
+  workbook of which it kept no values.
 - The fill handle goes on as Excel's does from a number beside texts (it
   counts), from a lone time (by the hour), from dates at month ends (at
   month ends), and from a lone number with Ctrl held (it counts).

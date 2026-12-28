@@ -673,6 +673,7 @@ pub(super) struct SheetXml {
     pub legacy_drawing: String,
     pub header_drawing: String,
     pub picture: String,
+    pub controls: String,
     pub tables: Vec<String>,
     pub extensions: String,
 }
@@ -737,6 +738,7 @@ impl SheetXml {
             &self.legacy_drawing,
             &self.header_drawing,
             &self.picture,
+            &self.controls,
             &list("tableParts", &self.tables),
             &wrap("extLst", &self.extensions),
             "</worksheet>",

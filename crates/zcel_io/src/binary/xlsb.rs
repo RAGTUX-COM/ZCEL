@@ -5,7 +5,7 @@
 mod connections;
 mod pivots;
 mod slicers;
-mod sorts;
+pub(super) mod sorts;
 mod views;
 pub(super) mod write;
 
@@ -1079,29 +1079,14 @@ impl Converter {
                         if std::mem::replace(&mut in_table_style, true) {
                             table_styles += "</tableStyle>";
                         }
-                        table_styles += "<tableStyle";
-                        table_styles += &format!(r#" name="{}""#, text_value(&name));
-                        if flags & 1 == 0 {
-                            table_styles += &attr("pivot", 0);
-                        }
-                        if flags & 2 == 0 {
-                            table_styles += &attr("table", 0);
-                        }
-                        table_styles += &attr("count", count);
-                        table_styles.push('>');
+                        table_styles += &table_style(&name, flags, count);
                     }
                     512 if in_table_style => {
                         let element = r.u32()?;
                         let size = r.u32()?;
                         let look = r.u32()?;
-                        if let Some(name) = table_element_name(element) {
-                            table_styles += &format!(r#"<tableStyleElement type="{name}""#);
-                            if size != 1 {
-                                table_styles += &attr("size", size);
-                            }
-                            table_styles += &attr("dxfId", look);
-                            table_styles += "/>";
-                        }
+                        table_styles +=
+                            &table_style_element(element, size, look).unwrap_or_default();
                     }
                     511 if std::mem::take(&mut in_table_style) => {
                         table_styles += "</tableStyle>";
@@ -1734,8 +1719,12 @@ impl Converter {
         } else {
             format!("<definedNames>{names}</definedNames>")
         };
+        // Excel refuses a file with a list of no sheets' values.
+        if !data.is_empty() {
+            data = format!("<sheetDataSet>{data}</sheetDataSet>");
+        }
         format!(
-            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{data}</sheetDataSet></externalBook></externalLink>"#,
+            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}{data}</externalBook></externalLink>"#,
             escape(&relation)
         )
     }
@@ -2411,13 +2400,13 @@ pub(super) fn rk(bits: u32) -> f64 {
 }
 
 pub(super) fn read_color(r: &mut Bytes) -> Option<Color> {
-    let kind = r.u8()? >> 1;
+    let head = r.u8()?;
     let index = u32::from(r.u8()?);
     let tint = r.i16()?;
     let rgba = r.take(4)?;
-    Some(match kind {
-        // Automatic, with an index that says it was set.
-        0 if index != 0 => Color::Auto,
+    Some(match head >> 1 {
+        // Automatic, with an index or, in .xls, a bit that says it was set.
+        0 if index != 0 || head & 1 != 0 => Color::Auto,
         1 => Color::Indexed(index),
         2 => Color::Rgb([rgba[0], rgba[1], rgba[2]]),
         3 => Color::Theme(index, f64::from(tint) / 32767.),
@@ -2744,6 +2733,27 @@ pub(super) fn dxf_xml(mut r: Bytes) -> Option<String> {
         let _ = write!(out, "<protection{protection}/>");
     }
     Some(out + "</dxf>")
+}
+
+/// The start of a table style, whose `flags` say what it is for.
+pub(super) fn table_style(name: &str, flags: u16, count: u32) -> String {
+    let mut out = format!(r#"<tableStyle name="{}""#, text_value(name));
+    for (bit, of) in ["pivot", "table"].into_iter().enumerate() {
+        if flags >> bit & 1 == 0 {
+            out += &attr(of, 0);
+        }
+    }
+    out + &attr("count", count) + ">"
+}
+
+/// The look a table style gives a part of a table.
+pub(super) fn table_style_element(element: u32, size: u32, look: u32) -> Option<String> {
+    let name = table_element_name(element)?;
+    let mut out = format!(r#"<tableStyleElement type="{name}""#);
+    if size != 1 {
+        out += &attr("size", size);
+    }
+    Some(out + &attr("dxfId", look) + "/>")
 }
 
 /// The part of a table a style's element is for.

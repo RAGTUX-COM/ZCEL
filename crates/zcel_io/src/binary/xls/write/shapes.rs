@@ -24,6 +24,7 @@ use super::super::super::source::{Link, Lost, links, root};
 use super::super::super::xlsb::write::tokens::Place;
 use super::super::super::xml::{Node, Pull};
 use super::super::shape_kinds;
+use super::controls::Controls;
 use super::objects::{Piece, Said, object, part_of, shape_part};
 use super::records::Put;
 use super::sheet::Sizes;
@@ -217,11 +218,17 @@ fn metafile(picture: &Picture, data: &[u8]) -> Option<Vec<u8>> {
 
 /// The numbered properties of a shape.
 #[derive(Default)]
-struct Properties(Vec<(u16, u32, Vec<u8>)>);
+pub(super) struct Properties(Vec<(u16, u32, Vec<u8>)>);
 
 impl Properties {
-    fn put(&mut self, id: u16, value: u32) {
+    pub(super) fn put(&mut self, id: u16, value: u32) {
         self.0.push((id, value, Vec::new()));
+    }
+
+    /// Puts a property in the place of what it was.
+    pub(super) fn set(&mut self, id: u16, value: u32) {
+        self.0.retain(|(known, ..)| *known != id);
+        self.put(id, value);
     }
 
     fn signed(&mut self, id: u16, value: f64) {
@@ -285,14 +292,14 @@ fn number_of(color: Rgba) -> u32 {
 /// A drawing being written: whose links its shapes have, and the names its
 /// XML gives the namespaces.
 #[derive(Clone)]
-struct Drawing<'a> {
+pub(super) struct Drawing<'a> {
     links: &'a HashMap<String, Link>,
-    sheet: usize,
+    pub sheet: usize,
     sizes: &'a Sizes,
 }
 
 /// The namespaces declared about an element, by their names.
-type Spaces = Vec<(String, String)>;
+pub(super) type Spaces = Vec<(String, String)>;
 
 /// Adds those `tag` declares.
 fn declared(spaces: &Spaces, tag: &Tag) -> Spaces {
@@ -307,7 +314,7 @@ fn declared(spaces: &Spaces, tag: &Tag) -> Spaces {
 }
 
 /// Where a shape is: over cells, or in a group.
-enum At {
+pub(super) enum At {
     /// How it moves with its cells, its corners, and whether it is locked
     /// and printed, as its object says.
     Cells(u16, [u16; 8], u16),
@@ -316,7 +323,7 @@ enum At {
 }
 
 impl At {
-    fn flags(&self) -> u16 {
+    pub(super) fn flags(&self) -> u16 {
         match self {
             Self::Cells(.., flags) => *flags,
             Self::Group => 0x11,
@@ -338,9 +345,18 @@ pub(super) struct Gathered {
     /// The piece each shape is, by its number in the XML.
     numbers: HashMap<u32, usize>,
     joined: Vec<Joined>,
+    pub controls: Controls,
 }
 
 impl Gathered {
+    /// Those of a sheet with no drawing part.
+    pub(super) fn none(controls: Controls) -> Self {
+        Self {
+            controls,
+            ..Self::default()
+        }
+    }
+
     /// What says which shapes connectors join, their numbers being those
     /// after `first`.
     pub(super) fn rules(&self, first: u32) -> Vec<u8> {
@@ -377,8 +393,9 @@ impl Writer<'_> {
         sheet: usize,
         sizes: &Sizes,
         most: usize,
+        controls: Controls,
     ) -> Gathered {
-        let mut out = Gathered::default();
+        let mut out = Gathered::none(controls);
         let xml = bytes(self.archive, name).and_then(|xml| String::from_utf8(xml).ok());
         let Some(doc) = xml.as_deref().and_then(Doc::parse) else {
             return out;
@@ -508,9 +525,19 @@ impl Writer<'_> {
                 self.lost.add("ink, which becomes a picture");
                 false
             }
-            // What stands for a control or another program's object, which is
-            // named with those.
-            "sp" if element.xml.contains(":compatExt ") => true,
+            // What stands for a control, or for another program's object.
+            "sp" if element.xml.contains(":compatExt ") => {
+                let wrapped = wrapped(&element.xml, spaces);
+                if let Some(object) = &self.read(&wrapped, drawing) {
+                    let found = Found {
+                        element,
+                        object,
+                        spaces,
+                    };
+                    self.control(&found, at, drawing, out);
+                }
+                true
+            }
             "sp" | "cxnSp" | "pic" | "grpSp" => {
                 let wrapped = wrapped(&element.xml, spaces);
                 let Some(object) = self.read(&wrapped, drawing) else {
@@ -595,15 +622,14 @@ impl Writer<'_> {
         out.pieces[place] = Piece {
             art,
             object,
-            text: None,
-            chart: Vec::new(),
             number_at,
+            ..Piece::default()
         };
     }
 
     /// What every object says: its name, what it is of, and whether it is
     /// hidden.
-    fn common(&mut self, properties: &mut Properties, found: &Found, drawing: &Drawing) {
+    pub(super) fn common(&mut self, properties: &mut Properties, found: &Found, drawing: &Drawing) {
         let object = found.object;
         let turn = object.place.turn;
         let turn = if object.place.flip_h != object.place.flip_v {
@@ -663,10 +689,10 @@ impl Writer<'_> {
         found.note(out.pieces.len(), out);
         out.pieces.push(Piece {
             art,
-            object: object(5, 0, 0x6000 | at.flags(), &[]),
-            text: None,
+            object: object(5, 0, 0x6000 | at.flags(), &self.macro_of(found)),
             chart,
             number_at: 16,
+            ..Piece::default()
         });
         true
     }
@@ -749,6 +775,7 @@ impl Writer<'_> {
                 more.u16(word);
             }
         }
+        more.extend(self.macro_of(found));
         let number = match kind {
             75 => 0x08,
             20 if connects => 0x01,
@@ -809,8 +836,8 @@ impl Writer<'_> {
             art,
             object: object(number, 0, 0x6000 | at.flags(), &more),
             text,
-            chart: Vec::new(),
             number_at: 16,
+            ..Piece::default()
         });
     }
 
@@ -1057,7 +1084,7 @@ impl Writer<'_> {
     }
 
     /// The text of a shape, and how it lies.
-    fn said(
+    pub(super) fn said(
         &mut self,
         shape: &Shape,
         body: &TextBody,
@@ -1307,15 +1334,15 @@ impl Writer<'_> {
 }
 
 /// An element of a drawing and the object it is.
-struct Found<'a> {
-    element: &'a Child,
-    object: &'a Object,
-    spaces: &'a Spaces,
+pub(super) struct Found<'a> {
+    pub element: &'a Child,
+    pub object: &'a Object,
+    pub spaces: &'a Spaces,
 }
 
 impl Found<'_> {
     /// The first tag of the XML whose name ends in `name`.
-    fn tag(&self, name: &str) -> Option<Tag> {
+    pub(super) fn tag(&self, name: &str) -> Option<Tag> {
         let xml = &self.element.xml;
         let at = xml.find(name)?;
         Tag::parse(&xml[xml[..at].rfind('<')?..])
@@ -1326,7 +1353,7 @@ impl Found<'_> {
         self.tag(":cNvPr ")?.get("id")?.parse().ok()
     }
 
-    fn note(&self, piece: usize, out: &mut Gathered) {
+    pub(super) fn note(&self, piece: usize, out: &mut Gathered) {
         if let Some(id) = self.number() {
             out.numbers.entry(id).or_insert(piece);
         }
@@ -1478,6 +1505,32 @@ fn kind_part(kind: u16, more: u32, object: &Object, at: &At) -> Vec<u8> {
     data.u32(0);
     data.u32(flags);
     shape_part(kind << 4 | 2, 0xF00A, &data)
+}
+
+/// The piece of the shape `object` of a numbered kind.
+pub(super) fn finished(
+    kind: u16,
+    object: &Object,
+    at: &At,
+    properties: Properties,
+    record: Vec<u8>,
+    text: Option<Said>,
+) -> Piece {
+    let mut inside = kind_part(kind, 0, object, at);
+    inside.extend(properties.write(0xF00B));
+    inside.extend(place_part(object, at));
+    // Its object comes after it, in a record of its own.
+    inside.extend(shape_part(0, 0xF011, &[]));
+    let more = text.as_ref().map_or(0, |_| super::objects::TEXT.len());
+    let mut art = part_of(0x0F, 0xF004, inside.len() + more);
+    art.extend(inside);
+    Piece {
+        art,
+        object: record,
+        text,
+        number_at: 16,
+        ..Piece::default()
+    }
 }
 
 /// Where the shape is, in the sheet or in its group.
