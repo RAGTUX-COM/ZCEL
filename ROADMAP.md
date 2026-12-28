@@ -9583,13 +9583,25 @@ Exit: hands trained on Excel do not stop.
   flat. Test: a filter by year saved as `dateGroupItem` and read by
   Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
   `zcel_core/src/book/filter.rs`.
-- **S** D9. Find and Copy on big sheets. Typing in Find searches the
+- **S** ~~D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when
   asked. Copy takes 5.9 s, as it writes the text at once.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
-  `zcel/src/workbook/find.rs`, `clipboard.rs`.
+  `zcel/src/workbook/find.rs`, `clipboard.rs`.~~ Done 2026-12-28. More than
+  20,000 cells are counted beside the window once typing has rested for a
+  quarter of a second, and no longer when the text, the book or the dialog
+  goes; Find Next walks to the first match. The cells and the text of a
+  copy of more than 20,000 fields are made when something asks for them,
+  from the book as it was (`state/copied.rs`), and the text is put on the
+  clipboard as soon as another thread has made it
+  (`workbook/clipboard_text.rs`). A million cells, in `benches/grid.rs`
+  before and after: Copy 2.45 s and 40 ms, its text 174 ms beside the
+  window, Find Next 460 ms and less than 0.1 ms (520 and 89 ms when there is
+  no match), the count 440 and 96 ms. Tests in those files, in
+  `workbook/find.rs` and in `zcel_core/src/search.rs`. Left: Find Next goes
+  through a whole sheet in the window's thread when nothing matches.
 - **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,

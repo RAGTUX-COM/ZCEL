@@ -972,7 +972,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tried. Whole rows or columns selected are read to the last cell in use.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
-  text only, and a second zcel process receives text only.
+  text only, and a second zcel process receives text only. The text of a
+  copy of more than 20,000 cells is made beside the window after Copy, as
+  the clipboard cannot ask zcel for it later: for a moment (0.2 s for a
+  million cells) another program pastes nothing, where Excel would make it
+  wait. zcel itself pastes such a copy at once, and quitting waits for the
+  text. A copy of more than 268 million cells, counted to the last row and
+  column in use, has no text for other programs.
 - **Typing the newer errors.** `#SPILL!`, `#CALC!`, `#FIELD!`,
   `#BLOCKED!`, `#CONNECT!` and `#UNKNOWN!` typed into a cell are errors in
   zcel and text in Excel.

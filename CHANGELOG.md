@@ -1008,6 +1008,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Copy and Find no longer hold up the window on big sheets. A copy of a
+  million cells takes 40 ms where it took 2.5 s: the text for other programs
+  is made beside the window and is on the clipboard 0.2 s later, and pasting
+  in zcel does not wait for it. Find Next stops at the first match, and
+  "3 of 12" is counted beside the window once typing rests. Find All draws
+  only the rows of its list in view.
 - On Windows and Linux some keys do what they do in Excel instead of what
   they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
   Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-

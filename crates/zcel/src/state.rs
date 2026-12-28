@@ -162,6 +162,7 @@ pub use timelines::{TimelineFocus, TimelinePart, TimelineStep, TimelineView};
 mod cell_styles;
 mod checkboxes;
 mod clipboard;
+mod copied;
 mod form_controls;
 mod formula_aids;
 mod print;
@@ -187,7 +188,7 @@ mod tracing;
 mod watches;
 mod what_if;
 mod zoom;
-pub use clipboard::{Clip, Operation, PasteItem, PasteSpecial, PasteWhat};
+pub use clipboard::{Clip, Copied, Operation, PasteItem, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use break_preview::{BreakGrip, BreakSegment, PageLabel};

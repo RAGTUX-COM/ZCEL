@@ -1979,6 +1979,25 @@ impl Book {
             .map(|(at, c)| (at, c.value()))
     }
 
+    /// Where the occupied cells of `range` are, in row-major order.
+    pub fn occupied_cells(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> impl Iterator<Item = CellRef> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(move |g| g.cells.range(range))
+            .map(|(at, _)| at)
+    }
+
+    /// The last row and the last column that hold something, formulas'
+    /// spilled values left out.
+    pub fn last_occupied(&self, sheet: SheetId) -> Option<CellRef> {
+        let cells = &self.grid(sheet)?.cells;
+        Some(CellRef::new(cells.last_row()?, cells.last_col()?))
+    }
+
     /// Clears every cell in `range`.
     pub fn clear_range(&mut self, sheet: SheetId, range: CellRange) {
         let cleared: Vec<Addr> = self

@@ -381,6 +381,7 @@ mod charts;
 mod checkboxes;
 mod chrome;
 mod clipboard;
+mod clipboard_text;
 mod command_search;
 mod commands;
 mod comments_pane;

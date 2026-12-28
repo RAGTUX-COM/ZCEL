@@ -1009,7 +1009,7 @@ impl Workbook {
             if this.dialog_keys.on_control() {
                 return;
             }
-            let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            let Some(text) = super::clipboard_text::text_on_clipboard(cx) else {
                 return;
             };
             let text = this.lines_for(target, &text);
