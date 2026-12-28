@@ -284,12 +284,15 @@ impl GridState {
         };
         let rules = self.book.validations(self.sheet).iter();
         let same = rules.filter(|r| r.validation_for(self.active) == settings);
-        let mut areas: Vec<CellRange> = same.flat_map(|r| r.ranges().to_vec()).collect();
-        let mut selected = self.areas();
-        for area in &areas {
-            let left = selected.into_iter();
-            selected = left.flat_map(|s| without(s, *area)).collect();
-        }
+        let same = same.flat_map(|r| r.ranges().to_vec());
+        // What is selected stays, and the rest of the cells goes with it.
+        let selected = self.areas();
+        let rest = same.flat_map(|area| {
+            selected.iter().fold(vec![area], |left, s| {
+                left.into_iter().flat_map(|a| without(a, *s)).collect()
+            })
+        });
+        let mut areas: Vec<CellRange> = rest.collect();
         areas.extend(selected);
         self.select_areas(areas, self.active);
     }
@@ -821,5 +824,39 @@ mod tests {
         assert!(s.circled_cells(all).is_empty());
         s.show_circles(true);
         assert_eq!(s.circled_cells(all), [at("A2")]);
+    }
+
+    /// A rule over every other cell of a long column, as a file may have:
+    /// what "Apply these changes to all other cells" does with it is done
+    /// in a moment.
+    #[test]
+    fn a_rule_over_thousands_of_ranges_is_changed_in_time() {
+        let mut s = GridState::new(zcel_core::Book::new());
+        let sheet = s.sheet();
+        let cell = |row: u32| CellRange::single(CellRef::new(row, 2));
+        let ranges: Vec<CellRange> = (0..20_000).map(|i| cell(i * 2)).collect();
+        let mut rule = DataValidation::new(ValidationKind::WholeNumber);
+        (rule.formula1, rule.formula2) = ("1".into(), "5".into());
+        s.book
+            .set_validation(sheet, &ranges, ranges[0].start, rule.clone())
+            .unwrap();
+        // With the whole column selected, and with one cell of it.
+        for all in [true, false] {
+            let began = std::time::Instant::now();
+            s.select(ranges[0].start, false);
+            if all {
+                s.select_columns(2, false);
+            }
+            s.select_same_validation();
+            assert_eq!(s.areas().len(), if all { 1 } else { ranges.len() });
+            rule.formula2.push('0');
+            s.set_validation(rule.clone()).unwrap();
+            let rules = s.book.validations(sheet);
+            assert_eq!(rules.len(), 1);
+            assert_eq!(rules[0].validation().formula2, rule.formula2);
+            println!("{} in {:?}", rules[0].ranges().len(), began.elapsed());
+            s.undo();
+            rule.formula2.pop();
+        }
     }
 }

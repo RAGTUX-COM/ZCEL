@@ -2,9 +2,11 @@
 //! of any sheet, changed in a copy that OK and Apply put into the workbook
 //! (`state/rule_manager.rs`).
 
+use std::cell::Cell;
+
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
-    rgb,
+    Context, Div, MouseButton, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window, div,
+    prelude::*, px, rgb,
 };
 use zcel_core::{CellStyle, ConditionalRule, Rule, SheetId, SheetVisibility, TextBuffer};
 
@@ -25,6 +27,8 @@ const PANEL_W: f32 = 850.;
 const PANEL_CONTEXT: &str = "RulesManager";
 const LIST_H: f32 = 173.;
 const RULE_H: f32 = 30.;
+/// Of the list, what its rows have.
+const ROWS_H: f32 = LIST_H - controls::LIST_ROW_H - 3.;
 const RULE_W: f32 = 240.;
 const FORMAT_W: f32 = 200.;
 const APPLIES_W: f32 = 240.;
@@ -40,6 +44,9 @@ pub(super) struct RulesManager {
     selection: bool,
     /// The rule selected, by its place among the sheet's.
     pub(super) selected: Option<usize>,
+    scroll: ScrollHandle,
+    /// The row last scrolled to.
+    in_sight: Cell<Option<usize>>,
     /// The rule whose "Applies to" is being typed in, and what it holds.
     applies: Option<(usize, TextBuffer)>,
     error: Option<String>,
@@ -65,6 +72,8 @@ impl Workbook {
                 sheet: self.state.sheet(),
                 selection: true,
                 selected: None,
+                scroll: ScrollHandle::new(),
+                in_sight: Cell::new(None),
                 applies: None,
                 error: None,
             });
@@ -209,6 +218,7 @@ impl Workbook {
             let shown = self.state.shown_rule_ranges(rule);
             manager.selected = Some(i);
             manager.applies = Some((i, TextBuffer::new(shown)));
+            self.range_pick.begin();
         }
         cx.notify();
     }
@@ -330,7 +340,15 @@ impl Workbook {
             .child(cell(FORMAT_W).child("Format"))
             .child(cell(APPLIES_W).child("Applies to"))
             .child("Stop If True");
-        let list = widgets::list_box("Rules", LIST_H - controls::LIST_ROW_H - 3.);
+        // The rule selected comes into sight when it is another, or has
+        // moved.
+        let to = selected.and_then(|i| shown.iter().position(|s| *s == i));
+        if let Some(row) = to
+            && manager.in_sight.replace(Some(row)) != Some(row)
+        {
+            widgets::show_row_of(&manager.scroll, ROWS_H, RULE_H, row);
+        }
+        let list = widgets::list_box("Rules", ROWS_H).track_scroll(&manager.scroll);
         let mut rows: Vec<Stateful<Div>> = Vec::with_capacity(shown.len());
         for (at, i) in shown.iter().copied().enumerate() {
             let rule = &rules[i];
@@ -358,7 +376,10 @@ impl Workbook {
                     "Applies to",
                     typed.map_or(ranges.as_str(), |(_, buffer)| buffer.text()),
                     typed.is_some(),
-                    BoxStyle::REFERENCE,
+                    BoxStyle {
+                        on: Some(sheet),
+                        ..BoxStyle::REFERENCE
+                    },
                     window,
                     cx,
                     move |this, _, cx| this.enter_rule_ranges(i, cx),
@@ -702,6 +723,85 @@ mod tests {
             let other = wb.state.book.sheet_by_name("Other").unwrap();
             assert_eq!(wb.state.conditional_rules().len(), 1);
             assert_eq!(wb.state.book.conditional_rules(other).len(), 1);
+        });
+    }
+
+    /// Of a sheet that is not shown, the cells of the one shown are none.
+    #[gpui::test]
+    fn cells_picked_for_another_sheets_rules_name_their_sheet(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(vec![formula("A1>1")], cx);
+        press(vcx, "escape");
+        wb.update(vcx, |wb, _| {
+            let other = wb.state.book.sheet_by_name("Other").unwrap();
+            let rule = wb.state.conditional_rules()[0].clone();
+            wb.state.book.add_conditional_rule(other, rule).unwrap();
+        });
+        vcx.dispatch_action(ManageRules);
+        vcx.run_until_parked();
+        press(vcx, "alt-s down down");
+        assert_eq!(listed().len(), 1);
+        applies(&wb, vcx, 0);
+        press(vcx, "ctrl-a");
+        pick(&wb, vcx, "C4");
+        let typed = || {
+            let mut all = seen::last_frame().into_iter();
+            all.find(|a| a.label == "Applies to")
+                .unwrap()
+                .value
+                .unwrap()
+        };
+        assert_eq!(typed(), "=Sheet1!$C$4");
+        press(vcx, "ctrl-a");
+        pick_on(&wb, vcx, "Other", "C5");
+        assert_eq!(typed(), "=$C$5");
+        // The formula of a rule made for it the same.
+        press(vcx, "alt-e");
+        pick(&wb, vcx, "C4");
+        let mut all = seen::last_frame().into_iter();
+        let field = all.find(|a| a.label.starts_with("Format values where this"));
+        let field = field.unwrap().value;
+        assert_eq!(field.as_deref(), Some("=C5>1+Sheet1!$C$4"));
+        press(vcx, "enter alt-a");
+        wb.read_with(vcx, |wb, _| {
+            let other = wb.state.book.sheet_by_name("Other").unwrap();
+            let rule = &wb.state.book.conditional_rules(other)[0];
+            assert_eq!(rule.ranges_text(), "C5");
+            assert_eq!(rule.rule.formulas()[0], "C5>1+Sheet1!$C$4");
+        });
+    }
+
+    /// What was typed in the bar over the sheet is not lost to a
+    /// calculation.
+    #[gpui::test]
+    fn the_rule_bar_waits_for_a_calculation(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(vec![], cx);
+        press(vcx, "escape");
+        wb.update_in(vcx, |wb, window, cx| {
+            use super::super::Pending;
+            let compare = Pending::Compare(zcel_core::Comparison::Greater);
+            wb.open_rule_bar(compare, window, cx);
+        });
+        vcx.run_until_parked();
+        press(vcx, "ctrl-a");
+        vcx.simulate_input("7");
+        vcx.update(|_, cx| crate::workbook::calculating::all_last_long(cx));
+        wb.update(vcx, |wb, cx| {
+            wb.update_at_once(cx, |s| {
+                s.set_cell("H1".parse().unwrap(), "=1+1").unwrap();
+            });
+            assert!(wb.is_calculating());
+        });
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.conditional.pending.is_some(), "the bar waits");
+        });
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        vcx.run_until_parked();
+        press(vcx, "enter");
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.conditional.pending.is_none());
+            assert_eq!(wb.state.conditional_rules().len(), 1);
         });
     }
 }

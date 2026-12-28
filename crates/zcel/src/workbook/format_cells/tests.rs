@@ -1093,3 +1093,33 @@ fn the_font_list_starts_with_the_themes_fonts_which_a_cell_takes_by_reference(
     });
     assert_eq!(family(&wb, vcx), Some(heading));
 }
+
+/// The font and the size of the cell are in sight on the first frame of
+/// their lists.
+#[gpui::test]
+fn the_font_page_opens_at_the_cells_font_and_size(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    vcx.simulate_keystrokes("escape");
+    wb.update(vcx, |wb, cx| {
+        wb.update(cx, |s| {
+            s.set_font_size(Some(zcel_core::FontSize::from_points(48.)));
+            s.set_font_family(Some(zcel_core::FontFamily::named("Verdana")));
+        });
+    });
+    vcx.dispatch_action(FormatCells);
+    vcx.run_until_parked();
+    turn(&wb, vcx, Tab::Font);
+    for name in ["48", "Verdana"] {
+        let option = seen::last_frame()
+            .into_iter()
+            .find(|a| a.role == Role::ListBoxOption && a.label == name && a.selected == Some(true));
+        assert!(option.is_some(), "{name}");
+    }
+    // Five rows show at once.
+    let lists = dialog(&wb, vcx, |d| d.font.scrolled());
+    assert_eq!(lists[1].0, 14);
+    for (row, hidden) in lists {
+        let above = (row as f32 - 4.) * controls::LIST_ROW_H;
+        assert!(hidden >= above, "row {row}, {hidden}");
+    }
+}

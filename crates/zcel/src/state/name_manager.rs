@@ -92,12 +92,45 @@ impl GridState {
         names
     }
 
+    /// `definition`, a name's, as a formula of the active cell reads it:
+    /// its relative references are kept as one in A1 has them.
+    fn definition_here(&self, definition: &str) -> String {
+        let at = self.active;
+        formula::shift_references_wrapping(definition, at.row.into(), at.col.into())
+    }
+
+    /// What `definition` says in the Name Manager, `=` and all: relative
+    /// references as from the active cell, as Excel shows them.
+    pub fn shown_definition(&self, definition: &str) -> String {
+        let here = format!("={}", self.definition_here(definition));
+        self.shown_input(&here, self.active).into_owned()
+    }
+
+    /// The definition typed as `text`, with or without its `=`, as names
+    /// keep it. References that name no sheet are to the one shown, as
+    /// Excel has it. `None` when nothing is typed.
+    pub fn typed_definition(&self, text: &str) -> Option<String> {
+        let typed = text.trim();
+        let typed = typed.strip_prefix('=').unwrap_or(typed);
+        let kept = self.typed_input(&format!("={typed}"), self.active);
+        let kept = kept.strip_prefix('=').unwrap_or_default();
+        if kept.trim_start_matches('=').is_empty() {
+            return None;
+        }
+        let sheet = formula::quote_sheet_name(self.book.sheet_name(self.sheet));
+        let kept = formula::qualify_references(kept, &sheet);
+        let (rows, cols) = (self.active.row.into(), self.active.col.into());
+        let (rows, cols): (i64, i64) = (rows, cols);
+        Some(formula::shift_references_wrapping(&kept, -rows, -cols))
+    }
+
     /// The value listed for a name, and whether it is an error.
     fn name_value(&self, name: &NameInfo) -> (String, bool) {
         let sheet = name.scope.unwrap_or(self.sheet);
         let sheet_named = |name: &str| self.book.worksheet_by_name(name);
-        let list = || formula::parse_with(&format!("({})", name.formula), &sheet_named);
-        let Ok(expr) = formula::parse_with(&name.formula, &sheet_named).or_else(|_| list()) else {
+        let definition = self.definition_here(&name.formula);
+        let list = || formula::parse_with(&format!("({definition})"), &sheet_named);
+        let Ok(expr) = formula::parse_with(&definition, &sheet_named).or_else(|_| list()) else {
             return (WORKED_OUT.to_owned(), false);
         };
         if let Some((on, areas)) = self.book.areas_meant_by(sheet, &expr) {

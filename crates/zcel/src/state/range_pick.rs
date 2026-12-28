@@ -34,6 +34,9 @@ pub struct BoxStyle {
     /// The cell its relative references are counted from, where that is
     /// not the active one.
     pub from: Option<CellRef>,
+    /// The sheet a reference is on that names none, where that is not the
+    /// one the dialog was opened on.
+    pub on: Option<SheetId>,
 }
 
 impl BoxStyle {
@@ -45,6 +48,7 @@ impl BoxStyle {
         relative: false,
         lines: None,
         from: None,
+        on: None,
     };
     /// `=$C$4`: a box that takes a reference and no more.
     pub const REFERENCE: Self = Self {
@@ -71,6 +75,12 @@ impl BoxStyle {
             relative: true,
             ..self
         }
+    }
+
+    /// What the references of a box of a dialog opened at `home` are
+    /// counted from.
+    pub fn home(self, home: Home) -> Home {
+        (self.on.unwrap_or(home.0), self.from.unwrap_or(home.1))
     }
 }
 
@@ -219,6 +229,16 @@ impl GridState {
             )
         } else {
             let (rows, cols) = dir.delta();
+            // Out of a merged cell from its edge, in the line it was come
+            // to in.
+            let mut from = from;
+            if let Some(m) = self.merge_at(from) {
+                let edge = if back { m.start } else { m.end };
+                match rows {
+                    0 => from.col = edge.col,
+                    _ => from.row = edge.row,
+                }
+            }
             CellRef::new(
                 self.book
                     .step_visible(self.sheet, Axis::Rows, from.row, rows),
@@ -278,7 +298,14 @@ impl GridState {
         extent: CellRef,
         lines: Option<Axis>,
     ) -> String {
-        let range = CellRange::new(anchor, extent);
+        // A merged cell is its first one, and a range takes in those it
+        // touches.
+        let merged = self.merge_at(anchor).filter(|m| m.contains(extent));
+        let range = match (lines, merged) {
+            (Some(_), _) => CellRange::new(anchor, extent),
+            (None, Some(m)) => CellRange::single(m.start),
+            (None, None) => self.selected(anchor, extent),
+        };
         let sign = if style.relative { "" } else { "$" };
         let column = |col: u32| format!("{sign}{}", zcel_core::column_name(col));
         let row = |row: u32| format!("{sign}{}", row + 1);
@@ -686,6 +713,31 @@ mod tests {
         assert_eq!(b.step(&s, Direction::Down, false, false), "$C$7");
     }
 
+    /// As Excel wrote them, H10 to I11 being one cell.
+    #[test]
+    fn a_merged_cell_is_picked_as_one() {
+        let mut s = state();
+        s.select(at("H10"), false);
+        s.select(at("I11"), true);
+        s.merge_cells(crate::state::MergeKind::Merge).unwrap();
+        s.select(at("G5"), false);
+        let mut b = Typed::new(&s, BoxStyle::FORMULA, "=$A$2:$A$4");
+        let (right, down) = (Direction::Right, Direction::Down);
+        assert_eq!(b.cell(&s, "H10", Reach::New), "=$H$10");
+        assert_eq!(b.step(&s, right, false, false), "=$J$10");
+        assert_eq!(b.cell(&s, "I11", Reach::New), "=$H$10");
+        assert_eq!(b.step(&s, down, false, false), "=$I$12");
+        assert_eq!(b.cell(&s, "G11", Reach::New), "=$G$11");
+        assert_eq!(b.step(&s, right, false, false), "=$H$10");
+        assert_eq!(b.cell(&s, "G10", Reach::New), "=$G$10");
+        assert_eq!(b.step(&s, right, true, false), "=$G$10:$I$11");
+        assert_eq!(b.cell(&s, "H10", Reach::New), "=$H$10");
+        assert_eq!(b.step(&s, right, true, false), "=$H$10:$J$11");
+        assert_eq!(b.cell(&s, "J11", Reach::New), "=$J$11");
+        assert_eq!(b.step(&s, Direction::Left, false, false), "=$H$10");
+        assert_eq!(b.step(&s, Direction::Left, false, false), "=$G$11");
+    }
+
     #[test]
     fn another_sheet_is_named_and_the_group_and_selection_stay() {
         let mut s = state();
@@ -748,5 +800,51 @@ mod tests {
         s.protect_sheet(protection, "");
         let mut b = Typed::new(&s, BoxStyle::CELLS, "E1");
         assert_eq!(b.cell(&s, "C4", Reach::New), "E1");
+    }
+
+    /// What is written is read back as the same cells, whatever the sheet
+    /// is called, in both reference styles.
+    #[test]
+    fn any_sheet_name_is_written_so_that_it_is_read() {
+        for r1c1 in [false, true] {
+            let mut s = state();
+            if r1c1 {
+                s.set_book_settings(crate::state::BookSettings {
+                    style: zcel_core::RefStyle::R1C1,
+                    ..s.book_settings()
+                });
+            }
+            let home = (s.sheet(), at("B3"));
+            for name in [
+                "It's 1st",
+                "\u{65e5}\u{672c}",
+                "\u{c9}t\u{e9} 1",
+                "R1C1",
+                "A1",
+                "RC",
+                "2026",
+                "a-b",
+                "a,b;c",
+                "TRUE",
+                "x!y",
+            ] {
+                let sheet = s.book.add_sheet(Some(name), None).unwrap();
+                s.show_for_picking(sheet);
+                for style in [BoxStyle::CELLS, BoxStyle::FORMULA, BoxStyle::REFERENCE] {
+                    let mut b = Typed::new(&s, style, "");
+                    b.home = home;
+                    b.cell(&s, "C4", Reach::New);
+                    b.cell(&s, "D5", Reach::Extend);
+                    b.cell(&s, "F7", Reach::Add);
+                    let cells = CellRange::new(at("C4"), at("D5"));
+                    let read = s.references_in(b.text.text(), home);
+                    let picked = [(sheet, cells), (sheet, CellRange::single(at("F7")))];
+                    assert_eq!(read, picked, "{name}: {}", b.text.text());
+                    b.f4(&s);
+                    let read = s.references_in(b.text.text(), home);
+                    assert_eq!(read, picked, "{name}: {}", b.text.text());
+                }
+            }
+        }
     }
 }

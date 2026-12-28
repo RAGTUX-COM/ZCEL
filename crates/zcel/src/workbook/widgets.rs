@@ -818,6 +818,64 @@ pub(super) fn list_box(label: &'static str, height: f32) -> Stateful<Div> {
         .overflow_y_scroll()
 }
 
+/// Scrolls a [`list_box`], `height` high, the least that shows its `row`th
+/// row. The handle's own way to a row needs a frame drawn before.
+pub(super) fn show_row(scroll: &gpui::ScrollHandle, height: f32, row: usize) {
+    show_row_of(scroll, height, controls::LIST_ROW_H, row);
+}
+
+/// The same in a list whose rows are `row_h` high.
+pub(super) fn show_row_of(scroll: &gpui::ScrollHandle, height: f32, row_h: f32, row: usize) {
+    let shown = height - 4.;
+    let row = row as f32 * row_h;
+    let from = -f32::from(scroll.offset().y);
+    let from = from.clamp((row + row_h - shown).max(0.), row);
+    scroll.set_offset(gpui::point(px(0.), px(-from)));
+}
+
+/// The rows of a [`list_box`] of `count` that are to be made: those in
+/// sight and a few round them, and the `selected` one with its neighbours,
+/// from which the arrows go on. Thousands are too many for each frame.
+pub(super) fn rows_to_draw(
+    scroll: &gpui::ScrollHandle,
+    height: f32,
+    count: usize,
+    selected: Option<usize>,
+) -> Vec<usize> {
+    const ROUND: usize = 4;
+    let first = (-f32::from(scroll.offset().y) / controls::LIST_ROW_H).max(0.) as usize;
+    let fit = (height / controls::LIST_ROW_H).ceil() as usize;
+    // Names taken away may leave the list scrolled past its end.
+    let first = first.min(count.saturating_sub(fit));
+    let seen = first.saturating_sub(ROUND)..(first + fit + ROUND).min(count);
+    let near = selected.map_or(0..0, |i| i.saturating_sub(1)..(i + 2).min(count));
+    let before = near.clone().filter(|i| *i < seen.start);
+    let after = near.filter(|i| *i >= seen.end);
+    before.chain(seen.clone()).chain(after).collect()
+}
+
+/// `rows` with room for those left out between them and after them, up to
+/// `count`.
+pub(super) fn with_room(rows: Vec<(usize, Stateful<Div>)>, count: usize) -> Vec<gpui::AnyElement> {
+    let room = |rows: usize| {
+        let high = px(rows as f32 * controls::LIST_ROW_H);
+        div().flex_none().h(high).into_any_element()
+    };
+    let mut out = Vec::with_capacity(rows.len() + 3);
+    let mut next = 0;
+    for (i, row) in rows {
+        if i > next {
+            out.push(room(i - next));
+        }
+        out.push(row.into_any_element());
+        next = i + 1;
+    }
+    if count > next {
+        out.push(room(count - next));
+    }
+    out
+}
+
 /// The `index`th row of a [`list_box`], showing `name` (see
 /// [`super::dialog::option`]).
 pub(super) fn row(

@@ -107,6 +107,8 @@ impl RuleDraft {
         self.change(sheet, |rules| match rules.get_mut(index) {
             Some(rule) if rule.ranges != ranges && !ranges.is_empty() => {
                 rule.apply_to(ranges);
+                // A pivot table would take its cells back.
+                rule.pivot = None;
                 true
             }
             _ => false,
@@ -151,6 +153,8 @@ impl GridState {
             made.number_format.clone_from(&was.number_format);
             made.kept.clone_from(&was.kept);
         }
+        // A pivot table's stays its own.
+        made.pivot = existing.and_then(|was| was.pivot);
         made.stop_if_true = stop_if_true && made.rule.has_format();
         let checked = self.book.check_conditional_rule(&made);
         checked.map(|()| made).map_err(|e| e.to_string())
@@ -364,5 +368,25 @@ mod tests {
         }
         s.set_formula_locale(formula::FormulaLocale::DeDe);
         assert_eq!(shown(&s, &["C2:C6", "G2"]), "=$C$2:$C$6;$G$2");
+    }
+
+    #[test]
+    fn a_pivot_tables_rule_stays_its_own_when_it_is_edited() {
+        let mut s = GridState::new(Book::new());
+        let sheet = s.sheet();
+        let mut was = rule("A1>1", &["A1:A5"]);
+        was.pivot = Some(3);
+        s.book.add_conditional_rule(sheet, was.clone()).unwrap();
+        let mut draft = s.rule_draft();
+        let to = Rule::Expression("A1>2".into());
+        let ranges = was.ranges.clone();
+        let made = s.made_rule(Some(&was), ranges, to, was.format, false);
+        draft.replace(sheet, 0, made.unwrap());
+        assert_eq!(draft.rules(sheet)[0].pivot, Some(3));
+        // Given other cells it is a rule of those: the table would take
+        // them back when it is refreshed.
+        let ranges = s.typed_rule_ranges(sheet, "=C1:C5").unwrap();
+        draft.set_ranges(sheet, 0, ranges);
+        assert_eq!(draft.rules(sheet)[0].pivot, None);
     }
 }

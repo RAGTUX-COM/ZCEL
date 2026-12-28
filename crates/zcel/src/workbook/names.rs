@@ -6,9 +6,9 @@ use std::rc::Rc;
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{
     Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, PromptLevel,
-    SharedString, Stateful, Window, actions, div, prelude::*, px,
+    ScrollHandle, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellRef, SheetId, TextBuffer};
+use zcel_core::{SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::apply_names::ApplyNames;
@@ -24,13 +24,8 @@ actions!(zcel, [NameManager, DefineName]);
 
 const DIALOG_CONTEXT: &str = "NameManager";
 const ROW_H: f32 = 24.;
-/// Relative references in a name are kept as for a formula in A1.
-const NAME_CELL: CellRef = CellRef::new(0, 0);
 /// How cells are written into a box for what a name refers to.
-const NAME_BOX: BoxStyle = BoxStyle {
-    from: Some(NAME_CELL),
-    ..BoxStyle::FORMULA.named()
-};
+const NAME_BOX: BoxStyle = BoxStyle::FORMULA.named();
 const NO_DEFINITION: &str = "Type what the name refers to";
 const KEEP_CHANGES: &str = "Do you want to save the changes you made to the name reference?";
 const DROPDOWN_W: f32 = 240.;
@@ -63,6 +58,7 @@ pub(super) struct NameDialog {
     names: Vec<ListedName>,
     filter: NameFilter,
     selected: Option<usize>,
+    scroll: ScrollHandle,
     /// The box under the list: what the selected name refers to, and
     /// whether it is being typed in.
     refers_to: TextBuffer,
@@ -145,6 +141,7 @@ impl Workbook {
             names: Vec::new(),
             filter: NameFilter::default(),
             selected: None,
+            scroll: ScrollHandle::new(),
             refers_to: TextBuffer::default(),
             typing: false,
             form: None,
@@ -159,8 +156,7 @@ impl Workbook {
 
     /// What a name refers to, as it is shown and typed.
     fn shown_definition(&self, name: &ListedName) -> String {
-        let formula = format!("={}", name.info.formula);
-        self.state.shown_input(&formula, NAME_CELL).into_owned()
+        self.state.shown_definition(&name.info.formula)
     }
 
     /// Reads the names again and selects the one at `row`, or the last.
@@ -184,6 +180,7 @@ impl Workbook {
         let shown = chosen.map(|n| self.shown_definition(n));
         if let Some(d) = &mut self.names.dialog {
             d.selected = row;
+            widgets::show_row(&d.scroll, ROWS_H, row.unwrap_or(0));
             d.refers_to = TextBuffer::new(shown.unwrap_or_default());
             d.typing = false;
             d.error = None;
@@ -200,16 +197,6 @@ impl Workbook {
         chosen.is_some_and(|n| self.shown_definition(n) != d.refers_to.text())
     }
 
-    /// The definition typed as `text`, in the formula language and the
-    /// reference style of the workbook, as it is kept. `None` without one.
-    fn typed_definition(&self, text: &str) -> Option<String> {
-        let typed = text.trim();
-        let typed = typed.strip_prefix('=').unwrap_or(typed);
-        let kept = self.state.typed_input(&format!("={typed}"), NAME_CELL);
-        let kept = kept.strip_prefix('=').unwrap_or_default().to_owned();
-        (!kept.trim_start_matches('=').is_empty()).then_some(kept)
-    }
-
     /// Gives the selected name what the box under the list holds. False,
     /// with the reason said, when it cannot be.
     fn take_refers_to(&mut self, cx: &mut Context<Self>) -> bool {
@@ -223,7 +210,7 @@ impl Workbook {
             return true;
         };
         let (name, scope) = (name.info.name.clone(), name.info.scope);
-        let result = match self.typed_definition(d.refers_to.text()) {
+        let result = match self.state.typed_definition(d.refers_to.text()) {
             None => Err(NO_DEFINITION.to_owned()),
             Some(kept) => {
                 let mut result = Ok(());
@@ -351,8 +338,8 @@ impl Workbook {
     /// the selected name.
     fn start_name_form(&mut self, edit: bool, cx: &mut Context<Self>) {
         self.dialog_keys.enter_field();
-        let definition = format!("={}", self.state.selection_definition());
-        let definition = self.state.shown_input(&definition, NAME_CELL).into_owned();
+        let definition = self.state.selection_definition();
+        let definition = self.state.shown_definition(&definition);
         let dialog = self.names.dialog.as_ref();
         let shown = dialog
             .and_then(|d| d.names.get(d.selected?))
@@ -392,7 +379,7 @@ impl Workbook {
             return;
         };
         let name = form.name.text().trim().to_owned();
-        let refers_to = self.typed_definition(form.refers_to.text());
+        let refers_to = self.state.typed_definition(form.refers_to.text());
         let (scope, editing, table) = (form.scope, form.editing.clone(), form.table);
         let old = editing.as_ref().map(|(name, on)| (name.as_str(), *on));
         let result = if table {
@@ -730,12 +717,13 @@ impl Workbook {
         // The list is made first and the buttons after it, so that the
         // keys start in the list as Excel's do, though the buttons stand
         // over it.
-        let list = widgets::list_box("Names", LIST_H - controls::LIST_ROW_H - 3.);
-        let rows: Vec<Stateful<Div>> = d
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| {
+        let list = widgets::list_box("Names", ROWS_H).track_scroll(&d.scroll);
+        let count = d.names.len();
+        let rows = widgets::rows_to_draw(&d.scroll, ROWS_H, count, d.selected);
+        let rows: Vec<(usize, Stateful<Div>)> = rows
+            .into_iter()
+            .map(|i| {
+                let n = &d.names[i];
                 let formula = self.shown_definition(n);
                 // As Excel's list tells a screen reader.
                 let name = format!(
@@ -756,7 +744,7 @@ impl Workbook {
                     cell(width).child(controls::row_text(text.replace('\n', " ")).pr_1())
                 };
                 let comment = n.info.comment.as_deref().unwrap_or_default();
-                controls::list_row(row, selected, false)
+                let row = controls::list_row(row, selected, false)
                     .cursor_pointer()
                     .child(part(NAME_W, &n.info.name))
                     .child(part(VALUE_W, &n.value))
@@ -777,10 +765,11 @@ impl Workbook {
                                 }
                             });
                         }),
-                    )
+                    );
+                (i, row)
             })
             .collect();
-        let list = list.children(rows);
+        let list = list.children(widgets::with_room(rows, count));
         let chosen = d.selected.and_then(|i| d.names.get(i));
         let new = dialog::button("&New\u{2026}", cx, |this, window, cx| {
             this.settle_refers_to(window, cx, |this, _, cx| this.start_name_form(false, cx));
@@ -955,6 +944,8 @@ impl Workbook {
 /// high, its header included.
 const DIALOG_W: f32 = 563.;
 const LIST_H: f32 = 276.;
+/// Of the list, what its rows have.
+const ROWS_H: f32 = LIST_H - controls::LIST_ROW_H - 3.;
 const NAME_W: f32 = 110.;
 const VALUE_W: f32 = 120.;
 const REFERS_W: f32 = 160.;
@@ -1252,5 +1243,83 @@ mod tests {
         keys(vcx, "alt-s down enter");
         assert_eq!(rows().len(), 5);
         assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2");
+    }
+
+    /// Excel, with B3 active, made `Sheet1!C4` of `=C4` and
+    /// `Sheet1!A$1+SUM(Sheet1!B:B)` of `=A$1+SUM(B:B)`, and showed them
+    /// one further for D8.
+    #[gpui::test]
+    fn relative_references_are_counted_from_the_active_cell(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        keys(vcx, "escape");
+        let select = |vcx: &mut VisualTestContext, cell: &str| {
+            let at = cell.parse().unwrap();
+            wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.select(at, false)));
+            vcx.dispatch_action(NameManager);
+            vcx.run_until_parked();
+        };
+        select(vcx, "B3");
+        keys(vcx, "down alt-r ctrl-a");
+        vcx.simulate_input("=C4");
+        keys(vcx, "enter");
+        // From A1, as a file has it.
+        assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!B2");
+        let refers = || of(Role::TextInput, "Refers to").value.unwrap().to_string();
+        assert_eq!(refers(), "=Sheet1!C4");
+        keys(vcx, "escape");
+        select(vcx, "D8");
+        keys(vcx, "down");
+        assert_eq!(refers(), "=Sheet1!E9");
+        assert!(rows()[1].contains("Refers To: =Sheet1!E9,"), "{:?}", rows());
+        // The form shows and takes it the same way, round the edges too.
+        keys(vcx, "alt-e tab tab ctrl-a");
+        assert_eq!(refers(), "=Sheet1!E9");
+        vcx.simulate_input("=C$1+SUM(D:D)");
+        keys(vcx, "enter");
+        assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!XFD$1+SUM(Sheet1!A:A)");
+        assert_eq!(refers(), "=Sheet1!C$1+SUM(Sheet1!D:D)");
+    }
+
+    /// Of thousands of names those in sight are drawn, and the arrows and
+    /// what is done to a name keep the one selected among them.
+    #[gpui::test]
+    fn thousands_of_names_are_listed_in_time(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        keys(vcx, "escape");
+        wb.update(vcx, |wb, _| {
+            for i in 0..3000 {
+                let definition = format!("Sheet1!$C${}", i + 1);
+                let name = format!("Name_{i:04}");
+                wb.state.book.define_name(&name, None, &definition).unwrap();
+            }
+        });
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        let began = std::time::Instant::now();
+        for _ in 0..30 {
+            keys(vcx, "down");
+        }
+        println!("thirty steps in {:?}", began.elapsed());
+        let selected = || {
+            let mut all = seen::last_frame().into_iter();
+            let row = all.find(|a| {
+                a.role == Role::ListBoxOption
+                    && a.selected == Some(true)
+                    && a.label.contains(", Refers To: ")
+            });
+            row.map(|a| a.label.to_string()).unwrap_or_default()
+        };
+        assert!(selected().starts_with("Name_0029,"), "{}", selected());
+        assert!(rows().len() < 60, "{} rows", rows().len());
+        // One further down is gone to when it is made.
+        keys(vcx, "alt-n");
+        vcx.simulate_input("Name_2000b");
+        keys(vcx, "enter");
+        assert!(selected().starts_with("Name_2000b,"), "{}", selected());
+        keys(vcx, "alt-d");
+        assert!(selected().starts_with("Name_2001,"), "{}", selected());
+        // Back to the list from Delete, and up.
+        keys(vcx, "shift-tab shift-tab shift-tab up up");
+        assert!(selected().starts_with("Name_1999,"), "{}", selected());
     }
 }

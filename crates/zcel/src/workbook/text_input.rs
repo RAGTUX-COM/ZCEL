@@ -609,7 +609,7 @@ impl Workbook {
         // on the clipboard has them from.
         let text = match target {
             TextTarget::Shape => Cow::Owned(zcel_core::math::edit::cleaned(text)),
-            _ => Cow::Borrowed(text),
+            _ => Cow::Borrowed(self.fitting(target, range.clone(), text)),
         };
         self.edit_text_of(target, cx, |b| match range {
             Some(range) => b.replace(range, &text),
@@ -1031,6 +1031,7 @@ impl Workbook {
                 return;
             };
             let text = this.lines_for(target, &text);
+            let text = this.fitting(target, None, &text).to_owned();
             this.edit_text_of(target, cx, |b| b.paste(&text));
         }))
         // A line break has no place in a field but a note's; keep it from
@@ -1043,7 +1044,8 @@ impl Workbook {
                 _ => false,
             };
             if lines {
-                this.edit_text_of(target, cx, |b| b.insert("\n"));
+                let line = this.fitting(target, None, "\n");
+                this.edit_text_of(target, cx, |b| b.insert(line));
             }
         }))
         // Undo and Redo in a field are of its text, never of the sheet
@@ -1071,6 +1073,21 @@ impl Workbook {
                     b.redo()
                 };
             });
+        }
+    }
+
+    /// What `target` has room for of `text`, which goes where `range` or
+    /// else what is selected is: the messages of Data Validation take so
+    /// many characters.
+    fn fitting<'a>(
+        &self,
+        target: TextTarget,
+        range: Option<Range<usize>>,
+        text: &'a str,
+    ) -> &'a str {
+        match (target, &self.validation.dialog) {
+            (TextTarget::Validation, Some(d)) => d.fitting(range, text),
+            _ => text,
         }
     }
 

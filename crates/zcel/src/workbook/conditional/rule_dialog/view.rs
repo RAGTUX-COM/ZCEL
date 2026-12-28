@@ -372,6 +372,7 @@ impl Workbook {
             || field == Field::First && d.kind == RuleType::Contain && d.contain == Contain::Text;
         let style = (!plain).then_some(BoxStyle {
             from: Some(d.anchor),
+            on: self.conditional.panel.as_ref().map(|m| m.sheet),
             ..BoxStyle::FORMULA
         });
         self.dialog_ref_field(target, name, text, current, style, window, cx, enter)

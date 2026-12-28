@@ -1262,6 +1262,22 @@ ordinary code changes meet the optimised build before a tag.
 - A conditional formatting rule that compares with a division such as
   `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
   date.
+- Relative references of a name are shown and typed in the Name Manager
+  as from the active cell, as Excel has them: with C5 active, `=B5` is the
+  cell to the left wherever the name is used. They were counted from A1. A
+  reference typed without a sheet gets the sheet shown.
+- A name keeps its comment when it is renamed or given another scope, and
+  gets it back when its deletion is undone.
+- The Name Manager and the Rules Manager scroll to the name or rule
+  selected, and thousands of names no longer make the Name Manager slow.
+- The messages of Data Validation take no more characters than Excel's:
+  32 for a title, 255 for an input message and 225 for an error message.
+- "Apply these changes to all other cells with the same settings" no
+  longer takes minutes for a rule over thousands of separate ranges.
+- The font and size lists of Format Cells open at the font and the size of
+  the cell.
+- A pivot table's conditional format stays the table's when it is edited in
+  the Rules Manager.
 - New Name no longer goes over a name that is there already without a
   word; it says so and leaves the name as it was, as Excel does.
 - Format Cells opens the Custom list on the cell's own code, and the

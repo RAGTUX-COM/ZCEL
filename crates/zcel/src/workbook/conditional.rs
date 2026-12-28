@@ -734,6 +734,10 @@ impl Workbook {
 
     /// Adds the rule the bar describes to the selection.
     fn apply_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // It stays open, with what is typed, until it can be done.
+        if self.is_modal() {
+            return;
+        }
         let ui = &self.conditional;
         let Some(pending) = ui.pending else {
             return;

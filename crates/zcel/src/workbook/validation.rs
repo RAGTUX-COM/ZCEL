@@ -91,6 +91,17 @@ impl Field {
     const fn index(self) -> usize {
         self as usize
     }
+
+    /// How many characters Excel's box takes, in UTF-16 units and a line
+    /// break as one.
+    const fn most(self) -> Option<usize> {
+        match self {
+            Self::First | Self::Second => None,
+            Self::InputTitle | Self::ErrorTitle => Some(32),
+            Self::InputMessage => Some(255),
+            Self::ErrorMessage => Some(225),
+        }
+    }
 }
 
 /// The Data Validation dialog, open on the selection. Changes stay here
@@ -170,6 +181,25 @@ impl Dialog {
         if let Some(first) = self.fields().first() {
             self.field = *first;
         }
+    }
+
+    /// What there is room for of `text`, which is to take the place of
+    /// `range` or else of what is selected in the field typed in.
+    pub(super) fn fitting<'a>(&self, range: Option<Range<usize>>, text: &'a str) -> &'a str {
+        let Some((field, most)) = self.typing().and_then(|f| Some((f, f.most()?))) else {
+            return text;
+        };
+        let buffer = &self.texts[field.index()];
+        let units = |s: &str| s.encode_utf16().count();
+        let goes = range.or_else(|| buffer.selection());
+        let goes = goes.and_then(|r| buffer.text().get(r)).map_or(0, units);
+        let mut room = (most + goes).saturating_sub(units(buffer.text()));
+        let end = text.char_indices().find(|(_, c)| {
+            let fits = c.len_utf16() <= room;
+            room = room.saturating_sub(c.len_utf16());
+            !fits
+        });
+        end.map_or(text, |(at, _)| &text[..at])
     }
 
     /// The field typing goes to: the current one, while it is shown.
@@ -593,7 +623,9 @@ impl Workbook {
             .on_action(
                 // In a message Enter breaks the line, as in Excel.
                 cx.listener(|this, _: &Confirm, window, cx| {
-                    if !this.in_message(cx, |b| b.insert("\n")) {
+                    let dialog = this.validation.dialog.as_ref();
+                    let line = dialog.map_or("\n", |d| d.fitting(None, "\n"));
+                    if !this.in_message(cx, |b| b.insert(line)) {
                         cx.stop_propagation();
                         this.apply_validation(window, cx);
                     }
@@ -1554,6 +1586,55 @@ mod tests {
                 (d.kind, d.tab)
             });
             assert_eq!((kind, tab), (ValidationKind::Any, Page::ErrorAlert));
+        }
+
+        /// As many characters as Excel's boxes took, a line break being
+        /// one.
+        #[gpui::test]
+        fn the_messages_take_no_more_than_excels(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx);
+            let lengths = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    let d = wb.validation.dialog.as_ref().unwrap();
+                    let length = |f: Field| d.text(f).encode_utf16().count();
+                    [
+                        Field::InputTitle,
+                        Field::InputMessage,
+                        Field::ErrorTitle,
+                        Field::ErrorMessage,
+                    ]
+                    .map(length)
+                })
+            };
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| {
+                    d.show(Page::InputMessage);
+                    d.field = Field::InputTitle;
+                });
+            });
+            vcx.run_until_parked();
+            for _ in 0..40 {
+                vcx.simulate_input("t");
+            }
+            keys(vcx, "tab x enter enter");
+            // At once, as a paste comes in.
+            vcx.simulate_input(&"\u{e9}".repeat(300));
+            assert_eq!(lengths(vcx), [32, 255, 0, 0]);
+            // In the middle nothing after it goes.
+            keys(vcx, "ctrl-home y");
+            wb.read_with(vcx, |wb, _| {
+                let d = wb.validation.dialog.as_ref().unwrap();
+                assert!(d.text(Field::InputMessage).starts_with("x\n\n\u{e9}"));
+            });
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| {
+                    d.show(Page::ErrorAlert);
+                    d.field = Field::ErrorMessage;
+                });
+            });
+            vcx.run_until_parked();
+            vcx.simulate_input(&"e".repeat(300));
+            assert_eq!(lengths(vcx), [32, 255, 0, 225]);
         }
     }
 }

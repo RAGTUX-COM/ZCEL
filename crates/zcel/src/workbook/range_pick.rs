@@ -94,6 +94,13 @@ impl PickUi {
         self.offer.is_some()
     }
 
+    /// The arrows pick again, for a box entered that is told from the last
+    /// by neither its text nor its name.
+    pub(super) fn begin(&mut self) {
+        self.last = None;
+        self.typing = false;
+    }
+
     pub(super) fn is_folded(&self) -> bool {
         self.folded.is_some()
     }
@@ -185,7 +192,7 @@ impl Workbook {
         self.range_pick.folded = Some(Folded {
             panel,
             before: before.unwrap_or_default(),
-            home: self.pick_home(),
+            home: self.state.pick_home(),
             drawings: self.state.selected_drawings(),
             held: self.dialog_keys.held(),
             offer: offer.clone(),
@@ -273,12 +280,13 @@ impl Workbook {
         Some(div().child(self.text_keys(panel, target, cx)))
     }
 
-    /// Where the references of the open dialog are counted from.
-    fn pick_home(&self) -> Home {
-        match &self.range_pick.folded {
+    /// Where the references of the open dialog's box of `style` are
+    /// counted from.
+    fn pick_home(&self, style: BoxStyle) -> Home {
+        style.home(match &self.range_pick.folded {
             Some(folded) => folded.home,
             None => self.state.pick_home(),
-        }
+        })
     }
 
     /// Runs `pick` on the text of the box that takes cells, and leaves the
@@ -302,10 +310,7 @@ impl Workbook {
             return false;
         };
         let mut last = self.range_pick.last.take();
-        let mut home = self.pick_home();
-        if let Some(from) = offer.style.from {
-            home.1 = from;
-        }
+        let home = self.pick_home(offer.style);
         pick(&self.state, &mut last, &mut buffer, offer.style, home);
         self.range_pick.last = last;
         self.edit_text_of(offer.target, cx, |b| *b = buffer);
@@ -404,7 +409,7 @@ impl Workbook {
             return Vec::new();
         }
         let sheet = self.state.sheet();
-        let found = self.state.references_in(text, self.pick_home());
+        let found = self.state.references_in(text, self.pick_home(offer.style));
         let here = found.into_iter().filter(|(on, _)| *on == sheet);
         here.map(|(_, range)| range).collect()
     }

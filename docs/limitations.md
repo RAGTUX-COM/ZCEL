@@ -953,8 +953,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Iterative calculation** offers fixed choices of iteration limits rather
   than typed values. Saved results of iterative workbooks can differ from
   Excel's, which depend on how many recalculations ran before saving.
-- **Relative names** are shown in the Name Manager as stored, where Excel
-  shows them relative to the active cell.
 - **Accounting `_x` padding** is a plain space rather than the width of the
   character.
 
@@ -1191,8 +1189,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lights at 33 and 67 percent: those were set from memory of Excel's
   dialog, whose drop-down lists could not be driven to check them (the
   2-colour scale and the rules for ranked, average and duplicate values
-  were checked). Pivot tables' rules are edited as rules of their cells;
-  the dialog has no "Apply Rule To" choices.
+  were checked). A pivot table's rule stays the table's when it is
+  edited, and becomes one of its cells when it is given others in the
+  Rules Manager; the dialog has no "Apply Rule To" choices.
 - **Filters.** A column of stocks or other data types that is filtered or
   sorted by one of their fields is said to be left out when the file
   opens. The Custom Autofilter dialog's values are typed, not
@@ -1548,8 +1547,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
-  - *Name Manager.* A name's comment is shown and not edited, and one
-    name is selected at a time. The names of tables are listed, as in
+  - *Name Manager.* A name's comment is shown and not edited, one
+    name is selected at a time, and Delete does not ask first (Undo
+    brings the name back). The names of tables are listed, as in
     Excel, and can be renamed. A value of many cells is cut after 255
     characters. New Name does not take a name that is there already;
     Excel leaves such a name as it was too, and what it says then was
