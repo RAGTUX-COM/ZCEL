@@ -572,3 +572,42 @@ fn notes_keep_their_colors() {
         assert!(xml.contains(&format!("fillcolor=\"{back}")), "{xml}");
     }
 }
+
+/// Excel works out which rows a text filter shows by a byte that says
+/// whether the text is itself or a pattern: 1 or 0 for each comparison,
+/// as in the files it writes.
+#[test]
+fn texts_of_filters_say_what_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.xlsx");
+    let to = dir.path().join("a.xls");
+    for (operator, sign) in [
+        ("lessThan", 1),
+        ("equal", 2),
+        ("lessThanOrEqual", 3),
+        ("greaterThan", 4),
+        ("notEqual", 5),
+        ("greaterThanOrEqual", 6),
+    ] {
+        for (text, itself) in [("mango", 1), ("m*", 0)] {
+            let filter = format!(
+                r#"</sheetData><autoFilter ref="A1:B9"><filterColumn colId="0"><customFilters><customFilter operator="{operator}" val="{text}"/></customFilters></filterColumn></autoFilter>"#
+            );
+            changed(
+                "excel-oracle/watches.xlsx",
+                &from,
+                "xl/worksheets/sheet1.xml",
+                |xml| xml.replace("</sheetData>", &filter),
+            );
+            let book = zcel_io::load(&from).unwrap().book;
+            zcel_io::save_as(&book, book.first_sheet(), &to, Some(&from)).unwrap();
+            let all = records(&to);
+            let (_, data) = all.iter().find(|(kind, _)| *kind == 0x009E).unwrap();
+            // After the column and its flags.
+            let condition = &data[4..14];
+            assert_eq!(condition[..2], [6, sign], "{operator} {text}");
+            assert_eq!(condition[6], text.len() as u8, "{operator} {text}");
+            assert_eq!(condition[7], itself, "{operator} {text}");
+        }
+    }
+}
