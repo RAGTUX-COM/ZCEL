@@ -385,6 +385,42 @@ mod tests {
         assert_eq!(s.input(at("C1")).as_deref(), Some("R1C1"));
     }
 
+    /// Excel takes these for formulas, in either style.
+    #[test]
+    fn an_entry_that_starts_with_a_sign_is_read_in_r1c1() {
+        for (typed, input) in [
+            ("+RC[-1]*2", "=+A2*2"),
+            ("-R1C1", "=-$A$1"),
+            // A1 has a cell of this name.
+            ("+RC1", "=+$A2"),
+            ("@SUM(C1)", "=SUM($A:$A)"),
+            ("-5", "-5"),
+            // The same in both styles, and left to what A1 does with it.
+            ("-Rate", "-Rate"),
+            ("-5 R", "-5 R"),
+        ] {
+            let mut s = r1c1(&[]);
+            s.select(at("B2"), false);
+            s.type_text(typed);
+            assert!(s.commit(), "{typed}");
+            assert_eq!(s.input(at("B2")).as_deref(), Some(input), "{typed}");
+        }
+    }
+
+    /// Opened and closed again, a formula is what it was.
+    #[test]
+    fn the_names_of_a_lambda_are_edited_in_r1c1() {
+        let formula = "=SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c)))";
+        let mut s = r1c1(&[("B2", formula)]);
+        s.select(at("B2"), false);
+        assert_eq!(s.formula_text(), formula);
+        s.begin_edit();
+        s.edit_text(|b| b.insert("+1"));
+        assert!(s.commit());
+        assert_eq!(s.input(at("B2")).unwrap(), format!("{formula}+1"));
+        assert_eq!(number(&s, "B2"), 19.);
+    }
+
     #[test]
     fn pointing_writes_r1c1_and_the_references_are_found() {
         let mut s = r1c1(&[]);

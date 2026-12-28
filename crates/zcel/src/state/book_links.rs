@@ -113,6 +113,18 @@ impl GridState {
     /// What was typed for a formula in `at` as a cell holds it: the other
     /// way round.
     pub fn typed_input(&self, typed: &str, at: CellRef) -> String {
+        // `+RC[-1]` is a formula as `+A1` is. It is told here, as the text
+        // reads otherwise in A1: `+RC1` is a cell there.
+        if self.is_r1c1() && typed.starts_with(['+', '-', '@']) {
+            let formula = format!("={}", typed.strip_prefix('@').unwrap_or(typed));
+            if self.typed_in_a1_at(&formula, at) != formula {
+                let sign = if typed.starts_with('@') { "@" } else { "" };
+                let entry = format!("{sign}{}", &self.typed_input(&formula, at)[1..]);
+                if let Some(input) = self.book.signed_formula(&entry) {
+                    return input;
+                }
+            }
+        }
         let typed = if typed.starts_with('=') {
             self.typed_in_a1_at(typed, at)
         } else {

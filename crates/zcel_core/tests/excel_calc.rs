@@ -562,11 +562,6 @@ fn r1c1_matches_excel() {
                 wrong.push(format!("{cell} {a1}: Excel {r1c1}, zcel {ours}"));
             }
         }
-        // A LAMBDA's parameters called r and c cannot be told from the
-        // formula's row and column once they are written in R1C1.
-        if a1.contains("LAMBDA(r,c") {
-            continue;
-        }
         read += 1;
         let ours = from_r1c1(r1c1, at);
         if ours != a1 {
