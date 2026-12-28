@@ -37,7 +37,7 @@ impl GridState {
         }
         let sheet = self.sheet;
         let edits = changed.into_iter().map(|(at, input)| (sheet, at, input));
-        self.apply_entry(edits.collect(), None);
+        self.apply_inputs_with(edits.collect(), None);
         true
     }
 }

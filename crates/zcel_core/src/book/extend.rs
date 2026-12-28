@@ -7,7 +7,7 @@
 
 use super::Book;
 use crate::formula::{self, Expr};
-use crate::{CellRange, CellRef, SheetId};
+use crate::{CellInput, CellRange, CellRef, SheetId};
 
 /// How far back a list is looked at.
 const BACK: u32 = 5;
@@ -90,6 +90,13 @@ impl Book {
             .filter(|(from, _)| !self.is_occupied(sheet, CellRef::new(at.row, from.col)))
             .filter_map(|(from, _)| self.formula_carried_on(sheet, from, at))
             .collect()
+    }
+
+    /// The input of `formula`, which goes on from that of `from`: with the
+    /// format that one gave its cell when it was entered.
+    pub fn carried_on(&self, sheet: SheetId, from: CellRef, formula: String) -> CellInput {
+        let format = self.implied_format(sheet, from).cloned();
+        CellInput::Typed(formula).formatted(format)
     }
 
     /// The formula of `from`, in the row above `at`, as it goes on in the

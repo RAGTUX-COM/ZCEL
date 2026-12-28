@@ -9369,8 +9369,8 @@ Excel does without saying so.
   `workbook/sort_warning.rs`), and as Excel does leaves the headings
   selected with the data where they are, and names the columns by
   headings just over the selection. The tests are in both files, by keys
-  and a click in a window. Left: the command that puts a cell's colour on
-  top, which zcel has only in the Sort dialog.
+  and a click in a window. The commands that put a cell's colour on
+  top came with D8.
 - **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9473,16 +9473,30 @@ Excel does without saying so.
   watcher looks in the background, and takes the file again when a scanner
   had it after a save; an owner file is not read through a link, and the
   name in it is shown without what turns the writing round.
-- **M** A11. The formats formulas give their cells. 14 of 30 formulas
+- **M** ~~A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
   gives or passes on, the subtraction of times, and dates in the
   locale's short date rather than `yyyy-mm-dd`. Ctrl+Shift+3 gives
-  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.
-  Test: a probe script in `tools/oracle/windows/` over all functions that
-  return dates, times, money or rates, and a corpus as
-  `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
-  format is guessed), `zcel/src/state.rs`.
+  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.~~ Done 2026-12-28
+  (`zcel_core/src/book/formula_format.rs`): some 14,700 formulas were
+  typed into Excel by `tools/oracle/windows/formula-formats.ps1`, over
+  every function, the operators, nesting and cells with a format already,
+  and are the corpus `zcel_core/tests/oracle/formula-formats/`, which
+  tests in the engine and in the grid (`zcel/src/state/formula_formats.rs`)
+  follow; 25 are known to differ. A formula gives a format only when it is
+  entered; undo and moves carry the one it gave (`CellInput::Formatted`).
+  The short date is built-in format 14 in a file, `d-mmm-yy` 15 and the
+  date with a time 22 (`zcel_io/tests/number_formats.rs`). Ctrl+Shift+3
+  gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
+  Date. Left: the 25, other locales than English (United States), and
+  what Excel's own commands give the formulas they write.
+  Read again 2026-12-28: a thousand more entries over cells with a format
+  (`typed-over.txt`) showed that what the operators give is for cells in
+  General alone, and which built-in formats give way; F2 and Enter gives
+  the format too; AutoSum, table columns and Subtotal were watched in
+  Excel. Files of all three Excel kinds were opened in Excel and show the
+  formats.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
@@ -9660,12 +9674,27 @@ Exit: hands trained on Excel do not stop.
   Excel's documentation, as measuring it takes the clipboard; decided on
   review that it does nothing once something else was copied, and that a
   command of which only a part can be repeated is not repeated at all.
-- **M** D4. The small helpers at the cell: the Paste Options, AutoFill
+- **M** ~~D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
-  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
+  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.~~
+  Done 2026-12-28: `zcel/src/workbook/cell_helpers.rs` has the buttons and
+  menus, `state/helpers.rs` what each choice does and how it takes the
+  place of the last, `state/insert_dragged.rs` and `state/by_cell.rs` the
+  rest, each with tests, those of the window by mouse and keys. The kinds
+  of fill (`zcel_core/src/fill/kinds.rs`) are held to 315 fills of Excel's
+  in `tests/oracle/fill-kinds.txt`. Left: the Paste Options menu is from
+  memory, as reading it takes the clipboard, and so is when the buttons go
+  away; see `docs/limitations.md`.
+  Reviewed the same day: 3,240 more fills of Excel's (`fill-more.txt`) are
+  held, and the look of what is inserted, read with
+  `tools/oracle/windows/insert-looks.ps1`, has the borders and sizes it
+  should; on a protected sheet that lets rows in, an insertion beside
+  formatted cells was taken back. A copy another zcel had not finished was
+  taken for the one made here before. Left: Shift+drag was not compared with
+  Excel, which took no posted mouse messages for it.
 - **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
   offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
   the entry with an error.~~ Done 2026-12-27:
@@ -9693,20 +9722,38 @@ Exit: hands trained on Excel do not stop.
   the context menu, order, reset). Test: settings saved, read, reset; an
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
-- **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
-  Excel has all three; zcel's date list is
-  flat. Test: a filter by year saved as `dateGroupItem` and read by
-  Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
-  `zcel_core/src/book/filter.rs`.
-- **S** D9. Find and Copy on big sheets. Typing in Find searches the
+- **M** ~~D8. The AutoFilter list by year, month and day for dates, Sort by
+  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  flat.~~ Done 2026-12-28: the dialog's words and the tree of dates
+  (`workbook/filter_dates.rs`) came first, then Sort by Color in the
+  filter's list with Custom Sort after the colours
+  (`workbook/filter.rs`), and Sort in the cell menu with Put Selected
+  Cell Color, Font Color and Formatting Icon On Top, which ask the Sort
+  Warning where Excel does. No Fill, Automatic and No Icon sort too, in
+  the Sort dialog as well, and colours of conditional formats count. The
+  orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
+  tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
+  names for colours and icons.
+- **S** ~~D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when
   asked. Copy takes 5.9 s, as it writes the text at once.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
-  `zcel/src/workbook/find.rs`, `clipboard.rs`.
+  `zcel/src/workbook/find.rs`, `clipboard.rs`.~~ Done 2026-12-28. More than
+  20,000 cells are counted beside the window once typing has rested for a
+  quarter of a second, and no longer when the text, the book or the dialog
+  goes; Find Next walks to the first match. The cells and the text of a
+  copy of more than 20,000 fields are made when something asks for them,
+  from the book as it was (`state/copied.rs`), and the text is put on the
+  clipboard as soon as another thread has made it
+  (`workbook/clipboard_text.rs`). A million cells, in `benches/grid.rs`
+  before and after: Copy 2.45 s and 40 ms, its text 174 ms beside the
+  window, Find Next 460 ms and less than 0.1 ms (520 and 89 ms when there is
+  no match), the count 440 and 96 ms. Tests in those files, in
+  `workbook/find.rs` and in `zcel_core/src/search.rs`. Left: Find Next goes
+  through a whole sheet in the window's thread when nothing matches.
 - **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,

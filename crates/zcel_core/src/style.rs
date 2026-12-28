@@ -1130,6 +1130,18 @@ impl StylePatch {
         self
     }
 
+    /// What this patch does to the borders, and nothing else.
+    pub fn borders_alone(self) -> Self {
+        Self {
+            left: self.left,
+            right: self.right,
+            top: self.top,
+            bottom: self.bottom,
+            diagonal: self.diagonal,
+            ..Self::default()
+        }
+    }
+
     /// A patch that sets the borders on every side (`None` removes them).
     pub fn borders(border: Option<Border>) -> Self {
         Self::default().with_border(&Side::ALL, border)

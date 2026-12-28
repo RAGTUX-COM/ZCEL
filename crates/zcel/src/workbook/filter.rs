@@ -8,13 +8,14 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, prelude::*, px,
-    uniform_list,
+    AnyElement, Context, Div, ElementId, KeyDownEvent, Menu, MenuItem, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div,
+    prelude::*, px, uniform_list,
 };
 use zcel_core::{
-    CellRef, CellValue, Color, ColumnFilter, Condition, Criteria, DateSystem, DynamicKind,
-    FilterColors, FilterOp, FilterScope, IconStyle, SheetId, TextBuffer,
+    CellRange, CellRef, CellValue, Color, ColumnFilter, Condition, Criteria, DateSystem,
+    DynamicKind, FilterColors, FilterOp, FilterScope, IconStyle, LookPart, SheetId, SortBy,
+    TextBuffer,
 };
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
@@ -27,7 +28,7 @@ use super::{
     Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, chrome,
     colors, controls, dialog, flyout, sheet_look, widgets,
 };
-use crate::state::FilterKind;
+use crate::state::{FilterKind, GridState, SortScope};
 use crate::workbook::tokens::{self, TokenStyle};
 use gpui::Role;
 use gpui::accesskit::HasPopup;
@@ -407,9 +408,13 @@ enum ColorPick {
 }
 
 impl ColorPick {
-    /// The heading of its group in the Filter by Color submenu.
-    fn heading(self) -> &'static str {
+    /// The heading of its group in the submenus Sort by Color, when `sort`,
+    /// and Filter by Color.
+    fn heading(self, sort: bool) -> &'static str {
         match self {
+            Self::Fill(_) if sort => "Sort by Cell Color",
+            Self::Font(_) if sort => "Sort by Font Color",
+            Self::Icon(..) if sort => "Sort by Cell Icon",
             Self::Fill(_) => "Filter by Cell Color",
             Self::Font(_) => "Filter by Font Color",
             Self::Icon(..) => "Filter by Cell Icon",
@@ -463,6 +468,15 @@ impl ColorPick {
             Self::Icon(style, index) => Criteria::Icon { style, index },
         }
     }
+
+    /// What Sort by Color puts on top.
+    fn sort_by(self) -> SortBy {
+        match self {
+            Self::Fill(color) => SortBy::Color { color, font: false },
+            Self::Font(color) => SortBy::Color { color, font: true },
+            Self::Icon(style, index) => SortBy::Icon { style, index },
+        }
+    }
 }
 
 /// Where the keyboard is in the open flyout.
@@ -508,6 +522,7 @@ impl MenuRow {
     /// The submenu the row opens.
     fn sub(self) -> Option<Sub> {
         match self {
+            Self::SortByColor => Some(Sub::SortColors),
             Self::ByColor => Some(Sub::Colors),
             Self::Conditions => Some(Sub::Conditions),
             _ => None,
@@ -540,6 +555,8 @@ enum Sub {
     Conditions,
     /// Filter by Color.
     Colors,
+    /// Sort by Color, with Custom Sort after the colours.
+    SortColors,
 }
 
 /// A row of the checked list.
@@ -636,13 +653,13 @@ impl FilterMenu {
         label.to_owned()
     }
 
-    /// Whether a menu row can be chosen. Sorting by colour and sheet
-    /// views are Excel's and not zcel's: they are shown disabled.
+    /// Whether a menu row can be chosen. Sheet views are Excel's and not
+    /// zcel's: the row is shown disabled.
     fn row_enabled(&self, row: MenuRow) -> bool {
         match row {
-            MenuRow::SortByColor | MenuRow::SheetView => false,
+            MenuRow::SheetView => false,
             MenuRow::Clear => self.criteria.is_some() || self.filtered,
-            MenuRow::ByColor => !self.color_picks().is_empty(),
+            MenuRow::SortByColor | MenuRow::ByColor => !self.color_picks().is_empty(),
             _ => true,
         }
     }
@@ -656,7 +673,7 @@ impl FilterMenu {
         })
     }
 
-    /// What Filter by Color offers: each fill, font colour and icon the
+    /// What Sort by Color and Filter by Color offer: each fill, font colour and icon the
     /// column shows, in Excel's three groups. A group is offered when it
     /// has a colour or an icon, with its "none" among them.
     fn color_picks(&self) -> Vec<ColorPick> {
@@ -762,6 +779,7 @@ impl FilterMenu {
         match sub {
             Sub::Conditions => presets(self.kind).len(),
             Sub::Colors => self.color_picks().len(),
+            Sub::SortColors => self.color_picks().len() + 1,
         }
     }
 
@@ -968,6 +986,27 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
     }
 }
 
+/// The cell menu's Sort, with Excel's commands in its order.
+pub(super) fn sort_submenu(state: &GridState, up: &'static str, down: &'static str) -> MenuItem {
+    let grouped = state.is_grouped();
+    let by_look = grouped || state.active_pivot().is_some();
+    MenuItem::submenu(Menu {
+        disabled: false,
+        name: "Sort".into(),
+        items: vec![
+            MenuItem::action(up, super::SortAscending).disabled(grouped),
+            MenuItem::action(down, super::SortDescending).disabled(grouped),
+            MenuItem::action("Put Selected Cell Color On Top", super::PutCellColorOnTop)
+                .disabled(by_look),
+            MenuItem::action("Put Selected Font Color On Top", super::PutFontColorOnTop)
+                .disabled(by_look),
+            MenuItem::action("Put Selected Formatting Icon On Top", super::PutIconOnTop)
+                .disabled(by_look),
+            MenuItem::action("Custom Sort\u{2026}", super::sort::SortDialog).disabled(by_look),
+        ],
+    })
+}
+
 impl Workbook {
     /// Data > Sort: by the active cell's column.
     pub(super) fn sort(&mut self, descending: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -990,6 +1029,45 @@ impl Workbook {
     pub(super) fn sort_cells(&mut self, descending: bool, expand: bool, cx: &mut Context<Self>) {
         let mut result = Ok(());
         self.update(cx, |s| result = s.sort_by_active(descending, expand));
+        self.report(result);
+    }
+
+    /// Put Selected Cell Color, Font Color or Formatting Icon On Top.
+    pub(super) fn put_on_top(
+        &mut self,
+        part: LookPart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.is_grouped() {
+            self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
+            cx.notify();
+            return;
+        }
+        if self.state.active_pivot().is_some() {
+            self.notice = Some(Notice::error("A PivotTable is sorted by its values"));
+            cx.notify();
+            return;
+        }
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        if !self.asks_to_expand(Asking::OnTop(part), window, cx) {
+            self.put_cells_on_top(part, false, cx);
+        }
+    }
+
+    /// Puts the cells that look like the active one on top, of the cells
+    /// selected or with `expand` of the data around them.
+    pub(super) fn put_cells_on_top(
+        &mut self,
+        part: LookPart,
+        expand: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = s.put_look_on_top(part, expand));
         self.report(result);
     }
 
@@ -1415,13 +1493,15 @@ impl Workbook {
             MenuRow::Clear => self.apply_column_filter(None, window, cx),
             MenuRow::ByColor => self.edit_filter_menu(cx, |m| m.open_sub(Sub::Colors)),
             MenuRow::Conditions => self.edit_filter_menu(cx, |m| m.open_sub(Sub::Conditions)),
-            // Shown as Excel shows them, and not zcel's to run.
-            MenuRow::SortByColor | MenuRow::SheetView => {}
+            MenuRow::SortByColor => self.edit_filter_menu(cx, |m| m.open_sub(Sub::SortColors)),
+            // Shown as Excel shows it, and not zcel's to run.
+            MenuRow::SheetView => {}
         }
     }
 
     /// Takes the item `at` of the open submenu.
     fn pick_filter_sub(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let calculating = self.is_calculating();
         let Some(menu) = &mut self.filter_menu else {
             return;
         };
@@ -1440,8 +1520,48 @@ impl Workbook {
                     self.apply_column_filter(Some(filter), window, cx);
                 }
             }
+            Sub::SortColors if calculating => {}
+            Sub::SortColors => {
+                let (scope, col) = (menu.scope.clone(), menu.col);
+                let pick = menu.color_picks().get(at).copied();
+                self.close_filter_menu(window, cx);
+                match pick {
+                    Some(pick) => {
+                        let mut result = Ok(());
+                        self.update(cx, |s| {
+                            result = s.sort_filter_by_look(&scope, col, pick.sort_by());
+                        });
+                        self.report(result);
+                    }
+                    None => self.custom_sort_of_filter(&scope, col, window, cx),
+                }
+            }
         }
         cx.notify();
+    }
+
+    /// Custom Sort after the colours: the Sort dialog on the filter's data.
+    fn custom_sort_of_filter(
+        &mut self,
+        scope: &FilterScope,
+        col: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((filter, data)) = self
+            .state
+            .filter_in(scope)
+            .and_then(|f| Some((f, f.data()?)))
+        else {
+            return;
+        };
+        let start = CellRef::new(filter.header_row(), data.start.col);
+        let scope = SortScope {
+            range: CellRange::new(start, data.end),
+            header: true,
+            above: false,
+        };
+        self.show_sort_dialog_of(scope, col, window, cx);
     }
 
     /// An item of the flyout or of its submenu, drawn as a menu's
@@ -1530,7 +1650,7 @@ impl Workbook {
         for (i, row) in MENU_ROWS.into_iter().enumerate() {
             let look = ItemLook {
                 icon: row.icon(),
-                submenu: row.sub().is_some() || row == MenuRow::SortByColor,
+                submenu: row.sub().is_some(),
                 open: row.sub().is_some() && menu.sub.map(|(s, _)| s) == row.sub(),
                 checked: row == MenuRow::Conditions && menu.criteria.is_some(),
                 enabled: menu.row_enabled(row),
@@ -1875,7 +1995,8 @@ impl Workbook {
                 }
                 MenuRow::Conditions
             }
-            Sub::Colors => {
+            Sub::Colors | Sub::SortColors => {
+                let sort = sub == Sub::SortColors;
                 let heading = |text: &'static str| {
                     div()
                         .h(px(flyout::ITEM_H))
@@ -1892,7 +2013,7 @@ impl Workbook {
                     let group = std::mem::discriminant(&pick_as);
                     if last != Some(group) {
                         last = Some(group);
-                        items.push(heading(pick_as.heading()));
+                        items.push(heading(pick_as.heading(sort)));
                     }
                     let (name, sample) = pick_as.sample();
                     let l = look(at);
@@ -1931,7 +2052,17 @@ impl Workbook {
                             .into_any_element(),
                     );
                 }
-                MenuRow::ByColor
+                if sort {
+                    let at = menu.color_picks().len();
+                    items.push(flyout::separator().into_any_element());
+                    let id = ElementId::from(("filter-color", at));
+                    let label = "C&ustom Sort\u{2026}";
+                    let item = Self::filter_item(id, label, look(at), cx, pick(at), point(at));
+                    items.push(item.into_any_element());
+                    MenuRow::SortByColor
+                } else {
+                    MenuRow::ByColor
+                }
             }
         };
         let (name, _) = controls::access_label(&menu.row_label(row));
@@ -2343,7 +2474,7 @@ mod tests {
         );
         assert_eq!(numbers.row_label(MenuRow::Conditions), "Number &Filters");
         // Nothing is filtered and no cell is coloured: Excel greys Clear
-        // and Filter by Color; zcel has no sort by colour or sheet views.
+        // and both rows of colours; zcel has no sheet views.
         let enabled: Vec<bool> = MENU_ROWS.iter().map(|row| m.row_enabled(*row)).collect();
         assert_eq!(enabled, [true, true, false, false, false, false, true]);
         assert_eq!(m.row_with_key('f'), Some(6));
@@ -2477,7 +2608,11 @@ mod tests {
             ]
         );
         assert!(m.row_enabled(MenuRow::ByColor));
-        assert_eq!(picks[0].heading(), "Filter by Cell Color");
+        assert_eq!(picks[0].heading(false), "Filter by Cell Color");
+        // Sort by Color has the same, and Custom Sort after them.
+        assert!(m.row_enabled(MenuRow::SortByColor));
+        assert_eq!(picks[0].heading(true), "Sort by Cell Color");
+        assert_eq!(m.sub_len(Sub::SortColors), 3);
         assert_eq!(picks[0].sample().0, "Cell color #FFFF00");
         assert_eq!(picks[1].sample().0, "No Fill");
     }
@@ -2590,6 +2725,98 @@ mod tests {
                 hidden, 1,
                 "pear is hidden; fig, which the search left out, keeps its tick"
             );
+        }
+
+        #[gpui::test]
+        fn sort_by_color_puts_a_colour_on_top(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, 0);
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.close_filter_menu(window, cx);
+                wb.state.select(CellRef::new(3, 0), false);
+                wb.state.set_fill(Some(Color::rgb(0xFF0000)));
+                wb.open_filter_menu(FilterScope::Sheet, 0, window, cx);
+            });
+            vcx.run_until_parked();
+            let names = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    [1, 2, 3].map(|r| wb.state.display(CellRef::new(r, 0)).unwrap())
+                })
+            };
+            // From the search box to the menu's first row, and T opens the
+            // colours, the first lit.
+            keys(vcx, "tab tab tab tab t");
+            let row = of(Role::MenuItem, "Sort by Color");
+            assert!(!row.disabled);
+            assert_eq!(row.expanded, Some(true));
+            assert!(of(Role::MenuItem, "Cell color #FF0000").current);
+            assert!(has(Role::MenuItem, "No Fill"));
+            assert!(has(Role::MenuItem, "Custom Sort\u{2026}"));
+            keys(vcx, "enter");
+            assert!(wb.read_with(vcx, |wb, _| wb.filter_menu.is_none()));
+            assert_eq!(names(vcx), ["fig", "pear", "apple"]);
+            let by = wb.read_with(vcx, |wb, _| {
+                let sort = wb.state.auto_filter().unwrap().sort_state.clone();
+                sort.unwrap().keys[0].by
+            });
+            let red = Some(Color::rgb(0xFF0000));
+            assert_eq!(
+                by,
+                SortBy::Color {
+                    color: red,
+                    font: false
+                }
+            );
+            keys(vcx, "ctrl-z");
+            assert_eq!(names(vcx), ["pear", "apple", "fig"]);
+            // The last item is the Sort dialog, on the filter's data.
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.state.select(CellRef::new(20, 9), false);
+                wb.open_filter_menu(FilterScope::Sheet, 1, window, cx);
+            });
+            vcx.run_until_parked();
+            assert!(of(Role::MenuItem, "Sort by Color").disabled, "no colour");
+            keys(vcx, "escape");
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.open_filter_menu(FilterScope::Sheet, 0, window, cx);
+            });
+            vcx.run_until_parked();
+            keys(vcx, "tab tab tab tab t down down enter");
+            let range = wb.read_with(vcx, |wb, _| {
+                wb.sort_ui.dialog.as_ref().map(|d| d.cells().to_string())
+            });
+            assert_eq!(range.as_deref(), Some("A1:B4"));
+        }
+
+        #[gpui::test]
+        fn the_cell_menus_colour_on_top_asks_what_goes_with_it(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, 0);
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.close_filter_menu(window, cx);
+                wb.state.toggle_filter().unwrap();
+                wb.state.select(CellRef::new(3, 0), false);
+                wb.state.set_fill(Some(Color::rgb(0xFF0000)));
+                wb.state.select(CellRef::new(3, 0), false);
+                wb.state.select(CellRef::new(1, 0), true);
+                cx.notify();
+            });
+            let cells = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    let at = |r, c| wb.state.display(CellRef::new(r, c)).unwrap();
+                    [1, 2, 3].map(|r| at(r, 0) + &at(r, 1))
+                })
+            };
+            for (answer, after) in [
+                ("enter", ["fig1", "pear3", "apple7"]),
+                ("alt-c enter", ["fig3", "pear7", "apple1"]),
+            ] {
+                vcx.dispatch_action(crate::workbook::PutCellColorOnTop);
+                vcx.run_until_parked();
+                assert!(has(Role::Dialog, "Sort Warning"));
+                keys(vcx, answer);
+                assert_eq!(cells(vcx), after);
+                keys(vcx, "ctrl-z");
+                assert_eq!(cells(vcx), ["pear3", "apple7", "fig1"]);
+            }
         }
 
         #[gpui::test]

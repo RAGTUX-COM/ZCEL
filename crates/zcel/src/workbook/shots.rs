@@ -53,8 +53,10 @@ enum Step {
     Click(At, MouseButton, usize),
     /// `move x y`, for what appears under the pointer.
     Move(At),
-    /// `drag x y x y`
-    Drag(At, At),
+    /// `drag x y x y`, and `rightdrag x y x y` with the right button.
+    Drag(At, At, MouseButton),
+    /// `shiftdrag x y x y`, with Shift held and the button not let go.
+    ShiftDrag(At, At),
     /// `select B2:D9`
     Select(CellRange),
     /// `sheet Name`
@@ -128,9 +130,14 @@ impl FromStr for Step {
             "doubleclick" => Self::Click(at()?, MouseButton::Left, 2),
             "rightclick" => Self::Click(at()?, MouseButton::Right, 1),
             "move" => Self::Move(at()?),
-            "drag" => {
+            "drag" | "rightdrag" | "shiftdrag" => {
                 let [x, y, to_x, to_y] = numbers(rest)?;
-                Self::Drag(point(px(x), px(y)), point(px(to_x), px(to_y)))
+                let (from, to) = (point(px(x), px(y)), point(px(to_x), px(to_y)));
+                match word {
+                    "drag" => Self::Drag(from, to, MouseButton::Left),
+                    "rightdrag" => Self::Drag(from, to, MouseButton::Right),
+                    _ => Self::ShiftDrag(from, to),
+                }
             }
             "select" => Self::Select(range(rest)?),
             "sheet" => Self::Sheet(rest.to_owned()),
@@ -428,16 +435,33 @@ fn carry_out(step: Step, folder: &Path, cx: &mut App) -> Result<String, String> 
             mouse(cx, events)?;
         }
         Step::Move(at) => mouse(cx, vec![hover(at, None)])?,
-        Step::Drag(from, to) => {
+        Step::Drag(from, to, button) => {
             let half = point((from.x + to.x) / 2., (from.y + to.y) / 2.);
-            let left = MouseButton::Left;
             let events = vec![
+                hover(from, None),
+                down(from, button, 1),
+                hover(half, Some(button)),
+                hover(to, Some(button)),
+                up(to, button, 1),
+            ];
+            mouse(cx, events)?;
+        }
+        Step::ShiftDrag(from, to) => {
+            let left = MouseButton::Left;
+            let half = point((from.x + to.x) / 2., (from.y + to.y) / 2.);
+            let mut events = vec![
                 hover(from, None),
                 down(from, left, 1),
                 hover(half, Some(left)),
                 hover(to, Some(left)),
-                up(to, left, 1),
             ];
+            for event in &mut events {
+                match event {
+                    PlatformInput::MouseMove(event) => event.modifiers = Modifiers::shift(),
+                    PlatformInput::MouseDown(event) => event.modifiers = Modifiers::shift(),
+                    _ => {}
+                }
+            }
             mouse(cx, events)?;
         }
         Step::Select(range) => on_state(cx, &mut |state| {

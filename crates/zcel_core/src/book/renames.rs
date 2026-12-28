@@ -163,7 +163,7 @@ impl Book {
             // `[0]!Rate`, and a name after the file's own.
             found || super::external::reads_external(expr)
         };
-        let mut after = self.rewritten(&rewrite, &uses, true);
+        let mut after = self.texts_rewritten(&rewrite, &uses, true);
         let names = after.names.get_or_insert_with(|| self.names.clone());
         names.rename(place, new);
         after.affected = self.formulas_naming(&affected, &affected_names);
@@ -281,7 +281,7 @@ impl Book {
             tables: true,
         };
         let rewrite = |_: Option<SheetId>, src: &str| formula::rename_name(src, &renaming);
-        let after = self.rewritten(&rewrite, &super::external::reads_external, true);
+        let after = self.texts_rewritten(&rewrite, &super::external::reads_external, true);
         let any = !after.is_empty();
         self.swap_rewritten(after);
         any
@@ -296,7 +296,7 @@ impl Book {
             let text = super::table_edit::renamed(src, old, new);
             (text != src).then_some(text)
         };
-        let mut after = self.rewritten(&rewrite, &|_| false, false);
+        let mut after = self.texts_rewritten(&rewrite, &|_| false, false);
         for (i, pivot) in self.pivots.iter().enumerate() {
             let name = pivot.source.name.as_deref();
             if name.is_some_and(|n| n.to_lowercase() == old.to_lowercase()) {
@@ -324,7 +324,7 @@ impl Book {
             let text = formula::rename_in_structured(src, table, inside, None, Some((old, new)));
             (text != src).then_some(text)
         };
-        let mut after = self.rewritten(&|_, src| rename(src, false), &|_| false, false);
+        let mut after = self.texts_rewritten(&|_, src| rename(src, false), &|_| false, false);
         // A kept formula stands in a cell, maybe one of the table's.
         after.kept.clear();
         for addr in self.kept_cells() {
@@ -344,7 +344,12 @@ impl Book {
     /// Everything `rewrite` changes, as it becomes: the formulas in cells
     /// among those whose trees `uses` passes, and, for `all`, the names'
     /// definitions and tables' formulas too.
-    fn rewritten(&self, rewrite: Rewrite, uses: &dyn Fn(&Expr) -> bool, all: bool) -> Rewritten {
+    fn texts_rewritten(
+        &self,
+        rewrite: Rewrite,
+        uses: &dyn Fn(&Expr) -> bool,
+        all: bool,
+    ) -> Rewritten {
         let mut out = Rewritten {
             cells: self.rewritten_cells(rewrite, uses),
             ..Rewritten::default()

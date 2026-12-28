@@ -962,6 +962,43 @@ mod tests {
         assert_eq!(shown(&wb, vcx, "A5"), "");
     }
 
+    /// A fill is calculated beside the window. The choices of its button are
+    /// there when that is done, and then take the place of the fill.
+    #[gpui::test]
+    fn another_choice_waits_for_the_calculation(cx: &mut TestAppContext) {
+        use super::super::cell_helpers::{ChooseInstead, FillTo};
+        use crate::state::{Choice, FillChoice, FillHow};
+        let (wb, vcx) = open(cx);
+        for input in ["5", "=A1+1"] {
+            enter(vcx, input);
+            pass(vcx, HELD * 2);
+        }
+        select(&wb, vcx, "A2");
+        let steps = wb.read_with(vcx, |wb, _| wb.state.undo_len());
+        vcx.dispatch_action(FillTo {
+            target: zcel_core::CellRange::new(at("A2"), at("A4")),
+            choice: FillChoice::As(FillHow::COPY),
+        });
+        assert!(calculates(&wb, vcx));
+        let formats = ChooseInstead {
+            choice: Choice::Fill(FillChoice::As(FillHow::FORMATS)),
+        };
+        vcx.dispatch_action(formats.clone());
+        let input = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                wb.state.input(at("A3")).map(|i| i.into_owned())
+            })
+        };
+        assert_eq!(input(vcx).as_deref(), Some("=A2+1"));
+        pass(vcx, HELD * 4);
+        assert_eq!(shown(&wb, vcx, "A4"), "8");
+        vcx.dispatch_action(formats);
+        pass(vcx, HELD * 4);
+        assert_eq!(input(vcx), None);
+        let undo = wb.read_with(vcx, |wb, _| wb.state.undo_len());
+        assert_eq!(undo, steps + 1);
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[gpui::test]
     fn ctrl_tab_goes_to_the_next_window_meanwhile(cx: &mut TestAppContext) {

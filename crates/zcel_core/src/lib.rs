@@ -50,7 +50,7 @@ pub use book::{
     CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind, ExternalBook,
     ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList, FilterOp,
     FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo, LinkEdits,
-    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, MAX_MERGE_CELLS, Mention,
+    LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart, MAX_MERGE_CELLS, Mention,
     MergeError, NameError, NoButton, Note, NoteBox, NoteSnapshot, RemovedSheet, Reply, Rewritten,
     RowHeight, SavedLooks, SheetCustomView, SheetError, SheetFormats, SheetView, SheetViewMode,
     SheetVisibility, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit,
@@ -73,10 +73,10 @@ pub use book::{
     TimelineShown, TimelineTies, timeline_days_label,
 };
 pub use book::{
-    FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableRename, TableStyleDef, TableStyleKept,
-    TotalsCell, TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
-    valid_table_name,
+    FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, ShownLook,
+    TOTALS_FUNCTIONS, TableElement, TableFormat, TableInput, TableLooks, TableRename,
+    TableStyleDef, TableStyleKept, TotalsCell, TotalsFunction, Unlist, builtin_table_styles,
+    table_cell_look, under_table_look, valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 pub use book::{
