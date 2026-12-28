@@ -168,6 +168,10 @@ fn differences(was: &Chart, is: &Chart) -> Vec<String> {
     let bare = |chart: &Chart| {
         let mut chart = chart.clone();
         chart.painted = Default::default();
+        // Which error bars come first says nothing.
+        for series in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
+            series.detail.error_bars.sort_by_key(|b| b.along_x);
+        }
         chart
     };
     // Slices that differ in turn say their colours.
@@ -443,7 +447,8 @@ fn excels_own_charts_are_read_as_excel_reads_them() {
             // Where they are and what is between them anyway.
             || key.ends_with("labels.0.position") && a == "None"
             || key.ends_with("labels.0.separator") && b == "None"
-            || key.ends_with("angle")
+            // A whole turn is none.
+            || key.ends_with("angle") && (number(a) - number(b)).rem_euclid(360.) == 0.
     };
     lines.retain(|line| !alike(line));
     let known = [

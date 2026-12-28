@@ -3,6 +3,7 @@
 //! titles, its legend, its axes and how all of it looks.
 
 use std::cell::Cell;
+use std::f64::consts::PI;
 use std::fmt::Write;
 
 use super::super::formula::number;
@@ -633,7 +634,7 @@ pub(super) fn part(
                         "pieChart",
                         format!(
                             r#"<c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/>"#,
-                            pie_start(area, &styles)
+                            pie_start(area, &styles, by).unwrap_or(0.)
                         ),
                     )
                 }
@@ -642,7 +643,7 @@ pub(super) fn part(
                 "doughnutChart",
                 format!(
                     r#"<c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/><c:holeSize val="{}"/>"#,
-                    pie_start(area, &styles),
+                    pie_start(area, &styles, by).unwrap_or(0.),
                     value(area, "chart:hole-size")
                         .unwrap_or(50.)
                         .clamp(10., 90.)
@@ -849,6 +850,9 @@ impl View {
             (tip, turn)
         });
         let (tip, turn) = turned.unwrap_or((15., 20.));
+        // A pie is turned by where its slices start.
+        let start = (kind == Kind::Pie).then(|| pie_start(area, styles, by));
+        let turn = start.flatten().unwrap_or(turn);
         let far = numbers("dr3d:vrp").and_then(|v| perspective(*v.first()?));
         let perspective = match by {
             _ if area.get("dr3d:projection") == Some("parallel") => 0.,
@@ -890,11 +894,28 @@ fn is_second(series: &Node) -> bool {
     series.get("chart:attached-axis") == Some("secondary-y")
 }
 
-/// Where the first slice starts: Excel counts from the top the way a clock
-/// goes, OpenDocument from the right the other way.
-fn pie_start(area: &Node, styles: &Styles<'_>) -> f64 {
-    let angle = styles.value(area, "chart:angle-offset").unwrap_or(90.);
-    (90. - angle).rem_euclid(360.).round() % 360.
+/// Where the first slice starts, from the top the way a clock goes, if that
+/// is said. OpenDocument counts from the right the other way, and starts at
+/// the top where nothing is said. Excel counts from the top, the other way
+/// too, and gives no unit; zcel writes as it does, but for an angle with its
+/// unit, which is OpenDocument's.
+fn pie_start(area: &Node, styles: &Styles<'_>, by: By) -> Option<f64> {
+    let Some(said) = styles.chart(area, "chart:angle-offset") else {
+        return (by == By::Other).then_some(0.);
+    };
+    let units = [("deg", 1.), ("grad", 0.9), ("rad", 180. / PI)];
+    let unit = units
+        .into_iter()
+        .find_map(|(unit, each)| Some((said.strip_suffix(unit)?, each)));
+    let (number, each) = unit.unwrap_or((said, 1.));
+    let angle = number.trim().parse::<f64>().ok()? * each;
+    let top = if unit.is_none() && by != By::Other {
+        0.
+    } else {
+        90.
+    };
+    let start = (top - angle).rem_euclid(360.).round() % 360.;
+    start.is_finite().then_some(start)
 }
 
 /// What the axes of a chart have in common.
@@ -1184,6 +1205,39 @@ mod tests {
             assert!(xml.contains(part), "{part} in {xml}");
         }
         assert_eq!(lost, [""; 0]);
+    }
+
+    /// Excel does not count angles as the standard does.
+    #[test]
+    fn a_pie_starts_where_its_program_starts_it() {
+        let excel = [By::Excel, By::Zcel];
+        for (said, others, own) in [
+            ("", 0, 0),
+            ("0", 90, 0),
+            ("90", 0, 270),
+            ("300", 150, 60),
+            // With a unit it is what the standard says.
+            ("90deg", 0, 0),
+            ("0deg", 90, 90),
+            ("100grad", 0, 0),
+            ("no angle", 0, 0),
+        ] {
+            let says = match said {
+                "" => String::new(),
+                _ => format!(r#"chart:angle-offset="{said}""#),
+            };
+            let xml = format!(
+                r#"<office:document-content><office:automatic-styles>{}</office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:circle"><chart:plot-area chart:style-name="p"><chart:series chart:values-cell-range-address="Data.B1:Data.B3"/></chart:plot-area></chart:chart></office:chart></office:body></office:document-content>"#,
+                style("p", &says)
+            );
+            let whole = Pull::new(xml.as_bytes()).all();
+            for by in [By::Other, By::Excel, By::Zcel] {
+                let xml = part(&whole, None, by, &mut |_| None, &mut Lost::default()).unwrap();
+                let start = if excel.contains(&by) { own } else { others };
+                let start = format!(r#"<c:firstSliceAng val="{start}"/>"#);
+                assert!(xml.contains(&start), "{said:?} {by:?}: {xml}");
+            }
+        }
     }
 
     /// The standard has the heights of bubbles first, and Excel how far

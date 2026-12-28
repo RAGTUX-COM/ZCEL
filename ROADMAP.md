@@ -8797,7 +8797,11 @@ under "Not planned" with its reason.
   file against Excel's own. Excel opened zcel's `.ods` of eleven workbooks of
   charts and gave back what it gives of its own. Decided: where Excel and
   the standard disagree zcel writes what Excel reads (bubbles, filled
-  radars) and reads by the program the file names. Left: callouts and
+  radars, angles of pies) and reads by the program the file names. The
+  first slice: OpenDocument counts from the right against the clock, with 90
+  at the top, and so does LibreOffice; Excel writes and reads the same
+  attribute counted from the top. An angle with its unit (`90deg`) is the
+  top for both, and is what zcel writes for a pie that starts there. Left: callouts and
   labels from cells have forms in LibreOffice that Excel does not read.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split

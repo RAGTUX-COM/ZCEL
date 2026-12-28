@@ -161,11 +161,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   LibreOffice and zcel know, and Excel passes over it as it does in
   LibreOffice's files: turned text, where a data label was moved to, a title
   or legend that lies over the plot, how far a trendline goes past the
-  points, all trendlines of a series but one, blurred shadows, and that a
+  points, all trendlines of a series but one, that error bars are along the
+  horizontal values (Excel draws them along the vertical ones), blurred shadows, and that a
   pie has a second one or a bar beside it. Where Excel and the standard
   disagree zcel writes a chart as Excel does, so that these look in
   LibreOffice as they do in a file of Excel's: the horizontal and vertical
-  values of bubbles are exchanged, and a filled radar chart is one of lines
+  values of bubbles are exchanged, a pie or doughnut that does not start at the
+  top starts a quarter turn from where it should, and a filled radar chart is one of lines
   that are not drawn (with the standard's own name for it in a file, Excel
   can no longer save the workbook). A cell with an error is written as Excel writes
   it, with a kind of value (`error`) that ODF does not list. That a shape,
@@ -195,7 +197,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   subtitles and footers, data tables, shapes drawn in a chart, pictures that
   mark points, lines at the mean of a series, moving averages that are not of
   the points before, curves that go in steps, and where a label was moved to
-  in a file of Excel's, which does not say from where.
+  in a file of Excel's, which does not say from where. The slices of a pie of
+  LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,

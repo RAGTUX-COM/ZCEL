@@ -1258,6 +1258,9 @@ ordinary code changes meet the optimised build before a tag.
   ActiveX controls. Pictures of cells are no longer left in the file.
 - Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
   It left them out without a word.
+- Pies and doughnuts in `.ods` files start at the same angle in Excel as in
+  zcel: they were a quarter turn off, in the files zcel saved and in those of
+  Excel's it opened. Those of other programs are read as OpenDocument has it.
 - Charts in `.ods` files keep their looks: shadows, transparency,
   gradients, pictures, dashes, the kinds and sizes of marks, fonts and
   turned text, slices pulled out, looks and labels of single points, labels

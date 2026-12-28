@@ -339,7 +339,10 @@ impl Document<'_, '_> {
     /// the values, which is where Excel looks, and the elements for all.
     pub(super) fn error_bars(&mut self, series: &Node) -> (String, String) {
         let (mut own, mut out) = (String::new(), String::new());
-        for bars in all(series, "errBars").take(2) {
+        // Excel takes the last ones for those along the values.
+        let mut every: Vec<&Node> = all(series, "errBars").take(2).collect();
+        every.sort_by_key(|bars| val(bars, "errDir") != Some("x"));
+        for bars in every {
             let along_x = val(bars, "errDir") == Some("x");
             let amount = number(bars, "val").unwrap_or(1.);
             let mut says = match val(bars, "errValType") {

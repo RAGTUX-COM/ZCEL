@@ -815,7 +815,13 @@ impl Document<'_, '_> {
         };
         let mut out = String::new();
         if let Some(angle) = angle {
-            out += &attr("chart:angle-offset", (90. - angle).rem_euclid(360.));
+            // Excel counts from the top, where the standard has 90 there.
+            // It takes an angle with a unit for the top, as LibreOffice
+            // does, so that one starts there for every program.
+            out += &match (360. - angle).rem_euclid(360.) {
+                0. => attr("chart:angle-offset", "90deg"),
+                angle => attr("chart:angle-offset", angle),
+            };
         }
         if local(plot) == "doughnutChart" {
             let hole = val(plot, "holeSize").unwrap_or("10");
