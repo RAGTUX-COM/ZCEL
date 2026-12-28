@@ -4,7 +4,7 @@
 //! `tools/oracle/windows/make-signature-lines.ps1 -Check`.
 
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -337,4 +337,153 @@ fn a_binary_workbook_keeps_them_and_an_ods_says_it_does_not() {
     let path = folder.file("lines.ods");
     let made = zcel_io::prepare_with(&book, sheet, &path, None, options()).unwrap();
     assert_eq!(made.left_out(), ["signature lines"]);
+}
+
+/// The fixture with `change` made to its part `name`.
+fn fixture_with(dir: &Path, name: &str, change: impl Fn(&str) -> String) -> PathBuf {
+    let mut all = parts(&fixture());
+    let was = String::from_utf8(all[name].clone()).unwrap();
+    let now = change(&was);
+    assert_ne!(was, now);
+    all.insert(name.to_owned(), now.into_bytes());
+    let path = dir.join("changed.xlsx");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, bytes) in &all {
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(name.as_str(), options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    path
+}
+
+/// A `>` may stand as it is in an attribute, and is no end of its tag.
+#[test]
+fn a_line_whose_text_has_a_greater_than_is_changed_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture_with(dir.path(), "xl/drawings/vmlDrawing1.vml", |xml| {
+        xml.replacen(&format!("alt=\"{DESCRIPTION}\""), "alt=\"a > b\"", 1)
+    });
+    let mut book = open(&from);
+    let sheet = book.first_sheet();
+    let (mut line, _) = lines(&book, sheet)[0].clone();
+    assert_eq!(line.description.as_deref(), Some("a > b"));
+    line.name = "Named".to_owned();
+    line.description = Some("c > d".to_owned());
+    line.hidden = true;
+    book.set_drawing(sheet, line.clone());
+    let path = dir.path().join("saved.xlsx");
+    zcel_io::save_as(&book, sheet, &path, Some(&from)).unwrap();
+    let (now, _) = lines(&open(&path), sheet)[0].clone();
+    assert_eq!(now.name, line.name);
+    assert_eq!(now.description, line.description);
+    assert!(now.hidden);
+}
+
+/// Other programs give the elements of a sheet a prefix. The lines were
+/// not read then, and a save took them for deleted.
+#[test]
+fn lines_of_a_sheet_whose_elements_have_a_prefix_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture_with(dir.path(), "xl/worksheets/sheet1.xml", |xml| {
+        let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        let new = format!("<x:legacyDrawing xmlns:x=\"{main}\" ");
+        xml.replace("<legacyDrawing ", &new)
+    });
+    let mut book = open(&from);
+    let sheet = book.first_sheet();
+    assert_eq!(lines(&book, sheet).len(), 3);
+    book.set_input(sheet, CellRef::new(0, 1), "1").unwrap();
+    let path = dir.path().join("saved.xlsx");
+    zcel_io::save_as(&book, sheet, &path, Some(&from)).unwrap();
+    assert_eq!(vml(&path).matches("<o:signatureline").count(), 3);
+}
+
+/// XML has no way to say most control characters, which text pasted into
+/// the setup may have.
+#[test]
+fn a_setup_is_written_without_what_xml_cannot_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let setup = SignatureSetup {
+        signer: "A\u{b}da\u{1}".to_owned(),
+        title: "tab\there".to_owned(),
+        instructions: "x\u{0}\ny\u{ffff}".to_owned(),
+        ..Default::default()
+    };
+    let kind = DrawingKind::Signature(Arc::new(SignatureLine::new(setup)));
+    let at = anchor((3, 1), (9, 5), Follows::Move);
+    book.add_drawing(sheet, at, kind, None).unwrap();
+    let path = dir.path().join("saved.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let is_bad = |c: char| c == '\u{ffff}' || (c < ' ' && !matches!(c, '\n' | '\r' | '\t'));
+    assert!(!vml(&path).contains(is_bad));
+    let setup = lines(&open(&path), sheet)[0].1.setup.clone();
+    assert_eq!(setup.signer, "Ada");
+    assert_eq!(setup.title, "tab\there");
+    assert_eq!(setup.instructions, "x\ny");
+}
+
+/// The three kinds of shapes share the one legacy drawing of a sheet.
+#[test]
+fn lines_notes_and_controls_live_on_one_sheet() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture().with_file_name("form-controls.xlsx");
+    let count = |book: &Book, sheet: SheetId| {
+        let controls = |d: &&Drawing| matches!(d.kind, DrawingKind::Control(_));
+        let notes = [1, 2].map(|row| book.note_at(sheet, CellRef::new(row, 1)).is_some());
+        (
+            book.drawings(sheet).filter(controls).count(),
+            lines(book, sheet).len(),
+            notes.iter().filter(|n| **n).count(),
+        )
+    };
+    let save = |book: &Book, from: &Path, name: &str| {
+        let path = dir.path().join(name);
+        zcel_io::save_as(book, book.first_sheet(), &path, Some(from)).unwrap();
+        assert_whole(&path);
+        (open(&path), path)
+    };
+    let note = |text: &str| {
+        Some(Note {
+            text: text.to_owned(),
+            ..Note::default()
+        })
+    };
+    let mut book = open(&from);
+    let sheet = book.first_sheet();
+    for row in [3, 13] {
+        let line = SignatureLine::new(SignatureSetup::default());
+        let at = anchor((row, 12), (row + 6, 16), Follows::Move);
+        book.add_drawing(sheet, at, DrawingKind::Signature(Arc::new(line)), None)
+            .unwrap();
+    }
+    book.set_note(sheet, CellRef::new(1, 1), note("one"));
+    book.set_note(sheet, CellRef::new(2, 1), note("two"));
+    let (all, path) = save(&book, &from, "all.xlsx");
+    assert_eq!(count(&all, sheet), (25, 2, 2));
+
+    // A copied sheet has each of its own.
+    let mut copied = all.clone();
+    copied.duplicate_sheet(sheet).unwrap();
+    let (copied, _) = save(&copied, &path, "copied.xlsx");
+    for sheet in copied.sheet_ids() {
+        assert_eq!(count(&copied, sheet), (25, 2, 2));
+    }
+
+    // The last note goes, then the last line, and the lines come back.
+    let mut without = all.clone();
+    without.set_note(sheet, CellRef::new(1, 1), None);
+    without.set_note(sheet, CellRef::new(2, 1), None);
+    let (no_notes, path) = save(&without, &path, "no-notes.xlsx");
+    assert_eq!(count(&no_notes, sheet), (25, 2, 0));
+    let mut without = no_notes.clone();
+    for (line, _) in lines(&no_notes, sheet) {
+        without.remove_drawing(sheet, line.id);
+    }
+    let (no_lines, path) = save(&without, &path, "no-lines.xlsx");
+    assert_eq!(count(&no_lines, sheet), (25, 0, 0));
+    let (back, _) = save(&no_notes, &path, "back.xlsx");
+    assert_eq!(count(&back, sheet), (25, 2, 0));
 }

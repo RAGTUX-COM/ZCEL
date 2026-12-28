@@ -1006,6 +1006,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Notes, form controls, embedded objects and linked pictures are read from
+  a sheet whose file gives its elements a prefix, as some programs do, and
+  a save no longer deletes them there. A new name, description or
+  visibility of a form control is saved where its text has a `>`.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out.

@@ -22,7 +22,7 @@ use zcel_core::{
     SheetId,
 };
 
-use super::drawings::copies::each_tag;
+use super::drawings::copies::{each_tag, tag_end};
 use super::drawings::{dir_of, names_of, relationship_ids, with_dependents};
 use super::objects::Legacy;
 use super::{
@@ -132,7 +132,7 @@ pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
     if is_hidden(shape) == hidden {
         return None;
     }
-    let open = &shape[..=shape.find('>')?];
+    let open = &shape[..tag_end(shape)?];
     let mut tag = Tag::parse(open)?;
     let old = format!(" style=\"{}\"", tag.get_raw("style").unwrap_or_default());
     let style = tag.get("style").unwrap_or_default();
@@ -150,7 +150,7 @@ pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
     // One written with other quotes, or without a style.
     tag.set("style", escape(&kept.join(";")));
     let whole = tag.to_xml(" ");
-    let end = whole.find('>')? + 1;
+    let end = tag_end(&whole)?;
     Some(whole[..end].to_owned() + &shape[open.len()..])
 }
 
@@ -504,7 +504,7 @@ pub(super) fn named_item(item: &str, name: &str) -> String {
 /// The shape `number` called `name`. As Excel writes one that was given a
 /// name, its id is the name, and its number is in an attribute of its own.
 pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String> {
-    let open = &shape[..=shape.find('>')?];
+    let open = &shape[..tag_end(shape)?];
     let tag = Tag::parse(open)?;
     let old = format!(" id=\"{}\"", tag.get_raw("id")?);
     let mut new = format!(" id=\"{}\"", shape_id(name));
@@ -677,8 +677,8 @@ impl VmlPart {
     /// Has new shapes numbered in a block of their own where another
     /// sheet's legacy drawing claims one of its blocks too, as the one the
     /// notes of a new sheet are written in may. Excel numbers the shapes
-    /// of one of the two anew, and then knows a linked picture by its
-    /// number no more: it shows it twice.
+    /// of one of the two anew, and then knows a linked picture, a control
+    /// or an object by its number no more: it shows it twice.
     pub fn number_apart(&mut self, out: &mut Parts<'_, '_>) {
         let (None, Some(name), Some(shapes)) = (self.last, &self.name, &self.shapes) else {
             return;

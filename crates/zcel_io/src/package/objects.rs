@@ -74,7 +74,14 @@ impl<'a> Legacy<'a> {
     fn get(&self) -> Option<&(String, Option<Doc>)> {
         let read = || {
             let sheet = self.archive.read_entry(self.sheet)?;
-            let at = sheet.rfind("<legacyDrawing ")?;
+            // Other programs give the elements of a sheet a prefix, and
+            // the writers go by the name alone.
+            let at = sheet.rmatch_indices("legacyDrawing ").find_map(|(at, _)| {
+                let start = sheet[..at].rfind('<')?;
+                let prefix = &sheet[start + 1..at];
+                (prefix.is_empty() || (prefix.ends_with(':') && !prefix.contains(' ')))
+                    .then_some(start)
+            })?;
             let rel = self.rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
             let part = Some(rel)
                 .filter(|rel| !rel.external)?

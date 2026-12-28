@@ -16,7 +16,7 @@ use zcel_core::{
 use super::controls::{
     Parts, VmlPart, follows, named_shape, shape_number, stands_for, stood_for, with_visibility,
 };
-use super::drawings::copies::each_tag;
+use super::drawings::copies::{each_tag, tag_end};
 use super::drawings::{IMAGE_REL, dir_of};
 use super::objects::{Legacy, moved_shape, same_place};
 use super::{Child, Doc, Rels, Tag, children, escape, local, malformed, rels_part};
@@ -448,7 +448,7 @@ fn patched(
 
 /// The start tag of a shape changed, the rest kept as written.
 fn set_open(shape: &str, change: impl Fn(&mut Tag)) -> String {
-    let Some(end) = shape.find('>').map(|e| e + 1) else {
+    let Some(end) = tag_end(shape) else {
         return shape.to_owned();
     };
     let Some(mut tag) = Tag::parse(&shape[..end]) else {
@@ -456,13 +456,17 @@ fn set_open(shape: &str, change: impl Fn(&mut Tag)) -> String {
     };
     change(&mut tag);
     let whole = tag.to_xml(" ");
-    let open = whole.find('>').map_or(whole.len(), |e| e + 1);
+    let open = tag_end(&whole).unwrap_or(whole.len());
     format!("{}{}", &whole[..open], &shape[end..])
 }
 
-/// `value` as an attribute that keeps its line breaks.
+/// `value` as an attribute that keeps its line breaks, without the
+/// characters XML has none for.
 fn attribute(value: &str) -> String {
-    escape(value).replace('\r', "").replace('\n', "&#10;")
+    let is_said =
+        |c: &char| matches!(c, '\t' | '\n') || (*c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'));
+    let said: String = value.chars().filter(is_said).collect();
+    escape(&said).replace('\t', "&#9;").replace('\n', "&#10;")
 }
 
 /// Writes a setup as Excel does: what is as usual is left out.
