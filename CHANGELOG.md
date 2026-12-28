@@ -1271,8 +1271,10 @@ ordinary code changes meet the optimised build before a tag.
 ### Fixed
 
 - A table with alternative text was not read, and lost on saving.
-- A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`) is
-  the Sum of its column, as in Excel.
+- A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`), as
+  those of an `.xls` do, is the Sum of its column where the file says so. One
+  that was typed stays the formula it is, as in Excel.
+- Such a total takes in a row added at the end of its table, as in Excel.
 - Excel refused the `.xlsx` of an `.xls` workbook with a link to another
   workbook of which it kept no values.
 - A conditional formatting rule that compares with a division such as

@@ -1233,7 +1233,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet in view only; what Excel does was not measured. What named a
   table or a column of it that was deleted keeps the name, shows an error
   and is saved with it, where Excel writes `#REF!`; Excel opens such a
-  file without complaint. A table's name typed in other letters (`sales`) keeps them,
+  file without complaint. A row added at a table's end is taken in by the
+  formulas of its totals row that name all of its rows by their place; Excel
+  does so in every formula and name of the workbook. A table's name typed in other letters (`sales`) keeps them,
   as names do, where Excel writes the table's own. Where a
   table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
