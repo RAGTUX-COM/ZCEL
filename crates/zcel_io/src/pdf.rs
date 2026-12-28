@@ -10,7 +10,7 @@
 //! lines and keeps the dependencies to what the app already builds:
 //! fontdb and ttf-parser for fonts, flate2 for compression.
 
-mod fonts;
+pub(crate) mod fonts;
 mod images;
 mod line_tables;
 mod shapes;

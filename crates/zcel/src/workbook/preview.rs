@@ -929,7 +929,7 @@ fn paint_page(
                         Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                         // The page counts anticlockwise.
-                        super::drawings::paint_turned(
+                        super::turned::paint_centred(
                             centre,
                             text,
                             &gfont,

@@ -15,8 +15,8 @@ use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
 use crate::{
-    Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, SheetId,
-    Underline, VAlign, column_name, format_general,
+    Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, Rotation,
+    SheetId, Underline, VAlign, column_name, format_general,
 };
 
 /// The font headers and footers without one of their own print in; cells
@@ -1157,6 +1157,7 @@ impl Painter<'_> {
         if rise != 0. {
             font.size *= SCRIPT_SCALE;
         }
+        let turn = style.turn();
         let system = self.book.date_system();
         let format = self.format(of);
         let format = format.as_ref();
@@ -1170,7 +1171,7 @@ impl Painter<'_> {
             _ => None,
         };
         let mut text = match &value {
-            CellValue::Number(n) if !style.shrink => {
+            CellValue::Number(n) if !style.shrink && turn == Rotation::None => {
                 fit_number(*n, format, system, &font, room, self.measure)
             }
             CellValue::Number(n) => {
@@ -1196,6 +1197,17 @@ impl Painter<'_> {
         );
         let is_text = matches!(value, CellValue::Text(_));
         let wraps = style.wraps() && is_text;
+        if let Rotation::Degrees(degrees) = turn {
+            let turned = Turned {
+                degrees,
+                cell,
+                clip: region.clip,
+                color,
+                wraps,
+            };
+            self.turned(&text, &font, &style, turned, items);
+            return;
+        }
         if !wraps {
             text = text.replace('\n', " ");
         }
@@ -1262,26 +1274,10 @@ impl Painter<'_> {
             (HAlign::CenterAcross | HAlign::Distributed, _) => HAlign::Center,
             (other, _) => other,
         };
-        match style.rotation {
-            crate::Rotation::Degrees(degrees) => {
-                let text = lines.join(" ");
-                let clip = cell.intersect(&region.clip);
-                let turned = Turned {
-                    degrees,
-                    align,
-                    cell,
-                    clip,
-                    color,
-                };
-                self.turned(&text, &font, &style, turned, items);
-                return;
-            }
-            // Letters one above the other, centred.
-            crate::Rotation::Stacked => {
-                lines = lines.join(" ").chars().map(String::from).collect();
-                align = HAlign::Center;
-            }
-            crate::Rotation::None => {}
+        // Letters one above the other.
+        if turn == Rotation::Stacked {
+            lines = lines.join(" ").chars().map(String::from).collect();
+            align = crate::turned::across(style.h_align, turn);
         }
         // Text too wide runs over empty neighbours in the way it is
         // aligned, as on screen; anything else is cut at the cell.
@@ -1439,53 +1435,64 @@ impl Painter<'_> {
         }
     }
 
-    /// Text turned in its cell: the box the turned line takes is placed as
-    /// the cell's alignment says, and the line starts at its corner.
+    /// Text turned in its cell, its lines where the grid has them (see
+    /// [`crate::turned`]). It runs on over its neighbours as far as its row
+    /// allows. The sides of a cell with borders are printed upright.
     fn turned(&self, text: &str, font: &Font, style: &CellStyle, t: Turned, items: &mut Vec<Item>) {
-        let wide = self.measure.width(text, font);
         let ascent = self.measure.ascent(font);
         let descent = self.measure.descent(font);
-        let high = ascent + descent;
+        let high = self.measure.line_height(font).max(ascent + descent);
+        let cell = crate::turned::TurnedCell {
+            width: t.cell.w,
+            height: t.cell.h,
+            degrees: t.degrees,
+            h_align: style.h_align,
+            v_align: style.v_align,
+            pad: CELL_PAD * self.scale,
+            leans: false,
+        };
+        let mut lines: Vec<String> = Vec::new();
+        for paragraph in text.split('\n') {
+            if t.wraps {
+                lines.extend(wrap(paragraph, cell.room(high), font, self.measure));
+            } else {
+                lines.push(paragraph.to_owned());
+            }
+        }
+        let widths: Vec<f32> = lines
+            .iter()
+            .map(|line| self.measure.width(line.trim_end(), font))
+            .collect();
         let angle = f32::from(t.degrees).to_radians();
         let (sin, cos) = (angle.sin(), angle.cos());
-        let box_w = wide * cos + high * sin.abs();
-        let box_h = wide * sin.abs() + high * cos;
-        let pad = CELL_PAD * self.scale;
-        let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
-        let cell = t.cell;
-        let x0 = match t.align {
-            HAlign::Right => cell.right() - pad - indent - box_w,
-            HAlign::Center => cell.x + (cell.w - box_w) / 2.,
-            _ => cell.x + pad + indent,
+        let row = Rect {
+            x: t.clip.x,
+            w: t.clip.w,
+            ..t.cell
         };
-        let y0 = match style.v_align {
-            VAlign::Top => cell.y + BOTTOM_PAD * self.scale,
-            VAlign::Center => cell.y + (cell.h - box_h) / 2.,
-            _ => cell.bottom() - BOTTOM_PAD * self.scale - box_h,
-        };
-        // The corner of the line's box under its start: rising text starts
-        // at the box's bottom, falling text at its left. The baseline is
-        // the descent above it, turned.
-        let (bx, by) = if t.degrees > 0 {
-            (x0 + high * sin, y0 + box_h)
-        } else {
-            (x0, y0 + high * cos)
-        };
-        items.push(Item::Turned {
-            x: bx - descent * sin,
-            baseline: by - descent * cos,
-            text: text.to_owned(),
-            font: font.clone(),
-            color: t.color,
-            clip: t.clip,
-            degrees: f32::from(t.degrees),
-            bounds: Rect {
-                x: x0,
-                y: y0,
-                w: box_w,
-                h: box_h,
-            },
-        });
+        let clip = row.intersect(&t.clip);
+        let baseline = (high + ascent - descent) / 2.;
+        let placed = cell.place(&widths, high).lines;
+        for ((line, wide), (x, y)) in lines.iter().zip(widths).zip(placed) {
+            let (x, y) = (t.cell.x + x, t.cell.y + y);
+            // The box round the line, turned about its first corner.
+            let (across, down) = (wide * cos + high * sin.abs(), wide * sin.abs() + high * cos);
+            items.push(Item::Turned {
+                x: x + baseline * sin,
+                baseline: y + baseline * cos,
+                text: line.trim_end().to_owned(),
+                font: font.clone(),
+                color: t.color,
+                clip,
+                degrees: f32::from(t.degrees),
+                bounds: Rect {
+                    x: x + (high * sin).min(0.),
+                    y: y - (wide * sin).max(0.),
+                    w: across,
+                    h: down,
+                },
+            });
+        }
     }
 
     /// Column letters above and row numbers beside the cells.
@@ -1602,10 +1609,11 @@ fn gap(word: &str, extra: f32) -> f32 {
 /// Where turned text goes in its cell.
 struct Turned {
     degrees: i16,
-    align: HAlign,
     cell: Rect,
+    /// What the text may reach over, in its row.
     clip: Rect,
     color: u32,
+    wraps: bool,
 }
 
 /// Underlining and strikethrough for a line of text.

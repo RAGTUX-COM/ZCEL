@@ -525,6 +525,7 @@ mod title_bar;
 mod tokens;
 mod toolpak;
 mod tracing;
+mod turned;
 mod validation;
 mod views;
 mod watch_window;
@@ -1940,6 +1941,17 @@ impl Workbook {
             .filter(|(at, _)| self.state.merge_at(*at).is_none())
             .filter_map(|(at, value)| {
                 let style = self.shown_style(at);
+                if crate::state::fits_turned(value, &style) {
+                    let text = match self.shown_value(at)?.as_ref() {
+                        CellValue::Text(text) => text.clone(),
+                        _ => self.state.display(at)?,
+                    };
+                    let runs = self.state.book.rich_text(self.state.sheet(), at);
+                    let runs = runs.filter(|_| !self.state.show_formulas());
+                    let col = self.state.col_width(at.col);
+                    let points = turned::fitted_points(window, &text, runs, &style, col);
+                    return Some(crate::state::metrics::height_px(points) * self.state.zoom());
+                }
                 let col_width = self.state.col_width(at.col) - crate::state::CELL_CHROME;
                 // Runs of their own sizes are measured run by run.
                 if let Some(runs) = self.shown_rich(at)
@@ -1966,13 +1978,17 @@ impl Workbook {
         self.state
             .values_in(column)
             .filter_map(|(at, _)| {
-                if self.state.show_formulas() {
+                let text = if self.state.show_formulas() {
                     self.state.input(at).map(Cow::into_owned)
                 } else {
                     self.state.display(at)
+                }?;
+                let style = self.state.style_at(at);
+                if style.turn() != zcel_core::Rotation::None {
+                    return Some(turned::fitted_width(window, &text, &style).ceil());
                 }
+                Some(text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
             })
-            .map(|text| text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
             })
@@ -2338,8 +2354,9 @@ impl Workbook {
         }
 
         // The entry itself is drawn over the cell (see `editor_overlay`),
-        // so it can grow past the cell's edges.
-        if editing {
+        // so it can grow past the cell's edges. Turned text is painted
+        // with the row's (see `turned.rs`).
+        if editing || style.turn() != zcel_core::Rotation::None {
             return base;
         }
 
@@ -2652,6 +2669,7 @@ impl Workbook {
                     rich::rich_height(runs, style, width, &mut rich::WindowMeasure(window))
                 })
             },
+            |text, runs, style, col| turned::fitted_points(window, text, runs, style, col),
         );
         self.refresh_break_preview();
         self.refresh_page_layout(window, cx);
@@ -2664,6 +2682,30 @@ impl Workbook {
         };
         let grid = self.with_rulers(grid, cx);
         self.with_outline_bars(grid, cx)
+    }
+
+    /// The stretch of the cell area, `grid_w` wide, that what is in the
+    /// columns `run` may draw in, and whether it scrolls: the frozen
+    /// columns' or the scrolling ones' when some are scrolled away between
+    /// them, and a page's in Page Layout view.
+    fn run_clip(&self, run: &[u32], grid_w: f32) -> ((f32, f32), bool) {
+        let (Some(&first), Some(&last)) = (run.first(), run.last()) else {
+            return ((0., 0.), true);
+        };
+        let frozen = self.state.frozen().cols;
+        let line = self.state.frozen_width().min(grid_w);
+        let (from, to, scrolls) = if self.state.in_page_layout() {
+            let end = self.state.col_offset(last) + self.state.col_width(last);
+            (self.state.col_offset(first), end, true)
+        } else if self.state.origin().col <= frozen {
+            (0., grid_w, true)
+        } else if first < frozen {
+            (0., line, false)
+        } else {
+            (line, grid_w, true)
+        };
+        let left = self.state.view_x(from, to - from);
+        ((left, left + to - from), scrolls)
     }
 
     /// The headers, cells and everything over them for the pane entered
@@ -2765,16 +2807,44 @@ impl Workbook {
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
+        let mut turned_cells: Vec<turned::TurnedOnGrid> = Vec::new();
+        let clips: Vec<((f32, f32), bool)> = col_runs
+            .iter()
+            .map(|run| self.run_clip(run, grid_w))
+            .collect();
         for &row in &rows {
             let header = headings.then(|| {
                 self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
                     .text_size(header_font)
                     .when(rtl, |d| d.absolute().top_0().left(px(headers_x)))
             });
-            let layout: Vec<_> = col_runs
+            let mut layout: Vec<_> = col_runs
                 .iter()
                 .flat_map(|run| self.row_layout(row, run, window))
                 .collect();
+            // Turned text runs on over the cells beside it, whatever they
+            // hold, and hides the gridlines between them.
+            let runs: Vec<_> = col_runs
+                .iter()
+                .zip(&clips)
+                .map(|(run, (clip, scrolls))| (run.as_slice(), *clip, *scrolls))
+                .collect();
+            let turned = self.turned_row(row, &runs, window);
+            for (l, col) in layout.iter_mut().zip(&cols) {
+                let left = self.state.col_left(*col);
+                let edge = if rtl {
+                    left
+                } else {
+                    left + self.state.col_width(*col)
+                };
+                l.covered |= turned.hides(edge);
+            }
+            for (col, left, lean) in &turned.leans_in {
+                let of = CellRef::new(row, *col);
+                let mut ground = self.cell_ground(of, &CellLayout::default(), &shading);
+                (ground.left, ground.lean, ground.shade) = (*left, Some(*lean), None);
+                painted.push(ground);
+            }
             // Long text runs on into the empty cells beside it, drawn
             // after the cells so selection shading does not hide it. The
             // text sits where it would in its own cell, clipped to the
@@ -2838,6 +2908,7 @@ impl Workbook {
             // run of them is one blank element here (see `plain.rs`).
             let mut cells: Vec<gpui::AnyElement> = Vec::new();
             let mut run = plain::Run::new();
+            let first_painted = painted.len();
             for (col, layout) in cols.iter().copied().zip(layout) {
                 let cell = CellRef::new(row, col);
                 match self.plain_cell(cell, &layout, &shading, window) {
@@ -2866,6 +2937,12 @@ impl Workbook {
             if !run.is_empty() {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
+            // Every cell of the row has its ground, in order.
+            for (ground, col) in painted[first_painted..].iter_mut().zip(&cols) {
+                ground.lean = turned.leans.get(col).copied();
+            }
+            let borders = self.border_lines(row, &cols, &turned);
+            turned_cells.extend(turned.cells);
             body.push(
                 // Each row stands where the state has it: one under the
                 // other, their heights would each be rounded to the
@@ -2881,7 +2958,7 @@ impl Workbook {
                     .children(header)
                     .children(cells)
                     .children(spills)
-                    .children(self.border_lines(row, &cols))
+                    .children(borders)
                     .children(self.filter_buttons(row, &cols, cx))
                     .children(self.pivot_filter_buttons(row, &cols, cx))
                     .children(self.pivot_heading_buttons(row, &cols, cx))
@@ -3011,6 +3088,7 @@ impl Workbook {
             .children(background_layer)
             .child(plain::plain_layer(
                 painted,
+                turned_cells,
                 (header_w, header_h),
                 move |origin, window, cx| {
                     break_preview::paint_numbers(&page_numbers, origin, window, cx);

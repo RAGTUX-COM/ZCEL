@@ -675,29 +675,108 @@ struct Glyph {
     place: Affine,
 }
 
-/// The outlines of a line of text from the origin on, as `fonts` sets it.
-fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph> {
-    struct Pen(PathBuilder);
-    impl ttf_parser::OutlineBuilder for Pen {
-        fn move_to(&mut self, x: f32, y: f32) {
-            self.0.move_to(x, y);
-        }
-        fn line_to(&mut self, x: f32, y: f32) {
-            self.0.line_to(x, y);
-        }
-        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-            self.0.quad_to(x1, y1, x, y);
-        }
-        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-            self.0.cubic_to(x1, y1, x2, y2, x, y);
-        }
-        fn close(&mut self) {
-            self.0.close();
+/// Takes a letter's outline from its font.
+struct Pen(PathBuilder);
+impl ttf_parser::OutlineBuilder for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Which letter of a font to draw: by its number, as whoever shaped the
+/// text found it, or by the character.
+#[derive(Debug, Clone, Copy)]
+pub enum Letter {
+    Numbered(u32),
+    Char(char),
+}
+
+/// The outline of one letter of `font` as an SVG path, in pixels from its
+/// place on the baseline, turned `degrees` clockwise, and the box it takes
+/// as left, top, right and bottom. `None` when the letter has no outline,
+/// as a space has none. A font without a bold or an italic face has its
+/// letters made heavier or slanted, as on a page.
+pub fn letter_outline(
+    fonts: &FontBook,
+    font: &Font,
+    letter: Letter,
+    degrees: f32,
+) -> Option<(String, [f32; 4])> {
+    use std::fmt::Write as _;
+    let glyph = match letter {
+        Letter::Char(c) => glyphs(fonts, c.encode_utf8(&mut [0; 4]), font, 0.),
+        Letter::Numbered(number) => {
+            // How the font sets any letter tells which face it is.
+            let mut run = fonts.runs("x", font);
+            let mut run = run.pop()?;
+            run.glyphs = vec![(u16::try_from(number).ok()?, 'x')];
+            glyphs_of(fonts, vec![run], font, 0.)
         }
     }
+    .pop()?;
+    let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+    let turn = Affine {
+        a: cos,
+        b: sin,
+        c: -sin,
+        d: cos,
+        e: 0.,
+        f: 0.,
+    };
+    let place = glyph.place.then(turn);
+    let mut path = String::new();
+    let mut around = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let mut put = |command: &str, points: &[(f64, f64)]| {
+        path.push_str(command);
+        for (x, y) in points {
+            let (x, y) = (*x as f32, *y as f32);
+            around = [
+                around[0].min(x),
+                around[1].min(y),
+                around[2].max(x),
+                around[3].max(y),
+            ];
+            let _ = write!(path, "{x:.3} {y:.3} ");
+        }
+    };
+    for segment in place.path(&segments(&glyph.path)) {
+        match segment {
+            Segment::Move(p) => put("M", &[p]),
+            Segment::Line(p) => put("L", &[p]),
+            Segment::Cubic(a, b, p) => put("C", &[a, b, p]),
+            Segment::Close => put("Z", &[]),
+        }
+    }
+    Some((path, around))
+}
+
+/// The outlines of a line of text from the origin on, as `fonts` sets it.
+fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph> {
+    glyphs_of(fonts, fonts.runs(text, font), font, spacing)
+}
+
+/// The outlines of `runs` of glyphs of `font`, one after the other.
+fn glyphs_of(
+    fonts: &FontBook,
+    runs: Vec<crate::pdf::fonts::Run>,
+    font: &Font,
+    spacing: f64,
+) -> Vec<Glyph> {
     let mut out = Vec::new();
     let mut x = 0.;
-    for run in fonts.runs(text, font) {
+    for run in runs {
         let Some(index) = run.face else {
             x += f64::from(run.width) + spacing * run.glyphs.len() as f64;
             continue;

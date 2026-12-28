@@ -37,7 +37,8 @@ use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
     Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
-    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
+    RemovedSheet, RichText, Rotation, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
+    TextBuffer,
 };
 
 mod find;
@@ -482,6 +483,56 @@ struct Fitted {
     rows: Vec<u32>,
     /// What each cell's text measured, to measure only what changed.
     measured: HashMap<CellRef, Measured>,
+    /// The rows with turned text that keep the height their file gave
+    /// them, and what was in them.
+    kept: HashMap<u32, Vec<(CellRef, Measured)>>,
+    /// The rows with turned text, whoever set their height.
+    turned: HashSet<u32>,
+}
+
+/// A cell of turned text, to be measured.
+struct Tall {
+    text: String,
+    style: CellStyle,
+}
+
+/// What a row's cells need: pixels at the zoom, and the points of the
+/// tallest when they are known.
+#[derive(Debug, Clone, Copy, Default)]
+struct Need {
+    pixels: f32,
+    points: Option<f32>,
+}
+
+impl Need {
+    fn pixels(&mut self, pixels: f32) {
+        if pixels > self.pixels {
+            *self = Self {
+                pixels,
+                points: None,
+            };
+        }
+    }
+
+    fn points(&mut self, points: f32, pixels: f32) {
+        if pixels > self.pixels || self.points.is_some_and(|p| points > p) {
+            *self = Self {
+                pixels,
+                points: Some(points),
+            };
+        }
+    }
+}
+
+/// Whether a cell of turned text takes the height of its turned lines.
+/// Text wrapped at a slant takes that of the same text level, as in
+/// Excel.
+pub(crate) fn fits_turned(value: &CellValue, style: &CellStyle) -> bool {
+    match style.turn() {
+        Rotation::None => false,
+        Rotation::Stacked | Rotation::Degrees(90 | -90) => true,
+        Rotation::Degrees(_) => !(style.wraps() && matches!(value, CellValue::Text(_))),
+    }
 }
 
 /// A measured height of a cell's text and what it was measured for.
@@ -2264,7 +2315,7 @@ impl GridState {
     /// sheet is shown.
     #[cfg(test)]
     pub fn fit_wrapped_rows(&mut self, measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
-        self.fit_rows(measure, |_, _, _| None);
+        self.fit_rows(measure, |_, _, _| None, |_, _, _, _| 0.);
     }
 
     /// `GridState::fit_wrapped_rows` (built for tests), measuring a cell of rich text with
@@ -2273,10 +2324,18 @@ impl GridState {
     /// tall as its tallest run. Cells whose runs set a size or are raised
     /// or lowered are fitted even when they do not wrap. `rich` may answer
     /// `None` to have the cell measured as plain text.
+    ///
+    /// `turned` gives the height in points of turned and stacked text
+    /// from what the cell shows, its runs if it has any, its style and
+    /// its width. A row with such text that has a height in the file it
+    /// came from keeps it until something in it changes: opening a file
+    /// and saving it leaves its rows as they were. As in Excel, a formula
+    /// giving something longer does not fit its row again.
     pub fn fit_rows(
         &mut self,
         mut measure: impl FnMut(&str, &CellStyle, f32) -> f32,
         mut rich: impl FnMut(&RichText, &CellStyle, Option<f32>) -> Option<f32>,
+        mut turned: impl FnMut(&str, Option<&RichText>, &CellStyle, f32) -> f32,
     ) {
         let key = (
             self.revision,
@@ -2288,9 +2347,15 @@ impl GridState {
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
         }
-        let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
+        let previous = self.fitted.remove(&self.sheet);
+        let first = previous.is_none();
+        let previous = previous.unwrap_or_default();
         let mut measured: HashMap<CellRef, Measured> = HashMap::new();
-        let mut needed: HashMap<u32, f32> = HashMap::new();
+        let mut needed: HashMap<u32, Need> = HashMap::new();
+        let mut turned_rows: HashSet<u32> = HashSet::new();
+        // The cells of rows with turned text, whose heights may be kept.
+        let mut together: HashMap<u32, Vec<(CellRef, Measured, Tall)>> = HashMap::new();
+        let mut kept: HashMap<u32, Vec<(CellRef, Measured)>> = HashMap::new();
         // Only cells whose style wraps text or sets a font size can need
         // more than a line, and the book knows where those are without
         // reading every cell.
@@ -2313,11 +2378,21 @@ impl GridState {
                 Box::new(self.book.values_in(self.sheet, range))
             };
             for (at, value) in cells {
-                let custom = self.row_height_setting(at.row).is_some_and(|h| h.custom);
-                if custom || self.merge_at(at).is_some() || !seen.insert(at) {
+                if self.merge_at(at).is_some() || !seen.insert(at) {
                     continue;
                 }
                 let style = self.style_at(at);
+                if style.turn() != Rotation::None {
+                    turned_rows.insert(at.row);
+                }
+                if self.row_height_setting(at.row).is_some_and(|h| h.custom) {
+                    continue;
+                }
+                if fits_turned(value, &style) {
+                    let (now, tall) = self.turned_cell(at, &style);
+                    together.entry(at.row).or_default().push((at, now, tall));
+                    continue;
+                }
                 let col_width = self.col_width(at.col) - CELL_CHROME;
                 if let Some(runs) = self.book.rich_text(self.sheet, at)
                     && (style.wraps() || runs.has_tall_runs())
@@ -2332,8 +2407,7 @@ impl GridState {
                     };
                     if let Some(height) = height {
                         measured.insert(at, Measured { height, ..now });
-                        let row = needed.entry(at.row).or_insert(0.);
-                        *row = row.max(height);
+                        needed.entry(at.row).or_default().pixels(height);
                         continue;
                     }
                 }
@@ -2352,13 +2426,58 @@ impl GridState {
                 }) else {
                     continue;
                 };
-                let row = needed.entry(at.row).or_insert(0.);
-                *row = row.max(height);
+                needed.entry(at.row).or_default().pixels(height);
+            }
+        }
+        // Text in those rows that wraps or is large counts as well.
+        let mut beside: HashMap<u32, Vec<(CellRef, Measured)>> = HashMap::new();
+        if !together.is_empty() {
+            for (at, m) in measured
+                .iter()
+                .filter(|(at, _)| together.contains_key(&at.row))
+            {
+                beside.entry(at.row).or_default().push((*at, *m));
+            }
+        }
+        for (row, cells) in together {
+            let mut now = beside.remove(&row).unwrap_or_default();
+            now.extend(cells.iter().map(|(at, m, _)| (*at, *m)));
+            now.sort_unstable_by_key(|(at, _)| at.col);
+            let keeps = if first {
+                self.row_height_setting(row).is_some()
+            } else {
+                previous.kept.get(&row).is_some_and(|before| {
+                    before.len() == now.len()
+                        && before
+                            .iter()
+                            .zip(&now)
+                            .all(|(a, b)| a.0 == b.0 && a.1.same(&b.1))
+                })
+            };
+            if keeps {
+                needed.remove(&row);
+                kept.insert(row, now);
+                continue;
+            }
+            for (at, now, tall) in cells {
+                let height = match previous.measured.get(&at) {
+                    Some(before) if before.same(&now) => before.height,
+                    _ => {
+                        let runs = self.book.rich_text(self.sheet, at);
+                        let runs = runs.filter(|_| !self.show_formulas());
+                        turned(&tall.text, runs, &tall.style, self.col_width(at.col))
+                    }
+                };
+                measured.insert(at, Measured { height, ..now });
+                let pixels = self.points_to_pixels(height);
+                needed.entry(row).or_default().points(height, pixels);
             }
         }
         let default = self.default_row_height();
         for row in previous.rows {
-            if !needed.contains_key(&row) && self.row_height_setting(row).is_some_and(|h| !h.custom)
+            if !needed.contains_key(&row)
+                && !kept.contains_key(&row)
+                && self.row_height_setting(row).is_some_and(|h| !h.custom)
             {
                 self.book.set_row_height(self.sheet, row, None);
             }
@@ -2366,20 +2485,70 @@ impl GridState {
         let mut rows: Vec<u32> = needed.keys().copied().collect();
         rows.sort_unstable();
         for &row in &rows {
-            let setting = self.fitted_setting(default, needed.get(&row).copied());
+            let setting = match needed.get(&row).copied().unwrap_or_default() {
+                // Turned text says its height in points, as Excel has it.
+                Need {
+                    pixels,
+                    points: Some(points),
+                } => (pixels > default)
+                    .then(|| RowHeight::fitted(points.min(sizes::MAX_FITTED_POINTS))),
+                Need { pixels, .. } => self.fitted_setting(default, Some(pixels)),
+            };
             if self.row_height_setting(row) != setting {
                 self.book.set_row_height(self.sheet, row, setting);
             }
         }
+        rows.extend(kept.keys());
         self.fitted.insert(
             self.sheet,
             Fitted {
                 key,
                 rows,
                 measured,
+                kept,
+                turned: turned_rows,
             },
         );
         self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// What decides the height of a cell of turned text: what it shows,
+    /// or for a formula what was typed, so that a new result does not fit
+    /// the row again; and its column's width when its text wraps.
+    fn turned_cell(&self, at: CellRef, style: &CellStyle) -> (Measured, Tall) {
+        let typed = || self.input(at).unwrap_or_default().into_owned();
+        let text = if self.show_formulas() {
+            typed()
+        } else {
+            self.display(at).unwrap_or_default()
+        };
+        let mut seen = if self.book.is_formula(self.sheet, at) {
+            let format = self.format_at(at);
+            format!("{}\n{}", typed(), format.map_or("", |f| f.code()))
+        } else {
+            text.clone()
+        };
+        if let Some(runs) = self.book.rich_text(self.sheet, at) {
+            seen.push_str(&format!("{:?}", runs.runs));
+        }
+        let width = if style.wraps() {
+            self.col_width(at.col)
+        } else {
+            0.
+        };
+        let tall = Tall {
+            text,
+            style: *style,
+        };
+        (Measured::of(&seen, style, width), tall)
+    }
+
+    /// Whether `row` has turned or stacked text, as the rows were last
+    /// fitted.
+    pub fn row_turns(&self, row: u32) -> bool {
+        self.fitted
+            .get(&self.sheet)
+            .is_some_and(|f| f.turned.contains(&row))
     }
 
     /// Top edge of `row` on screen, relative to the cell area, in pixels.
@@ -4814,6 +4983,7 @@ mod tests {
                 asked.push((runs.text(), width));
                 Some(if runs.text() == "small Big" { 40. } else { 26. })
             },
+            |_, _, _, _| panic!("no turned text to measure"),
         );
         // Neither wraps: each is measured on one line.
         asked.sort_by(|a, b| a.0.cmp(&b.0));
@@ -4824,6 +4994,84 @@ mod tests {
         assert_eq!(s.row_height(0), 40.);
         assert_eq!(s.row_height(1), 26.);
         assert_eq!(s.row_height_setting(2), None, "bold runs are no taller");
+    }
+
+    /// Turned text is ten points a letter tall here.
+    fn fit_turned(s: &mut GridState) {
+        s.fit_rows(
+            |_, _, _| 20.,
+            |_, _, _| None,
+            |text, _, _, _| 10. * text.chars().count() as f32,
+        );
+    }
+
+    fn turn(s: &mut GridState, range: &str, rotation: Rotation) {
+        let patch = zcel_core::StylePatch {
+            rotation: Some(rotation),
+            ..zcel_core::StylePatch::default()
+        };
+        let sheet = s.sheet();
+        s.book.set_style(sheet, CellRange::single(at(range)), patch);
+        s.revision += 1;
+    }
+
+    #[test]
+    fn a_row_grows_with_its_turned_text_unless_someone_set_its_height() {
+        let mut s = state();
+        let points = |s: &GridState, row| s.row_height_setting(row).map(|h| h.points);
+        s.set_cell(at("A1"), "Heading").unwrap();
+        fit_turned(&mut s);
+        assert_eq!(points(&s, 0), None, "level");
+        turn(&mut s, "A1", Rotation::Degrees(45));
+        fit_turned(&mut s);
+        assert_eq!(points(&s, 0), Some(70.), "the angle was set");
+        assert!(s.row_turns(0) && !s.row_turns(1));
+        s.select(at("A1"), false);
+        s.type_text("Longer heading");
+        s.commit();
+        fit_turned(&mut s);
+        assert_eq!(points(&s, 0), Some(140.), "longer text was typed");
+        s.undo();
+        fit_turned(&mut s);
+        assert_eq!(points(&s, 0), Some(70.));
+        turn(&mut s, "A1", Rotation::None);
+        fit_turned(&mut s);
+        assert_eq!(points(&s, 0), None, "level again");
+        // Indented text stays level whatever its angle.
+        turn(&mut s, "A1", Rotation::Stacked);
+        s.set_row_height(0, 30.);
+        fit_turned(&mut s);
+        assert_eq!(s.row_height(0), 30.);
+    }
+
+    #[test]
+    fn a_row_keeps_its_files_height_until_its_turned_text_changes() {
+        let mut s = state();
+        let sheet = s.sheet();
+        s.set_cell(at("A1"), "Heading").unwrap();
+        s.set_cell(at("B1"), "=A9").unwrap();
+        s.set_cell(at("A2"), "Heading").unwrap();
+        for cell in ["A1", "B1", "A2"] {
+            turn(&mut s, cell, Rotation::Degrees(90));
+        }
+        // The first row has a height in the file, fitted by another
+        // program; the second has none.
+        let filed = Some(RowHeight::fitted(33.));
+        s.book.set_row_height(sheet, 0, filed);
+        fit_turned(&mut s);
+        assert_eq!(s.row_height_setting(0), filed);
+        assert_eq!(s.row_height_setting(1), Some(RowHeight::fitted(70.)));
+        // Neither a change elsewhere nor a formula's new result fits it.
+        s.set_cell(at("A9"), "a result much longer than the heading")
+            .unwrap();
+        s.revision += 1;
+        fit_turned(&mut s);
+        assert_eq!(s.row_height_setting(0), filed);
+        s.set_cell(at("A1"), "Head").unwrap();
+        s.set_cell(at("B1"), "x").unwrap();
+        s.revision += 1;
+        fit_turned(&mut s);
+        assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(40.)));
     }
 
     #[test]
