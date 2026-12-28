@@ -1501,6 +1501,7 @@ impl Workbook {
 
     /// Takes the item `at` of the open submenu.
     fn pick_filter_sub(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let calculating = self.is_calculating();
         let Some(menu) = &mut self.filter_menu else {
             return;
         };
@@ -1519,6 +1520,7 @@ impl Workbook {
                     self.apply_column_filter(Some(filter), window, cx);
                 }
             }
+            Sub::SortColors if calculating => {}
             Sub::SortColors => {
                 let (scope, col) = (menu.scope.clone(), menu.col);
                 let pick = menu.color_picks().get(at).copied();

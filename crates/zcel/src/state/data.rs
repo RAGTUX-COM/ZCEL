@@ -2,8 +2,8 @@
 
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellValue, Color, ColumnFilter, FilterScope, FilterSnapshot,
-    IconLook, IconStyle, LookPart, NumberFormat, SheetId, SortBy, SortError, SortKey, SortUndo,
-    column_name,
+    IconLook, IconStyle, LookPart, NumberFormat, SheetId, SortBy, SortCondition, SortError,
+    SortKey, SortState, SortUndo, column_name,
 };
 
 /// What a filtered column mostly holds, which decides the conditions its
@@ -28,15 +28,20 @@ pub struct SortLooks {
 /// Reversing a sort or a filter change.
 #[derive(Debug, Clone)]
 pub(super) enum DataStep {
-    /// Put the rows back as they were before the sort.
-    UndoSort(SortUndo),
+    /// Put the rows back as they were before the sort, and what the filter
+    /// sorted said of it.
+    UndoSort(SortUndo, Option<Box<FilterSort>>),
     /// Sort again.
-    RedoSort(SheetId, CellRange, Vec<SortKey>),
+    RedoSort(SheetId, CellRange, Vec<SortKey>, Option<Box<FilterSort>>),
     /// Put back the sheet's filter and hidden rows.
     Filter(SheetId, FilterSnapshot),
     /// Put back the book's tables, and a sheet's filter and hidden rows.
     Tables(Box<super::tables::TablesUndo>),
 }
+
+/// What a filter remembers of how its data is sorted, before or after a
+/// step.
+pub(super) type FilterSort = (FilterScope, Option<SortState>);
 
 impl GridState {
     /// The current sheet's AutoFilter, if it has one.
@@ -117,10 +122,11 @@ impl GridState {
                 }
             }
         };
+        let refusals = self.refusal_count();
         self.sort_range(rows, vec![look_key(col, by)])?;
         let filter = self.filter_at(self.active);
         if let Some(scope) = filter
-            .filter(|(_, f)| f.data() == Some(rows))
+            .filter(|(_, f)| f.data() == Some(rows) && self.refusal_count() == refusals)
             .map(|(scope, _)| scope)
         {
             self.remember_sort(&scope, rows, col, false, by);
@@ -406,13 +412,16 @@ impl GridState {
             SortBy::Value => sort_key(col, descending),
             by => look_key(col, by),
         };
+        let refusals = self.refusal_count();
         self.sort_range(data, vec![key])?;
-        self.remember_sort(scope, data, col, descending, by);
+        if self.refusal_count() == refusals {
+            self.remember_sort(scope, data, col, descending, by);
+        }
         Ok(())
     }
 
-    /// Notes with the filter how its data was sorted: files remember it for
-    /// the sort dialog.
+    /// Notes with the filter how the sort just made sorted its data: files
+    /// remember it for the sort dialog. Part of the sort's step.
     fn remember_sort(
         &mut self,
         scope: &FilterScope,
@@ -421,19 +430,22 @@ impl GridState {
         descending: bool,
         by: SortBy,
     ) {
-        if let Some(mut filter) = self.filter_in(scope).cloned() {
-            let key = CellRange::new(
-                CellRef::new(data.start.row, col),
-                CellRef::new(data.end.row, col),
-            );
-            filter.sort_state = Some(zcel_core::SortState {
-                keys: vec![zcel_core::SortCondition {
-                    by,
-                    ..zcel_core::SortCondition::by_value(key, descending)
-                }],
-                ..zcel_core::SortState::new(data)
-            });
-            self.book.set_filter_in(self.sheet, scope, Some(filter));
+        let key = CellRange::new(
+            CellRef::new(data.start.row, col),
+            CellRef::new(data.end.row, col),
+        );
+        let sort = SortState {
+            keys: vec![SortCondition {
+                by,
+                ..SortCondition::by_value(key, descending)
+            }],
+            ..SortState::new(data)
+        };
+        let was = self.swap_filter_sort(self.sheet, Some(Box::new((scope.clone(), Some(sort)))));
+        if let Some(DataStep::UndoSort(_, filter)) =
+            self.undo.last_mut().and_then(|change| change.data.as_mut())
+        {
+            *filter = was;
         }
     }
 
@@ -450,7 +462,7 @@ impl GridState {
             })?;
         // The marked cells may have moved.
         self.clip = None;
-        self.record(DataStep::UndoSort(undo), view);
+        self.record(DataStep::UndoSort(undo, None), view);
         Ok(())
     }
 
@@ -567,19 +579,34 @@ impl GridState {
         });
     }
 
+    /// Has a filter say what `sort` says of how its data is sorted, and
+    /// returns what it said.
+    fn swap_filter_sort(
+        &mut self,
+        sheet: SheetId,
+        sort: Option<Box<FilterSort>>,
+    ) -> Option<Box<FilterSort>> {
+        let (scope, state) = *sort?;
+        let mut filter = self.book.filter_in(sheet, &scope)?.clone();
+        let was = std::mem::replace(&mut filter.sort_state, state);
+        self.book.set_filter_in(sheet, &scope, Some(filter));
+        Some(Box::new((scope, was)))
+    }
+
     /// Applies a step and returns the one that reverses it.
     pub(super) fn revert_data(&mut self, step: DataStep) -> Option<DataStep> {
         match step {
-            DataStep::UndoSort(undo) => {
+            DataStep::UndoSort(undo, filter) => {
                 let (sheet, range, keys) = self.book.undo_sort(undo);
-                Some(DataStep::RedoSort(sheet, range, keys))
+                let filter = self.swap_filter_sort(sheet, filter);
+                Some(DataStep::RedoSort(sheet, range, keys, filter))
             }
             // The book is as it was when the sort first worked, so it works again.
-            DataStep::RedoSort(sheet, range, keys) => self
-                .book
-                .sort(sheet, range, &keys)
-                .ok()
-                .map(DataStep::UndoSort),
+            DataStep::RedoSort(sheet, range, keys, filter) => {
+                let undo = self.book.sort(sheet, range, &keys).ok()?;
+                let filter = self.swap_filter_sort(sheet, filter);
+                Some(DataStep::UndoSort(undo, filter))
+            }
             DataStep::Filter(sheet, snapshot) => {
                 let current = self.book.filter_snapshot(sheet);
                 self.book.restore_filter(sheet, snapshot);
@@ -730,6 +757,12 @@ mod tests {
             assert_eq!(sort.keys[0].by, by);
             s.undo();
             assert_eq!(letters(&s), "abcdefgh", "{by:?}");
+            // Undone, the filter is not sorted, as in Excel.
+            assert_eq!(s.auto_filter().unwrap().sort_state, None, "{by:?}");
+            s.redo();
+            assert_eq!(letters(&s), rows, "{by:?}");
+            let again = s.auto_filter().unwrap().sort_state.clone();
+            assert_eq!(again, Some(sort), "{by:?}");
         }
     }
 
