@@ -89,7 +89,7 @@ it comes later in the plan.
 | `[DBNum1]` to `[DBNum4]` number formats | `[DBNum1][$-411]General` | the format dropped; the cell is General | `zcel_core/src/format.rs` | S | 0.4-B |
 | Cell checkboxes | an `xfpb:xfComplement` extension on the cell's `xf` (with the feature property bag part) | the extension dropped: the cells are plain TRUE and FALSE | `zcel_io/src/styles.rs` | S | 0.4-B |
 | An advanced filter | `_xlnm._FilterDatabase` and `sheetPr filterMode="1"` | both dropped (the rows stay hidden, the `Criteria` name stays) | `zcel_io/src/package.rs` (`merge_sheet_pr`), `zcel_io/src/names.rs` | S | 0.4-B |
-| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but charts, pictures, shapes, tables, PivotTables and macros; `.xlsb` is read in full but for PivotTables, connections and custom views; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
+| Objects in `.xls`; shapes, controls and PivotTables in `.ods` | charts, pictures, tables and the rest | of `.ods`, all but shapes, form controls, PivotTables, macros and links to other files; of `.xls`, all but tables, PivotTables, controls and macros; `.xlsb` is read in full but for PivotTables, connections and custom views; already a "Data-loss risk" in `docs/limitations.md` | `zcel_io/src/lib.rs` | XL | 0.4-B |
 
 Kept by the same load and save, and so not data loss: slicers, the
 timeline, shapes, the text box, connector and group, SmartArt, the

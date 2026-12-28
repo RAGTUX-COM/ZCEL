@@ -35,6 +35,7 @@ const EMU: f64 = 9525.;
 const MOST_SPACES: usize = 100;
 
 const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const HD_PHOTO: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 const SPACES: &str = r#"xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
@@ -402,6 +403,8 @@ pub(super) struct Art {
     /// The objects and the texts, by where in the bytes they come.
     pub objects: Vec<(usize, Kind)>,
     pub words: Vec<(usize, Words)>,
+    /// The parts of the charts, by the places of their objects among them.
+    pub charts: HashMap<usize, String>,
 }
 
 /// Where a sheet's columns and rows start, in pixels, and after the last
@@ -446,6 +449,7 @@ pub(super) struct Made {
 }
 
 /// A shape on its way.
+#[derive(Default)]
 struct Shape<'a> {
     kind: u16,
     number: u32,
@@ -458,6 +462,8 @@ struct Shape<'a> {
     /// Those of the space of its members, for a group.
     space: Option<[i32; 4]>,
     object: Option<Kind>,
+    /// The part of the chart it is.
+    chart: Option<&'a str>,
     words: Option<&'a Words>,
 }
 
@@ -477,18 +483,7 @@ impl Art {
     /// Whatever its records say; what is not in the drawing they make is
     /// named.
     pub(super) fn make(&self, with: &mut Making) -> Made {
-        let mut maker = Maker {
-            art: self,
-            found: HashSet::new(),
-            ids: HashSet::new(),
-            next: 2,
-            relations: HashMap::new(),
-            links: 0,
-            corners: None,
-            numbers: HashMap::new(),
-            out: Made::default(),
-            with,
-        };
+        let mut maker = Maker::new(self, with);
         let mut xml = String::new();
         let sheet = parts(&self.bytes, 0).find(|p| p.kind == 0xF002);
         let all = sheet.and_then(|p| p.parts().find(|p| p.kind == GROUP));
@@ -583,7 +578,22 @@ struct Maker<'a, 'b, 'c> {
     with: &'b mut Making<'c>,
 }
 
-impl<'a> Maker<'a, '_, '_> {
+impl<'a, 'b, 'c> Maker<'a, 'b, 'c> {
+    fn new(art: &'a Art, with: &'b mut Making<'c>) -> Self {
+        Self {
+            art,
+            found: HashSet::new(),
+            ids: HashSet::new(),
+            next: 2,
+            relations: HashMap::new(),
+            links: 0,
+            corners: None,
+            numbers: HashMap::new(),
+            out: Made::default(),
+            with,
+        }
+    }
+
     /// Names an object nothing is made of.
     fn miss(&mut self, object: Kind) {
         match object.kind {
@@ -596,17 +606,7 @@ impl<'a> Maker<'a, '_, '_> {
     }
 
     fn shape(&mut self, part: Part<'a>) -> Shape<'a> {
-        let mut out = Shape {
-            kind: 0,
-            number: 0,
-            flags: 0,
-            properties: Properties::default(),
-            anchor: None,
-            child: None,
-            space: None,
-            object: None,
-            words: None,
-        };
+        let mut out = Shape::default();
         for part in part.parts() {
             match part.kind {
                 0xF009 => out.space = corners(part.data),
@@ -632,6 +632,7 @@ impl<'a> Maker<'a, '_, '_> {
                     {
                         self.found.insert(at);
                         out.object = Some(*object);
+                        out.chart = self.art.charts.get(&at).map(String::as_str);
                     }
                 }
                 0xF00D => {
@@ -746,6 +747,9 @@ impl<'a> Maker<'a, '_, '_> {
         deep: usize,
         out: &mut String,
     ) {
+        if let Some(target) = shape.chart {
+            return self.chart(shape, target, place, deep, out);
+        }
         if let Some(object) = shape.object {
             if matches!(object.kind, 0x05 | 0x07 | 0x0B..=0x14) {
                 return self.miss(object);
@@ -801,6 +805,19 @@ impl<'a> Maker<'a, '_, '_> {
             boxed(place),
             r - l,
             b - t
+        );
+    }
+
+    /// Writes the frame a chart is in.
+    fn chart(&mut self, shape: &Shape, target: &str, place: Place, deep: usize, out: &mut String) {
+        let name = self.named(shape);
+        let id = self.relation(CHART, target, false);
+        // One over cells has its place in the anchor.
+        let place = if deep == 0 { [0.; 4] } else { place };
+        let _ = write!(
+            out,
+            r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr>{name}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm>{}</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="{id}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#,
+            boxed(place)
         );
     }
 
@@ -1712,6 +1729,41 @@ fn renamed(xml: &str, names: &HashMap<String, String>) -> String {
         rest = after;
     }
     out + rest
+}
+
+/// The drawing of a sheet that is a chart alone.
+pub(super) fn of_chart_sheet() -> String {
+    format!(
+        r#"{DECLARATION}<xdr:wsDr {SPACES}><xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="9296400" cy="6069600"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/><xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr><xdr:xfrm>{}</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>"#,
+        boxed([0.; 4])
+    )
+}
+
+/// The properties a chart has for the inside of a box.
+fn filled(gel: &[u8]) -> Properties<'_> {
+    let mut out = Properties::default();
+    for part in parts(gel, 0) {
+        if matches!(part.kind, 0xF00B | 0xF122) {
+            out.add(part);
+        }
+    }
+    out
+}
+
+/// What kind of inside a chart's box has, by its numbered properties: 0 for
+/// one colour, 1 to 3 for a pattern or a picture, and more for a gradient.
+pub(super) fn fill_kind(gel: &[u8]) -> u32 {
+    filled(gel).get(0x0180).unwrap_or(0)
+}
+
+/// The gradient a chart's box has.
+pub(super) fn gradient(gel: &[u8], with: &mut Making) -> String {
+    let art = Art::default();
+    let mut maker = Maker::new(&art, with);
+    maker.fill(&Shape {
+        properties: filled(gel),
+        ..Shape::default()
+    })
 }
 
 /// The names of the theme's colours, by the numbers fonts have for them.

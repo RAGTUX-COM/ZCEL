@@ -6,6 +6,8 @@
 //! hold the nearest the format had. The records of older versions are
 //! rewritten as these before they are read (`older.rs`).
 
+mod chart_sums;
+mod charts;
 mod drawings;
 mod shape_kinds;
 mod write;
@@ -99,6 +101,46 @@ pub(super) fn substream(stream: &[u8]) -> impl Iterator<Item = Record<'_>> {
             _ => (depth == 1).then_some(record),
         }
     })
+}
+
+/// The charts within a sheet's records: which of its objects each is, and
+/// the records of it.
+fn charts_in(stream: &[u8]) -> Vec<(usize, &[u8])> {
+    let mut out = Vec::new();
+    let mut records = Records(stream);
+    let (mut depth, mut objects, mut start) = (0_u32, 0_usize, 0);
+    loop {
+        let at = stream.len() - records.0.len();
+        let Some(record) = records.next() else { break };
+        match record.kind {
+            BEGIN => {
+                depth += 1;
+                if depth == 2 {
+                    start = at;
+                }
+            }
+            END => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+                let end = stream.len() - records.0.len();
+                if depth == 1 && objects > 0 {
+                    out.push((objects - 1, &stream[start..end]));
+                }
+            }
+            0x005D if depth == 1 && record.data.len() >= 8 => objects += 1,
+            _ => {}
+        }
+    }
+    // An object is one chart.
+    out.dedup_by_key(|(object, _)| *object);
+    out
+}
+
+/// What the chart numbered `number` is called from a drawing.
+fn chart_name(number: usize) -> String {
+    format!("../charts/chart{number}.xml")
 }
 
 /// The part of `stream` that is each tab's: from where the workbook says
@@ -306,6 +348,8 @@ fn font_place(fonts: &mut Vec<Font>, font: Font) -> Option<u16> {
 /// The most formats a file can have: a cell's record says its format in
 /// twelve bits.
 const MAX_FORMATS: usize = 1 << 12;
+/// The most charts of a workbook that are read.
+const MOST_CHARTS: usize = 10_000;
 /// The most fonts, which formats number in sixteen bits.
 const MAX_FONTS: usize = 1 << 16;
 /// The most bytes in a number format's code, a little more than Excel's
@@ -554,9 +598,10 @@ struct Tab {
     state: u8,
     /// Where its records are.
     at: usize,
-    /// Its place among the sheets that are read; `None` for a chart sheet
-    /// or a module.
+    /// Its place among the sheets that are read; `None` for a module.
     kept: Option<usize>,
+    /// It is a chart alone.
+    is_chart: bool,
 }
 
 /// A format of the list styles' and cells' formats share.
@@ -650,6 +695,8 @@ struct Converter {
     /// The package the theme is in.
     theme: Option<Vec<u8>>,
     images: Images,
+    /// The parts of the charts.
+    charts: Vec<String>,
     lost: Vec<&'static str>,
 }
 
@@ -843,11 +890,10 @@ impl Converter {
                 let kind = r.u8()?;
                 let name = short_text(r)?;
                 // Dialogs and old macros are in cells too.
-                let kept = matches!(kind, 0 | 1).then_some(self.kept);
+                let kept = matches!(kind, 0..=2).then_some(self.kept);
                 self.kept += usize::from(kept.is_some());
                 match kind {
                     1 => self.lose(OLD_MACROS),
-                    2 => self.lose("charts"),
                     6 => self.lose("macros"),
                     _ => {}
                 }
@@ -856,6 +902,7 @@ impl Converter {
                     state,
                     at,
                     kept,
+                    is_chart: kind == 2,
                 });
             }
             0x01AE => {
@@ -1425,17 +1472,53 @@ impl Converter {
                 r#"<sheet name="{}" sheetId="{number}"{state} r:id="rId{n}"/>"#,
                 text_value(&tab.name)
             );
+            let kind = if tab.is_chart {
+                "chartsheet"
+            } else {
+                "worksheet"
+            };
             let _ = write!(
                 related,
-                r#"<Relationship Id="rId{n}" Type="{OFFICE}worksheet" Target="worksheets/sheet{n}.xml"/>"#
+                r#"<Relationship Id="rId{n}" Type="{OFFICE}{kind}" Target="{kind}s/sheet{n}.xml"/>"#
             );
+            let is_chart = tab.is_chart;
             let own = [tab.name.clone()];
             let here = SheetRef::new(None, &own, 0, 0).prefix;
             self.here = here.unwrap_or_default();
             let mut sheet = Sheet::default();
+            if is_chart {
+                let chart = sheet.chart(&mut self, i, data, &looks);
+                drawings += 1;
+                part(
+                    format!("xl/drawings/drawing{drawings}.xml"),
+                    "drawing",
+                    drawings::of_chart_sheet(),
+                );
+                more.push((
+                    format!("xl/drawings/_rels/drawing{drawings}.xml.rels"),
+                    relationships(&format!(
+                        r#"<Relationship Id="rId1" Type="{OFFICE}chart" Target="{chart}"/>"#
+                    ))
+                    .into_bytes(),
+                ));
+                more.push((
+                    format!("xl/chartsheets/_rels/sheet{n}.xml.rels"),
+                    relationships(&format!(
+                        r#"<Relationship Id="drawing" Type="{OFFICE}drawing" Target="../drawings/drawing{drawings}.xml"/>"#
+                    ))
+                    .into_bytes(),
+                ));
+                let made = crate::package::chart_sheets::of_worksheet(&sheet.xml.xml());
+                part(
+                    format!("xl/chartsheets/sheet{n}.xml"),
+                    "spreadsheetml.chartsheet",
+                    made.unwrap_or_default(),
+                );
+                continue;
+            }
             sheet.read(&mut self, i, data);
             let mut links = std::mem::take(&mut sheet.relations);
-            let made = sheet.drawing(&mut self, &looks);
+            let made = sheet.drawing(&mut self, &looks, data);
             if let Some(drawing) = made.part {
                 drawings += 1;
                 part(
@@ -1492,6 +1575,14 @@ impl Converter {
                 format!("xl/worksheets/sheet{n}.xml"),
                 "spreadsheetml.worksheet",
                 sheet.xml.xml(),
+            );
+        }
+
+        for (i, chart) in std::mem::take(&mut self.charts).into_iter().enumerate() {
+            part(
+                format!("xl/charts/chart{}.xml", i + 1),
+                "drawingml.chart",
+                chart,
             );
         }
 
@@ -2110,6 +2201,112 @@ impl Sheet {
             let _ = self.record(book, tab, record);
         }
         self.write();
+    }
+
+    /// Reads a sheet that is a chart alone: its tab, its view and its page.
+    /// What its chart's part is called comes back.
+    fn chart(&mut self, book: &mut Converter, tab: usize, stream: &[u8], looks: &Looks) -> String {
+        self.properties = 0x4C1;
+        self.margins = [0.75, 0.75, 1., 1., 0.5, 0.5];
+        for record in substream(stream) {
+            // The others are those of the chart.
+            if matches!(
+                record.kind,
+                0x0014 | 0x0015 | 0x0026
+                    ..=0x0029
+                        | 0x004D
+                        | 0x0083
+                        | 0x0084
+                        | 0x00A1
+                        | 0x0862
+                        | 0x089C
+                        | 0x01BA
+                        | 0x023E
+            ) {
+                let _ = self.record(book, tab, record);
+            }
+        }
+        // Where it is not said how the page lies, a chart's lies on its side.
+        // One that never met a printer says nothing of the page.
+        if let Some([size @ .., _, _, _, _, _, _, flags]) = self
+            .page
+            .as_mut()
+            .and_then(|page| page.first_chunk_mut::<11>())
+            && *flags & 0x44 != 0
+        {
+            if *flags & 4 != 0 {
+                // The paper and the scale.
+                *size = [1, 0, 100, 0];
+            }
+            *flags &= !0x46;
+        }
+        self.write();
+        let mut lost = Vec::new();
+        let target = self.charts(book, looks, &[stream], &mut lost);
+        for what in lost {
+            book.lose(what);
+        }
+        target.into_iter().next().flatten().unwrap_or_else(|| {
+            book.lose("charts");
+            book.charts.push(charts::nothing());
+            chart_name(book.charts.len())
+        })
+    }
+
+    /// Makes the parts of the charts whose records `all` are: how each is
+    /// called from a drawing, unless it could not be read.
+    fn charts(
+        &self,
+        book: &mut Converter,
+        looks: &Looks,
+        all: &[&[u8]],
+        lost: &mut Vec<&'static str>,
+    ) -> Vec<Option<String>> {
+        let mut out = Vec::new();
+        let unread = std::cell::Cell::new(false);
+        for stream in all {
+            if book.charts.len() >= MOST_CHARTS {
+                out.push(None);
+                continue;
+            }
+            let made = charts::read(
+                stream,
+                &mut charts::Making {
+                    with: &mut Making {
+                        images: &mut book.images,
+                        fonts: &book.fonts,
+                        palette: &looks.palette,
+                        theme: &looks.theme,
+                        cells: Cells {
+                            lefts: Vec::new(),
+                            tops: Vec::new(),
+                        },
+                        lost: &mut |what| {
+                            if !lost.contains(&what) {
+                                lost.push(what);
+                            }
+                        },
+                    },
+                    codes: &book.codes,
+                    formula: &mut |tokens| match decode(&book.refs, tokens, &[], (0, 0)) {
+                        Some(Formula::Text(text)) => Some(text),
+                        _ => {
+                            unread.set(true);
+                            None
+                        }
+                    },
+                    from_1904: book.properties.contains(" date1904="),
+                },
+            );
+            out.push(made.map(|xml| {
+                book.charts.push(xml);
+                chart_name(book.charts.len())
+            }));
+        }
+        if unread.get() {
+            lost.push("some cells that charts show");
+        }
+        out
     }
 
     /// Reads the cells, their rows and formulas.
@@ -3074,8 +3271,8 @@ impl Sheet {
     }
 
     /// Its pictures and shapes, and the boxes of its notes.
-    fn drawing(&mut self, book: &mut Converter, looks: &Looks) -> Made {
-        let art = std::mem::take(&mut self.art);
+    fn drawing(&mut self, book: &mut Converter, looks: &Looks, stream: &[u8]) -> Made {
+        let mut art = std::mem::take(&mut self.art);
         if art.objects.is_empty() {
             return Made::default();
         }
@@ -3110,6 +3307,13 @@ impl Sheet {
             tops: starts(heights),
         };
         let mut lost = Vec::new();
+        let (places, streams): (Vec<usize>, Vec<&[u8]>) = charts_in(stream).into_iter().unzip();
+        let charts = self.charts(book, looks, &streams, &mut lost);
+        for (place, chart) in places.into_iter().zip(charts) {
+            if let Some(chart) = chart {
+                art.charts.insert(place, chart);
+            }
+        }
         let made = art.make(&mut Making {
             images: &mut book.images,
             fonts: &book.fonts,

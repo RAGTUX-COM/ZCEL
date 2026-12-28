@@ -8771,6 +8771,15 @@ under "Not planned" with its reason.
   - **L** (d) Charts, on sheets and as sheets, by the chart records of
     Excel 2003. Done when Excel reads back the same kinds, series, axes
     and titles from the corpus's charts.
+    - ~~Reading.~~ Done 2026-12-27: `binary/xls/charts.rs` makes the chart
+      part of the `.xlsx` from the records, held by `tests/xls_charts.rs`
+      against the `.xlsx` Excel wrote of the same charts. The looks are
+      those of the XML Excel 2007 and later put beside the older records,
+      if its checksum (`chart_sums.rs`) says that it is still theirs.
+      Left, and named: pictures and patterns that fill parts of a chart,
+      and shapes drawn inside one. Of an Excel 5.0 or 95 file charts are
+      not read.
+    - Left: writing.
   - **L** (e) Tables, sparklines left aside, PivotTables with their
     caches, form controls and macros. Done when Excel lists each again and
     macros run after a save as `.xls`.

@@ -88,6 +88,9 @@ ordinary code changes meet the optimised build before a tag.
   files are read, shown and kept when the file is saved as `.xlsx` or in
   place, with their text, links and the cells they are tied to, and are
   written when any workbook is saved as `.xls`.
+- Charts and chart sheets of `.xls` files are read and shown, and are in
+  the `.xlsx` saved of them. They are not written as `.xls` yet, which
+  the question before such a save says.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -524,8 +527,8 @@ ordinary code changes meet the optimised build before a tag.
   validation, filters, protection, names, print settings and document
   properties, where only their cells, formulas, names and merges were.
   Those with a password to open, or a protected structure, open too.
-  Charts, pictures, shapes, tables, PivotTables and macros are still left
-  out, which the message on opening says.
+  Tables, PivotTables and macros are still left out, which the message on
+  opening says.
 - `.xls` files older than Excel 97 are read the same way, where only
   their cells, formulas and names were: workbooks of Excel 5.0 and 95,
   and the single sheets of Excel 2 to 4.

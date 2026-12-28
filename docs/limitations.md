@@ -194,7 +194,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is refused.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: charts and chart sheets, form
+  `.xlsx` you save does not contain: form
   and ActiveX controls, tables and PivotTables (their cells stay, as plain
   values and formats), macros, connections and queries, custom views,
   scenarios, how sheets were consolidated, the sort a sheet remembers,
@@ -210,7 +210,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A formula zcel cannot decode keeps its value. Pictures in the format of
   the first Macs (PICT) are left out. In a file no Excel since 2007 has
   saved, a shape is read from its older properties: WordArt loses the form
-  of its letters, and some forms the places of their handles.
+  of its letters, and some forms the places of their handles, and a chart
+  has the plain colors, gradients and places Excel 2003 knew. Pictures and
+  patterns that fill parts of a chart, and shapes drawn inside one, are
+  left out. A PivotChart shows the values it was saved with and no longer
+  follows a PivotTable.
 - **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
   as later ones are, with the same things left out, and with their
   pictures and shapes left out too. A few colours that a

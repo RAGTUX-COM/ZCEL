@@ -505,16 +505,19 @@ fn an_excel_95_workbooks_links_and_texts_are_what_excel_reads_of_it() {
 }
 
 /// What zcel does not read from an .xls file, it says; its picture is the
-/// one of its twin.
+/// one of its twin, and its chart is there (`xls_charts.rs` looks at those).
 #[test]
-fn an_xls_workbooks_tables_and_charts_are_reported() {
+fn an_xls_workbooks_tables_are_reported() {
     assert_twin("objects.xls");
     let warnings = |name: &str| {
         let loaded = zcel_io::load(&twin(name)).unwrap();
         format!("{:?}", loaded.report.warnings())
     };
     let objects = warnings("objects.xls");
-    assert!(objects.contains("charts"), "{objects}");
+    assert!(!objects.contains("charts"), "{objects}");
+    let book = load("objects.xls");
+    let mut drawings = book.drawings(book.first_sheet());
+    assert!(drawings.any(|d| matches!(d.kind, zcel_core::DrawingKind::Chart(_))));
     assert!(!objects.contains("pictures"), "{objects}");
     let image = |name: &str| {
         let book = load(name);

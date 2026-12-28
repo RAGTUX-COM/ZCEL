@@ -97,6 +97,14 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     rewrite_zip(&mut zip, replaced, &removed, added)
 }
 
+/// The same of a worksheet's part `xml`, but for the drawing, which has
+/// the relationship `drawing`.
+pub(crate) fn of_worksheet(xml: &str) -> Option<String> {
+    let part = new_part(&Doc::parse(xml)?);
+    let body = part.strip_suffix("</chartsheet>")?;
+    Some(format!(r#"{body}<drawing r:id="drawing"/></chartsheet>"#))
+}
+
 /// A chart sheet part with what the worksheet `made` for it says of its
 /// tab, its view and its page.
 fn new_part(made: &Doc) -> String {
