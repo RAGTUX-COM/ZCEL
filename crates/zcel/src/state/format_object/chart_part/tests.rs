@@ -618,6 +618,10 @@ fn labels_say_words_of_their_own_and_what_cells_do() {
     assert!(!pane.option(ChartWhat::SaysCells).enabled);
     let cells = Value::Text("=$A$2:$A$4".to_owned());
     pane.put(ChartWhat::LabelCells, cells);
+    // With its sheet, without which Excel's labels do not follow the cells.
+    let series = pane.chart().plots[0].series[0].clone();
+    let read = series.labels().unwrap().cells.clone().unwrap();
+    assert_eq!(read.formula.as_deref(), Some("Sheet1!$A$2:$A$4"));
     pane.put(ChartWhat::SaysValue, Value::On(false));
     assert_eq!([0, 1, 2].map(|p| says(&pane, p)), ["Jan", "Feb", "Mar"]);
     // They follow the cells.

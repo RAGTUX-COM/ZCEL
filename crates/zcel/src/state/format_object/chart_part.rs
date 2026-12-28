@@ -1433,9 +1433,9 @@ impl GridState {
                 })
             });
         }
-        if !self.book.chart_formula_reads_cells(self.sheet, formula) {
+        let Some(formula) = self.book.chart_formula_in_full(self.sheet, formula) else {
             return false;
-        }
+        };
         let mut source = chart::Source::reading(formula);
         let said = self.book.chart_source(self.sheet, &source, false).0;
         source.cached = said
