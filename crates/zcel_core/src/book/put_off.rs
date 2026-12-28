@@ -59,8 +59,15 @@ impl Book {
         let left = std::mem::take(&mut self.calc.left).into_iter();
         let left: Vec<Addr> = left.filter(|c| self.calc.pending.remove(c)).collect();
         let asked = std::mem::take(&mut self.calc.left_asked);
-        if !left.is_empty() {
+        if left.is_empty() {
+            return;
+        }
+        if self.settings.automatic || asked {
             self.recalculate_left(&left, asked);
+        } else {
+            // An entry made while calculation is manual: what reads it
+            // waits.
+            self.recalculate(&left);
         }
     }
 
@@ -77,8 +84,11 @@ impl Book {
         if !self.settings.automatic {
             return;
         }
-        let waits_for_request =
-            |c: &Addr| self.settings.tables_on_request && self.is_data_table_anchor(*c);
+        // Unless it was, and that is still being gone on with.
+        let asked = |c: &Addr| self.calc.left_asked && self.calc.left.contains(c);
+        let waits_for_request = |c: &Addr| {
+            self.settings.tables_on_request && self.is_data_table_anchor(*c) && !asked(c)
+        };
         let waiting = self.calc.pending.iter().copied();
         self.calc.left = waiting.filter(|c| !waits_for_request(c)).collect();
     }
@@ -118,7 +128,7 @@ mod tests {
     use crate::formula::METER_SLICE;
     use crate::{
         Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellValue, LineEdit, SheetId,
-        StoredValue,
+        SortKey, StoredValue,
     };
 
     fn at(s: &str) -> CellRef {
@@ -419,6 +429,204 @@ mod tests {
         book.go_on_calculating();
         assert_eq!(show(&book), "5 10 1 2 10");
         assert!(!book.has_pending_calculation());
+    }
+
+    /// Commands that go through another way than an edit, on a book that a
+    /// stopped calculation left behind.
+    #[test]
+    fn whatever_is_done_meanwhile_the_end_has_every_value() {
+        type Work = fn(&mut Book, SheetId, SheetId);
+        let works: [(&str, Work); 12] = [
+            ("a sheet taken out and put back", |b, _, two| {
+                let taken = b.take_sheet(two).unwrap();
+                b.restore_sheet(taken);
+            }),
+            ("the sheet others read taken out", |b, one, _| {
+                b.remove_sheet(one).unwrap();
+            }),
+            ("a sheet copied", |b, one, _| {
+                b.duplicate_sheet(one).unwrap();
+            }),
+            ("a name changed", |b, _, _| {
+                b.define_name("twice", None, "=LAMBDA(x,x*3)").unwrap();
+            }),
+            ("a sheet renamed", |b, one, _| {
+                b.rename_sheet(one, "Other").unwrap();
+            }),
+            ("rows deleted", |b, one, _| {
+                b.edit_lines(one, LineEdit::delete(Axis::Rows, 3, 2))
+                    .unwrap();
+            }),
+            ("columns deleted and put back", |b, one, _| {
+                let undo = b.edit_lines(one, LineEdit::delete(Axis::Cols, 1, 2));
+                b.undo_lines(undo.unwrap());
+            }),
+            ("a sort", |b, one, _| {
+                let _ = b.sort(
+                    one,
+                    CellRange::new(at("A1"), at("C24")),
+                    &[SortKey::ascending(0)],
+                );
+            }),
+            ("a sort undone", |b, one, _| {
+                let range = CellRange::new(at("A1"), at("C24"));
+                if let Ok(undo) = b.sort(one, range, &[SortKey::descending(1)]) {
+                    b.undo_sort(undo);
+                }
+            }),
+            ("calculation made manual and back", |b, one, _| {
+                let was = b.calc_settings();
+                b.set_calc_settings(CalcSettings {
+                    automatic: false,
+                    ..was
+                });
+                b.set_input(one, at("B2"), "=A1+4").unwrap();
+                b.set_calc_settings(was);
+            }),
+            ("cells cleared", |b, one, _| {
+                b.clear_range(one, CellRange::new(at("B2"), at("D9")));
+            }),
+            ("a sheet calculated", |b, _, two| b.calculate_sheet(two)),
+        ];
+        let show = |book: &Book| -> Vec<String> {
+            let sheets = book.sheet_ids().into_iter();
+            sheets.flat_map(|s| all(book, s)).collect()
+        };
+        let finish = |book: &mut Book| {
+            book.take_up_calculation();
+            while book.has_calculation_left() {
+                book.go_on_calculating();
+            }
+        };
+        METER_SLICE.set(Some(50));
+        let (mut tried, mut passed_over) = (0, 0);
+        for seed in 1..=6u64 {
+            let mut dice = Dice(seed.wrapping_mul(0xD1B5_4A32_D192_ED03));
+            let (mut book, one) = book(&mut dice);
+            let two = book.add_sheet(None, None).unwrap();
+            let far: Vec<_> = (0..20)
+                .map(|row| {
+                    let text = match row % 3 {
+                        0 => format!("=Sheet1!{}+1", cell(&mut dice)),
+                        1 => "=SUM(Sheet1!A:C)".to_owned(),
+                        _ => format!("=SUM(SEQUENCE(90))*0+A{row}"),
+                    };
+                    (two, CellRef::new(row, 0), text)
+                })
+                .collect();
+            book.apply(&far);
+            let edits: Vec<_> = (0..3)
+                .map(|_| {
+                    let at = CellRef::new(dice.roll(ROWS), dice.roll(COLS));
+                    (one, at, input(&mut dice))
+                })
+                .collect();
+            for (told, work) in &works {
+                let mut whole = book.clone();
+                whole.apply(&edits);
+                work(&mut whole, one, two);
+                let shown = show(&whole);
+                whole.calculate_all();
+                // What arrays on circles of their own show is a matter of
+                // the way there, stopped or not.
+                if show(&whole) != shown {
+                    passed_over += 1;
+                    continue;
+                }
+                for asks in (1..).map(|n| n * n * 2 + 1) {
+                    let Some(half) = stopped(&book, asks, |b| drop(b.apply(&edits))) else {
+                        break;
+                    };
+                    for ended in [false, true] {
+                        let mut half = half.clone();
+                        if ended {
+                            half.leave_calculation();
+                        }
+                        work(&mut half, one, two);
+                        finish(&mut half);
+                        let shown = show(&half);
+                        assert!(!half.has_pending_calculation(), "{told}, seed {seed}");
+                        half.calculate_all();
+                        assert_eq!(shown, show(&half), "{told}, seed {seed}, asked {asks}");
+                        tried += 1;
+                    }
+                }
+            }
+        }
+        METER_SLICE.set(None);
+        assert!(tried > 300, "{tried}");
+        assert!(passed_over < 24, "{passed_over}");
+    }
+
+    /// With manual calculation what reads an entry waits for F9, however
+    /// long the entry takes.
+    #[test]
+    fn a_long_entry_under_manual_calculation_is_calculated_alone() {
+        METER_SLICE.set(Some(50));
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let cells = [("A1", "1"), ("A2", "=A1+1"), ("A3", "=A2+1")];
+        book.apply(&cells.map(|(cell, input)| (s, at(cell), input.to_owned())));
+        book.set_calc_settings(CalcSettings {
+            automatic: false,
+            ..CalcSettings::default()
+        });
+        let edit = [(s, at("A1"), "=SUM(SEQUENCE(500))".to_owned())];
+        let mut half = stopped(&book, 3, |b| drop(b.apply(&edit))).unwrap();
+        half.go_on_calculating();
+        let show = |book: &Book| ["A1", "A2", "A3"].map(|c| book.display(s, at(c)).unwrap());
+        assert_eq!(show(&half), ["125250", "2", "3"]);
+        assert!(half.has_pending_calculation() && !half.has_calculation_left());
+        // F9 is for all of them, stopped or not.
+        let mut half = stopped(&half, 3, Book::calculate_now).unwrap();
+        half.go_on_calculating();
+        assert_eq!(show(&half), ["125250", "125251", "125252"]);
+        assert!(!half.has_pending_calculation());
+        METER_SLICE.set(None);
+    }
+
+    /// Data tables left out of automatic calculation, which F9 is for.
+    #[test]
+    fn a_change_meanwhile_leaves_f9_its_data_tables() {
+        METER_SLICE.set(Some(50));
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let cells = [
+            ("A1", "1"),
+            ("D4", "=SUM(SEQUENCE(300))*0+A1*B1"),
+            ("C5", "2"),
+        ];
+        book.apply(&cells.map(|(cell, input)| (s, at(cell), input.to_owned())));
+        book.set_calc_settings(CalcSettings {
+            tables_on_request: true,
+            ..CalcSettings::default()
+        });
+        let table = CellRange::new(at("C4"), at("D5"));
+        book.make_data_table(s, table, None, Some(at("A1")))
+            .unwrap();
+        book.set_input(s, at("B1"), "3").unwrap();
+        let mut half = stopped(&book, 4, Book::calculate_now).unwrap();
+        half.set_input(s, at("F1"), "1").unwrap();
+        half.take_up_calculation();
+        half.go_on_calculating();
+        assert_eq!(half.display(s, at("D5")).as_deref(), Some("6"));
+        assert!(!half.has_pending_calculation());
+        METER_SLICE.set(None);
+    }
+
+    /// A rule for entries, say, that is asked after the moment a
+    /// calculation may take has passed.
+    #[test]
+    fn a_formula_worked_out_by_itself_is_not_stopped() {
+        METER_SLICE.set(Some(50));
+        let book = Book::new();
+        let s = book.first_sheet();
+        let run = CalcRun::new();
+        run.stop();
+        let rule = crate::formula::parse_with("SUM(SEQUENCE(500))", &|_| None).unwrap();
+        let value = run.watch(|| crate::formula::evaluate(&rule, &book, s));
+        assert_eq!(value, CellValue::Number(125_250.));
+        METER_SLICE.set(None);
     }
 
     #[test]

@@ -334,6 +334,12 @@ impl Book {
         !self.calc.pending.is_empty() || !self.calc.unfinished.is_empty()
     }
 
+    /// A count that goes up with every calculation a change or a request
+    /// made, to tell whether one did.
+    pub fn calculations(&self) -> u64 {
+        self.calc.times
+    }
+
     pub fn calc_settings(&self) -> CalcSettings {
         self.settings
     }
@@ -369,6 +375,7 @@ impl Book {
     }
 
     pub(super) fn recalculate_now(&mut self, changed: &[Addr]) {
+        self.calc.times += 1;
         self.recalculate_as(changed, true);
     }
 
@@ -1196,6 +1203,8 @@ pub(super) struct Calc {
     /// What a calculation that was stopped left and is to go on with,
     /// all of it `pending` until something else calculates it.
     pub(super) left: BTreeSet<Addr>,
+    /// See [`Book::calculations`].
+    times: u64,
     /// Somebody asked for the one that left it.
     pub(super) left_asked: bool,
     /// Formulas, and data tables by first result cell, that calculating

@@ -153,6 +153,16 @@ pub(crate) fn within<T: Send>(room: Room, work: impl Fn() -> T + Sync) -> (T, Sp
     })
 }
 
+/// [`within`] for a formula that is worked out by itself, as that of a rule
+/// for entries is: a run that stops calculations does not stop it, since
+/// nobody would go on with it. Inside a formula it is part of that.
+pub(crate) fn alone<T: Send>(room: Room, work: impl Fn() -> T + Sync) -> (T, Spent) {
+    match METER.with(|m| m.open.get()) {
+        true => within(room, work),
+        false => calc_run::within(None, || within(room, work)),
+    }
+}
+
 /// Runs `work` for [`within`], and says as well whether it wanted more of
 /// the stack than it may have.
 fn run<T>(room: Room, work: &impl Fn() -> T) -> (T, Spent, bool) {
