@@ -632,7 +632,9 @@ fn prepare_here(
                 .map(|&s| book.file_sheet_id(s))
                 .collect();
             // Only a book loaded from a package has one to save into.
-            let from_file = file_ids.iter().any(Option::is_some);
+            // Of a copy whose original is deleted, the drawings are in it.
+            let from_file = file_ids.iter().any(Option::is_some)
+                || (book.sheet_ids().iter()).any(|&s| book.drawings_file_sheet(s).is_some());
             let source = from_file.then(source).flatten();
             if from_file && source.is_none() {
                 damaged.push(NOT_READ.to_owned());

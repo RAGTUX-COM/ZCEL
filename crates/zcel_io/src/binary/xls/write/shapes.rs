@@ -37,6 +37,9 @@ const EMU: f64 = 9525.;
 const MOST_DEEP: usize = 32;
 /// The most points of a shape's outline that are written.
 const MOST_POINTS: usize = 8000;
+/// The most that shapes as the .xlsx package has them, with their images,
+/// may take of a file.
+const MOST_BESIDE: usize = 128 << 20;
 /// How a shape's part says that a picture was cut or changed in ways the
 /// format has no property for.
 const EFFECTS: &str = "some effects of pictures";
@@ -76,6 +79,10 @@ pub(super) struct Images {
     /// Those of the package's parts read, and their numbers here.
     parts: HashMap<String, Option<Arc<Picture>>>,
     numbers: HashMap<usize, Option<u32>>,
+    /// How much the shapes' own packages take so far.
+    beside: usize,
+    /// The sizes of the parts in them, by their names.
+    sizes: HashMap<String, usize>,
 }
 
 impl Images {
@@ -301,10 +308,20 @@ fn declared(spaces: &Spaces, tag: &Tag) -> Spaces {
 
 /// Where a shape is: over cells, or in a group.
 enum At {
-    /// How it moves with its cells, and its corners.
-    Cells(u16, [u16; 8]),
+    /// How it moves with its cells, its corners, and whether it is locked
+    /// and printed, as its object says.
+    Cells(u16, [u16; 8], u16),
     /// In the space of the group around it.
     Group,
+}
+
+impl At {
+    fn flags(&self) -> u16 {
+        match self {
+            Self::Cells(.., flags) => *flags,
+            Self::Group => 0x11,
+        }
+    }
 }
 
 /// A connector and the shapes it joins: the piece it is, and at each end
@@ -473,6 +490,9 @@ impl Writer<'_> {
                 self.lost.add("ink, which becomes a picture");
                 false
             }
+            // What stands for a control or another program's object, which is
+            // named with those.
+            "sp" if element.xml.contains(":compatExt ") => true,
             "sp" | "cxnSp" | "pic" | "grpSp" => {
                 let wrapped = wrapped(&element.xml, spaces);
                 let Some(object) = self.read(&wrapped, drawing) else {
@@ -489,7 +509,11 @@ impl Writer<'_> {
                     ObjectKind::Group { space, .. } if deep < MOST_DEEP => {
                         self.group(*space, &found, at, drawing, deep, out);
                     }
-                    _ => return false,
+                    ObjectKind::Group { .. } => {
+                        self.lost.add("some shapes");
+                        return false;
+                    }
+                    ObjectKind::Unknown(_) => return false,
                 }
                 true
             }
@@ -549,7 +573,7 @@ impl Writer<'_> {
         let mut art = part_of(0x0F, 0xF003, own.len() + members);
         art.extend(own);
         // What is empty has a part that ends its list of parts.
-        let object = object(0, 0, 0x6011, &[6, 0, 2, 0, 0, 0]);
+        let object = object(0, 0, 0x6000 | at.flags(), &[6, 0, 2, 0, 0, 0]);
         out.pieces[place] = Piece {
             art,
             object,
@@ -685,6 +709,9 @@ impl Writer<'_> {
         let package = if picture && unsaid.is_empty() {
             None
         } else {
+            if !picture {
+                unsaid.push("some looks of shapes");
+            }
             self.beside(found, at, drawing)
         };
         if package.is_none() {
@@ -720,7 +747,7 @@ impl Writer<'_> {
         }
         out.pieces.push(Piece {
             art,
-            object: object(number, 0, 0x6011, &more),
+            object: object(number, 0, 0x6000 | at.flags(), &more),
             text,
             number_at: 16,
         });
@@ -946,6 +973,17 @@ impl Writer<'_> {
         {
             unsaid.push(EFFECTS);
         }
+        let xml = &found.element.xml;
+        // Its title, that it says nothing, that its sides may change apart,
+        // and its depth.
+        if xml.contains(" title=\"")
+            || xml.contains("decorative ")
+            || !xml.contains(" noChangeAspect=\"1\"")
+            || xml.contains("<a:scene3d")
+            || xml.contains("<a:sp3d")
+        {
+            unsaid.push("some settings of pictures");
+        }
         if found.element.xml.contains("svgBlip ") {
             unsaid.push("SVG pictures, which become plain ones");
         }
@@ -1053,21 +1091,38 @@ impl Writer<'_> {
         if !matches!(&*found.element.name, "xdr:sp" | "xdr:cxnSp" | "xdr:pic") {
             return None;
         }
+        let room = MOST_BESIDE.saturating_sub(self.drawings.images.beside);
+        let mut size = found.element.xml.len();
+        if size > room {
+            return None;
+        }
         let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
         let mut relations = String::new();
         let mut kinds = String::new();
-        for (id, link) in drawing.links {
-            let used = format!("=\"{id}\"");
-            if !found.element.xml.contains(&used) {
+        let mut used: Vec<&str> = found.element.xml.split('"').skip(1).step_by(2).collect();
+        used.sort_unstable();
+        used.dedup();
+        for id in used {
+            let Some(link) = drawing.links.get(id) else {
                 continue;
-            }
+            };
             let (target, mode) = if link.external {
                 (link.target.clone(), " TargetMode=\"External\"")
             } else if link.kind == "hyperlink" {
                 let place = link.target.split_once('#')?.1;
                 (format!("#{place}"), "")
             } else {
+                let known = self.drawings.images.sizes.get(&link.target);
+                if known.is_some_and(|known| size + known > room) {
+                    return None;
+                }
                 let picture = bytes(self.archive, &link.target)?;
+                let sizes = &mut self.drawings.images.sizes;
+                sizes.insert(link.target.clone(), picture.len());
+                size += picture.len();
+                if size > room {
+                    return None;
+                }
                 let extension = link.target.rsplit_once('.')?.1.to_ascii_lowercase();
                 let name = format!("media/image{}.{extension}", parts.len() + 1);
                 let kind = match &*extension {
@@ -1106,7 +1161,7 @@ impl Writer<'_> {
                 ),
                 String::new(),
             ),
-            At::Cells(moves, [c1, x1, r1, y1, c2, x2, r2, y2]) => {
+            At::Cells(moves, [c1, x1, r1, y1, c2, x2, r2, y2], _) => {
                 // How it goes with its cells, which is told in both.
                 let (edit, marks) = match moves & 3 {
                     0 => ("", ""),
@@ -1184,7 +1239,9 @@ impl Writer<'_> {
             ));
         }
         all.extend(parts);
-        super::super::super::zip_parts(all.into_iter()).ok()
+        let package = super::super::super::zip_parts(all.into_iter()).ok()?;
+        self.drawings.images.beside += package.len();
+        Some(package)
     }
 }
 
@@ -1311,9 +1368,8 @@ fn place_of(tag: &Tag, parts: &[Child], sizes: &Sizes) -> Option<At> {
             x -= f64::from(sizes.width(c));
             c += 1;
         }
-        while r < 65_536 && y > f64::from(sizes.height(r)) {
-            y -= f64::from(sizes.height(r));
-            r += 1;
+        if r < 65_536 && y > f64::from(sizes.height(r)) {
+            (r, y) = sizes.below(r, y);
         }
         [(c, x), (r, y)]
     };
@@ -1337,7 +1393,13 @@ fn place_of(tag: &Tag, parts: &[Child], sizes: &Sizes) -> Option<At> {
     if from[0].0 > 255 || from[1].0 > 65_535 {
         return None;
     }
-    Some(At::Cells(moves, sizes.place(from, to)))
+    let about = find("clientData").and_then(|p| split_element(&p.xml));
+    let is = |name: &str| {
+        let said = about.as_ref().and_then(|(tag, _)| tag.get(name));
+        !matches!(said.as_deref(), Some("0" | "false"))
+    };
+    let flags = u16::from(is("fLocksWithSheet")) | u16::from(is("fPrintsWithSheet")) << 4;
+    Some(At::Cells(moves, sizes.place(from, to), flags))
 }
 
 /// The part that says what kind of shape it is, and how it is flipped. Its
@@ -1361,7 +1423,7 @@ fn kind_part(kind: u16, more: u32, object: &Object, at: &At) -> Vec<u8> {
 fn place_part(object: &Object, at: &At) -> Vec<u8> {
     let mut data = Vec::new();
     match at {
-        At::Cells(moves, corners) => {
+        At::Cells(moves, corners, _) => {
             data.u16(*moves);
             for corner in corners {
                 data.u16(*corner);

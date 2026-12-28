@@ -31,6 +31,9 @@ const MOST_OF_SHAPE: u64 = 4 << 20;
 /// EMU to the pixel.
 const EMU: f64 = 9525.;
 
+/// The most namespaces taken from one tag.
+const MOST_SPACES: usize = 100;
+
 const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const HD_PHOTO: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
@@ -247,9 +250,12 @@ fn bitmap(data: &[u8]) -> Option<Vec<u8>> {
         (used, _) => used.min(256),
     };
     let masks = if packing == 3 && head == 40 { 12 } else { 0 };
-    let start = 14 + head.checked_add(colors * if head == 12 { 3 } else { 4 } + masks)?;
+    let start = head
+        .checked_add(colors * if head == 12 { 3 } else { 4 } + masks)?
+        .checked_add(14)?;
+    let size = u32::try_from(data.len()).ok()?.checked_add(14)?;
     let mut out = b"BM".to_vec();
-    out.extend((data.len() as u32 + 14).to_le_bytes());
+    out.extend(size.to_le_bytes());
     out.extend([0; 4]);
     out.extend(start.to_le_bytes());
     out.extend(data);
@@ -259,10 +265,12 @@ fn bitmap(data: &[u8]) -> Option<Vec<u8>> {
 /// A small image of two colours, `file`, with others for them: a pattern's
 /// own say only which dots are in front, which are the dark ones.
 fn tile_in(file: &[u8], [front, back]: [[u8; 3]; 2]) -> Option<Vec<u8>> {
-    let mut image = crate::raster::unpacked(file)?.into_rgba8();
-    if image.width() > 64 || image.height() > 64 {
+    // Asked before it is unpacked: every pair of colours is.
+    let size = Picture::from_bytes(file.to_vec(), None)?.pixel_size()?;
+    if size.0 > 64 || size.1 > 64 {
         return None;
     }
+    let mut image = crate::raster::unpacked(file)?.into_rgba8();
     for dot in image.pixels_mut() {
         let light: u32 = dot.0[..3].iter().map(|&c| u32::from(c)).sum();
         let [r, g, b] = if light < 384 { front } else { back };
@@ -364,6 +372,12 @@ pub(super) struct Kind {
     pub number: u16,
     /// Another program's document, or a picture of cells.
     pub linked: bool,
+    /// The second of the two.
+    pub camera: bool,
+    /// Whether it may be changed on a protected sheet, and whether it is
+    /// left out on paper.
+    pub unlocked: bool,
+    pub unprinted: bool,
 }
 
 impl Kind {
@@ -471,6 +485,7 @@ impl Art {
             relations: HashMap::new(),
             links: 0,
             corners: None,
+            numbers: HashMap::new(),
             out: Made::default(),
             with,
         };
@@ -486,6 +501,8 @@ impl Art {
                 maker.miss(*object);
             }
         }
+        let rules = sheet.and_then(|p| p.parts().find(|p| p.kind == 0xF005));
+        let xml = joints(&xml, rules, &maker.numbers);
         let mut out = maker.out;
         if !xml.is_empty() {
             out.part = Some(format!("{DECLARATION}<xdr:wsDr {SPACES}>{xml}</xdr:wsDr>"));
@@ -510,6 +527,42 @@ fn is_cut_the_same(shape: &Shape, drawn: &Drawn) -> bool {
     old == [0.; 4] || !old.into_iter().zip(fill.crop).any(far)
 }
 
+/// `xml` with what each connector joins in the place kept for it, as the
+/// drawing's rules say: `numbers` are the shapes' in the part.
+fn joints(xml: &str, rules: Option<Part>, numbers: &HashMap<u32, u32>) -> String {
+    let mut ends: HashMap<u32, String> = HashMap::new();
+    for rule in rules.into_iter().flat_map(Part::parts) {
+        if rule.kind != 0xF012 {
+            continue;
+        }
+        let mut r = Bytes(rule.data);
+        let mut all = [0; 6];
+        for value in &mut all {
+            *value = r.u32().unwrap_or(0);
+        }
+        let [_, first, last, connector, start, end] = all;
+        let mut said = String::new();
+        for (name, shape, site) in [("stCxn", first, start), ("endCxn", last, end)] {
+            if let Some(id) = numbers.get(&shape).filter(|_| shape != 0 && site < 1000) {
+                let _ = write!(said, r#"<a:{name} id="{id}" idx="{site}"/>"#);
+            }
+        }
+        ends.insert(connector, said);
+    }
+    let mut pieces = xml.split(PLACE);
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+    while let (Some(number), Some(rest)) = (pieces.next(), pieces.next()) {
+        let said = number.parse().ok().and_then(|n: u32| ends.get(&n));
+        out += said.map_or("", String::as_str);
+        out += rest;
+    }
+    out
+}
+
+/// What is about the number of a connector, in the place of what it joins
+/// until all shapes have their numbers. No text of a file has it.
+const PLACE: char = '\u{1}';
+
 struct Maker<'a, 'b, 'c> {
     art: &'a Art,
     /// The objects that a shape was found for.
@@ -517,8 +570,11 @@ struct Maker<'a, 'b, 'c> {
     /// The numbers shapes have in the part made, and the next one free.
     ids: HashSet<u32>,
     next: u32,
-    /// The relationship of each thing referred to.
-    relations: HashMap<String, String>,
+    /// The number in the part of each shape read by its older properties,
+    /// or by its newer form, by its number in the drawing.
+    numbers: HashMap<u32, u32>,
+    /// The relationship of each thing referred to, by its kind and that.
+    relations: HashMap<(String, String), String>,
     /// How many relationships there are.
     links: u32,
     /// The corners of a picture that says them itself.
@@ -658,6 +714,15 @@ impl<'a> Maker<'a, '_, '_> {
             1 | 2 => r#" editAs="oneCell""#,
             _ => r#" editAs="absolute""#,
         };
+        let mut about = String::new();
+        for (set, name) in [
+            (object.unlocked, "fLocksWithSheet"),
+            (object.unprinted, "fPrintsWithSheet"),
+        ] {
+            if set {
+                about += &attr(name, 0);
+            }
+        }
         let corner = |name: &str, c: u16, r: u16, (x, y): (f64, f64)| {
             format!(
                 "<xdr:{name}><xdr:col>{c}</xdr:col><xdr:colOff>{x}</xdr:colOff><xdr:row>{r}</xdr:row><xdr:rowOff>{y}</xdr:rowOff></xdr:{name}>"
@@ -668,7 +733,7 @@ impl<'a> Maker<'a, '_, '_> {
         });
         let _ = write!(
             out,
-            "<xdr:twoCellAnchor{kind}>{corners}{inside}<xdr:clientData/></xdr:twoCellAnchor>"
+            "<xdr:twoCellAnchor{kind}>{corners}{inside}<xdr:clientData{about}/></xdr:twoCellAnchor>"
         );
     }
 
@@ -686,7 +751,9 @@ impl<'a> Maker<'a, '_, '_> {
                 return self.miss(object);
             }
             // What shows of it is a picture.
-            if object.linked {
+            if object.camera {
+                (self.with.lost)("the cells linked pictures show");
+            } else if object.linked {
                 (self.with.lost)("embedded objects");
             }
         }
@@ -705,6 +772,7 @@ impl<'a> Maker<'a, '_, '_> {
             return;
         }
         if deep == MOST_DEEP {
+            (self.with.lost)("some shapes");
             return;
         }
         let [l, t, r, b] = shape.space.unwrap_or_default().map(f64::from);
@@ -739,6 +807,7 @@ impl<'a> Maker<'a, '_, '_> {
     /// What says a shape's name and its number in the part.
     fn named(&mut self, shape: &Shape) -> String {
         let id = self.id((shape.number & 0x3FF) + 1);
+        self.numbers.entry(shape.number).or_insert(id);
         let mut out = format!("<xdr:cNvPr{}", attr("id", id));
         out += &attr("name", shape.properties.text(0x0380));
         let about = shape.properties.text(0x0381);
@@ -785,7 +854,8 @@ impl<'a> Maker<'a, '_, '_> {
 
     /// The relationship to `target`, of the kind `kind`.
     fn relation(&mut self, kind: &str, target: &str, external: bool) -> String {
-        if let Some(id) = self.relations.get(target) {
+        let key = (kind.to_owned(), target.to_owned());
+        if let Some(id) = self.relations.get(&key) {
             return id.clone();
         }
         self.links += 1;
@@ -800,7 +870,7 @@ impl<'a> Maker<'a, '_, '_> {
             r#"<Relationship Id="{id}" Type="{kind}"{}{mode}/>"#,
             attr("Target", target)
         );
-        self.relations.insert(target.to_owned(), id.clone());
+        self.relations.insert(key, id.clone());
         id
     }
 
@@ -815,7 +885,7 @@ impl<'a> Maker<'a, '_, '_> {
     fn pattern(&mut self, number: Option<u32>, colors: [[u8; 3]; 2]) -> Option<String> {
         let place = (number? as usize).checked_sub(1)?;
         let [front, back] = colors.map(hex);
-        let key = format!("{place} {front} {back}");
+        let key = ("pattern".to_owned(), format!("{place} {front} {back}"));
         if let Some(id) = self.relations.get(&key) {
             return Some(id.clone());
         }
@@ -844,6 +914,9 @@ impl<'a> Maker<'a, '_, '_> {
             return None;
         }
         let mut zip = zip::ZipArchive::new(Cursor::new(blob)).ok()?;
+        if zip.index_for_name("drs/e2oDoc.xml").is_some() {
+            (self.with.lost)("SmartArt, which is a picture now,");
+        }
         // Its parts have the names Excel gives them.
         let names = [
             "drs/shapexml.xml",
@@ -853,14 +926,16 @@ impl<'a> Maker<'a, '_, '_> {
         let name = names.iter().find(|n| zip.index_for_name(n).is_some())?;
         let used = &mut self.with.images.unpacked;
         let xml = unpacked(zip.by_name(name).ok()?, MOST_OF_SHAPE, used)?;
-        let xml = String::from_utf8(xml).ok()?;
+        let xml = String::from_utf8(xml).ok()?.replace(PLACE, "");
         let root = Doc::parse(&xml)?;
         let mut spaces = Vec::new();
+        // Those of what is further in come later, and hold.
         let mut add = |tag: &crate::package::Tag| {
-            for (name, value) in &tag.attrs {
+            for (name, value) in tag.attrs.iter().take(MOST_SPACES) {
                 if let Some(prefix) = name.strip_prefix("xmlns:")
                     && !matches!(prefix, "xdr" | "a" | "r")
                 {
+                    spaces.retain(|(known, _): &(String, String)| known != name);
                     spaces.push((name.clone(), value.clone()));
                 }
             }
@@ -896,6 +971,7 @@ impl<'a> Maker<'a, '_, '_> {
         if zip.index_for_name(&related).is_some() {
             let used = &mut self.with.images.unpacked;
             let list = unpacked(zip.by_name(&related).ok()?, MOST_OF_SHAPE, used)?;
+            let mut names = HashMap::new();
             for relation in crate::package::children(&String::from_utf8(list).ok()?) {
                 let (tag, _) = split_element(&relation.xml)?;
                 let (id, target) = (tag.get("Id")?, tag.get("Target")?);
@@ -928,10 +1004,9 @@ impl<'a> Maker<'a, '_, '_> {
                     };
                     self.relation(kind, &format!("../media/{name}"), false)
                 };
-                // No name of one written is one that is still to come.
-                xml = xml.replace(&format!("=\"{id}\""), &format!("=\"\u{1}{new}\""));
+                names.insert(id, new);
             }
-            xml = xml.replace('\u{1}', "");
+            xml = renamed(&xml, &names);
         }
         let anchor = format!("<xdr:a {SPACES}>{xml}</xdr:a>");
         // What a picture shows does not matter here, only that it is there.
@@ -957,6 +1032,7 @@ impl<'a> Maker<'a, '_, '_> {
         let (tag, _) = split_element(&format!("{}/>", xml[start..end].trim_end_matches('/')))?;
         let wanted = tag.get("id")?.parse().ok()?;
         let id = self.id(wanted);
+        self.numbers.entry(shape.number).or_insert(id);
         if id != wanted {
             let of = format!(r#" id="{wanted}""#);
             let new = xml[start..end].replacen(&of, &format!(r#" id="{id}""#), 1);
@@ -1319,6 +1395,10 @@ impl<'a> Maker<'a, '_, '_> {
             (self.with.lost)("some pictures");
             return;
         };
+        // Of a file, or of an address.
+        if p.get(0x0106).is_some_and(|flags| flags & 3 != 0) {
+            (self.with.lost)("the files that pictures are linked to");
+        }
         let mut changes = String::new();
         if let Some(from) = p.get(0x0107).filter(|c| *c != u32::MAX) {
             let color = hex(self.color(from, [255; 3]));
@@ -1394,7 +1474,8 @@ impl<'a> Maker<'a, '_, '_> {
         if connects {
             let _ = write!(
                 out,
-                r#"<xdr:cxnSp macro=""><xdr:nvCxnSpPr>{name}<xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>{look}</xdr:cxnSp>"#
+                r#"<xdr:cxnSp macro=""><xdr:nvCxnSpPr>{name}<xdr:cNvCxnSpPr>{PLACE}{}{PLACE}</xdr:cNvCxnSpPr></xdr:nvCxnSpPr>{look}</xdr:cxnSp>"#,
+                shape.number
             );
             return;
         }
@@ -1605,6 +1686,32 @@ impl<'a> Maker<'a, '_, '_> {
         }
         out + "</a:rPr>"
     }
+}
+
+/// `xml` with other names for its relationships: all at once, as one's new
+/// name may be another's old one.
+fn renamed(xml: &str, names: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(at) = rest.find(" r:") {
+        let (before, tail) = rest.split_at(at);
+        out += before;
+        let value = tail.split_once("=\"").and_then(|(name, value)| {
+            let is_name = name[3..].bytes().all(|b| b.is_ascii_alphanumeric());
+            let end = value.find('"').filter(|_| is_name)?;
+            Some((name, &value[..end], &value[end..]))
+        });
+        let Some((name, value, after)) = value else {
+            out += " r:";
+            rest = &tail[3..];
+            continue;
+        };
+        out += name;
+        out += "=\"";
+        out += names.get(value).map_or(value, String::as_str);
+        rest = after;
+    }
+    out + rest
 }
 
 /// The names of the theme's colours, by the numbers fonts have for them.

@@ -1049,6 +1049,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook with a copied sheet is saved when a shape of it has a link to
+  a place in the workbook, which failed, and the copy keeps its shapes when
+  every sheet that was in the file is deleted, where only its pictures and
+  charts were left.
 - Opening an `.xls` file now says that scenarios, consolidation settings,
   pictures in headers and behind sheets, embedded objects, drop-down
   lists, dialog sheets, macros of Excel 4, links to other programs,

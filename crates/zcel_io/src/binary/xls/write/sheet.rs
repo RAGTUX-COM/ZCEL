@@ -790,6 +790,8 @@ pub(super) struct Sizes {
     width: u32,
     heights: HashMap<u32, u32>,
     height: u32,
+    /// Where each row starts, once something asks how far down it is.
+    tops: std::cell::OnceCell<Vec<u64>>,
 }
 
 /// Points as pixels.
@@ -820,7 +822,24 @@ impl Sizes {
             height: format
                 .and_then(|f| number(f, "defaultRowHeight"))
                 .map_or(20, pixels),
+            tops: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The row `down` pixels below the start of `row`, and how far in it.
+    pub(super) fn below(&self, row: u32, down: f64) -> (u32, f64) {
+        let tops = self.tops.get_or_init(|| {
+            let mut at = 0;
+            let ends = (0..65_536).map(|row| {
+                at += u64::from(self.height(row));
+                at
+            });
+            [0].into_iter().chain(ends).collect()
+        });
+        let at = tops[row.min(65_536) as usize] as f64 + down;
+        // The last that starts there or before; at the end of one, that one.
+        let row = tops.partition_point(|top| (*top as f64) < at).max(1) - 1;
+        (row as u32, at - tops[row] as f64)
     }
 
     pub(super) fn width(&self, col: u32) -> u32 {

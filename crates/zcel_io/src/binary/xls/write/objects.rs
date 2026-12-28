@@ -195,7 +195,7 @@ impl Writer<'_> {
         sizes: &Sizes,
         out: &mut Records,
     ) {
-        let mut notes = self.notes(part_name, sizes);
+        let mut notes = self.notes(root, part_name, sizes);
         let arrows = arrows(root);
         let own = notes.len() + arrows.len();
         let of_sheet = links(self.archive, part_name);
@@ -317,7 +317,7 @@ impl Writer<'_> {
     }
 
     /// The notes of a sheet, in the order of their cells.
-    fn notes(&mut self, sheet: &str, sizes: &Sizes) -> Vec<Note> {
+    fn notes(&mut self, whole: &Node, sheet: &str, sizes: &Sizes) -> Vec<Note> {
         let of_sheet = links(self.archive, sheet);
         let target = |kind: &str| {
             let link = of_sheet.values().find(|link| link.kind == kind);
@@ -326,7 +326,10 @@ impl Writer<'_> {
         let Some(root) = target("comments").and_then(|name| part(self.archive, name)) else {
             return Vec::new();
         };
-        let boxes = self.boxes(target("vmlDrawing"));
+        // The pictures of headers are in a drawing of the same kind.
+        let own = whole.child("legacyDrawing").and_then(|d| d.get("r:id"));
+        let own = own.and_then(|id| of_sheet.get(id));
+        let boxes = self.boxes(own.map(|link| link.target.as_str()));
         let threads: HashMap<_, _> = target("threadedComment")
             .and_then(|name| self.archive.read_entry(name))
             .map_or_else(Vec::new, |xml| read_threads(&xml, &self.persons))

@@ -613,6 +613,8 @@ struct Book {
 struct Converter {
     refs: Refs,
     tabs: Vec<Tab>,
+    /// The number each has for as long as it is in the workbook.
+    numbers: Vec<u16>,
     /// How many of them are read.
     kept: usize,
     fonts: Vec<Font>,
@@ -826,6 +828,14 @@ impl Converter {
                     palette.push(format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
                 }
                 self.out.palette = palette;
+            }
+            0x013D => {
+                self.numbers =
+                    r.0.as_chunks()
+                        .0
+                        .iter()
+                        .map(|n| u16::from_le_bytes(*n))
+                        .collect()
             }
             0x0085 => {
                 let at = r.u32()? as usize;
@@ -1395,10 +1405,16 @@ impl Converter {
             palette: self.palette(),
         };
         let streams = self.streams(stream);
+        // A save finds a sheet's part by its number, wherever it was moved.
+        let different: HashSet<u16> = self.numbers.iter().copied().filter(|n| *n > 0).collect();
+        if self.numbers.len() != self.tabs.len() || different.len() != self.tabs.len() {
+            self.numbers.clear();
+        }
         for (i, data) in streams.into_iter().enumerate() {
             let tab = &self.tabs[i];
             let Some(place) = tab.kept else { continue };
             let n = place + 1;
+            let number = self.numbers.get(i).map_or(n, |n| usize::from(*n));
             let state = match tab.state {
                 1 => r#" state="hidden""#,
                 2 => r#" state="veryHidden""#,
@@ -1406,7 +1422,7 @@ impl Converter {
             };
             let _ = write!(
                 sheet_list,
-                r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,
+                r#"<sheet name="{}" sheetId="{number}"{state} r:id="rId{n}"/>"#,
                 text_value(&tab.name)
             );
             let _ = write!(
@@ -2469,13 +2485,18 @@ impl Sheet {
             0x005D => {
                 r.u32()?;
                 let (kind, number) = (r.u16()?, r.u16()?);
+                let flags = r.u16().unwrap_or(0x11);
                 // The arrow of a filter or a list, which says that it is
                 // only the program's.
-                let own = kind == 0x14 && r.u16().is_some_and(|flags| flags & 0x100 != 0);
+                let own = kind == 0x14 && flags & 0x100 != 0;
                 self.object = Kind {
                     kind: if own { Kind::NOTHING } else { kind },
                     number,
-                    linked: holds(record.data, 0x09),
+                    linked: holds(record.data, 0x09).is_some(),
+                    camera: holds(record.data, 0x08)
+                        .is_some_and(|data| data.first().is_some_and(|f| f & 0x80 != 0)),
+                    unlocked: flags & 1 == 0,
+                    unprinted: flags & 0x10 == 0,
                 };
                 self.art.objects.push((self.art.bytes.len(), self.object));
                 // The drawing goes on after it.
@@ -3628,18 +3649,19 @@ impl Address {
     }
 }
 
-/// Whether an object's record has the part `kind`.
-fn holds(record: &[u8], kind: u16) -> bool {
+/// The part `kind` of an object's record, if it has one.
+fn holds(record: &[u8], kind: u16) -> Option<&[u8]> {
     let mut r = Bytes(record);
     while let (Some(found), Some(size)) = (r.u16(), r.u16()) {
+        let data = r.take(size.into());
         if found == kind {
-            return true;
+            return Some(data.unwrap_or_default());
         }
-        if found == 0 || r.take(size.into()).is_none() {
+        if found == 0 || data.is_none() {
             break;
         }
     }
-    false
+    None
 }
 
 #[cfg(test)]

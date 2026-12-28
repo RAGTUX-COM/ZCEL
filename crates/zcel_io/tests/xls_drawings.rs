@@ -316,3 +316,360 @@ fn pictures_keep_their_looks() {
         "{oval}"
     );
 }
+
+/// A workbook of one sheet with `anchors` in its drawing: a copy of a
+/// fixture whose drawing's part and its relationships are others.
+fn drawn(to: &Path, anchors: &str, relations: &str) {
+    let from = std::fs::File::open(fixture("excel-oracle/old-shapes.xlsx")).unwrap();
+    let mut from = zip::ZipArchive::new(from).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if name == "xl/drawings/drawing1.xml" {
+            data = format!(
+                r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{anchors}</xdr:wsDr>"#
+            )
+            .into_bytes();
+        } else if name == "xl/drawings/_rels/drawing1.xml.rels" {
+            data = String::from_utf8(data)
+                .unwrap()
+                .replace("</Relationships>", &format!("{relations}</Relationships>"))
+                .into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+/// An anchor over two rows from `row`, with `inside` in it.
+fn anchor(row: usize, inside: &str) -> String {
+    format!(
+        "<xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>{inside}<xdr:clientData/></xdr:twoCellAnchor>",
+        row + 2
+    )
+}
+
+const FORM: &str = r#"<xdr:spPr><a:xfrm><a:off x="609600" y="190500"/><a:ext cx="609600" cy="381000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>"#;
+
+fn box_of(id: usize, name: &str) -> String {
+    format!(
+        r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="{name}"/><xdr:cNvSpPr/></xdr:nvSpPr>{FORM}</xdr:sp>"#
+    )
+}
+
+fn picture_of(id: usize, name: &str, more: &str) -> String {
+    format!(
+        r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{id}" name="{name}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId3">{more}</a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>{FORM}</xdr:pic>"#
+    )
+}
+
+/// What a save of `from` as an .xls says it leaves out.
+fn left_out(from: &Path) -> Vec<&'static str> {
+    let book = zcel_io::load(from).unwrap().book;
+    let options = zcel_io::SaveOptions::default();
+    let to = from.with_file_name("left-out.xls");
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &to, Some(from), options);
+    made.unwrap().left_out().to_vec()
+}
+
+/// Buttons and boxes to tick have a shape in the drawing that only says
+/// where they are: it is not a shape to write.
+#[test]
+fn what_stands_for_controls_is_no_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/form-controls.xlsx");
+    assert!(left_out_of(&from, dir.path()).contains(&"form controls"));
+    let to = dir.path().join("a.xls");
+    saved_as(&from, &to);
+    let shown = objects(&to);
+    assert!(
+        !shown.iter().any(|line| line.contains("button")),
+        "{shown:#?}"
+    );
+}
+
+fn left_out_of(from: &Path, dir: &Path) -> Vec<&'static str> {
+    let copy = dir.join(from.file_name().unwrap());
+    std::fs::copy(from, &copy).unwrap();
+    left_out(&copy)
+}
+
+/// Whether a shape is locked and printed is said of its object.
+#[test]
+fn shapes_stay_unlocked_and_unprinted() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let mut anchors = String::new();
+    for (i, said) in [
+        "",
+        r#" fLocksWithSheet="0""#,
+        r#" fPrintsWithSheet="0""#,
+        r#" fLocksWithSheet="0" fPrintsWithSheet="0""#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let one = anchor(i * 4, &box_of(i + 2, &format!("box {i}")));
+        anchors += &one.replace("clientData/", &format!("clientData{said}/"));
+    }
+    drawn(&from, &anchors, "");
+    let old = dir.path().join("a.xls");
+    saved_as(&from, &old);
+    let new = dir.path().join("b.xlsx");
+    saved_as(&old, &new);
+    let xml = part(&new, "xl/drawings/drawing1.xml");
+    let all: Vec<&str> = xml
+        .split("<xdr:clientData")
+        .skip(1)
+        .map(|rest| rest.split("/>").next().unwrap())
+        .collect();
+    assert_eq!(
+        all,
+        [
+            "",
+            r#" fLocksWithSheet="0""#,
+            r#" fPrintsWithSheet="0""#,
+            r#" fLocksWithSheet="0" fPrintsWithSheet="0""#,
+        ]
+    );
+}
+
+/// Groups deeper than are followed are named, not dropped without a word.
+#[test]
+fn groups_too_deep_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let mut inside = box_of(99, "deep");
+    for i in 0..40 {
+        inside = format!(
+            r#"<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{}" name="group"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="609600" y="190500"/><a:ext cx="609600" cy="381000"/><a:chOff x="609600" y="190500"/><a:chExt cx="609600" cy="381000"/></a:xfrm></xdr:grpSpPr>{inside}</xdr:grpSp>"#,
+            100 + i
+        );
+    }
+    drawn(&from, &anchor(1, &inside), "");
+    let all = left_out(&from);
+    assert!(all.contains(&"some shapes"), "{all:?}");
+}
+
+/// A picture and its link may lead to the same address, as a picture and
+/// as a link.
+#[test]
+fn a_link_and_a_picture_of_one_address_are_two() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let linked = picture_of(2, "both", "")
+        .replace(r#"r:embed="rId3""#, r#"r:embed="rId3" r:link="rId8""#)
+        .replace(
+            r#"name="both"/>"#,
+            r#"name="both"><a:hlinkClick r:id="rId9"/></xdr:cNvPr>"#,
+        );
+    let relation = |id: &str, kind: &str| {
+        format!(
+            r#"<Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="https://example.com/a.png" TargetMode="External"/>"#
+        )
+    };
+    let relations = relation("rId8", "image") + &relation("rId9", "hyperlink");
+    drawn(&from, &anchor(1, &linked), &relations);
+    let old = dir.path().join("a.xls");
+    saved_as(&from, &old);
+    let new = dir.path().join("b.xlsx");
+    saved_as(&old, &new);
+    let rels = part(&new, "xl/drawings/_rels/drawing1.xml.rels");
+    for kind in ["image", "hyperlink"] {
+        assert!(
+            rels.split("<Relationship ").any(|r| {
+                r.contains(&format!("relationships/{kind}\"")) && r.contains("example.com/a.png")
+            }),
+            "{rels}"
+        );
+    }
+}
+
+/// The connectors of files of programs older than Excel 2007 still join
+/// what they joined.
+#[test]
+fn older_connectors_stay_joined() {
+    let dir = tempfile::tempdir().unwrap();
+    let bare = dir.path().join("bare.xls");
+    older(&fixture("excel-oracle/old-shapes.xls"), &bare);
+    let new = dir.path().join("a.xlsx");
+    saved_as(&bare, &new);
+    let xml = part(&new, "xl/drawings/drawing1.xml");
+    let ids = |xml: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for name in ["<a:stCxn ", "<a:endCxn "] {
+            let tag = xml.split(name).nth(1).expect(name);
+            let id = tag.split("id=\"").nth(1).unwrap().split('"').next();
+            let id = id.unwrap();
+            // The name of the shape of that number.
+            let of = xml.split(&format!(r#"cNvPr id="{id}" name=""#)).nth(1);
+            out.push(of.unwrap().split('"').next().unwrap().to_owned());
+        }
+        out
+    };
+    let whole = part(
+        &fixture("excel-oracle/old-shapes.xlsx"),
+        "xl/drawings/drawing1.xml",
+    );
+    assert_eq!(ids(&xml), ids(&whole));
+}
+
+/// A note's box is in one drawing, the pictures of headers in another.
+#[test]
+fn notes_beside_pictures_of_headers_keep_their_boxes() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let original = std::fs::File::open(fixture("excel-oracle/old-shapes.xlsx")).unwrap();
+    let mut original = zip::ZipArchive::new(original).unwrap();
+    let mut boxes = Vec::new();
+    // Whichever of the two is found first.
+    for round in 0..8 {
+        let mut out = zip::ZipWriter::new(std::fs::File::create(&from).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for i in 0..original.len() {
+            let mut entry = original.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            let mut data = String::new();
+            if entry.read_to_string(&mut data).is_err() {
+                drop(entry);
+                let mut entry = original.by_index(i).unwrap();
+                let mut raw = Vec::new();
+                entry.read_to_end(&mut raw).unwrap();
+                out.start_file(name, options).unwrap();
+                out.write_all(&raw).unwrap();
+                continue;
+            }
+            if name == "xl/worksheets/_rels/sheet1.xml.rels" {
+                data = data.replace(
+                    "</Relationships>",
+                    &format!(r#"<Relationship Id="other{round}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing9.vml"/></Relationships>"#),
+                );
+            }
+            out.start_file(name, options).unwrap();
+            out.write_all(data.as_bytes()).unwrap();
+        }
+        out.start_file("xl/drawings/vmlDrawing9.vml", options)
+            .unwrap();
+        out.write_all(br#"<xml xmlns:v="urn:schemas-microsoft-com:vml"></xml>"#)
+            .unwrap();
+        out.finish().unwrap();
+        let old = dir.path().join("a.xls");
+        saved_as(&from, &old);
+        let new = dir.path().join("b.xlsx");
+        saved_as(&old, &new);
+        let vml = part(&new, "xl/drawings/vmlDrawing1.vml");
+        let place = vml.split("<x:Anchor>").nth(1).unwrap();
+        boxes.push(place.split('<').next().unwrap().to_owned());
+    }
+    let first = boxes[0].clone();
+    assert!(boxes.iter().all(|b| *b == first), "{boxes:#?}");
+}
+
+/// A thousand pictures of one image with looks the format has no words
+/// for would each have the image beside them once more: what is too much
+/// is named, and the file stays one that can be written.
+#[test]
+fn many_shapes_share_the_room_beside_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let looks = r#"<a:alphaModFix amt="50000"/>"#;
+    let anchors: String = (0..1000)
+        .map(|i| anchor(i * 3, &picture_of(i + 2, "p", looks)))
+        .collect();
+    drawn(&from, &anchors, "");
+    // An image of four megabytes that do not pack.
+    let mut noise = image::RgbImage::new(1200, 1200);
+    let mut seed = 1_u32;
+    for dot in noise.pixels_mut() {
+        for part in &mut dot.0 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *part = (seed >> 24) as u8;
+        }
+    }
+    let mut data = std::io::Cursor::new(Vec::new());
+    noise.write_to(&mut data, image::ImageFormat::Png).unwrap();
+    let big = dir.path().join("big.xlsx");
+    let mut original = zip::ZipArchive::new(std::fs::File::open(&from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&big).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..original.len() {
+        let mut entry = original.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut raw = Vec::new();
+        entry.read_to_end(&mut raw).unwrap();
+        if name == "xl/media/image1.png" {
+            raw = data.get_ref().clone();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&raw).unwrap();
+    }
+    out.finish().unwrap();
+    let old = dir.path().join("a.xls");
+    let book = zcel_io::load(&big).unwrap().book;
+    let options = zcel_io::SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &old, Some(&big), options).unwrap();
+    assert!(
+        made.left_out().contains(&"some effects of pictures"),
+        "{:?}",
+        made.left_out()
+    );
+    drop(made);
+    zcel_io::save_as(&book, book.first_sheet(), &old, Some(&big)).unwrap();
+    let size = std::fs::metadata(&old).unwrap().len();
+    assert!(size < 200 << 20, "{size}");
+    let again = zcel_io::load(&old).unwrap().book;
+    assert_eq!(again.drawings(again.first_sheet()).count(), 1000);
+}
+
+/// How many drawings each sheet of a file has.
+fn counted(path: &Path) -> Vec<usize> {
+    let book = zcel_io::load(path).unwrap().book;
+    let sheets = book.sheet_ids();
+    sheets.iter().map(|s| book.drawings(*s).count()).collect()
+}
+
+/// A copy of a sheet has all shapes of it, one with a link to a cell too,
+/// also when the sheet itself is deleted.
+#[test]
+fn a_copied_sheet_keeps_its_shapes() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["old-shapes.xls", "old-shapes.xlsx"] {
+        let path = dir.path().join(name);
+        std::fs::copy(fixture(&format!("excel-oracle/{name}")), &path).unwrap();
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let first = book.first_sheet();
+        let all = book.drawings(first).count();
+        let copy = book.duplicate_sheet(first).unwrap();
+        let gone = book.drawings(copy).next().unwrap().id;
+        book.remove_drawing(copy, gone).unwrap();
+        let both = dir.path().join(format!("both-{name}"));
+        zcel_io::save_as(&book, copy, &both, Some(&path)).unwrap();
+        assert_eq!(counted(&both), [all, all - 1], "{name}");
+        book.remove_sheet(first).unwrap();
+        zcel_io::save_as(&book, copy, &path, Some(&path)).unwrap();
+        assert_eq!(counted(&path), [all - 1], "{name}");
+    }
+}
+
+/// A sheet is found again in the file by its number, not its place: one in
+/// front of it since the last save does not take its shapes.
+#[test]
+fn a_sheet_moved_by_another_keeps_its_shapes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("moved.xls");
+    std::fs::copy(fixture("excel-oracle/old-shapes.xls"), &path).unwrap();
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let all = book.drawings(sheet).count();
+    book.add_sheet(Some("New"), None).unwrap();
+    book.move_sheet(sheet, 1);
+    for _ in 0..3 {
+        zcel_io::save_as(&book, sheet, &path, Some(&path)).unwrap();
+        assert_eq!(counted(&path), [0, all]);
+    }
+}

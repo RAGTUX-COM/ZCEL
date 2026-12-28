@@ -109,8 +109,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     protected sheets, ranges and the workbook (they stay protected,
     without it). Excel leaves most of these out
     too.
-  - Of pictures and shapes: SmartArt, ink (it becomes a picture) and
-    pictures that are only a link to a file. Excel 2007 and later show the
+  - Of pictures and shapes: SmartArt, ink (it becomes a picture),
+    pictures that are only a link to a file, linked pictures of cells (as
+    pictures), and shapes in more than 32 groups one in another. In a
+    workbook whose shapes need more than 128 MB for what newer versions
+    keep of them, the later ones have the looks Excel 2003 knows. Excel 2007 and later show the
     others as they were. An older Excel shows them without the effects it
     does not know, pictures not cut to a form, and forms it has no name for
     as drawn outlines; zcel does not ask about that.
@@ -198,7 +201,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   phonetic guides, pictures in headers and footers and behind a sheet,
   embedded objects, dialog sheets, custom document properties, custom XML
   data, XML maps, signature lines, toolbars and the history of changes
-  of a shared workbook. The message shown on
+  of a shared workbook. SmartArt and linked pictures of cells become
+  pictures, and a picture linked to a file does not follow the file. The
+  message shown on
   opening names those the file has. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.

@@ -18,7 +18,7 @@ mod tokens;
 
 pub(super) use styles::PALETTE;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Cursor, Write as _};
 
 use super::super::source::{Lost, Written, is_set, links, number, part, rect, rich_values, whole};
@@ -662,7 +662,17 @@ impl Writer<'_> {
         out.number(0x0042, 1200);
         out.number(0x0161, 0);
         out.mark(0x01C0);
-        let numbers: Vec<u8> = (1..=count as u16).flat_map(u16::to_le_bytes).collect();
+        // The numbers sheets keep, by which the next save finds them.
+        let nodes = root.child("sheets").into_iter().flat_map(Node::nodes);
+        let kept = nodes.zip(places).filter(|(_, place)| place.is_some());
+        let mut numbers: Vec<u16> = kept
+            .map(|(node, _)| whole(node, "sheetId").unwrap_or(0))
+            .collect();
+        let different: HashSet<u16> = numbers.iter().copied().filter(|n| *n > 0).collect();
+        if different.len() != count {
+            numbers = (1..=count as u16).collect();
+        }
+        let numbers: Vec<u8> = numbers.into_iter().flat_map(u16::to_le_bytes).collect();
         out.put(0x013D, &numbers[..numbers.len().min(MOST)]);
         if let Some(name) = properties.get("codeName") {
             let mut data = Vec::new();

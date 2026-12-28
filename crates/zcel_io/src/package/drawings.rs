@@ -807,6 +807,11 @@ pub(crate) fn apply(
                         part_rels.add_external(&rid, &rel.kind, &rel.target);
                         continue;
                     }
+                    // A place in the workbook, which is no part.
+                    if rel.target.starts_with('#') {
+                        part_rels.add(&rid, &rel.kind, &rel.target);
+                        continue;
+                    }
                     let target = rel.part(dir_of(&from.part));
                     let mut out = Out {
                         replaced: &mut replaced,
